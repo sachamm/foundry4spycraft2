@@ -1,5 +1,6 @@
 import { isRefusal, lastRefusalMessage, plainErrorMessage, refusalCount } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
 
 /** Keep feedback local to an explicit action, rather than announcing historical chat on render. */
 export async function runChatAction(button, run) {
@@ -55,4 +56,15 @@ export async function runChatAction(button, run) {
       }
     }
   }
+}
+
+/** Finish on an attack with no hit or miss recorded: closed only once the player says so. */
+export function confirmUnresolvedFinish() {
+  return systemDialog.confirm({
+    window: { title: loc`Finish without a hit or miss?` },
+    content: `<p>${loc`No hit or miss is recorded on this attack yet. Finishing closes the card, and its damage can no longer be rolled from it.`}</p>`,
+    yes: { label: loc`Finish the card` },
+    no: { label: loc`Keep it open` },
+    rejectClose: false
+  });
 }
