@@ -1530,8 +1530,9 @@ test("each view has one filled button, chosen from the state", async () => {
   assert.equal(primaryAction({ ...base, view: "prep", missionActive: false, missionEnded: true }), "planNextMission");
   assert.equal(primaryAction({ ...base, view: "play", diceCurrent: false }), "beginSession");
   assert.equal(primaryAction({ ...base, view: "play" }), "nextScene");
-  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, unrolled: 2 } }), "groupInitiative");
-  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, unrolled: 0 } }), "nextTurn");
+  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, npcUnrolled: 2 } }), "groupInitiative");
+  // Only agents left to roll: the NPC buttons are disabled, so Begin combat is the primary, not a dead button.
+  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, npcUnrolled: 0 } }), "nextTurn");
   assert.equal(primaryAction({ ...base, view: "wrap", combat: { started: true } }), "nextTurn");
   assert.equal(primaryAction({ ...base, view: "wrap" }), "endMission");
   assert.equal(primaryAction({ ...base, view: "wrap", missionActive: false, missionEnded: true }), "missionReport");
