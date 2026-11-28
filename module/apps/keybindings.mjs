@@ -88,6 +88,12 @@ export function pressNextStep(selector) {
       button.click();
       return true;
     }
+    // The announced card is not drawn (the log was cleared or scrolled away): say so rather than press another card.
+    const announcedMessage = globalThis.game?.messages?.get?.(announced);
+    if (announcedMessage) {
+      ui.notifications.info(loc`Your waiting card is not shown in the chat log. Open the chat log and scroll to it.`);
+      return true;
+    }
   }
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
   if (acting && pressActorCard(acting, selector, { quiet: true })) return true;

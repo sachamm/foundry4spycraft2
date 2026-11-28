@@ -11866,7 +11866,8 @@
    "YourStartingActionDiceLimitHow_1vf6gb3": "Your starting action dice limit how many identities you keep.",
    "YourTurn_0vjxaph": "Your turn",
    "YourTurn_0ztqszb": "Your turn: {0}.",
-   "YourUserRoleCannotSendRequests_0jztx2f": "Your user role cannot send requests to the GC. The GC can allow \"Query users\" for players in Foundry's permission settings."
+   "YourUserRoleCannotSendRequests_0jztx2f": "Your user role cannot send requests to the GC. The GC can allow \"Query users\" for players in Foundry's permission settings.",
+   "YourWaitingCardIsNotShown_0hq91oc": "Your waiting card is not shown in the chat log. Open the chat log and scroll to it."
   }
  }
 }
