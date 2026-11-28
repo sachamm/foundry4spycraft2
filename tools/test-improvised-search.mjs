@@ -127,7 +127,7 @@ function actor() {
   evaluateHook = null;
   return new SpycraftActor();
 }
-test("the actual paid Gear search spends exactly one die, adds Basics once and has neither an error/threat range nor a Reserve cost", async () => {
+test("the paid Gear search spends exactly one die, adds Basics once and has neither an error/threat range nor a Reserve cost", async () => {
   const a = actor(),
     m = await a.findImprovisedWeapon(declare),
     c = m.flags.spycraft2;

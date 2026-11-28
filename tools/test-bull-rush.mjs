@@ -41,7 +41,7 @@ test("the distinct ordinary on-foot target response uses Strength and Armor Chec
     false
   );
 });
-test("only the larger participant gets four per actual category, with ordinary target eligibility limited to one category larger", () => {
+test("only the larger participant gets four per category, with ordinary target eligibility limited to one category larger", () => {
   for (const difference of [-11, -2, -1, 0, 1]) {
     const r = p(sys(), { bullRushSizeDifference: difference });
     assert.equal(r.blockedReason, "");
@@ -68,7 +68,7 @@ test("earned Still Standing adds exactly four unnamed points independent of Size
     }
   assert.equal(p({ activeFeatNames: ["Still Standing"] }).evidence.stillStanding.bonus, 0);
 });
-test("strict named legal targeted on-foot contact, rolled method and exact actual Size are mandatory", () => {
+test("strict named legal targeted on-foot contact, rolled method and exact Size are mandatory", () => {
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const c of skill.checks) assert.equal(plan(sys(), key, c, input()).evidence, null, key + "/" + c.id);
   for (const patch of [
@@ -87,7 +87,7 @@ test("strict named legal targeted on-foot contact, rolled method and exact actua
     assert.ok(p(sys(), patch).blockedReason, JSON.stringify(patch));
   assert.ok(p({ classLevels: { brawler: 3 }, classOptionSelections: null }).blockedReason);
 });
-test("replacement proof binds current source/slot, actual attribute and response scope, including genuine All According to Plan", () => {
+test("replacement proof binds current source/slot, attribute and response scope, including genuine All According to Plan", () => {
   const s = sys(),
     r = p(s);
   validate(s, r.evidence, scope);

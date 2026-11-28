@@ -67,7 +67,7 @@ test("live attacks apply QKY once independently of INA/recoil, with no damage/er
   const npc = weaponAttack(system(false), weapon(), cfg, "npc");
   assert.equal(npc.quirky.attackPenalty, 0);
 });
-test("launcher profiles replace stored base penalty before QKY and derive actual direct/indirect training", () => {
+test("launcher profiles replace stored base penalty before QKY and derive direct/indirect training", () => {
   for (const directTrained of [false, true])
     for (const indirectTrained of [false, true])
       for (const indirectFire of [false, true]) {
@@ -90,7 +90,7 @@ test("launcher profiles replace stored base penalty before QKY and derive actual
         assert.throws(() => validate(actor, a.quirky, c), /changed/);
       }
 });
-test("owned proofs reject changed quality, actual training, base penalty, source identity, mode and forged evidence", () => {
+test("owned proofs reject changed quality, training, base penalty, source identity, mode and forged evidence", () => {
   const a = sourceActor(),
     p = attack(a.system, a.items[0].system).quirky,
     c = { checkKind: "attack", weaponProficiency: "handgun", weaponUuid: a.items[0].uuid, attackContext: {} };
@@ -155,14 +155,14 @@ function actor(trained = false, qualities = "QKY") {
   a.flags = {};
   a.uuid = "Actor.quirky";
   a.items = [
-    { id: "gun", uuid: "Actor.quirky.Item.gun", name: "Actual owned gun", type: "weapon", system: weapon(qualities) }
+    { id: "gun", uuid: "Actor.quirky.Item.gun", name: "Owned gun", type: "weapon", system: weapon(qualities) }
   ];
   a.items.get = id => a.items.find(i => i.id === id);
   a.getRollData = () => ({});
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual Actor posts exact penalty evidence from its owned weapon despite fabricated inputs", async () => {
+test("Actor posts exact penalty evidence from its owned weapon despite fabricated inputs", async () => {
   const a = actor();
   posts = [];
   hook = async () => {};
@@ -172,7 +172,7 @@ test("actual Actor posts exact penalty evidence from its owned weapon despite fa
   assert.equal(m.flags.spycraft2.attackContext.trained, false);
   assert.equal(m.flags.spycraft2.rawTotal, 7);
 });
-test("actual RNG guards reject QKY/training gains and losses, base/profile/source changes without posting", async () => {
+test("RNG guards reject QKY/training gains and losses, base/profile/source changes without posting", async () => {
   for (const change of [
     "qualityGain",
     "qualityLoss",

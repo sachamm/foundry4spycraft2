@@ -126,6 +126,128 @@ export async function confirmInitiativeBeforeStart(combat) {
   return true;
 }
 
+/** The Count a combatant acts on this round: the joint action's while one covers the round, else their own. */
+export function jointCount(combatant, round) {
+  const joint = combatant?.flags?.spycraft2?.jointAction;
+  return joint && joint.round === round && Number.isFinite(joint.count) ? joint.count : combatant?.initiative;
+}
+
+/**
+ * A Joint Action's limits (p.358): the leader may include Charisma modifier + 1 teammates or allies, 1 at least, and
+ * the Tactics DC is 10 for each one included.
+ */
+export function jointActionPlan(charismaMod, included) {
+  const limit = Math.max(1, (Number(charismaMod) || 0) + 1);
+  return { limit, dc: 10 * included, over: included > limit, none: included < 1 };
+}
+
+/**
+ * Where the turn stands once a joint action ends and its members go back to their own Counts. The acting combatant
+ * keeps the turn unless it was one of the members, whose turns are used up: then it passes to the first combatant
+ * in the new order who had not acted yet. `handed` says the turn passed on.
+ */
+export function turnAfterJointEnd({ order, turn }, newOrder, endedIds) {
+  const acting = order[turn],
+    waiting = order.slice(turn + 1).filter(id => !endedIds.includes(id));
+  const next = endedIds.includes(acting) ? newOrder.findIndex(id => waiting.includes(id)) : -1;
+  return next >= 0 ? { index: next, handed: true } : { index: newOrder.indexOf(acting), handed: false };
+}
+
+/**
+ * Joint Action (p.358): after the leader's Tactics check succeeds, the leader and those included act on the leader's
+ * Count during the next round, in any order, then go back to their own Counts. The same dialog ends one early, for
+ * when a check or attack made as part of it fails.
+ */
+export async function jointActionDialog() {
+  if (!game.user?.isGM) return refuse(loc`The GC records a Joint Action.`);
+  const combat = game.combat;
+  if (!combat?.started) return refuse(loc`Start the combat first.`);
+  const labels = combatantLabels(combat),
+    rolled = (combat.turns ?? [...combat.combatants]).filter(c => c.isOwner && Number.isFinite(c.initiative)),
+    running = rolled.filter(c => (c.flags?.spycraft2?.jointAction?.round ?? -1) >= combat.round);
+  if (rolled.length < 2)
+    return refuse(loc`A Joint Action needs a leader and at least one other combatant with a Count.`);
+  const name = c => labels.get(c.id) ?? c.name;
+  const input = await ask(
+    loc`Joint Action`,
+    `<p>${loc`The leader makes a Tactics check as a full action: DC 10 for each teammate or ally included, at most Charisma modifier + 1 of them. With success, all of them act on the leader's Count next round (p.358).`}</p>
+    <label>${loc`Leader`} <select name="leader">${options(
+      rolled.map(c => [c.id, `${name(c)}: ${c.initiative}`]),
+      combat.combatant?.id
+    )}</select></label>
+    <fieldset><legend>${loc`Included`}</legend>${rolled
+      .map(c => `<label><input type="checkbox" name="in-${esc(c.id)}" /> ${esc(name(c))}</label>`)
+      .join("")}</fieldset>
+    <label><input type="checkbox" name="passed" /> ${loc`The Tactics check succeeded`}</label>
+    ${running.length ? `<label><input type="checkbox" name="end" /> ${loc`End the joint action the combatant chosen above is in: a check or attack in it failed`}</label>` : ""}`,
+    loc`Record the Joint Action`,
+    values => {
+      if (values.end) return "";
+      const leader = combat.combatants.get(values.leader),
+        included = rolled.filter(c => c.id !== values.leader && values[`in-${c.id}`]),
+        plan = jointActionPlan(leader?.actor?.system?.abilities?.cha?.mod, included.length);
+      if (plan.none) return loc`Tick at least one teammate or ally to include.`;
+      const busy = [leader, ...included].filter(c => running.includes(c));
+      if (busy.length)
+        return loc`${busy.map(name).join(", ")}: already in a joint action. End that one first, or wait until its round is over.`;
+      if (plan.over) return loc`${name(leader)} may include ${plan.limit} at most (Charisma modifier + 1).`;
+      if (!values.passed) return loc`Tick the box once the Tactics check, DC ${plan.dc}, has succeeded.`;
+      return "";
+    }
+  );
+  if (!input) return null;
+  if (input.end) {
+    // Only the joint action the chosen leader leads, or belongs to: another group's stays.
+    const chosen = combat.combatants.get(input.leader)?.flags?.spycraft2?.jointAction,
+      ending = running.filter(c => {
+        const joint = c.flags.spycraft2.jointAction;
+        return chosen && joint.leader === chosen.leader && joint.round === chosen.round;
+      });
+    if (!ending.length) return refuse(loc`Choose a leader or member of the joint action to end.`);
+    // Ended in its own round, the actions its members still had are lost (p.358); ended before, nothing is.
+    const underWay = chosen.round === combat.round,
+      before = { order: (combat.turns ?? []).map(c => c.id), turn: combat.turn ?? 0 };
+    for (const c of ending)
+      await c.update({
+        "flags.spycraft2.-=jointAction": null,
+        ...(underWay
+          ? {
+              "flags.spycraft2.actions": setActionsUsed(
+                actionsOf(c),
+                HALF_ACTIONS_PER_TURN + extraHalfActions(c),
+                loc`Joint Action ended`
+              )
+            }
+          : {})
+      });
+    await combat.setupTurns?.();
+    // The members go back to their own Counts, so the order changes under the turn: point it at who acts now.
+    const turn = turnAfterJointEnd(
+      before,
+      (combat.turns ?? []).map(c => c.id),
+      underWay ? ending.map(c => c.id) : []
+    );
+    if (turn.index >= 0 && turn.index !== combat.turn)
+      await combat.update({ turn: turn.index }, { spycraft2KeepTurn: true, turnEvents: false });
+    actingIn.set(combat.id, combat.combatant?.id ?? null);
+    if (turn.handed) await turnStart(combat, combat.combatant);
+    await say(
+      underWay
+        ? loc`The joint action ends: the actions still to come in it are lost, and its members' turns are marked used (p.358).`
+        : loc`The joint action planned for next round is called off.`
+    );
+    return { ended: ending.length };
+  }
+  const leader = combat.combatants.get(input.leader),
+    members = [leader, ...rolled.filter(c => c.id !== input.leader && input[`in-${c.id}`])],
+    joint = { round: combat.round + 1, count: leader.initiative, leader: leader.id };
+  for (const c of members) await c.update({ "flags.spycraft2.jointAction": joint });
+  await say(
+    loc`Joint Action: next round ${esc(members.map(name).join(", "))} act on Count <b>${joint.count}</b>, in any order. If a check or attack in it fails, it ends and the actions still to come are lost (p.358).`
+  );
+  return joint;
+}
+
 export function fluidCombatClass(Base) {
   return class extends Base {
     async startCombat() {
@@ -134,9 +256,11 @@ export function fluidCombatClass(Base) {
     }
 
     _sortCombatants(a, b) {
+      // A joint action puts its members on the leader's Count for one round; each keeps their own Count (p.358).
+      const round = a.parent?.round ?? b.parent?.round;
       return compareCombatants(
-        { id: a.id, count: a.initiative, bonus: bonusOf(a), tiebreak: a.flags?.spycraft2?.tiebreak },
-        { id: b.id, count: b.initiative, bonus: bonusOf(b), tiebreak: b.flags?.spycraft2?.tiebreak }
+        { id: a.id, count: jointCount(a, round), bonus: bonusOf(a), tiebreak: a.flags?.spycraft2?.tiebreak },
+        { id: b.id, count: jointCount(b, round), bonus: bonusOf(b), tiebreak: b.flags?.spycraft2?.tiebreak }
       );
     }
   };

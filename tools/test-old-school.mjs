@@ -235,7 +235,7 @@ test("final attribute controls eligibility for all check kinds, including named 
         );
   assert.equal(oldSchoolEligible(state(), { ability: "cha", resultSource: "masterThief" }), false);
 });
-test("actual Actor adds the unnamed check bonus once before caps without altering dice, formula, skill bonus or boost permissions", async () => {
+test("Actor adds the unnamed check bonus once before caps without altering dice, formula, skill bonus or boost permissions", async () => {
   for (const cap of [null, 15, 30]) {
     const a = actor(),
       m = await roll(a, { cap });
@@ -276,7 +276,7 @@ test("fixed checks, Practice Makes Perfect and alternative rolls preserve the na
   assert.equal(m.flags.spycraft2.rawTotal, 18);
   assert.equal(evaluations.d20, 3);
 });
-test("actual Ability and Skill entry points forward explicit facts; changed final attribute cannot retain the bonus", async () => {
+test("Ability and Skill entry points forward explicit facts; changed final attribute cannot retain the bonus", async () => {
   let a = actor(),
     m = await a.rollAbility("cha", { oldSchool: facts });
   assert.equal(m.flags.spycraft2.rawTotal, 13);
@@ -323,7 +323,7 @@ test("Old School target evidence is immutable, while legacy receipts remain comp
   assert.equal(rollEvidenceMatches(rollEvidence(legacy), legacy), true);
   assert.equal(rollEvidenceMatches(e, { ...c, oldSchool: null }), false);
 });
-test("the actual prompt supports decline and cancellation with no roll, and rejects incomplete declarations", async () => {
+test("the prompt supports decline and cancellation with no roll, and rejects incomplete declarations", async () => {
   const a = actor(),
     original = foundry.applications.api.DialogV2.input;
   let content;

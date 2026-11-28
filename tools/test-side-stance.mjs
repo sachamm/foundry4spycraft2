@@ -153,7 +153,7 @@ test("an authenticated original replacement retains its already-used Side die af
   assert.equal(plan(a.system, { targetUuid: "Actor.target" }).dice, 0);
 });
 
-test("actual engine applies Side Stance Defense−1 exactly once without changing Speed, attributes or health", async () => {
+test("engine applies Side Stance Defense−1 exactly once without changing Speed, attributes or health", async () => {
   const { readFileSync } = await import("node:fs"),
     { computeAgent } = await import("../module/rules/engine.mjs"),
     { SPYCRAFT: cfg } = await import("../module/config.mjs"),

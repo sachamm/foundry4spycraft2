@@ -48,7 +48,7 @@ test("Chop selector exposes the earned axe, full-action bonus and takedown witho
   assert.equal(grantedMeleeQuality("FIN", "TKD"), "FIN, TKD");
   assert.throws(() => grantedMeleeQuality("", "AP (99)"));
 });
-test("actual Chop adds three attack and recorded damage with unchanged threat and no Item mutation", async () => {
+test("Chop adds three attack and recorded damage with unchanged threat and no Item mutation", async () => {
   const a = make(),
     w = a.items[0],
     raw = structuredClone(w.system),

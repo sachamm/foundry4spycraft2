@@ -345,7 +345,7 @@ test("future planned selections stay inactive and can still receive an ordinary 
 });
 test("temporary granted feats capture real current eligibility while permanent prerequisite-exempt grants remain exempt", async () => {
   const a = historicalItem({ acquiredAtLevel: 6, granted: true, featKind: "temporary" });
-  a.parent.checkPrerequisites = () => ({ ok: false, unmet: ["Missing actual requirement"] });
+  a.parent.checkPrerequisites = () => ({ ok: false, unmet: ["Missing requirement"] });
   await a._preCreate({}, {});
   applyItemChange(a, a.changes);
   assert.equal(a.system.acquisitionCheck.ok, false);

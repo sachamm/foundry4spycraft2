@@ -26,7 +26,7 @@ const lieutenant = () => ({
   }
 });
 
-test("the actual GC history form records acquisition evidence while preserving the lieutenant build", async () => {
+test("the GC history form records acquisition evidence while preserving the lieutenant build", async () => {
   const actor = lieutenant(),
     progression = structuredClone(actor.system.progression);
   answer = () => ({ ownerUuid: owner.uuid, ownerLevelAtAcquisition: "7", note: "Verified the original selection" });

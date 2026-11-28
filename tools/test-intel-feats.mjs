@@ -143,7 +143,7 @@ test("Intel grants enforce exact batch counts, phase, tree, current source and d
     /already/
   );
 });
-test("temporary grants contribute actual effects without permanent slots, expire at mission change and preserve different permanent Weapon Focus selections", () => {
+test("temporary grants contribute effects without permanent slots, expire at mission change and preserve different permanent Weapon Focus selections", () => {
   const c = classItem("tactician"),
     s = engineSource(),
     normal = computeAgent(structuredClone(s), [c], cfg),
@@ -284,7 +284,7 @@ const options = names => ({
   featChoices: names.map(defaultChoice),
   intelPhaseConfirmed: true
 });
-test("all five actual grant paths spend one mission use at zero dice; higher Art of War/SWAT grant two feats in one claim", async () => {
+test("all five grant paths spend one mission use at zero dice; higher Art of War/SWAT grant two feats in one claim", async () => {
   for (const [id, d] of Object.entries(INTEL_FEAT_ABILITIES)) {
     const a = reset(id, d.doubleAt ?? d.minimum),
       count = intelTemporaryFeatSource(a.system, id).count,
@@ -408,7 +408,7 @@ test("source downgrade during a multi-feat claim rolls back its partial grant, a
     assert.equal(a.system.proficiencyTotals[key].forte, true, key);
   }
 });
-test("temporary armor choices grant actual wearing benefits, expire without rewriting the armor and reject duplicate types before keeping a claim", async () => {
+test("temporary armor choices grant wearing benefits, expire without rewriting the armor and reject duplicate types before keeping a claim", async () => {
   let a = reset(),
     armor = {
       id: "worn",

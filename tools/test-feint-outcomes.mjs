@@ -69,7 +69,7 @@ function receipt(id, flags) {
   };
 }
 const scope = (a, d, extra = {}) => ({ attackerUuid: a.uuid, defenderUuid: d.uuid, combat: clock(), ...extra });
-test("recorded Feint v3 binds actual reciprocal target and stance while legacy v1/v2 retain source scope", () => {
+test("recorded Feint v3 binds reciprocal target and stance while legacy v1/v2 retain source scope", () => {
   const { a, d, am } = pair(),
     p = am.flags.spycraft2.feint;
   assert.equal(p.version, 3);
@@ -153,7 +153,7 @@ test("history records only acting wins and rejects other successful Feints this 
     false
   );
 });
-test("actual settlement applies flat-footed to the loser, stores target history, and is idempotent under concurrent/repeated calls", async () => {
+test("settlement applies flat-footed to the loser, stores target history, and is idempotent under concurrent/repeated calls", async () => {
   const { a, d, am, dm } = pair();
   const [x, y] = await Promise.all([
     settle(a, am, dm, { opposedConfirmed: true }),

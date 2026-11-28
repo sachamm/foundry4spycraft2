@@ -130,7 +130,7 @@ export async function applyShakenLocked(actor, expected, input) {
         source: record.source,
         record,
         needsReview: true,
-        reason: loc`The interrupted Shaken event could not be fully restored. Review its actual source before resolving it.`
+        reason: loc`The interrupted Shaken event could not be fully restored. Review its source before resolving it.`
       };
       hold(actor, review);
       try {
@@ -152,7 +152,7 @@ export async function reviewShakenApplication(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted Shaken application` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(review.source ?? loc`Unknown source`)}. Review and correct the actual source effects first. Keeping the event records its receipt; cancelling it requires ending its active Shaken source first. Neither choice removes independent effects.`}</p><label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Record the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label><label>${loc`Review note`} <input name="resolution" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the actual source effects`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(review.source ?? loc`Unknown source`)}. Review and correct the source effects first. Keeping the event records its receipt; cancelling it requires ending its active Shaken source first. Neither choice removes independent effects.`}</p><label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Record the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label><label>${loc`Review note`} <input name="resolution" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the source effects`}</label></div>`
     });
     if (!input) return null;
   }

@@ -34,7 +34,7 @@ const state = (count = 2) => ({
     ])
   )
 });
-test("all named uses retain one-handed penalties except actual vehicle Maneuvers; Mount checks and other Hands-On uses are unaffected", () => {
+test("all named uses retain one-handed penalties except vehicle Maneuvers; Mount checks and other Hands-On uses are unaffected", () => {
   for (const twoWeapon of [false, true]) {
     const s = state();
     if (twoWeapon) s.activeFeatNames.push("Two-Weapon Basics");
@@ -193,7 +193,7 @@ function actor(count = 2) {
   a.system.limitedUses = limitedUseAbilities(a.system, [], cfg);
   return a;
 }
-test("actual free checks share the Chase allowance, spend no dice and preserve used counts after source reacquisition while normal Maneuvers remain available", async () => {
+test("free checks share the Chase allowance, spend no dice and preserve used counts after source reacquisition while normal Maneuvers remain available", async () => {
   const a = actor();
   for (const key of ["acrobatics", "drive"]) {
     const m = await a.rollSkill(key, null, { ...free, check: "maneuver", oneHanded: true });
@@ -280,7 +280,7 @@ test("failed posts and source/count/scene/counter drift during evaluation preven
     assert.equal(a.system.resourceUses.oneHandManeuver?.used ?? 0, 0);
   }
 });
-test("actual combat clock overrides a caller’s forged clock and turn changes during evaluation refund the selected free Maneuver", async () => {
+test("combat clock overrides a caller’s forged clock and turn changes during evaluation refund the selected free Maneuver", async () => {
   const a = actor(),
     combat = {
       id: "c",

@@ -64,7 +64,7 @@ export function incomingDefensePlan(system, options = {}) {
       !coupDeGraceExceptionSource.trim() ||
       coupDeGraceExceptionSource.length > 500)
   )
-    throw new Error(loc`Name the actual character option permitting Coup de Grace without helplessness.`);
+    throw new Error(loc`Name the character option permitting Coup de Grace without helplessness.`);
   if (!Number.isFinite(system.defense?.total) || !Number.isFinite(system.abilities?.dex?.mod))
     throw new Error(loc`Prepare the character Defense before checking an attack.`);
   const uncanny = uncannyDodgePlan(system),
@@ -200,7 +200,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(whirling.stance
         ? [
-            loc`Whirling Stance: career level ${whirling.defenderLevel}; ${whirling.declared ? loc`this attacker level ` + whirling.attackerLevel + (whirling.prevented ? loc` cannot flank you.` : loc` retains ordinary flanking eligibility.`) : loc`review the actual attacker’s career level if flanking is declared.`} No unconditional Defense bonus (p.179).`
+            loc`Whirling Stance: career level ${whirling.defenderLevel}; ${whirling.declared ? loc`this attacker level ` + whirling.attackerLevel + (whirling.prevented ? loc` cannot flank you.` : loc` retains ordinary flanking eligibility.`) : loc`review the attacker’s career level if flanking is declared.`} No unconditional Defense bonus (p.179).`
           ]
         : []),
       ...(wrestling ? [loc`Wrestling Basics: +1 to Defense against this adjacent opponent (p.189).`] : []),
@@ -227,7 +227,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(guard.bonus
         ? [
-            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with actual appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
+            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
           ]
         : []),
       ...(greatSword.source
@@ -236,7 +236,7 @@ export function incomingDefensePlan(system, options = {}) {
           ]
         : []),
       loc`Pinned grants adjacent unarmed/melee attackers +4; Held alone grants no such bonus (p.342).`,
-      loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their actual exceptions. This check does not resolve the attack.`,
+      loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their exceptions. This check does not resolve the attack.`,
       ...(system.armorFeatRules?.coupDeGraceRequiresHelpless
         ? [
             loc`Armor Mastery prevents other character options from permitting Coup de Grace against a non-helpless wearer.`

@@ -119,7 +119,7 @@ test("full engine validates Custom Ride from a fresh computation, keeps the Vehi
   assert.ok(s.warnings.some(w => w.includes("exception is no longer valid")));
 });
 
-test("RAW p.37 Gear Prep applies to all seven actual gear categories, including typed weapons and armor, while retaining matching pick restrictions", () => {
+test("RAW p.37 Gear Prep applies to all seven gear categories, including typed weapons and armor, while retaining matching pick restrictions", () => {
   for (const category of ["E", "G", "R", "S", "T", "V", "W"]) {
     const s = system(2);
     s.classLevels = { intruder: 1 };
@@ -199,7 +199,7 @@ test("Spy vs. Spy, Executive Decision Resource picks and Cutting Edge use their 
       assert.equal(missionCaliberOptions(v).options.find(o => o.key === source).upgradeAllowance, 3);
     }
 });
-test("Snoop’s actual earned Spy vs. Spy option activates on a fresh computation and removal immediately restores the Caliber warning", () => {
+test("Snoop’s earned Spy vs. Spy option activates on a fresh computation and removal immediately restores the Caliber warning", () => {
   const data = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))).find(
       c => c.key === "snoop"
     ),

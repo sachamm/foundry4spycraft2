@@ -4,7 +4,7 @@ export const careerAgentMissionKey = system =>
 export function careerAgentRewardSource(system) {
   if (!system.activeFeatNames?.includes("Career Agent")) throw new Error(loc`An active Career Agent feat is required.`);
   if (!["faction", "freelance"].includes(system.affiliationType))
-    throw new Error(loc`Choose the character’s actual Faction or Freelance affiliation.`);
+    throw new Error(loc`Choose the character’s Faction or Freelance affiliation.`);
   const freelance = system.affiliationType === "freelance";
   return {
     source: "Career Agent",
@@ -88,7 +88,7 @@ export function careerAgentReviewPlan(
     !reason.trim() ||
     reason.length > 1000
   )
-    throw new Error(loc`Confirm both actual resource balances, the reward disposition and a reason.`);
+    throw new Error(loc`Confirm both resource balances, the reward disposition and a reason.`);
   return {
     key: t.key,
     record: retainReward ? { ...r, reviewReason: reason.trim() } : null,

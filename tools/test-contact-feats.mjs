@@ -222,7 +222,7 @@ globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor dispatch freezes the chosen associate and rechecks renamed contacts, source loss and revoked GC approval", async () => {
+test("Actor dispatch freezes the chosen associate and rechecks renamed contacts, source loss and revoked GC approval", async () => {
   for (const change of [
     a => (a.system.contacts[0].name = "Changed"),
     a => (a.system = state(null)),
@@ -348,7 +348,7 @@ test("invalid purchased ranks and invalid purchase budgets never validate an ext
     assert.equal(networkingContactFeatGrants(s)[0].valid, false);
   }
 });
-test("actual free Talented ranks do not earn Networking contacts, while valid Training purchases do", () => {
+test("free Talented ranks do not earn Networking contacts, while valid Training purchases do", () => {
   const talent = {
       id: "talent",
       type: "feat",
@@ -481,7 +481,7 @@ test("the lower-mission minimum applies after the untrained increase, before sep
   primary.skillTotals.networking.ranks = 0;
   assert.equal(resolveSkillCheck(primary, "networking", check, { ...input, contactThreatLevel: 2 }).error, 0);
 });
-test("new DC, mission, response and summon evidence is frozen and actual dispatch rejects a changed grade or career before posting", async () => {
+test("new DC, mission, response and summon evidence is frozen and dispatch rejects a changed grade or career before posting", async () => {
   const c = { checkKind: "skill", contactFeat: resolveSkillCheck(state(), "networking", check, input).contactFeat },
     e = rollEvidence(c);
   for (const path of [
@@ -617,7 +617,7 @@ test("distinct contact feats stack unnamed error reductions but apply only one h
     assert.equal(rollEvidenceMatches(evidence, { checkKind: "skill", contactFeat: copy }), false);
   }
 });
-test("a new Networking associate can be improved by a different later feat, requiring the actual third grade and valid chronology", () => {
+test("a new Networking associate can be improved by a different later feat, requiring the third grade and valid chronology", () => {
   const rows = [...contacts(), { ...newContact(), rank: 3 }],
     extra = [grant("Academic Contacts", "improve", "Claire", "academic", 4)],
     s = state("Media Contacts", { acquired: 3, progressionOverride: laterProgression(), rows, extraFeats: extra });
@@ -651,7 +651,7 @@ test("lost contact feat sources remove only their grade credits and numerical ef
   assert.equal(remaining.contacts[0].rank, 3);
   assert.equal(remaining.contactFeatGrants[0].valid, true);
 });
-test("actual dispatch rejects changed grant modes or removed combined sources while allowing semantically unchanged source reordering", async () => {
+test("dispatch rejects changed grant modes or removed combined sources while allowing semantically unchanged source reordering", async () => {
   const a = new SpycraftActor();
   a.system = state("Media Contacts", {
     rows: [{ name: "Ada", rank: 3 }],

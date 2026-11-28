@@ -412,7 +412,7 @@ const sourced = (grade, sources = [], classLevels = { explorer: 16 }) => ({
     warnings: []
   }
 });
-test("Uncanny Dodge IV halves only a newly inflicted incoming Shaken Count loss and clearing restores its actual two points", () => {
+test("Uncanny Dodge IV halves only a newly inflicted incoming Shaken Count loss and clearing restores its two points", () => {
   const normal = sourced(0),
     incoming = sourced(2, [["enemy", 2, false]]),
     p = plan(incoming, { initiative: 20, record: marker(normal, 20) });

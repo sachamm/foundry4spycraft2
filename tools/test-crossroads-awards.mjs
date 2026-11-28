@@ -41,7 +41,7 @@ const input = s => ({
   confirmed: true,
   note: "GC confirmed completion and original entry requirements"
 });
-test("all four title awards complete the actual selected story while preserving current-period benefits and balances", () => {
+test("all four title awards complete the selected story while preserving current-period benefits and balances", () => {
   for (const target of keys) {
     const s = source(target),
       prior = s.crossroadsTitle,
@@ -64,7 +64,7 @@ test("all four title awards complete the actual selected story while preserving 
     assert.throws(() => award(after, input(after)), /unfinished/);
   }
 });
-test("completion cannot bypass actual entry, classification, Routine or duplicate-attempt limits", () => {
+test("completion cannot bypass entry, classification, Routine or duplicate-attempt limits", () => {
   for (const mutate of [
     s => {
       s.level = 1;

@@ -6,7 +6,7 @@ import { loc } from "../i18n.mjs";
 /** Hazard damage uses the same running totals and executable saves as a weapon hit. */
 export async function postNonLethalDamage(actor, kind, amount, source, options = {}) {
   const result = await nonLethalDamage(actor, kind, amount, { source, attackKind: "other", ...options });
-  if (result.failed) throw Error(loc`The hazard damage was not recorded; review the actual total before continuing.`);
+  if (result.failed) throw Error(loc`The hazard damage was not recorded; review the total before continuing.`);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     content: `<div class="spycraft2 chat-note">${result.lines.map(line => `<p>${line}</p>`).join("")}</div>`,

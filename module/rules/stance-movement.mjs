@@ -56,7 +56,7 @@ export function stanceMovementRoutePlan(system, { combat = null, distanceFeet } 
   if (!COMBAT_STANCES[stance?.key]?.movementLimitFeet) return null;
   const current = stanceMovementState(system, combat);
   if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-    throw Error(loc`Enter the actual distance this route adds toward the stance’s round limit.`);
+    throw Error(loc`Enter the distance this route adds toward the stance’s round limit.`);
   if (current.feet + distanceFeet > current.limitFeet)
     throw Error(
       loc`This route would exceed ` +

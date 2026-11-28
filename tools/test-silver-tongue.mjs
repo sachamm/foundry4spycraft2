@@ -36,7 +36,7 @@ test("Silver Tongue victory plans exactly one temporary Wisdom damage with floor
     assert.deepEqual({ s, t }, before);
   }
 });
-test("victory history binds actual character identities, current mission, GC confirmations, source and stable Conflict ID", () => {
+test("victory history binds character identities, current mission, GC confirmations, source and stable Conflict ID", () => {
   for (const patch of [
     { sourceActorUuid: "Item.source" },
     { targetActorUuid: "Actor.source" },
@@ -55,10 +55,7 @@ test("victory history binds actual character identities, current mission, GC con
   assert.throws(() => silverVictoryPlan(s, target(), input()), /qualified Silver/);
   const t = target();
   t.usagePeriods.mission = "other";
-  assert.throws(
-    () => silverVictoryPlan(source(), t, input()),
-    /same actual current mission|share the actual current mission/
-  );
+  assert.throws(() => silverVictoryPlan(source(), t, input()), /same current mission|share the current mission/);
 });
 test("encoded victory keys remain path-safe and unambiguous across dots, separators, unicode and mission/Conflict boundaries", () => {
   const keys = new Set();

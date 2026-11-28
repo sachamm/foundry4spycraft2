@@ -145,7 +145,7 @@ function criticalRefusal(check, actor) {
 /** Pay for an NPC's confirmed threat from the GC pool and record the critical on its card. */
 export async function gcActivateThreat(message, actor, options = {}) {
   if (!game.user?.isGM || actor?.type !== "npc" || !actor.isOwner || message.flags?.spycraft2?.actorUuid !== actor.uuid)
-    throw Error(loc`The GC activates the actual NPC's own confirmed threat.`);
+    throw Error(loc`The GC activates the NPC's own confirmed threat.`);
   assertDamageNotStarted(actor, message, { allowCover: true });
   if (message.flags?.spycraft2?.npcDefensePending)
     throw Error(loc`Finish the NPC Defense decision before activating a critical hit.`);
@@ -170,6 +170,23 @@ export async function gcActivateThreat(message, actor, options = {}) {
   });
 }
 
+// An attack Triumph shakes the opponents who saw it (p.331); the GC targets them and presses this.
+rollPipeline.register({
+  id: "triumphWitnessControl",
+  kinds: ["attack"],
+  order: 9137,
+  chatControls({ message, check, user }) {
+    if (user?.isGM !== true || !check.triumphed || check.triumphWitnesses || check.superseded) return null;
+    return [
+      {
+        label: loc`Triumph: stress damage to the targeted opponents`,
+        run: async () => (await import("./triumph-witnesses.mjs")).shakeTriumphWitnesses(message),
+        placement: "card",
+        emphasis: "quiet"
+      }
+    ];
+  }
+});
 rollPipeline.register({
   id: "gcNpcDiceControl",
   order: 9136,

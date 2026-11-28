@@ -604,7 +604,7 @@ test("NPC skill check uses Competence or the skilled bonus plus the attribute", 
   assert.equal(roll.options.rollMode, "blindroll");
 });
 
-test("NPC ordinary Grapple records actual proficiency time, error and Size without inventing an attack penalty", async () => {
+test("NPC ordinary Grapple records proficiency time, error and Size without inventing an attack penalty", async () => {
   const base = { key: "athletics/grapple", ability: "str", grappleContextConfirmed: true, grappleSizeDifference: 0 };
   const trained = await npc.rollNpcSkill(guard, { ...base, grappleProficient: true });
   const untrained = await npc.rollNpcSkill(guard, { ...base, grappleProficient: false, grappleSizeDifference: 2 });
@@ -670,7 +670,7 @@ test("NPC named Vision checks use armor penalties and Omni-Competent halves each
   guard.system.campaignEffects = effects;
 });
 
-test("actual NPC passive checks keep blind visibility and deny action dice; active campaign conversion records the new category", async () => {
+test("NPC passive checks keep blind visibility and deny action dice; active campaign conversion records the new category", async () => {
   const effects = guard.system.campaignEffects;
   guard.system.campaignEffects = {};
   const check = SPYCRAFT.skills.notice.checks.find(c => c.mode.includes("Passive"));
@@ -691,7 +691,7 @@ test("actual NPC passive checks keep blind visibility and deny action dice; acti
   guard.system.campaignEffects = effects;
 });
 
-test("actual NPC incapacity guards refuse before the roll and an escape keeps proficiency, Size and original source evidence", async () => {
+test("NPC incapacity guards refuse before the roll and an escape keeps proficiency, Size and original source evidence", async () => {
   const context = guard.system.conditionContext,
     statuses = guard.statuses,
     effects = guard.effects;
@@ -737,7 +737,7 @@ test("actual NPC incapacity guards refuse before the roll and an escape keeps pr
   guard.system.conditionContext = context;
 });
 
-test("actual NPC tagged sense checks apply blindness to their modifier and cap, and refuse tasks requiring sight", async () => {
+test("NPC tagged sense checks apply blindness to their modifier and cap, and refuse tasks requiring sight", async () => {
   const context = guard.system.conditionContext;
   guard.system.conditionContext = { blinded: true };
   const named = SPYCRAFT.skills.notice.checks.find(c => c.tags.includes("Vision"));
@@ -752,7 +752,7 @@ test("actual NPC tagged sense checks apply blindness to their modifier and cap, 
   guard.system.conditionContext = context;
 });
 
-test("the actual GC boost API refuses passive and fixed-result NPC cards before payment or RNG", async () => {
+test("the GC boost API refuses passive and fixed-result NPC cards before payment or RNG", async () => {
   const { gcBoostable, gcBoostCard } = await import("../module/apps/gc/npc-card-dice.mjs"),
     base = { rawTotal: 20, checkMethod: "roll", actionDiceAllowed: true };
   assert.equal(gcBoostable(base), true);
@@ -1017,7 +1017,7 @@ test("GC action dice: die type, cost, dramatic scene, promotion and healing", as
   dice(1, 12, 5);
   result = await spend.spendGCDice({ id: "boostDC", actor: boss, skillKey: "notice", baseDC: 15 });
   assert.deepEqual(result.dice, [[1, 12, 5]], "dramatic scene: a natural 1 explodes too");
-  assert.equal(result.state, "ready", "the actual declared DC waits for its matching check");
+  assert.equal(result.state, "ready", "the declared DC waits for its matching check");
   await spend.spendGCDice({ id: "saveNpc", actor: boss, fromCapture: true });
   assert.match(warnings.at(-1), /costs 2 action dice; the GC has 1/);
   await spend.setDramaticScene(false);
@@ -2380,4 +2380,31 @@ test("a console tool that needs only its own press can go to the hotbar and be r
     game.user.assignHotbarMacro = before.assign;
   }
   assert.equal(typeof runConsoleTool, "function");
+});
+
+test("a Joint Action puts its members on the leader's Count for one round only (p.358)", async () => {
+  const { jointCount, jointActionPlan } = await import("../module/apps/gc/combat.mjs");
+  const member = { initiative: 8, flags: { spycraft2: { jointAction: { round: 3, count: 17, leader: "l" } } } };
+  assert.equal(jointCount(member, 3), 17);
+  assert.equal(jointCount(member, 4), 8, "back on their own Count afterwards");
+  assert.equal(jointCount({ initiative: 12 }, 3), 12);
+  const { turnAfterJointEnd } = await import("../module/apps/gc/combat.mjs");
+  assert.deepEqual(
+    turnAfterJointEnd({ order: ["lead", "member", "foe"], turn: 1 }, ["lead", "foe", "member"], ["lead", "member"]),
+    { index: 1, handed: true },
+    "the acting member's turn is used up, so the opponent still to act is next"
+  );
+  assert.deepEqual(
+    turnAfterJointEnd({ order: ["lead", "member", "foe"], turn: 2 }, ["lead", "foe", "member"], ["lead", "member"]),
+    { index: 1, handed: false },
+    "an acting combatant outside the joint action keeps the turn"
+  );
+  assert.deepEqual(
+    turnAfterJointEnd({ order: ["foe", "lead", "member"], turn: 2 }, ["foe", "lead", "member"], ["lead", "member"]),
+    { index: 2, handed: false },
+    "nobody left to act: the turn stays where it is"
+  );
+  assert.deepEqual(jointActionPlan(1, 2), { limit: 2, dc: 20, over: false, none: false });
+  assert.equal(jointActionPlan(-2, 2).over, true, "a low Charisma still includes one");
+  assert.equal(jointActionPlan(3, 0).none, true);
 });

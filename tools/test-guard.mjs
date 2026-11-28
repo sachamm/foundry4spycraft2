@@ -17,7 +17,7 @@ const system = () => ({
   }),
   weapon = (id = "tonfa", patch = {}) => ({
     id,
-    name: "Renamed actual weapon",
+    name: "Renamed weapon",
     type: "weapon",
     system: {
       proficiency: "blunt",
@@ -31,7 +31,7 @@ const system = () => ({
   }),
   calculate = (s = system(), items = [weapon()], options = {}) =>
     plan({ ...s, guardWeapons: ready(s, items) }, options);
-test("Guard requires actual appropriate proficiency, usable/readied equipment and legal grip, without feat or family-name substitutions", () => {
+test("Guard requires appropriate proficiency, usable/readied equipment and legal grip, without feat or family-name substitutions", () => {
   assert.equal(calculate().bonus, 2);
   for (const patch of [
     { equipped: false },

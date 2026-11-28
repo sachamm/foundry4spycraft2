@@ -19,7 +19,7 @@ export function fallDistancePlan(
     fallDistanceFeet > Number.MAX_SAFE_INTEGER
   )
     throw Error(
-      loc`The GC must confirm the actual nonnegative fall distance and whether the landing surface is soft or yielding.`
+      loc`The GC must confirm the nonnegative fall distance and whether the landing surface is soft or yielding.`
     );
   const names = system?.activeFeatNames;
   if (!Array.isArray(names) || names.some(n => typeof n !== "string" || !n.trim()))

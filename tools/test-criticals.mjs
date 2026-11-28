@@ -122,7 +122,7 @@ function message(patch = {}) {
     }
   };
 }
-test("document activation pays actual dice once, records the effect and prevents repeated activation", async () => {
+test("document activation pays dice once, records the effect and prevents repeated activation", async () => {
   const actor = new SpycraftActor(),
     msg = message();
   await actor.activateCritical(msg, success);
@@ -133,7 +133,7 @@ test("document activation pays actual dice once, records the effect and prevents
   assert.equal(actor.system.actionDice.value, 3);
 });
 
-test("actual injury activation quotes the live campaign policy and records its paid modifier", async () => {
+test("injury activation quotes the live campaign policy and records its paid modifier", async () => {
   const before = game.settings;
   game.settings = { get: (_id, key) => (key === "campaign" ? { qualities: ["bulletproof"] } : {}) };
   try {
@@ -400,7 +400,7 @@ test("distinct valid Grand Skill Mastery selections contribute their unnamed dis
     1
   );
 });
-test("actual free skill activation records the mastery source with no dice paid and failed updates remain retryable", async () => {
+test("free skill activation records the mastery source with no dice paid and failed updates remain retryable", async () => {
   const a = new SpycraftActor();
   a.system.actionDice.value = 0;
   a.system.skillFeatRules = [{ name: "Grand Skill Mastery", choice: "Techie", skill: "electronics" }];
@@ -447,7 +447,7 @@ test("every Basic Skill feat’s valid Grand mastery chain supplies only its map
   }
 });
 
-test("Most Lethal requires the earned Wheelman choice and actual vehicle-mount context; unrecorded platforms may be declared without overriding a recorded false", () => {
+test("Most Lethal requires the earned Wheelman choice and vehicle-mount context; unrecorded platforms may be declared without overriding a recorded false", () => {
   const system = { classOptionSelections: [{ classId: "wheelman", name: "Most Lethal" }] },
     mounted = { ...threat, attackContext: { vehicleMounted: true } };
   assert.equal(criticalPlan(system, mounted, { ...success, available: 0 }).cost, 0);

@@ -16,7 +16,7 @@ test("quick ranged Aim/action controls preserve explicit choices, use one field 
   assert.match(selected, /already taken separately/);
   assert.match(content({ attackAction: "autofire" }), /value="autofire" selected/);
 });
-test("input accepts only actual checkbox/action declarations, ignores bonus payloads and preserves missing legacy fields", () => {
+test("input accepts only checkbox/action declarations, ignores bonus payloads and preserves missing legacy fields", () => {
   assert.deepEqual(input({ aimed: true, attackAction: "standard", trained: true, accurized: { bonus: 99 } }), {
     aimed: true,
     attackAction: "standard"
@@ -68,7 +68,7 @@ function actor({ trained = true, melee = false, cqb = false } = {}) {
     {
       id: "weapon",
       uuid: "Actor.fatigue.Item.weapon",
-      name: "Actual owned weapon",
+      name: "Owned weapon",
       type: "weapon",
       system: {
         proficiency: melee ? "edged" : "rifle",
@@ -93,7 +93,7 @@ function actor({ trained = true, melee = false, cqb = false } = {}) {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual quick controller applies selected valid Aim and Standard Attack to both ordinary Aim math and ACC threat, with current training authoritative", async () => {
+test("quick controller applies selected valid Aim and Standard Attack to both ordinary Aim math and ACC threat, with current training authoritative", async () => {
   for (const [trained, aimed, threat, aimBonus] of [
     [true, true, 19, 1],
     [true, false, 20, 0],

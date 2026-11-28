@@ -214,7 +214,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("all three actual saves receive +8 only while Baffled and when resisting that condition", async () => {
+test("all three saves receive +8 only while Baffled and when resisting that condition", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });
   for (const key of ["fort", "ref", "will"]) {
@@ -229,7 +229,7 @@ test("all three actual saves receive +8 only while Baffled and when resisting th
   a.system.conditionContext.baffled = false;
   assert.equal((await a.rollSave("will", { resistingBaffled: true })).options.baffledSaveBonus, 0);
 });
-test("actual skill and Knowledge entries retain condition arithmetic in their roll receipts", async () => {
+test("skill and Knowledge entries retain condition arithmetic in their roll receipts", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });
   const s = await a.rollSkill("athletics", "str", { check: "power-lifting", ...options }),

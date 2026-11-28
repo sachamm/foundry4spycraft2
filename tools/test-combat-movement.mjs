@@ -105,7 +105,7 @@ test("only Standard Move can depart threatening adjacency with Combat Mobility, 
       assert.throws(() => combatMovementPlan(s, { ...input(), action, passesThreateningAdjacency: true }), /Stop/);
     }
 });
-test("movement declarations enforce actual Speed, posture, Run permissions, counted path cost and strict input types", () => {
+test("movement declarations enforce Speed, posture, Run permissions, counted path cost and strict input types", () => {
   const s = system();
   for (const distanceFeet of [-1, NaN, Infinity, "30", null, true])
     assert.throws(() => combatMovementPlan(s, { ...input(), distanceFeet }));
@@ -184,7 +184,7 @@ function actor() {
   response = null;
   return { type: "agent", isOwner: true, system: system() };
 }
-test("the actual movement checker parses route declarations, honors cancellation, and reads fresh Speed without mutating character state", async () => {
+test("the movement checker parses route declarations, honors cancellation, and reads fresh Speed without mutating character state", async () => {
   let a = actor(),
     before = structuredClone(a.system);
   assert.equal(await checkCombatMovement(a), null);
@@ -210,7 +210,7 @@ test("the actual movement checker parses route declarations, honors cancellation
   assert.equal(await checkCombatMovement(a), false);
 });
 
-test("the actual engine derives movement from the current legal feat set rather than a previous preparation", () => {
+test("the engine derives movement from the current legal feat set rather than a previous preparation", () => {
   const cls = {
       id: "test",
       type: "class",

@@ -199,7 +199,7 @@ test("successful sharing persists the selected source feats and blocks another s
   );
 });
 
-test("a lost recipient response reconciles its actual grant without creating a duplicate", async () => {
+test("a lost recipient response reconciles its grant without creating a duplicate", async () => {
   const { actor, first, input } = sharingContext();
   first.failAfter = true;
   await assert.rejects(actor.shareTemporaryFeats("professor", input), /response lost/);
@@ -214,7 +214,7 @@ test("a lost recipient response reconciles its actual grant without creating a d
   await actor.reviewTemporaryShare("professor", {
     confirmed: true,
     action: "finish",
-    note: "Actual first grant found; second never delivered"
+    note: "First grant found; second never delivered"
   });
   assert.equal(first.items.length, 1);
   assert.equal(first.calls, 1);
@@ -287,7 +287,7 @@ test("GC consumption review retains an undelivered recipient's selection without
   await actor.reviewTemporaryShare("professor", {
     confirmed: true,
     action: "consume",
-    note: "History uncertain; keep actual grants without issuing another"
+    note: "History uncertain; keep grants without issuing another"
   });
   assert.equal(first.items.length, 1);
   assert.equal(second.items.length, 0);

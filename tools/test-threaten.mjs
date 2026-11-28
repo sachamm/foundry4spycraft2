@@ -59,7 +59,7 @@ test("the ordinary Threaten injury requirement includes exactly5vitality or 1 wo
           assert.equal(!p.blockedReason, confirmed && (vp >= 5 || wp >= 1) && distance <= 30);
         }
 });
-test("CQB Mastery waives injury only with an actual held/readied ranged weapon, while Basics adds one+2gear source to either participant", () => {
+test("CQB Mastery waives injury only with a held/readied ranged weapon, while Basics adds one+2gear source to either participant", () => {
   for (const role of ["attacker", "defender"])
     for (const basics of [false, true])
       for (const mastery of [false, true])
@@ -153,7 +153,7 @@ const complete = () => ({
     conditionContext: {}
   }),
   rollInput = () => ({ ...input(), gearStatus: "available", synergySkill: "none" });
-test("both actual action plans use Wisdom and typed gear stacking before ordinary caps without changing other named checks", () => {
+test("both action plans use Wisdom and typed gear stacking before ordinary caps without changing other named checks", () => {
   for (const [key, c] of [
     ["intimidate", atk()],
     ["resolve", def()]
@@ -255,7 +255,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor dispatch offers both distinct action checks, parses numeric form values and revalidates sources before posting", async () => {
+test("Actor dispatch offers both distinct action checks, parses numeric form values and revalidates sources before posting", async () => {
   for (const [key, id] of [
     ["intimidate", "threaten"],
     ["resolve", "resist-threaten"]
@@ -279,7 +279,7 @@ test("actual Actor dispatch offers both distinct action checks, parses numeric f
     assert.throws(() => r.options.validateSkillContext(), /weapon|changed/i);
   }
 });
-test("actual Threaten dialogs expose both named checks and bounded participants without changing normal Coercion or Concentrate entry", async () => {
+test("Threaten dialogs expose both named checks and bounded participants without changing normal Coercion or Concentrate entry", async () => {
   const api = foundry.applications;
   let content = "";
   foundry.applications = {
@@ -353,7 +353,7 @@ test("Glint does not waive opponent, range, own Count, fixed-result or current-s
   changed.glintOfMadness = false;
   assert.equal(rollEvidenceMatches(e, { ...context, threaten: changed }), false);
 });
-test("actual Glint Threaten dispatch succeeds against a confirmed healthy opponent with no weapon and keeps the check as an ordinary half action", async () => {
+test("Glint Threaten dispatch succeeds against a confirmed healthy opponent with no weapon and keeps the check as an ordinary half action", async () => {
   const a = new SpycraftActor();
   a.system.activeFeatNames = ["Glint of Madness"];
   a.system.readiedRangedWeapons = [];

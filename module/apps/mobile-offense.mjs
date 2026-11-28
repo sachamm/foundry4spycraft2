@@ -64,7 +64,7 @@ export async function takeMobileOffense(actor, options = {}) {
         raw(standardAttackContextContent(actor)),
         {
           check: "moveConfirmed",
-          label: loc`A legal Standard Move is actually in progress and this final attack occurs at the declared point against its actual target now`
+          label: loc`A legal Standard Move is actually in progress and this final attack occurs at the declared point against its target now`
         },
         {
           note: loc`Set Single-Shot mode beforehand. No adjustments or other action combinations. Other class attack controls may be used with GC review of the Mobile Offense counter.`
@@ -83,7 +83,7 @@ export async function takeMobileOffense(actor, options = {}) {
     item = actor.items.get(input.weaponId);
   if (!opts) return null;
   if (JSON.stringify(expertiseCombatContext(actor)) !== clock)
-    throw new Error(loc`The Initiative Count changed. Review the actual move and attack point again.`);
+    throw new Error(loc`The Initiative Count changed. Review the move and attack point again.`);
   if (!finalWeaponReady(item)) throw new Error(loc`Choose an owned readied weapon.`);
   const preview = actor.weaponAttack(item, opts);
   if (
@@ -113,6 +113,6 @@ export async function takeMobileOffense(actor, options = {}) {
         JSON.stringify(actor.weaponAttack(w, opts)) !== signature
       );
     },
-    changedMessage: loc`The actual move, attack point, weapon or reserved use changed. Review it again.`
+    changedMessage: loc`The move, attack point, weapon or reserved use changed. Review it again.`
   });
 }

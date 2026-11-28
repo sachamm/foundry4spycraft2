@@ -371,7 +371,7 @@ test("RAW p.48: Soldier Fortunes of War grants DR at exactly levels 2,11,19 and 
   }
 });
 
-test("RAW pp.218–219: actual gear categories survive blank legacy weapon and armor fields", () => {
+test("RAW pp.218–219: gear categories survive blank legacy weapon and armor fields", () => {
   assert.equal(equipmentCategory({ type: "weapon", system: { gearCategory: "", pick: "CHA" } }), "W");
   assert.equal(equipmentCategory({ type: "armor", system: { pick: "CHA" } }), "S");
   assert.equal(equipmentCategory({ type: "gear", system: { gearCategory: " e " } }), "E");
@@ -698,7 +698,7 @@ test("complete charge/mine/raw-explosive catalogs retain every printed unit weig
   );
   assert.equal(entries.find(w => w.name === "Mine, anti-tank").errorThreat, "1–3/19–20");
 });
-test("explosive picks use Intelligence and their actual untrained penalty, never add Strength damage, and charge one pick for the complete undepleted bundle", () => {
+test("explosive picks use Intelligence and their untrained penalty, never add Strength damage, and charge one pick for the complete undepleted bundle", () => {
   const system = {
     bab: 1,
     abilities: { str: { mod: 8 }, dex: { mod: 1 }, int: { mod: 3 } },
@@ -790,7 +790,7 @@ test("Lady Luck’s Smile propagates both highest faces to ordinary boost, Gener
       }
     }
 });
-test("Lady Luck’s Smile follows a fixed bonus pool’s actual die instead of the career die and does not change dice per payment", () => {
+test("Lady Luck’s Smile follows a fixed bonus pool’s die instead of the career die and does not change dice per payment", () => {
   for (const careerDie of [4, 6, 8, 10, 12])
     for (const bold of [false, true]) {
       const s = {

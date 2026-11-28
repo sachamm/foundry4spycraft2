@@ -63,7 +63,7 @@ test("Combat Instincts uses an immediate off-Count reaction at exactly a five-po
   assert.throws(() => plan({ ...system(), activeFeatNames: [] }, clock(), check(), input()));
   assert.throws(() => plan(system(), { ...clock(), started: false }, check(), input()));
 });
-test("known flat-footed sources require actual GC timing review unless Uncanny Dodge V prevents the condition; free-action prohibitions remain authoritative", () => {
+test("known flat-footed sources require GC timing review unless Uncanny Dodge V prevents the condition; free-action prohibitions remain authoritative", () => {
   const s = system();
   s.conditionContext.flatFooted = true;
   assert.throws(() => plan(s, clock(), check(), input()), /timing/);
@@ -189,7 +189,7 @@ test("the real Actor/resource path posts exactly one final Standard Attack acros
   await take(a, input());
   assert.equal(game.messages.length, 2);
 });
-test("the next round never reuses an old miss; a new actual miss gets only that round’s single reaction", async () => {
+test("the next round never reuses an old miss; a new miss gets only that round’s single reaction", async () => {
   const a = actor();
   await take(a, input());
   a.participatingCombat.round = 3;

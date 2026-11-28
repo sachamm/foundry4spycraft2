@@ -717,7 +717,7 @@ test("the recovery calculator returns rates or cancels without changing health, 
 const originDefinitions = JSON.parse(
   await (await import("node:fs/promises")).readFile(new URL("../src/data/origins.json", import.meta.url), "utf8")
 );
-test("the full engine derives Fast Healing recovery from the actual Test Subject selection and updates rates on source removal", () => {
+test("the full engine derives Fast Healing recovery from the Test Subject selection and updates rates on source removal", () => {
   const subject = originDefinitions.specialties.find(o => o.name === "Test Subject"),
     origin = {
       id: "subject",
@@ -825,7 +825,7 @@ const awaitClassText = await (
   awaitFeatText = await (
     await import("node:fs/promises")
   ).readFile(new URL("../src/data/feats.json", import.meta.url), "utf8");
-test("Quick Healer applies only while its actual prerequisite-qualified feat is active and expires with a temporary mission grant", () => {
+test("Quick Healer applies only while its prerequisite-qualified feat is active and expires with a temporary mission grant", () => {
   const d = JSON.parse(awaitClassText),
     soldier = d.find(c => c.key === "soldier"),
     f = JSON.parse(awaitFeatText),

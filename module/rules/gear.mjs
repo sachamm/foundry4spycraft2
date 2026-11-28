@@ -490,7 +490,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     [
       140,
       trainedOnly?.evidence.trainedOnly
-        ? loc`Trained Only (TRO): this attack requires its actual operating proficiency (p.302).`
+        ? loc`Trained Only (TRO): this attack requires its operating proficiency (p.302).`
         : ""
     ],
     [150, accurized?.threatIncrease ? loc`Accurized (ACC): trained and aimed attack, threat range +1 (p.301).` : ""],

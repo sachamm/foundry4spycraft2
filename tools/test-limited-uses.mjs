@@ -289,7 +289,7 @@ test("Bright Idea preserves both alternatives and the chosen natural die; Practi
   assert.equal(result.data.flags.spycraft2.alternatives.length, 2);
   assert.equal(result.data.rolls.length, 2);
   assert.equal(result.data.rolls[0].dice[0].total, 3, "the preferred raw roll stays primary");
-  assert.equal(result.data.rolls[1].dice[0].total, 19, "the unchosen actual dice remain attached");
+  assert.equal(result.data.rolls[1].dice[0].total, 19, "the unchosen dice remain attached");
   outcomes = [1];
   const error = await actor.rollCheck("1d20 + @total", { total: 5 }, { practiceMakesPerfect: true, error: 1 });
   assert.equal(error.data.flags.spycraft2.rawTotal, 6);
@@ -569,7 +569,7 @@ test("Practice Makes Perfect preserves natural dice and errors for every d20 res
       }
     }
 });
-test("virtual focus restrictions exclude unrelated checks; changing the Practice source during RNG rejects the actual roll and altered evidence is rejected", async () => {
+test("virtual focus restrictions exclude unrelated checks; changing the Practice source during RNG rejects the roll and altered evidence is rejected", async () => {
   const { rollEvidence, rollEvidenceMatches } = await import("../module/rules/outcomes.mjs");
   const a = new SpycraftActor();
   a.items = new Map();

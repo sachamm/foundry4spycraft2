@@ -153,7 +153,7 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
       : null;
     if (net && !result)
       throw Error(
-        loc`The standard character's subdual Damage save was not recorded. Review its actual damage before retrying.`
+        loc`The standard character's subdual Damage save was not recorded. Review its damage before retrying.`
       );
     const applied = result?.damage ?? net;
     return {
@@ -186,7 +186,7 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
     criticalHit: context.critical,
     confirmed: true
   });
-  if (!record) throw Error(loc`The typed subdual event was not recorded. Review the actual damage before continuing.`);
+  if (!record) throw Error(loc`The typed subdual event was not recorded. Review the damage before continuing.`);
   return {
     line: loc`${record.newDamage} subdual damage recorded; roll any Fortitude save it calls for from the sheet.`,
     net: record.newDamage
@@ -210,7 +210,7 @@ async function sufferTypedLethal(
   const loss = await sufferLethal(actor, amount, hitContext);
   if (!loss)
     throw Error(
-      loc`Typed lethal damage was not recorded. Review the character's actual health and ownership before continuing.`
+      loc`Typed lethal damage was not recorded. Review the character's health and ownership before continuing.`
     );
   const lines = [
       loss?.standard
@@ -484,14 +484,14 @@ async function startAcid(
           window: { title: loc`Acid on armor` },
           rejectClose: false,
           ok: { label: loc`Continue to Reflex save` },
-          content: `<p>${loc`Keep the original coverage roll. Resolve the struck armor's actual Damage save against this acid, then declare its result; a failed save removes that armor's DR against this attack.`}</p><p>${amount} ${loc`acid before DR`}</p><label>${loc`Original AP`} <input type="number" name="armorPiercing" min="1" step="1" value="${Number.isSafeInteger(Number(armorPiercing)) ? Number(armorPiercing) : ""}" ${Number.isSafeInteger(Number(armorPiercing)) && Number(armorPiercing) >= 1 ? "readonly" : ""} required /></label><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${dr}" required /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmoredReduction}" required /></label><label>${loc`Actual armor save result`} <select name="outcome"><option value="passed">${loc`Armor saved; its DR applies`}</option><option value="failed">${loc`Armor failed; only non-armor DR applies`}</option></select></label><label><input type="checkbox" name="verified" /> ${loc`The GC confirms the armor's actual Damage save is resolved`}</label>`
+          content: `<p>${loc`Keep the original coverage roll. Resolve the struck armor's Damage save against this acid, then declare its result; a failed save removes that armor's DR against this attack.`}</p><p>${amount} ${loc`acid before DR`}</p><label>${loc`Original AP`} <input type="number" name="armorPiercing" min="1" step="1" value="${Number.isSafeInteger(Number(armorPiercing)) ? Number(armorPiercing) : ""}" ${Number.isSafeInteger(Number(armorPiercing)) && Number(armorPiercing) >= 1 ? "readonly" : ""} required /></label><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${dr}" required /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmoredReduction}" required /></label><label>${loc`Armor save result`} <select name="outcome"><option value="passed">${loc`Armor saved; its DR applies`}</option><option value="failed">${loc`Armor failed; only non-armor DR applies`}</option></select></label><label><input type="checkbox" name="verified" /> ${loc`The GC confirms the armor's Damage save is resolved`}</label>`
         });
       if (!outcome) return null;
       if (outcome.verified !== true || !["passed", "failed"].includes(outcome.outcome))
-        return refuse(loc`Confirm the armor's actual Damage save before applying this acid.`);
+        return refuse(loc`Confirm the armor's Damage save before applying this acid.`);
       if (outcome.armorPiercing != null) {
         if (!Number.isSafeInteger(Number(outcome.armorPiercing)) || Number(outcome.armorPiercing) < 1)
-          return refuse(loc`Confirm the acid's actual AP before the character's save.`);
+          return refuse(loc`Confirm the acid's AP before the character's save.`);
         if (
           Number.isSafeInteger(Number(armorPiercing)) &&
           Number(armorPiercing) >= 1 &&
@@ -510,7 +510,7 @@ async function startAcid(
         unarmoredReduction < 0 ||
         dr < unarmoredReduction
       )
-        return refuse(loc`Confirm the actual armored and non-armor DR remaining after AP.`);
+        return refuse(loc`Confirm the armored and non-armor DR remaining after AP.`);
       armorVerified = true;
       armorPresent = outcome.outcome === "passed";
       if (!armorPresent) dr = unarmoredReduction;
@@ -758,7 +758,7 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
           [entry]
         );
       const report = await post(actor, [
-        loc`${esc(original.label)}: remaining acid ${plan.source.damage}; actual damage suffered ${plan.source.suffered}.`,
+        loc`${esc(original.label)}: remaining acid ${plan.source.damage}; damage suffered ${plan.source.suffered}.`,
         ...(plan.source.suffered >= 25 && !plan.source.injuryChecked
           ? [loc`Its injury save is still owed, even if no acid remains.`]
           : [])
@@ -782,11 +782,11 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
           window: { title: loc`Next acid round` },
           rejectClose: false,
           ok: { label: loc`Apply round damage` },
-          content: `<p>${esc(original.label)}: ${original.damage} ${loc`acid before DR`}; AP ${ap}.</p><p>${loc`Confirm that the next round has started. Use the original attack's AP and struck layer; resolve any affected armor's Damage saves before counting its DR.`}</p><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${armorRelevant ? armored : unarmored}" required /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmored}" required /></label>${armorRelevant ? `<label><input type="checkbox" name="armorPresent" checked /> ${loc`The original armor still supplies DR against this attack`}</label><label><input type="checkbox" name="armorSaveVerified" /> ${loc`The GC confirms the affected armor's actual save result or removal`}</label>` : ""}<label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this is the next acid round and these are its actual defenses`}</label>`
+          content: `<p>${esc(original.label)}: ${original.damage} ${loc`acid before DR`}; AP ${ap}.</p><p>${loc`Confirm that the next round has started. Use the original attack's AP and struck layer; resolve any affected armor's Damage saves before counting its DR.`}</p><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${armorRelevant ? armored : unarmored}" required /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmored}" required /></label>${armorRelevant ? `<label><input type="checkbox" name="armorPresent" checked /> ${loc`The original armor still supplies DR against this attack`}</label><label><input type="checkbox" name="armorSaveVerified" /> ${loc`The GC confirms the affected armor's save result or removal`}</label>` : ""}<label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this is the next acid round and these are its defenses`}</label>`
         });
   if (!input) return null;
   if (input.confirmed !== true || (armorRelevant && input.armorSaveVerified !== true))
-    return refuse(loc`Confirm the next round and any affected armor's actual outcome before applying acid.`);
+    return refuse(loc`Confirm the next round and any affected armor's outcome before applying acid.`);
   const armorPresent = armorRelevant && input.armorPresent === true;
   const protection = {
       ...original.protection,
@@ -858,7 +858,7 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
       );
     if (overlaps)
       result.lines.push(
-        loc`Other damage events changed during this round. The GC must verify its actual health and ledger before reversing it.`
+        loc`Other damage events changed during this round. The GC must verify its health and ledger before reversing it.`
       );
     else {
       const entry = undoEntry(actor, before, acidStepSnapshot(actor, sourceId, attempt));
@@ -999,7 +999,7 @@ const total = check => Number(check?.effectiveTotal);
 function typedReflexDamage(save, succeeded, check, normalSuccessDamage) {
   if (!check?.evasionContext)
     throw Error(
-      loc`This Reflex result has no recorded Evasion policy. The GC must apply the verified original outcome by hand, then review and keep the actual effects.`
+      loc`This Reflex result has no recorded Evasion policy. The GC must apply the verified original outcome by hand, then review and keep the effects.`
     );
   return reflexDamagePlan(check, { damage: save.damage, normalSuccessDamage, succeeded, confirmed: true });
 }
@@ -1007,7 +1007,7 @@ function typedReflexDamage(save, succeeded, check, normalSuccessDamage) {
 function savedResistance(save) {
   if (!save.resistanceSource)
     throw Error(
-      loc`This damage save lacks its original resistance policy. Apply the verified original outcome by hand, then review and keep its actual effects.`
+      loc`This damage save lacks its original resistance policy. Apply the verified original outcome by hand, then review and keep its effects.`
     );
   return save.resistanceSource;
 }

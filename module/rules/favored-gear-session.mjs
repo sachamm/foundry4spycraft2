@@ -10,8 +10,7 @@ const current = system => system.favoredGearSessions?.[favoredPeriodKey(epoch(sy
 
 /** p.197: session-start differences use the item's actual Caliber and the mission's actual Caliber. */
 export function favoredGearSessionItems(system, items, missionCaliber) {
-  if (!validCaliber(missionCaliber))
-    throw Error(loc`Record the mission's actual Caliber (I–V) before settling Favored Gear.`);
+  if (!validCaliber(missionCaliber)) throw Error(loc`Record the mission's Caliber (I–V) before settling Favored Gear.`);
   const favored = selected(items),
     allowance = (system.activeFeatSelections ?? []).filter(f => f.name === "Favored Gear").length;
   if (favored.length > allowance) throw Error(loc`Each favored item needs its own active Favored Gear feat.`);
@@ -144,7 +143,7 @@ export function favoredGearLevelChoicePlan(
     saved = current(system),
     reset = system.sessionDiceReset;
   if (system.classLevels && Object.values(system.classLevels).reduce((sum, n) => sum + n, 0) !== level)
-    throw Error(loc`Finish the actual class progression before recording new-level favored items.`);
+    throw Error(loc`Finish the class progression before recording new-level favored items.`);
   if (
     !Number.isSafeInteger(level) ||
     level < 1 ||
@@ -207,7 +206,7 @@ export function favoredGearLevelChoicePlan(
     !Number.isSafeInteger(system.actionDice?.value) ||
     system.actionDice.value < 0
   )
-    throw Error(loc`Review the actual action-die balance and career die.`);
+    throw Error(loc`Review the action-die balance and career die.`);
   const before = saved?.items ?? [],
     retiredPools = [];
   const entries = rows.map(row => {
@@ -310,7 +309,7 @@ export function favoredGearReviewPlan(
     !reviewerId ||
     !Array.isArray(rows)
   )
-    throw Error(loc`The GC must record actual ordinary dice, each item's history and a review note.`);
+    throw Error(loc`The GC must record ordinary dice, each item's history and a review note.`);
   const favored = favoredGearReviewItems(system, items, missionCaliber);
   const saved = current(system);
   if (
@@ -330,7 +329,7 @@ export function favoredGearReviewPlan(
   for (const item of favored) {
     const row = rows.find(r => r.itemUuid === item.itemUuid);
     if (!(item.difference < 0 && !item.levelChoice ? ["pay", "forfeit"] : ["available", "forfeit"]).includes(row.mode))
-      throw Error(loc`Record ${item.name}'s actual paid, available or forfeited status.`);
+      throw Error(loc`Record ${item.name}'s paid, available or forfeited status.`);
     delete forfeits[favoredPeriodKey(item.itemUuid)];
     if (row.mode === "forfeit")
       forfeits[favoredPeriodKey(item.itemUuid)] = reviewForfeits[favoredPeriodKey(item.itemUuid)] = {
@@ -357,10 +356,10 @@ export function favoredGearReviewPlan(
     const row = rows.find(r => r.itemUuid === pool.itemUuid),
       upgraded = careerDie === 12 ? 6 : careerDie + 2;
     if (![careerDie, upgraded].includes(row.die))
-      throw Error(loc`Record the actual career die or its Fortune Favors the Bold improvement.`);
+      throw Error(loc`Record the career die or its Fortune Favors the Bold improvement.`);
     const granted = pool.baseCount * (careerDie === 12 && row.die === 6 ? 2 : 1);
     if (!Number.isSafeInteger(row.remaining) || row.remaining < 0 || row.remaining > granted)
-      throw Error(loc`Record ${pool.label}'s actual remaining dice from 0 to ${granted}.`);
+      throw Error(loc`Record ${pool.label}'s remaining dice from 0 to ${granted}.`);
     Object.assign(pool, { die: row.die, granted, remaining: row.remaining });
   }
   return {

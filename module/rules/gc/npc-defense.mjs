@@ -32,7 +32,7 @@ export function npcDefenseResult(delivery, rolls) {
     !Array.isArray(rolls) ||
     !rolls.length
   )
-    throw Error(loc`Review the NPC Defense delivery and its actual die results.`);
+    throw Error(loc`Review the NPC Defense delivery and its die results.`);
   const result = actionDieTotal(delivery.die, rolls, { explodeLow: delivery.explodeLow });
   if (
     !result.complete ||
@@ -40,7 +40,7 @@ export function npcDefenseResult(delivery, rolls) {
     !Number.isSafeInteger(result.total) ||
     !Number.isSafeInteger(delivery.startRound + result.total)
   )
-    throw Error(loc`Record the complete actual exploding die, ending with a non-exploding result.`);
+    throw Error(loc`Record the complete exploding die, ending with a non-exploding result.`);
   return {
     combatId: delivery.combatId,
     startRound: delivery.startRound,

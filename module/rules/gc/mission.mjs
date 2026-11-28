@@ -50,6 +50,32 @@ export function defaultMission() {
 }
 
 /**
+ * A mission's plan without anything a run left on it: the form a draft is kept in, and what a draft loads as.
+ * The team is kept, since most drafts are for the same agents.
+ */
+export function missionPlan(mission) {
+  const { recordId: _recordId, startedAt: _startedAt, ...plan } = { ...defaultMission(), ...mission };
+  return {
+    ...plan,
+    active: false,
+    ended: false,
+    threatLevel: null,
+    settlementFigures: null,
+    triumphMessageId: null,
+    reportPosted: false,
+    infractions: [],
+    scenesPlayed: 0,
+    standingPaid: {},
+    scriptedEvents: (plan.scriptedEvents ?? []).filter(entry => entry.source !== "liquidation"),
+    objectives: (plan.objectives ?? []).map(objective => ({ ...objective, complete: false })),
+    antagonists: (plan.antagonists ?? []).map(({ promoted: _promoted, ...antagonist }) => ({
+      ...antagonist,
+      encountered: false
+    }))
+  };
+}
+
+/**
  * What a session has already given an agent in starting-dice changes, from the stored flag. The flag was once just
  * the session id, with no amount: that reads as "adjusted, amount unknown" (change null), so nothing is given twice.
  * @returns {{change: number|null}|null} null when this session has given nothing yet

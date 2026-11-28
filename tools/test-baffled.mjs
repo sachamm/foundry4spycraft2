@@ -248,7 +248,7 @@ test("uncertain rollback holds the event for GC review, preserves changed effect
   a.beforeReceipt = null;
   const r = await reviewBaffledApplication(a, {
     disposition: "keep",
-    resolution: "Reviewed actual sources",
+    resolution: "Reviewed sources",
     confirmed: true
   });
   assert.equal(r.state, "reviewed");
@@ -308,7 +308,7 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("an unresolved event blocks actual skill/Knowledge resolution and Baffled resistance saves, while unrelated saves remain available", async () => {
+test("an unresolved event blocks skill/Knowledge resolution and Baffled resistance saves, while unrelated saves remain available", async () => {
   const system = computeAgent(
     {
       abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { base: 12 }])),

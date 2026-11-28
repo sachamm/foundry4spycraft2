@@ -27,7 +27,7 @@ test("Routine holds active Crossroads and unknown legacy types, keeps standard s
   delete system.campaignEffects.forbidCrossroads;
   assert.ok(subplotPlan(system, titles).active.includes(2));
 });
-test("Crossroads prerequisites use actual minimum level, explicitly completed standard stories and lower GC-confirmed titles", () => {
+test("Crossroads prerequisites use minimum level, explicitly completed standard stories and lower GC-confirmed titles", () => {
   for (const [index, [kind, title]] of Object.entries(Object.entries(titles))) {
     const previous = Object.keys(titles)[Number(index) - 1] ?? "";
     const system = {

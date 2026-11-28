@@ -115,7 +115,7 @@ test("only explicit ordinary recovery and actual-rest attestations qualify; malf
     /clock/
   );
 });
-test("actual eight-hour rest clears only Fatigued, restores stats, preserves health/dice and never refills a session or erases application history", async () => {
+test("eight-hour rest clears only Fatigued, restores stats, preserves health/dice and never refills a session or erases application history", async () => {
   const a = actor();
   assert.equal(await a.beginFatigueRest(), null);
   await begin(a);

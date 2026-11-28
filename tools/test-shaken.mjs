@@ -188,7 +188,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, i18n: { localize: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("the actual save entry forbids fixed Evasion results while Shaken and retains ordinary save penalties", async () => {
+test("the save entry forbids fixed Evasion results while Shaken and retains ordinary save penalties", async () => {
   const a = new SpycraftActor();
   a.type = "agent";
   a.isOwner = true;

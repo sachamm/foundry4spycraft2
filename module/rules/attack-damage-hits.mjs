@@ -59,7 +59,7 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
     !Number.isSafeInteger(r.defense) ||
     r.defense < 0
   )
-    throw Error(loc`Resolve the actual successful attack and weapon before rolling damage for its hits.`);
+    throw Error(loc`Resolve the successful attack and weapon before rolling damage for its hits.`);
   return {
     version: 1,
     actorUuid,

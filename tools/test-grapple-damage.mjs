@@ -22,7 +22,7 @@ const system = (strength = 2) => ({
   unarmed: { die: 4, extraDice: 1, damageBonus: strength + 3 },
   proficiencyTotals: { unarmed: { proficient: true }, edged: { proficient: true } }
 });
-test("Sprawl, Throw and Injure preserve their actual base damage and the extra Strength minimum", () => {
+test("Sprawl, Throw and Injure preserve their base damage and the extra Strength minimum", () => {
   for (const strength of [-4, -1, 0, 1, 4]) {
     const s = system(strength),
       injure = grappleDamagePlan(s, "injure"),
@@ -49,21 +49,18 @@ test("Sprawl, Throw and Injure preserve their actual base damage and the extra S
     "subdual"
   );
   assert.throws(() => grappleDamagePlan(system(), "throw", { weapon }), /standard unarmed/);
-  assert.throws(() => grappleDamagePlan(system(), "useWeapon"), /actual one-handed/);
+  assert.throws(() => grappleDamagePlan(system(), "useWeapon"), /one-handed/);
   weapon.system.sizeHands = "Medium/2h";
   assert.throws(() => grappleDamagePlan(system(), "injure", { weapon }), /one-handed/);
 });
 test("ordered benefit prerequisites reject a free weapon attack or damage after releasing its target", () => {
-  assert.throws(() => grappleBenefitEligibility(["useWeapon"], { loserStatuses: ["held"] }), /actual held or pinned/);
+  assert.throws(() => grappleBenefitEligibility(["useWeapon"], { loserStatuses: ["held"] }), /held or pinned/);
   assert.deepEqual(grappleBenefitEligibility(["pin", "useWeapon"], { loserStatuses: ["held"] }), [
     { heldTarget: true, pinnedTarget: false },
     { heldTarget: true, pinnedTarget: true }
   ]);
-  assert.throws(
-    () => grappleBenefitEligibility(["throw", "injure"], { loserStatuses: ["held"] }),
-    /actual held or pinned/
-  );
-  assert.throws(() => grappleBenefitEligibility(["breakPin"]), /actual held or pinned/);
+  assert.throws(() => grappleBenefitEligibility(["throw", "injure"], { loserStatuses: ["held"] }), /held or pinned/);
+  assert.throws(() => grappleBenefitEligibility(["breakPin"]), /held or pinned/);
 });
 
 test("Break Pin preserves Held, including a pin whose separate Held source is missing", () => {
@@ -73,7 +70,7 @@ test("Break Pin preserves Held, including a pin whose separate Held source is mi
   ]);
   assert.throws(
     () => grappleBenefitEligibility(["breakPin", "breakPin"], { winnerStatuses: ["pinned"] }),
-    /actual held or pinned/
+    /held or pinned/
   );
 });
 test("an unrestrained winner may free a reviewed third participant in order", () => {
@@ -84,10 +81,7 @@ test("an unrestrained winner may free a reviewed third participant in order", ()
   });
   assert.equal(result[0].recipientUuid, "Actor.ally");
   assert.equal(result[1].recipientUuid, "Actor.ally");
-  assert.throws(
-    () => grappleBenefitEligibility(["breakPin"], { recipients: [recipient] }),
-    /Confirm the actual recipient/
-  );
+  assert.throws(() => grappleBenefitEligibility(["breakPin"], { recipients: [recipient] }), /Confirm the recipient/);
   assert.throws(
     () =>
       grappleBenefitEligibility(["injure"], {
@@ -107,18 +101,18 @@ test("assisted release and opponent benefits share the same ordered participant 
     recipientsConfirmed: true
   };
   assert.equal(grappleBenefitEligibility(["breakPin", "injure"], context)[1].heldTarget, true);
-  assert.throws(() => grappleBenefitEligibility(["escape", "injure"], context), /actual held or pinned/);
+  assert.throws(() => grappleBenefitEligibility(["escape", "injure"], context), /held or pinned/);
   assert.throws(
     () =>
       grappleBenefitEligibility(["escape"], {
         recipients: [{ uuid: "Actor.free", statuses: [] }],
         recipientsConfirmed: true
       }),
-    /actual held or pinned/
+    /held or pinned/
   );
 });
 
-test("standard Grapple damage follows actual proficiency for PCs, ordinary NPCs, Non-Combatants and animals", () => {
+test("standard Grapple damage follows proficiency for PCs, ordinary NPCs, Non-Combatants and animals", () => {
   for (const [actorType, fields, kind, die] of [
     ["agent", { proficiencyTotals: { unarmed: { proficient: true } } }, "lethal", 4],
     ["agent", {}, "subdual", 3],
@@ -224,7 +218,7 @@ function fixture() {
   registry.set(source.uuid, source);
   return { actor, source };
 }
-test("each earned benefit reserves once, stores actual dice and restores deleted cards without RNG or a new application identity", async () => {
+test("each earned benefit reserves once, stores dice and restores deleted cards without RNG or a new application identity", async () => {
   const { actor, source } = fixture(),
     plan = grappleDamagePlan(actor.system, "sprawl");
   const proof = await reserveGrappleDamage(actor, source, 0, plan, {});
@@ -269,14 +263,14 @@ test("changed awards or recipes reject before dice; an unknown started roll stay
   await validateGrappleDamage(actor, proof, plan);
   await settleGrappleDamageRoll(actor, proof);
   assert.equal(actor.flags.spycraft2.grappleDamage[proof.key].state, "needsReview");
-  await assert.rejects(() => reviewGrappleDamage(actor, proof.key), /no saved actual dice/);
+  await assert.rejects(() => reviewGrappleDamage(actor, proof.key), /no saved dice/);
   await reviewGrappleDamage(actor, proof.key, {
     decision: "keep",
-    note: "GC checked actual effects; original dice unknown"
+    note: "GC checked effects; original dice unknown"
   });
   await assert.rejects(() => reserveGrappleDamage(actor, source, 0, plan, {}), /already has original/);
   source.flags.spycraft2.grappleBenefits.winnerUuid = "Actor.other";
-  assert.throws(() => grappleDamageAward(source, 1, actor.uuid), /actual winner/);
+  assert.throws(() => grappleDamageAward(source, 1, actor.uuid), /winner/);
 });
 
 test("animals cannot select equipment or second-opponent Grapple benefits, even with higher Intelligence and Augmented", () => {

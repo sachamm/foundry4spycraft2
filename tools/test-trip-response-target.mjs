@@ -24,7 +24,7 @@ const check = tripDefenseSkillChecks("acrobatics")[0],
     ...patch
   }),
   roll = (a, patch = {}) => a.rollSkill("acrobatics", "dex", { check: "resist-trip", ...input(patch) });
-test("observed incoming response binds actual attacker UUID/Size and combat while remaining available off own Count", () => {
+test("observed incoming response binds attacker UUID/Size and combat while remaining available off own Count", () => {
   const c = { ...clock(), turn: 1 },
     p = tripDefensePlan(state(), "acrobatics", check, input({ tripDefenseCombat: c }));
   assert.equal(p.blockedReason, "");
@@ -55,7 +55,7 @@ test("all 144 observed Size pairs validate exact reciprocal difference and ordin
       .evidence
   );
 });
-test("observed response requires actual valid clock and attacker fields while manual/legacy v1-v2 retain source checks", () => {
+test("observed response requires valid clock and attacker fields while manual/legacy v1-v2 retain source checks", () => {
   for (const patch of [
     { tripDefenseCombat: null },
     { tripOpponentUuid: 5 },
@@ -72,7 +72,7 @@ test("observed response requires actual valid clock and attacker fields while ma
   assert.doesNotThrow(() => validateTripDefenseProof(state(), old, opts));
   assert.throws(() => validateTripDefenseProof({ ...state(), size: "Large" }, p, opts), /changed/);
 });
-test("actual picker ignores fabricated selected name/Size, rejects self/unseen/foreign documents and leaves other uses alone", () => {
+test("picker ignores fabricated selected name/Size, rejects self/unseen/foreign documents and leaves other uses alone", () => {
   const a = actor(),
     v = tripDefenseTargetInput(input({ tripOpponentName: "Fake", tripOpponentSize: "Vast" }), a, {
       key: "acrobatics",
@@ -90,7 +90,7 @@ test("actual picker ignores fabricated selected name/Size, rejects self/unseen/f
     tripOpponentSize: null
   });
 });
-test("actual Actor records authoritative opponent and clock with distinct Great Sword defensive source", async () => {
+test("Actor records authoritative opponent and clock with distinct Great Sword defensive source", async () => {
   const a = actor("Great Sword Basics");
   a.clock.turn = 1;
   const m = await roll(a, {
@@ -108,7 +108,7 @@ test("actual Actor records authoritative opponent and clock with distinct Great 
   assert.equal(c.tripAttack, null);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("actual selected attacker Size, availability, own Size and combat changes during RNG reject without posting", async () => {
+test("selected attacker Size, availability, own Size and combat changes during RNG reject without posting", async () => {
   for (const kind of ["targetSize", "targetGone", "ownSize", "round", "turn"]) {
     const a = actor("Great Sword Basics"),
       n = game.messages.length;
@@ -167,7 +167,7 @@ test("new response fields remain immutable and cannot be stripped to accept an o
     false
   );
 });
-test("actual manual response remains available without a recorded opponent while invalid selected forms draw no dice", async () => {
+test("manual response remains available without a recorded opponent while invalid selected forms draw no dice", async () => {
   const a = actor();
   let draws = 0;
   controls.draw = async () => draws++;

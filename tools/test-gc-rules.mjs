@@ -891,3 +891,32 @@ test("the antagonist dialog's line says what the row adds, by the report's own a
   assert.match(antagonistPreview({ xp: 30, full: true, scenes: 2 }), /Adds 600 XP: 300 for each of 2/);
   assert.match(antagonistPreview({ xp: NaN }), /Enter the NPC's XP/);
 });
+
+test("a mission draft keeps the plan and none of a run's results", async () => {
+  const { missionPlan, defaultMission } = await import("../module/rules/gc/mission.mjs");
+  const plan = missionPlan({
+    ...defaultMission(),
+    name: "Glass Wake",
+    caliber: 3,
+    active: true,
+    threatLevel: 7,
+    recordId: "r1",
+    startedAt: 5,
+    scenesPlayed: 4,
+    standingPaid: { a: {} },
+    infractions: [{ actor: "a" }],
+    team: ["a"],
+    objectives: [{ name: "Get in", complete: true }],
+    antagonists: [{ name: "Vane", encountered: true, promoted: true }],
+    scriptedEvents: [{ source: "liquidation" }, { source: "gc", name: "Storm" }]
+  });
+  assert.deepEqual(
+    [plan.name, plan.caliber, plan.active, plan.threatLevel, plan.scenesPlayed, plan.team],
+    ["Glass Wake", 3, false, null, 0, ["a"]]
+  );
+  assert.deepEqual(plan.objectives, [{ name: "Get in", complete: false }]);
+  assert.deepEqual(plan.antagonists, [{ name: "Vane", encountered: false }]);
+  assert.deepEqual(plan.scriptedEvents, [{ source: "gc", name: "Storm" }]);
+  assert.deepEqual([plan.infractions, plan.standingPaid], [[], {}]);
+  assert.equal("recordId" in plan || "startedAt" in plan, false);
+});

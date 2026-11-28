@@ -65,7 +65,7 @@ test("invalid selections, non-PCs, absent quality and unconfirmed Intel cannot g
   assert.deepEqual(cakewalkSelectionState(s).selected, []);
 });
 
-test("selected skills reduce actual errors and taking-10 time; other skills, missions and taking 20 are unchanged", () => {
+test("selected skills reduce errors and taking-10 time; other skills, missions and taking 20 are unchanged", () => {
   const s = state(),
     options = { gearStatus: "available", synergySkill: "none" };
   s.cakewalkSkills = cakewalkSelectionPlan(s, input(["acrobatics"]));

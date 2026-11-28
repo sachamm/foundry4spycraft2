@@ -46,7 +46,7 @@ test("quick and slow preparation preserve the detailed skill’s separate time, 
   assert.throws(() => ambushCheckPlan(state(), "tactics", check, { ambushPreparation: "instant" }));
   assert.throws(() => ambushCheckPlan(state(), "tactics", check, { ambushRole: "observer" }));
 });
-test("Basics grants Cross-Check only for the actual Ambush leader/helper; a declaration cannot invent the feat", () => {
+test("Basics grants Cross-Check only for the Ambush leader/helper; a declaration cannot invent the feat", () => {
   for (const owned of [false, true])
     for (const ambushRole of ["", "leader", "helper"]) {
       const s = state();

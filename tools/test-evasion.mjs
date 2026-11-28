@@ -177,7 +177,7 @@ test("a source-defined damage-reducing Reflex save survives a dialog that omits 
   assert.equal(ordinary.flags.spycraft2.evasionContext.reflexReducesDamage, false);
 });
 
-test("actual saving throws retain Blockbuster policy independently of later campaign changes", async () => {
+test("saving throws retain Blockbuster policy independently of later campaign changes", async () => {
   const settings = game.settings;
   game.settings = { get: (_id, key) => (key === "campaign" ? { qualities: ["blockbuster"] } : {}) };
   try {
@@ -279,7 +279,7 @@ test("direct nonrandom-save calls cannot bypass source/check-kind restrictions, 
   assert.equal(await a.rollSave("ref", { askContext: true }), null);
 });
 
-test("actual Reflex rolls add ordinary cover once to existing save modifiers, with no bonus for effects on this side or other saves", async () => {
+test("Reflex rolls add ordinary cover once to existing save modifiers, with no bonus for effects on this side or other saves", async () => {
   const a = actor(),
     cover = { personalCover: 2, sceneryCover: 1, effectBeyondCover: true },
     before = structuredClone(a.system);

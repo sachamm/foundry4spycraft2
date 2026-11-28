@@ -45,7 +45,7 @@ test("critical hits force DC16 below the first threshold or add four to the high
       if (!p.tier) assert.equal(p.failureOutcome, null);
     }
 });
-test("subdual lists the actual base knockout durations and separate failure-margin multiplier; zero thresholds remain bounded", () => {
+test("subdual lists the base knockout durations and separate failure-margin multiplier; zero thresholds remain bounded", () => {
   for (const [tier, duration] of ["1 round", "1 minute", "1 hour", "1 day", "1 week"].entries()) {
     const p = plan(system(), { ...input, kind: "subdual", newDamage: (tier + 1) * 10 + 1 });
     assert.equal(p.knockoutBase, duration);
@@ -58,7 +58,7 @@ test("subdual lists the actual base knockout durations and separate failure-marg
     assert.equal(plan(sys, { ...input, kind, newDamage: 1 }).dc, 28);
   }
 });
-test("actual prepared Iron Will thresholds include both derived +3 bonuses rather than using unmodified Wisdom/Constitution", () => {
+test("prepared Iron Will thresholds include both derived +3 bonuses rather than using unmodified Wisdom/Constitution", () => {
   const classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
     feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
     cls = classes.find(c => c.key === "soldier"),
@@ -162,7 +162,7 @@ function setup(request) {
   };
 }
 const request = { kind: "stress", currentDamage: "10", newDamage: "18", confirmed: true, criticalHit: false };
-test("the actual Main preview resolves the printed stress example and presents the separate subdual knockout formula without changing resources", async () => {
+test("the Main preview resolves the printed stress example and presents the separate subdual knockout formula without changing resources", async () => {
   let a = setup(request),
     before = structuredClone(a.system),
     p = await checkAccumulatedDamage(a);
@@ -250,7 +250,7 @@ function ledgerActor() {
     }
   };
 }
-const review = { stress: 0, subdual: 0, note: "GC checked actual totals", confirmed: true },
+const review = { stress: 0, subdual: 0, note: "GC checked totals", confirmed: true },
   damage = { source: "attack-one", kind: "stress", newDamage: 13, confirmed: true };
 test("legacy damage is never assumed zero; an explicit owning-GC baseline has an auditable revision and can be corrected without pending saves", async () => {
   const a = ledgerActor();
@@ -266,7 +266,7 @@ test("legacy damage is never assumed zero; an explicit owning-GC baseline has an
   assert.equal(a.system.accumulatedDamage.revision, 2);
   assert.equal(Object.keys(a.flags.spycraft2.damageLedgerReviews).length, 2);
 });
-test("two actual events update separate totals and retain separate ordered save receipts without changing health, dice or conditions", async () => {
+test("two events update separate totals and retain separate ordered save receipts without changing health, dice or conditions", async () => {
   const a = ledgerActor();
   await reviewDamageLedger(a, { ...review, stress: 12, subdual: 14 });
   const before = structuredClone(a.system),

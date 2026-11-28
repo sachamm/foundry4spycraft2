@@ -39,7 +39,7 @@ const hide = cfg.skills.sneak.checks.find(c => c.id === "hide"),
     hideCircumstancesConfirmed: true,
     ...patch
   });
-test("confirmed crowd chooses the correct actual skill row regardless of the manual attribute, before a real Schemer substitution", () => {
+test("confirmed crowd chooses the correct skill row regardless of the manual attribute, before a real Schemer substitution", () => {
   const s = state();
   s.skillTotals.sneak.totals = [
     { ability: "dex", total: 10 },
@@ -87,7 +87,7 @@ test("only the declared Hide scope receives crowd/permission proof and no cap, e
       resolveKnowledgeCheck(state(), { skill }).total
     );
 });
-test("actual failed hiding-place and known-location gates block; disabled retained circumstances preserve ordinary selected attributes", () => {
+test("failed hiding-place and known-location gates block; disabled retained circumstances preserve ordinary selected attributes", () => {
   const s = state(["Ghost Mastery"]);
   assert.match(resolveSkillCheck(s, "sneak", hide, input({ hideApparentPlace: false })).blockedReason, /Supremacy/);
   s.activeFeatNames = ["Ghost Supremacy"];
@@ -166,7 +166,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor parses population, overrides the manual row with confirmed crowd and records authoritative proof", async () => {
+test("Actor parses population, overrides the manual row with confirmed crowd and records authoritative proof", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -213,7 +213,7 @@ test("real RNG source, population and observer-opportunity changes reject withou
   }
   hook = async () => {};
 });
-test("replacement validates the current permission and actual base/substituted attribute before RNG", async () => {
+test("replacement validates the current permission and base/substituted attribute before RNG", async () => {
   const a = new SpycraftActor(),
     r = resolveSkillCheck(a.system, "sneak", hide, input({ hideApparentPlace: false })),
     scope = {

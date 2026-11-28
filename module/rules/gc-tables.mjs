@@ -11239,7 +11239,8 @@ export const GC_DATA = {
    "summary": "Explosion blast increments are tripled. A player character whose successful save would halve damage or an effect ignores it completely instead. Interrupted range increments no longer raise explosion damage.",
    "effects": {
     "blastIncrementMultiplier": 3,
-    "ignoreSuccessfulHalfSave": true
+    "ignoreSuccessfulHalfSave": true,
+    "noContainedBlastBonus": true
    }
   },
   {

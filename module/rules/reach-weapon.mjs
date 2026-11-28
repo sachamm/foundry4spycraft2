@@ -56,7 +56,7 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
       c.superseded ||
       stable(c.attackContext?.reach) !== stable(proof)
     )
-      throw Error(loc`Use the actual owned unresolved Reach attack for its original replacement.`);
+      throw Error(loc`Use the owned unresolved Reach attack for its original replacement.`);
     // Training/quality guards still apply normally; the earned feat waiver is temporal.
     const s = { ...actor.system, activeFeatNames: proof.polearmWaiver ? ["Polearm Basics"] : [] },
       p = reachWeaponPlan(s, weapon, {
@@ -68,7 +68,7 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
         geometryConfirmed: proof.geometryConfirmed
       });
     if (p.blocked || stable(p.evidence) !== stable(proof))
-      throw Error(loc`The original Reach weapon or actual training changed before replacement.`);
+      throw Error(loc`The original Reach weapon or training changed before replacement.`);
     return;
   }
   const c = context.attackContext ?? {},
@@ -87,7 +87,7 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
       (!p.evidence.geometryConfirmed || p.evidence.adjacent === null)) ||
     stable(p.evidence) !== stable(proof)
   )
-    throw Error(loc`The actual Reach weapon, training, polearm feat or confirmed geometry changed before posting.`);
+    throw Error(loc`The Reach weapon, training, polearm feat or confirmed geometry changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

@@ -39,7 +39,7 @@ const system = (trained = true) => ({
     recoil: 0
   }),
   attack = (s = system(), w = weapon(), opts = {}) => weaponAttack(s, w, cfg, "agent", opts);
-test("all ten actual catalog TRO weapons block untrained attacks and permit actual training using their proper source proficiency", () => {
+test("all ten catalog TRO weapons block untrained attacks and permit training using their proper source proficiency", () => {
   const rows = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons.filter(w =>
       /\bTRO\b/.test(w.qualities)
     ),
@@ -87,12 +87,12 @@ test("ordinary untrained attacks retain their normal penalty and TRO does not in
   assert.equal(attack(system(), tro).total, attack(system(), plain).total);
 });
 function sourceActor(w = weapon(), s = system()) {
-  const item = { id: w.id, name: "Actual weapon", type: "weapon", system: w },
+  const item = { id: w.id, name: "Weapon", type: "weapon", system: w },
     items = [item];
   items.get = id => items.find(i => i.id === id);
   return { type: "agent", system: s, items };
 }
-test("actual launcher-mode proficiency decides TRO permission, and owned-source validation never substitutes a different trained proficiency", () => {
+test("launcher-mode proficiency decides TRO permission, and owned-source validation never substitutes a different trained proficiency", () => {
   const a = sourceActor({ ...weapon("TRO"), proficiency: "tactical", weaponCategory: "grenadeLauncher", range: 50 }),
     direct = attack(a.system, a.items[0].system),
     indirect = attack(a.system, a.items[0].system, { indirectFire: true });
@@ -154,7 +154,7 @@ function actor(trained = true, qualities = "FIN, TRO") {
     {
       id: "weapon",
       uuid: "Actor.fatigue.Item.weapon",
-      name: "Actual owned weapon",
+      name: "Owned weapon",
       type: "weapon",
       system: weapon(qualities)
     }
@@ -164,7 +164,7 @@ function actor(trained = true, qualities = "FIN, TRO") {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual Actor blocks an untrained TRO attack before RNG or posting despite a forged training flag, then records the actual trained source", async () => {
+test("Actor blocks an untrained TRO attack before RNG or posting despite a forged training flag, then records the trained source", async () => {
   let a = actor(false);
   posts = [];
   rolls = 0;
@@ -179,7 +179,7 @@ test("actual Actor blocks an untrained TRO attack before RNG or posting despite 
   assert.equal(m.flags.spycraft2.attackContext.trainedOnly.weaponId, "weapon");
   assert.match(m.flags.spycraft2.baseFlavor, /Trained Only/);
 });
-test("actual RNG TRO quality gain/loss, training gain/loss and owned-source proficiency/category/identity changes block stale posting", async () => {
+test("RNG TRO quality gain/loss, training gain/loss and owned-source proficiency/category/identity changes block stale posting", async () => {
   for (const change of ["troGain", "troLoss", "trainingGain", "trainingLoss", "proficiency", "category", "removed"]) {
     const a = actor(
       !["troGain", "trainingGain"].includes(change),

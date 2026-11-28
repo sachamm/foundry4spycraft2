@@ -78,7 +78,7 @@ export function meleeFirePlan(system, weapon, { firingOutOfMelee = false, firing
   const ranged = cqbRangedWeapon(weapon);
   if (!ranged) return { applies: false, attackPenalty: 0, errorIncrease: 0, notes: [] };
   if ([firingOutOfMelee, firingIntoMelee].some(v => typeof v !== "boolean"))
-    throw new Error(loc`Declare into/out-of-melee firing with the actual checkboxes.`);
+    throw new Error(loc`Declare into/out-of-melee firing with the checkboxes.`);
   const basics = system.activeFeatNames?.includes("CQB Basics") === true,
     mastery = system.activeFeatNames?.includes("CQB Mastery") === true,
     outPenalty = firingOutOfMelee && !basics,
@@ -157,7 +157,7 @@ rollPipeline.register({
     if (!needsCQB) return null;
     const distanceFeet = enteredDistance(entered.distanceFeet);
     if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-      throw new Error(loc`Enter the actual finite nonnegative CQB attack distance.`);
+      throw new Error(loc`Enter the finite nonnegative CQB attack distance.`);
     return { distanceFeet, targetOpponentConfirmed: entered.targetOpponentConfirmed === true };
   }
 });

@@ -157,7 +157,7 @@ function reset() {
   warnings = [];
   game.user.isGM = true;
 }
-test("actual skill workflow exhausts Scientist and Field Analyst independently, chooses two dice once and records which pool paid", async () => {
+test("skill workflow exhausts Scientist and Field Analyst independently, chooses two dice once and records which pool paid", async () => {
   reset();
   const a = new SpycraftActor();
   for (let i = 0; i < 6; i++) await a.rollSkill("electronics", "int", { gearStatus: "available", ...input });

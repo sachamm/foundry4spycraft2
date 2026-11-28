@@ -21,7 +21,7 @@ export function disarmResponsePlan(
   if (context?.role !== "defender") return empty;
   const reject = reason => ({ ...empty, active: true, blocked: true, reason });
   if (action !== "standard" || typeof trained !== "boolean" || typeof ranged !== "boolean")
-    return reject(loc`Resist Disarm uses the actual opposed Standard Attack check.`);
+    return reject(loc`Resist Disarm uses the opposed Standard Attack check.`);
   if (
     context.confirmed !== true ||
     context.lineOfSightConfirmed !== true ||
@@ -37,7 +37,7 @@ export function disarmResponsePlan(
     );
   const state = system.disarmWeapons;
   if (!state || state.version !== 1 || !Array.isArray(state.weapons) || state.blockedReason)
-    return reject(state?.blockedReason || loc`Prepare the actual held weapons before resisting Disarm.`);
+    return reject(state?.blockedReason || loc`Prepare the held weapons before resisting Disarm.`);
   const target = state.weapons.find(w => w.id === weapon.id),
     ownSize = disarmWeaponSize(system, weapon);
   if (
@@ -54,9 +54,9 @@ export function disarmResponsePlan(
   let opponentSize = DISARM_SIZES.indexOf(context.opponentWeaponSize);
   if (context.opponentWeaponSize === "Unarmed") {
     const body = DISARM_SIZES.indexOf(context.opponentCharacterSize);
-    if (body < 0 || context.incomingRanged) return reject(loc`Confirm the actual Size of an unarmed melee attacker.`);
+    if (body < 0 || context.incomingRanged) return reject(loc`Confirm the Size of an unarmed melee attacker.`);
     opponentSize = body - 2;
-  } else if (opponentSize < 0) return reject(loc`Confirm the incoming attacker’s actual weapon Size.`);
+  } else if (opponentSize < 0) return reject(loc`Confirm the incoming attacker’s weapon Size.`);
   let axeBasics, fencingBasics;
   try {
     axeBasics = axeDisarmPlan(system, { ranged });

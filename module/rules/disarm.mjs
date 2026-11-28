@@ -46,7 +46,7 @@ export function disarmAttackPlan(
   const opponentSize = DISARM_SIZES.indexOf(context.opponentWeaponSize),
     ownSize = disarmWeaponSize(system, weapon);
   if (opponentSize < 0 || ownSize === null)
-    return reject(loc`Confirm both actual weapon Sizes before making the Disarm check.`);
+    return reject(loc`Confirm both weapon Sizes before making the Disarm check.`);
   let axeBasics, fencingBasics;
   try {
     axeBasics = axeDisarmPlan(system, { ranged });

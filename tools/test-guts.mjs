@@ -100,7 +100,7 @@ test("only Forced March, Power Lifting and Speed Push receive the +4 character-o
       }
   }
 });
-test("actual fatigue application keeps a Guts character Fatigued and a second incoming source still escalates to ordinary Exhausted penalties", async () => {
+test("fatigue application keeps a Guts character Fatigued and a second incoming source still escalates to ordinary Exhausted penalties", async () => {
   game.time.worldTime = 0;
   const a = makeFatigueActor();
   a.items.push(structuredClone(guts));

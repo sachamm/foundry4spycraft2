@@ -127,12 +127,12 @@ test("an interrupted effect requires explicit GC verification before retrying th
   assert.deepEqual(f.calls, ["confirm", "finish", "failure", "applied"]);
 });
 
-test("GC keeps actual interrupted effects and dice without replay, and incomplete release proof is refused", async () => {
+test("GC keeps interrupted effects and dice without replay, and incomplete release proof is refused", async () => {
   const f = fixture({ resolved: true, successConfirmed: false });
   let actualDice = 0;
   hazardSaveResolvers.set("resolution-test", async () => {
     actualDice++;
-    throw Error("result lost after actual dice");
+    throw Error("result lost after dice");
   });
   await assert.rejects(resolveHazardSave(f.actor, f.message), /result lost/);
   await assert.rejects(resolveHazardSave(f.actor, f.message), /already started/);
@@ -141,13 +141,13 @@ test("GC keeps actual interrupted effects and dice without replay, and incomplet
       decision: "release",
       noEffects: true,
       noDice: false,
-      note: "Actual dice happened."
+      note: "Dice happened."
     }),
     /both no effects and no dice/
   );
   await reviewHazardResolution(f.actor, f.message, {
     decision: "keep",
-    note: "Verified and retained the actual dice and outcome."
+    note: "Verified and retained the dice and outcome."
   });
   assert.equal(actualDice, 1);
   assert.equal(f.check.hazardSave.resolved, true);
@@ -240,7 +240,7 @@ test("interrupted hazard evidence seals the original Evasion policy", async () =
   f.check.evasionContext.grade = 1;
   await reviewHazardResolution(f.actor, f.message, {
     decision: "keep",
-    note: "Original policy restored; actual effects retained"
+    note: "Original policy restored; effects retained"
   });
   assert.equal(f.check.hazardSave.resolved, true);
 });
@@ -256,7 +256,7 @@ test("legacy completed hazard receipts still repair cards without replaying effe
   assert.equal(f.calls.filter(c => c === "failure").length, 1);
 });
 
-test("an owning GC can retain actual interrupted effects after deletion of the original card", async () => {
+test("an owning GC can retain interrupted effects after deletion of the original card", async () => {
   const f = fixture({ resolved: true, successConfirmed: false });
   f.actor.system = {};
   let dice = 0;
@@ -279,7 +279,7 @@ test("an owning GC can retain actual interrupted effects after deletion of the o
     game.user.isGM = true;
     const result = await reviewHazardResolution(f.actor, "hazard1", {
       decision: "keep",
-      note: "Verified actual dice and effects after source deletion"
+      note: "Verified dice and effects after source deletion"
     });
     assert.equal(result.state, "complete");
     assert.equal(result.reviews.at(-1).sourceMissing, true);
@@ -325,7 +325,7 @@ test("a review selected from the sheet uses the original card when it still exis
   await assert.rejects(resolveHazardSave(f.actor, f.message), /interrupted/);
   game.messages = new Map([[f.message.id, f.message]]);
   try {
-    await reviewHazardResolution(f.actor, "hazard1", { decision: "keep", note: "Retained actual outcome" });
+    await reviewHazardResolution(f.actor, "hazard1", { decision: "keep", note: "Retained outcome" });
     assert.equal(f.check.hazardSave.resolved, true);
     assert.equal(f.actor.flags.spycraft2.hazardResolutions.hazard1.reviews.at(-1).sourceMissing, false);
   } finally {

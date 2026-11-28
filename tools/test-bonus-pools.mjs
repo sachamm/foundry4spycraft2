@@ -853,7 +853,7 @@ function checkForMaster() {
     actionDiceAllowed: true
   };
 }
-test("actual competing Master Plan activations grant once with zero ordinary dice and do not award XP or GC dice", async () => {
+test("competing Master Plan activations grant once with zero ordinary dice and do not award XP or GC dice", async () => {
   const a = masterActor();
   assert.equal(await a.activateMasterPlan({ freeActionConfirmed: false }), false);
   await Promise.all([activateMaster(a), activateMaster(a)]);
@@ -867,7 +867,7 @@ test("actual competing Master Plan activations grant once with zero ordinary dic
   assert.equal(a.system.xp, 10);
   assert.equal(messages.filter(m => m.flags?.spycraft2?.masterPlanPoolId).length, 1);
 });
-test("actual Master Plan dice boost a recorded result without conversion to the ordinary career die or ordinary balance", async () => {
+test("Master Plan dice boost a recorded result without conversion to the ordinary career die or ordinary balance", async () => {
   const a = masterActor(),
     pool = await activateMaster(a),
     msg = new Message({ flags: { spycraft2: checkForMaster() } });

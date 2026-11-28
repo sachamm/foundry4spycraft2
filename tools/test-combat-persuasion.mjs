@@ -180,7 +180,7 @@ test("a failed persuasion leaves the opposing side eligible; its first success b
   assert.equal(f.record().winner, "Other");
   await assert.rejects(f.reserve(), /already been persuaded/);
 });
-test("Adversarial requires an actual Triumph result, not a checked box or ordinary success", async () => {
+test("Adversarial requires a Triumph result, not a checked box or ordinary success", async () => {
   for (const total of [74, 75]) {
     const f = fixture({ grade: "adversarial", total }),
       { message } = await f.begin();
@@ -193,7 +193,7 @@ test("disposition is captured when the side declares its attempt", async () => {
   f.npc.system.disposition.base = "hostile";
   assert.equal((await settleCombatPersuasion(f.npc, message)).dc, 30);
 });
-test("the recorded campaign DC policy changes the actual persuasion outcome", async () => {
+test("the recorded campaign DC policy changes the persuasion outcome", async () => {
   const f = fixture({ total: 29 }),
     { message } = await f.begin();
   message.flags.spycraft2.campaignSkillDCPolicy = { version: 1, skillDC: -5, skillDCMinimum: 10, medicineDC: 0 };
@@ -201,11 +201,11 @@ test("the recorded campaign DC policy changes the actual persuasion outcome", as
   assert.equal(result.success, true);
   assert.equal(result.dc, 25);
 });
-test("a cooperative helper cannot replace the actual leader's persuasion result", async () => {
+test("a cooperative helper cannot replace the leader's persuasion result", async () => {
   const f = fixture(),
     { message } = await f.begin();
   message.flags.spycraft2.cooperative = { role: "helper" };
-  await assert.rejects(settleCombatPersuasion(f.npc, message), /actual Impress/);
+  await assert.rejects(settleCombatPersuasion(f.npc, message), /Impress/);
 });
 test("a posting callback returning no result cannot reopen an already posted claim", async () => {
   const f = fixture(),
@@ -279,7 +279,7 @@ test("a rejected settlement can retry its closed check with no fresh roll", asyn
   await settleCombatPersuasion(f.npc, message);
   assert.equal(f.rolls(), 1);
 });
-test("wrong target, actor, combat, skill, claim, superseded or missing actual roll evidence is rejected", async () => {
+test("wrong target, actor, combat, skill, claim, superseded or missing roll evidence is rejected", async () => {
   for (const mutate of [
     m => {
       m.flags.spycraft2.combatPersuasion.npcUuid = "Actor.other";
@@ -335,7 +335,7 @@ test("changed claim identity during check closure cannot recruit the NPC", async
     m.flags.spycraft2.combatPersuasion = { ...m.flags.spycraft2.combatPersuasion, id: "different" };
     return m;
   };
-  await assert.rejects(settleCombatPersuasion(f.npc, message), /actual Impress/);
+  await assert.rejects(settleCombatPersuasion(f.npc, message), /Impress/);
   assert.equal(f.record().winner, undefined);
 });
 test("PC targets, villains, unstarted combats and unconfirmed declarations cannot consume attempts", async () => {

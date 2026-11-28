@@ -32,14 +32,14 @@ test("blast path review preserves ring attenuation, excludes blocked paths and r
     assert.equal(validBlastExposureReview({ ...plan, ...change }), false);
 });
 
-test("blast geometry requires actual confirmation, unique targets and evidence for breached cover", () => {
+test("blast geometry requires confirmation, unique targets and evidence for breached cover", () => {
   const target = { uuid: "Actor.target", distanceFeet: 5 };
   assert.throws(() => blastExposurePlan(40, [target], 5), /Confirm the blast shape/);
   assert.throws(() => blastExposurePlan(40, [target], 5, { routeConfirmed: true, shape: "bent" }));
   assert.throws(() => blastExposurePlan(40, [target, target], 5, { routeConfirmed: true }), /only once/);
   assert.throws(
     () => blastExposurePlan(40, [{ ...target, route: "breached" }], 5, { routeConfirmed: true }),
-    /actual failed Damage save/
+    /failed Damage save/
   );
   assert.throws(() => blastExposurePlan(40, [{ ...target, coverNote: {} }], 5, { routeConfirmed: true }));
 });
@@ -64,4 +64,24 @@ test("multiple linked scene tokens cannot overwrite a shared actor with the fina
     [0, 3]
   );
   assert.equal(near.ring, 0);
+});
+
+test("a contained blast adds its bonus to everyone inside, and a body over it takes off first (p.343)", () => {
+  const targets = [
+    { uuid: "Actor.a", distanceFeet: 0 },
+    { uuid: "Actor.b", distanceFeet: 5 },
+    { uuid: "Actor.c", distanceFeet: 5, route: "blocked" }
+  ];
+  const plan = blastExposurePlan(40, targets, 5, { routeConfirmed: true, containedBonus: 7 });
+  assert.deepEqual(
+    plan.targets.map(row => row.damage),
+    [47, 27, 0]
+  );
+  assert.ok(validBlastExposureReview(plan));
+  const covered = blastExposurePlan(40, targets, 5, { routeConfirmed: true, smothered: 14 });
+  assert.deepEqual(
+    covered.targets.map(row => row.damage),
+    [26, 13, 0]
+  );
+  assert.throws(() => blastExposurePlan(40, targets, 5, { routeConfirmed: true, containedBonus: -1 }), /contained/);
 });

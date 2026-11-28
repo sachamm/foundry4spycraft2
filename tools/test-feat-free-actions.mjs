@@ -116,7 +116,7 @@ function actor() {
   };
   return a;
 }
-test("actual Quick Draw dispatch shares its two-use round allowance across actions and concurrent clicks; reacquisition cannot refill it", async () => {
+test("Quick Draw dispatch shares its two-use round allowance across actions and concurrent clicks; reacquisition cannot refill it", async () => {
   const a = actor();
   a.system.conditionContext.shakenGrade = 4;
   await Promise.all([
@@ -139,7 +139,7 @@ test("actual Quick Draw dispatch shares its two-use round allowance across actio
   assert.equal(game.messages.length, 3);
   assert.equal(a.system.resourceUses.quickDraw.used, 1);
 });
-test("actual Surge dispatch enforces both once per round and starting-dice session limits while spending no action dice", async () => {
+test("Surge dispatch enforces both once per round and starting-dice session limits while spending no action dice", async () => {
   const a = actor();
   for (let round = 1; round <= 3; round++) {
     await Promise.all([a.use("surgeOfSpeed"), a.use("surgeOfSpeed")]);

@@ -26,7 +26,7 @@ export function companionLossStatus(record, mission) {
 /** Capture the cost before writing either the balance or the result. The two are settled in one owner update. */
 export function companionLossPlan(system, link, { id, ownerUuid, companionUuid, companionName, mission, at } = {}) {
   if (!id || !ownerUuid || !companionUuid || link?.ownerUuid !== ownerUuid || !feats.includes(link?.feat))
-    throw Error(loc`Verify this companion's actual owner and feat before recording a loss.`);
+    throw Error(loc`Verify this companion's owner and feat before recording a loss.`);
   if (
     !Number.isSafeInteger(system.level) ||
     system.level < 0 ||
@@ -39,7 +39,7 @@ export function companionLossPlan(system, link, { id, ownerUuid, companionUuid, 
     before = system[resource] ?? 0,
     amount = companionLoss(system)[resource];
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(amount))
-    throw Error(loc`Review the owner's actual balance before recording this loss.`);
+    throw Error(loc`Review the owner's balance before recording this loss.`);
   return {
     version: 1,
     id,
@@ -70,7 +70,7 @@ export function reviewCompanionLossPlan(record, { outcome, balance, note, review
     !reviewer ||
     !Number.isFinite(at)
   )
-    throw Error(loc`Verify the loss outcome, actual present balance and reason for this correction.`);
+    throw Error(loc`Verify the loss outcome, present balance and reason for this correction.`);
   return {
     record: {
       ...record,

@@ -448,13 +448,6 @@ export function abilityIncreaseLevels(effects = campaignRules()) {
  * returned as it is. Feats: 1 at Level 1 and one more every 3 levels; proficiencies: one every 2 levels from Level 3;
  * interests: one every 4 levels from Level 2; attribute increases: one every 4 levels.
  */
-/** How many levels a character may gain between two missions: 1, or 2 under Fast Growth (pp.27, 407). */
-export const levelsBetweenMissions = (effects = campaignRules()) =>
-  Number.isSafeInteger(campaignEffectAliases(effects).levelsBetweenMissions) &&
-  campaignEffectAliases(effects).levelsBetweenMissions > 0
-    ? campaignEffectAliases(effects).levelsBetweenMissions
-    : 1;
-
 export function campaignLevelRow(row, effects = campaignRules()) {
   if (!row) return row;
   const growth = campaignGrowth(effects),
@@ -485,10 +478,6 @@ export function campaignInterestBase(level, printed, effects = campaignRules()) 
   return 2 + (level >= 2 ? 1 + Math.floor((level - 2) / every) : 0);
 }
 
-/** Starting attribute points: 36, or 32 under Small Screen (p.408). */
-export const campaignPointBuy = (standard = 36, effects = campaignRules()) =>
-  Number.isSafeInteger(campaignEffectAliases(effects).pointBuy) ? campaignEffectAliases(effects).pointBuy : standard;
-
 /** Fragile (p.406): the fixed vitality a level after the first gives, by vitality die; null when not in force. */
 export function fragileVitality(die, effects = campaignRules()) {
   if (!campaignEffectAliases(effects).fixedVitality) return null;
@@ -501,10 +490,6 @@ export const allClassSkills = (effects = campaignRules()) => campaignEffectAlias
 /** Extra starting Wealth (Big Budget +4, p.405). */
 export const campaignWealthBonus = (effects = campaignRules()) =>
   Math.trunc(number(campaignEffectAliases(effects).wealthBonus, 0));
-
-/** The feat trees a season quality opens: a feat from one may be taken in place of any other feat choice. */
-export const campaignFeatTrees = (effects = campaignRules()) =>
-  Array.isArray(campaignEffectAliases(effects).bonusFeatTrees) ? campaignEffectAliases(effects).bonusFeatTrees : [];
 
 /**
  * Big Budget and Shoe-String Budget (pp.405, 408): every gear pick is 1 Caliber higher or lower than the mission
@@ -640,10 +625,3 @@ export const campaignSubplotBonus = (effects = campaignRules()) =>
   Number.isSafeInteger(campaignEffectAliases(effects).subplotLimitBonus)
     ? campaignEffectAliases(effects).subplotLimitBonus
     : 0;
-
-/** Routine (p.408): no Crossroads Subplots, so no Crossroads Titles. */
-export const crossroadsAllowed = (effects = campaignRules()) => !campaignEffectAliases(effects).noCrossroads;
-
-/** Small Screen (p.408): the highest a starting attribute may be with its Origin, or null with no such limit. */
-export const campaignStartingAttributeCap = (effects = campaignRules()) =>
-  campaignEffectAliases(effects).pointBuy ? 18 : null;

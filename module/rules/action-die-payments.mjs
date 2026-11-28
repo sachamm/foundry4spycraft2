@@ -55,7 +55,7 @@ export function getActionDieSettlementReview(actor) {
       markerIds: [record.id],
       purpose: record.purpose,
       messageUuid: record.messageUuid,
-      reason: loc`An interrupted payment has no final receipt. Review the actual benefit and every selected balance before retrying.`
+      reason: loc`An interrupted payment has no final receipt. Review the benefit and every selected balance before retrying.`
     };
   }
   return stored ?? {};

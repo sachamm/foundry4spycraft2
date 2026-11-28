@@ -221,7 +221,7 @@ test("a resolved grapple escape walks through benefit, movement and GC review", 
   assert.deepEqual(labels(message(escape)), ["content:Apply grapple escape benefit"]);
   assert.deepEqual(labels(message({ ...escape, successConfirmed: false })), []);
   actor = makeActor({ flags: { spycraft2: { restraintReleases: { msg: { movement: { state: "required" } } } } } });
-  assert.deepEqual(labels(message(escape)), ["content:Confirm actual escape movement"]);
+  assert.deepEqual(labels(message(escape)), ["content:Confirm escape movement"]);
   actor = makeActor({
     system: { classLevels: {}, activeFeatNames: [], restraintReleaseReview: { needsReview: true, id: "msg" } }
   });

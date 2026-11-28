@@ -43,7 +43,7 @@ function fixture({ gm = true, leading = true, failAt = 0 } = {}) {
     }
   };
 }
-test("importing an eligible sample creates a complete companion linked to the actual world copy", async () => {
+test("importing an eligible sample creates a complete companion linked to the world copy", async () => {
   const f = fixture(),
     owner = f.owner();
   await ensureSampleCompanions(owner);

@@ -52,7 +52,7 @@ function validateReview(review) {
       throw Error(loc`Review the recorded NPC Defense dice and their source receipts.`);
     const result = actionDieTotal(boost.die, boost.rolls, { explodeLow: true });
     if (!result.complete || result.used !== boost.rolls.length || result.total !== boost.total)
-      throw Error(loc`The saved Defense boost must contain its complete actual dramatic-scene die.`);
+      throw Error(loc`The saved Defense boost must contain its complete dramatic-scene die.`);
     ids.add(boost.id);
   }
 }
@@ -72,7 +72,7 @@ export function beginNpcHitDefense(
     !Array.isArray(feats) ||
     feats.some(name => typeof name !== "string")
   )
-    throw Error(loc`Only an unresolved hit on the actual NPC can enter its Defense decision.`);
+    throw Error(loc`Only an unresolved hit on the NPC can enter its Defense decision.`);
   const review = {
     version: 1,
     id,
@@ -114,9 +114,7 @@ export function npcHitDefenseOutcome(review, check) {
     validateCoverAttack(check, check.coverInterception?.record);
     result = coveredAttackOutcome(check.coverInterception.record, { defense });
     if (result.needsCoverReview.length)
-      throw Error(
-        loc`The raised Defense requires additional actual cover saves. Keep the original damage for GC review.`
-      );
+      throw Error(loc`The raised Defense requires additional cover saves. Keep the original damage for GC review.`);
   }
   const baseDefense = review.original.defense - (review.original.cover?.bonus ?? 0);
   return {

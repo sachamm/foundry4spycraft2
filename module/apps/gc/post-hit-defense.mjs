@@ -44,7 +44,7 @@ async function context(attack) {
   const npc = await fromUuid(review.targetUuid),
     attacker = await fromUuid(review.attackerUuid);
   if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
-    throw Error(loc`The actual NPC or attacking character is unavailable for this decision.`);
+    throw Error(loc`The NPC or attacking character is unavailable for this decision.`);
   return { review, check, npc, attacker };
 }
 function unresolvedDelivery(npc, attackUuid = null) {
@@ -102,9 +102,9 @@ function actualDie(record, rolls) {
     !Array.isArray(rolls) ||
     !rolls.length
   )
-    throw Error(loc`Review the actual dramatic post-hit Defense die.`);
+    throw Error(loc`Review the dramatic post-hit Defense die.`);
   const r = actionDieTotal(record.die, rolls, { explodeLow: true });
-  if (!r.complete || r.used !== rolls.length) throw Error(loc`Record the complete actual exploding Defense die.`);
+  if (!r.complete || r.used !== rolls.length) throw Error(loc`Record the complete exploding Defense die.`);
   return r.total;
 }
 async function applyHitDie(npc, source, rolls, { recovering = false, note = "" } = {}) {
@@ -114,7 +114,7 @@ async function applyHitDie(npc, source, rolls, { recovering = false, note = "" }
     attack = await fromUuid(record.attackUuid),
     ctx = await context(attack);
   if (ctx.npc.uuid !== npc.uuid || ctx.review.id !== record.reviewId)
-    throw Error(loc`The post-hit Defense delivery no longer matches its actual NPC and attack.`);
+    throw Error(loc`The post-hit Defense delivery no longer matches its NPC and attack.`);
   if (
     !recovering &&
     (!isDramaticScene() ||
@@ -173,7 +173,7 @@ export async function boostNpcHitDefense(attack, { public: publicResult = false,
       if (!sameValues(ctx.review, expected))
         throw Error(loc`Another Defense decision changed this attack. Review the current state before spending.`);
       if (!npcHitDefenseCanBenefit(ctx.review, ctx.check))
-        throw Error(loc`Further Defense cannot reduce this attack's remaining hit. Keep the actual attack result.`);
+        throw Error(loc`Further Defense cannot reduce this attack's remaining hit. Keep the attack result.`);
       if (ctx.review.state !== "pending" || !npcHitDefenseOutcome(ctx.review, ctx.check).hit)
         throw Error(loc`The attack must still hit before another NPC Defense die is spent.`);
       if (!isDramaticScene() || p.scene !== ctx.review.scene || p.session !== ctx.review.session)
@@ -234,7 +234,7 @@ export async function recoverNpcHitDefense(npc, source, input = {}) {
   requireGC();
   const record = delivery(source);
   if (record?.kind !== "postHit" || record.actorUuid !== npc.uuid)
-    throw Error(loc`Choose the NPC's actual post-hit Defense delivery.`);
+    throw Error(loc`Choose the NPC's post-hit Defense delivery.`);
   const attack = await fromUuid(record.attackUuid),
     ctx = await context(attack);
   return recoverNpcDefense(npc, source, input, {
@@ -313,15 +313,14 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
 
 export async function spendPostHitDefenseForNPC(npc, input = {}) {
   requireGC();
-  if (npc?.type !== "npc" || !npc.isOwner)
-    throw Error(loc`Choose the actual NPC receiving this post-hit Defense boost.`);
+  if (npc?.type !== "npc" || !npc.isOwner) throw Error(loc`Choose the NPC receiving this post-hit Defense boost.`);
   let uuid = input.attackUuid;
   if (!uuid) {
     const choices = [...(game.messages ?? [])].filter(
       m => pending(m)?.targetUuid === npc.uuid && pending(m).state === "pending"
     );
     if (!choices.length)
-      throw Error(loc`Resolve an actual hit against this NPC first; its pending decision identifies the attack.`);
+      throw Error(loc`Resolve a hit against this NPC first; its pending decision identifies the attack.`);
     const picked = await systemDialog.input({
       window: { title: loc`${npc.name}: post-hit Defense die` },
       rejectClose: false,

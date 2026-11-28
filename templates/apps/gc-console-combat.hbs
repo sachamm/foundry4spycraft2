@@ -90,6 +90,7 @@
         <button type="button" data-action="groupInitiative"{{#if @root.combat.npcRollBlocked}} disabled data-tooltip="{{@root.combat.npcRollBlocked}}"{{else}} data-tooltip="{{@root.combat.initiativeTip}}"{{/if}} data-single="true">{{localize "SPYCRAFT.Template.AppsGcConsole.OneRollForAllNPCs"}}</button>
         <button type="button" data-action="surprise">{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound2"}}</button>
         <button type="button" data-action="fluidEvent">{{localize "SPYCRAFT.Template.AppsGcConsole.FluidInitiativeEvent"}}</button>
+        <button type="button" data-action="jointAction" data-tooltip="{{localize 'SPYCRAFT.Console.JointActionHint'}}">{{localize "SPYCRAFT.Console.JointAction"}}</button>
         <button type="button" data-action="combatReference">{{localize "SPYCRAFT.Template.AppsGcConsole.CombatReferences"}}</button>
         <button type="button" data-action="fightAddSelected" data-tooltip="{{localize 'SPYCRAFT.Console.AddSelectedHint'}}">{{localize "SPYCRAFT.Console.AddSelected"}}</button></p>
     </details>

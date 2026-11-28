@@ -65,7 +65,7 @@ test("normal gear nonstacking compares only positive gear, retains negative gear
   ]) {
     const s = state();
     s.defenseBonusEntries = [
-      { source: "Actual gear", type: "gear", value: existing },
+      { source: "Gear", type: "gear", value: existing },
       { source: "Other dodge", type: "dodge", value: 8 },
       { source: "Other unnamed", type: "", value: 6 }
     ];
@@ -156,7 +156,7 @@ function calculate({ active = true, equipped = true, gear = 0, conditions = {} }
     cfg
   );
 }
-test("actual engine exposes full typed Defense entries and source readiness without changing Main Defense, resources or ranged Defense", () => {
+test("engine exposes full typed Defense entries and source readiness without changing Main Defense, resources or ranged Defense", () => {
   for (const gear of [-2, 0, 1, 2, 5])
     for (const conditions of [{}, { vulnerable: true }]) {
       const s = calculate({ gear, conditions }),
@@ -233,7 +233,7 @@ globalThis.foundry = {
   }
 };
 const { checkIncomingDefense } = await import("../module/apps/incoming-defense.mjs");
-test("actual incoming Defense control displays the conditional gear bonus and rejects source or gear changes while the result dialog is open", async () => {
+test("incoming Defense control displays the conditional gear bonus and rejects source or gear changes while the result dialog is open", async () => {
   const actor = () => ({ type: "agent", isOwner: true, uuid: "Actor.great", name: "Defender", system: state() });
   input = {};
   change = () => {};

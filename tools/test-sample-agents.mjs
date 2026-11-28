@@ -63,7 +63,7 @@ test("focus choices use printed domains and every forte belongs to an owned focu
     for (const value of Object.values(s.focusPicks)) assert.equal(value.remaining, 0, doc.name);
   }
 });
-test("paid feats meet prerequisites; only actual origin or class grants waive their requirements", () => {
+test("paid feats meet prerequisites; only origin or class grants waive their requirements", () => {
   for (const doc of pack.docs) {
     const s = derive(doc);
     for (const item of doc.embedded.items.filter(i => i.type === "feat")) {

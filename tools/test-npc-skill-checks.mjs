@@ -6,7 +6,7 @@ const check = (mode = "Active", id = "check") => ({ id, mode, time: "1 Full Acti
 const plan = (system = {}, options = {}, named = check(), ability = "wis", key = "notice", policy = {}) =>
   npcSkillActionPlan(system, key, named, ability, options, policy);
 
-test("an actual held or pinned grapple participant can oppose Athletics while other active NPC checks stay blocked", () => {
+test("a held or pinned grapple participant can oppose Athletics while other active NPC checks stay blocked", () => {
   for (const condition of ["held", "pinned"]) {
     const s = { conditionContext: { [condition]: true } };
     assert.ok(plan(s, {}, check("Active", "grapple"), "str", "athletics").blockedReason);
@@ -43,7 +43,7 @@ test("NPC check categories preserve passive/secret visibility and action-die res
   assert.equal(plan(system, {}, check("Passive"), "wis", "resolve", { preserveMode: true }).mode, "Passive");
 });
 
-test("NPC action restrictions share actual sleeping, incapacity and paralysis rules before RNG", () => {
+test("NPC action restrictions share sleeping, incapacity and paralysis rules before RNG", () => {
   for (const status of ["dead", "unconscious", "stunned", "dazed"]) {
     for (const mode of ["Active", "Passive"])
       assert.ok(plan({ conditionContext: { [status]: true } }, {}, check(mode)).blockedReason);
@@ -57,7 +57,7 @@ test("NPC action restrictions share actual sleeping, incapacity and paralysis ru
   assert.equal(plan(paralyzed, { purelyMentalConfirmed: true }).blockedReason, "");
 });
 
-test("Held/Pinned NPCs need the actual opposed escape, with declared proficiency, Size, time and error", () => {
+test("Held/Pinned NPCs need the opposed escape, with declared proficiency, Size, time and error", () => {
   for (const state of ["held", "pinned"]) {
     const system = { conditionContext: { [state]: true } };
     assert.ok(plan(system, {}, check(), "str", "athletics").blockedReason);
@@ -118,7 +118,7 @@ test("NPC tags enforce Bound, Mute and Nauseated restrictions and retain one-han
   assert.equal(plan({ activeFeatNames: ["Two-Weapon Basics"] }, { oneHanded: true }, tagged).tags.handPenalty, -2);
 });
 
-test("NPC sleeping/blind/deaf conditions use shared tagged penalties and caps, with actual mandatory-sense guards", () => {
+test("NPC sleeping/blind/deaf conditions use shared tagged penalties and caps, with mandatory-sense guards", () => {
   const named = { ...check("Passive"), tags: "Vision, Hearing" },
     result = plan({ conditionContext: { blinded: true, deafened: true } }, {}, named);
   assert.equal(result.senses.skillModifier, -16);

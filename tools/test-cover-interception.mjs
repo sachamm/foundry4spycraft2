@@ -105,7 +105,7 @@ test("a post-penetration NPC reaction removes target hits while retaining the su
   assert.deepEqual(c.coverInterception.record.rows[0], record.rows[0]);
 });
 
-test("cover critical pricing, evidence and damage remain attached to the first actual contact", () => {
+test("cover critical pricing, evidence and damage remain attached to the first contact", () => {
   const c = { ...attack(80), successConfirmed: true, threatConfirmed: true, triumphed: true };
   c.attackContext.targetRole = { label: "Mastermind", extraDiceToActivate: 2 };
   c.coverAwaiting = {
@@ -264,7 +264,7 @@ test("pending cover uses one reserved damage result per potential shot and retai
   );
 });
 
-test("damage frozen for actual cover saves cannot be boosted or replaced as an ordinary unused damage result", () => {
+test("damage frozen for cover saves cannot be boosted or replaced as an ordinary unused damage result", () => {
   assert.throws(
     () =>
       assertDamageNotStarted(

@@ -93,7 +93,7 @@ function fixture(npcType = "standard") {
   return { actor, input, notes };
 }
 
-test("actual NPC recovery uses NPC skill/cap rules, forwards the reserved identity and restores one original loss", async () => {
+test("NPC recovery uses NPC skill/cap rules, forwards the reserved identity and restores one original loss", async () => {
   const { actor, input } = fixture();
   await applyNpcDrained(actor, input);
   globalThis.CONFIG = { SPYCRAFT };
@@ -169,7 +169,7 @@ test("an original failed fifth-tier NPC stress save records one reviewed loss an
   let forms = 0;
   foundry.applications.api.DialogV2.input = async () => {
     forms++;
-    return { source: "Actual original stress save", levels: 1, confirmed: true };
+    return { source: "Original stress save", levels: 1, confirmed: true };
   };
   await applyNpcStressDrained(actor, message, save);
   assert.equal(actor.flags.spycraft2.drained.levels, 1);
@@ -245,7 +245,7 @@ test("special NPC losses change only their effective career level and keep share
   assert.equal(actor.system.npcProfile.qualities.length, 2);
 });
 
-test("a stale actual GC form cannot apply a loss after the NPC's build changes", async () => {
+test("a stale GC form cannot apply a loss after the NPC's build changes", async () => {
   const { actor } = fixture();
   foundry.applications.api.DialogV2.input = async () => {
     await actor.update({ "system.npcProfile.grades.attack": 6 });
@@ -266,7 +266,7 @@ test("GC corrections preserve original recovery claims and a malformed history r
     retained: [],
     confirmed: true,
     reference: "Original result reviewed at table",
-    note: "Verified actual restoration and retained original dice"
+    note: "Verified restoration and retained original dice"
   });
   assert.equal(actor.system.drainedState, undefined);
   assert.equal(actor.flags.spycraft2.drained.recoveries.mission.attempt, "original-dice");
@@ -293,7 +293,7 @@ test("GC corrections preserve original recovery claims and a malformed history r
   assert.equal(actor.system.drainedState, undefined);
 });
 
-test("manual statistics and unavailable qualities require actual GC declarations before recording a loss", async () => {
+test("manual statistics and unavailable qualities require GC declarations before recording a loss", async () => {
   const { actor, input } = fixture();
   await actor.update({ "system.npcProfile.enabled": false });
   await assert.rejects(applyNpcDrained(actor, input), /manual NPC/);
@@ -303,7 +303,7 @@ test("manual statistics and unavailable qualities require actual GC declarations
     manualStatsHandled: true,
     manualQualityHandled: true,
     forfeit: { kind: "manual" },
-    note: "GC removed the independently tracked quality and adjusted actual statistics"
+    note: "GC removed the independently tracked quality and adjusted statistics"
   });
   assert.equal(actor.flags.spycraft2.drained.levels, 1);
   assert.equal(npcDrainedView(actor).manualStats, true);

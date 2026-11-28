@@ -77,7 +77,7 @@ export function vitalityRollRecord(actor, source, roll, at) {
     roll.formula !== `1d${source.die}` ||
     !Number.isFinite(at)
   )
-    throw new Error(loc`The actual raw vitality roll does not match its class die.`);
+    throw new Error(loc`The raw vitality roll does not match its class die.`);
   return {
     version: 1,
     id: source.levelId,
@@ -124,7 +124,7 @@ export function vitalityReviewRecord(actor, source, { value, note, confirmed } =
     !Number.isFinite(at)
   )
     throw new Error(
-      loc`Confirm the actual raw die result (1–${source.die}) and a bounded source/review note; Constitution and other bonuses apply separately.`
+      loc`Confirm the raw die result (1–${source.die}) and a bounded source/review note; Constitution and other bonuses apply separately.`
     );
   return {
     version: 1,

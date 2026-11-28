@@ -160,7 +160,7 @@ test("NPC Defense condition changes preserve saved adjustments and never accumul
   }
 });
 
-test("standard and animal NPC feat health changes reach the actual Damage save without altering stored bonuses", () => {
+test("standard and animal NPC feat health changes reach the Damage save without altering stored bonuses", () => {
   for (const enabled of [true, false]) {
     for (const npcType of ["standard", "animal"]) {
       const model = Object.assign(new NpcData(), make(), { npcType, manualDamageSave: 8, damageSaveAdjust: 0 });

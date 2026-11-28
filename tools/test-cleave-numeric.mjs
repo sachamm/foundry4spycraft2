@@ -53,7 +53,7 @@ const costOptions = {
   beforeDamage: true,
   available: 4
 };
-test("actual standard/special sheets govern classification; animals and unrecorded targets require explicit GC facts, and contradictory declarations cannot override a sheet", () => {
+test("standard/special sheets govern classification; animals and unrecorded targets require explicit GC facts, and contradictory declarations cannot override a sheet", () => {
   assert.equal(context().standard, true);
   assert.equal(special().standard, false);
   assert.equal(characterTargetPlan({ uuid: "Actor.pc", type: "agent" }).standard, false);
@@ -61,7 +61,7 @@ test("actual standard/special sheets govern classification; animals and unrecord
   for (const type of ["standard", "special"]) {
     assert.equal(characterTargetPlan(npc("animal"), { targetCharacterType: type }).standard, type === "standard");
     assert.equal(
-      characterTargetPlan(null, { targetCharacterType: type, targetName: "Actual target" }).standard,
+      characterTargetPlan(null, { targetCharacterType: type, targetName: "Target" }).standard,
       type === "standard"
     );
   }
@@ -118,7 +118,7 @@ test("Supremacy critical discount is standard-melee only, stacks with other disc
     for (const target of [
       context(),
       special(),
-      characterTargetPlan(null, { targetCharacterType: "object", targetName: "An actual door" })
+      characterTargetPlan(null, { targetCharacterType: "object", targetName: "A door" })
     ]) {
       const check = {
           checkKind: "attack",
@@ -275,7 +275,7 @@ test("target choices require observable characters; unreadable targets can use e
   assert.equal(animal.characterTarget.standard, false);
   assert.equal(animal.targetAnimal, true);
 });
-test("actual Actor attack records the target and exact increment, preserving validators and rejecting type, identity, permission, deletion and feat changes during RNG", async () => {
+test("Actor attack records the target and exact increment, preserving validators and rejecting type, identity, permission, deletion and feat changes during RNG", async () => {
   const a = actor(),
     t = target();
   let validations = 0;
@@ -315,7 +315,7 @@ test("manual declarations, cancellation and typed shared inputs reject guessed c
   const m = await a.rollAttack(a.items[0], {
     targetActorUuid: "",
     targetCharacterType: "special",
-    targetName: "Actual unrecorded target",
+    targetName: "Unrecorded target",
     targetAnimal: false
   });
   assert.equal(m.flags.spycraft2.threat, 20);
@@ -400,7 +400,7 @@ test("fixed reaction target cannot be changed by the classification dialog, incl
 });
 
 test("objects are valid non-character targets and cannot receive standard-character bonuses or a legacy override", async () => {
-  const t = characterTargetPlan(null, { targetCharacterType: "object", targetName: "An actual door" });
+  const t = characterTargetPlan(null, { targetCharacterType: "object", targetName: "A door" });
   assert.equal(validCharacterTarget(t), true);
   assert.equal(t.standard, false);
   const s = system(),

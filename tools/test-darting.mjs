@@ -285,7 +285,7 @@ test("cancelled/unposted final attacks refund their use; posted responses retain
     assert.equal(a.system.resourceUses.dartingFinalAttack.used, 0);
   }
 });
-test("hurled attacks require actual distance before reservation; invalid nested declarations or missing receipts cannot invent available attacks", async () => {
+test("hurled attacks require distance before reservation; invalid nested declarations or missing receipts cannot invent available attacks", async () => {
   const a = actor(2);
   await assert.rejects(takeDartingFinalAttack(a, { ...finalInput, weaponId: "throw" }), /distance/);
   assert.equal(a.system.resourceUses.dartingFinalAttack.used, 0);
@@ -313,7 +313,7 @@ test("owning GC review resolves remaining tradeoff without reopening the used ro
   await reviewDarting(a, { confirmed: true, resolution: "Review unknown history and resolve remaining tradeoff" });
   await assert.rejects(declareDarting(a, input()), /already been recorded/);
 });
-test("malformed saved tradeoffs hold actual attack/skill/Knowledge checks before RNG without preventing independent damage", async () => {
+test("malformed saved tradeoffs hold attack/skill/Knowledge checks before RNG without preventing independent damage", async () => {
   const a = makeFatigueActor();
   a.raw.dartingStyle = { ...record(), penalty: 3 };
   a.raw.dartingCombatContext = clock();

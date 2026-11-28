@@ -65,7 +65,7 @@ const attack = (s, items, role = "attacker") =>
             incomingProficient: true
           }
   });
-test("Fencing requires current qualification, actual one-handed sword classification and effective FIN, never an editable name", () => {
+test("Fencing requires current qualification, one-handed sword classification and effective FIN, never an editable name", () => {
   for (const active of [false, true])
     for (const family of ["", "axe", "oneHandedSword"])
       for (const qualities of ["", "FIN"]) {
@@ -89,7 +89,7 @@ test("Fencing requires current qualification, actual one-handed sword classifica
   assert.equal(plan(prep(state(), [sword("blade", { useHands: 2 })])).gearBonus, 2);
   assert.equal(plan(prep({ ...state(), size: "Small" }, [sword()])).gearBonus, 2);
 });
-test("actual Finesse Basics optional FIN grant qualifies only while the grant source and weapon choice remain active", () => {
+test("Finesse Basics optional FIN grant qualifies only while the grant source and weapon choice remain active", () => {
   for (const hasBasics of [false, true])
     for (const grantFinesse of [false, true]) {
       const s = state(["Fencing Basics", ...(hasBasics ? ["Finesse Basics"] : [])]),
@@ -99,7 +99,7 @@ test("actual Finesse Basics optional FIN grant qualifies only while the grant so
 });
 test("both opposed melee Disarm roles gain +2 once; SUR3 and Axe1 compete, while ranged/ordinary attacks get no Fencing benefit", () => {
   const s = state(["Fencing Basics", "Axe Basics"]),
-    items = [sword(), { ...sword("axe", { meleeFamily: "axe", qualities: "" }), name: "Actual axe" }];
+    items = [sword(), { ...sword("axe", { meleeFamily: "axe", qualities: "" }), name: "Axe" }];
   for (const role of ["attacker", "defender"]) {
     let a = attack(s, items, role);
     assert.equal(a.disarm.fencingBasics.gearBonus, 2);
@@ -171,7 +171,7 @@ function actor(names = ["Fencing Basics"]) {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual Actor posts the Fencing source in immutable Disarm evidence and ignores fabricated bonus payloads", async () => {
+test("Actor posts the Fencing source in immutable Disarm evidence and ignores fabricated bonus payloads", async () => {
   const a = actor();
   hook = async () => {};
   const m = await a.rollAttack(a.items[0], {
@@ -185,7 +185,7 @@ test("actual Actor posts the Fencing source in immutable Disarm evidence and ign
   copy.attackContext.disarm.fencingBasics.gearBonus = 99;
   assert.equal(rollEvidenceMatches(e, copy), false);
 });
-test("actual RNG source/quality/family/grip changes post nothing and direct replacements validate before RNG", async () => {
+test("RNG source/quality/family/grip changes post nothing and direct replacements validate before RNG", async () => {
   for (const change of ["feat", "quality", "family", "grip"]) {
     const a = actor();
     posts = [];

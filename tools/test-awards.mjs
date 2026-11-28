@@ -377,7 +377,7 @@ test("committed player/GC rollback errors are reconciled without retaining a fal
     }
   }
 });
-test("unprovable award rollback retains the actual balances and blocks further awards, spending, GC spending and XP settlement", async () => {
+test("unprovable award rollback retains the balances and blocks further awards, spending, GC spending and XP settlement", async () => {
   const a = await pendingAward();
   assert.equal(a.system.actionDice.value, 4);
   assert.equal(settings.gcActionDice.value, 6);
@@ -497,7 +497,7 @@ test("a committed final review-marker error returns the completed reconciliation
 
 const xpOptions = { baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true };
 
-test("actual mission XP settlement saves and credits the rounded eligible Crossroads bonus exactly once", async () => {
+test("mission XP settlement saves and credits the rounded eligible Crossroads bonus exactly once", async () => {
   reset();
   const a = new SpycraftActor();
   a.system.level = 7;
@@ -626,7 +626,7 @@ test("an uncertain XP rollback blocks further settlement and awards until GC con
     await a.reviewMissionXP({
       retainSettlement: retained,
       xp: retained ? 310 : 10,
-      resolution: "Reviewed actual XP and reward",
+      resolution: "Reviewed XP and reward",
       confirmed: true
     });
     assert.equal(a.system.xp, retained ? 310 : 10);

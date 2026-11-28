@@ -103,7 +103,7 @@ async function roll(ctx, { post = true, lostResponse = false } = {}) {
   });
 }
 
-test("actual hit ordinals survive deleted chat and reject extra damage rolls", async () => {
+test("hit ordinals survive deleted chat and reject extra damage rolls", async () => {
   setup();
   const first = await roll(context());
   assert.equal(first.flags.spycraft2.sourceAttack.hitIndex, 1);
@@ -139,7 +139,7 @@ test("recorded critical activation and a legal damage boost survive restored car
   assert.equal(cards[0].flags.spycraft2.boostSpent, 1);
 });
 
-test("failed chat posting retains actual dice and restores without another roll", async () => {
+test("failed chat posting retains dice and restores without another roll", async () => {
   setup();
   await assert.rejects(roll(context(), { post: false }), /posting failed/);
   const saved = structuredClone(claim());
@@ -165,7 +165,7 @@ test("known pre-roll cancellation frees a slot; interrupted RNG never does", asy
   );
   assert.equal(claim().state, "needsReview");
   const id = claim().claimId;
-  await assert.rejects(reviewDamageHits(actor, source, { restoreClaimId: id }), /no saved actual result/);
+  await assert.rejects(reviewDamageHits(actor, source, { restoreClaimId: id }), /no saved result/);
   await reviewDamageHits(actor, source, { consumeClaimId: id });
   assert.equal(claim().state, "consumed");
   assert.equal((await roll(context())).flags.spycraft2.sourceAttack.hitIndex, 2);
@@ -279,10 +279,7 @@ test("GC review requires a note and cannot release positive health or Undo evide
     /record what actually/
   );
   game.user.isGM = false;
-  await assert.rejects(
-    reviewDamageApplication(actor, key, { decision: "keep", note: "Actual effects reviewed" }),
-    /GC must/
-  );
+  await assert.rejects(reviewDamageApplication(actor, key, { decision: "keep", note: "Effects reviewed" }), /GC must/);
   game.user.isGM = true;
   await reviewDamageApplication(actor, key, {
     decision: "release",
@@ -299,6 +296,6 @@ test("GC review requires a note and cannot release positive health or Undo evide
     }),
     /Only a verified/
   );
-  await reviewDamageApplication(actor, key, { decision: "keep", note: "Kept the actual health change" });
+  await reviewDamageApplication(actor, key, { decision: "keep", note: "Kept the health change" });
   assert.equal(actor.flags.spycraft2.damageApplications[key].state, "complete");
 });

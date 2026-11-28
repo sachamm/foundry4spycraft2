@@ -32,7 +32,7 @@ export function grappleDamagePlan(
   }
   if (benefit === "throw" && weapon)
     throw Error(loc`Throw uses standard unarmed damage, with at least one extra Strength damage.`);
-  if (benefit === "useWeapon" && !weapon) throw Error(loc`Choose the pinned opponent's actual one-handed weapon.`);
+  if (benefit === "useWeapon" && !weapon) throw Error(loc`Choose the pinned opponent's one-handed weapon.`);
   let source,
     adjustment = 0;
   if (weapon) {
@@ -43,7 +43,7 @@ export function grappleDamagePlan(
       weaponGrip(system, weapon.system).required !== 1 ||
       weaponGrip(system, weapon.system).blocked
     )
-      throw Error(loc`This grapple benefit requires an actual readied one-handed weapon.`);
+      throw Error(loc`This grapple benefit requires a readied one-handed weapon.`);
     source = { ...weapon.system, id: weapon.id, name: weapon.name };
   } else {
     const trained =
@@ -79,7 +79,7 @@ export function grappleDamagePlan(
     (benefit === "throw" || conversionConfirmed !== true || DAMAGE_TYPES[profile.type]?.convertible === false)
   )
     throw Error(
-      loc`Damage conversion requires its actual penalty or waiver on the opposed Athletics check; Throw retains standard unarmed damage.`
+      loc`Damage conversion requires its penalty or waiver on the opposed Athletics check; Throw retains standard unarmed damage.`
     );
   return {
     benefit,
@@ -106,7 +106,7 @@ export function grappleDamageAward(source, index, actorUuid) {
     index >= award.benefits.length ||
     !GRAPPLE_DAMAGE_BENEFITS.includes(award.benefits[index])
   )
-    throw Error(loc`Use the actual winner's earned damage benefit on its original grapple card.`);
+    throw Error(loc`Use the winner's earned damage benefit on its original grapple card.`);
   const eligibility = award.eligibility?.[index];
   if (!eligibility?.heldTarget || (award.benefits[index] === "useWeapon" && !eligibility.pinnedTarget))
     throw Error(loc`The original grapple card must record the held or pinned target required by this benefit.`);

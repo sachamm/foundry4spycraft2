@@ -132,7 +132,7 @@ export function coveredAttackOutcome(record, { defense = record?.basis?.baseDefe
     defense < basis.baseDefense ||
     !integer(defense + basis.grade * 2)
   )
-    throw Error(loc`Review the saved cover interception and actual final Defense.`);
+    throw Error(loc`Review the saved cover interception and final Defense.`);
   const raw = attackOutcome({ total: basis.total, defense, fireAction: basis.fireAction, feats: basis.feats }),
     direct =
       basis.grade === 4
@@ -171,7 +171,7 @@ export function validateCoverAttack(check, record) {
 
 export function validateCoverAttackBasis(check, basis) {
   if (coverAttackEvidence(check) !== basis?.sourceEvidence)
-    throw Error(loc`The original attack changed after cover damage was recorded. Keep its actual dice for GC review.`);
+    throw Error(loc`The original attack changed after cover damage was recorded. Keep its dice for GC review.`);
   if (!sameValues(coverInterceptionBasis(check, basis), basis))
     throw Error(loc`Review the original cover Defense and intercepted hits.`);
   return true;
@@ -197,7 +197,7 @@ export function coverDamageDelivery(attack, damageUuid, originalDamage, targetUu
   if (targetUuid === attack.coverAwaiting.criticalActorUuid && row.index > record.basis.directHits)
     return { amount: Math.max(0, originalDamage), protectedTarget: false };
   throw Error(
-    loc`This cover review does not record that damage target. Use the actual cover's separate damage controls for other contacts.`
+    loc`This cover review does not record that damage target. Use the cover's separate damage controls for other contacts.`
   );
 }
 
@@ -214,14 +214,14 @@ export function coverCriticalContext(check) {
     (pending.criticalRole &&
       (!Number.isSafeInteger(pending.criticalRole.extraDiceToActivate) || pending.criticalRole.extraDiceToActivate < 0))
   )
-    throw Error(loc`The GC must identify the actual cover struck before activating its critical.`);
+    throw Error(loc`The GC must identify the cover struck before activating its critical.`);
   const actorUuid = pending.criticalTarget.actorUuid ?? pending.criticalActorUuid ?? null;
   if (
     pending.criticalTarget.actorUuid &&
     pending.criticalActorUuid &&
     pending.criticalTarget.actorUuid !== pending.criticalActorUuid
   )
-    throw Error(loc`Review the actual cover character before paying for this critical.`);
+    throw Error(loc`Review the cover character before paying for this critical.`);
   const role = pending.criticalTarget.characterType === "object" ? null : (pending.criticalRole ?? null);
   return {
     check: {

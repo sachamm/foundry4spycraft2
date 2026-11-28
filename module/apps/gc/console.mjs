@@ -213,6 +213,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       endMission: guard(() => mission.endMission()),
       resumeMission: guard(() => mission.resumeMission()),
       planNextMission: guard(() => mission.planNextMission()),
+      missionDrafts: guard(() => mission.missionDrafts()),
       clearMission: guard(async () => {
         if (
           await systemDialog.confirm({
@@ -330,6 +331,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       }),
       doubleInitiative: guard(() => spend.doubleOpponentInitiative()),
       fluidEvent: guard(() => combat.fluidEventDialog()),
+      jointAction: guard(() => combat.jointActionDialog()),
       groupInitiative: guard((event, target) =>
         combat.rollGroupInitiative(game.combat, { single: target.dataset.single === "true" })
       ),

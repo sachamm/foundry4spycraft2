@@ -49,7 +49,7 @@ test("Crush is offered only by earned Hammer Basics, parses its confirmations an
   for (const raw of [true, "constructor", "toString", "unknown"])
     assert.throws(() => meleeTrickInput({ meleeTrick: raw }));
 });
-test("actual Crush adds +2 attack and +5 recorded damage once, preserving threat and base weapon qualities", async () => {
+test("Crush adds +2 attack and +5 recorded damage once, preserving threat and base weapon qualities", async () => {
   const a = make(),
     w = a.items[0],
     normal = a.weaponAttack(w, opts()),
@@ -160,5 +160,5 @@ test("a second held hammer cannot authorize Crush for an unready attacking hamme
   a.system = prep(a.system, a.items);
   const p = a.weaponAttack(w, input());
   assert.equal(p.blocked, true);
-  assert.match(p.reason, /actual readied hammer/);
+  assert.match(p.reason, /readied hammer/);
 });

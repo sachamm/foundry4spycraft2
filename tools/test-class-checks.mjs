@@ -203,7 +203,7 @@ test("document checks use the selected available inventory item category; a call
   );
 });
 
-test("skill chat snapshots Clean and Polished from the actual maintained personal gear, preserving its item provenance", async () => {
+test("skill chat snapshots Clean and Polished from the maintained personal gear, preserving its item provenance", async () => {
   const actor = new SpycraftActor();
   actor.system = sys();
   actor.system.activeFeatNames = ["Clean and Polished"];

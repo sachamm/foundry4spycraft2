@@ -174,7 +174,7 @@ test("declaring a Complex Analysis Task prevents a standalone-only Ten-Second So
   assert.equal(p.blocked, true);
   assert.match(p.blockedReason, /10-Second|standalone|complex/i);
 });
-test("actual document rolls freeze Search synergy and each task count without spending dice or counters", async () => {
+test("document rolls freeze Search synergy and each task count without spending dice or counters", async () => {
   const a = actor();
   for (const c of cfg.skills.search.checks) {
     const m = await a.rollSkill("search", null, { check: c.id, ...opts });

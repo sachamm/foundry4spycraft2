@@ -21,8 +21,7 @@ export const SUBDUAL_ATTACK_KINDS = {
   }
 };
 export function subdualDefenseSource(system, attackKind, weaponProficiency = "", typedDamageType = null) {
-  if (!Object.hasOwn(SUBDUAL_ATTACK_KINDS, attackKind))
-    throw new Error(loc`Choose the actual incoming attack’s DR category.`);
+  if (!Object.hasOwn(SUBDUAL_ATTACK_KINDS, attackKind)) throw new Error(loc`Choose the incoming attack’s DR category.`);
   const dr = system.armorDRByAttack?.[attackKind],
     face = ["unarmed", "meleeWeapon"].includes(attackKind) ? (system.notTheFaceDR ?? 0) : 0,
     typedResistanceSource = subdualTypeSource(system, typedDamageType);
@@ -63,7 +62,7 @@ export function subdualDefensePlan(
     typeof armorPiercingAll !== "boolean" ||
     typeof criticalHit !== "boolean"
   )
-    throw new Error(loc`Confirm whole subdual damage/AP and the actual AP(all)/critical checkboxes.`);
+    throw new Error(loc`Confirm whole subdual damage/AP and the AP(all)/critical checkboxes.`);
   const source = subdualDefenseSource(system, attackKind, weaponProficiency, typedDamageType),
     temporaryDR = armorPiercingAll ? 0 : Math.max(0, source.listedDR - armorPiercing),
     effectiveDR = temporaryDR * 2;

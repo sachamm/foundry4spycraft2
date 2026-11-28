@@ -17,7 +17,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { specialtyAttackAction, specialtyAttackBonus } from "./specialty-attacks.mjs";
 import { unlimitedAmmunition } from "./ammunition-use.mjs";
-import { validateAnimalGrapple } from "./animal-grapple.mjs";
+import { validateAnimalGrapple, animalAttackActionRefusal } from "./animal-grapple.mjs";
 
 /**
  * The time each sheet action takes, where the action table gives one (pp.352–353). Most sheet tools record or
@@ -343,7 +343,7 @@ export function grappleOpeningContext(
     );
   const limit = grapplerLimit(-difference);
   if (!Number.isSafeInteger(otherGrapplers) || otherGrapplers < 0)
-    throw new Error(loc`Enter the actual number of other characters grappling this target.`);
+    throw new Error(loc`Enter the number of other characters grappling this target.`);
   if (otherGrapplers + 1 > limit)
     throw new Error(loc`This target already has the maximum ${limit} grapplers for the acting character's Size.`);
   return {
@@ -440,7 +440,7 @@ export function grappleBenefitEligibility(
       assisted = recipient?.uuid && recipient.uuid !== winnerUuid;
     if (assisted && (!["breakPin", "escape"].includes(id) || recipientsConfirmed !== true))
       throw Error(
-        loc`Only Break Pin or Escape Hold may help another participant. Confirm the actual recipient belongs to this grapple.`
+        loc`Only Break Pin or Escape Hold may help another participant. Confirm the recipient belongs to this grapple.`
       );
     const freed = assisted ? participants.get(recipient.uuid) : winner,
       held = loser.has("held") || loser.has("pinned"),
@@ -452,7 +452,7 @@ export function grappleBenefitEligibility(
       (["injure", "pin", "mute", "sprawl", "throw"].includes(id) && !held)
     )
       throw Error(
-        loc`This benefit needs an actual held or pinned participant in the chosen order. Review the current grapple.`
+        loc`This benefit needs a held or pinned participant in the chosen order. Review the current grapple.`
       );
     result.push({ heldTarget: held, pinnedTarget: pinned, ...(assisted ? { recipientUuid: recipient.uuid } : {}) });
     for (const change of grappleBenefitChanges([id])) {
@@ -597,7 +597,11 @@ rollPipeline.register({
       },
       { pummel: options.pummel === true, strengthMod: system.abilities?.str?.mod ?? 0 }
     );
-    const blocked = [plan, pummel].find(part => part?.blocked);
+    const animal = animalAttackActionRefusal(system, {
+      fireAction: options.fireAction ?? "",
+      pummel: options.pummel === true
+    });
+    const blocked = animal ? { reason: animal } : [plan, pummel].find(part => part?.blocked);
     const specialty = specialtyAttackBonus(
       system,
       specialtyAttackAction(plan && !plan.blocked ? plan.action : "", pummel && !pummel.blocked)

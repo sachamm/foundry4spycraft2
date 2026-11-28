@@ -29,7 +29,7 @@ const declaration = (extra = {}) =>
     ...extra
   });
 
-test("a declared DC uses actual d12 results and the campaign DC before the die increase", () => {
+test("a declared DC uses d12 results and the campaign DC before the die increase", () => {
   const r = {
     ...declaration({ policy: { version: 1, skillDC: -5, skillDCMinimum: 10, medicineDC: 5 } }),
     state: "ready",
@@ -70,7 +70,7 @@ test("recovery accepts only a final incomplete die prefix and never unused extra
   assert.throws(() => declaredDCResult({ ...r, dice: [[2, 3]] }, { complete: false }));
 });
 
-test("DC proofs retain their actual identity and support Knowledge without accepting another skill", () => {
+test("DC proofs retain their identity and support Knowledge without accepting another skill", () => {
   const r = { ...declaration({ kind: "knowledge", checkId: "" }), state: "ready", dice: [[4]] },
     proof = declaredDCProof(r, { sourceUuid: "ChatMessage.dc", claimId: "claim" }),
     check = {
@@ -231,7 +231,7 @@ test("the GC pays a fixed d12, and the next matching PC check claims and resolve
   assert.equal(t.settings.gcActionDice.value, 9);
 });
 
-test("three dramatic DC dice use their actual exploding sequences, independent of NPC role dice", async () => {
+test("three dramatic DC dice use their exploding sequences, independent of NPC role dice", async () => {
   const t = appContext({ dramatic: true });
   t.actor.type = "npc";
   t.values.splice(0, 1, 1, 12, 3, 5, 12, 2);
@@ -255,7 +255,7 @@ test("an unused declaration can be undone and refunded once, and its cancelled D
   assert.equal(t.settings.gcActionDice.value, 10);
 });
 
-test("a failed DC application holds its actual dice and payment; recovery does not reroll or recharge", async () => {
+test("a failed DC application holds its dice and payment; recovery does not reroll or recharge", async () => {
   const t = appContext();
   t.failReady(true);
   await assert.rejects(t.declare(), /Ready write failed/);
@@ -268,10 +268,10 @@ test("a failed DC application holds its actual dice and payment; recovery does n
   );
   t.failReady(false);
   await assert.rejects(
-    recoverDeclaredDC(t.actor, t.source(), { confirmed: true, note: "Actual die checked", dice: [[3]] }),
+    recoverDeclaredDC(t.actor, t.source(), { confirmed: true, note: "Die checked", dice: [[3]] }),
     /retain every saved/
   );
-  await recoverDeclaredDC(t.actor, t.source(), { confirmed: true, note: "Actual die checked", dice: [[4]] });
+  await recoverDeclaredDC(t.actor, t.source(), { confirmed: true, note: "Die checked", dice: [[4]] });
   assert.equal(t.settings.gcActionDice.value, 9);
   assert.notEqual(t.settings.gcActionDice.settlementReview?.needsReview, true);
   assert.equal(t.rng(), 1);
@@ -294,7 +294,7 @@ test("a private declared DC blocks player rolls and forces a GC check to use GM 
   });
 });
 
-test("a lost posting response reconciles the actual card; deleted cards cannot release a consumed declaration", async () => {
+test("a lost posting response reconciles the card; deleted cards cannot release a consumed declaration", async () => {
   const t = appContext();
   await t.declare();
   await assert.rejects(
@@ -330,7 +330,7 @@ test("an unknown failed check retains its claim until the GC reviews whether a r
   );
   await reviewDeclaredDCClaim(t.actor, t.source(), {
     outcome: "consumed",
-    note: "Actual die reviewed; no replacement roll",
+    note: "Die reviewed; no replacement roll",
     confirmed: true
   });
   assert.equal(t.actor.flags.spycraft2.declaredDCs[id].state, "used");
@@ -355,12 +355,12 @@ test("an old declaration can be cleared without crediting a new session's pool",
 test("invalid natural results hold the payment without contaminating the saved prefix", async () => {
   const t = appContext();
   t.values.splice(0, 1, 13);
-  await assert.rejects(t.declare(), /actual d12 result is unavailable/);
+  await assert.rejects(t.declare(), /d12 result is unavailable/);
   assert.deepEqual(t.source().flags.spycraft2.declaredDC.dice, []);
   assert.equal(t.settings.gcActionDice.settlementReview.needsReview, true);
   await recoverDeclaredDC(t.actor, t.source(), {
     confirmed: true,
-    note: "Actual die inspected independently",
+    note: "Die inspected independently",
     dice: [[4]]
   });
   assert.equal(t.settings.gcActionDice.value, 9);
@@ -379,7 +379,7 @@ test("a ready DC with an interrupted payment cannot be claimed until that paymen
   );
   await recoverDeclaredDC(t.actor, t.source(), {
     confirmed: true,
-    note: "Actual saved die and paid pool checked",
+    note: "Saved die and paid pool checked",
     dice: [[4]]
   });
   await acquireDeclaredDC(t.ctx)(async opts => {

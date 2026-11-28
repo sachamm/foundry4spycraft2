@@ -30,7 +30,7 @@ test("all ordinary/Tactical counts on both sides meet exact two-to-one and three
           assert.equal(p.threeToOne, own > 0 && enemy > 0 && own * (a ? 2 : 1) >= 3 * enemy * (b ? 2 : 1));
         }
 });
-test("Tactical Advantage distinguishes actual teammate groups from allies, cannot double twice and preserves higher counting abilities", () => {
+test("Tactical Advantage distinguishes teammate groups from allies, cannot double twice and preserves higher counting abilities", () => {
   let p = calculate(
     [row("source", { tacticalAdvantage: true }), row("teammate"), row("ally", { team: "allied-squad" })],
     [row("enemy")]
@@ -167,7 +167,7 @@ const declarations = () => ({
   enemyBase__1: 1,
   enemySource__1: ""
 });
-test("candidate lists use actual visible token identities, avoid duplicate Actor prototypes and preserve separate repeated-token characters", () => {
+test("candidate lists use visible token identities, avoid duplicate Actor prototypes and preserve separate repeated-token characters", () => {
   const { a, enemy } = setup();
   const t1 = { uuid: "Scene.s.Token.one", documentName: "Token", name: "First", actor: a, hidden: false },
     t2 = { ...t1, uuid: "Scene.s.Token.two", name: "Second" },
@@ -296,7 +296,7 @@ test("neutral, absent and repeated linked requesters do not invent sides or dire
   assert.ok(rows.every(r => !r.defaultEnemy));
 });
 
-test("the actual dialog resolves live Tactical Advantage sources and teammate relationships without changing character resources", async () => {
+test("the dialog resolves live Tactical Advantage sources and teammate relationships without changing character resources", async () => {
   const { a } = setup();
   response = declarations();
   let p = await checkNumericalAdvantage(a);

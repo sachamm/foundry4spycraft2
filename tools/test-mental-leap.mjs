@@ -177,7 +177,7 @@ const defs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.
       system: { ...feats.find(f => f.name === "I Can Swim"), tree: "advancedSkill", acquiredAtLevel: 1 }
     }
   ];
-test("full engine propagates temporary INT/DEX/WIS and exhaustion to actual derived statistics without rewriting SP/focus histories, health or dice", () => {
+test("full engine propagates temporary INT/DEX/WIS and exhaustion to derived statistics without rewriting SP/focus histories, health or dice", () => {
   const is = baseItems(),
     base = computeAgent(source(), is, cfg),
     r = record(base),

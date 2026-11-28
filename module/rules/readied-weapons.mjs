@@ -143,14 +143,14 @@ export function readiedMeleeFeatSource(system, { name, family, bonus, finesse = 
     ) ||
     new Set(held.map(w => w.id)).size !== held.length
   )
-    throw Error(loc`Review the actual held melee weapon identity and legal grip.`);
+    throw Error(loc`Review the held melee weapon identity and legal grip.`);
   if (held.length) {
     const ready = system.disarmWeapons;
     if (
       ready !== undefined &&
       (ready?.version !== 1 || !Array.isArray(ready.weapons) || typeof ready.blockedReason !== "string")
     )
-      throw Error(loc`Review the actual physically held weapon capacity.`);
+      throw Error(loc`Review the physically held weapon capacity.`);
     if (ready?.blockedReason) throw Error(ready.blockedReason);
     const physical = ready?.weapons ?? weapons;
     if (
@@ -218,7 +218,7 @@ export function readiedDisarmWeapons(system, items = []) {
       return {
         version: 1,
         weapons: [],
-        blockedReason: loc`Review the actual readied weapon identity and qualities before resisting Disarm.`
+        blockedReason: loc`Review the readied weapon identity and qualities before resisting Disarm.`
       };
     weapons.push({
       id,

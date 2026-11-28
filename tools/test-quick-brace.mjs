@@ -17,7 +17,7 @@ test("quick Brace and stable-surface controls preserve checked state and use one
       assert.match(html, /unnecessary with Marksmanship Basics/);
     }
 });
-test("quick Brace parser requires actual booleans, preserves explicit false and ignores fabricated benefits", () => {
+test("quick Brace parser requires booleans, preserves explicit false and ignores fabricated benefits", () => {
   assert.deepEqual(
     input({ braced: true, stableSurface: false, braceBonus: 99, superiorAccuracy: { threatIncrease: 99 } }),
     { braced: true, stableSurface: false }
@@ -76,7 +76,7 @@ function actor({ trained = true, melee = false, feats = [], prone = false } = {}
     {
       id: "weapon",
       uuid: "Actor.fatigue.Item.weapon",
-      name: "Actual owned weapon",
+      name: "Owned weapon",
       type: "weapon",
       system: {
         proficiency: melee ? "edged" : "rifle",
@@ -101,7 +101,7 @@ function actor({ trained = true, melee = false, feats = [], prone = false } = {}
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual quick dialog executes the complete training/Aim/Brace matrix and normal Brace attack/recoil math", async () => {
+test("quick dialog executes the complete training/Aim/Brace matrix and normal Brace attack/recoil math", async () => {
   for (const trained of [false, true])
     for (const aimed of [false, true])
       for (const braced of [false, true]) {
@@ -120,7 +120,7 @@ test("actual quick dialog executes the complete training/Aim/Brace matrix and no
           assert.equal((captured.match(new RegExp('name="' + name + '"', "g")) ?? []).length, 1, name);
       }
 });
-test("actual quick Brace requires a stable surface, honors Marksmanship Basics and retains prone free-action timing", async () => {
+test("quick Brace requires a stable surface, honors Marksmanship Basics and retains prone free-action timing", async () => {
   let a = actor();
   reply = { braced: true, stableSurface: false, aimed: true, attackAction: "standard" };
   posts = [];

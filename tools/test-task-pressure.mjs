@@ -204,7 +204,7 @@ test("foreign, boosted, altered, multiple-die or absent stress rolls and unresol
     assert.throws(() => taskPressureAttemptPlan(t, f.c, f.o));
   }
 });
-test("the GC must finalize the actual current pressure result and cannot substitute a Challenge, fixed result, foreign or superseded receipt", () => {
+test("the GC must finalize the current pressure result and cannot substitute a Challenge, fixed result, foreign or superseded receipt", () => {
   const t = task();
   for (const patch of [
     { checkKind: "save" },

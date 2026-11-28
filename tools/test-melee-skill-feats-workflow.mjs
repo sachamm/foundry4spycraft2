@@ -239,7 +239,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor records authoritative prepared weapon sources, ignoring fabricated caller bonuses and proofs", async () => {
+test("Actor records authoritative prepared weapon sources, ignoring fabricated caller bonuses and proofs", async () => {
   const a = new SpycraftActor();
   posts = [];
   hook = async () => {};
@@ -252,7 +252,7 @@ test("actual Actor records authoritative prepared weapon sources, ignoring fabri
   assert.equal(m.flags.spycraft2.rollData.total, 12);
   assert.equal(m.flags.spycraft2.meleeSkillFeats.sources[0].weapons[0].id, "spear");
 });
-test("actual RNG source gain/loss, grip/readiness/identity changes reject posting and replacement checks reject stale proof before RNG", async () => {
+test("RNG source gain/loss, grip/readiness/identity changes reject posting and replacement checks reject stale proof before RNG", async () => {
   for (const change of ["gain", "loss", "weapon", "grip", "identity"]) {
     const a = new SpycraftActor();
     if (change === "gain") a.system.activeFeatNames = [];

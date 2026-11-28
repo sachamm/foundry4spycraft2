@@ -319,8 +319,7 @@ export async function resolveAttack(message, options = {}) {
     }
   const cover = coverOnResolution(input.cover ?? (measured > 0 ? measured : undefined));
   if (cover && input.cover === undefined) cover.measured = true;
-  if (cover && !target)
-    return refuse(loc`Choose the actual protected target so its original cover damage can be tracked.`);
+  if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   const defense = baseDefense + (cover?.bonus ?? 0);
   let outcome;
   try {
@@ -465,7 +464,7 @@ export async function settleAttackResolution(
 }
 
 async function resolveCoverAttack(message, attacker, options = {}) {
-  if (!game.user?.isGM) return refuse(loc`The GC finishes the actual cover-save review.`);
+  if (!game.user?.isGM) return refuse(loc`The GC finishes the cover-save review.`);
   if (message.flags.spycraft2.coverInterception?.state === "complete") return null;
   if (!(await confirmPreparedCover(message, attacker))) return null;
   let record = message.flags.spycraft2.coverInterception?.record;
@@ -725,7 +724,7 @@ export async function reviewDamageHitDialog(actor, message) {
     window: { title: loc`Review attack damage hits` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`Restore a saved actual result without new dice. A hit with unknown dice can only be consumed after reviewing its actual effects.`}</p><label>${loc`Hit`} <select name="claimId">${rows.map(r => `<option value="${esc(r.claimId)}">${loc`Hit ${r.index}: ${r.state}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore saved result`}</option><option value="consume">${loc`Keep hit consumed; no new dice`}</option></select></label>`,
+    content: `<p>${loc`Restore a saved result without new dice. A hit with unknown dice can only be consumed after reviewing its effects.`}</p><label>${loc`Hit`} <select name="claimId">${rows.map(r => `<option value="${esc(r.claimId)}">${loc`Hit ${r.index}: ${r.state}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore saved result`}</option><option value="consume">${loc`Keep hit consumed; no new dice`}</option></select></label>`,
     ok: { label: loc`Record decision` }
   });
   if (input)
@@ -1494,9 +1493,31 @@ export async function applyBlast(message, options = {}) {
     damageFacts(message).rolled !== rolled ||
     blastIncrementFeet(damageFacts(message).check.weaponQualities, currentCampaignRules().effects) !== increment
   )
-    throw Error(
-      loc`The original blast result or increment changed during review. Review the actual card before applying it.`
-    );
+    throw Error(loc`The original blast result or increment changed during review. Review the card before applying it.`);
+  // A contained blast: 2d6 more for each increment the space cuts off, rolled once for everyone inside (p.343).
+  const cutOff = Math.max(0, Math.trunc(Number(input.containedIncrements) || 0));
+  if (cutOff > 20) return refuse(loc`A space cuts off 20 blast increments at most.`);
+  if (cutOff && currentCampaignRules().effects.noContainedBlastBonus) {
+    ui.notifications.info(loc`Blockbuster: a contained blast does no extra damage (p.406).`);
+    input = { ...input, containedBonus: 0 };
+  } else if (cutOff && !Number.isSafeInteger(input.containedBonus)) {
+    // One explosion, one bonus: a later application of the same card to more targets uses the dice already rolled.
+    const kept = message.flags?.spycraft2?.containedBlast;
+    if (kept?.increments === cutOff && Number.isSafeInteger(kept.bonus))
+      input = { ...input, containedBonus: kept.bonus };
+    else {
+      const bonus = await new Roll(`${cutOff * 2}d6`).evaluate();
+      await bonus.toMessage({ flavor: loc`Contained blast: ${cutOff} increment(s) cut off (p.343)` });
+      if (!(await markCard(message, "containedBlast", { increments: cutOff, bonus: bonus.total }, { quiet: true })))
+        return refuse(loc`The contained blast's extra damage could not be kept on the card. Try again.`);
+      input = { ...input, containedBonus: bonus.total };
+    }
+  }
+  input = {
+    ...input,
+    containedBonus: Number(input.containedBonus) || 0,
+    smothered: Math.max(0, Math.trunc(Number(input.smothered) || 0))
+  };
   const review = blastExposurePlan(rolled, input.targets, increment, input),
     names = new Map();
   for (const row of review.targets) {
@@ -1720,7 +1741,7 @@ export async function reviewTargetDamageDialog(message) {
     window: { title: loc`Review target damage` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`Check the target's actual health, saves, conditions and reports first. Keep actual effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`}</p>${components ? `<ul>${components}</ul>` : ""}<label>${loc`Target`} <select name="targetUuid">${actors.map(actor => `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep actual effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label><label><input type="checkbox" name="confirmedNoEffects" /> ${loc`I verified that no effects or dice occurred`}</label><label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`,
+    content: `<p>${loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`}</p>${components ? `<ul>${components}</ul>` : ""}<label>${loc`Target`} <select name="targetUuid">${actors.map(actor => `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label><label><input type="checkbox" name="confirmedNoEffects" /> ${loc`I verified that no effects or dice occurred`}</label><label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`,
     ok: { label: loc`Record review` }
   });
   if (!input) return null;

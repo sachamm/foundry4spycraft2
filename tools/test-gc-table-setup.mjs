@@ -156,7 +156,7 @@ globalThis.Roll = class {
     return this;
   }
 };
-test("injury draws require actual damage, support Guts, cancel without rolling and preserve supplied rolls", async () => {
+test("injury draws require damage, support Guts, cancel without rolling and preserve supplied rolls", async () => {
   for (const die of [10, 20]) {
     input = { damage: "50", die: String(die) };
     const result = await new Table(true).roll({ recursive: false });

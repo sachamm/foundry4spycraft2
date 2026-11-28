@@ -86,7 +86,7 @@ test("one-shot hurled/bow attacks qualify without inventing a firearm mode; plac
   for (const proficiency of ["edged", "unarmed", "explosives", "unknown"])
     assert.throws(() => plan(a.system, { id: "notRanged", proficiency }, base));
 });
-test("UI parsing is strict and the actual current cap is displayed", () => {
+test("UI parsing is strict and the current cap is displayed", () => {
   const a = make();
   assert.deepEqual(bullseyeInput({ bullseyePenalty: "2", bullseyeSingleShotConfirmed: true }), {
     bullseyePenalty: 2,
@@ -102,7 +102,7 @@ test("UI parsing is strict and the actual current cap is displayed", () => {
   assert.match(bullseyeContent(a), /max="3"/);
   assert.equal(bullseyeContent({ system: {} }), "");
 });
-test("actual ranged hit records its one-shot declaration and claims an equal bonus once before minimum damage", async () => {
+test("ranged hit records its one-shot declaration and claims an equal bonus once before minimum damage", async () => {
   const { a, m } = await hit(),
     c = m.flags.spycraft2,
     base = weaponDamage(a.system, a.items[0].system);
@@ -156,15 +156,12 @@ test("earned Bullseye damage survives later Dexterity/feat loss, but rejects a d
     assert.equal(attackDamageUseRows(a.system).length, 0);
   }
 });
-test("the same weapon’s different actual opponent cannot inherit a recorded Bullseye damage bonus", async () => {
+test("the same weapon’s different opponent cannot inherit a recorded Bullseye damage bonus", async () => {
   const { a, m } = await hit();
-  await assert.rejects(
-    a.rollDamage(a.items[0], { ...damageOptions(m), targetActorUuid: "Actor.other" }),
-    /actual target/
-  );
+  await assert.rejects(a.rollDamage(a.items[0], { ...damageOptions(m), targetActorUuid: "Actor.other" }), /target/);
   assert.equal(a.system.attackDamageUses, undefined);
 });
-test("actual owned attack replacements preserve the original declared penalty after attribute change", async () => {
+test("owned attack replacements preserve the original declared penalty after attribute change", async () => {
   const a = make(),
     m = await attack(a),
     c = m.flags.spycraft2;
@@ -273,7 +270,7 @@ test("a named GC-confirmed object receives Bullseye once without an Actor target
   assert.equal(d.flags.spycraft2.attackDamageBenefit.manualTargetName, "Security camera");
   assert.equal(d.flags.spycraft2.attackDamageBenefit.bonus, 2);
 });
-test("actual invalid shot/action declarations stop before RNG and leave every damage use untouched", async () => {
+test("invalid shot/action declarations stop before RNG and leave every damage use untouched", async () => {
   for (const patch of [
     { attackAction: "other" },
     { attackAction: "autofire" },
@@ -289,7 +286,7 @@ test("actual invalid shot/action declarations stop before RNG and leave every da
     assert.equal(a.system.attackDamageUses, undefined);
   }
 });
-test("Aim/Brace source and actual firing support remain validated during a Bullseye roll", async () => {
+test("Aim/Brace source and firing support remain validated during a Bullseye roll", async () => {
   const a = make();
   a.system.activeFeatNames.push("Marksmanship Basics");
   controls.draw = async () => {
@@ -328,7 +325,7 @@ test("GC attachment of an already posted result uses its historical facts after 
   assert.equal(game.messages.length, count);
 });
 
-test("actual launcher mode retains its operating proficiency through Bullseye and rejects mismatched damage mode without spending a use", async () => {
+test("launcher mode retains its operating proficiency through Bullseye and rejects mismatched damage mode without spending a use", async () => {
   const a = make(),
     w = a.items[0];
   Object.assign(w.system, {
@@ -367,7 +364,7 @@ test("a ranged Bullseye attack discards a pending Side die and works inside the 
   a.system.combatStance = { version: 1, key: "side", id: "newSide" };
   assert.equal(sideStanceAttackPlan(a.system, { targetUuid: "Actor.target" }).dice, 0);
 });
-test("actual Bullseye miss settlement applies one flat-footed condition and cannot refresh it after clearing", async () => {
+test("Bullseye miss settlement applies one flat-footed condition and cannot refresh it after clearing", async () => {
   const a = make(),
     m = await attack(a);
   Object.assign(m.flags.spycraft2, { resolved: true, successConfirmed: false });

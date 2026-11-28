@@ -83,7 +83,7 @@ export function reviewFireSourcePlan(hazards, id, { label, suffered, scarChecked
     !reviewer ||
     !Number.isFinite(at)
   )
-    throw Error(loc`Confirm the fire's actual total, scarring outcome and a brief GC review note.`);
+    throw Error(loc`Confirm the fire's total, scarring outcome and a brief GC review note.`);
   const source = {
     ...old,
     label: label.trim(),

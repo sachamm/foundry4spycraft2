@@ -135,7 +135,7 @@ test("Basics grants normal-time take 10 only to Tracking and permits Analysis sy
     true
   );
 });
-test("Mastery permits take 20 despite the actual final error range, while preserving safety/caps and other uses’ taking restrictions", () => {
+test("Mastery permits take 20 despite the final error range, while preserving safety/caps and other uses’ taking restrictions", () => {
   const s = { ...state(), activeFeatNames: ["Tracking Basics", "Tracking Mastery"] },
     r = resolveSkillCheck(s, "survival", check, {
       gearStatus: "available",
@@ -202,7 +202,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("the actual document path rejects an unspecified surface, records table components and posts a fixed Mastery result without resource spending", async () => {
+test("the document path rejects an unspecified surface, records table components and posts a fixed Mastery result without resource spending", async () => {
   const a = new SpycraftActor();
   let calls = 0;
   a.rollCheck = async (formula, data, options) => {

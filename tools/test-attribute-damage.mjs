@@ -25,7 +25,7 @@ function apply(s, request) {
   if (!p.alreadyApplied) s.abilities[p.event.ability].value = p.after;
   return p;
 }
-test("typed damage adds actual temporary/permanent sources for all six attributes without mutating the caller", () => {
+test("typed damage adds temporary/permanent sources for all six attributes without mutating the caller", () => {
   for (const ability of ["str", "dex", "con", "int", "wis", "cha"]) {
     const s = state(),
       before = structuredClone(s),
@@ -196,7 +196,7 @@ test("malformed amounts, kinds, sources, floors, IDs, scores and confirmations c
   for (const score of [undefined, NaN, Infinity, "12", 12.5]) {
     const s = state();
     s.abilities.wis.value = score;
-    assert.throws(() => attributeDamagePlan(s, request()), /actual current/);
+    assert.throws(() => attributeDamagePlan(s, request()), /current/);
   }
   for (const patch of [{ missionId: "other" }, { confirmed: 1 }, { worldTime: 125 }]) {
     const s = state();
@@ -248,7 +248,7 @@ test("corrupt or duplicated damage/recovery records require review and cannot be
   }
 });
 
-test("actual fractional world time is retained exactly and healing never rewrites raw event records", () => {
+test("fractional world time is retained exactly and healing never rewrites raw event records", () => {
   const s = state();
   apply(s, request({ worldTime: 126.25 }));
   const e = structuredClone(s.attributeDamage.events[0]),

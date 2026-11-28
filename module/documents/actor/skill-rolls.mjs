@@ -239,7 +239,7 @@ export const ActorSkillRolls = Base =>
       const workTarget = () =>
         input.weaponWork === true && input.weaponWorkItemId ? this.items?.get?.(input.weaponWorkItemId) : null;
       if (input.weaponWork === true && input.weaponWorkItemId && workTarget()?.type !== "weapon")
-        return refuse(loc`Choose an actual target weapon/model or confirm its specifications again.`);
+        return refuse(loc`Choose a target weapon/model or confirm its specifications again.`);
       if (
         input.gearItem &&
         (!gearItem ||

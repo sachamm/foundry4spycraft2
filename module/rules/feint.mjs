@@ -84,13 +84,13 @@ export function feintCheckPlan(
         ready.blockedReason ||
         flailBasics.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands))
       )
-        throw Error(ready?.blockedReason || loc`Review the actual held flail and legal grip.`);
+        throw Error(ready?.blockedReason || loc`Review the held flail and legal grip.`);
     }
   } catch (error) {
     return reject(error.message);
   }
   if (typeof feintOpponentUuid !== "string" || feintOpponentUuid.length > 500)
-    return reject(loc`Choose an actual opposing character.`);
+    return reject(loc`Choose an opposing character.`);
   const evidence = {
     ...(feintOpponentUuid ? { opponentUuid: feintOpponentUuid, combatStance: combatStanceProof(system) } : {}),
     version: feintOpponentUuid ? 3 : 2,
@@ -167,7 +167,7 @@ export function validateFeintProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(actor.system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The Feint key attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Feint key attribute or substitution source changed before posting.`);
   const candidate = p.evidence ? structuredClone(p.evidence) : null;
   if (candidate && proof.version === 1) {
     candidate.version = 1;
