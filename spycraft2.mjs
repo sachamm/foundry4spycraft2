@@ -211,9 +211,19 @@ Hooks.once("init", () => {
     default: {},
     onChange() {
       for (const actor of game.actors ?? []) renderOpenSheet(actor);
-      // Cards drawn before the GC's dice were set up offer their GC-dice buttons once the pool is there.
-      const recent = [...(game.messages ?? [])].slice(-30).filter(message => message.flags?.spycraft2?.checkKind);
-      for (const message of recent) ui.chat?.updateMessage?.(message);
+      // Cards drawn before the GC's dice were set up offer their GC-dice buttons once the pool is there: every
+      // card drawn in a chat log or pop-out, however old.
+      const drawn = new Set(
+        [...(globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? [])].map(
+          node => node.dataset.messageId
+        )
+      );
+      for (const id of drawn) {
+        const message = game.messages?.get?.(id);
+        if (message?.flags?.spycraft2?.checkKind) ui.chat?.updateMessage?.(message);
+      }
+      // The GC Console's dice line follows at once.
+      game.spycraft2?.gc?.console?.render?.(false);
     }
   });
   registerGCSettings();

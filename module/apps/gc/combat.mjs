@@ -7,7 +7,7 @@ import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
-import { gcDiceStatus, manageGCDice } from "../../services/gc-dice.mjs";
+import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
 import { getMission, teamActors } from "./state.mjs";
 import {
   FLUID_EVENTS,
@@ -1142,18 +1142,11 @@ export function installFluidInitiativeHooks() {
         .filter(actor => actor?.type === "agent" && actor.hasPlayerOwner)
         .map(actor => actor.id)
     );
-    return (async () => {
-      const yes = await systemDialog.confirm({
-        window: { title: loc`GC action dice` },
-        content: `<p>${loc`The GC's action dice are not set up for this session yet. Set them up now?`}</p>`,
-        yes: { label: loc`Set up GC dice` },
-        no: { label: loc`Not now` },
-        rejectClose: false
-      });
-      if (!yes) return null;
-      const mission = getMission();
-      return manageGCDice({ playersPresent: agents.size || teamActors(mission).length, caliber: mission.caliber });
-    })().catch(error => ui.notifications.warn(error.message));
+    // One short dialog: the two numbers, the count they give and Set up the pool; closing it means not now.
+    const mission = getMission();
+    return setUpGCDice({ playersPresent: agents.size || teamActors(mission).length, caliber: mission.caliber }).catch(
+      error => ui.notifications.warn(error.message)
+    );
   });
   Hooks.on("createCombatant", combatant => {
     if (combatant.combat?.started) faced([combatant]);
