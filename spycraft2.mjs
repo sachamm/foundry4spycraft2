@@ -91,7 +91,7 @@ import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
 import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
-import { registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
+import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
 import { installTurnCue } from "./module/apps/turn-cue.mjs";
 import { installPendingCardCue } from "./module/apps/pending-card-cue.mjs";
 import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
@@ -236,6 +236,7 @@ Hooks.once("init", () => {
   installTokenLinks();
   installTurnCue();
   installPendingCardCue();
+  installCoverLabelRefresh();
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();

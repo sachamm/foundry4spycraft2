@@ -156,12 +156,35 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     this.summaries = new Map();
     /** The control that opened the browser, which gets the focus back when it closes. */
     this.opener = globalThis.document?.activeElement ?? null;
+    // A sheet that re-renders after an add replaces that control: its window and a selector for it find the new one.
+    const opener = this.opener;
+    this.openerWindow = opener?.closest?.(".application")?.id ?? "";
+    this.openerSelector = ["action", "type", "originType"]
+      .filter(key => opener?.dataset?.[key])
+      .map(key => `[data-${key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}="${CSS.escape(opener.dataset[key])}"]`)
+      .join("");
   }
 
   _onClose(options) {
     super._onClose(options);
-    const opener = this.opener;
-    if (opener?.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true });
+    const focus = element => {
+      if (element?.isConnected && typeof element.focus === "function") {
+        element.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    };
+    if (focus(this.opener) || !this.openerWindow) return;
+    // The sheet may still be re-rendering from the add: look again once it has drawn.
+    const windowId = this.openerWindow,
+      selector = this.openerSelector;
+    globalThis.requestAnimationFrame?.(() => {
+      const root = globalThis.document?.getElementById(windowId);
+      if (!root) return;
+      focus(selector ? root.querySelector(selector) : null) ||
+        focus(root.querySelector('[aria-current="step"]')) ||
+        focus(root.querySelector(".window-content"));
+    });
   }
 
   static DEFAULT_OPTIONS = {

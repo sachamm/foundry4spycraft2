@@ -669,7 +669,7 @@ rollPipeline.register({
             : 0;
         const label =
           reported.cover >= 4
-            ? loc`Resolve vs checked Defense ${reported.total}: total cover`
+            ? loc`Resolve vs checked Defense ${reported.total} (total cover)`
             : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor)}`;
         controls.push({
           label,
@@ -696,7 +696,7 @@ rollPipeline.register({
           against = known.defense + bonus,
           label =
             grade >= 4
-              ? loc`Resolve vs Defense ${known.defense}: total cover`
+              ? loc`Resolve vs Defense ${known.defense} + total cover`
               : bonus
                 ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
                 : loc`Resolve vs Defense ${known.defense}${standingAgainst(check, against, actor)}`;
@@ -1868,4 +1868,22 @@ export async function reviewTargetDamageDialog(message) {
       damageApplicationUndo: { actorUuid: actor.uuid, key, attempt: row.attempt }
     });
   return true;
+}
+
+/**
+ * Attack cards drawn before the scene was ready could not measure the cover between the two tokens, so their Resolve
+ * label left it out. Once the canvas is ready, the unresolved attack cards are drawn again with the cover counted.
+ */
+export function installCoverLabelRefresh() {
+  Hooks.on("canvasReady", () => {
+    for (const message of [...(game.messages ?? [])].slice(-30)) {
+      const check = message.flags?.spycraft2;
+      if (check?.checkKind !== "attack" || check.resolved || check.attackResolution) continue;
+      try {
+        ui.chat?.updateMessage?.(message);
+      } catch {
+        // A card that cannot be drawn again keeps its first label.
+      }
+    }
+  });
 }
