@@ -129,6 +129,8 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
     tokenId = combatant?.tokenId ?? combatant?.token?.id;
   const about = card => {
     const message = globalThis.game?.messages?.get?.(card.dataset?.messageId);
+    // A Count-modifier receipt posted after an attack is a record, not a step: the attack card stays the newest.
+    if (message?.flags?.spycraft2?.countShiftReceipt) return false;
     const speaker = message?.speaker ?? {};
     return (tokenId && speaker.token === tokenId) || (!speaker.token && actorId && speaker.actor === actorId);
   };
@@ -231,17 +233,32 @@ let boostArmed = null;
 
 // A turn change is still on its way to the server when the next key arrives, so the sheet shortcut waits for it.
 let turnChange = null;
+// One turn change at a time: a second press while the first is still on its way is dropped, so a quick double press
+// never skips a combatant.
+let turnChanging = false;
+const oneTurnChange = run => {
+  if (turnChanging) return false;
+  turnChanging = true;
+  turnChange = Promise.resolve()
+    .then(run)
+    .catch(() => null)
+    .finally(() => (turnChanging = false));
+  return true;
+};
 const changeTurn = step => {
   if (!game.combat?.started) return false;
-  const fight = game.combat;
+  const fight = game.combat,
+    acting = fight.combatant?.id;
   // Next turn checks first for damage still waiting on the acting combatant's card, as the console's button does.
-  const run =
+  oneTurnChange(() =>
     step === "previousTurn"
-      ? Promise.resolve(stepBackTurn(fight))
+      ? stepBackTurn(fight)
       : step === "nextTurn"
-        ? import("./gc/console-turn.mjs").then(module => (module.nextTurnAllowed(fight) ? fight.nextTurn() : null))
-        : Promise.resolve(fight[step]());
-  turnChange = run.catch(() => null);
+        ? import("./gc/console-turn.mjs").then(module =>
+            fight.combatant?.id === acting && module.nextTurnAllowed(fight) ? fight.nextTurn() : null
+          )
+        : fight[step]()
+  );
   return true;
 };
 let shortcutSheet = null;
@@ -306,16 +323,18 @@ function endMyTurn() {
   if (fight && game.user.isGM) return changeTurn("nextTurn");
   if (fight) {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
-    turnChange = import("./gc/console-turn.mjs")
-      .then(async module => {
-        if (!module.nextTurnAllowed(fight, { ownTurn: true })) return null;
+    const acting = fight.combatant?.id;
+    oneTurnChange(() =>
+      import("./gc/console-turn.mjs").then(async module => {
+        // The turn this press was for: a turn that has already moved on is not ended a second time.
+        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
         const result = await fight.nextTurn();
         // The keyboard user hears that the turn ended and who acts now.
         const next = fight.combatant?.name;
         ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
         return result;
       })
-      .catch(() => null);
+    );
     return true;
   }
   const acting = game.combat?.started ? game.combat.combatant : null;
