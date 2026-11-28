@@ -1792,8 +1792,36 @@ rollPipeline.register({
     if (check.superseded) return null;
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
-    const amount = Math.max(0, Math.trunc(Number(rolled) || 0));
+    let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
     const controls = [];
+    // An attack the cover took first: until the GC has settled the cover, nothing reaches the protected target, and
+    // afterwards only what got through. The buttons say so instead of offering a press that is refused.
+    let attackMessage = null;
+    try {
+      attackMessage = check.sourceAttack?.uuid ? fromUuidSync(check.sourceAttack.uuid) : null;
+    } catch {
+      attackMessage = null;
+    }
+    const attack = attackMessage?.flags?.spycraft2;
+    if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete") {
+      if (game.user?.isGM)
+        controls.push({
+          label: loc`Damage the cover first`,
+          hint: loc`The shot struck cover before the target: settle the cover's save, then apply what gets through`,
+          emphasis: "primary",
+          run: () => resolveAttack(attackMessage)
+        });
+      return controls;
+    }
+    if (attack?.coverAwaiting)
+      try {
+        amount =
+          coveredAttackOutcome(attack.coverInterception.record, {
+            defense: attack.attackResolution.defense
+          }).damage.find(r => r.damageUuid === message.uuid)?.amount ?? 0;
+      } catch {
+        // The card keeps the rolled amount when the review cannot be read.
+      }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
     const resolved = damageCardTarget(check),
       targeted = resolved ? [] : targetedForDamage(),

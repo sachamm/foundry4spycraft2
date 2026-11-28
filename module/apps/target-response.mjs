@@ -141,14 +141,20 @@ export function targetResponseControls({ message, check, user }) {
     const target = respondent(damageCardTarget(check)?.uuid, check, user);
     const applied = appliedDamageEntries(check);
     if (!target || applied.some(entry => entry.targetUuid === target.uuid)) return ouch;
-    const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
-    const amount = Math.max(0, Math.trunc(Number(rolled) || 0));
+    // The press applies what reaches this target (after any cover review), so its label names that amount.
+    let input;
+    try {
+      input = quickApplyInput(message, target.uuid);
+    } catch {
+      return ouch;
+    }
+    const amount = Math.max(0, Math.trunc(Number(input.damage) || 0));
     return [
       {
         id: "targetTakeDamage",
         label: loc`Apply ${amount} to ${targetLabel(target)}`,
         emphasis: "primary",
-        run: () => applyDamage(message, quickApplyInput(message, target.uuid))
+        run: () => applyDamage(message, input)
       },
       ...ouch
     ];
