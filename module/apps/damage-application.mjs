@@ -1497,6 +1497,22 @@ export async function applyBlast(message, options = {}) {
     throw Error(
       loc`The original blast result or increment changed during review. Review the actual card before applying it.`
     );
+  // A contained blast: 2d6 more for each increment the space cuts off, rolled once for everyone inside (p.343).
+  const cutOff = Math.max(0, Math.trunc(Number(input.containedIncrements) || 0));
+  if (cutOff > 20) return refuse(loc`A space cuts off 20 blast increments at most.`);
+  if (cutOff && currentCampaignRules().effects.noContainedBlastBonus) {
+    ui.notifications.info(loc`Blockbuster: a contained blast does no extra damage (p.406).`);
+    input = { ...input, containedBonus: 0 };
+  } else if (cutOff && !Number.isSafeInteger(input.containedBonus)) {
+    const bonus = await new Roll(`${cutOff * 2}d6`).evaluate();
+    await bonus.toMessage({ flavor: loc`Contained blast: ${cutOff} increment(s) cut off (p.343)` });
+    input = { ...input, containedBonus: bonus.total };
+  }
+  input = {
+    ...input,
+    containedBonus: Number(input.containedBonus) || 0,
+    smothered: Math.max(0, Math.trunc(Number(input.smothered) || 0))
+  };
   const review = blastExposurePlan(rolled, input.targets, increment, input),
     names = new Map();
   for (const row of review.targets) {

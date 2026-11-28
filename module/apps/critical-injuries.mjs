@@ -4,6 +4,8 @@ import {
   validateCriticalInjuryRecord,
   recoveredInjuryRollJSON,
   surgeryDCNow,
+  injuryHealingDice,
+  injuryHealingLeft,
   CRITICAL_INJURY_HEALING_NOTE
 } from "../rules/critical-injuries.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -88,22 +90,87 @@ export function criticalInjuryRows(actor) {
     }
     if (!result) return [];
     const care = careOf(actor, id),
-      surgeries = Math.max(0, Math.trunc(Number(care.surgeries) || 0));
+      surgeries = Math.max(0, Math.trunc(Number(care.surgeries) || 0)),
+      left = injuryHealingLeft(care);
     return [
       {
         id,
         name: result.name,
         effect: result.notes,
         source: record.source,
-        facts: result.listed
-          ? loc`Total ${result.total} · Surgery DC ${surgeryDCNow(result)} · healing ${result.healingTime}`
-          : loc`Total ${result.total}`,
+        facts: !result.listed
+          ? loc`Total ${result.total}`
+          : left === null
+            ? loc`Total ${result.total} · Surgery DC ${surgeryDCNow(result)} · healing ${result.healingTime}`
+            : loc`Total ${result.total} · Surgery DC ${surgeryDCNow(result)} · healing ${left} of ${care.healingTotal} mission(s) left`,
         surgery: surgeries ? loc`Surgery has taken ${surgeries * 2} off the healing time.` : "",
         canSurgery: result.listed && care.healed !== true,
         healed: care.healed === true
       }
     ];
   });
+}
+
+/**
+ * The injury's care record with its healing time rolled (Table 5.5): the dice are rolled once, shown in chat and
+ * kept. An injury with no time in missions comes back as it is.
+ */
+async function withHealingTime(actor, id, care) {
+  if (Number.isSafeInteger(care.healingTotal)) return care;
+  let result;
+  try {
+    ({ result } = validateCriticalInjuryRecord(saved(actor, id)));
+  } catch {
+    return care;
+  }
+  const dice = injuryHealingDice(result);
+  if (!dice) return care;
+  if (!dice.formula) return { ...care, healingTotal: dice.fixed };
+  const roll = await new Roll(dice.formula).evaluate();
+  await roll.toMessage({
+    speaker: ChatMessage.getSpeaker({ actor }),
+    flavor: loc`Healing time in missions: ${foundry.utils.escapeHTML(result.name)} (p.332)`
+  });
+  return { ...care, healingTotal: roll.total };
+}
+
+/**
+ * A mission starts: each open injury's healing time is rolled if it has not been, then moves on by one mission; at 0
+ * the injury has healed (p.332). One Undo note covers the team.
+ */
+export async function advanceInjuryHealing(team) {
+  const open = (team ?? []).flatMap(actor =>
+    actor?.isOwner
+      ? criticalInjuryRows(actor)
+          .filter(row => !row.healed && row.canSurgery)
+          .map(row => ({ actor, row }))
+      : []
+  );
+  if (!open.length) return [];
+  return withUndo(
+    [...new Set(open.map(entry => entry.actor))],
+    loc`Injury healing at the mission's start`,
+    async () => {
+      const lines = [];
+      for (const { actor, row } of open) {
+        const timed = await withHealingTime(actor, row.id, careOf(actor, row.id));
+        if (!Number.isSafeInteger(timed.healingTotal)) continue;
+        const next = { ...timed, missions: Math.max(0, Math.trunc(Number(timed.missions) || 0)) + 1 },
+          left = injuryHealingLeft(next);
+        await careUpdate(actor, row.id, left === 0 ? { ...next, healed: true } : next);
+        lines.push(
+          left === 0
+            ? loc`${actor.name}: ${row.name} has healed. Remove any effect it left by hand.`
+            : loc`${actor.name}: ${row.name}, ${left} mission(s) of healing left.`
+        );
+      }
+      if (lines.length)
+        await ChatMessage.create({
+          content: `<div class="spycraft2 chat-note"><p>${lines.map(line => foundry.utils.escapeHTML(line)).join("<br>")}</p></div>`
+        });
+      return lines;
+    }
+  );
 }
 
 const careUpdate = (actor, id, change) => actor.update({ [`flags.spycraft2.criticalInjuryCare.${id}`]: change });
@@ -115,10 +182,19 @@ export async function recordInjurySurgery(actor, id) {
   if (!row?.canSurgery) return null;
   const care = careOf(actor, id);
   return withUndo([actor], loc`Surgery on ${row.name}: ${actor.name}`, async () => {
-    await careUpdate(actor, id, { ...care, surgeries: Math.max(0, Math.trunc(Number(care.surgeries) || 0)) + 1 });
+    const timed = await withHealingTime(actor, id, care),
+      next = { ...timed, surgeries: Math.max(0, Math.trunc(Number(care.surgeries) || 0)) + 1 },
+      left = injuryHealingLeft(next);
+    await careUpdate(actor, id, left === 0 ? { ...next, healed: true } : next);
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
-      content: `<div class="spycraft2 chat-note"><p>${loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2. At 0 it has healed (p.142).`}</p></div>`
+      content: `<div class="spycraft2 chat-note"><p>${
+        left === 0
+          ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2 and reaches 0, so it has healed (p.142). Remove any effect it left by hand.`
+          : left === null
+            ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2. At 0 it has healed (p.142).`
+            : loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2, leaving ${left} mission(s) (p.142).`
+      }</p></div>`
     });
     return true;
   });

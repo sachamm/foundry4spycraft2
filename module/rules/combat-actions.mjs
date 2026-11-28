@@ -17,7 +17,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { specialtyAttackAction, specialtyAttackBonus } from "./specialty-attacks.mjs";
 import { unlimitedAmmunition } from "./ammunition-use.mjs";
-import { validateAnimalGrapple } from "./animal-grapple.mjs";
+import { validateAnimalGrapple, animalAttackActionRefusal } from "./animal-grapple.mjs";
 
 /**
  * The time each sheet action takes, where the action table gives one (pp.352–353). Most sheet tools record or
@@ -597,7 +597,11 @@ rollPipeline.register({
       },
       { pummel: options.pummel === true, strengthMod: system.abilities?.str?.mod ?? 0 }
     );
-    const blocked = [plan, pummel].find(part => part?.blocked);
+    const animal = animalAttackActionRefusal(system, {
+      fireAction: options.fireAction ?? "",
+      pummel: options.pummel === true
+    });
+    const blocked = animal ? { reason: animal } : [plan, pummel].find(part => part?.blocked);
     const specialty = specialtyAttackBonus(
       system,
       specialtyAttackAction(plan && !plan.blocked ? plan.action : "", pummel && !pummel.blocked)

@@ -16,6 +16,7 @@ import {
   antagonistPreview
 } from "../../rules/gc/mission.mjs";
 import { qualityAddition, qualityClash, adjustedStartingDice } from "../../rules/gc/campaign.mjs";
+import { advanceInjuryHealing } from "../critical-injuries.mjs";
 import { campaignStandingCurrency } from "../../rules/campaign-affiliation.mjs";
 import { resolveDevice, SECURITY_DEVICES } from "../../rules/gc/security.mjs";
 import { GC_DATA } from "../../rules/gc-tables.mjs";
@@ -438,6 +439,10 @@ export async function startMission() {
     `<b>${loc`Mission ${esc(mission.name || "")} begins.`}</b> ${loc`Threat Level`} <b>${tl.value}</b>${loc`${tl.override ? " (fixed)" : ` (${tl.base}${tl.adjust ? ` ${signed(tl.adjust)}` : ""})`}, Caliber ${mission.caliber}.${tl.bonusDice ? loc` Each player character starts each session with ${tl.bonusDice} extra action di${tl.bonusDice === 1 ? "e" : "ce"} (p.61).` : ""} Base standing reward: Reputation ${standing.reputation} or Net Worth ${money(standing.netWorth)}. The GC's action dice come with each session, not the mission: ${teamActors(mission).length} + ${2 * mission.caliber} at the next Begin session (p.396).`}`
   );
   await rollLiquidations(teamActors(mission));
+  // Each mission started moves the team's open injuries one step toward healed (p.332).
+  await advanceInjuryHealing(teamActors(mission)).catch(error =>
+    ui.notifications.warn(loc`Injury healing was not moved on: ${error.message}`)
+  );
   // A session already under way began without this mission's Threat Level, so its bonus dice are given now (p.61).
   if (sessionStarted()) await applySessionDiceAdjustments({ quiet: true });
   return tl;

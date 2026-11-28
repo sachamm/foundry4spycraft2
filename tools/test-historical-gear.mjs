@@ -150,7 +150,10 @@ test("the sheet checks a mission pick at its gadget Caliber, and flags one past 
   };
   inYear(1962, () => {
     assert.match(warningsFor(2, car(2, "1970s")).join(" "), /Caliber III gadget \(Historical, p\.407\)/);
-    assert.deepEqual(warningsFor(3, car(2, "1970s")), []);
+    assert.match(warningsFor(3, car(2, "1970s")).join(" "), /paid for with a Gadget pick/);
+    const gadget = car(2, "1970s");
+    gadget.system.pick = "G";
+    assert.deepEqual(warningsFor(3, gadget), [], "a Gadget pick at the gadget Caliber is in order");
     assert.deepEqual(warningsFor(2, car(2, "1950s")), []);
     assert.match(warningsFor(5, car(5, "1980s")).join(" "), /cannot be had under Historical/);
   });
@@ -191,4 +194,24 @@ test("before reserves are allocated, picks are checked against the running missi
   assert.match(warningsFor(1, 3).join(" "), /allowance/);
   assert.deepEqual(warningsFor(3, 3), []);
   assert.deepEqual(warningsFor(null, 5), [], "no mission running: nothing to check against");
+});
+
+test("an item the campaign year has not reached is paid for with a Gadget pick (p.407)", async () => {
+  const { pickCategory } = await import("../module/rules/mission-gear.mjs");
+  const item = { type: "weapon", system: { caliber: 2, year: "1970s", category: "W" } };
+  const own = pickCategory(item);
+  assert.notEqual(own, "G");
+  assert.equal(
+    inYear(1962, () => pickCategory(item)),
+    "G"
+  );
+  assert.equal(
+    inYear(1975, () => pickCategory(item)),
+    own
+  );
+  // Past Caliber V it cannot be had at all, so no pick pays for it as a gadget.
+  assert.equal(
+    inYear(1962, () => pickCategory({ ...item, system: { ...item.system, caliber: 5 } })),
+    own
+  );
 });

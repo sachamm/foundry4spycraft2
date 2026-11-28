@@ -65,3 +65,23 @@ test("multiple linked scene tokens cannot overwrite a shared actor with the fina
   );
   assert.equal(near.ring, 0);
 });
+
+test("a contained blast adds its bonus to everyone inside, and a body over it takes off first (p.343)", () => {
+  const targets = [
+    { uuid: "Actor.a", distanceFeet: 0 },
+    { uuid: "Actor.b", distanceFeet: 5 },
+    { uuid: "Actor.c", distanceFeet: 5, route: "blocked" }
+  ];
+  const plan = blastExposurePlan(40, targets, 5, { routeConfirmed: true, containedBonus: 7 });
+  assert.deepEqual(
+    plan.targets.map(row => row.damage),
+    [47, 27, 0]
+  );
+  assert.ok(validBlastExposureReview(plan));
+  const covered = blastExposurePlan(40, targets, 5, { routeConfirmed: true, smothered: 14 });
+  assert.deepEqual(
+    covered.targets.map(row => row.damage),
+    [26, 13, 0]
+  );
+  assert.throws(() => blastExposurePlan(40, targets, 5, { routeConfirmed: true, containedBonus: -1 }), /contained/);
+});
