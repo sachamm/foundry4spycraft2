@@ -51,7 +51,8 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
     check.criticalFailure ||
     check.successConfirmed !== true ||
     r?.hit !== true ||
-    !identity(r.targetUuid) ||
+    // An attack resolved against a Defense typed in names no target; its damage still goes to the one chosen then.
+    (r.targetUuid !== "" && !identity(r.targetUuid)) ||
     !Number.isSafeInteger(r.hits) ||
     r.hits < 1 ||
     !Number.isFinite(check.effectiveTotal) ||
@@ -59,7 +60,7 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
     !Number.isSafeInteger(r.defense) ||
     r.defense < 0
   )
-    throw Error(loc`Resolve the actual successful attack and weapon before rolling damage for its hits.`);
+    throw Error(loc`Resolve this attack as a hit before rolling damage for it.`);
   return {
     version: 1,
     actorUuid,
