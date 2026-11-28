@@ -1083,7 +1083,12 @@ export async function applyDamage(message, options = {}) {
       missNote = null;
     }
     input = await systemDialog.input({
-      window: { title: loc`Apply ${Math.max(0, rolled)} damage` },
+      window: {
+        title:
+          coverDefault !== Math.max(0, Math.trunc(rolled))
+            ? loc`Apply ${coverDefault} damage (${Math.max(0, Math.trunc(rolled))} before cover)`
+            : loc`Apply ${coverDefault} damage`
+      },
       position: { width: 560 },
       rejectClose: false,
       render: enhanceDamageDialog,

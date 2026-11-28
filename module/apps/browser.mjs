@@ -568,6 +568,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       const data = doc.toObject();
       delete data._id;
+      // Where it came from, as a drag from the compendium records it: rules refresh matches the item by this.
+      if (doc.pack) data._stats = { ...data._stats, compendiumSource: doc.uuid };
       if (doc.type === "feat") {
         data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
         data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);

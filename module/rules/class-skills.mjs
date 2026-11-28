@@ -94,11 +94,13 @@ export function resolveClassSkillSelections(items, progression, cfg, isClassSkil
         continue;
       }
       if (field.versatility && isClassSkill(skill, career, item)) {
-        warnings.push(loc`${item.name}: Versatility must select a cross-class skill at acquisition.`);
+        warnings.push(loc`${item.name}: Versatility must select a cross-class skill, not ${cfg.skills[skill].name}.`);
         continue;
       }
       if (!field.anySkill && !isClassSkill(skill, career, item)) {
-        warnings.push(loc`${item.name}: ${field.name} requires one of that class's skills at acquisition.`);
+        warnings.push(
+          loc`${item.name}: ${field.name} requires one of that class's skills at acquisition, not ${cfg.skills[skill].name}.`
+        );
         continue;
       }
       const seen = selected.get(field.name) ?? new Set();

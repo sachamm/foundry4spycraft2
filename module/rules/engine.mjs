@@ -1092,6 +1092,9 @@ function deriveAttributes(state) {
     return !owner || classFeatureLevels(sys)[owner];
   });
   warnings.push(...targeted.warnings);
+  // A skill pick that breaks its rule keeps the classes step open until it is changed.
+  for (const text of new Set(targeted.warnings))
+    todo.push({ order: 21, tab: "classes", error: true, always: true, text });
   for (const task of targeted.pendingTasks ?? targeted.pending.map(text => ({ text })))
     todo.push({ order: 21, tab: "classes", ...task });
   for (const rule of targeted.rules.filter(rule => rule.errorReduction))

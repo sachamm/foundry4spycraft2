@@ -1240,21 +1240,41 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             options: Object.fromEntries((entry.menu?.options ?? []).map(option => [option.index, option.name])),
             skillOptions: Object.fromEntries((entry.skillOptions ?? []).map(key => [key, cfg.skills[key]?.name ?? key]))
           })),
-        skillChoiceFields: classSkillSelections(ci, lvl).map(field => ({
-          ...field,
-          value: ci.system.skillChoices?.[field.key] ?? "",
-          options: Object.fromEntries(
-            Object.values(cfg.skills)
-              .filter(
-                skill =>
-                  field.anySkill ||
-                  ci.system.classSkills?.includes(skill.key) ||
-                  sys.universalClassSkills?.includes(skill.key) ||
-                  sys.skills?.[skill.key]?.classSkill
-              )
-              .map(skill => [skill.key, skill.name])
-          )
-        })),
+        skillChoiceFields: classSkillSelections(ci, lvl).map((field, index, fields) => {
+          const value = ci.system.skillChoices?.[field.key] ?? "";
+          const ownClass = key => ci.system.classSkills?.includes(key) || sys.universalClassSkills?.includes(key);
+          // A skill another pick of the same ability already holds is not offered again.
+          const taken = new Set(
+            fields
+              .filter(other => other !== field && other.name === field.name)
+              .map(other => ci.system.skillChoices?.[other.key])
+              .filter(Boolean)
+          );
+          const fits = key =>
+            !taken.has(key) &&
+            (field.versatility ? !ownClass(key) : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
+          // A pick that no longer fits stays shown, marked, so the player sees what to change.
+          const invalid = !!value && !fits(value);
+          return {
+            ...field,
+            value,
+            invalid,
+            ...(invalid
+              ? {
+                  error: taken.has(value)
+                    ? loc`${cfg.skills[value]?.name ?? value} is already chosen for ${field.name}: choose another.`
+                    : field.versatility
+                      ? loc`${cfg.skills[value]?.name ?? value} is a ${ci.name} class skill: Versatility takes a cross-class skill.`
+                      : loc`${cfg.skills[value]?.name ?? value} is not one of this class's skills.`
+                }
+              : {}),
+            options: Object.fromEntries(
+              Object.values(cfg.skills)
+                .filter(skill => skill.key === value || fits(skill.key))
+                .map(skill => [skill.key, skill.name])
+            )
+          };
+        }),
         phdOptions: Object.fromEntries((ci.system.classSkills ?? []).map(key => [key, cfg.skills[key]?.name ?? key])),
         phdFields:
           ident === "scientist"
