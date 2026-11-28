@@ -92,6 +92,9 @@ export function restorePlace(fresh, place) {
     return;
   }
   target.focus({ preventScroll: true });
+  // A field reached by Tab just before the redraw has its value selected again, so typing replaces it rather than
+  // adding digits to it.
+  if (target.tagName === "INPUT" && ["number", "text", ""].includes(target.type)) target.select?.();
 }
 
 /** Sheets that keep the user's place across a redraw. Wrap the Handlebars mixin, which owns the part hooks. */
