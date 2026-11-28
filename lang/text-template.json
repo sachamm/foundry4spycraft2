@@ -4731,6 +4731,7 @@
    "InstallationIsSettingATrap_0lsg41b": "Installation is setting a trap",
    "InsteadOfReelingTheCharacterIs_186cpxw": "Instead of reeling, the character is unconscious for {0} minute(s) (p.335).",
    "InsteadTheGCMaySpendGC_13oc75i": "Instead, the GC may spend {0} GC action dice to rule that {1} knows nothing.",
+   "IntHasChangedSinceLevel1_0sm3tj0": "Int has changed since level 1 was taken: set its INT to {0}{1}.",
    "IntegralTripodInUse_11og86t": "Integral tripod in use.",
    "IntegralTripodWasInUse_0y0opxa": "Integral tripod was in use",
    "IntelligenceAnalysisHalfStandardTimeRoun_1shgcck": "Intelligence Analysis: half standard time, rounded up, minimum 1 minute.",

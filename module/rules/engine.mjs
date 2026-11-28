@@ -2141,6 +2141,18 @@ function deriveSkillTotals(state) {
       ? earnedInt
       : Math.floor((stageAt(idx + 1).abilities.int.value - (sys.abilities.int.misc ?? 0) - 10) / 2);
     sp.intelligenceModifier = historicalInt;
+    // Still at first level, the recorded Int follows the build: a talent swap that changes Int is flagged here.
+    if (idx === 0 && Number(sys.level) === 1 && Number.isFinite(earnedInt)) {
+      const nowInt = Math.floor((stageAt(1).abilities.int.value - (sys.abilities.int.misc ?? 0) - 10) / 2);
+      if (Number.isFinite(nowInt) && nowInt !== earnedInt)
+        todo.push({
+          order: 31,
+          error: true,
+          tab: "classes",
+          field: "progression.0.intelligenceModifier",
+          text: loc`Int has changed since level 1 was taken: set its INT to ${nowInt >= 0 ? "+" : ""}${nowInt}.`
+        });
+    }
     const keySkillPoint =
       ci && (ci.system.identifier || ci.name) === "virtuoso" && cfg.skills[ci.system.keySkill] ? 1 : 0;
     const schemerLevel = ci?.system.identifier === "schemer" ? (stageAt(idx + 1).classLevels.schemer ?? 0) : 0;
