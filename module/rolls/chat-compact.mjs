@@ -130,7 +130,8 @@ export function compactChatCard(message, html) {
       badge.textContent = mark.textContent.replace(/\.$/, "");
       flavor.append(doc.createTextNode(" "), badge);
     }
-    if (marks.some(mark => mark.classList.contains("spycraft2-error") || /error|failure/i.test(mark.textContent)))
+    // The same test that makes the stamp red opens Details, so a critical miss is explained as well.
+    if (marks.some(mark => mark.classList.contains("spycraft2-error") || /error|failure|miss/i.test(mark.textContent)))
       details.open = true;
   }
   details.append(summary, body);

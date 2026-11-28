@@ -43,7 +43,10 @@ export function proficiencyTotals(system, cfg, bonus, available) {
       forteGranted,
       shownProficient: proficient || unpaidProficiency,
       shownForte: forte || unpaidForte,
-      unpaid: unpaidProficiency || unpaidForte
+      unpaid: unpaidProficiency || unpaidForte,
+      // Each box says for itself whether it is paid: an unpaid forte does not mark a paid proficiency.
+      unpaidProficiency,
+      unpaidForte
     };
     hints[key] = granted;
   }
