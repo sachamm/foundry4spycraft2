@@ -2447,3 +2447,22 @@ test("a Delay hands the turn on even when the fight first keeps the delayer acti
   await keepActingTurn(fight, { handOver: true, handOverTurn: 0 });
   assert.equal(fight.combatant.id, "latch");
 });
+
+test("a Delay that passes nobody keeps the delayer's turn", async () => {
+  const { keepActingTurn } = await import("../module/apps/gc/combat.mjs");
+  const fight = {
+    id: "delay-in-place",
+    started: true,
+    turn: 0,
+    turns: ["guard", "latch"].map(id => ({ id })),
+    get combatant() {
+      return this.turns[this.turn];
+    },
+    async update(change) {
+      Object.assign(this, change);
+    }
+  };
+  await keepActingTurn(fight);
+  await keepActingTurn(fight, { handOver: true, handOverTurn: 0 });
+  assert.equal(fight.combatant.id, "guard");
+});

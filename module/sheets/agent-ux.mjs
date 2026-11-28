@@ -94,7 +94,7 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = []) {
+export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}) {
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
@@ -111,7 +111,8 @@ export function buildCreationTrack(tasks = []) {
   let started = false;
   // The steps after Class have nothing to ask until a class is taken: they wait for it rather than look finished.
   const classAt = TRACK_STEPS.findIndex(step => step.key === "class"),
-    classOpen = waiting.has("class");
+    // Only a missing first class holds the later steps; an open class task on a built agent (a vitality roll) does not.
+    classOpen = firstClassMissing ?? waiting.has("class");
   const steps = TRACK_STEPS.map((step, index) => {
     const open = waiting.get(step.key);
     const target = open?.first ?? step;

@@ -983,8 +983,15 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     // named by id now, from the new order: Foundry may still move the turn to keep the delayer active, so the turn is
     // set after that settles and checked again by id, never left on the delayer.
     const delayer = expected,
-      next = combat.turns?.[handOverTurn] ?? null,
-      nextId = next && next.id !== delayer ? next.id : (combat.turns?.find?.((_e, i) => i > handOverTurn)?.id ?? null);
+      next = combat.turns?.[handOverTurn] ?? null;
+    // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
+    if (next && next.id === delayer) {
+      if (combat.turn !== handOverTurn)
+        await combat.update({ turn: handOverTurn }, { spycraft2KeepTurn: true, turnEvents: false });
+      actingIn.set(combat.id, combat.combatant?.id ?? null);
+      return null;
+    }
+    const nextId = next?.id ?? null;
     for (let attempt = 0; attempt < 3 && nextId; attempt++) {
       combat.setupTurns?.();
       const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;

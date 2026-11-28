@@ -1904,6 +1904,20 @@ export async function reviewTargetDamageDialog(message) {
  * label left it out. Once the canvas is ready, the unresolved attack cards are drawn again with the cover counted.
  */
 export function installCoverLabelRefresh() {
+  // An attack's cover review changes what its damage cards offer ("Damage the cover first", then what gets
+  // through): those cards are drawn again whenever the attack card's cover state changes.
+  Hooks.on("updateChatMessage", (message, changed) => {
+    const flags = changed?.flags?.spycraft2;
+    if (!flags || !("coverInterception" in flags || "coverAwaiting" in flags || "-=coverAwaiting" in flags)) return;
+    for (const other of [...(game.messages ?? [])].slice(-50)) {
+      if (other.flags?.spycraft2?.sourceAttack?.uuid !== message.uuid) continue;
+      try {
+        ui.chat?.updateMessage?.(other);
+      } catch {
+        // A card that cannot be drawn again keeps its buttons until the chat is next drawn.
+      }
+    }
+  });
   Hooks.on("canvasReady", () => {
     for (const message of [...(game.messages ?? [])].slice(-30)) {
       const check = message.flags?.spycraft2;
