@@ -227,9 +227,34 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
     originals = await originalCoverDamage(message, attacker);
   const previous = checkOf(message).coverInterception?.record;
   if (!input) {
+    // The same rows the record is built from: an entry the record would refuse keeps the dialog open with the reason.
+    const rowsFrom = values =>
+      originals.map(row => ({
+        damageUuid: row.damageUuid,
+        originalDamage: row.originalDamage,
+        result: row.index <= pending.basis.directHits ? "direct" : values[`result${row.index}`],
+        remainingDamage:
+          row.index <= pending.basis.directHits
+            ? Math.max(0, row.originalDamage)
+            : Number(values[`remaining${row.index}`]),
+        note: row.index <= pending.basis.directHits ? "" : values[`note${row.index}`]
+      }));
     input = await systemDialog.input({
       window: { title: loc`Cover saves and penetrating damage` },
+      position: { width: 560 },
       rejectClose: false,
+      render: (event, dialog) =>
+        holdUntilValid(dialog?.element ?? event?.target, values => {
+          if (values.confirmed !== true) return loc`Tick the box to confirm the saves were reviewed.`;
+          try {
+            const record = coverInterceptionPlan(pending.basis, rowsFrom(values), { id: pending.id, confirmed: true });
+            if (coveredAttackOutcome(record).needsCoverReview.length)
+              return loc`Choose an outcome and the damage remaining for every shot.`;
+            return null;
+          } catch (error) {
+            return error.message;
+          }
+        }),
       ok: { label: loc`Record cover results` },
       content: `<div class="spycraft2-roll-options"><p>${loc`Use the original damage shown for each shot. Record cover contacts in physical order, Damage save results, penetration and damage remaining. Special-character cover uses its Constitution score for its Damage save (p.345); scenery and items use p.224. Record damage to the cover separately, or apply the original card to its recorded first contact after this review.`}</p>${originals
         .map(row => {

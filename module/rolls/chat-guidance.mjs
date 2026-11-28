@@ -33,7 +33,9 @@ export function checkGuidance(check) {
           title: check.resolved ? loc`Finished` : loc`Damage rolled`,
           note: check.resolved
             ? loc`Review the total and the target actions below.`
-            : loc`Spend any action die first, then press Apply to take the damage off the target.`
+            : check.coverDamageFrozen
+              ? loc`The shot struck cover first: the GC settles the cover's save, then what gets through is applied from here.`
+              : loc`Spend any action die first, then press Apply to take the damage off the target.`
         };
   }
   const hit = check.attackResolution ? check.attackResolution.hit : undefined;
