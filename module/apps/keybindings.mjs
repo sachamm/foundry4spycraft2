@@ -89,8 +89,13 @@ export function pressNextStep(selector) {
       return true;
     }
     // The announced card is not drawn (the log was cleared or scrolled away): say so rather than press another card.
+    // A card that is drawn but has no next step left is done: the announcement is dropped and the usual order runs.
     const announcedMessage = globalThis.game?.messages?.get?.(announced);
-    if (announcedMessage) {
+    const drawn = chatRoots().some(root =>
+      root.querySelector?.(`[data-message-id="${CSS.escape(String(announced))}"]`)
+    );
+    if (drawn) lastAnnounced = null;
+    else if (announcedMessage) {
       ui.notifications.info(loc`Your waiting card is not shown in the chat log. Open the chat log and scroll to it.`);
       return true;
     }
