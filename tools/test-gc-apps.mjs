@@ -2381,3 +2381,14 @@ test("a console tool that needs only its own press can go to the hotbar and be r
   }
   assert.equal(typeof runConsoleTool, "function");
 });
+
+test("a Joint Action puts its members on the leader's Count for one round only (p.358)", async () => {
+  const { jointCount, jointActionPlan } = await import("../module/apps/gc/combat.mjs");
+  const member = { initiative: 8, flags: { spycraft2: { jointAction: { round: 3, count: 17, leader: "l" } } } };
+  assert.equal(jointCount(member, 3), 17);
+  assert.equal(jointCount(member, 4), 8, "back on their own Count afterwards");
+  assert.equal(jointCount({ initiative: 12 }, 3), 12);
+  assert.deepEqual(jointActionPlan(1, 2), { limit: 2, dc: 20, over: false, none: false });
+  assert.equal(jointActionPlan(-2, 2).over, true, "a low Charisma still includes one");
+  assert.equal(jointActionPlan(3, 0).none, true);
+});

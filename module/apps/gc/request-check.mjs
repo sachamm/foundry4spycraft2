@@ -20,6 +20,30 @@ export function requestText({ skillName, names, note = "" }) {
     : loc`The GC asks ${who} for a ${skillName} check.`;
 }
 
+/**
+ * Who makes a team check (p.91): the highest skill bonus when one success serves the team, the lowest when every
+ * member must succeed. Ties are all returned, since the team chooses among them.
+ * @param {{uuid: string, name: string, bonus: number}[]} members
+ * @param {"highest"|"lowest"} mode
+ */
+export function teamCheckRollers(members, mode) {
+  const rated = (members ?? []).filter(member => Number.isFinite(member?.bonus));
+  if (!rated.length) return [];
+  const bonuses = rated.map(member => member.bonus),
+    target = mode === "lowest" ? Math.min(...bonuses) : Math.max(...bonuses);
+  return rated.filter(member => member.bonus === target);
+}
+
+/** The card's text for a team check: who rolls for the team, and why. */
+export function teamRequestText({ skillName, names, mode, note = "" }) {
+  const who = names.join(loc` or `),
+    line =
+      mode === "lowest"
+        ? loc`Team ${skillName} check, every member must succeed: ${who} rolls for the team, with the lowest bonus (p.91).`
+        : loc`Team ${skillName} check, one success serves all: ${who} rolls for the team, with the highest bonus (p.91).`;
+  return note ? `${line} ${note}` : line;
+}
+
 /** The roll buttons this user may press on a request card: one per requested agent they own. */
 export function requestButtons(request, actorFor) {
   return (request?.actorUuids ?? [])
@@ -42,7 +66,7 @@ export async function requestSkillCheck() {
       .map(skill => `<option value="${esc(skill.key)}">${esc(skill.name)}</option>`)
       .join(
         ""
-      )}</select></label><label>${loc`Note for the players (optional)`} <input name="note" maxlength="200" /></label><p class="hint">${loc`Each agent's owner gets a button on the card that opens the usual roll. Keep the DC to yourself and read the totals.`}</p></div>`
+      )}</select></label><label>${loc`Who rolls`} <select name="mode"><option value="each">${loc`Each agent ticked`}</option><option value="highest">${loc`Team check: one success serves all`}</option><option value="lowest">${loc`Team check: every member must succeed`}</option></select></label><label>${loc`Note for the players (optional)`} <input name="note" maxlength="200" /></label><p class="hint">${loc`Each agent's owner gets a button on the card that opens the usual roll. Keep the DC to yourself and read the totals.`}</p></div>`
   });
   if (!input) return null;
   const chosen = agents.filter(actor => input[`agent-${actor.id}`]);
@@ -50,12 +74,34 @@ export async function requestSkillCheck() {
   const skill = globalThis.CONFIG?.SPYCRAFT?.skills?.[input.skill];
   if (!skill) return refuse(loc`Choose a skill from the list.`);
   const note = String(input.note ?? "").trim(),
-    names = chosen.map(actor => actor.name);
+    team = ["highest", "lowest"].includes(input.mode),
+    // A team check is one roll, by the member the rule names; a tie leaves the choice to the team.
+    rollers = team
+      ? teamCheckRollers(
+          chosen.map(actor => ({
+            uuid: actor.uuid,
+            name: actor.name,
+            bonus: Number(actor.system.skillTotals?.[skill.key]?.total)
+          })),
+          input.mode
+        )
+      : chosen.map(actor => ({ uuid: actor.uuid, name: actor.name }));
+  if (!rollers.length) return refuse(loc`None of the agents ticked has a bonus to read for that skill.`);
+  const names = rollers.map(roller => roller.name);
   return ChatMessage.create({
-    content: `<p>${esc(requestText({ skillName: skill.name, names, note }))}</p>`,
+    content: `<p>${esc(
+      team
+        ? teamRequestText({ skillName: skill.name, names, mode: input.mode, note })
+        : requestText({ skillName: skill.name, names, note })
+    )}</p>`,
     flags: {
       spycraft2: {
-        checkRequest: { skill: skill.key, skillName: skill.name, actorUuids: chosen.map(actor => actor.uuid) }
+        checkRequest: {
+          skill: skill.key,
+          skillName: skill.name,
+          actorUuids: rollers.map(roller => roller.uuid),
+          ...(team ? { team: input.mode } : {})
+        }
       }
     }
   });

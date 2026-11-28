@@ -378,6 +378,8 @@
    "StartFightHint": "Makes a fight on this scene and adds the tokens selected on the map; then roll Initiative here",
    "AddSelected": "Add selected tokens",
    "AddSelectedHint": "Adds the tokens selected on the map to this fight; tokens already in it are skipped",
+   "JointAction": "Joint Action…",
+   "JointActionHint": "After the leader's Tactics check: the leader and those included act on one Count next round",
    "EndFight": "End combat…",
    "EndFightHint": "Ends this fight after Foundry asks to confirm",
    "DropRecord": "Drop an NPC here to record it for XP",
