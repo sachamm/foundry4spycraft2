@@ -70,8 +70,11 @@ async function whisperTargetRole(role, threat) {
 
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
 function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
+  return game.user?.isGM ? reachProblem(actor, item, options, targetActorUuid) : "";
+}
+/** The same Reach check for anyone: why the chosen (or map) target is beyond Reach, or "". */
+function reachProblem(actor, item, options, targetActorUuid = "") {
   if (
-    !game.user?.isGM ||
     options.freeFinalAttack ||
     options.reachConfirmed === true ||
     !item.system?.isMelee ||
@@ -241,6 +244,11 @@ export const ActorAttackRolls = Base =>
               }
               if (chosenBeyond && values.beyondReach !== true && values.beyondReach !== "on")
                 return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
+              // A player is told in the dialog too, with what they chose kept; only the GC can go ahead anyway.
+              if (!game.user?.isGM) {
+                const far = reachProblem(this, item, options, values.targetActorUuid ?? "");
+                if (far) return loc`${far} Move closer first, or ask the GC.`;
+              }
               const on = value => value === true || value === "on";
               if (aimFromFlag && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
                 return loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;
@@ -372,7 +380,12 @@ export const ActorAttackRolls = Base =>
         } catch {
           /* a Reach quality that needs review adds nothing here */
         }
-        const reach = meleeReach(this, 5 + extraReach + (options.duelingReach === true ? 5 : 0));
+        // The target chosen in the dialog is the one measured; the map's target stands in without one.
+        const reach = meleeReach(
+          this,
+          5 + extraReach + (options.duelingReach === true ? 5 : 0),
+          options.characterTarget?.actorUuid || options.targetActorUuid || ""
+        );
         if (reach && !reach.within) {
           const text = loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`;
           if (!game.user?.isGM) return refuse(loc`${text} Move closer first, or ask the GC.`);
