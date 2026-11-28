@@ -739,6 +739,19 @@
   line-height: 1.5;
   opacity: 1;
 }
+/* A feat row keeps its name readable; an unmet prerequisite drops to its own line under the row. */
+.spycraft2 .feats-list li {
+  flex-wrap: wrap;
+}
+.spycraft2 .feats-list li .name {
+  min-width: 10em;
+}
+.spycraft2 .feats-list li .feat-unmet {
+  flex: 1 0 100%;
+  order: 1;
+  padding: 0 0 var(--sc2-space-1) var(--sc2-space-1);
+  font-size: var(--sc2-text-s);
+}
 .spycraft2 .sc2-option-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

@@ -1059,6 +1059,7 @@ function deriveAttributes(state) {
       order: 9,
       always: true,
       error: true,
+      over: -sys.pointBuy.remaining,
       tab: "main",
       text: loc`Attribute points overspent by ${-sys.pointBuy.remaining}: lower an attribute.`
     });
@@ -2341,7 +2342,7 @@ function deriveProficiencies(state) {
   if (sys.interestPicks.remaining < 0) {
     const text = loc`Interests: ${-sys.interestPicks.remaining} over the limit.`;
     warnings.push(text);
-    todo.push({ order: 52, tab: "training", error: true, always: true, text });
+    todo.push({ order: 52, tab: "training", error: true, over: -sys.interestPicks.remaining, always: true, text });
   }
   sys.contactFeatBindings = items
     .filter(
@@ -2386,7 +2387,7 @@ function deriveProficiencies(state) {
   if (contactsUsed > contactsAvail) {
     const text = loc`Contacts: ${contactsUsed - contactsAvail} choice(s) over the limit.`;
     warnings.push(text);
-    todo.push({ order: 53, tab: "training", error: true, always: true, text });
+    todo.push({ order: 53, tab: "training", error: true, over: contactsUsed - contactsAvail, always: true, text });
   }
   for (const contact of sys.contacts ?? []) warnings.push(...reviewContactPeople(contact).problems);
   if (contactsUsed < contactsAvail)
@@ -2433,9 +2434,10 @@ function deriveProficiencies(state) {
       text: loc`Record the Debt Subplot required by Shoe String Budget (pp.55,408).`
     });
   if (sys.subplotPicks.used > sys.subplotPicks.available) {
-    const text = loc`Subplots: ${sys.subplotPicks.used - sys.subplotPicks.available} unfinished Subplot(s) over the limit.`;
+    const over = sys.subplotPicks.used - sys.subplotPicks.available;
+    const text = loc`Subplots: ${over} unfinished Subplot(s) over the limit.`;
     warnings.push(text);
-    todo.push({ order: 54, tab: "training", error: true, always: true, text });
+    todo.push({ order: 54, tab: "training", error: true, over, always: true, text });
   }
 }
 
@@ -2527,6 +2529,14 @@ function deriveWealthAndGear(state) {
     if (v.remaining < 0) warnings.push(loc`Mission gear: ${-v.remaining} ${g} pick(s) over the limit.`);
   }
   sys.gearPicks = picks;
+  // An agent who owns no weapon and no armor is not ready to play, though gear is never forced on anyone.
+  if (sys.level > 0 && !sys.companionOf?.feat && !items.some(i => i.type === "weapon" || i.type === "armor"))
+    todo.push({
+      order: 61,
+      tab: "gear",
+      browse: { type: "weapon", originType: "" },
+      text: loc`No weapon or armor yet: browse weapons, or ask your GC what the mission will issue.`
+    });
   sys.armorGrantStatus = armorGrantStatus(sys, items);
   warnings.push(...sys.armorGrantStatus.warnings);
   sys.bigStickStatus = bigStickStatus(sys, items);

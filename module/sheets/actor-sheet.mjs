@@ -1371,7 +1371,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     );
     context.featTrees = Object.entries(sys.feats?.trees ?? {})
       .filter(([, v]) => v.slots || v.spent || v.owned)
-      .map(([k, v]) => ({ key: k, label: cfg.featTrees[k], ...v }));
+      .map(([k, v]) => {
+        // A tree chip counts only the feats that fill that tree's own slots; any more of its feats use Any slots.
+        const filled = v.slots ? Math.min(v.spent, v.slots) : v.spent;
+        const inAny = v.slots ? Math.max(0, v.spent - v.slots) : 0;
+        return {
+          key: k,
+          label: cfg.featTrees[k],
+          ...v,
+          filled,
+          inAny: inAny ? loc`+${inAny} in Any` : "",
+          inAnyTip: inAny ? loc`${inAny} more ${cfg.featTrees[k]} feat(s) fill Any slots, counted on the Any chip.` : ""
+        };
+      });
     context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
       r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
     );
@@ -1472,6 +1484,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }))
     }));
     context.professionText = sys.focuses.profession.join("\n");
+    // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
+    const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
+    context.startingIntPlaceholder = Number.isFinite(startingInt) ? String(startingInt) : "";
     context.forteSkills = {
       cultures: loc`Cultures`,
       drive: loc`Drive`,
