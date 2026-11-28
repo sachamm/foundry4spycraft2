@@ -516,6 +516,17 @@ export const ActorProgression = Base =>
           : null;
       if (expertEntry && !expertEntry.ok)
         return refuseStep(loc`Expert-class entry requirements are not met: ${expertEntry.unmet.join("; ")}.`);
+      // Levels follow XP (p.27), but the GC may grant one early: a level the XP has not reached is asked about, so a
+      // second click on Add class does not quietly make a new agent Career Level 2.
+      if (sys.progression.length >= 1 && Number.isFinite(sys.xpNext) && (Number(sys.xp) || 0) < sys.xpNext) {
+        const early = await systemDialog.confirm({
+          window: { title: loc`Add Career Level ${sys.progression.length + 1}?` },
+          content: `<p>${loc`Career Level ${sys.progression.length + 1} needs ${sys.xpNext} XP; ${esc(this.name)} has ${Number(sys.xp) || 0}. Add the level anyway only if the GC grants it.`}</p>`,
+          yes: { label: loc`Add the level` },
+          no: { label: loc`Cancel`, default: true }
+        });
+        if (!early) return null;
+      }
       const retained = retainedVitality(
         this.flags?.spycraft2?.removedLevelVitality,
         sys.progression.length + 1,

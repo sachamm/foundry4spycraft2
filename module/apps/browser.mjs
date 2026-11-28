@@ -483,8 +483,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
     }
-    if (doc.type === "class") await this.actor.addClassLevel(doc);
-    else {
+    if (doc.type === "class") {
+      const added = await this.actor.addClassLevel(doc);
+      // One class level per press: the browser closes, so a second press cannot add another level by accident.
+      if (added === null || added === false || added === undefined) return null;
+      ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
+      return this.close();
+    } else {
       if (doc.type === "origin") {
         const old = this.actor.items.filter(i => i.type === "origin" && i.system.originType === doc.system.originType);
         if (old.length)

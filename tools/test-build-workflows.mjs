@@ -172,7 +172,8 @@ test("Fast Attributes level-up snapshots Intelligence from the campaign mileston
       })),
       skills: {},
       focuses: {},
-      misc: {}
+      misc: {},
+      xp: 1000000
     };
     computeAgent(actor.system, actor.items, cfg, { campaignEffects: { attributeInterval: 3 } });
     actor.syncGrantedFeats = async () => {};
