@@ -1349,7 +1349,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.skillLevels = sys.progression.map((p, i) => ({ level: i + 1, active: i + 1 === lvl }));
     context.skills = Object.values(sys.skillTotals ?? {}).map(s => ({
       ...s,
-      rollLabel: loc`Roll ${s.name}`,
+      // The accessible name carries the number the button shows.
+      rollLabel: loc`Roll ${s.name} ${s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / ")}`.trim(),
       capLabel: s.cap === null ? loc`No cap` : s.cap,
       points: entry?.skills?.[s.key] ?? 0,
       historicalRanks: context.skillLevelInfo?.skills?.[s.key]?.ranks ?? s.ranks,

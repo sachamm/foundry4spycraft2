@@ -79,5 +79,8 @@ for (const [kind, cases] of Object.entries({
 
 test("each attribute tile keeps its full name for screen readers", () => {
   expect(npcTile).toContain("aria-label=\"{{localize 'SPYCRAFT.Action.RollNamed' name=label}}\"");
-  expect(agentTile).toContain("aria-label=\"{{localize 'SPYCRAFT.Action.RollNamed' name=label}}\"");
+  // The agent's tile also says its modifier, the number the button shows.
+  expect(agentTile).toContain(
+    "aria-label=\"{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(signed mod)}}\""
+  );
 });

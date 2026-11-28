@@ -982,6 +982,15 @@ const actingIn = new Map(),
  */
 const KEEP_TURN = { spycraft2KeepTurn: true, turnEvents: false, diff: false };
 
+/** Whether the combat tracker skips defeated combatants (the world default here). */
+function skipsDefeated() {
+  try {
+    return globalThis.game?.settings?.get?.("core", "combatTrackerConfig")?.skipDefeated === true;
+  } catch {
+    return false;
+  }
+}
+
 /** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
 const handOvers = new Map();
 export async function holdHandOver(combat) {
@@ -1021,11 +1030,16 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     // The acting character delayed: whoever now stands in its old place acts next, with its turn start. That one is
     // named by id now, from the new order: Foundry may still move the turn to keep the delayer active, so the turn is
     // set after that settles and checked again by id, never left on the delayer.
-    const delayer = expected,
-      next = combat.turns?.[handOverTurn] ?? null;
+    const delayer = expected;
+    // The fight skips defeated combatants: the turn goes to the first standing one, and when only defeated ones were
+    // passed the delayer keeps its turn.
+    let next = combat.turns?.[handOverTurn] ?? null;
+    if (skipsDefeated())
+      for (let at = handOverTurn; next && next.id !== delayer && next.isDefeated;) next = combat.turns?.[++at] ?? null;
     // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
     if (next && next.id === delayer) {
-      if (combat.combatant?.id !== delayer) await combat.update({ turn: handOverTurn }, KEEP_TURN);
+      if (combat.combatant?.id !== delayer)
+        await combat.update({ turn: combat.turns.findIndex(entry => entry.id === delayer) }, KEEP_TURN);
       actingIn.set(combat.id, combat.combatant?.id ?? null);
       return null;
     }

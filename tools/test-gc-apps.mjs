@@ -2489,3 +2489,51 @@ test("a tie roll-off during a Delay's hand-over keeps the turn with the one taki
   await Promise.all([keepActingTurn(fight, { handOver: true, handOverTurn: 0 }), keepActingTurn(fight)]);
   assert.equal(fight.combatant.id, "latch");
 });
+
+test("a Delay's hand-over skips defeated combatants when the fight does", async () => {
+  const { keepActingTurn } = await import("../module/apps/gc/combat.mjs");
+  const settings = game.settings;
+  game.settings = {
+    ...settings,
+    get: (scope, key) =>
+      scope === "core" && key === "combatTrackerConfig" ? { skipDefeated: true } : settings.get(scope, key)
+  };
+  try {
+    const fight = {
+      id: "delay-defeated",
+      started: true,
+      turn: 0,
+      turns: [{ id: "guard" }, { id: "dead", isDefeated: true }, { id: "latch" }],
+      get combatant() {
+        return this.turns[this.turn];
+      },
+      async update(change) {
+        Object.assign(this, change);
+      }
+    };
+    await keepActingTurn(fight);
+    fight.turns = [{ id: "dead", isDefeated: true }, { id: "latch" }, { id: "guard" }];
+    fight.turn = 2;
+    await keepActingTurn(fight, { handOver: true, handOverTurn: 0 });
+    assert.equal(fight.combatant.id, "latch", "the standing combatant acts, not the defeated one");
+    // Passing only a defeated combatant keeps the delayer's turn.
+    const lone = {
+      ...fight,
+      id: "delay-defeated-only",
+      turn: 0,
+      turns: [{ id: "guard" }, { id: "dead", isDefeated: true }]
+    };
+    Object.defineProperty(lone, "combatant", {
+      get() {
+        return this.turns[this.turn];
+      }
+    });
+    await keepActingTurn(lone);
+    lone.turns = [{ id: "dead", isDefeated: true }, { id: "guard" }];
+    lone.turn = 1;
+    await keepActingTurn(lone, { handOver: true, handOverTurn: 0 });
+    assert.equal(lone.combatant.id, "guard");
+  } finally {
+    game.settings = settings;
+  }
+});

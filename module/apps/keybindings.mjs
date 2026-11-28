@@ -296,7 +296,14 @@ function endMyTurn() {
   if (fight) {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     turnChange = import("./gc/console-turn.mjs")
-      .then(module => (module.nextTurnAllowed(fight, { ownTurn: true }) ? fight.nextTurn() : null))
+      .then(async module => {
+        if (!module.nextTurnAllowed(fight, { ownTurn: true })) return null;
+        const result = await fight.nextTurn();
+        // The keyboard user hears that the turn ended and who acts now.
+        const next = fight.combatant?.name;
+        ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
+        return result;
+      })
       .catch(() => null);
     return true;
   }
@@ -324,10 +331,16 @@ function openMySheet() {
   Promise.resolve(sheet.render(true))
     .then(() => {
       const root = sheet.element;
+      // Only a control that is drawn counts: End turn on a Play tab that is not open has no place on screen.
+      const shown = selector =>
+        [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
       const target =
-        root?.querySelector?.('[data-action="endTurn"]:not([disabled])') ??
-        root?.querySelector?.(".window-content button:not([disabled]), .window-content [tabindex='0']");
+        shown('[data-action="endTurn"]:not([disabled])') ??
+        shown('[aria-current="step"]') ??
+        shown(".window-content .tab.active button:not([disabled]), .window-content nav [aria-selected='true']") ??
+        shown(".window-content button:not([disabled]), .window-content [tabindex='0']");
       target?.focus?.({ preventScroll: true });
+      target?.scrollIntoView?.({ block: "nearest" });
     })
     .catch(() => null);
   return true;
