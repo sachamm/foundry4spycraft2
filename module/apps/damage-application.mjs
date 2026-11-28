@@ -1176,10 +1176,21 @@ export async function applyDamage(message, options = {}) {
   const source = loc`${weapon?.name ?? loc`Damage`} (${message.id ?? "roll"})`;
   const weaponProficiency = check.weaponProficiency ?? attack?.weaponProficiency ?? weapon?.system?.proficiency ?? "";
   const specialistDR = specialistDefense(target.system, weaponProficiency).damageReduction;
+  // A Called Shot's hit ignores the damage reduction of the target's armor and gear (p.355), on its own target.
+  const calledShot =
+    !!attack?.attackContext?.calledShot &&
+    (!attack.attackContext.targetActorUuid || attack.attackContext.targetActorUuid === target.uuid);
+  let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
+  if (calledShot)
+    try {
+      baseDR = Math.min(baseDR, drWithoutWornArmor(target.system, attackKind, weaponProficiency));
+    } catch {
+      // A target whose other protection cannot be told apart keeps its full reduction; the GC reviews it.
+    }
   const hit = {
     campaignStressAdjusted: kind === "stress" && profile.campaignStressAdjusted === true,
     damage,
-    dr: drForAttack(target.system, attackKind, weaponProficiency),
+    dr: baseDR,
     armorPiercing,
     armorPiercingAll,
     critical
