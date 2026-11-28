@@ -290,8 +290,9 @@ function enhanceButtonIcon(control, label) {
   if (icon) icon.className = art ? "sc2-button-icon" : `sc2-button-icon fa-solid ${glyph}`;
 }
 
+// A details summary takes focus too: left out, a dialog with a folded section would wrap Tab before reaching it.
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'summary, button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** The controls Tab can reach inside an element, in order: enabled and actually shown. */
 export function focusableIn(root) {
@@ -490,6 +491,8 @@ export function enhanceTooltips(root) {
     // A section's heading is its own name: a tooltip or description made from its words (title and note run
     // together) says nothing new.
     if (control.matches("summary")) continue;
+    // Nor does help that only repeats the words a button or tab already shows.
+    if (!control.matches("input, select, textarea") && repeatsVisibleLabel(control, text)) continue;
     control.setAttribute("data-tooltip", text);
     control.setAttribute(GENERATED, "");
     // Field guidance remains available to assistive technology without a native hover popup.
@@ -536,7 +539,13 @@ export function installUITooltipHooks() {
     }
   };
   // Foundry calls the render hook once for each class in an application's chain, so this one also covers dialogs.
-  Hooks.on("renderApplicationV2", render);
+  // A window drawn, redrawn or closed also takes away any hover help left over it from the control that opened it.
+  const dismiss = () => globalThis.game?.tooltip?.deactivate?.();
+  Hooks.on("renderApplicationV2", app => {
+    dismiss();
+    render(app);
+  });
+  Hooks.on("closeApplicationV2", dismiss);
   Hooks.on("renderChatMessageHTML", (message, html) => {
     if (!message.flags?.spycraft2) return;
     html.setAttribute("data-sc2-tooltip-scope", "");

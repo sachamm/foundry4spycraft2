@@ -494,8 +494,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!combatant) return;
         const index = Number(target.dataset.index);
         const spent = this._roundActionsSpent();
-        // Choosing the last spent pip frees it; choosing any other marks everything up to it as spent.
-        const next = spent === index + 1 ? index : index + 1;
+        // One press is one half action: a spent pip gives one back, a free pip marks one spent.
+        const next = index < spent ? spent - 1 : spent + 1;
         // The same record the combat tracker's menu keeps, so the two always agree.
         const record = actionBudget(combatant.flags?.spycraft2?.actions, { round: combat.round });
         await combatant.update({ "flags.spycraft2.actions": setActionsUsed(record, next, loc`a click on the pip`) });
@@ -766,7 +766,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       useIntelTemporaryFeats(event, target) {
         return this.actor.useIntelTemporaryFeats(target.dataset.resource);
       },
-      boostDefense() {
+      boostDefense(event, target) {
+        // Unavailable, the button stays reachable so its reason can be read: a press says it.
+        if (target?.getAttribute?.("aria-disabled") === "true") {
+          ui.notifications.info(target.dataset.tooltip || loc`Boost Defense is not available now.`);
+          return null;
+        }
         return this.actor.boostDefenseWithActionDie();
       },
       async endTurn() {
@@ -1235,21 +1240,45 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             options: Object.fromEntries((entry.menu?.options ?? []).map(option => [option.index, option.name])),
             skillOptions: Object.fromEntries((entry.skillOptions ?? []).map(key => [key, cfg.skills[key]?.name ?? key]))
           })),
-        skillChoiceFields: classSkillSelections(ci, lvl).map(field => ({
-          ...field,
-          value: ci.system.skillChoices?.[field.key] ?? "",
-          options: Object.fromEntries(
-            Object.values(cfg.skills)
-              .filter(
-                skill =>
-                  field.anySkill ||
-                  ci.system.classSkills?.includes(skill.key) ||
-                  sys.universalClassSkills?.includes(skill.key) ||
-                  sys.skills?.[skill.key]?.classSkill
-              )
-              .map(skill => [skill.key, skill.name])
-          )
-        })),
+        skillChoiceFields: classSkillSelections(ci, lvl).map((field, index, fields) => {
+          const value = ci.system.skillChoices?.[field.key] ?? "";
+          const ownClass = key => ci.system.classSkills?.includes(key) || sys.universalClassSkills?.includes(key);
+          // A skill another pick of the same ability already holds is not offered again.
+          const taken = new Set(
+            fields
+              .filter(other => other !== field && other.name === field.name)
+              .map(other => ci.system.skillChoices?.[other.key])
+              .filter(Boolean)
+          );
+          const fits = key =>
+            !taken.has(key) &&
+            // Versatility is judged by this class's own list: whether another skill was a class skill when the pick
+            // was made is the rules engine's call, at that level (its warning keeps the step open).
+            (field.versatility
+              ? !ci.system.classSkills?.includes(key)
+              : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
+          // A pick that no longer fits stays shown, marked, so the player sees what to change.
+          const invalid = !!value && !fits(value);
+          return {
+            ...field,
+            value,
+            invalid,
+            ...(invalid
+              ? {
+                  error: taken.has(value)
+                    ? loc`${cfg.skills[value]?.name ?? value} is already chosen for ${field.name}: choose another.`
+                    : field.versatility
+                      ? loc`${cfg.skills[value]?.name ?? value} is a ${ci.name} class skill: Versatility takes a cross-class skill.`
+                      : loc`${cfg.skills[value]?.name ?? value} is not one of this class's skills.`
+                }
+              : {}),
+            options: Object.fromEntries(
+              Object.values(cfg.skills)
+                .filter(skill => skill.key === value || fits(skill.key))
+                .map(skill => [skill.key, skill.name])
+            )
+          };
+        }),
         phdOptions: Object.fromEntries((ci.system.classSkills ?? []).map(key => [key, cfg.skills[key]?.name ?? key])),
         phdFields:
           ident === "scientist"
@@ -1324,7 +1353,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.skillLevels = sys.progression.map((p, i) => ({ level: i + 1, active: i + 1 === lvl }));
     context.skills = Object.values(sys.skillTotals ?? {}).map(s => ({
       ...s,
-      rollLabel: loc`Roll ${s.name}`,
+      // The accessible name carries the number the button shows.
+      rollLabel: loc`Roll ${s.name} ${s.totals.map(t => `${t.total >= 0 ? "+" : ""}${t.total}`).join(" / ")}`.trim(),
       capLabel: s.cap === null ? loc`No cap` : s.cap,
       points: entry?.skills?.[s.key] ?? 0,
       historicalRanks: context.skillLevelInfo?.skills?.[s.key]?.ranks ?? s.ranks,
@@ -1648,16 +1678,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             halfSpent
           )
         : [];
-    context.roundActions = Array.from({ length: this._roundActionLimit() }, (_, index) => ({
+    const pipCount = this._roundActionLimit();
+    context.roundActionsLeft = Math.max(0, pipCount - halfSpent);
+    context.roundActions = Array.from({ length: pipCount }, (_, index) => ({
       index,
       spent: index < halfSpent,
+      // Each pip is named by its place and state, so a screen reader tells them apart.
+      label:
+        index < halfSpent
+          ? loc`Half action ${index + 1} of ${pipCount}: spent`
+          : loc`Half action ${index + 1} of ${pipCount}: free`,
       // On hover, a spent pip says what marked it; a free one says what a click does.
       tip:
         index < halfSpent
           ? pipMarks[index]
-            ? loc`Spent: marked by ${pipMarks[index]}. Click the last spent pip to free it.`
-            : loc`Spent. Click the last spent pip to free it.`
-          : loc`Free. Click to mark it spent for something this sheet did not count.`
+            ? loc`Spent: marked by ${pipMarks[index]}. Click to give back one half action.`
+            : loc`Spent. Click to give back one half action.`
+          : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));
     context.dying = woundState(Number(sys.wounds?.value), sys.deathThreshold) === "dying";
     context.armor = byType("armor").map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));

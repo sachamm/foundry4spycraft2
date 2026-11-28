@@ -234,6 +234,8 @@ export function focusSetupTask(element, { tab, order } = {}) {
   }
   field.scrollIntoView({ block: "nearest" });
   field.focus({ preventScroll: true });
+  // A number already in the field is selected, so typing replaces it (a 1 typed before a 0 is not 10).
+  if (field.tagName === "INPUT" && ["number", "text", ""].includes(field.type ?? "")) field.select?.();
 }
 
 /** Keep current conditions visible even when the condition tools are collapsed. */

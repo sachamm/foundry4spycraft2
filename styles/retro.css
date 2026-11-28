@@ -342,6 +342,14 @@
 .spycraft2.sheet.agent .class-choices > label select {
   width: 100%;
 }
+.spycraft2.sheet.agent .class-choices select[aria-invalid="true"] {
+  outline: 2px solid var(--sc2-danger);
+  outline-offset: 1px;
+}
+.spycraft2.sheet.agent .class-choices .sc2-field-error {
+  color: var(--sc2-danger);
+  line-height: 1.4;
+}
 .spycraft2.sheet.agent .bio-description {
   display: flex;
   flex-wrap: wrap;

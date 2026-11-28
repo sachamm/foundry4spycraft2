@@ -677,3 +677,45 @@ test("the save dialog always offers the GC's modifier (B-102)", async () => {
   });
   assert.match(content, /name="situationalModifier"/);
 });
+
+test("a card's dice formula reads as a player writes it", async () => {
+  const { tidyFormulaText } = await import("../module/rules/formula-text.mjs");
+  assert.equal(tidyFormulaText("max(1,4d4 + (0))"), "4d4");
+  assert.equal(tidyFormulaText("1d8 + 1 + (0)"), "1d8 + 1");
+  assert.equal(tidyFormulaText("max(1, 2d6 + (-1))"), "2d6 - 1");
+  assert.equal(tidyFormulaText("1d20 + 5"), "1d20 + 5");
+});
+
+test("patches use Foundry 14's update operators when the core has them, and the old key marks otherwise", async () => {
+  const { deletionEntry, replacementEntry, recordReplacementPatch } = await import("../module/rules/record-patch.mjs");
+  assert.deepEqual(deletionEntry("flags.spycraft2.x"), ["flags.spycraft2.-=x", null]);
+  assert.deepEqual(replacementEntry("system.track", { a: 1 }), ["system.==track", { a: 1 }]);
+  const saved = globalThis.foundry;
+  class ForcedDeletion {
+    static create() {
+      return new ForcedDeletion();
+    }
+  }
+  class ForcedReplacement {
+    constructor(value) {
+      this.value = value;
+    }
+    static create(value) {
+      return new ForcedReplacement(value);
+    }
+  }
+  globalThis.foundry = { data: { operators: { ForcedDeletion, ForcedReplacement } } };
+  try {
+    const [key, gone] = deletionEntry("flags.spycraft2.x");
+    assert.equal(key, "flags.spycraft2.x");
+    assert.ok(gone instanceof ForcedDeletion);
+    const [path, value] = replacementEntry("system.track", { a: 1 });
+    assert.equal(path, "system.track");
+    assert.deepEqual(value.value, { a: 1 });
+    const patch = recordReplacementPatch("system.rec", { a: 1 }, { a: 0, b: 2 });
+    assert.ok(patch["system.rec.b"] instanceof ForcedDeletion);
+    assert.ok(!Object.keys(patch).some(k => k.includes("-=")));
+  } finally {
+    globalThis.foundry = saved;
+  }
+});

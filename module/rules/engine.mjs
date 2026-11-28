@@ -1092,6 +1092,9 @@ function deriveAttributes(state) {
     return !owner || classFeatureLevels(sys)[owner];
   });
   warnings.push(...targeted.warnings);
+  // A skill pick that breaks its rule keeps the classes step open until it is changed.
+  for (const text of new Set(targeted.warnings))
+    todo.push({ order: 21, tab: "classes", error: true, always: true, text });
   for (const task of targeted.pendingTasks ?? targeted.pending.map(text => ({ text })))
     todo.push({ order: 21, tab: "classes", ...task });
   for (const rule of targeted.rules.filter(rule => rule.errorReduction))
@@ -2494,7 +2497,18 @@ function deriveWealthAndGear(state) {
   }
   sys.wealth.possessions.budget = possessionBudget(items, sys.wealth.possessions.picks, sys);
   warnings.push(...sys.wealth.possessions.budget.warnings);
-  if (allocated > wealthTotal) warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
+  if (allocated > wealthTotal) {
+    warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
+    // An overspend is a step to put right, not only a warning in a closed panel.
+    todo.push({
+      order: 60,
+      always: true,
+      error: true,
+      over: allocated - wealthTotal,
+      tab: "gear",
+      text: loc`Wealth overspent by ${allocated - wealthTotal}: lower Lifestyle, Possessions or Spending Cash.`
+    });
+  }
   if (allocated < wealthTotal)
     todo.push({ order: 60, tab: "gear", text: loc`${plural(wealthTotal - allocated, "wealth point")} to allocate.` });
 

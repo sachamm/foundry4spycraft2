@@ -7,7 +7,7 @@ import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembered-choices.mjs";
-import { damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
+import { coverOutcomeOf, damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import { combatantLabels, halfActionsLeft, markActionSpent, spendTurnAction, trackerRowStates } from "./combat.mjs";
@@ -216,15 +216,42 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   return false;
 }
 
+/** When this client saw each fight's current turn begin: the cards of that turn are the ones after it. */
+const turnStartedAt = new Map();
+// A new round or another combatant starts a turn; the same combatant moved to another place in the order does not.
+globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
+  if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
+  const acting = combat.combatant?.id ?? null,
+    seen = turnStartedAt.get(combat.id);
+  if (Object.hasOwn(changed ?? {}, "round") || seen?.id !== acting)
+    turnStartedAt.set(combat.id, { id: acting, at: Date.now() });
+});
+
 export function pendingDamageTarget(combatant) {
   const tokenId = combatant?.tokenId ?? combatant?.token?.id,
     actorId = combatant?.actor?.id;
   const about = message =>
     (tokenId && message.speaker?.token === tokenId) ||
     (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
-  const newest = [...(globalThis.game?.messages ?? [])].reverse().find(about);
-  const check = newest?.flags?.spycraft2;
+  const mine = [...(globalThis.game?.messages ?? [])].reverse().filter(about);
+  // Every damage card of this turn counts, not just the newest card: a skill roll after the damage must not hide it.
+  // With no turn start seen (after a reload), the newest card alone is read.
+  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
+    since = started && started.id === combatant?.id ? started.at : null;
+  const cards = Number.isFinite(since) ? mine.filter(message => (message.timestamp ?? 0) >= since) : mine.slice(0, 1);
+  for (const card of cards) {
+    const name = pendingOn(card);
+    if (name) return name;
+  }
+  return "";
+}
+
+function pendingOn(card) {
+  const check = card?.flags?.spycraft2;
   if (check?.checkKind !== "damage" || check.superseded) return "";
+  // A shot the cover stopped whole leaves nothing to apply.
+  const cover = coverOutcomeOf(card);
+  if (cover?.settled && cover.amount === 0) return "";
   // The same choice the card's own main button makes: several targeted tokens get one press each, else the named one.
   try {
     const targeted = targetedForDamage();

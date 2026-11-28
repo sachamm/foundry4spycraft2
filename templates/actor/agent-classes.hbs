@@ -62,7 +62,8 @@
       {{#if first}}<p>{{localize "SPYCRAFT.Template.ActorAgentClasses.ChooseOneProficiencyHereAndOne"}}</p>{{/if}}
     </div>{{/each}}
     {{#each skillChoiceFields}}<label>{{name}}{{#if ordinal}} #{{ordinal}}{{/if}} {{localize "SPYCRAFT.Template.ActorAgentClasses.ClassLevel"}} {{level}})
-      <select name="classSkillChoice.{{../item.id}}.{{key}}">{{selectOptions options selected=value blank="—"}}</select>
+      <select name="classSkillChoice.{{../item.id}}.{{key}}"{{#if invalid}} aria-invalid="true" aria-describedby="sc2-skill-choice-{{../item.id}}-{{key}}"{{/if}}>{{selectOptions options selected=value blank="—"}}</select>
+      {{#if invalid}}<span class="sc2-field-error" id="sc2-skill-choice-{{../item.id}}-{{key}}" role="alert">{{error}}</span>{{/if}}
       {{#if versatility}}<span class="muted">{{localize "SPYCRAFT.Template.ActorAgentClasses.ChooseACrossClassSkillThis"}}</span>{{else}}<span class="muted">{{localize "SPYCRAFT.Template.ActorAgentClasses.ErrorRange2Minimum1Taking"}}</span>{{/if}}
     </label>{{/each}}
     {{#each inheritedChoices}}<div class="choices"><b>{{name}}</b>

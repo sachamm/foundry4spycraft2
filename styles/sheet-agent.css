@@ -586,6 +586,11 @@
   border-color: var(--sc2-rule-strong);
   text-decoration: line-through;
 }
+.spycraft2.sheet.agent .round-tracker .round-left {
+  margin-left: auto;
+  font: 600 var(--sc2-text-s)/1.2 var(--sc2-num);
+  color: var(--sc2-ink-muted);
+}
 .spycraft2.sheet.agent .pinned-tools {
   padding: 0;
 }
@@ -677,4 +682,10 @@
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter.pending b {
   color: var(--sc2-danger);
+}
+
+/* A control that is unavailable but stays reachable, so the reason in its tooltip can be read. */
+.spycraft2.sheet.agent button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: help;
 }

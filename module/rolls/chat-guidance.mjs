@@ -33,7 +33,9 @@ export function checkGuidance(check) {
           title: check.resolved ? loc`Finished` : loc`Damage rolled`,
           note: check.resolved
             ? loc`Review the total and the target actions below.`
-            : loc`Spend any action die first, then press Apply to take the damage off the target.`
+            : check.coverDamageFrozen
+              ? loc`The shot struck cover first: the GC settles the cover's save, then what gets through is applied from here.`
+              : loc`Spend any action die first, then press Apply to take the damage off the target.`
         };
   }
   const hit = check.attackResolution ? check.attackResolution.hit : undefined;
@@ -93,6 +95,13 @@ export function renderCheckGuidance(message, check, html, user) {
   icon.setAttribute("aria-hidden", "true");
   title.append(icon, document.createTextNode(` ${guidance.title}`));
   if (guidance.change) {
+    // The big number on the card is the total that counts now; the dice's own total stays in its tooltip.
+    const total = content.querySelector(".dice-total");
+    if (total && Number.isFinite(check.effectiveTotal) && total.dataset.sc2Rolled === undefined) {
+      total.dataset.sc2Rolled = total.textContent.trim();
+      total.textContent = String(check.effectiveTotal);
+      total.dataset.tooltip = loc`Rolled ${check.rawTotal}; now ${check.effectiveTotal}`;
+    }
     const change = document.createElement("span");
     change.className = "sc2-guide-change";
     change.textContent = guidance.change;

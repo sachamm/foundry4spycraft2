@@ -5,6 +5,7 @@ import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { enhanceAttackDialog, holdUntilValid } from "../../apps/attack-dialog-ux.mjs";
+import { calledShotPlan } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { reachContextInput } from "../../apps/reach.mjs";
@@ -200,6 +201,20 @@ export const ActorAttackRolls = Base =>
               for (const control of root?.querySelectorAll?.('input[type="number"][name]') ?? [])
                 if (typeof values[control.name] === "string")
                   values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
+              // Out of reach and not confirmed: the dialog says so rather than closing on nothing.
+              if (beyond && values.beyondReach !== true && values.beyondReach !== "on")
+                return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
+              // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
+              const on = value => value === true || value === "on";
+              const called = calledShotPlan(this.system, {
+                calledShot: values.calledShot ?? "",
+                calledShotHelmet: on(values.calledShotHelmet),
+                calledShotAdjacent: on(values.calledShotAdjacent),
+                attackAction: values.attackAction ?? "standard",
+                ranged: cqbRangedWeapon(item.system),
+                aimed: on(values.aimed)
+              });
+              if (called?.blocked) return called.reason;
               try {
                 measuredShotInput(this, item, needsCQB, values);
                 rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});

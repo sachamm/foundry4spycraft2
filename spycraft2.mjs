@@ -211,6 +211,9 @@ Hooks.once("init", () => {
     default: {},
     onChange() {
       for (const actor of game.actors ?? []) renderOpenSheet(actor);
+      // Cards drawn before the GC's dice were set up offer their GC-dice buttons once the pool is there.
+      const recent = [...(game.messages ?? [])].slice(-30).filter(message => message.flags?.spycraft2?.checkKind);
+      for (const message of recent) ui.chat?.updateMessage?.(message);
     }
   });
   registerGCSettings();
@@ -464,4 +467,13 @@ for (const event of ["createItem", "updateItem", "deleteItem"])
 // A mission's Threat Level and campaign qualities affect derived numbers; refresh sheets when a scene or session starts.
 Hooks.on("updateSetting", setting => {
   if (setting.key === "spycraft2.usagePeriods") game.spycraft2?.gc?.console?.render(false);
+});
+
+// Toasts are read out by screen readers: "Your turn", "Press again within 3 seconds" and refusals included.
+Hooks.once("ready", () => {
+  const notes = document.getElementById("notifications");
+  if (notes && !notes.hasAttribute("aria-live")) {
+    notes.setAttribute("role", "status");
+    notes.setAttribute("aria-live", "polite");
+  }
 });

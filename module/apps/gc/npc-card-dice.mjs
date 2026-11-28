@@ -14,6 +14,7 @@ import { gcDieType } from "../../rules/gc/gc-spend.mjs";
 import { spendProfile } from "./npc-play.mjs";
 
 import { spendGCDice } from "./spend.mjs";
+import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { loc } from "../../i18n.mjs";
@@ -187,6 +188,16 @@ rollPipeline.register({
     ];
   }
 });
+/** Why a GC-dice button cannot work yet: the GC's pool for this session was never set up. */
+function diceNotSetUp() {
+  try {
+    if (gcDiceStatus().current) return "";
+  } catch {
+    return "";
+  }
+  return loc`The GC's action dice are not set up for this session: set them up under GC action dice in the GC Console.`;
+}
+
 rollPipeline.register({
   id: "gcNpcDiceControl",
   order: 9136,
@@ -205,6 +216,7 @@ rollPipeline.register({
             label: loc`GC boost (+1d${die})`,
             key: "gcBoost",
             placement: "card",
+            ...(diceNotSetUp() ? { disabled: diceNotSetUp() } : {}),
             run: () => gcBoostCard(message, actor)
           }
         ]
@@ -222,7 +234,7 @@ rollPipeline.register({
       controls.unshift({
         label: loc`Activate threat (GC dice)`,
         placement: "card",
-        disabled: criticalRefusal(check, actor),
+        disabled: criticalRefusal(check, actor) || diceNotSetUp(),
         run: () => gcActivateThreat(message, actor)
       });
     }

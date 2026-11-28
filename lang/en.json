@@ -59,6 +59,9 @@
    "LevelUp": "Level up",
    "More": "More",
    "CheckDefense": "Check Defense against an attack",
+   "CheckDefenseValue": "Defense {value}: check it against an attack",
+   "RollInitiativeValue": "Initiative {value}: roll Initiative",
+   "RollStatValue": "{name} {value}: roll it",
    "FlatFooted": "Flat-footed {value}",
    "DamageReduction": "DR {melee} melee, {other} other",
    "DefenseNote": "Your Defense while flat-footed, and your damage reduction (DR) against melee attacks and against everything else.",
@@ -232,6 +235,7 @@
   "Round": {
    "Title": "This round",
    "Half": "Half action",
+   "Left": "{count} left",
    "Hint": "Each turn holds two half actions or one full action. Attacks, Disarm, reloads and Total Defense from this sheet mark their time on your turn; click a pip to correct the count for anything else."
   },
   "Pins": {

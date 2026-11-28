@@ -135,6 +135,37 @@ function eraStatus(year, later, showFuture) {
  * Compendium browser that shows which options a character
  * qualifies for (feats, expert classes) and lets the player add them in one click.
  */
+
+/** Everyday words a player types for a kind of weapon or gear, read as the browser's own group names. */
+const SEARCH_WORDS = {
+  pistol: "handgun",
+  pistols: "handgun",
+  revolver: "handgun",
+  sidearm: "handgun",
+  smg: "submachine gun",
+  "machine pistol": "submachine gun",
+  knife: "edged",
+  blade: "edged",
+  sword: "edged",
+  club: "blunt",
+  grenade: "explosives",
+  bomb: "explosives",
+  carbine: "rifle",
+  sniper: "rifle"
+};
+
+/** Whether a row matches the search: its name, summary, group or facts hold the words, or an everyday name for them. */
+export function matchesSearch(search, fields) {
+  const text = fields
+    .filter(Boolean)
+    .map(field => String(field).toLowerCase())
+    .join(" \n ");
+  const term = search.trim().toLowerCase();
+  if (!term || text.includes(term)) return true;
+  const alias = SEARCH_WORDS[term];
+  return !!alias && text.includes(alias);
+}
+
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor({ actor, itemType = "feat", originType = null, ...options } = {}) {
     super(options);
@@ -175,16 +206,28 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       return false;
     };
     if (focus(this.opener) || !this.openerWindow) return;
-    // The sheet may still be re-rendering from the add: look again once it has drawn.
+    // The sheet is still redrawing from the add: the focus lands once it has drawn (or after a second at most).
     const windowId = this.openerWindow,
       selector = this.openerSelector;
-    globalThis.requestAnimationFrame?.(() => {
+    let done = false;
+    const land = () => {
+      if (done) return;
       const root = globalThis.document?.getElementById(windowId);
       if (!root) return;
-      focus(selector ? root.querySelector(selector) : null) ||
-        focus(root.querySelector('[aria-current="step"]')) ||
+      done = true;
+      Hooks.off("renderApplicationV2", onRender);
+      focus(root.querySelector('[aria-current="step"]')) ||
+        focus(selector ? root.querySelector(selector) : null) ||
         focus(root.querySelector(".window-content"));
-    });
+    };
+    const onRender = app => {
+      if (app?.id === windowId) setTimeout(land, 0);
+    };
+    Hooks.on("renderApplicationV2", onRender);
+    setTimeout(() => {
+      land();
+      Hooks.off("renderApplicationV2", onRender);
+    }, 1000);
   }
 
   static DEFAULT_OPTIONS = {
@@ -361,7 +404,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const gadget = era.gadget && era.available ? loc`Gadget, Caliber ${cfg.calibers[era.caliber]}` : "";
       let summary = this.summaries.get(e.uuid);
       if (summary === undefined) this.summaries.set(e.uuid, (summary = plainText(s.description)));
-      if (search && !e.name.toLowerCase().includes(search) && !summary.toLowerCase().includes(search)) continue;
+      if (search && !matchesSearch(search, [e.name, summary, groupLabel, extra])) continue;
       const check =
         this.actor && (req || this.filters.acquisitionSource)
           ? this.actor.checkPrerequisites(req, {
@@ -556,6 +599,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       const data = doc.toObject();
       delete data._id;
+      // Where it came from, as a drag from the compendium records it: rules refresh matches the item by this.
+      if (doc.pack) data._stats = { ...data._stats, compendiumSource: doc.uuid };
       if (doc.type === "feat") {
         data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
         data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);

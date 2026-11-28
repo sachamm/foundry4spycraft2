@@ -7,6 +7,8 @@ import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
+import { gcDiceStatus, manageGCDice } from "../../services/gc-dice.mjs";
+import { getMission, teamActors } from "./state.mjs";
 import {
   FLUID_EVENTS,
   fluidModifier,
@@ -19,6 +21,7 @@ import {
   surpriseRound
 } from "../../rules/gc/fluid-initiative.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { GC_DATA } from "../../rules/gc-tables.mjs";
 import {
   ENCOUNTER_DISTANCES,
   ENCOUNTER_LABELS,
@@ -48,7 +51,7 @@ import { npcIsSpecial } from "./npc-play.mjs";
 import { markAntagonistsFaced } from "./mission.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
-import { postUndo, withUndo } from "../undo.mjs";
+import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
@@ -227,8 +230,7 @@ export async function jointActionDialog() {
       (combat.turns ?? []).map(c => c.id),
       underWay ? ending.map(c => c.id) : []
     );
-    if (turn.index >= 0 && turn.index !== combat.turn)
-      await combat.update({ turn: turn.index }, { spycraft2KeepTurn: true, turnEvents: false });
+    if (turn.index >= 0 && turn.index !== combat.turn) await combat.update({ turn: turn.index }, KEEP_TURN);
     actingIn.set(combat.id, combat.combatant?.id ?? null);
     if (turn.handed) await turnStart(combat, combat.combatant);
     await say(
@@ -973,6 +975,52 @@ const actingIn = new Map(),
  * would pass to whoever now stands in the old place. Unless the acting character stepped down on purpose, the
  * lead GM points the turn back at the same character.
  */
+/**
+ * How the turn is moved onto a combatant after the order changed. The core fight re-reads its turn locally from the
+ * combatant it last started, so the stored turn number may already equal the one wanted while the fight still
+ * shows the old combatant: the update is always written (diff false), never dropped as unchanged.
+ */
+const KEEP_TURN = { spycraft2KeepTurn: true, turnEvents: false, diff: false };
+
+/** Whether the combat tracker skips defeated combatants (the world default here). */
+function skipsDefeated() {
+  try {
+    return globalThis.game?.settings?.get?.("core", "combatTrackerConfig")?.skipDefeated === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
+const handOvers = new Map();
+export async function holdHandOver(combat) {
+  const pending = handOvers.get(combat?.id);
+  if (!pending || Date.now() > pending.until) {
+    handOvers.delete(combat?.id);
+    return null;
+  }
+  if (!combat.started || combat.combatant?.id === pending.id) return null;
+  const want = combat.turns?.findIndex?.(entry => entry.id === pending.id) ?? -1;
+  if (want < 0) return null;
+  return combat.update({ turn: want }, KEEP_TURN);
+}
+
+/**
+ * Undo of a Delay: the turn goes back to the character who delayed, once its Count is back, and no hand-over still
+ * under way moves it on again.
+ */
+export async function restoreActingTurn(combat, combatantId) {
+  if (!combat?.started || !combatantId) return null;
+  handOvers.delete(combat.id);
+  actingIn.set(combat.id, combatantId);
+  combat.setupTurns?.();
+  const index = combat.turns?.findIndex?.(entry => entry.id === combatantId) ?? -1;
+  if (index < 0) return null;
+  return combat.update({ turn: index }, KEEP_TURN);
+}
+
+turnRestorer.run = restoreActingTurn;
+
 export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
   if (!combat?.started || settling.has(combat.id)) return null;
   combat.setupTurns?.();
@@ -982,21 +1030,31 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     // The acting character delayed: whoever now stands in its old place acts next, with its turn start. That one is
     // named by id now, from the new order: Foundry may still move the turn to keep the delayer active, so the turn is
     // set after that settles and checked again by id, never left on the delayer.
-    const delayer = expected,
-      next = combat.turns?.[handOverTurn] ?? null;
+    const delayer = expected;
+    // The fight skips defeated combatants: the turn goes to the first standing one, and when only defeated ones were
+    // passed the delayer keeps its turn.
+    let next = combat.turns?.[handOverTurn] ?? null;
+    if (skipsDefeated())
+      for (let at = handOverTurn; next && next.id !== delayer && next.isDefeated;) next = combat.turns?.[++at] ?? null;
     // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
     if (next && next.id === delayer) {
-      if (combat.turn !== handOverTurn)
-        await combat.update({ turn: handOverTurn }, { spycraft2KeepTurn: true, turnEvents: false });
+      if (combat.combatant?.id !== delayer)
+        await combat.update({ turn: combat.turns.findIndex(entry => entry.id === delayer) }, KEEP_TURN);
       actingIn.set(combat.id, combat.combatant?.id ?? null);
       return null;
     }
     const nextId = next?.id ?? null;
+    // Learned before anything is awaited: a tie roll-off or another Count change in the meantime keeps the turn with
+    // the one taking over, not with the delayer.
+    if (nextId) {
+      actingIn.set(combat.id, nextId);
+      handOvers.set(combat.id, { id: nextId, until: Date.now() + 3000 });
+    }
     for (let attempt = 0; attempt < 3 && nextId; attempt++) {
       combat.setupTurns?.();
       const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
-      if (want < 0 || combat.turn === want) break;
-      await combat.update({ turn: want }, { spycraft2KeepTurn: true, turnEvents: false });
+      if (want < 0 || (combat.turn === want && combat.combatant?.id === nextId && attempt > 0)) break;
+      await combat.update({ turn: want }, KEEP_TURN);
       await new Promise(resolve => setTimeout(resolve, 60));
     }
     actingIn.set(combat.id, combat.combatant?.id ?? null);
@@ -1008,7 +1066,7 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     return null;
   }
   if (index === combat.turn) return null;
-  return combat.update({ turn: index }, { spycraft2KeepTurn: true, turnEvents: false });
+  return combat.update({ turn: index }, KEEP_TURN);
 }
 
 /**
@@ -1020,6 +1078,18 @@ export async function turnStart(combat, combatant) {
   if (!combat?.started || !combatant) return;
   const readied = combatant.flags?.spycraft2?.readied;
   if (readied && readied.round !== combat.round) await combatant.update({ "flags.spycraft2.readied": null });
+  // A reeling character loses its next 2 half actions (p.344): this turn's are marked spent and the condition ends.
+  // It has not acted, so flat-footedness stays.
+  if (actor?.statuses?.has?.("reeling")) {
+    try {
+      await combatant.update({ "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), 2, loc`Reeling`) });
+      await setConditionStatus(actor, "reeling", false, { label: loc`Reeling` });
+      await say(loc`${combatant.name} is reeling and loses this turn's 2 half actions (p.344).`, gcOnly(combatant));
+    } catch {
+      /* left for the GC */
+    }
+    return;
+  }
   if (!actor?.statuses?.has?.("flat-footed")) return;
   const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
   if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
@@ -1054,6 +1124,33 @@ export function installFluidInitiativeHooks() {
     markAntagonistsFaced([...combatants].map(combatant => game.actors?.get?.(combatant.actorId))).catch(() => 0);
   Hooks.on("updateCombat", (combat, changed, options) => {
     if (changed?.round === 1 && !(options?.direction < 0)) faced(combat.combatants);
+  });
+  // A fight starts with the GC's action dice unset for the session: the GC is offered the set-up there and then
+  // (p.397), counting the player characters in this fight, instead of finding out when a die is refused.
+  // Read from the fight's own update, like the flat-footed start, so it holds whichever GC began the fight.
+  const diceOffered = new Set();
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (changed?.round !== 1 || options?.direction < 0 || diceOffered.has(combat.id)) return;
+    if (!isLeadGM() || gcDiceStatus().current) return;
+    diceOffered.add(combat.id);
+    const agents = new Set(
+      [...(combat.combatants ?? [])]
+        .map(entry => entry.actor)
+        .filter(actor => actor?.type === "agent" && actor.hasPlayerOwner)
+        .map(actor => actor.id)
+    );
+    return (async () => {
+      const yes = await systemDialog.confirm({
+        window: { title: loc`GC action dice` },
+        content: `<p>${loc`The GC's action dice are not set up for this session yet. Set them up now?`}</p>`,
+        yes: { label: loc`Set up GC dice` },
+        no: { label: loc`Not now` },
+        rejectClose: false
+      });
+      if (!yes) return null;
+      const mission = getMission();
+      return manageGCDice({ playersPresent: agents.size || teamActors(mission).length, caliber: mission.caliber });
+    })().catch(error => ui.notifications.warn(error.message));
   });
   Hooks.on("createCombatant", combatant => {
     if (combatant.combat?.started) faced([combatant]);
@@ -1091,6 +1188,14 @@ export function installFluidInitiativeHooks() {
   };
   if (game.ready) learn();
   else Hooks.once("ready", learn);
+  // The core fight may keep its current combatant active after a Count change, moving the turn back onto a
+  // character who just delayed past others: the lead GM moves it on again.
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (!isLeadGM() || !Object.hasOwn(changed, "turn") || Object.hasOwn(changed, "round")) return;
+    // Next or Previous turn is a real move: the hand-over is over and is not pressed again.
+    if (options?.direction) return void handOvers.delete(combat.id);
+    holdHandOver(combat).catch(() => null);
+  });
   Hooks.on("updateCombat", async (combat, changed, options) => {
     if (!isLeadGM() || !combat?.started) return;
     if (!Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round")) return;
@@ -1224,14 +1329,15 @@ export async function delayCombatant(combatant, counts = null) {
       later = (combatant.parent?.turns ?? []).filter(
         other => other.id !== combatant.id && Number.isFinite(other.initiative) && other.initiative < now
       ),
-      suggested = later.length ? later[0].initiative - 1 : now - 1;
+      floor = GC_DATA.core.fluidInitiative.delayFloor,
+      suggested = Math.max(floor, later.length ? later[0].initiative - 1 : now - 1);
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
       title: loc`Delay: ${combatant.name}`,
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" max="${now - 1}" value="${suggested}" /></label>${
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
             later.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${later.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""

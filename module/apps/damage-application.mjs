@@ -1083,7 +1083,12 @@ export async function applyDamage(message, options = {}) {
       missNote = null;
     }
     input = await systemDialog.input({
-      window: { title: loc`Apply ${Math.max(0, rolled)} damage` },
+      window: {
+        title:
+          coverDefault !== Math.max(0, Math.trunc(rolled))
+            ? loc`Apply ${coverDefault} damage (${Math.max(0, Math.trunc(rolled))} before cover)`
+            : loc`Apply ${coverDefault} damage`
+      },
       position: { width: 560 },
       rejectClose: false,
       render: enhanceDamageDialog,
@@ -1182,7 +1187,9 @@ export async function applyDamage(message, options = {}) {
   let lines = [],
     pendingSave = null,
     failed = false,
-    result = null;
+    result = null,
+    // What got through damage reduction, on paths whose result does not say so (a standard NPC's save, subdual).
+    landed = null;
   // A picture of the target before anything is written, so the application can be undone from chat.
   const application = await beginDamageApplication(target, check, message.id, {
     ...input,
@@ -1296,8 +1303,12 @@ export async function applyDamage(message, options = {}) {
           lines.push(
             loc`${esc(target.name)}: DR stops the original hit; one subdual bruising point is resolved with resistance.`
           );
-        } else if (reduced.net < 1) lines.push(loc`${esc(target.name)} takes no damage.`);
-        else {
+          landed = 1;
+        } else if (reduced.net < 1) {
+          lines.push(loc`${esc(target.name)} takes no damage.`);
+          landed = 0;
+        } else {
+          landed = reduced.net;
           if (reduced.dr) lines.push(loc`${esc(target.name)}: ${damage} less damage reduction ${reduced.dr}.`);
           result = await npcDamageSave(target, {
             damage: reduced.net,
@@ -1337,7 +1348,12 @@ export async function applyDamage(message, options = {}) {
         if (type)
           lines.push(loc`${typeLabel(type)} damage: its other effects on ${esc(target.name)} are worked out by hand.`);
       } else if (damage > 0) {
-        ({ lines, pendingSave, failed } = await nonLethalDamage(target, kind, damage, {
+        ({
+          lines,
+          pendingSave,
+          failed,
+          net: landed = null
+        } = await nonLethalDamage(target, kind, damage, {
           source,
           attackKind,
           weaponProficiency,
@@ -1400,7 +1416,8 @@ export async function applyDamage(message, options = {}) {
     if (inline && !marked) reportCard = await postDamageReport(target, lines, { pendingSave, rolls });
     const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
     // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
-    const net = Number.isFinite(result?.net) && result.net !== damage ? result.net : null,
+    const through = Number.isFinite(result?.net) ? result.net : landed,
+      net = Number.isFinite(through) && through !== damage ? through : null,
       appliedLabel =
         net === null
           ? loc`${damage} ${kind} damage applied to ${target.name}`
@@ -1784,6 +1801,32 @@ export async function applyDamageToEach(message, targets) {
   return done;
 }
 
+/**
+ * What cover did to a damage card's shot, when its attack struck cover first: null when no cover was in the way,
+ * { settled: false } while the GC's cover review is open, and { settled: true, amount } once it is done.
+ */
+export function coverOutcomeOf(message) {
+  const check = message?.flags?.spycraft2;
+  let attackMessage = null;
+  try {
+    attackMessage = check?.sourceAttack?.uuid ? fromUuidSync(check.sourceAttack.uuid) : null;
+  } catch {
+    attackMessage = null;
+  }
+  const attack = attackMessage?.flags?.spycraft2;
+  if (!attack?.coverAwaiting) return null;
+  if (attack.coverInterception?.state !== "complete") return { settled: false, attackMessage };
+  try {
+    const amount =
+      coveredAttackOutcome(attack.coverInterception.record, { defense: attack.attackResolution.defense }).damage.find(
+        r => r.damageUuid === message.uuid
+      )?.amount ?? 0;
+    return { settled: true, amount, attackMessage };
+  } catch {
+    return null;
+  }
+}
+
 rollPipeline.register({
   id: "applyDamageControl",
   kinds: ["damage"],
@@ -1811,6 +1854,13 @@ rollPipeline.register({
           emphasis: "primary",
           run: () => resolveAttack(attackMessage)
         });
+      // A player sees why there is nothing to apply yet.
+      else
+        controls.push({
+          label: loc`Waiting for the GC's cover review`,
+          disabled: loc`The shot struck cover first: the GC settles the cover's save, then what gets through can be applied.`,
+          run: () => null
+        });
       return controls;
     }
     if (attack?.coverAwaiting)
@@ -1822,6 +1872,23 @@ rollPipeline.register({
       } catch {
         // The card keeps the rolled amount when the review cannot be read.
       }
+    // The cover took the whole shot: nothing reaches the target, so there is nothing to apply.
+    if (attack?.coverAwaiting && amount === 0 && !applied.length) {
+      const target = damageCardTarget(check);
+      controls.push({
+        label: target ? loc`Cover held: nothing reaches ${targetLabel(target)}` : loc`Cover held: nothing gets through`,
+        disabled: loc`The GC's cover review found the cover stopped this shot.`,
+        run: () => null
+      });
+      // The GC can still apply the shot to whatever took it, such as a character standing in as cover.
+      if (game.user?.isGM)
+        controls.push({
+          label: loc`Apply damage to a target…`,
+          hint: loc`Choose a target, such as the character who took the shot as cover, and apply this damage to it`,
+          run: () => applyDamage(message)
+        });
+      return controls;
+    }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
     const resolved = damageCardTarget(check),
       targeted = resolved ? [] : targetedForDamage(),

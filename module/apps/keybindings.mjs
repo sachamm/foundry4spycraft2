@@ -68,7 +68,27 @@ function showPressed(button) {
  * Alt+Enter: during a fight, the acting combatant's newest card when it has a next step, else this user's own newest
  * card that has one; outside a fight, the newest card in the log. The console's "Next step on this combatant's card" uses the first half alone.
  */
+/** The card the newest "your card is waiting" notice named: the key it advertises presses that card. */
+let lastAnnounced = null;
+export function noteAnnouncedCard(id) {
+  lastAnnounced = { id, at: Date.now() };
+}
+const announcedCard = (within = 60000) =>
+  lastAnnounced && Date.now() - lastAnnounced.at < within ? lastAnnounced.id : null;
+
 export function pressNextStep(selector) {
+  // A player just told "Your card is waiting" gets that card pressed.
+  const announced = globalThis.game?.user?.isGM ? null : announcedCard();
+  if (announced) {
+    const button = chatRoots()
+      .map(root => newestCardButton(root, selector, card => card.dataset?.messageId === announced))
+      .find(Boolean);
+    if (button) {
+      showPressed(button);
+      button.click();
+      return true;
+    }
+  }
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
   if (acting && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
@@ -276,7 +296,14 @@ function endMyTurn() {
   if (fight) {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     turnChange = import("./gc/console-turn.mjs")
-      .then(module => (module.nextTurnAllowed(fight, { ownTurn: true }) ? fight.nextTurn() : null))
+      .then(async module => {
+        if (!module.nextTurnAllowed(fight, { ownTurn: true })) return null;
+        const result = await fight.nextTurn();
+        // The keyboard user hears that the turn ended and who acts now.
+        const next = fight.combatant?.name;
+        ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
+        return result;
+      })
       .catch(() => null);
     return true;
   }
@@ -304,10 +331,16 @@ function openMySheet() {
   Promise.resolve(sheet.render(true))
     .then(() => {
       const root = sheet.element;
+      // Only a control that is drawn counts: End turn on a Play tab that is not open has no place on screen.
+      const shown = selector =>
+        [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
       const target =
-        root?.querySelector?.('[data-action="endTurn"]:not([disabled])') ??
-        root?.querySelector?.(".window-content button:not([disabled]), .window-content [tabindex='0']");
+        shown('[data-action="endTurn"]:not([disabled])') ??
+        shown('[aria-current="step"]') ??
+        shown(".window-content .tab.active button:not([disabled]), .window-content nav [aria-selected='true']") ??
+        shown(".window-content button:not([disabled]), .window-content [tabindex='0']");
       target?.focus?.({ preventScroll: true });
+      target?.scrollIntoView?.({ block: "nearest" });
     })
     .catch(() => null);
   return true;
