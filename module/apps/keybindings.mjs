@@ -497,8 +497,11 @@ export function registerKeybindings(actions) {
 
 /** Inputs Foundry leaves to typing; a checkbox, radio button, slider or select is not one of them for this system. */
 const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "tel", "url", "date", "time"]);
+// A button inside a form counts as a form field to Foundry too, so sheet buttons (a step tile, End turn) are included.
 const choiceControl = node =>
-  node?.tagName === "SELECT" || (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
+  node?.tagName === "SELECT" ||
+  (node?.tagName === "BUTTON" && !!node.closest?.("form")) ||
+  (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
 
 /**
  * Foundry runs no shortcut while focus is in a form field, so a keyboard user who just ticked a box would have to
