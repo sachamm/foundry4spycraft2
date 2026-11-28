@@ -226,6 +226,7 @@ core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
+  if (check.criticalDeclined && !check.errorConfirmed) return null;
   // An NPC's own threat is paid from the GC pool by its own button (module/apps/gc/npc-card-dice.mjs).
   if (actor.type === "npc" && !check.errorConfirmed) return null;
   // An agent's error is activated by the GC, who pays for it: the player who rolled has nothing to spend here.
@@ -238,7 +239,16 @@ core("criticalControl", 9130, ctx => {
     : check.checkKind === "attack"
       ? loc`Activate critical miss… (an opponent pays)`
       : loc`Activate critical failure… (an opponent pays)`;
-  return card(label, () => actor.activateCritical(message));
+  const controls = card(label, () => actor.activateCritical(message));
+  // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
+  if (actor.bloodbathPending?.(check))
+    controls.push({
+      label: loc`Decline the critical hit (1 action die)`,
+      run: () => actor.declineCritical(message),
+      placement: "card",
+      emphasis: "quiet"
+    });
+  return controls;
 });
 
 /** Only agents carry action dice: an NPC's card has no boost of its own (the GC's dice are spent from the GC tools). */

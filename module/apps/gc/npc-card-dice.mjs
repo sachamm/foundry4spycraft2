@@ -191,13 +191,23 @@ rollPipeline.register({
           }
         ]
       : [];
-    if (check.threatConfirmed && !check.criticalSuccess && !check.criticalFailure)
+    if (check.threatConfirmed && !check.criticalSuccess && !check.criticalFailure && !check.criticalDeclined) {
+      // Bloodbath (p.406): a special NPC's threat is a critical hit unless the GC pays a die to hold it back.
+      if (actor.bloodbathPending?.(check))
+        controls.unshift({
+          label: loc`Decline the critical hit (1 GC die)`,
+          key: "declineCritical",
+          placement: "card",
+          emphasis: "quiet",
+          run: () => actor.declineCritical(message)
+        });
       controls.unshift({
         label: loc`Activate threat (GC dice)`,
         placement: "card",
         disabled: criticalRefusal(check, actor),
         run: () => gcActivateThreat(message, actor)
       });
+    }
     return controls.length ? controls : null;
   }
 });

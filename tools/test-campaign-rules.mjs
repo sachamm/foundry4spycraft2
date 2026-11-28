@@ -346,6 +346,15 @@ test("round-3 council: NPC critical prices, Feat Purchase mid-mission, the whole
     assert.equal(criticalPlan({ npcType: "standard" }, hit, bloodbath).cost, 1, "standard NPCs pay as usual");
     assert.equal(criticalPlan({ npcType: "standard", promoted: true }, hit, bloodbath).cost, 0);
     assert.equal(criticalPlan({}, { ...hit, checkKind: "skill" }, bloodbath).cost, 1, "attacks only");
+    const { bloodbathPending } = await import("../module/rules/criticals.mjs");
+    const on = effectsOf("bloodbath");
+    assert.equal(bloodbathPending({}, hit, on), true);
+    assert.equal(bloodbathPending({}, hit, {}), false, "only under Bloodbath");
+    assert.equal(bloodbathPending({ npcType: "standard" }, hit, on), false);
+    assert.equal(bloodbathPending({}, { ...hit, criticalSuccess: true }, on), false);
+    const declined = { ...hit, criticalDeclined: { cost: 1, payer: "Actor.a" } };
+    assert.equal(bloodbathPending({}, declined, on), false);
+    assert.match(criticalPlan({}, declined, bloodbath).reason, /decline/);
   }
   assert.equal(npcCriticalPrice({ checkKind: "skill" }, 1, { bloodbath: true, laser: true }).cost, 1, "attacks only");
 

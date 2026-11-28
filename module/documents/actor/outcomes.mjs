@@ -41,7 +41,7 @@ import { assertDamageNotStarted } from "./damage-hits.mjs";
 import { openingRound } from "../../rolls/chat-controls.mjs";
 import { finishGearAcquisition } from "../../apps/gear-acquisition.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
-import { criticalPlan } from "../../rules/criticals.mjs";
+import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { spendProfile } from "../../rules/gc/npc-state.mjs";
 import { applyCriticalChoice, criticalHitChoices, criticalMissChoices } from "../../rules/critical-effects.mjs";
@@ -706,6 +706,37 @@ export const ActorOutcomes = Base =>
         return next;
       };
       return queueResources([this], work, { messages: [message] });
+    }
+
+    /** Whether this card's threat is a Bloodbath critical hit still waiting to be activated or declined. */
+    bloodbathPending(check) {
+      return bloodbathPending(this.system, check, currentCampaignRules().effects);
+    }
+
+    /**
+     * Bloodbath (p.406): the attacker spends 1 action die so the threat does not become a critical hit. An agent
+     * pays from their own dice, a special NPC from the GC's.
+     */
+    async declineCritical(message) {
+      const check = message?.flags?.spycraft2;
+      if (!this.isOwner || check?.actorUuid !== this.uuid) return null;
+      const effects = currentCampaignRules().effects;
+      if (!bloodbathPending(this.system, check, effects))
+        return refuse(loc`There is no Bloodbath critical hit to decline on this card.`);
+      assertDamageNotStarted(this, message, { allowCover: true });
+      const useGC = this.type === "npc";
+      if (useGC && !game.user?.isGM) return refuse(loc`The GC declines an NPC's critical hit.`);
+      const record = async () => {
+        const fresh = message.flags.spycraft2;
+        if (!bloodbathPending(this.system, fresh, effects))
+          throw new Error(loc`This result changed before the critical hit was declined.`);
+        const next = { ...fresh, criticalDeclined: { cost: 1, payer: useGC ? "gc" : this.uuid } };
+        await message.update({ "flags.spycraft2.criticalDeclined": next.criticalDeclined, flavor: checkFlavor(next) });
+        return next;
+      };
+      return useGC
+        ? spendGCDice(1, record, { purpose: loc`Bloodbath: critical hit declined`, messageUuid: message.uuid })
+        : this.spendActionDice(1, record);
     }
 
     /** The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow. */

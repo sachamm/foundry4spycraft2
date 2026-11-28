@@ -182,6 +182,8 @@ export function checkFlavor(check) {
   } else if (!known && candidates.error)
     notes.push(`<span class="spycraft2-error">${`${outcomeLabel(check, "error")}.`}</span>`);
   if (check.criticalSuccess) notes.push(`<strong>${outcomeLabel(check, "criticalSuccess")}.</strong>`);
+  else if (check.criticalDeclined)
+    notes.push(loc`Threat. The attacker spent 1 action die, so it is not a critical hit (Bloodbath, p.406).`);
   else if (check.threatConfirmed) notes.push(`<span class="spycraft2-threat">${loc`Threat.`}</span>`);
   else if (!known && candidates.threat)
     notes.push(`<span class="spycraft2-threat">${`${outcomeLabel(check, "threat")}.`}</span>`);
