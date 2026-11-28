@@ -7,6 +7,7 @@ import { loc } from "../i18n.mjs";
 import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
 import { clockYear } from "./game-clock.mjs";
+import { enhanceTooltips } from "./ui-tooltips.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -475,6 +476,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender(context, options) {
     super._onRender(context, options);
+    // A results-only redraw gets the same button treatment as a full one, so every row has one height.
+    if (options?.parts && !options.parts.includes("filters")) enhanceTooltips(this.element);
     const html = this.element;
     // Only the results part is redrawn on a search or a clock change, so keep the future-gear box in step here.
     const future = html.querySelector("[name=showFuture]");
