@@ -152,7 +152,8 @@ import { cakewalkSelectionState } from "../rules/cakewalk.mjs";
 import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
 import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
-import { ACTION_COSTS, attackActionCost } from "../rules/combat-actions.mjs";
+import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { nonLethalTotals, resolveQuickAttack } from "../apps/damage-application.mjs";
 import { woundState } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
@@ -541,6 +542,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       markInjuryHealed(event, target) {
         return markInjuryHealed(this.actor, target.dataset.injury);
       },
+      // Aim from the Your turn strip: its time is marked, and the next attack dialog starts with Aim ticked.
+      takeAim: costsAction(
+        result => result?.cost ?? null,
+        async function () {
+          const combat = this.actor.participatingCombat;
+          if (!combat?.started) return null;
+          const cost = this._prepareAimCost();
+          await this.actor.setFlag("spycraft2", "aim", { combatId: combat.id, round: combat.round });
+          ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
+          return { cost };
+        },
+        () => loc`Aim`
+      ),
       takeTotalDefense: costsAction(
         "full",
         function () {
@@ -892,6 +906,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   _roundCombatant() {
     const combat = this.actor.participatingCombat;
     return combat?.started ? (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null) : null;
+  }
+
+  /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
+  _prepareAimCost() {
+    const weapons = this.actor.items.filter(i => i.type === "weapon"),
+      inHand = weapons.find(w => w.system?.equipped === true) ?? (weapons.length === 1 ? weapons[0] : null);
+    return inHand && this.actor.weaponAttack(inHand)?.trained === false ? "full" : "half";
   }
 
   /** Half actions this round: two, and one more after a Press. */
@@ -1636,6 +1657,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const inHand =
       context.weapons.find(row => row.item.system?.equipped === true) ??
       (context.weapons.length === 1 ? context.weapons[0] : null);
+    // Aim, for a ranged weapon in hand: a half action, or a full one untrained (p.352).
+    const aimFlag = actor.getFlag?.("spycraft2", "aim");
+    context.turnAim =
+      inHand && cqbRangedWeapon(inHand.item.system)
+        ? {
+            label: inHand.attack?.trained === false ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
+            taken: aimMarked(aimFlag, actor.participatingCombat)
+          }
+        : null;
     context.turnAttack = inHand
       ? {
           id: inHand.item.id,
