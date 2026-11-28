@@ -1075,13 +1075,19 @@ export async function applyDamage(message, options = {}) {
         check.attackDamageBenefit?.targetUuid ||
         choices.selected,
       selected = named && named !== roller ? named : "";
+    let missNote = null;
+    try {
+      missNote = missConcern(message, selected || check.attackContext?.targetActorUuid || "");
+    } catch {
+      missNote = null;
+    }
     input = await systemDialog.input({
       window: { title: loc`Apply ${Math.max(0, rolled)} damage` },
       position: { width: 560 },
       rejectClose: false,
       render: enhanceDamageDialog,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}${missNote ? `<p class="inventory-warning">${esc(missNote)}</p>` : ""}<label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,
         selected,
         actor =>
@@ -1457,11 +1463,35 @@ export function ouchInjuryControls(message, check) {
 }
 
 /** What does not fit a relayed damage request: who asks, and whether the amount is above the card's roll. */
+/**
+ * Damage rolled on its own, with no attack card behind it, after the same character's newest attack on this target
+ * missed or was never resolved: the GC is told before allowing it.
+ */
+export function missConcern(message, targetUuid, messages = game.messages) {
+  const check = message?.flags?.spycraft2;
+  if (!check || check.sourceAttack || !check.actorUuid || !targetUuid) return null;
+  const all = [...(messages ?? [])],
+    at = all.findIndex(m => m.id === message.id),
+    earlier = at >= 0 ? all.slice(0, at) : all;
+  const attack = earlier.reverse().find(m => {
+    const c = m.flags?.spycraft2;
+    return c?.checkKind === "attack" && c.actorUuid === check.actorUuid && !c.superseded;
+  });
+  const c = attack?.flags?.spycraft2,
+    r = c?.attackResolution,
+    aimed = r?.targetUuid || c?.attackContext?.targetActorUuid || "";
+  if (!c || (aimed && aimed !== targetUuid)) return null;
+  if (r?.hit === false) return loc`The newest attack by this character on this target missed.`;
+  if (!r && !c.resolved) return loc`The newest attack by this character is not resolved yet.`;
+  return null;
+}
+
 function damageConcerns(message, inputs, user) {
   const { rolled } = damageFacts(message),
     rolledAmount = Math.max(0, Math.trunc(Number(rolled) || 0));
   return [
     requesterConcern(message, user),
+    ...inputs.map(input => missConcern(message, input?.targetUuid)),
     ...inputs.map(input =>
       Number(input?.damage) > rolledAmount
         ? loc`Damage raised from the card's ${rolledAmount} to ${Number(input.damage)}.`
