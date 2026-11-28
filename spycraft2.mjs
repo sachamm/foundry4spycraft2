@@ -465,3 +465,12 @@ for (const event of ["createItem", "updateItem", "deleteItem"])
 Hooks.on("updateSetting", setting => {
   if (setting.key === "spycraft2.usagePeriods") game.spycraft2?.gc?.console?.render(false);
 });
+
+// Toasts are read out by screen readers: "Your turn", "Press again within 3 seconds" and refusals included.
+Hooks.once("ready", () => {
+  const notes = document.getElementById("notifications");
+  if (notes && !notes.hasAttribute("aria-live")) {
+    notes.setAttribute("role", "status");
+    notes.setAttribute("aria-live", "polite");
+  }
+});

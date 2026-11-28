@@ -290,8 +290,9 @@ function enhanceButtonIcon(control, label) {
   if (icon) icon.className = art ? "sc2-button-icon" : `sc2-button-icon fa-solid ${glyph}`;
 }
 
+// A details summary takes focus too: left out, a dialog with a folded section would wrap Tab before reaching it.
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'summary, button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** The controls Tab can reach inside an element, in order: enabled and actually shown. */
 export function focusableIn(root) {

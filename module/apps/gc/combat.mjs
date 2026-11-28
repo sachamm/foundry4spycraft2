@@ -19,6 +19,7 @@ import {
   surpriseRound
 } from "../../rules/gc/fluid-initiative.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { GC_DATA } from "../../rules/gc-tables.mjs";
 import {
   ENCOUNTER_DISTANCES,
   ENCOUNTER_LABELS,
@@ -1262,14 +1263,15 @@ export async function delayCombatant(combatant, counts = null) {
       later = (combatant.parent?.turns ?? []).filter(
         other => other.id !== combatant.id && Number.isFinite(other.initiative) && other.initiative < now
       ),
-      suggested = later.length ? later[0].initiative - 1 : now - 1;
+      floor = GC_DATA.core.fluidInitiative.delayFloor,
+      suggested = Math.max(floor, later.length ? later[0].initiative - 1 : now - 1);
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
       title: loc`Delay: ${combatant.name}`,
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" max="${now - 1}" value="${suggested}" /></label>${
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
             later.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${later.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""

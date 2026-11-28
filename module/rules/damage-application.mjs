@@ -86,7 +86,12 @@ export function attackResolutionNote(check) {
   const note = r.specialistDodge ? " " + loc`Foibles adds 1 dodge to this Defense (p.49).` : "";
   if (r.hit && check.effectiveTotal >= 75 && r.margin < 0)
     return loc`Against ${against}: Triumph; the attack still hits despite the higher Defense.` + note;
-  if (!r.hit && r.hitsCover) return loc`Against ${against}: a miss by ${-r.margin}. The shot hits the cover.` + note;
+  if (!r.hit && r.hitsCover)
+    return (
+      (r.margin < 0
+        ? loc`Against ${against}: a miss by ${-r.margin}. The shot hits the cover.`
+        : loc`Against ${against}: the shot hits the cover first.`) + note
+    );
   if (!r.hit) return loc`Against ${against}: a miss by ${-r.margin}.` + note;
   return (
     (r.hits > 1

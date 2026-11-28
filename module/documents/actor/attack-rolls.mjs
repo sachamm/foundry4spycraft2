@@ -200,6 +200,9 @@ export const ActorAttackRolls = Base =>
               for (const control of root?.querySelectorAll?.('input[type="number"][name]') ?? [])
                 if (typeof values[control.name] === "string")
                   values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
+              // Out of reach and not confirmed: the dialog says so rather than closing on nothing.
+              if (beyond && values.beyondReach !== true && values.beyondReach !== "on")
+                return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
               try {
                 measuredShotInput(this, item, needsCQB, values);
                 rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
