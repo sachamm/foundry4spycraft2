@@ -1135,7 +1135,8 @@ export async function applyDamage(message, options = {}) {
     // Someone else's character: the GC's client applies it.
     const { reviewType: _review, ...fields } = input;
     try {
-      ui.notifications.info(loc`Sent to the GC: damage to ${target.name}.`);
+      // With no GC online the request cannot go anywhere: only the refusal is shown, not a "sent" notice beside it.
+      if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${target.name}.`);
       return await askGC("applyDamage", { messageId: message.id, input: fields });
     } catch (error) {
       return refuse(error.message);
@@ -1686,7 +1687,7 @@ export async function applyDamageBatch(message, inputs) {
   }
   if (relayed.length) {
     try {
-      ui.notifications.info(loc`Sent to the GC: damage to ${relayed.length} target(s).`);
+      if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${relayed.length} target(s).`);
       const answer = await askGC("applyDamageMany", { messageId: message.id, inputs: relayed });
       done.push(...(answer?.done ?? []));
       missed.push(...(answer?.missed ?? []));

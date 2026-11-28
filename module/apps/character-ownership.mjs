@@ -287,7 +287,9 @@ export async function newAgentForPlayer(input = null) {
 /** The Actors tab: a "New agent for a player" button for the GC, and a line for a player who has nothing there yet. */
 export function actorDirectoryHelp(html, user = game.user, actors = game.actors) {
   const root = html?.querySelector ? html : html?.[0];
-  if (!root || root.querySelector(".sc2-directory-help")) return;
+  if (!root) return;
+  // Drawn again on every directory render, so a line that no longer applies (a first agent now exists) goes away.
+  root.querySelector(".sc2-directory-help")?.remove();
   const holder = document.createElement("div");
   holder.className = "sc2-directory-help";
   if (user?.isGM) {

@@ -40,6 +40,9 @@ export async function reportIncomingDefense(message, target, plan) {
   };
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    globalThis.ui?.notifications?.info(
+      loc`${target.name}'s Defense ${plan.total} is on the attack card for the attacker.`
+    );
   } catch (error) {
     globalThis.ui?.notifications?.warn(loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`);
   }

@@ -1301,7 +1301,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
     context.xpNext = sys.xpNext;
     // Enough experience for the next Career Level: the rail offers to add it.
-    context.levelUpReady = Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level < 20;
+    // A level-0 agent is still being made: its first class level comes from the Classes step, not from Level up.
+    context.levelUpReady =
+      Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level >= 1 && sys.level < 20;
 
     // Skills
     const lvl = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level));
