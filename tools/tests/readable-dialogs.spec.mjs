@@ -133,3 +133,34 @@ test("a refused entry keeps the dialog open with the reason inside it, and what 
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(() => page.evaluate(() => window.submitted)).toEqual(["ok", "cancel"]);
 });
+
+test("a press Foundry handles from the click alone is checked too, with the fields' own limits", async ({ page }) => {
+  await page.setContent(`<dialog open><form>
+    <label>Count <input name="count" type="number" min="1" max="20" value="0" /></label>
+    <footer class="form-footer"><button type="submit" data-action="ok">Delay</button>
+    <button type="submit" data-action="cancel">Cancel</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { holdUntilValid } = await import(url);
+    window.pressed = [];
+    // As Foundry 14's dialog does: the button's click runs the dialog's handler; no submit event is needed.
+    const dialog = document.querySelector("dialog");
+    dialog.addEventListener("click", event => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      event.preventDefault();
+      window.pressed.push(button.dataset.action);
+    });
+    holdUntilValid(dialog, values => (Number(values.count) === 5 ? "Choose a lower Count." : ""));
+  }, uiModuleUrl("module/apps/dialog-kit.mjs"));
+  await page.getByRole("button", { name: "Delay" }).click();
+  expect(await page.evaluate(() => window.pressed)).toEqual([]);
+  await page.getByLabel("Count").fill("5");
+  await page.getByRole("button", { name: "Delay" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Choose a lower Count.");
+  expect(await page.evaluate(() => window.pressed)).toEqual([]);
+  await page.getByLabel("Count").fill("4");
+  await page.getByRole("button", { name: "Delay" }).click();
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok"]);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok", "cancel"]);
+});

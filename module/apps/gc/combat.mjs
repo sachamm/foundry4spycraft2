@@ -1352,6 +1352,11 @@ export async function delayCombatant(combatant, counts = null) {
     });
     if (!input) return null;
     times = stepsFor(input);
+    // Checked again here: an entry that slipped past the dialog never becomes a Delay it did not ask for.
+    if (!Number.isSafeInteger(times) || times < 1) {
+      ui.notifications.warn(loc`Choose a Count below ${now}.`);
+      return null;
+    }
   }
   return quickFluidEvent(combatant, "delay", { times }, loc`Delay`);
 }
