@@ -36,6 +36,10 @@ export async function shakeTriumphWitnesses(message) {
     session()
   );
   if (!plan.length) return refuse(loc`Target the opponents who saw the Triumph, then press this again.`);
+  // Witnesses an interrupted try already reached are not rolled for again.
+  const reached = () => game.messages?.get(message.id)?.flags?.spycraft2?.triumphWitnessProgress ?? [];
+  if (!plan.some(row => row.formula && !reached().includes(row.actor.uuid)))
+    return refuse(loc`None of the targeted characters is owed stress damage from this Triumph.`);
   const rows = plan
     .map(
       row =>
@@ -70,7 +74,7 @@ export async function shakeTriumphWitnesses(message) {
           check.actorUuid,
           session()
         )) {
-          if (!row.formula) continue;
+          if (!row.formula || reached().includes(row.actor.uuid)) continue;
           const roll = await new Roll(row.formula).evaluate();
           await roll.toMessage({
             speaker: ChatMessage.getSpeaker({ actor: row.actor }),
@@ -79,6 +83,7 @@ export async function shakeTriumphWitnesses(message) {
           const note = await sufferStress(row.actor, roll.total, loc`a Triumph`);
           if (row.special) await row.actor.update({ "flags.spycraft2.triumphStressSession": session() });
           lines.push(`${esc(row.actor.name)}: ${note}`);
+          await message.update({ "flags.spycraft2.triumphWitnessProgress": [...reached(), row.actor.uuid] });
         }
         await message.update({ "flags.spycraft2.triumphWitnesses": plan.map(row => row.actor.uuid) });
         await ChatMessage.create({
@@ -87,7 +92,12 @@ export async function shakeTriumphWitnesses(message) {
         });
         return lines;
       },
-      () => ({ cardMarks: [{ messageId: message.id, key: "triumphWitnesses" }] })
+      () => ({
+        cardMarks: [
+          { messageId: message.id, key: "triumphWitnesses" },
+          { messageId: message.id, key: "triumphWitnessProgress" }
+        ]
+      })
     );
   // One settlement at a time on this client; each one rereads who is still owed stress before it rolls.
   const run = (settling = settling.catch(() => null).then(settle));

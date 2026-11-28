@@ -670,6 +670,9 @@ export async function missionDrafts() {
     loc`Load the draft`
   );
   if (!ok) return null;
+  // Read again: another GC may have started the mission while the question was open.
+  if (getMission().active || getMission().ended)
+    return refuse(loc`A mission was started meanwhile, so the draft was not loaded.`);
   await setMission({
     ...missionPlan(draft.plan),
     name: draft.plan?.name || draft.name,

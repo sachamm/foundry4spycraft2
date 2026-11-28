@@ -189,9 +189,27 @@ export async function jointActionDialog() {
         return chosen && joint.leader === chosen.leader && joint.round === chosen.round;
       });
     if (!ending.length) return refuse(loc`Choose a leader or member of the joint action to end.`);
-    for (const c of ending) await c.update({ "flags.spycraft2.-=jointAction": null });
+    // Ended in its own round, the actions its members still had are lost (p.358); ended before, nothing is.
+    const underWay = chosen.round === combat.round;
+    for (const c of ending)
+      await c.update({
+        "flags.spycraft2.-=jointAction": null,
+        ...(underWay
+          ? {
+              "flags.spycraft2.actions": setActionsUsed(
+                actionsOf(c),
+                HALF_ACTIONS_PER_TURN + extraHalfActions(c),
+                loc`Joint Action ended`
+              )
+            }
+          : {})
+      });
     await combat.setupTurns?.();
-    await say(loc`The joint action ends: the actions still to come in it are lost (p.358).`);
+    await say(
+      underWay
+        ? loc`The joint action ends: the actions still to come in it are lost, and its members' turns are marked used (p.358).`
+        : loc`The joint action planned for next round is called off.`
+    );
     return { ended: ending.length };
   }
   const leader = combat.combatants.get(input.leader),
