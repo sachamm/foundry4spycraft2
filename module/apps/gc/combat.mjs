@@ -7,6 +7,8 @@ import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
+import { gcDiceStatus, manageGCDice } from "../../services/gc-dice.mjs";
+import { getMission, teamActors } from "./state.mjs";
 import {
   FLUID_EVENTS,
   fluidModifier,
@@ -1108,6 +1110,33 @@ export function installFluidInitiativeHooks() {
     markAntagonistsFaced([...combatants].map(combatant => game.actors?.get?.(combatant.actorId))).catch(() => 0);
   Hooks.on("updateCombat", (combat, changed, options) => {
     if (changed?.round === 1 && !(options?.direction < 0)) faced(combat.combatants);
+  });
+  // A fight starts with the GC's action dice unset for the session: the GC is offered the set-up there and then
+  // (p.397), counting the player characters in this fight, instead of finding out when a die is refused.
+  // Read from the fight's own update, like the flat-footed start, so it holds whichever GC began the fight.
+  const diceOffered = new Set();
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (changed?.round !== 1 || options?.direction < 0 || diceOffered.has(combat.id)) return;
+    if (!isLeadGM() || gcDiceStatus().current) return;
+    diceOffered.add(combat.id);
+    const agents = new Set(
+      [...(combat.combatants ?? [])]
+        .map(entry => entry.actor)
+        .filter(actor => actor?.type === "agent" && actor.hasPlayerOwner)
+        .map(actor => actor.id)
+    );
+    return (async () => {
+      const yes = await systemDialog.confirm({
+        window: { title: loc`GC action dice` },
+        content: `<p>${loc`The GC's action dice are not set up for this session yet. Set them up now?`}</p>`,
+        yes: { label: loc`Set up GC dice` },
+        no: { label: loc`Not now` },
+        rejectClose: false
+      });
+      if (!yes) return null;
+      const mission = getMission();
+      return manageGCDice({ playersPresent: agents.size || teamActors(mission).length, caliber: mission.caliber });
+    })().catch(error => ui.notifications.warn(error.message));
   });
   Hooks.on("createCombatant", combatant => {
     if (combatant.combat?.started) faced([combatant]);
