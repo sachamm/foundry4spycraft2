@@ -1789,6 +1789,32 @@ export async function applyDamageToEach(message, targets) {
   return done;
 }
 
+/**
+ * What cover did to a damage card's shot, when its attack struck cover first: null when no cover was in the way,
+ * { settled: false } while the GC's cover review is open, and { settled: true, amount } once it is done.
+ */
+export function coverOutcomeOf(message) {
+  const check = message?.flags?.spycraft2;
+  let attackMessage = null;
+  try {
+    attackMessage = check?.sourceAttack?.uuid ? fromUuidSync(check.sourceAttack.uuid) : null;
+  } catch {
+    attackMessage = null;
+  }
+  const attack = attackMessage?.flags?.spycraft2;
+  if (!attack?.coverAwaiting) return null;
+  if (attack.coverInterception?.state !== "complete") return { settled: false, attackMessage };
+  try {
+    const amount =
+      coveredAttackOutcome(attack.coverInterception.record, { defense: attack.attackResolution.defense }).damage.find(
+        r => r.damageUuid === message.uuid
+      )?.amount ?? 0;
+    return { settled: true, amount, attackMessage };
+  } catch {
+    return null;
+  }
+}
+
 rollPipeline.register({
   id: "applyDamageControl",
   kinds: ["damage"],
@@ -1827,6 +1853,16 @@ rollPipeline.register({
       } catch {
         // The card keeps the rolled amount when the review cannot be read.
       }
+    // The cover took the whole shot: nothing reaches the target, so there is nothing to apply.
+    if (attack?.coverAwaiting && amount === 0 && !applied.length) {
+      const target = damageCardTarget(check);
+      controls.push({
+        label: target ? loc`Cover held: nothing reaches ${targetLabel(target)}` : loc`Cover held: nothing gets through`,
+        disabled: loc`The GC's cover review found the cover stopped this shot.`,
+        run: () => null
+      });
+      return controls;
+    }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
     const resolved = damageCardTarget(check),
       targeted = resolved ? [] : targetedForDamage(),

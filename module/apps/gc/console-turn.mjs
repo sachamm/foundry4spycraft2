@@ -7,7 +7,7 @@ import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembered-choices.mjs";
-import { damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
+import { coverOutcomeOf, damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import { combatantLabels, halfActionsLeft, markActionSpent, spendTurnAction, trackerRowStates } from "./combat.mjs";
@@ -235,14 +235,18 @@ export function pendingDamageTarget(combatant) {
   const since = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id);
   const cards = Number.isFinite(since) ? mine.filter(message => (message.timestamp ?? 0) >= since) : mine.slice(0, 1);
   for (const card of cards) {
-    const name = pendingOn(card.flags?.spycraft2);
+    const name = pendingOn(card);
     if (name) return name;
   }
   return "";
 }
 
-function pendingOn(check) {
+function pendingOn(card) {
+  const check = card?.flags?.spycraft2;
   if (check?.checkKind !== "damage" || check.superseded) return "";
+  // A shot the cover stopped whole leaves nothing to apply.
+  const cover = coverOutcomeOf(card);
+  if (cover?.settled && cover.amount === 0) return "";
   // The same choice the card's own main button makes: several targeted tokens get one press each, else the named one.
   try {
     const targeted = targetedForDamage();
