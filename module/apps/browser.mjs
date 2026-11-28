@@ -612,12 +612,20 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
         data.system.acquisitionSource = this.filters.acquisitionSource;
       }
+      const errorsBefore = new Set((this.actor.system.todo ?? []).filter(t => t.error).map(t => t.text));
       const made = await this.actor.createEmbeddedDocuments("Item", [data]);
       if (old.length && made?.length)
         await this.actor.deleteEmbeddedDocuments(
           "Item",
           old.map(i => i.id)
         );
+      // An add that overspends a budget is said at once, not with a plain success notice.
+      const newError = (this.actor.system.todo ?? []).find(t => t.error && !errorsBefore.has(t.text));
+      if (made?.length && newError) {
+        ui.notifications.warn(loc`${doc.name} added to ${this.actor.name}, but: ${newError.text}`);
+        if (doc.type === "origin") return this.close();
+        return this.render();
+      }
     }
     ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
     // A talent or specialty is a single choice, so the browser closes once it is made.
