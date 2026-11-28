@@ -54,6 +54,8 @@
   },
   "Rail": {
    "Done": "Done",
+   "DoneHint": "Finish editing and return to the play view.",
+   "EditHint": "Open the build fields and the creation steps.",
    "LevelUp": "Level up",
    "More": "More",
    "CheckDefense": "Check Defense against an attack",
@@ -87,6 +89,11 @@
    "professionFocus": "e.g. shipping administrator",
    "subplot": "e.g. clear my brother's name"
   },
+  "FocusExample": {
+   "profession": "One per line, e.g. ship's engineer",
+   "extra": "One per line, e.g. Economy",
+   "startingIntHint": "Leave blank to use your Intelligence at level 1, shown in grey. Fill it only when your GC says it was different."
+  },
   "Track": {
    "Title": "Character creation steps",
    "Start": "Start here",
@@ -100,7 +107,13 @@
    "subplot": "Subplot",
    "derived": "Derived",
    "describe": "Describe",
-   "gear": "Gear"
+   "gear": "Gear",
+   "Done": "done",
+   "Left": "{count} left",
+   "DoneHint": "Nothing waits in this step. Click to look it over.",
+   "Ready": "Ready to play",
+   "ReadyHint": "Every step is done. Press Done to see the play view.",
+   "NotReadyHint": "Lights up once no step waits on anything."
   },
   "VehicleSheet": {
    "Thresholds": "(broken at {broken}, destroyed at {destroyed})"
@@ -467,10 +480,11 @@
    "Misc": "Misc",
    "Total": "Total",
    "Threat": "Threat",
-   "ThreatRange": "Threat range",
    "FocusHint": "Focus skill: choose focuses as you buy ranks, with another every 4 ranks. A check outside your focuses uses half your ranks and counts as untrained.",
    "ThreatHint": "The die faces that may become a critical success if the check also succeeds.",
-   "ClassManual": "Class skill (manual)",
+   "CostLegend": "Tinted rows are class skills at this level: 1 point buys 1 rank. Skills marked ×2 are cross-class: 2 points per rank.",
+   "CrossClassCost": "Cross-class at this level: 2 points per rank",
+   "RanksAtLevel": "Ranks bought by level {level}: {ranks} of {max}",
    "Cap": "Cap",
    "CapHint": "Result cap: a check result above this number counts as this number.",
    "SpendAtLevel": "Spend points for level",
@@ -478,7 +492,7 @@
    "ClassPicks": "Extra class skills",
    "CrossClass": "cross-class",
    "NeedLevel": "Add a class level to start buying skill ranks.",
-   "ClassOverrideHint": "Tick to make this a class skill (talents, class abilities, etc.).",
+   "ClassOverrideHint": "GC override: tick only when your GC rules this a class skill. Class, origin and Versatility skills count without a tick.",
    "Hint": "Choose a named check to use its printed attribute, tags, base error range and visibility. Untrained checks add +2 error; armor check penalties apply only to checks carrying the ACP tag. Situational modifiers and effects still require adjudication."
   },
   "Feat": {
@@ -637,7 +651,6 @@
   "Focuses": "focuses",
   "ProfessionFocuses": "Profession focuses",
   "GenericFocuses": "Extra focuses & fortes",
-  "OnePerLine": "One per line",
   "Contacts": "Contacts",
   "Wealth": "Wealth",
   "Spent": "Spent",
@@ -652,6 +665,7 @@
   "Mission": "mission",
   "GearLoadout": "Mission loadout",
   "GearPicks": "Mission gear picks",
+  "GearPickHint": "An item uses a pick once its Mission pick is set to that letter on its sheet. Gear without one is personal and uses no pick.",
   "Armor": "Armor",
   "Gear": "Gear",
   "Items": "Items",
@@ -859,7 +873,7 @@
     "EquipmentAmmunition": "Equipment & ammunition",
     "Caliber": "Caliber",
     "MissionPick": "Mission pick",
-    "NoneRecorded": "None recorded",
+    "PersonalGear": "None: personal gear",
     "PrintedAmmunitionStockpile": "Printed ammunition stockpile:",
     "Shots": "shots",
     "ThisIsTheStockpileSizeNot": "). This is the stockpile size, not ammunition remaining.",
@@ -1387,7 +1401,6 @@
     "TrainedSkillsOnly": "Trained skills only",
     "ChooseASkillNameOrBonus": "Choose a skill name or bonus to roll a named check.",
     "GCOverride": "GC override",
-    "AtLevel": "At level",
     "ChooseVersatilitySkillsOnClassesThe": "Choose Versatility skills on Classes. The GC override checkbox is a manual exception; it does not represent a class-specific choice."
    },
    "ActorAgentTraining": {

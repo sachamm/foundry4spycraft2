@@ -7,7 +7,7 @@
     </span></h3>
   <div class="feat-slots">
     <span class="slot {{#if (sc2lt system.feats.any.remaining 0)}}bad{{/if}}"><b>{{localize "SPYCRAFT.Feat.Any"}}</b> {{system.feats.any.spent}} / {{system.feats.any.slots}}</span>
-    {{#each featTrees}}<span class="slot"><b>{{label}}</b> {{#if slots}}{{spent}} / {{slots}}{{else}}{{owned}}{{/if}}</span>{{/each}}
+    {{#each featTrees}}<span class="slot"{{#if inAny}} data-tooltip="{{inAnyTip}}"{{/if}}><b>{{label}}</b> {{#if slots}}{{filled}} / {{slots}}{{#if inAny}} <span class="muted">{{inAny}}</span>{{/if}}{{else}}{{owned}}{{/if}}</span>{{/each}}
   </div>
   {{#each campaignFeatReplacements}}<p class="hint">{{this}}</p>{{/each}}
   {{#each system.feats.replacementGrants}}<p>{{name}} {{localize "SPYCRAFT.Template.ActorAgentFeats.WasAlsoGrantedByAClass"}} {{count}} {{localize "SPYCRAFT.Template.ActorAgentFeats.ReplacementFeatChoiceSIn"}} {{tree}} (p.171).</p>{{/each}}
@@ -25,7 +25,7 @@
         {{#each actions}}<button type="button" class="sc2-action" data-action="{{action}}"{{#if resource}} data-resource="{{resource}}"{{/if}}>{{localize label}}</button>{{/each}}
         <span class="tree">{{treeLabel}}</span>
         {{#if item.system.granted}}<span class="tag">{{localize "SPYCRAFT.Feat.Granted"}}: {{item.system.grantSource}}</span>{{/if}}
-        {{#unless status.ok}}<span class="bad" data-tooltip="{{prereqText}}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{#each status.unmet}}{{this}}{{#unless @last}}; {{/unless}}{{/each}}</span>{{/unless}}
+        {{#unless status.ok}}<span class="bad feat-unmet" data-tooltip="{{prereqText}}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{#each status.unmet}}{{this}}{{#unless @last}}; {{/unless}}{{/each}}</span>{{/unless}}
         <span class="controls" data-sc2-display="icon"><button type="button" class="sc2-action" data-action="itemChat" aria-label="{{localize 'SPYCRAFT.Action.ShareNamed' name=item.name}}" data-tooltip="{{localize 'SPYCRAFT.Action.ShareNamed' name=item.name}}"><i class="fa-solid fa-comment" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.Share"}}</span></button> <button type="button" class="edit-only sc2-action" data-action="itemDelete" aria-label="{{localize 'SPYCRAFT.Action.RemoveNamed' name=item.name}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveNamed' name=item.name}}"><i class="fa-solid fa-trash" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.Remove"}}</span></button></span>
       </li>
     {{else}}<li class="muted">{{localize "SPYCRAFT.Feat.None"}}</li>{{/each}}
