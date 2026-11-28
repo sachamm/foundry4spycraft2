@@ -89,6 +89,25 @@ export function compactChatCard(message, html) {
   shortenSender(message, html);
   if (!CHECK_KINDS.has(check.checkKind)) return;
   const content = html.querySelector(".message-content");
+  // A boosted result shows its new total where the dice total stands, with the roll's own total beside it, so the
+  // card and its Apply button give the same number.
+  const total = content?.querySelector?.(".dice-total"),
+    rolledTotal = message.rolls?.[0]?.total,
+    effective = check.effectiveTotal;
+  if (
+    total &&
+    !total.dataset.sc2Effective &&
+    Number.isFinite(effective) &&
+    Number.isFinite(rolledTotal) &&
+    effective !== rolledTotal
+  ) {
+    total.dataset.sc2Effective = "true";
+    total.textContent = String(effective);
+    const was = total.ownerDocument.createElement("small");
+    was.className = "sc2-rolled-total";
+    was.textContent = ` ${loc`(rolled ${rolledTotal})`}`;
+    total.append(was);
+  }
   if (!content || content.querySelector(":scope > .sc2-card-details")) return;
   const doc = content.ownerDocument;
   const details = doc.createElement("details");

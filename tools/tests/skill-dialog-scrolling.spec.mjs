@@ -5144,7 +5144,8 @@ test("routine attack shows target, action and range while retaining every option
       .replace('"../i18n.mjs"', JSON.stringify(i18nUrl))
       .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
       .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
-      .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")));
+      .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
+      .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")));
     await page.evaluate(
       async url => {
         const { enhanceAttackDialog } = await import(url);

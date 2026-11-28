@@ -1863,6 +1863,19 @@ rollPipeline.register({
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
     let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
     const controls = [];
+    // A card Finished without applying: it says so, and a correction stays one quiet press away. This comes before
+    // the cover steps, which a finished card no longer waits on.
+    if (check.resolved && !applied.length) {
+      controls.push(
+        {
+          label: loc`Finished without applying damage`,
+          disabled: loc`This card was finished. Apply damage to a target still applies it, if that was a mistake.`,
+          run: () => null
+        },
+        { label: loc`Apply damage to a target…`, emphasis: "quiet", run: () => applyDamage(message) }
+      );
+      return controls;
+    }
     // An attack the cover took first: until the GC has settled the cover, nothing reaches the protected target, and
     // afterwards only what got through. The buttons say so instead of offering a press that is refused.
     let attackMessage = null;
@@ -1913,18 +1926,6 @@ rollPipeline.register({
           hint: loc`Choose a target, such as the character who took the shot as cover, and apply this damage to it`,
           run: () => applyDamage(message)
         });
-      return controls;
-    }
-    // A card Finished without applying: it says so, and a correction stays one quiet press away.
-    if (check.resolved && !applied.length) {
-      controls.push(
-        {
-          label: loc`Finished without applying damage`,
-          disabled: loc`This card was finished. Apply damage to a target still applies it, if that was a mistake.`,
-          run: () => null
-        },
-        { label: loc`Apply damage to a target…`, emphasis: "quiet", run: () => applyDamage(message) }
-      );
       return controls;
     }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
