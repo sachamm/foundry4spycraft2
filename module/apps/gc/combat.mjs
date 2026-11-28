@@ -1046,11 +1046,14 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     const nextId = next?.id ?? null;
     // Learned before anything is awaited: a tie roll-off or another Count change in the meantime keeps the turn with
     // the one taking over, not with the delayer.
-    if (nextId) {
+    const token = nextId ? { id: nextId, until: Date.now() + 3000, round: combat.round } : null;
+    if (token) {
       actingIn.set(combat.id, nextId);
-      handOvers.set(combat.id, { id: nextId, until: Date.now() + 3000 });
+      handOvers.set(combat.id, token);
     }
     for (let attempt = 0; attempt < 3 && nextId; attempt++) {
+      // Next or Previous turn, or a new round, cancels the hand-over: the retry stops there.
+      if (handOvers.get(combat.id) !== token || combat.round !== token.round) return null;
       combat.setupTurns?.();
       const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
       if (want < 0 || (combat.turn === want && combat.combatant?.id === nextId && attempt > 0)) break;
