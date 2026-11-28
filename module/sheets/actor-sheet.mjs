@@ -182,6 +182,7 @@ import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
 import { loc } from "../i18n.mjs";
 import { signed as signedNumber } from "../handlebars-helpers.mjs";
+import { shortcutLabel } from "../apps/keybindings.mjs";
 import { featActions } from "./feat-actions.mjs";
 import { quickAttackOptions, quickAttackHasTarget, skipDialog } from "../apps/remembered-choices.mjs";
 import { enableHotbarDrag } from "../apps/hotbar.mjs";
@@ -1601,6 +1602,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.ownTurn =
       actor.participatingCombat?.started === true && actor.participatingCombat.combatant?.actor?.uuid === actor.uuid;
     context.playLabels = playLabels();
+    // End turn names its key, so a player learns it where they use it.
+    const endKey = shortcutLabel("endMyTurn");
+    context.endTurnKey = endKey;
+    context.endTurnTip = endKey
+      ? loc`Ends this turn; the next combatant acts (${endKey})`
+      : loc`Ends this turn; the next combatant acts`;
     // One pip per action die the agent could hold; filled pips are dice in hand.
     const diceHeld = Math.max(0, Number(sys.actionDice?.value) || 0);
     const diceShown = Math.min(12, Math.max(diceHeld, Number(sys.actionDice?.max) || 0));

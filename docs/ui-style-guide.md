@@ -603,6 +603,8 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 | Next turn / Previous turn                   | Alt+N / P | GC  |
 | Open or focus the GC Console                | Alt+G     | GC  |
 | Open the active combatant's sheet           | Alt+S     | GC  |
+| End my turn (only while the acting combatant is yours) | Alt+E | All |
+| Open my character sheet                     | Alt+C     | All |
 | Press the primary button on the acting combatant's newest card, else the newest card | Alt+Enter | All |
 | GC boost on the newest open NPC card (second press confirms) | Alt+B     | GC  |
 | Spend GC action dice (acting NPC chosen)    | Alt+D     | GC  |

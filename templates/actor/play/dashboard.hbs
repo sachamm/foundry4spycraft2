@@ -23,8 +23,8 @@
         class="sc2-action"
         data-action="checkNumericalAdvantage">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckNumericalAdvantage"}}</button>{{#if startedCharacterCombat}} <button type="button"
         class="{{#if ownTurn}}sc2-primary-action {{/if}}sc2-action"
-        data-action="endTurn"{{#unless ownTurn}} disabled
-        data-tooltip="{{localize 'SPYCRAFT.Play.EndTurnNotYours'}}"{{/unless}}>{{localize "SPYCRAFT.Play.EndTurn"}}</button>{{/if}}</p>
+        data-action="endTurn"{{#if ownTurn}} data-tooltip="{{endTurnTip}}"{{#if endTurnKey}} aria-keyshortcuts="{{endTurnKey}}"{{/if}}{{else}} disabled
+        data-tooltip="{{localize 'SPYCRAFT.Play.EndTurnNotYours'}}"{{/if}}>{{localize "SPYCRAFT.Play.EndTurn"}}</button>{{/if}}</p>
       {{#if activeEffects.length}}<ul
         class="plain sc2-active-effects"
         aria-label="{{localize 'SPYCRAFT.Play.ActiveEffects'}}">{{#each activeEffects}}<li
