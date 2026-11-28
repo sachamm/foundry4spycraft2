@@ -702,7 +702,14 @@ export const ActorAttackRolls = Base =>
         const source = fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2;
         if (source?.attackContext?.underwater === true) options = { ...options, underwater: true };
       }
-      const targetChoices = damageTargetChoices(),
+      const sourceCheck = options.sourceAttack?.uuid ? fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2 : null;
+      const targetChoices = damageTargetChoices({
+          declared:
+            options.sourceAttack?.targetUuid ||
+            sourceCheck?.attackResolution?.targetUuid ||
+            sourceCheck?.attackContext?.targetActorUuid ||
+            ""
+        }),
         sideHits = eligibleSideStanceHits(this, item),
         attackBonusHits = eligibleAttackDamageHits(this, item),
         automaticAttackBonus =
