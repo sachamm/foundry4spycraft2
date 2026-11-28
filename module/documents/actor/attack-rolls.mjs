@@ -4,7 +4,7 @@ import { refuse } from "../../error-notices.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { enhanceAttackDialog, holdUntilValid } from "../../apps/attack-dialog-ux.mjs";
+import { enhanceAttackDialog, holdUntilValid, keepOnScreen } from "../../apps/attack-dialog-ux.mjs";
 import { calledShotPlan } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
@@ -210,6 +210,15 @@ export const ActorAttackRolls = Base =>
             const stillAimed = uuid => aimMarked(aimFlag, game.combat, uuid ?? "");
             root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
               if (aimFromFlag && aimBox && !stillAimed(changed.target.value)) aimBox.checked = false;
+              // The Reach line follows the target chosen, at once rather than at the next Roll.
+              const confirm = root.querySelector("[data-beyond-reach]");
+              if (!confirm) return;
+              const now = changed.target.value ? beyondReachAtOpen(this, item, options, changed.target.value) : beyond;
+              const wasHidden = confirm.hidden;
+              confirm.hidden = !now;
+              const text = confirm.querySelector("[data-beyond-text]");
+              if (text && now) text.textContent = now;
+              if (wasHidden && now) keepOnScreen(root.querySelector("form") ?? root);
             });
             holdUntilValid(root, raw => {
               // Number fields are read as numbers, as the dialog itself hands them back.
@@ -224,7 +233,9 @@ export const ActorAttackRolls = Base =>
                 : beyond;
               const confirm = root?.querySelector?.("[data-beyond-reach]");
               if (confirm) {
+                const wasHidden = confirm.hidden;
                 confirm.hidden = !chosenBeyond;
+                if (wasHidden && !confirm.hidden) keepOnScreen(root?.querySelector?.("form") ?? root);
                 const text = confirm.querySelector("[data-beyond-text]");
                 if (text && chosenBeyond) text.textContent = chosenBeyond;
               }

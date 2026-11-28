@@ -2,6 +2,7 @@ import { loc } from "../i18n.mjs";
 import { installResolutionGuide } from "./resolution-guide.mjs";
 import { briefOption, configuredOptions, organizeOptions } from "./dialog-sections.mjs";
 export { holdUntilValid } from "./dialog-kit.mjs";
+export { keepOnScreen } from "./hold-until-valid.mjs";
 
 /** Reorganize the existing fields without changing their values or the roll readers. */
 export function enhanceAttackDialog(_event, dialog) {
