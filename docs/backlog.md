@@ -293,6 +293,12 @@ were judged not worth doing, and "Parked" rows are still true but wait for the r
 | Roll dialogs as `.hbs` templates | HBS-05 part 3 | Rule modules assemble those dialogs field by field. |
 | Shrinking the agent tabs | CSS-14 (half) | Declined; only the too-small targets are in B-089. |
 
+## The 2026-11-27 merge, compared
+
+On 2026-11-28 the code was compared with main as it stood before that merge (commit 75b2b1b), three ways: every export that main had, every helper that lost its callers, and main's own 414 test files run against today's code. The merge kept main's features and replaced many implementations with the reviewed line's versions. Real losses were Bloodbath and the Delay line (both restored) and eight backlog rows (re-recorded, since closed). Of main's 4,119 old tests, 169 fail today, each because a workflow was deliberately reworked or a ruling changed, not because a feature is gone.
+
+Left over: about 29 helpers, mostly in `module/rules/campaign-rules.mjs`, have no caller now that the reviewed line's versions do their job. They are harmless; delete them when that file is next touched.
+
 ## Decisions the reviewers left open
 
 These need Sacha's call before the matching work starts.
@@ -304,4 +310,3 @@ These need Sacha's call before the matching work starts.
 | Fast attacks against confirmation | Novice wants review before damage; expert wants Shift-click kept | Keep the fast path for one stable target and show what it assumed; review for target changes, batches and corrections |
 | Placing an NPC and recording it for XP | One step, or two | Two decisions; offer "Record for XP" right after placing |
 | Mission history | Several stored missions, or export and import of one | Stored drafts and completed snapshots (B-050); it changes stored data, so plan a migration |
-| Work the 2026-11-27 merge set aside | That merge joined two lines with no shared history and kept the reviewed one where they differed, so some of main's work from 25 to 27 November is no longer in the code. Bloodbath, the Delay line and eight backlog rows were found and recovered | Sacha says whether a file-by-file comparison against commit 75b2b1b is wanted; nothing is known to be broken |
