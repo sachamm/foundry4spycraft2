@@ -1068,13 +1068,17 @@ function deriveAttributes(state) {
       text: loc`Attribute points overspent by ${-sys.pointBuy.remaining}: lower an attribute.`
     });
   }
-  if (sys.pointBuy.remaining > 0)
+  if (sys.pointBuy.remaining > 0) {
+    // The step lands on the first attribute still at its lowest, where a point is most likely meant to go.
+    const lowest = ABILITIES.find(k => Number(sys.abilities?.[k]?.base) <= 8) ?? ABILITIES[0];
     todo.push({
       order: 10,
       always: true,
       tab: "main",
+      field: `system.abilities.${lowest}.base`,
       text: loc`${plural(sys.pointBuy.remaining, "attribute point")} left to spend.`
     });
+  }
   const targeted = resolveClassSkillSelections(items, progression, cfg, (key, career, item) => {
     const override = sys.skills?.[key];
     return (

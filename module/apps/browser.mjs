@@ -239,6 +239,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       select(event, target) {
         const keyboard = event.detail === 0;
         this.selected = target.closest("[data-uuid]")?.dataset.uuid ?? null;
+        this.typedSinceSelect = false;
         return this.renderResults().then(() => {
           if (keyboard) focusEntry(this.element, this.selected);
         });
@@ -491,6 +492,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const search = html.querySelector("[name=search]");
     if (!search || search.dataset.sc2Wired) return;
     search.dataset.sc2Wired = "true";
+    // Focus brought back to the search (by Tab, Escape or after Add) selects its words, so typing replaces them
+    // rather than being put in front of them. A click places the caret where it lands.
+    let pointed = false;
+    search.addEventListener("pointerdown", () => (pointed = true));
+    search.addEventListener("focus", () => {
+      if (!pointed) search.select();
+      pointed = false;
+    });
     // A keyboard user starts typing at once: the search box takes the focus when the browser opens.
     search.focus({ preventScroll: true });
     // A row can be dragged onto a sheet or the sidebar like a compendium entry.
@@ -534,6 +543,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           ? focused.closest(".browser-list [data-uuid]")?.dataset.uuid
           : null;
         this.filters.search = ev.target.value;
+        // A new search starts a new choice: Enter takes its first match, not an entry picked for the old words.
+        if (!selectedUuid) this.typedSinceSelect = true;
         // The search box is not redrawn, so only focus that was on a list entry needs putting back.
         this.renderResults().then(() => {
           if (selectedUuid) focusEntry(this.element, selectedUuid);
@@ -547,7 +558,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       ev.preventDefault();
       await applySearch(ev.target);
       const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
-      const row = rows.find(r => r.dataset.uuid === this.selected) ?? rows[0] ?? null;
+      const row = (this.typedSinceSelect ? null : rows.find(r => r.dataset.uuid === this.selected)) ?? rows[0] ?? null;
+      this.typedSinceSelect = false;
       if (!row) {
         ui.notifications.info(loc`Nothing matches this search.`);
         return;
