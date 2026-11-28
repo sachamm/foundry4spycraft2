@@ -241,7 +241,19 @@ export const ActorAttackRolls = Base =>
                   });
                   if (flank.blocked) return flank.reason;
                 }
-                rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                // A fire action the roll would refuse (no volley count, too few shots) is said here, choices kept.
+                if (read?.fireAction && !["coverFire", "suppressiveFire"].includes(read.fireAction)) {
+                  const ammunition = weaponAmmunition(item);
+                  const preview = this.weaponAttack(item, {
+                    ...options,
+                    ...measured,
+                    ...read,
+                    ...(ammunition ? { shotsRemaining: ammunition.loaded } : {}),
+                    ...(weaponHasUnlimitedAmmunition(item) ? { shotsRemaining: null } : {})
+                  });
+                  if (preview?.blocked) return preview.reason;
+                }
                 return null;
               } catch (error) {
                 return error.message;
