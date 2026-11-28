@@ -258,7 +258,13 @@ export async function sufferBruise(actor, hitContext = {}, originalSource = unde
 }
 
 /** Record stress through the damage ledger, so resistances and thresholds apply. Returns a note on failure. */
-export async function sufferStress(actor, amount, source, damageMode = "stressBeforeResistance", { cause = "" } = {}) {
+export async function sufferStress(
+  actor,
+  amount,
+  source,
+  damageMode = "stressBeforeResistance",
+  { cause = "", strict = false } = {}
+) {
   if (!amount) return "";
   const doubled = animalStressMultiplier(actor, cause) === 2;
   if (doubled) amount *= 2;
@@ -300,6 +306,8 @@ export async function sufferStress(actor, amount, source, damageMode = "stressBe
     });
     return loc`${amount} stress damage recorded.`;
   } catch (error) {
+    // A caller that marks the step done asks to hear of the failure instead.
+    if (strict) throw error;
     return loc`${amount} stress damage could not be recorded (${esc(error.message)}); record it by hand.`;
   }
 }

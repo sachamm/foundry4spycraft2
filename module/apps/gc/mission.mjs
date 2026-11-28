@@ -675,13 +675,15 @@ export async function missionDrafts() {
   // Read again: another GC may have started the mission while the question was open.
   if (getMission().active || getMission().ended)
     return refuse(loc`A mission was started meanwhile, so the draft was not loaded.`);
-  if (!getMissionDrafts()[input.draft]) return refuse(loc`That draft is no longer there.`);
+  // And the draft itself: it may have been kept again under the same name, or deleted, meanwhile.
+  const current = getMissionDrafts()[input.draft];
+  if (!current) return refuse(loc`That draft is no longer there.`);
   await setMission({
-    ...missionPlan(draft.plan),
-    name: draft.plan?.name || draft.name,
+    ...missionPlan(current.plan),
+    name: current.plan?.name || current.name,
     recordId: foundry.utils.randomID()
   });
-  ui.notifications.info(loc`${draft.name} is loaded. The draft stays in the list.`);
+  ui.notifications.info(loc`${current.name} is loaded. The draft stays in the list.`);
   return { loaded: input.draft };
 }
 

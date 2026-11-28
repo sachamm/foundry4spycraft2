@@ -81,7 +81,7 @@ export async function shakeTriumphWitnesses(message) {
             speaker: ChatMessage.getSpeaker({ actor: row.actor }),
             flavor: loc`Stress damage from seeing a Triumph (p.331)`
           });
-          const note = await sufferStress(row.actor, roll.total, loc`a Triumph`);
+          const note = await sufferStress(row.actor, roll.total, loc`a Triumph`, undefined, { strict: true });
           await row.actor.update({
             "flags.spycraft2.triumphStressCards": [
               ...(row.actor.flags?.spycraft2?.triumphStressCards ?? []),
