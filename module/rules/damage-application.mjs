@@ -89,7 +89,7 @@ export function attackResolutionNote(check) {
   if (!r.hit && r.hitsCover)
     return (
       (r.margin < 0
-        ? loc`Against ${against}: a miss by ${-r.margin}. The shot hits the cover.`
+        ? loc`Against ${against}: short by ${-r.margin} with the cover counted, so the cover takes the shot.`
         : loc`Against ${against}: the shot hits the cover first.`) + note
     );
   if (!r.hit) return loc`Against ${against}: a miss by ${-r.margin}.` + note;
