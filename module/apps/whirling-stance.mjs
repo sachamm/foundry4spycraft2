@@ -15,7 +15,8 @@ export function whirlingAttackProof(actor, input = {}) {
   const targetUuid = input.characterTarget?.actorUuid || input.targetActorUuid;
   if (!targetUuid) return null;
   const target = attackCharacterTargetChoices().find(a => a.uuid === targetUuid && a.uuid !== actor.uuid);
-  if (!target) throw Error(loc`Choose the current observed flanking target.`);
+  // A target this player cannot read (an NPC, most often) carries no Whirling Stance to check: the flank stands.
+  if (!target) return null;
   const attackerLevel = characterCareerLevel(actor.type, actor.system),
     defender = {
       ...target.system,
