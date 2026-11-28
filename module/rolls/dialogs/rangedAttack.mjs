@@ -8,6 +8,12 @@ import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { FIRE_MODES } from "../../rules/firearms.mjs";
 import { aimMarked } from "../../rules/combat-actions.mjs";
+
+/** The target this attack is aimed at: the one named, else the single token targeted. */
+export const aimTargetOf = options => {
+  const targets = [...(globalThis.game?.user?.targets ?? [])];
+  return options?.targetActorUuid || (targets.length === 1 ? (targets[0].actor?.uuid ?? "") : "");
+};
 import { loc } from "../../i18n.mjs";
 
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
@@ -95,9 +101,10 @@ const parts = [
   [
     140,
     ({
-      actor
+      actor,
+      options
     }) => `<label>${loc`Attack action`} <select name="attackAction"><option value="standard" selected>${loc`Standard Attack (Single-Shot for firearms)`}</option><option value="other">${loc`Other attack (resolve its action modifiers at the table)`}</option></select></label>
-        <label><input type="checkbox" name="aimed"${aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat) ? " checked" : ""} /> ${loc`Aim remains valid for this target; it has not moved more than 5 ft.`}</label>
+        <label><input type="checkbox" name="aimed"${aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)) ? " checked" : ""} /> ${loc`Aim remains valid for this target; it has not moved more than 5 ft.`}</label>
         `
   ],
   [

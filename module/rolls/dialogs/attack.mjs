@@ -21,6 +21,7 @@ import {
 } from "../../apps/standard-attack-context.mjs";
 import { cqbRangedWeapon } from "../../rules/cqb.mjs";
 import { aimMarked } from "../../rules/combat-actions.mjs";
+import { aimTargetOf } from "./rangedAttack.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** A weapon with a range increment, whose attack takes a range modifier when the distance is known. */
@@ -51,7 +52,9 @@ const parts = [
           quickRangedAimContent({
             ...options,
             aimed:
-              options?.aimed ?? (aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat) || undefined)
+              options?.aimed ??
+              (aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)) ||
+                undefined)
           }) +
           bullseyeContent(actor, options)
         : quickAttackActionContent(options) + allOutAttackContent(actor, options) + meleeTrickContent(actor, options)

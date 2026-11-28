@@ -34,3 +34,21 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
     console.warn("spycraft2 | Called Shot Count cost not recorded", error);
   }
 });
+
+// Aim taken from the Your turn strip lasts while the aimer stays put and keeps the same target (p.352): the first
+// aimed attack names the target, and a move by the aimer ends it.
+globalThis.Hooks?.on?.("createChatMessage", async message => {
+  const check = message?.flags?.spycraft2;
+  if (check?.checkKind !== "attack" || !check.attackContext?.aimed) return;
+  if (message.author && message.author.id !== globalThis.game?.user?.id) return;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid ?? "");
+  const aim = actor?.getFlag?.("spycraft2", "aim"),
+    target = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
+  if (!aim || !actor.isOwner || !target || aim.targetUuid) return;
+  await actor.setFlag("spycraft2", "aim", { ...aim, targetUuid: target }).catch(() => null);
+});
+globalThis.Hooks?.on?.("updateToken", (token, changed, _options, userId) => {
+  if (userId !== globalThis.game?.user?.id || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;
+  const actor = token.actor;
+  if (actor?.isOwner && actor.getFlag?.("spycraft2", "aim")) actor.unsetFlag("spycraft2", "aim").catch(() => null);
+});
