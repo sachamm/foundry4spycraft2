@@ -218,9 +218,13 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
 
 /** When this client saw each fight's current turn begin: the cards of that turn are the ones after it. */
 const turnStartedAt = new Map();
+// A new round or another combatant starts a turn; the same combatant moved to another place in the order does not.
 globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
-  if (Object.hasOwn(changed ?? {}, "turn") || Object.hasOwn(changed ?? {}, "round"))
-    turnStartedAt.set(combat.id, Date.now());
+  if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
+  const acting = combat.combatant?.id ?? null,
+    seen = turnStartedAt.get(combat.id);
+  if (Object.hasOwn(changed ?? {}, "round") || seen?.id !== acting)
+    turnStartedAt.set(combat.id, { id: acting, at: Date.now() });
 });
 
 export function pendingDamageTarget(combatant) {
@@ -232,7 +236,8 @@ export function pendingDamageTarget(combatant) {
   const mine = [...(globalThis.game?.messages ?? [])].reverse().filter(about);
   // Every damage card of this turn counts, not just the newest card: a skill roll after the damage must not hide it.
   // With no turn start seen (after a reload), the newest card alone is read.
-  const since = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id);
+  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
+    since = started && started.id === combatant?.id ? started.at : null;
   const cards = Number.isFinite(since) ? mine.filter(message => (message.timestamp ?? 0) >= since) : mine.slice(0, 1);
   for (const card of cards) {
     const name = pendingOn(card);

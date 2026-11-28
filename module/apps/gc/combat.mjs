@@ -1190,9 +1190,11 @@ export function installFluidInitiativeHooks() {
   else Hooks.once("ready", learn);
   // The core fight may keep its current combatant active after a Count change, moving the turn back onto a
   // character who just delayed past others: the lead GM moves it on again.
-  Hooks.on("updateCombat", (combat, changed) => {
-    if (isLeadGM() && Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round"))
-      holdHandOver(combat).catch(() => null);
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (!isLeadGM() || !Object.hasOwn(changed, "turn") || Object.hasOwn(changed, "round")) return;
+    // Next or Previous turn is a real move: the hand-over is over and is not pressed again.
+    if (options?.direction) return void handOvers.delete(combat.id);
+    holdHandOver(combat).catch(() => null);
   });
   Hooks.on("updateCombat", async (combat, changed, options) => {
     if (!isLeadGM() || !combat?.started) return;

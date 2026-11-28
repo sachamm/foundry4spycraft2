@@ -1252,7 +1252,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           );
           const fits = key =>
             !taken.has(key) &&
-            (field.versatility ? !ownClass(key) : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
+            // Versatility is judged by this class's own list: whether another skill was a class skill when the pick
+            // was made is the rules engine's call, at that level (its warning keeps the step open).
+            (field.versatility
+              ? !ci.system.classSkills?.includes(key)
+              : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
           // A pick that no longer fits stays shown, marked, so the player sees what to change.
           const invalid = !!value && !fits(value);
           return {

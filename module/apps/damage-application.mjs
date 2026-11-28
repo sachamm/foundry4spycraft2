@@ -1880,6 +1880,13 @@ rollPipeline.register({
         disabled: loc`The GC's cover review found the cover stopped this shot.`,
         run: () => null
       });
+      // The GC can still apply the shot to whatever took it, such as a character standing in as cover.
+      if (game.user?.isGM)
+        controls.push({
+          label: loc`Apply damage to a target…`,
+          hint: loc`Choose a target, such as the character who took the shot as cover, and apply this damage to it`,
+          run: () => applyDamage(message)
+        });
       return controls;
     }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.

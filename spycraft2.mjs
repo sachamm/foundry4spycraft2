@@ -211,6 +211,9 @@ Hooks.once("init", () => {
     default: {},
     onChange() {
       for (const actor of game.actors ?? []) renderOpenSheet(actor);
+      // Cards drawn before the GC's dice were set up offer their GC-dice buttons once the pool is there.
+      const recent = [...(game.messages ?? [])].slice(-30).filter(message => message.flags?.spycraft2?.checkKind);
+      for (const message of recent) ui.chat?.updateMessage?.(message);
     }
   });
   registerGCSettings();
