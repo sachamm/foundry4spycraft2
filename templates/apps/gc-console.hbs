@@ -109,7 +109,8 @@
         {{#unless checklist.startIsNext}}<button type="button" class="{{#if (eq @root.primary "startMission")}} gc-primary{{/if}}" data-action="startMission"
           data-tooltip="{{localize 'SPYCRAFT.Console.StartMissionHint'}}">{{localize "SPYCRAFT.Template.AppsGcConsole.StartMission"}}</button>{{/unless}}
         <button type="button" data-action="editMission">{{localize "SPYCRAFT.Template.AppsGcConsole.EditMission"}}</button>
-        <button type="button" data-action="missionReport" data-planned="true" data-tooltip="{{localize 'SPYCRAFT.Console.PreviewXPHint'}}">{{localize "SPYCRAFT.Console.PreviewXP"}}</button>{{/if}}
+        <button type="button" data-action="missionReport" data-planned="true" data-tooltip="{{localize 'SPYCRAFT.Console.PreviewXPHint'}}">{{localize "SPYCRAFT.Console.PreviewXP"}}</button>
+        <button type="button" data-action="missionDrafts" data-tooltip="{{localize 'SPYCRAFT.Console.MissionDraftsHint'}}">{{localize "SPYCRAFT.Console.MissionDrafts"}}</button>{{/if}}
     </p>
     {{#if xp.perScene}}<div class="gc-facts">
       <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Console.XPPerScene"}}</span><span

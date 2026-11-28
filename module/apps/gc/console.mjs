@@ -213,6 +213,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       endMission: guard(() => mission.endMission()),
       resumeMission: guard(() => mission.resumeMission()),
       planNextMission: guard(() => mission.planNextMission()),
+      missionDrafts: guard(() => mission.missionDrafts()),
       clearMission: guard(async () => {
         if (
           await systemDialog.confirm({

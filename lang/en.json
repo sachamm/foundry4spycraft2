@@ -356,6 +356,8 @@
    "FirstSessionNext": "First session, next: {step}",
    "PlanNext": "Plan the next mission…",
    "PlanNextHint": "Files this mission in a journal entry and starts a new record with the same team and Caliber",
+   "MissionDrafts": "Mission drafts…",
+   "MissionDraftsHint": "Keeps this plan for later, or loads a plan kept earlier",
    "DiceLeft": "{dice} left",
    "SpendHalfHint": "Marks one half action as used this turn; leaves an Undo note",
    "SpendFullHint": "Marks both half actions as used this turn; leaves an Undo note",
