@@ -94,7 +94,7 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}) {
+export function buildCreationTrack(tasks = [], { firstClassMissing = null, warnings = 0 } = {}) {
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
@@ -149,7 +149,8 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}
     };
   });
   const waitingCount = steps.reduce((sum, step) => sum + step.count, 0);
-  return { steps, waiting: waitingCount, ready: waitingCount === 0 };
+  // An open build warning still needs a look, so Ready waits for it as well.
+  return { steps, waiting: waitingCount, warnings, ready: waitingCount === 0 && !warnings };
 }
 
 /** These flags choose shortcuts only. The action controllers still decide legality. */
