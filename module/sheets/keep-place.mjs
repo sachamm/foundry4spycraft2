@@ -9,7 +9,9 @@ const escape = value => globalThis.CSS?.escape?.(String(value)) ?? String(value)
 
 /** A selector for a control that has no id or name: its action and the data that tells it from its neighbours. */
 function controlSelector(control) {
-  const data = Object.entries(control.dataset ?? {}).filter(([key]) => !key.startsWith("sc2") && key !== "tooltip");
+  const data = Object.entries(control.dataset ?? {}).filter(
+    ([key]) => !key.startsWith("sc2") && !key.startsWith("tooltip")
+  );
   if (!data.length) return null;
   const tag = control.tagName.toLowerCase();
   const attribute = key => `data-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
