@@ -926,7 +926,7 @@ function deriveAttributes(state) {
       a.cost = 0;
       const text = loc`${k.toUpperCase()} ${a.base} is outside the creation point-buy range (8–18).`;
       warnings.push(text);
-      todo.push({ order: 9, always: true, error: true, tab: "main", text });
+      todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.base`, text });
     }
     pointCost += a.cost;
   }
