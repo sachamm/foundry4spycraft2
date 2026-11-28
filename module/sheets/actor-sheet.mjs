@@ -1,3 +1,4 @@
+import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement } from "./sheet-placement.mjs";
@@ -134,6 +135,7 @@ import { checkCombatMovement } from "../apps/combat-movement.mjs";
 import { activateCombatExpertise } from "../apps/combat-expertise.mjs";
 import { checkReflexDamage } from "../apps/reflex-damage.mjs";
 import { checkIncomingDefense } from "../apps/incoming-defense.mjs";
+import { nextTurnAllowed } from "../apps/gc/console-turn.mjs";
 import { checkBurrowMaterial } from "../apps/burrow-material.mjs";
 import { computeAgent } from "../rules/engine.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -181,6 +183,8 @@ import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
 import { loc } from "../i18n.mjs";
+import { signed as signedNumber } from "../handlebars-helpers.mjs";
+import { shortcutLabel } from "../apps/keybindings.mjs";
 import { featActions } from "./feat-actions.mjs";
 import { quickAttackOptions, quickAttackHasTarget, skipDialog } from "../apps/remembered-choices.mjs";
 import { enableHotbarDrag } from "../apps/hotbar.mjs";
@@ -770,6 +774,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!combat?.started) return refuse(loc`${this.actor.name} is not in a running combat.`);
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
+        // Damage this turn left unapplied is said first, as the GC's Next turn does.
+        if (!nextTurnAllowed(combat)) return null;
         return combat.nextTurn();
       },
       async adjustActionDice() {
@@ -1371,7 +1377,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     );
     context.featTrees = Object.entries(sys.feats?.trees ?? {})
       .filter(([, v]) => v.slots || v.spent || v.owned)
-      .map(([k, v]) => ({ key: k, label: cfg.featTrees[k], ...v }));
+      .map(([k, v]) => {
+        // A tree chip counts only the feats that fill that tree's own slots; any more of its feats use Any slots.
+        const filled = v.slots ? Math.min(v.spent, v.slots) : v.spent;
+        const inAny = v.slots ? Math.max(0, v.spent - v.slots) : 0;
+        return {
+          key: k,
+          label: cfg.featTrees[k],
+          ...v,
+          filled,
+          inAny: inAny ? loc`+${inAny} in Any` : "",
+          inAnyTip: inAny ? loc`${inAny} more ${cfg.featTrees[k]} feat(s) fill Any slots, counted on the Any chip.` : ""
+        };
+      });
     context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
       r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
     );
@@ -1472,6 +1490,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }))
     }));
     context.professionText = sys.focuses.profession.join("\n");
+    // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
+    const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
+    context.startingIntPlaceholder = Number.isFinite(startingInt) ? String(startingInt) : "";
     context.forteSkills = {
       cultures: loc`Cultures`,
       drive: loc`Drive`,
@@ -1572,6 +1593,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.threatLabel = formatRange("threat", row.attack?.threat);
       row.errorLabel = formatRange("error", row.attack?.error);
     }
+    // The Your turn strip attacks with the weapon in hand: the first one equipped, or the only weapon carried.
+    const inHand =
+      context.weapons.find(row => row.item.system?.equipped === true) ??
+      (context.weapons.length === 1 ? context.weapons[0] : null);
+    context.turnAttack = inHand
+      ? {
+          id: inHand.item.id,
+          label: loc`Attack: ${inHand.item.name}`,
+          ariaLabel: loc`Roll attack with ${inHand.item.name} ${signedNumber(inHand.attack?.total)}`,
+          tip: inHand.attackTip
+        }
+      : null;
     // Play: the skills the character is trained in, one click from a roll.
     context.miscLabels = miscModifierLabels(cfg);
     // An untrained skill the player pinned from the Skills tab joins them.
@@ -1587,7 +1620,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
       actor.participatingCombat?.started === true && actor.participatingCombat.combatant?.actor?.uuid === actor.uuid;
+    // The strip's heading says whose turn it is: "Your turn" only on this agent's own.
+    const acting = actor.participatingCombat?.started ? actor.participatingCombat.combatant : null;
+    context.turnHeading = context.ownTurn
+      ? loc`Your turn`
+      : acting
+        ? loc`Now acting: ${acting.token?.name ?? acting.name}`
+        : loc`Actions`;
     context.playLabels = playLabels();
+    // End turn names its key, so a player learns it where they use it.
+    const endKey = shortcutLabel("endMyTurn");
+    context.endTurnKey = endKey;
+    context.endTurnTip = endKey
+      ? loc`Ends this turn; the next combatant acts (${endKey})`
+      : loc`Ends this turn; the next combatant acts`;
     // One pip per action die the agent could hold; filled pips are dice in hand.
     const diceHeld = Math.max(0, Number(sys.actionDice?.value) || 0);
     const diceShown = Math.min(12, Math.max(diceHeld, Number(sys.actionDice?.max) || 0));
@@ -1649,7 +1695,27 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
-    installResolutionGuide(this.element.querySelector(".play-dashboard"), "play");
+    // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
+    const playTab = this.element.querySelector('section.tab[data-tab="play"]');
+    installResolutionGuide(playTab, "play", { append: true });
+    playTab?.querySelector(":scope > .sc2-resolution-guide")?.classList.add("play-only");
+    // A keyboard user lands in the sheet, on the next setup step while the agent is being built.
+    if (options.isFirstRender) {
+      const start =
+        this.element.querySelector('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
+        this.element.querySelector('[data-action="setupTask"].sc2-primary-action');
+      const doc = this.element.ownerDocument;
+      if (start && (!doc.activeElement || doc.activeElement === doc.body)) start.focus({ preventScroll: true });
+    }
+    // A new contact or subplot row takes the focus on its first field.
+    if (this._focusNewRow) {
+      const key = this._focusNewRow;
+      this._focusNewRow = null;
+      const fields = this.element.querySelectorAll(
+        `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
+      );
+      fields[fields.length - 1]?.focus();
+    }
   }
 
   async _preparePartContext(partId, context, options) {
@@ -1812,7 +1878,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
       const data = item.toObject?.() ?? foundry.utils.deepClone(item);
       delete data._id;
-      data.system.acquiredAtLevel = Math.max(1, this.actor.system.level ?? 1);
+      // Dragged from the feat browser, the feat keeps the bonus-feat source chosen there, as Add does.
+      let source = "";
+      try {
+        source = JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2?.acquisitionSource ?? "";
+      } catch {
+        source = "";
+      }
+      data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
+      data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
+      if (typeof source === "string" && source) data.system.acquisitionSource = source;
       return this.actor.createEmbeddedDocuments("Item", [data]);
     }
     if (item.type === "origin") {
@@ -1874,7 +1949,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollVitality(Number(target.dataset.index));
   }
   /** Jump from a to-do entry to the tab where it gets resolved. */
-  static async #onTodo(event, target) {
+  static async #onTodo(event, target, { focus = true } = {}) {
     const { tab, skillLevel } = target.dataset;
     if (skillLevel) this._skillLevel = Number(skillLevel);
     this.changeTab(SpycraftAgentSheet.PANE_TABS[tab] ?? tab, "primary");
@@ -1882,11 +1957,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this._open.todo = false;
     if (tab === "main") this._open.origins = true;
     await this.render();
-    focusSetupTask(this.element, target.dataset);
+    if (focus) focusSetupTask(this.element, target.dataset);
   }
   static async #onSetupTask(event, target) {
     if (!this.isEditable) return;
-    await SpycraftAgentSheet.#onTodo.call(this, event, target);
+    // A step that opens a browser leaves the focus to the browser's search box.
+    await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
     if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);
   }
   static #onSpendActionDie() {
@@ -1984,6 +2060,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         : key === "skillFortes"
           ? { skill: "drive", focus: "", forte: "" }
           : { name: "", notes: "", complete: false, kind: "standard" };
+    this._focusNewRow = key;
     return this.actor.update({ [`system.${key}`]: [...(this.actor.system[key] ?? []).map(r => ({ ...r })), row] });
   }
   static async #onRemoveRow(event, target) {

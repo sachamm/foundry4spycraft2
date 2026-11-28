@@ -290,6 +290,39 @@
 .spycraft2.sheet.agent .skills-table tr.class-skill th button {
   color: var(--sc2-action-strong);
 }
+/* One line per skill: compact in-row controls (28px, guide 5.5), totals side by side, headers on one line. */
+.spycraft2.sheet.agent .skills-table :is(td, th) :is(button.sc2-action, input) {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+}
+.spycraft2.sheet.agent .skills-table td button.sc2-action {
+  min-width: 0;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+}
+.spycraft2.sheet.agent .skills-table input.w-2 {
+  width: 2.6em;
+  padding-inline: var(--sc2-space-hair);
+}
+.spycraft2.sheet.agent .skills-table .skill-totals button + button {
+  margin-left: var(--sc2-space-hair);
+}
+.spycraft2.sheet.agent .skills-table .sc2-pin-skill {
+  min-width: var(--sc2-control-compact);
+}
+.spycraft2.sheet.agent .skills-table :is(.skill-totals, .skill-points, .skill-ranks) {
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .skills-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sc2-surface);
+}
+.spycraft2.sheet.agent .skills-table .sc2-cost {
+  margin-left: 2px;
+  font: 700 var(--sc2-text-s) / 1 var(--sc2-num);
+  color: var(--sc2-ink-muted);
+}
 
 /* ---------- Gear ---------- */
 .spycraft2.sheet.agent .inventory-weapon {
@@ -482,12 +515,39 @@
   background: var(--sc2-danger);
   color: var(--sc2-on-action);
 }
-/* The overspent badge carries words, so it widens to fit them. */
+/* The problem badge carries words, so it sits in the tile's flow and wraps there instead of spilling out. */
 .spycraft2.sheet.agent .track-step.over .sc2-uses.track-over {
+  position: static;
   width: auto;
+  max-width: 100%;
   min-width: 0;
   padding: 0 6px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A finished step reads as finished: a tick, a muted number and a flat tile. */
+.spycraft2.sheet.agent .track-step.done .track-button {
+  background: var(--sc2-surface);
+  border-style: dashed;
+  border-top-style: solid;
+}
+.spycraft2.sheet.agent .track-step.done .track-number {
+  color: var(--sc2-good);
+}
+/* The closing tile: muted until every step is done, then marked in the success colour with a tick. */
+.spycraft2.sheet.agent .track-step.track-ready .track-button {
+  border-top-color: var(--sc2-rule-strong);
+  border-style: dashed;
+}
+.spycraft2.sheet.agent .track-step.track-ready.done .track-button {
+  color: var(--sc2-ink-strong);
+  background: var(--sc2-surface-raised);
+  border-style: solid;
+  border-color: var(--sc2-good);
+  border-top-color: var(--sc2-good);
+}
+.spycraft2.sheet.agent .track-step.track-ready.done .track-number {
+  color: var(--sc2-good);
 }
 .spycraft2.sheet.agent .track-start {
   font: 600 var(--sc2-text-s)/1.35 var(--font-primary, sans-serif);

@@ -154,6 +154,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     this.selected = null;
     /** Plain-text descriptions by uuid: parsing each one is the costly part of building the list. */
     this.summaries = new Map();
+    /** The control that opened the browser, which gets the focus back when it closes. */
+    this.opener = globalThis.document?.activeElement ?? null;
+  }
+
+  _onClose(options) {
+    super._onClose(options);
+    const opener = this.opener;
+    if (opener?.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true });
   }
 
   static DEFAULT_OPTIONS = {
@@ -389,9 +397,38 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       else delete future.closest("label").dataset.tooltip;
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
+    for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
     const search = html.querySelector("[name=search]");
     if (!search || search.dataset.sc2Wired) return;
     search.dataset.sc2Wired = "true";
+    // A keyboard user starts typing at once: the search box takes the focus when the browser opens.
+    search.focus({ preventScroll: true });
+    // A row can be dragged onto a sheet or the sidebar like a compendium entry.
+    html.addEventListener("dragstart", ev => {
+      const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;
+      if (!uuid || !ev.dataTransfer) return;
+      // A bonus-feat source chosen in the browser travels with the drag, so dropping and Add make the same feat.
+      ev.dataTransfer.setData(
+        "text/plain",
+        JSON.stringify({
+          type: "Item",
+          uuid,
+          ...(this.filters.acquisitionSource
+            ? { spycraft2: { acquisitionSource: this.filters.acquisitionSource } }
+            : {})
+        })
+      );
+    });
+    // Escape clears a search first, then closes the browser alone, never the sheet behind it.
+    html.addEventListener("keydown", ev => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.target === search && search.value) {
+        search.value = "";
+        applySearch(search);
+      } else this.close();
+    });
     // Typing filters after a short pause; Enter applies a search still waiting on that pause before adding.
     const applySearch = async input => {
       if (this.filters.search === input.value) return;
@@ -456,8 +493,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
     }
-    if (doc.type === "class") await this.actor.addClassLevel(doc);
-    else {
+    if (doc.type === "class") {
+      const added = await this.actor.addClassLevel(doc);
+      // One class level per press: the browser closes, so a second press cannot add another level by accident.
+      if (added === null || added === false || added === undefined) return null;
+      ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
+      return this.close();
+    } else {
       if (doc.type === "origin") {
         const old = this.actor.items.filter(i => i.type === "origin" && i.system.originType === doc.system.originType);
         if (old.length)

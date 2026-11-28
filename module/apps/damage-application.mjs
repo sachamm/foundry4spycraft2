@@ -207,12 +207,12 @@ export function distinctLabels(labels) {
   });
 }
 
-const targetOptions = (actors, selected, label) => {
+const targetOptions = (actors, selected, label, disabled = () => false) => {
   const labels = distinctLabels(actors.map(actor => label(actor)));
   return actors
     .map(
       (actor, index) =>
-        `<option value="${esc(actor.uuid)}"${actor.uuid === selected ? " selected" : ""}>${esc(labels[index])}</option>`
+        `<option value="${esc(actor.uuid)}"${actor.uuid === selected ? " selected" : ""}${disabled(actor) ? " disabled" : ""}>${esc(labels[index])}</option>`
     )
     .join("");
 };
@@ -319,6 +319,8 @@ export async function resolveAttack(message, options = {}) {
     }
   const cover = coverOnResolution(input.cover ?? (measured > 0 ? measured : undefined));
   if (cover && input.cover === undefined) cover.measured = true;
+  // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
+  if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   const defense = baseDefense + (cover?.bonus ?? 0);
   let outcome;
@@ -645,15 +647,62 @@ rollPipeline.register({
     else if (!check.resolved && !check.gcPostHitDefense && check.attackContext?.fireAction?.action !== "strafe") {
       // A target recorded with the attack: one click settles it against that target's listed Defense.
       const known = !check.attackResolution ? declaredTarget(check) : null;
-      if (known)
+      const reported = check.incomingDefense;
+      if (known && reported?.targetUuid === known.actor.uuid && Number.isSafeInteger(reported.total)) {
+        // The target's player checked Defense against this attack, cover included: that is what it is resolved against.
+        const coverBonus =
+          reported.cover > 0
+            ? Number.isSafeInteger(reported.coverBonus)
+              ? reported.coverBonus
+              : (coverOnResolution(reported.cover)?.bonus ?? 0)
+            : 0;
+        const label =
+          reported.cover >= 4
+            ? loc`Resolve vs checked Defense ${reported.total}: total cover`
+            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor)}`;
+        controls.push({
+          label,
+          hint: loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`,
+          placement: "card",
+          emphasis: "primary",
+          run: () =>
+            resolveAttack(message, {
+              targetUuid: known.actor.uuid,
+              defense: reported.total - coverBonus,
+              cover: reported.cover,
+              coverBonus
+            })
+        });
+      } else if (known) {
+        // The press counts the cover the map shows between the two tokens, so the label must count it too.
+        let grade = 0;
+        try {
+          grade = Math.max(0, coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0);
+        } catch {
+          grade = 0;
+        }
+        const bonus = grade > 0 ? (coverOnResolution(grade)?.bonus ?? 0) : 0,
+          against = known.defense + bonus,
+          label =
+            grade >= 4
+              ? loc`Resolve vs Defense ${known.defense}: total cover`
+              : bonus
+                ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                : loc`Resolve vs Defense ${known.defense}${standingAgainst(check, against, actor)}`;
         controls.push({
           // The viewer can already read this Defense, so the button says how the roll stands against it.
-          label: loc`Resolve vs Defense ${known.defense}${standingAgainst(check, known.defense, actor)}`,
-          hint: loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, known.defense, actor)}`,
+          label,
+          hint:
+            grade >= 4
+              ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
+              : bonus
+                ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
           emphasis: "primary",
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
+      }
       controls.push({
         label: check.attackResolution
           ? loc`Resolve against Defense again`
@@ -998,23 +1047,34 @@ export async function applyDamage(message, options = {}) {
   });
   if (input.targetUuid === undefined) {
     const choices = targetChoices(),
-      selected =
+      // The one who rolled the damage is listed last and never chosen for them: one click must not hurt your own agent.
+      roller = check.actorUuid ?? "",
+      ordered = [...choices.actors.filter(a => a.uuid !== roller), ...choices.actors.filter(a => a.uuid === roller)],
+      gcHere = gcAvailable(),
+      named =
         check.sourceAttack?.targetUuid ||
         check.grappleDamage?.targetUuid ||
         check.sneakAttackTarget?.actorUuid ||
         check.attackDamageBenefit?.targetUuid ||
-        choices.selected;
+        choices.selected,
+      selected = named && named !== roller ? named : "";
     input = await systemDialog.input({
       window: { title: loc`Apply ${Math.max(0, rolled)} damage` },
       position: { width: 560 },
       rejectClose: false,
       render: enhanceDamageDialog,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<label>${loc`Target`} <select name="targetUuid" required>${targetOptions(
-        choices.actors.filter(actor => actor.isOwner || gcAvailable()),
+      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
+        ordered,
         selected,
-        actor => (actor.isOwner ? targetLabel(actor) : loc`${targetLabel(actor)} (sent to the GC)`)
-      )}</select></label><label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" required /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+        actor =>
+          actor.isOwner
+            ? targetLabel(actor)
+            : gcHere
+              ? loc`${targetLabel(actor)} (sent to the GC)`
+              : loc`${targetLabel(actor)} (needs the GC online)`,
+        actor => !actor.isOwner && !gcHere
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" required /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };

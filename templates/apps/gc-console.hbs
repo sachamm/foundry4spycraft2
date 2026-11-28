@@ -14,6 +14,9 @@
     {{#if status.requests}}<div class="sc2-field" data-tooltip="{{localize 'SPYCRAFT.Console.RequestsWaitingHint'}}"><span class="sc2-caption">{{localize "SPYCRAFT.Console.RequestsWaiting"}}</span><b
       class="sc2-value gc-tag-warn">{{status.requests}}</b></div>{{/if}}
   </div>
+  {{!-- A fight comes first, before the views, the first-session note and the search: Begin combat or Next turn is the
+       next press. --}}
+  {{#if combat}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}
   <div class="gc-views" role="group" aria-label="{{localize 'SPYCRAFT.Console.Views'}}">{{#each views}}
     <button type="button" data-action="consoleView" data-view="{{id}}" aria-pressed="{{active}}" data-tooltip="{{hint}}">{{label}}</button>{{/each}}{{#unless windowed}}
     <button type="button" class="gc-window-link" data-action="consoleWindow" data-tooltip="{{localize 'SPYCRAFT.Console.OpenWindowHint'}}"
@@ -57,8 +60,9 @@
     <p class="gc-note">{{localize "SPYCRAFT.Console.WrapSettle"}}</p>
   </section>
   {{/if}}
-  {{!-- Play reads top down: session steps, the fight, then the dice. During a fight the session steps follow it. --}}
-  {{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{#if combat}}{{#if shown.play}}{{> "systems/spycraft2/templates/apps/gc-console-session.hbs"}}{{/if}}{{/if}}
+  {{!-- Between fights Play reads top down: session steps, the Combat section, then the dice. During a fight the
+       Combat section sits under the status line instead, and the session steps come here. --}}
+  {{#if combat}}{{#if shown.play}}{{> "systems/spycraft2/templates/apps/gc-console-session.hbs"}}{{/if}}{{else}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}
   <details class="gc-section" data-section="dice" data-view-hidden="{{hiddenSections.dice}}" data-state="{{sections.dice.state}}" {{#if sections.dice.open}}open{{/if}}>
     <summary><span class="gc-section-title">{{localize "SPYCRAFT.Template.AppsGcConsole.SceneAndGCActionDice"}}</span><span
       class="gc-note">{{#if dice.current}}{{localize "SPYCRAFT.Console.DiceLeft" dice=dice.value}}{{/if}}</span></summary>

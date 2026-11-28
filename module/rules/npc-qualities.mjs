@@ -417,12 +417,15 @@ export function targetRoleCriticalRules(system) {
 /** The GC's note on what a target's role does to an attack with this threat number. */
 export function targetRoleNote(role, threat) {
   const line = loc`Target is a ${role.label}: threat range ${role.threatRangeReduction} narrower, a critical costs ${role.extraDiceToActivate} more.`;
-  return threatAgainstRole(threat, role) > 20 ? `${line} ${loc`This attack cannot threaten.`}` : line;
+  return line;
 }
 
-/** A threat number with the target's role applied: the range shrinks from its low end, and can vanish. */
+/**
+ * A threat number with the target's role applied: the range shrinks from its low end, but a henchman's or
+ * mastermind's reduction stops at 20, so a natural 20 still threatens (p.447).
+ */
 export const threatAgainstRole = (threat, role) =>
-  threat > 0 && role?.threatRangeReduction > 0 ? threat + role.threatRangeReduction : threat;
+  threat > 0 && role?.threatRangeReduction > 0 ? Math.min(20, threat + role.threatRangeReduction) : threat;
 
 /**
  * The threat number and role for the target an attack is resolved against, or null when nothing changes. The

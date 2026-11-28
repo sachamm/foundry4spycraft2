@@ -29,6 +29,16 @@ export function conditionNames(actor) {
   });
 }
 
+/**
+ * The conditions a console row adds to its own state words: each status but flat-footed, which the row says already,
+ * and the defeated mark on a combatant already tagged defeated.
+ */
+export function rowConditions(actor, { defeated = false } = {}) {
+  const defeatedId = globalThis.CONFIG?.specialStatusEffects?.DEFEATED ?? "dead";
+  const rest = [...(actor?.statuses ?? [])].filter(id => id !== "flat-footed" && !(defeated && id === defeatedId));
+  return conditionNames({ statuses: rest });
+}
+
 /** One line on how hurt an actor is: vitality and wounds, or a standard NPC's Damage save. */
 export function healthLine(actor) {
   const system = actor?.system;
@@ -191,9 +201,7 @@ export function nextTurnAllowed(combat = globalThis.game?.combat) {
     return true;
   }
   skipArmed = { key, at: Date.now() };
-  ui.notifications.warn(
-    loc`Damage to ${target} is not applied yet. Press Next turn again within 3 seconds to move on anyway.`
-  );
+  ui.notifications.warn(loc`Damage to ${target} is not applied yet. Press again within 3 seconds to move on anyway.`);
   return false;
 }
 
@@ -246,6 +254,13 @@ export function combatRows(combat) {
     const tags = [];
     if (combatant.isDefeated) tags.push({ text: loc`defeated`, tone: "bad" });
     tags.push(...trackerRowStates(combatant.actor, { health: true }).map(text => ({ text, tone: "warn" })));
+    // Every other condition too (stunned, prone, held…), so a hampered NPC does not look whole until its turn.
+    const said = new Set(tags.map(tag => tag.text.toLocaleLowerCase()));
+    for (const text of rowConditions(combatant.actor, { defeated: combatant.isDefeated })) {
+      if (said.has(text.toLocaleLowerCase())) continue;
+      said.add(text.toLocaleLowerCase());
+      tags.push({ text, tone: "warn" });
+    }
     const readied = combatant.flags?.spycraft2?.readied;
     if (readied) tags.push({ text: readied.trigger ? loc`readied: ${readied.trigger}` : loc`readied`, tone: "muted" });
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });

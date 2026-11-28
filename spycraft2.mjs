@@ -93,6 +93,7 @@ import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
 import { registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
 import { installTurnCue } from "./module/apps/turn-cue.mjs";
+import { installPendingCardCue } from "./module/apps/pending-card-cue.mjs";
 import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
@@ -234,6 +235,7 @@ Hooks.once("init", () => {
   installCharacterOwnership();
   installTokenLinks();
   installTurnCue();
+  installPendingCardCue();
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();

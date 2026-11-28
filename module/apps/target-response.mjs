@@ -16,6 +16,7 @@ import {
 } from "./damage-application.mjs";
 import { loc } from "../i18n.mjs";
 import { coverBetween } from "./map.mjs";
+import { askGC } from "./gc-relay.mjs";
 import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
@@ -23,6 +24,27 @@ const playerPresent = actor =>
   [...(globalThis.game?.users ?? [])].some(
     user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER")
   );
+
+/**
+ * Put the Defense a target's player worked out on the attack card, where the attacker's Resolve button uses it. A
+ * player cannot change a card someone else posted, so the GC's client writes it.
+ */
+export async function reportIncomingDefense(message, target, plan) {
+  if (!plan || !Number.isSafeInteger(plan.total)) return plan;
+  const value = {
+    targetUuid: target.uuid,
+    total: plan.total,
+    cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
+    // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
+    ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {})
+  };
+  try {
+    await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+  } catch (error) {
+    globalThis.ui?.notifications?.warn(loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`);
+  }
+  return plan;
+}
 
 /** What an attack card already records about the attack, to start the target's Defense check from. */
 export function incomingFacts(check = {}) {
@@ -87,8 +109,10 @@ export function targetResponseControls({ message, check, user }) {
           }
           return checkIncomingDefense(target, {
             ...incomingFacts(check),
-            ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {})
-          });
+            ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
+            ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
+            reportsToCard: true
+          }).then(plan => reportIncomingDefense(message, target, plan));
         }
       }
     ];

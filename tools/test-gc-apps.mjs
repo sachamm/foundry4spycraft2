@@ -1530,8 +1530,9 @@ test("each view has one filled button, chosen from the state", async () => {
   assert.equal(primaryAction({ ...base, view: "prep", missionActive: false, missionEnded: true }), "planNextMission");
   assert.equal(primaryAction({ ...base, view: "play", diceCurrent: false }), "beginSession");
   assert.equal(primaryAction({ ...base, view: "play" }), "nextScene");
-  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, unrolled: 2 } }), "groupInitiative");
-  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, unrolled: 0 } }), "nextTurn");
+  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, npcUnrolled: 2 } }), "groupInitiative");
+  // Only agents left to roll: the NPC buttons are disabled, so Begin combat is the primary, not a dead button.
+  assert.equal(primaryAction({ ...base, view: "play", combat: { started: false, npcUnrolled: 0 } }), "nextTurn");
   assert.equal(primaryAction({ ...base, view: "wrap", combat: { started: true } }), "nextTurn");
   assert.equal(primaryAction({ ...base, view: "wrap" }), "endMission");
   assert.equal(primaryAction({ ...base, view: "wrap", missionActive: false, missionEnded: true }), "missionReport");
@@ -1644,6 +1645,19 @@ test("the Combat section names the acting combatant, words each row and finds th
   fight.combatants.get("g2").isDefeated = true;
   assert.equal(turnTools.mobGroups(fight).length, 0, "one standing guard is not a mob");
   assert.match(turnTools.combatRows(fight)[2].notes, /defeated/);
+  // Every condition shows on the row, once each; the defeated mark is not said twice (XG1-10).
+  const keptStatuses = twin.statuses;
+  twin.statuses = new Set(["stunned", "prone", "flat-footed", "dead"]);
+  assert.deepEqual(
+    turnTools.combatRows(fight)[2].tags.map(tag => [tag.text, tag.tone]),
+    [
+      ["defeated", "bad"],
+      ["flat-footed", "warn"],
+      ["stunned", "warn"],
+      ["prone", "warn"]
+    ]
+  );
+  twin.statuses = keptStatuses;
   assert.deepEqual(turnTools.shareTargets(["a", "b", "c"], ["x", "y"]), [
     ["a", "x"],
     ["b", "y"],

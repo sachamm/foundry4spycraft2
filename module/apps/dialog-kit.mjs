@@ -158,9 +158,12 @@ export function freeCancel(root) {
  * @param {Array} spec.fields      See fieldMarkup()
  * @param {string} [spec.ok]       Label of the main button: the action it takes ("Add objective"), not "Confirm"
  * @param {object} [spec.dialog]   Further DialogV2 options
+ * @param {boolean} [spec.focusOk] Start the keyboard on the main button instead of the first field
  */
-export function formDialog({ title, intro, fields, ok, validate = null, dialog = {} }) {
-  const content = focusFirstField(optionsMarkup({ intro, fields }));
+export function formDialog({ title, intro, fields, ok, validate = null, dialog = {}, focusOk = false }) {
+  // With focusOk the keyboard starts on the main button: for a dialog whose fields are only for the odd case.
+  const markup = optionsMarkup({ intro, fields }),
+    content = focusOk ? markup : focusFirstField(markup);
   return cancellable(systemDialog.input, {
     window: { title },
     rejectClose: false,
@@ -175,6 +178,10 @@ export function formDialog({ title, intro, fields, ok, validate = null, dialog =
       wireConditionalFields(root);
       freeCancel(root);
       if (validate) holdUntilValid(root, validate);
+      if (focusOk) {
+        for (const field of root?.querySelectorAll?.("[autofocus]") ?? []) field.removeAttribute("autofocus");
+        setTimeout(() => root?.querySelector?.('button[data-action="ok"]')?.focus(), 0);
+      }
       return dialog.render?.(event, app);
     }
   });

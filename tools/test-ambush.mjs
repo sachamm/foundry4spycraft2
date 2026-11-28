@@ -280,7 +280,7 @@ test("a critical hit on a Henchman or Mastermind costs more, and their threat ra
   assert.deepEqual([role.id, role.threatRangeReduction, role.extraDiceToActivate], ["henchman", 1, 1]);
   assert.equal(targetRoleCriticalRules({ qualityEffects: { role: { id: "minion", threatRangeReduction: 0 } } }), null);
   assert.equal(targetRoleCriticalRules({}), null);
-  assert.equal(threatAgainstRole(20, role), 21, "a natural 20 alone no longer threatens");
+  assert.equal(threatAgainstRole(20, role), 20, "the narrowing stops at 20, so a natural 20 still threatens (p.447)");
   assert.equal(threatAgainstRole(18, role), 19);
   assert.equal(threatAgainstRole(0, role), 0);
   assert.equal(threatAgainstRole(19, null), 19);

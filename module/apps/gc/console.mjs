@@ -142,6 +142,10 @@ function actingCombatant(target) {
   return now;
 }
 
+/** A combatant the NPC Initiative buttons roll for: an NPC no player owns, still in the fight, with no Count yet. */
+const npcWithoutCount = c =>
+  !Number.isFinite(c.initiative) && c.actor?.type === "npc" && !c.hasPlayerOwner && !c.isDefeated;
+
 /** The tooltip of the NPC Initiative buttons: the NPCs they roll, then the characters left to roll themselves. */
 function initiativeTip(combat) {
   const waiting = combat.turns.filter(c => !Number.isFinite(c.initiative) && c.actor && !c.isDefeated),
@@ -509,10 +513,15 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       (this._search[context.view ?? "all"] ??= {}),
       {
         terms: SEARCH_TERMS(),
-        elsewhere: { ...SEARCH_ELSEWHERE(), ...searchOtherViews(context.view) }
+        elsewhere: { ...SEARCH_ELSEWHERE(), ...searchOtherViews(context.view) },
+        // During a fight the Combat section leads the console, so the search box stays with the sections after it.
+        before: context.combat
+          ? (this.element.querySelector('details.gc-section:not([data-section="combat"])') ?? undefined)
+          : undefined
       }
     );
-    installResolutionGuide(this.element.querySelector(".gc-console-body"), "gc");
+    // The guide is reading for a quiet moment: during a fight it goes to the end, out of the way of the turn.
+    installResolutionGuide(this.element.querySelector(".gc-console-body"), "gc", { append: !!context.combat });
     restoreConsoleState(this.element, this._kept);
     this._kept = null;
   }
@@ -835,9 +844,7 @@ export function consoleContext() {
       missionEnded: !!m.ended,
       diceCurrent: !!dice.current,
       settled: !!m.reportPosted && team.length > 0 && paid >= team.length,
-      combat: combatNow
-        ? { started, unrolled: combatNow.turns.filter(c => !Number.isFinite(c.initiative) && !c.isDefeated).length }
-        : null
+      combat: combatNow ? { started, npcUnrolled: combatNow.turns.filter(npcWithoutCount).length } : null
     }),
     session: {
       begun: !!dice.current,
@@ -1071,9 +1078,7 @@ export function consoleContext() {
             : [],
           unrolled: combatNow.turns.filter(c => !Number.isFinite(c.initiative) && !c.isDefeated).length,
           // The NPC Initiative buttons are off, with the reason, when no NPC is waiting for a roll.
-          npcRollBlocked: combatNow.turns.some(
-            c => !Number.isFinite(c.initiative) && c.actor?.type === "npc" && !c.hasPlayerOwner && !c.isDefeated
-          )
+          npcRollBlocked: combatNow.turns.some(npcWithoutCount)
             ? ""
             : loc`Every NPC in this fight already has an Initiative Count.`,
           // Who the NPC Initiative buttons roll for, and who rolls on their own sheet, named before the press.

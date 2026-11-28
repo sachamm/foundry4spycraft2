@@ -92,9 +92,21 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
 });
 
 test("a new agent's token is friendly, linked and sighted unless its creator chose otherwise", () => {
-  assert.deepEqual(agentTokenDefaults({}), { sight: { enabled: true }, actorLink: true, disposition: 1 });
-  assert.deepEqual(agentTokenDefaults({ disposition: -1, actorLink: false }), { sight: { enabled: true } });
-  assert.equal(agentTokenDefaults({ sight: { enabled: false }, actorLink: false, disposition: 0 }), null);
+  const shown = { displayBars: 40, displayName: 30, bar1: { attribute: "vitality" }, bar2: { attribute: "wounds" } };
+  assert.deepEqual(agentTokenDefaults({}), { sight: { enabled: true }, actorLink: true, disposition: 1, ...shown });
+  assert.deepEqual(agentTokenDefaults({ disposition: -1, actorLink: false }), { sight: { enabled: true }, ...shown });
+  assert.equal(
+    agentTokenDefaults({
+      sight: { enabled: false },
+      actorLink: false,
+      disposition: 0,
+      displayBars: 0,
+      displayName: 0,
+      bar1: { attribute: null },
+      bar2: { attribute: null }
+    }),
+    null
+  );
 });
 
 test("an agent's first weapon arrives equipped; later ones do not", () => {

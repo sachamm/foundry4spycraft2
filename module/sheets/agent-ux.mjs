@@ -98,11 +98,14 @@ export function buildCreationTrack(tasks = []) {
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
-    if (!waiting.has(key)) waiting.set(key, { count: 0, first: task });
-    waiting.get(key).count += task.weight ?? task.count;
+    if (!waiting.has(key)) waiting.set(key, { count: 0, first: task, fixes: 0, over: 0 });
+    const open = waiting.get(key);
+    open.count += task.weight ?? task.count;
     if (task.error) {
-      waiting.get(key).error = true;
-      waiting.get(key).over = (waiting.get(key).over ?? 0) + (Number(task.over) || 0);
+      // An error is either an overspend (the engine says by how much) or something else to put right.
+      if (Number(task.over) > 0) open.over += Number(task.over);
+      else open.fixes += task.count;
+      open.firstError ??= task;
     }
   }
   let started = false;
@@ -111,15 +114,23 @@ export function buildCreationTrack(tasks = []) {
     const target = open?.first ?? step;
     const start = !!open && !started;
     if (start) started = true;
+    const error = !!open?.firstError;
+    // "Over budget" is said only of spending; any other problem says how many things need fixing.
+    const overLabel = open?.over ? loc`over by ${open.over}` : "";
+    const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
+    const done = !open && !!step.tab;
     return {
       key: step.key,
       number: index + 1,
       label: `SPYCRAFT.Track.${step.key}`,
       automatic: !step.tab,
       count: open?.count ?? 0,
-      error: !!open?.error,
-      // An overspent step says so in words, with the amount when the engine knows it, not by colour alone.
-      overLabel: open?.error ? (open.over ? loc`over by ${open.over}` : loc`over budget`) : "",
+      error,
+      overLabel,
+      fixLabel,
+      done,
+      // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
+      tip: (open?.firstError ?? open?.first)?.text ?? "",
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,
@@ -127,7 +138,8 @@ export function buildCreationTrack(tasks = []) {
       browse: target.browse
     };
   });
-  return { steps, waiting: steps.reduce((sum, step) => sum + step.count, 0) };
+  const waitingCount = steps.reduce((sum, step) => sum + step.count, 0);
+  return { steps, waiting: waitingCount, ready: waitingCount === 0 };
 }
 
 /** These flags choose shortcuts only. The action controllers still decide legality. */
@@ -189,12 +201,27 @@ export function focusSetupTask(element, { tab, order } = {}) {
         53: loc`[name^="contacts."][name$=".name"], [data-action="addRow"][data-list="contacts"]`,
         54: loc`[name^="subplots."][name$=".name"], [data-action="addRow"][data-list="subplots"]`
       }[Number(order)] ?? loc`input:not([disabled]), select:not([disabled]), textarea:not([disabled])`,
-    gear: Number(order) === 60 ? '[name^="system.wealthAllocation."]' : '[data-action="itemEdit"]'
+    gear:
+      Number(order) === 60
+        ? '[name^="system.wealthAllocation."]'
+        : Number(order) === 61
+          ? '[data-action="browse"][data-type="weapon"]'
+          : '[data-action="itemEdit"]'
   };
   const candidates = [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
     control => !control.disabled
   );
-  const field = candidates.find(control => control.tagName === "SELECT" && !control.value) ?? candidates[0];
+  // An empty choice or an empty text field is where the step still needs an answer.
+  const field =
+    candidates.find(control => control.tagName === "SELECT" && !control.value) ??
+    candidates.find(
+      control =>
+        (control.tagName === "TEXTAREA" ||
+          (control.tagName === "INPUT" && [undefined, "", "text"].includes(control.type))) &&
+        !control.value
+    ) ??
+    candidates.find(control => control.tagName !== "INPUT" || control.type !== "checkbox" || !control.checked) ??
+    candidates[0];
   if (!field) return;
   for (let parent = field.parentElement; parent && parent !== section; parent = parent.parentElement) {
     if (parent.tagName === "DETAILS") parent.open = true;

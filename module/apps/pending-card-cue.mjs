@@ -1,0 +1,53 @@
+/**
+ * A card that waits on the player's own click (Roll damage, Resolve) can arrive while the chat log is hidden, as a
+ * chat notification that fades in seconds. A notice then names the step and the key that presses it, so the step can
+ * still be found once the card has gone from view.
+ */
+import { loc } from "../i18n.mjs";
+import { shortcutLabel } from "./keybindings.mjs";
+
+const SELECTOR = "button.sc2-primary-action[data-roll-control]";
+/** Messages created or changed in this session: a card drawn again when the log loads is not news. */
+const fresh = new Set();
+/** The steps already announced, by message and button, so a redraw of the same card says nothing new. */
+const announced = new Set();
+
+/** Whether the chat log can be seen now: the sidebar's Chat tab is open, or the log is in its own window. */
+export function chatLogShown(doc = globalThis.document) {
+  if (globalThis.ui?.chat?.popout?.rendered) return true;
+  const log = doc?.querySelector?.("#chat");
+  return !!log && (log.checkVisibility?.() ?? log.offsetParent !== null);
+}
+
+/**
+ * The notice for a card of this user's that waits on their click, or null when none is due: the GC (whose console
+ * presses cards), another user's card, a card drawn from the log, a step already announced, or a log in view.
+ */
+export function pendingCardNotice(message, html, { user, shown = false, isFresh = true } = {}) {
+  if (!message?.id || !user || user.isGM || !isFresh || shown) return null;
+  if ((message.author?.id ?? message.author) !== user.id) return null;
+  const button = [...(html?.querySelectorAll?.(SELECTOR) ?? [])].find(candidate => !candidate.disabled);
+  const label = button?.textContent?.trim();
+  if (!label || announced.has(`${message.id}:${label}`)) return null;
+  announced.add(`${message.id}:${label}`);
+  const key = shortcutLabel("cardPrimary");
+  return key
+    ? loc`Your card is waiting for you: ${label}. Press ${key}, or find it in the Chat tab.`
+    : loc`Your card is waiting for you: ${label}. Find it in the Chat tab.`;
+}
+
+export function installPendingCardCue() {
+  Hooks.on("createChatMessage", message => fresh.add(message.id));
+  Hooks.on("updateChatMessage", message => fresh.add(message.id));
+  // After the system's own hooks have added the card's buttons.
+  Hooks.on("renderChatMessageHTML", (message, html) =>
+    setTimeout(() => {
+      const text = pendingCardNotice(message, html, {
+        user: game.user,
+        shown: chatLogShown(),
+        isFresh: fresh.has(message.id)
+      });
+      if (text) ui.notifications.info(text);
+    }, 0)
+  );
+}

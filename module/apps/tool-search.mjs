@@ -17,7 +17,8 @@ export const searchMatches = (text, query) =>
 /**
  * Search local tool sections without changing form values or saved disclosure preferences.
  * `options.terms` maps a `data-action` to extra search words; `options.elsewhere` maps a phrase to a line that says where
- * a tool this surface does not have lives.
+ * a tool this surface does not have lives. `options.before` is the element the search box goes in front of, when that
+ * is not the first section.
  */
 export function installToolSearch(root, selector, caption = loc`Find a tool`, state = {}, options = {}) {
   if (!root || root.querySelector(".sc2-tool-search")) return;
@@ -51,7 +52,7 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
   const status = document.createElement("span");
   status.setAttribute("role", "status");
   toolbar.append(label, clear, status);
-  sections[0].before(toolbar);
+  (options.before ?? sections[0]).before(toolbar);
   const filter = () => {
     state.query = search.value;
     const query = search.value.trim().toLocaleLowerCase();

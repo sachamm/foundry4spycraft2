@@ -1,6 +1,7 @@
 /**
  * The system's keyboard shortcuts. Each one is listed under Configure Controls, where it can be changed or removed.
- * The actions that move a combat or spend GC action dice are for the GC only.
+ * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
+ * character sheet and the next step on a card.
  */
 import { loc, locKey } from "../i18n.mjs";
 import { fluidRoundSettled, stepBackTurn } from "./gc/combat.mjs";
@@ -259,6 +260,51 @@ function openActingSheet() {
 }
 
 /**
+ * The running fight in which it is this user's turn: for a player, a fight whose acting combatant they own; for a GC,
+ * the active fight, since every combatant is theirs.
+ */
+export function myTurnCombat({ user, combats = [], active = null } = {}) {
+  if (user?.isGM) return active?.started && active.combatant ? active : null;
+  const fights = [active, ...combats].filter(fight => fight?.started && fight.combatant);
+  return fights.find(fight => fight.combatant.isOwner === true) ?? null;
+}
+
+/** End my turn: the same as the sheet's End turn, from any window. Says why when it is not this user's turn. */
+function endMyTurn() {
+  const fight = myTurnCombat({ user: game.user, combats: [...(game.combats ?? [])], active: game.combat });
+  if (fight && game.user.isGM) return changeTurn("nextTurn");
+  if (fight) {
+    // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
+    turnChange = import("./gc/console-turn.mjs")
+      .then(module => (module.nextTurnAllowed(fight) ? fight.nextTurn() : null))
+      .catch(() => null);
+    return true;
+  }
+  const acting = game.combat?.started ? game.combat.combatant : null;
+  ui.notifications.info(acting ? loc`It is ${acting.name}'s turn, not yours.` : loc`No fight is running.`);
+  return true;
+}
+
+/** The character this user plays: the one chosen in their User Configuration, else the only agent they own. */
+export function myCharacter(user, actors = []) {
+  if (user?.character) return user.character;
+  if (user?.isGM) return null;
+  const owned = actors.filter(actor => actor.type === "agent" && actor.isOwner === true);
+  return owned.length === 1 ? owned[0] : null;
+}
+
+function openMySheet() {
+  const sheet = myCharacter(game.user, [...(game.actors ?? [])])?.sheet;
+  if (!sheet) {
+    ui.notifications.info(loc`No character is assigned to you. Choose one in your User Configuration.`);
+    return true;
+  }
+  if (sheet.rendered) sheet.bringToFront?.();
+  sheet.render(true);
+  return true;
+}
+
+/**
  * Foundry ignores its keyboard shortcuts while a button holds the focus, and a button keeps the focus after a mouse
  * click. Release it after a pointer click on this system's sheets, cards and console, so the next shortcut works.
  * A press from the keyboard keeps its focus.
@@ -310,6 +356,22 @@ const bindings = ({ openConsole }) => [
     [{ key: "KeyS", modifiers: ["Alt"] }],
     true,
     openActingSheet
+  ],
+  [
+    "endMyTurn",
+    locKey`End my turn`,
+    locKey`Ends your combatant's turn, as End turn on its sheet does. Works only while it is your turn.`,
+    [{ key: "KeyE", modifiers: ["Alt"] }],
+    false,
+    endMyTurn
+  ],
+  [
+    "mySheet",
+    locKey`Open my character sheet`,
+    locKey`Opens the sheet of the character you play, or brings it to the front.`,
+    [{ key: "KeyC", modifiers: ["Alt"] }],
+    false,
+    openMySheet
   ],
   [
     "cardPrimary",

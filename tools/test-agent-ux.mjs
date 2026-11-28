@@ -228,3 +228,20 @@ test("an overspent creation step says by how much in words", async () => {
   assert.equal(step.overLabel, "over by 2");
   assert.ok(steps.filter(s => !s.error).every(s => s.overLabel === ""));
 });
+
+test("a creation step says over budget only for overspending, and names other problems as fixes", async () => {
+  const { buildCreationTrack } = await import("../module/sheets/agent-ux.mjs");
+  const { steps, ready } = buildCreationTrack([
+    { order: 53, error: true, tab: "training", text: "Contact 1: enter a name with 1–200 characters." }
+  ]);
+  const step = steps.find(s => s.error);
+  assert.equal(step.key, "interests");
+  assert.equal(step.overLabel, "");
+  assert.equal(step.fixLabel, "1 to fix");
+  assert.equal(step.tip, "Contact 1: enter a name with 1–200 characters.");
+  assert.equal(ready, false);
+  // Steps with nothing waiting read as done; the automatic step is never claimed as done.
+  assert.ok(steps.filter(s => s.key !== "interests" && !s.automatic).every(s => s.done));
+  assert.equal(steps.find(s => s.automatic).done, false);
+  assert.equal(buildCreationTrack([]).ready, true);
+});

@@ -5,7 +5,7 @@ import {
   validateCoverAttackBasis
 } from "../rules/cover-interception.mjs";
 import { characterTargetPlan } from "../rules/character-target.mjs";
-import { targetRoleCriticalRules } from "../rules/npc-qualities.mjs";
+import { targetRoleCriticalRules, threatAgainstRole } from "../rules/npc-qualities.mjs";
 import { finesseCriticalEligible } from "../rules/finesse.mjs";
 import { damageSaveDC } from "../rules/vehicles.mjs";
 import { sameValues } from "../rules/equal.mjs";
@@ -91,11 +91,16 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
     criticalTarget?.standard
       ? 1
       : 0;
+  // The declared target's role is taken off by what it changed (it stops at 20, p.447), then the cover's own role
+  // is applied the same way.
+  const declaredRole = check.attackContext?.targetRole ?? null,
+    recordedBase = check.attackContext?.baseThreat,
+    declaredShift = Number.isSafeInteger(recordedBase)
+      ? threatAgainstRole(recordedBase, declaredRole) - recordedBase
+      : (declaredRole?.threatRangeReduction ?? 0);
   const threat =
     initial.directHits === 0 && check.threat > 0
-      ? check.threat -
-        (check.attackContext?.targetRole?.threatRangeReduction ?? 0) +
-        (criticalRole?.threatRangeReduction ?? 0) +
+      ? threatAgainstRole(check.threat - declaredShift, criticalRole) +
         (check.attackContext?.cleaveThreatIncrease ?? 0) -
         coverCleave
       : check.threat;

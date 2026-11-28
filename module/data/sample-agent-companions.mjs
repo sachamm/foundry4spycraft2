@@ -111,6 +111,14 @@ export const SAMPLE_COMPANIONS = [
       "sight": {
         "enabled": true
       },
+      "displayBars": 40,
+      "displayName": 30,
+      "bar1": {
+        "attribute": "vitality"
+      },
+      "bar2": {
+        "attribute": "wounds"
+      },
       "texture": {
         "src": "systems/spycraft2/assets/agents/bracken/token.webp"
       }

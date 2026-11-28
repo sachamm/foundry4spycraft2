@@ -118,7 +118,12 @@ export function buildNpcTemplates(
       prototypeToken: {
         name: template.name,
         actorLink: type === "special",
-        disposition: 0,
+        // An NPC template is an opponent: dragged onto a scene it arrives hostile, its name shown to the GC on hover.
+        disposition: -1,
+        displayName: 20,
+        ...(type === "special"
+          ? { displayBars: 40, bar1: { attribute: "vitality" }, bar2: { attribute: "wounds" } }
+          : {}),
         texture: { src: template.token ?? template.portrait ?? "icons/svg/mystery-man.svg" }
       },
       items: [...items, ...featItems].map(item => item._id),
