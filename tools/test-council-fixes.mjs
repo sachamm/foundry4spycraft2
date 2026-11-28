@@ -677,3 +677,11 @@ test("the save dialog always offers the GC's modifier (B-102)", async () => {
   });
   assert.match(content, /name="situationalModifier"/);
 });
+
+test("a card's dice formula reads as a player writes it", async () => {
+  const { tidyFormulaText } = await import("../module/rules/formula-text.mjs");
+  assert.equal(tidyFormulaText("max(1,4d4 + (0))"), "4d4");
+  assert.equal(tidyFormulaText("1d8 + 1 + (0)"), "1d8 + 1");
+  assert.equal(tidyFormulaText("max(1, 2d6 + (-1))"), "2d6 - 1");
+  assert.equal(tidyFormulaText("1d20 + 5"), "1d20 + 5");
+});

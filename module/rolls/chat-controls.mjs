@@ -19,6 +19,7 @@ import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "./chat-guidance.mjs";
+import { tidyFormulaText } from "../rules/formula-text.mjs";
 
 rollPipeline.register({
   id: "temporaryShareControls",
@@ -447,6 +448,7 @@ export function renderCheckControls(message, html) {
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
   renderDamageResults(check, html);
+  tidyFormula(html);
   const actor = fromUuidSync(check.actorUuid);
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
@@ -459,4 +461,15 @@ export function renderCheckControls(message, html) {
   if (inContent.length) html.querySelector(".message-content")?.append(row(inContent));
   if (onCard.length) html.append(row(onCard));
   for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control));
+}
+
+function tidyFormula(html) {
+  for (const formula of html.querySelectorAll?.(".dice-formula") ?? []) {
+    const raw = formula.textContent.trim(),
+      tidy = tidyFormulaText(raw);
+    if (tidy && tidy !== raw) {
+      formula.textContent = tidy;
+      formula.dataset.tooltip = raw;
+    }
+  }
 }
