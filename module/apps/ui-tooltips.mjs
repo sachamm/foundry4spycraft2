@@ -529,8 +529,31 @@ export function dismissTooltipOnPress(root = globalThis.document) {
   );
 }
 
+/**
+ * Hover help never outlives its control: it goes when the pointer or the focus leaves the control, and when the
+ * control is redrawn or deleted from under it.
+ */
+export function dismissStaleTooltips(doc = globalThis.document) {
+  const tooltip = () => globalThis.game?.tooltip;
+  const leaving = event => {
+    const anchor = tooltip()?.element;
+    if (!anchor || !event.target?.contains?.(anchor)) return;
+    // Into the control's own parts, or onto the help itself (a locked tooltip can be read and scrolled), it stays.
+    if (event.relatedTarget && anchor.contains?.(event.relatedTarget)) return;
+    if (event.relatedTarget?.closest?.("#tooltip, .locked-tooltip")) return;
+    tooltip().deactivate?.();
+  };
+  doc?.addEventListener?.("pointerout", leaving, { capture: true, passive: true });
+  doc?.addEventListener?.("focusout", leaving, { capture: true, passive: true });
+  return setInterval(() => {
+    const anchor = tooltip()?.element;
+    if (anchor && anchor.isConnected === false) tooltip().deactivate?.();
+  }, 400);
+}
+
 export function installUITooltipHooks() {
   dismissTooltipOnPress();
+  dismissStaleTooltips();
   const render = app => {
     const element = app.element;
     if (element?.matches?.(SCOPE) || element?.querySelector?.(SCOPE)) {

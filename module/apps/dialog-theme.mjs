@@ -57,6 +57,11 @@ export function themeSystemDialog(dialog) {
   if (!element || (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options")))
     return;
   element.classList.add("spycraft2", "sc2-dialog");
+  // A dialog opened with Foundry's stock 400px takes the style guide's 560px, as one opened through systemDialog does.
+  if (dialog.position?.width === 400 && !dialog._sc2Widened) {
+    dialog._sc2Widened = true;
+    dialog.setPosition?.({ width: 560 });
+  }
   nameMainButton(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
