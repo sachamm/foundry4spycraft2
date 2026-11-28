@@ -2889,7 +2889,12 @@ function settlePrerequisites(state) {
         res = { ok: false, unmet: [error.message] };
       }
     sys.featStatus[f.id] = res;
-    if (!res.ok && !exempt) warnings.push(loc`${f.name}: prerequisites not met (${res.unmet.join("; ")}).`);
+    if (!res.ok && !exempt) {
+      const text = loc`${f.name}: prerequisites not met (${res.unmet.join("; ")}).`;
+      warnings.push(text);
+      // A feat on the sheet that the character does not qualify for keeps the Feats step open.
+      todo.push({ order: 42, tab: "feats", error: true, text });
+    }
   }
   const classQualificationSystem = featItems.some(f => f.system.featKind === "virtual")
     ? computeAgent(
