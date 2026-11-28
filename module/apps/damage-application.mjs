@@ -119,11 +119,21 @@ const post = postDamageReport;
  * @param {"always"|"fallback"} [options.offScene]  "fallback" lists characters with no token on the scene only
  *                                     when nobody on the scene or in a combat can be chosen
  */
-export function targetChoices({ exclude = "", offScene = "always" } = {}) {
+export function targetChoices({ exclude = "", offScene = "always", include = [] } = {}) {
   const actors = new Map();
   const allowed = actor => TARGET_TYPES.includes(actor?.type) && actor.uuid !== exclude;
   const targeted = values(game.user?.targets).filter(token => allowed(token.actor));
   for (const token of targeted) actors.set(token.actor.uuid, token.actor);
+  // The target an attack card already names stays choosable, seen or not: the attack was made against it.
+  for (const uuid of include.filter(Boolean)) {
+    let actor = null;
+    try {
+      actor = fromUuidSync(uuid);
+    } catch {
+      actor = null;
+    }
+    if (allowed(actor) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
+  }
   const add = actor => {
     if (allowed(actor) && canSee(actor) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
   };
@@ -268,7 +278,7 @@ export async function resolveAttack(message, options = {}) {
     if (quick) input = { targetUuid: quick.actor.uuid, defense: "" };
   }
   if (input.defense === undefined && input.targetUuid === undefined) {
-    const choices = targetChoices({ exclude: attacker.uuid, offScene: "fallback" }),
+    const choices = targetChoices({ exclude: attacker.uuid, offScene: "fallback", include: [declared] }),
       selected = (declared !== attacker.uuid && declared) || choices.selected;
     let mapCover = null;
     try {
@@ -1046,7 +1056,14 @@ export async function applyDamage(message, options = {}) {
     targetUuid: input.targetUuid ?? check.sourceAttack?.targetUuid
   });
   if (input.targetUuid === undefined) {
-    const choices = targetChoices(),
+    const cardNamed = [
+      check.sourceAttack?.targetUuid,
+      check.grappleDamage?.targetUuid,
+      check.sneakAttackTarget?.actorUuid,
+      check.attackDamageBenefit?.targetUuid
+    ];
+    // In a fight, characters with no token on the scene are listed only when nobody there can be chosen.
+    const choices = targetChoices({ offScene: game.combat?.started ? "fallback" : "always", include: cardNamed }),
       // The one who rolled the damage is listed last and never chosen for them: one click must not hurt your own agent.
       roller = check.actorUuid ?? "",
       ordered = [...choices.actors.filter(a => a.uuid !== roller), ...choices.actors.filter(a => a.uuid === roller)],

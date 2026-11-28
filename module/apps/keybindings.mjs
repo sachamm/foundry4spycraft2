@@ -276,7 +276,7 @@ function endMyTurn() {
   if (fight) {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     turnChange = import("./gc/console-turn.mjs")
-      .then(module => (module.nextTurnAllowed(fight) ? fight.nextTurn() : null))
+      .then(module => (module.nextTurnAllowed(fight, { ownTurn: true }) ? fight.nextTurn() : null))
       .catch(() => null);
     return true;
   }

@@ -4324,6 +4324,7 @@
    "HasNoWeaponOnItsSheet_0pfk9ox": "{0} has no weapon {1} on its sheet.",
    "HasNoWeaponOnItsSheet_1afn1vi": "{0} has no weapon on its sheet.",
    "HasNoWeaponProficiencies_1wyy73j": "Has no weapon proficiencies.",
+   "HasNotActedThisTurnPress_13er4kd": "{0} has not acted this turn. Press again within 3 seconds to end the turn anyway.",
    "HasNotBeenAcquiredAtThis_08wftd7": "{0}: has not been acquired at this career level.",
    "HasNotBeenEarned_00mgr5p": "{0} has not been earned.",
    "HasNotRolledInitiativeYetRoll_1ipyr7k": "{0} has not rolled Initiative yet: roll it first.",
