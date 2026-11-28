@@ -253,7 +253,9 @@ export function holdUntilValid(root, validate) {
           if (!ok) return;
           clicked = button;
           clickedAt = Date.now();
-          button.click();
+          // Pressed again on the next task: a click started while Enter's own click is still being dispatched is
+          // ignored by the browser, so the dialog would do nothing.
+          setTimeout(() => button.click(), 0);
         })
         .catch(error => console.warn("Field Agent's Handbook | A dialog check failed.", error));
     },
