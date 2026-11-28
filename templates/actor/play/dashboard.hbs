@@ -4,8 +4,8 @@
       {{#each roundActions}}<button type="button" class="round-pip{{#if spent}} spent{{/if}}" data-sc2-display="text" data-action="toggleHalfAction" data-index="{{index}}" aria-pressed="{{spent}}" data-tooltip="{{tip}}">{{localize "SPYCRAFT.Round.Half"}}</button>{{/each}}
     </div>{{/if}}
     {{!-- Your turn sits right under the round tracker, so Attack and End turn are in view when the tab opens. --}}
-    <div class="quick-actions" role="group" aria-label="{{localize 'SPYCRAFT.Play.YourTurn'}}">
-      <h3>{{localize "SPYCRAFT.Play.YourTurn"}}</h3>
+    <div class="quick-actions{{#if ownTurn}} own-turn{{/if}}" role="group" aria-label="{{turnHeading}}">
+      <h3>{{turnHeading}}</h3>
       <p
         class="tool-actions">{{#with turnAttack}}<button type="button"
         class="sc2-action"

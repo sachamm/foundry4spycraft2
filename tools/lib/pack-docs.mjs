@@ -232,7 +232,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     });
     const desc = [
       `<p><strong>Core Ability — ${esc(c.coreAbility.name)}:</strong> ${esc(coreText)}</p>`,
-      `<p><strong>Skill points:</strong> ${c.skillPoints} + Int modifier per level (×4 at Career Level 1). <strong>Vitality:</strong> ${c.vitality} + Con modifier per level.</p>`
+      `<p><strong>Skill points:</strong> ${c.skillPoints} + Int modifier per level (×4 at Career Level 1). <strong>Vitality:</strong> 1d${c.vitality} + Con modifier per level (the full ${c.vitality} + Con at Career Level 1).</p>`
     ].join("");
     packs.classes.docs.push(
       item(

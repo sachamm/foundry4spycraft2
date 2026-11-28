@@ -191,14 +191,16 @@ test("Your turn sits under the round tracker and attacks with the weapon in hand
   const context = {
     startedCharacterCombat: true,
     ownTurn: true,
+    turnHeading: "Your turn",
     roundActions: [{ index: 0, spent: false, tip: "" }],
     turnAttack: { id: "w1", label: "Attack: Pistol", ariaLabel: "Roll attack with Pistol +6", tip: [] },
     abilities: [{ key: "dex", label: "Dexterity", abbr: "DEX", mod: 2, value: 14 }]
   };
   const html = env.render(`${SYSTEM}actor/play/dashboard.hbs`, context, { root: context });
   const at = text => html.indexOf(text);
-  assert.ok(at('class="round-tracker"') < at('class="quick-actions"'), "the strip follows the round tracker");
-  assert.ok(at('class="quick-actions"') < at('class="ability-strip"'), "the strip comes before the attributes");
+  assert.ok(at('class="round-tracker"') < at('class="quick-actions'), "the strip follows the round tracker");
+  assert.ok(at('class="quick-actions') < at('class="ability-strip"'), "the strip comes before the attributes");
+  assert.match(html, /<h3>Your turn<\/h3>/);
   assert.match(html, /data-action="rollAttack"\s+data-item-id="w1"[^>]*>Attack: Pistol</);
   assert.match(html, /sc2-primary-action sc2-action"\s+data-action="endTurn"/);
 });

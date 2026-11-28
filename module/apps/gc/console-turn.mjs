@@ -201,9 +201,7 @@ export function nextTurnAllowed(combat = globalThis.game?.combat) {
     return true;
   }
   skipArmed = { key, at: Date.now() };
-  ui.notifications.warn(
-    loc`Damage to ${target} is not applied yet. Press Next turn again within 3 seconds to move on anyway.`
-  );
+  ui.notifications.warn(loc`Damage to ${target} is not applied yet. Press again within 3 seconds to move on anyway.`);
   return false;
 }
 

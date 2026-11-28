@@ -379,6 +379,7 @@
    "Action_02wk0tb": "Action",
    "ActionsGivenBack_17qyiow": "Actions given back: {0}",
    "ActionsSuchAsAimingOrDelaying_1eggbh6": "Actions such as aiming or delaying move a combatant's Count up or down, applied when the round ends.",
+   "Actions_1rx51qc": "Actions",
    "ActivateAConfirmedCriticalResult_199pc34": "Activate a confirmed critical result",
    "ActivateChosenEffect_1h8y2er": "Activate chosen effect",
    "ActivateCriticalFailureAnOpponentPays_091cw77": "Activate critical failure… (an opponent pays)",
@@ -2827,7 +2828,7 @@
    "DamageThresholdASaveIsWaiting_1al1n1g": "{0} damage {1}, threshold {2}. A save is waiting: click to roll it.",
    "DamageThresholdClickToCheckThe_1njhawm": "{0} damage {1}, threshold {2}. Click to check the thresholds.",
    "DamageToACharacterYouOwn_1gohjt7": "Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.",
-   "DamageToIsNotAppliedYet_0lmuzij": "Damage to {0} is not applied yet. Press Next turn again within 3 seconds to move on anyway.",
+   "DamageToIsNotAppliedYet_0c5jg1v": "Damage to {0} is not applied yet. Press again within 3 seconds to move on anyway.",
    "DamageTrack_1sg0v5l": "damage track {0}",
    "DamageType_1bf5dm0": "Damage type",
    "DamageVitalityWounds_12fvema": "{0}: {1} damage, vitality −{2}, wounds −{3}.",
@@ -5832,6 +5833,7 @@
    "NoticeThreatRange_1rjfhgu": "Notice threat range",
    "NoticeWISVisionResponseToThe_15e60m4": "Notice(WIS), Vision; response to the incoming half action",
    "Notice_02yvn4h": "Notice",
+   "NowActing_09hxm0b": "Now acting: {0}",
    "NowHasDispositionDegreeCheckModifier_030fep5": "{0}: {1} {2}; {3} now has disposition degree {4}, check modifier {5}, time ×{6}",
    "NowHoldsSmashPoint_16mx9u0": "now holds {0} Smash point{1}",
    "NowOwnsAndCanEditThe_1kdzxg0": "{0} now owns {1} and can edit the sheet.",
@@ -11741,6 +11743,7 @@
    "YourResult_0rlfw1j": "Your result",
    "YourSide_0jspf71": "Your side",
    "YourStartingActionDiceLimitHow_1vf6gb3": "Your starting action dice limit how many identities you keep.",
+   "YourTurn_0vjxaph": "Your turn",
    "YourTurn_0ztqszb": "Your turn: {0}.",
    "YourUserRoleCannotSendRequests_0jztx2f": "Your user role cannot send requests to the GC. The GC can allow \"Query users\" for players in Foundry's permission settings."
   }

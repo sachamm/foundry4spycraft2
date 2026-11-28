@@ -313,6 +313,10 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         actorLink: true,
         disposition: 1,
         sight: { enabled: true },
+        displayBars: 40,
+        displayName: 30,
+        bar1: { attribute: "vitality" },
+        bar2: { attribute: "wounds" },
         texture: { src: spec.token }
       },
       items: items.map(i => i._id),
@@ -413,6 +417,10 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         actorLink: true,
         disposition: 1,
         sight: { enabled: true },
+        displayBars: 40,
+        displayName: 30,
+        bar1: { attribute: "vitality" },
+        bar2: { attribute: "wounds" },
         texture: { src: spec.token }
       },
       items: companionItems.map(i => i._id),
