@@ -5154,7 +5154,8 @@ test("routine attack shows target, action and range while retaining every option
     const uxSource = readFileSync(new URL("../../module/apps/attack-dialog-ux.mjs", import.meta.url), "utf8")
       .replace('"../i18n.mjs"', JSON.stringify(i18nUrl))
       .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
-      .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")));
+      .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
+      .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")));
     await page.evaluate(
       async url => {
         const { enhanceAttackDialog } = await import(url);
