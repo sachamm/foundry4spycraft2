@@ -133,6 +133,7 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
+| FV1-09 | About 45 update patches still write `-=` keys, which Foundry 14 warns about and v16 drops. Undo and `recordReplacementPatch` now use `deletionEntry` / `replacementEntry` in `rules/record-patch.mjs`; move the rest onto them, one file family at a time. | Foundry-expert council, 2026-11-28 | M |
 
 ## Live checks owed
 
