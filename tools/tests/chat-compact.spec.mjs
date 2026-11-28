@@ -17,8 +17,9 @@ const card = `
     <div class="spycraft2 roll-controls"><button type="button" class="sc2-primary-action">Resolve vs Defense 11: hit</button></div>
   </li></ol>`;
 
-async function render(page, { codename = "" } = {}) {
-  await page.setContent(`<style>${systemCss()}</style><div class="theme-light">${card}</div>`);
+async function render(page, { codename = "", flavorExtra = "" } = {}) {
+  const html = card.replace("threat range 18–20.</span>", `threat range 18–20.${flavorExtra}</span>`);
+  await page.setContent(`<style>${systemCss()}</style><div class="theme-light">${html}</div>`);
   await page.evaluate(
     async ({ guidance, compact, codename }) => {
       window.game = {
@@ -73,4 +74,11 @@ test("an attack card shows a short name and one header line, with the notes and 
 test("the header uses the code name when the agent has one", async ({ page }) => {
   await render(page, { codename: "Rook" });
   await expect(page.locator(".message-sender")).toHaveText("Rook");
+});
+
+test("an error stays on the header line as a stamp, and opens Details", async ({ page }) => {
+  await render(page, { flavorExtra: '<br>Missed.<br><span class="spycraft2-error">Error.</span>' });
+  await expect(page.locator(".flavor-text .sc2-card-mark")).toHaveText("Error");
+  await expect(page.locator(".flavor-text .sc2-card-mark")).toHaveClass(/spycraft2-error/);
+  await expect(page.locator(".sc2-card-details")).toHaveAttribute("open", "");
 });
