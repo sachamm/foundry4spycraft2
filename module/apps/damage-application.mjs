@@ -1501,9 +1501,17 @@ export async function applyBlast(message, options = {}) {
     ui.notifications.info(loc`Blockbuster: a contained blast does no extra damage (p.406).`);
     input = { ...input, containedBonus: 0 };
   } else if (cutOff && !Number.isSafeInteger(input.containedBonus)) {
-    const bonus = await new Roll(`${cutOff * 2}d6`).evaluate();
-    await bonus.toMessage({ flavor: loc`Contained blast: ${cutOff} increment(s) cut off (p.343)` });
-    input = { ...input, containedBonus: bonus.total };
+    // One explosion, one bonus: a later application of the same card to more targets uses the dice already rolled.
+    const kept = message.flags?.spycraft2?.containedBlast;
+    if (kept?.increments === cutOff && Number.isSafeInteger(kept.bonus))
+      input = { ...input, containedBonus: kept.bonus };
+    else {
+      const bonus = await new Roll(`${cutOff * 2}d6`).evaluate();
+      await bonus.toMessage({ flavor: loc`Contained blast: ${cutOff} increment(s) cut off (p.343)` });
+      if (!(await markCard(message, "containedBlast", { increments: cutOff, bonus: bonus.total }, { quiet: true })))
+        return refuse(loc`The contained blast's extra damage could not be kept on the card. Try again.`);
+      input = { ...input, containedBonus: bonus.total };
+    }
   }
   input = {
     ...input,

@@ -167,7 +167,7 @@ export async function jointActionDialog() {
       .map(c => `<label><input type="checkbox" name="in-${esc(c.id)}" /> ${esc(name(c))}</label>`)
       .join("")}</fieldset>
     <label><input type="checkbox" name="passed" /> ${loc`The Tactics check succeeded`}</label>
-    ${running.length ? `<label><input type="checkbox" name="end" /> ${loc`End the joint action under way: a check or attack in it failed`}</label>` : ""}`,
+    ${running.length ? `<label><input type="checkbox" name="end" /> ${loc`End the joint action the combatant chosen above is in: a check or attack in it failed`}</label>` : ""}`,
     loc`Record the Joint Action`,
     values => {
       if (values.end) return "";
@@ -182,10 +182,17 @@ export async function jointActionDialog() {
   );
   if (!input) return null;
   if (input.end) {
-    for (const c of running) await c.update({ "flags.spycraft2.-=jointAction": null });
+    // Only the joint action the chosen leader leads, or belongs to: another group's stays.
+    const chosen = combat.combatants.get(input.leader)?.flags?.spycraft2?.jointAction,
+      ending = running.filter(c => {
+        const joint = c.flags.spycraft2.jointAction;
+        return chosen && joint.leader === chosen.leader && joint.round === chosen.round;
+      });
+    if (!ending.length) return refuse(loc`Choose a leader or member of the joint action to end.`);
+    for (const c of ending) await c.update({ "flags.spycraft2.-=jointAction": null });
     await combat.setupTurns?.();
     await say(loc`The joint action ends: the actions still to come in it are lost (p.358).`);
-    return { ended: running.length };
+    return { ended: ending.length };
   }
   const leader = combat.combatants.get(input.leader),
     members = [leader, ...rolled.filter(c => c.id !== input.leader && input[`in-${c.id}`])],

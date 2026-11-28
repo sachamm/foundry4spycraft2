@@ -7,6 +7,7 @@ import { sufferStress } from "../hazards.mjs";
 import { npcIsSpecial } from "../../rules/gc/npc-state.mjs";
 import { readSetting } from "../../settings.mjs";
 
+let settling = Promise.resolve();
 const session = () => String(readSetting("usagePeriods", {})?.session ?? "initial");
 
 /**
@@ -54,29 +55,41 @@ export async function shakeTriumphWitnesses(message) {
   });
   if (!ok) return null;
   const label = loc`Triumph: stress damage to those who saw it`;
-  return withUndo(
-    plan.map(row => row.actor),
-    label,
-    async () => {
-      const lines = [];
-      for (const row of plan) {
-        if (!row.formula) continue;
-        const roll = await new Roll(row.formula).evaluate();
-        await roll.toMessage({
-          speaker: ChatMessage.getSpeaker({ actor: row.actor }),
-          flavor: loc`Stress damage from seeing a Triumph (p.331)`
+  const actors = plan.map(row => row.actor);
+  const settle = () =>
+    withUndo(
+      actors,
+      label,
+      async () => {
+        const lines = [];
+        // Checked again now: another card or another GC may have settled the same Triumph or the same witness since.
+        if (game.messages?.get(message.id)?.flags?.spycraft2?.triumphWitnesses)
+          throw Error(loc`This Triumph's witnesses have already been settled.`);
+        for (const row of triumphWitnessPlan(
+          plan.map(entry => entry.actor),
+          check.actorUuid,
+          session()
+        )) {
+          if (!row.formula) continue;
+          const roll = await new Roll(row.formula).evaluate();
+          await roll.toMessage({
+            speaker: ChatMessage.getSpeaker({ actor: row.actor }),
+            flavor: loc`Stress damage from seeing a Triumph (p.331)`
+          });
+          const note = await sufferStress(row.actor, roll.total, loc`a Triumph`);
+          if (row.special) await row.actor.update({ "flags.spycraft2.triumphStressSession": session() });
+          lines.push(`${esc(row.actor.name)}: ${note}`);
+        }
+        await message.update({ "flags.spycraft2.triumphWitnesses": plan.map(row => row.actor.uuid) });
+        await ChatMessage.create({
+          content: `<div class="spycraft2 chat-note"><p><b>${esc(label)}</b><br>${lines.join("<br>")}</p><p>${loc`Each opponent who saw it makes a Morale check now (pp.147, 331).`}</p></div>`,
+          whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id)
         });
-        const note = await sufferStress(row.actor, roll.total, loc`a Triumph`);
-        if (row.special) await row.actor.update({ "flags.spycraft2.triumphStressSession": session() });
-        lines.push(`${esc(row.actor.name)}: ${note}`);
-      }
-      await message.update({ "flags.spycraft2.triumphWitnesses": plan.map(row => row.actor.uuid) });
-      await ChatMessage.create({
-        content: `<div class="spycraft2 chat-note"><p><b>${esc(label)}</b><br>${lines.join("<br>")}</p><p>${loc`Each opponent who saw it makes a Morale check now (pp.147, 331).`}</p></div>`,
-        whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id)
-      });
-      return lines;
-    },
-    () => ({ cardMarks: [{ messageId: message.id, key: "triumphWitnesses" }] })
-  );
+        return lines;
+      },
+      () => ({ cardMarks: [{ messageId: message.id, key: "triumphWitnesses" }] })
+    );
+  // One settlement at a time on this client; each one rereads who is still owed stress before it rolls.
+  const run = (settling = settling.catch(() => null).then(settle));
+  return run;
 }
