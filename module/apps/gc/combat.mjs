@@ -228,8 +228,7 @@ export async function jointActionDialog() {
       (combat.turns ?? []).map(c => c.id),
       underWay ? ending.map(c => c.id) : []
     );
-    if (turn.index >= 0 && turn.index !== combat.turn)
-      await combat.update({ turn: turn.index }, { spycraft2KeepTurn: true, turnEvents: false });
+    if (turn.index >= 0 && turn.index !== combat.turn) await combat.update({ turn: turn.index }, KEEP_TURN);
     actingIn.set(combat.id, combat.combatant?.id ?? null);
     if (turn.handed) await turnStart(combat, combat.combatant);
     await say(
@@ -974,6 +973,13 @@ const actingIn = new Map(),
  * would pass to whoever now stands in the old place. Unless the acting character stepped down on purpose, the
  * lead GM points the turn back at the same character.
  */
+/**
+ * How the turn is moved onto a combatant after the order changed. The core fight re-reads its turn locally from the
+ * combatant it last started, so the stored turn number may already equal the one wanted while the fight still
+ * shows the old combatant: the update is always written (diff false), never dropped as unchanged.
+ */
+const KEEP_TURN = { spycraft2KeepTurn: true, turnEvents: false, diff: false };
+
 /** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
 const handOvers = new Map();
 export async function holdHandOver(combat) {
@@ -985,7 +991,7 @@ export async function holdHandOver(combat) {
   if (!combat.started || combat.combatant?.id === pending.id) return null;
   const want = combat.turns?.findIndex?.(entry => entry.id === pending.id) ?? -1;
   if (want < 0) return null;
-  return combat.update({ turn: want }, { spycraft2KeepTurn: true, turnEvents: false });
+  return combat.update({ turn: want }, KEEP_TURN);
 }
 
 export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
@@ -1001,8 +1007,7 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
       next = combat.turns?.[handOverTurn] ?? null;
     // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
     if (next && next.id === delayer) {
-      if (combat.turn !== handOverTurn)
-        await combat.update({ turn: handOverTurn }, { spycraft2KeepTurn: true, turnEvents: false });
+      if (combat.combatant?.id !== delayer) await combat.update({ turn: handOverTurn }, KEEP_TURN);
       actingIn.set(combat.id, combat.combatant?.id ?? null);
       return null;
     }
@@ -1016,8 +1021,8 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     for (let attempt = 0; attempt < 3 && nextId; attempt++) {
       combat.setupTurns?.();
       const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
-      if (want < 0 || combat.turn === want) break;
-      await combat.update({ turn: want }, { spycraft2KeepTurn: true, turnEvents: false });
+      if (want < 0 || (combat.turn === want && combat.combatant?.id === nextId && attempt > 0)) break;
+      await combat.update({ turn: want }, KEEP_TURN);
       await new Promise(resolve => setTimeout(resolve, 60));
     }
     actingIn.set(combat.id, combat.combatant?.id ?? null);
@@ -1029,7 +1034,7 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     return null;
   }
   if (index === combat.turn) return null;
-  return combat.update({ turn: index }, { spycraft2KeepTurn: true, turnEvents: false });
+  return combat.update({ turn: index }, KEEP_TURN);
 }
 
 /**
