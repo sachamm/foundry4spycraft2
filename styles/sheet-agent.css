@@ -32,6 +32,10 @@
   scrollbar-gutter: stable;
   padding-right: 6px;
 }
+/* A field focused under the Skills table's sticky header scrolls clear of it. */
+.spycraft2.sheet.agent .window-content > .tab:has(.skills-table) {
+  scroll-padding-top: 3em;
+}
 
 /* ---------- Rail ---------- */
 .spycraft2.sheet.agent .sheet-rail {

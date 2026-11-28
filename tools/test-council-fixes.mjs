@@ -328,7 +328,7 @@ test("cover chosen at Resolve raises the Defense and a miss it alone caused hits
     }
   });
   assert.match(note, /Defense 17 \(with One-half \(1\/2\) cover, \+4\)/);
-  assert.match(note, /hits the cover/);
+  assert.match(note, /the cover takes the shot/);
 });
 
 test("a sheet opens where this user last left one, fitted to the window", () => {

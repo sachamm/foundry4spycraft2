@@ -2112,7 +2112,7 @@ function deriveSkillTotals(state) {
         order: 29,
         always: true,
         error: true,
-        over: ranks - skillMaxRanks,
+        // Ranks past a maximum are a pick to fix, not points spent: they are not added to the overspend.
         tab: "skills",
         text: loc`${sd.name} is over its rank maximum (${ranks} / ${skillMaxRanks}): remove ${ranks - skillMaxRanks}.`
       });
@@ -2244,7 +2244,12 @@ function deriveFeatSlots(state) {
   for (const [t, s] of Object.entries(spent)) if (!(t in cfg.featTrees)) overflow += s;
   sys.feats = { any: { slots: slots.any, spent: overflow, remaining: slots.any - overflow }, trees, replacementGrants };
   if (campaignAllocation.replacements.length) sys.feats.campaignReplacements = campaignAllocation.replacements;
-  if (overflow > slots.any) warnings.push(loc`${overflow - slots.any} more feat(s) taken than available.`);
+  if (overflow > slots.any) {
+    const text = loc`${overflow - slots.any} more feat(s) taken than available.`;
+    warnings.push(text);
+    // An overspend is a step to put right: it keeps the feats step open.
+    todo.push({ order: 40, tab: "feats", error: true, over: overflow - slots.any, always: true, text });
+  }
   const unusedTree = Object.entries(trees)
     .filter(([, v]) => v.slots > v.spent + (v.lent ?? 0))
     .map(([t, v]) => `${v.slots - v.spent - (v.lent ?? 0)} ${cfg.featTrees[t]}`);
@@ -2284,8 +2289,11 @@ function deriveProficiencies(state) {
     B
   } = state;
   const { available: profAvail, used: profUsed } = sys.proficiencyPicks;
-  if (profUsed > profAvail)
-    warnings.push(loc`${profUsed - profAvail} more weapon proficiencies/fortes than available.`);
+  if (profUsed > profAvail) {
+    const text = loc`${profUsed - profAvail} more weapon proficiencies/fortes than available.`;
+    warnings.push(text);
+    todo.push({ order: 50, tab: "training", error: true, over: profUsed - profAvail, always: true, text });
+  }
   if (profUsed < profAvail)
     todo.push({
       order: 50,
@@ -2544,7 +2552,11 @@ function deriveWealthAndGear(state) {
   for (const key of Object.keys(picks)) picks[key].spent += reservedAllocations[key] ?? 0;
   for (const [g, v] of Object.entries(picks)) {
     v.remaining = v.available - v.spent;
-    if (v.remaining < 0) warnings.push(loc`Mission gear: ${-v.remaining} ${g} pick(s) over the limit.`);
+    if (v.remaining < 0) {
+      const text = loc`Mission gear: ${-v.remaining} ${g} pick(s) over the limit.`;
+      warnings.push(text);
+      todo.push({ order: 61, tab: "gear", error: true, over: -v.remaining, always: true, text });
+    }
   }
   sys.gearPicks = picks;
   // An agent who owns no weapon and no armor is not ready to play, though gear is never forced on anyone.

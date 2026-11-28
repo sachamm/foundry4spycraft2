@@ -1929,13 +1929,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       if (typeof source === "string" && source) data.system.acquisitionSource = source;
       return this.actor.createEmbeddedDocuments("Item", [data]);
     }
-    if (item.type === "origin") {
+    if (item.type === "origin" && item.parent !== this.actor) {
+      // The old talent or specialty goes only once the new one is on the sheet, so a failed drop loses nothing.
       const old = this.actor.items.filter(i => i.type === "origin" && i.system.originType === item.system.originType);
-      if (old.length)
+      const made = await super._onDropItem(event, item);
+      const added = Array.isArray(made) ? made.length > 0 : !!made;
+      if (old.length && added)
         await this.actor.deleteEmbeddedDocuments(
           "Item",
-          old.map(i => i.id)
+          old.map(i => i.id).filter(id => this.actor.items.has(id))
         );
+      return made;
     }
     return super._onDropItem(event, item);
   }

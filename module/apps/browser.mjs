@@ -424,6 +424,15 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         owned: owned.has(e.name.toLowerCase()),
         locked:
           (UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) && owned.has(e.name.toLowerCase()),
+        // What pressing Add does to something already owned: a class gains a level, anything else is added again.
+        ...(owned.has(e.name.toLowerCase())
+          ? {
+              addLabel:
+                this.itemType === "class"
+                  ? game.i18n.format("SPYCRAFT.Browser.AddLevelIn", { name: e.name })
+                  : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
+            }
+          : {}),
         qualified: check.ok,
         unmet: check.unmet.join("; "),
         prereq: req ? describe(req) : "",
@@ -589,14 +598,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
       return this.close();
     } else {
-      if (doc.type === "origin") {
-        const old = this.actor.items.filter(i => i.type === "origin" && i.system.originType === doc.system.originType);
-        if (old.length)
-          await this.actor.deleteEmbeddedDocuments(
-            "Item",
-            old.map(i => i.id)
-          );
-      }
+      // A new talent or specialty replaces the old one only once it is on the sheet, so a failed add loses nothing.
+      const old =
+        doc.type === "origin"
+          ? this.actor.items.filter(i => i.type === "origin" && i.system.originType === doc.system.originType)
+          : [];
       const data = doc.toObject();
       delete data._id;
       // Where it came from, as a drag from the compendium records it: rules refresh matches the item by this.
@@ -606,7 +612,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
         data.system.acquisitionSource = this.filters.acquisitionSource;
       }
-      await this.actor.createEmbeddedDocuments("Item", [data]);
+      const made = await this.actor.createEmbeddedDocuments("Item", [data]);
+      if (old.length && made?.length)
+        await this.actor.deleteEmbeddedDocuments(
+          "Item",
+          old.map(i => i.id)
+        );
     }
     ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
     // A talent or specialty is a single choice, so the browser closes once it is made.

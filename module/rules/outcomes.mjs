@@ -134,9 +134,11 @@ export function checkFlavor(check) {
   if (known)
     notes.push(
       check.checkKind === "attack"
-        ? check.successConfirmed
-          ? loc`Hit.`
-          : loc`Missed.`
+        ? check.attackResolution?.hitsCover && !check.attackResolution.hit
+          ? loc`The cover took the shot.`
+          : check.successConfirmed
+            ? loc`Hit.`
+            : loc`Missed.`
         : check.successConfirmed
           ? loc`Succeeded.`
           : loc`Failed.`

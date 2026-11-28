@@ -120,6 +120,18 @@ export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", themeSystemDialog);
   Hooks.on("renderDialogV2", rememberOpener);
   Hooks.on("closeDialogV2", returnFocusToOpener);
+  // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
+  globalThis.document?.addEventListener?.(
+    "toggle",
+    event => {
+      const details = event.target;
+      if (!details?.matches?.("details")) return;
+      const element = details.closest(".spycraft2.application.sc2-dialog");
+      const app = element && globalThis.foundry?.applications?.instances?.get?.(element.id);
+      app?.setPosition?.({ height: "auto" });
+    },
+    { capture: true }
+  );
   globalThis.document?.addEventListener?.(
     "focusin",
     event => {

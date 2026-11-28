@@ -1176,10 +1176,21 @@ export async function applyDamage(message, options = {}) {
   const source = loc`${weapon?.name ?? loc`Damage`} (${message.id ?? "roll"})`;
   const weaponProficiency = check.weaponProficiency ?? attack?.weaponProficiency ?? weapon?.system?.proficiency ?? "";
   const specialistDR = specialistDefense(target.system, weaponProficiency).damageReduction;
+  // A Called Shot's hit ignores the damage reduction of the target's armor and gear (p.355), on its own target.
+  const calledShot =
+    !!attack?.attackContext?.calledShot &&
+    (!attack.attackContext.targetActorUuid || attack.attackContext.targetActorUuid === target.uuid);
+  let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
+  if (calledShot)
+    try {
+      baseDR = Math.min(baseDR, drWithoutWornArmor(target.system, attackKind, weaponProficiency));
+    } catch {
+      // A target whose other protection cannot be told apart keeps its full reduction; the GC reviews it.
+    }
   const hit = {
     campaignStressAdjusted: kind === "stress" && profile.campaignStressAdjusted === true,
     damage,
-    dr: drForAttack(target.system, attackKind, weaponProficiency),
+    dr: baseDR,
     armorPiercing,
     armorPiercingAll,
     critical
@@ -1891,7 +1902,9 @@ rollPipeline.register({
     }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
     const resolved = damageCardTarget(check),
-      targeted = resolved ? [] : targetedForDamage(),
+      // Map targets stand in only for whoever rolled the card: another viewer's targets say nothing about this shot.
+      rolledHere = !message.author || message.author.id === game.user?.id,
+      targeted = resolved || !rolledHere ? [] : targetedForDamage(),
       named = resolved ?? (targeted.length === 1 ? targeted[0] : null);
     // What a one-press apply takes as given, so the player knows when to open the full dialog instead.
     const assumes = loc`Applies the rolled damage as the card shows it, with the target's armor and no further boost. To change any of that, use Apply damage to a target.`;

@@ -120,7 +120,11 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}
     if (start) started = true;
     const error = !!open?.firstError;
     // "Over budget" is said only of spending; any other problem says how many things need fixing.
-    const overLabel = open?.over ? loc`over by ${open.over}` : "";
+    const overLabel = open?.over
+      ? open.fixes
+        ? loc`over by ${open.over}, ${open.fixes} more to fix`
+        : loc`over by ${open.over}`
+      : "";
     const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
     const blocked = !open && classOpen && index > classAt;
     const done = !open && !!step.tab && !blocked;
