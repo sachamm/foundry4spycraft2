@@ -134,15 +134,16 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
     }
     if (allowed(actor) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
   }
-  const add = actor => {
-    if (allowed(actor) && canSee(actor) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
+  const add = (actor, shown = false) => {
+    if (allowed(actor) && (shown || canSee(actor)) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
   };
-  // The fight in view, then any other fight on the scene in view: a fight on another scene is not offered.
+  // The fight in view, then any other fight on the scene in view: a fight on another scene is not offered. A
+  // combatant the tracker shows is listed even out of this character's sight, as the Attack dialog lists it.
   const sceneId = globalThis.canvas?.scene?.id ?? null;
-  for (const turn of game.combat?.turns ?? []) add(turn.actor);
+  for (const turn of game.combat?.turns ?? []) add(turn.actor, turn.hidden !== true);
   for (const combat of values(game.combats))
     if (!sceneId || !combat.scene || combat.scene.id === sceneId)
-      for (const turn of combat.turns ?? []) add(turn.actor);
+      for (const turn of combat.turns ?? []) add(turn.actor, turn.hidden !== true);
   // Tokens on the scene in view, then characters with no token there, which are marked as not on the scene.
   for (const token of values(globalThis.canvas?.scene?.tokens)) add(token.actor);
   // A sidebar actor whose unlinked token copies are already listed is the template for those copies, not another
