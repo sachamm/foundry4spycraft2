@@ -274,6 +274,9 @@ export function cardBoostRefusal(card, boost) {
   if (!check) return loc`That roll card is gone, so its boost cannot be taken back.`;
   if (check.resolved || check.superseded || check.attackResolution || check.criticalSuccess || check.criticalFailure)
     return loc`That roll has been settled since, so its boost stays. Correct the outcome by hand.`;
+  // Confirming works the outcome out from the boosted total, so the boost can no longer come off on its own.
+  if ("confirmed" in (boost.before ?? {}) && (check.successConfirmed ?? null) !== boost.before.confirmed)
+    return loc`That result was confirmed since, so its boost stays. Correct the outcome by hand.`;
   if (
     (check.gcBoosts ?? []).length !== (boost.after?.count ?? 0) ||
     (check.boostTotal ?? 0) !== boost.after?.boostTotal
@@ -520,6 +523,12 @@ async function undoRecord(message, record) {
       throw Error(
         loc`Only the latest Defense die on this still-pending attack can be undone. Undo later dice first; completed outcomes need GC review.`
       );
+  }
+  // A mark that only makes sense on an open card (a declined critical hit) stays once the roll is settled.
+  for (const mark of record.cardMarks ?? []) {
+    const settled = mark?.whileOpen ? game.messages?.get(mark.messageId)?.flags?.spycraft2 : null;
+    if (settled?.resolved || settled?.superseded || settled?.attackResolution)
+      throw Error(loc`That roll has been settled since, so this step stays. Correct the outcome by hand.`);
   }
   // A GC boost comes off its card only while the card still stands as the boost left it.
   if (record.cardBoost && game.user.isGM) {
@@ -783,7 +792,13 @@ async function undoRecord(message, record) {
     // Set again by a later step since: that step's mark stays.
     if ("left" in mark && mark.left !== undefined && !same(holder?.[last], mark.left)) continue;
     if (holder?.[last] !== undefined)
-      await marked.update({ [`flags.spycraft2.${[...keys, `-=${last}`].join(".")}`]: null }).catch(() => null);
+      await marked
+        .update({
+          [`flags.spycraft2.${[...keys, `-=${last}`].join(".")}`]: null,
+          // A mark that changed the card's heading line puts the earlier line back with it.
+          ...(typeof mark.flavor === "string" ? { flavor: mark.flavor } : {})
+        })
+        .catch(() => null);
   }
   // A save the step called for is closed: the damage it would follow from has been taken back.
   for (const id of record.closeSaves ?? []) {

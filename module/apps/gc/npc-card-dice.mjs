@@ -86,6 +86,7 @@ export async function gcBoostCard(message, actor) {
       capped: check.capped ?? false,
       potentialTriumph: check.potentialTriumph ?? false,
       gcBoosts: [...(check.gcBoosts ?? [])],
+      confirmed: check.successConfirmed ?? null,
       flavor: message.flavor
     },
     boostTotal = (check.boostTotal ?? 0) + result.die.total,

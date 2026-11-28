@@ -41,6 +41,7 @@ import { assertDamageNotStarted } from "./damage-hits.mjs";
 import { openingRound } from "../../rolls/chat-controls.mjs";
 import { finishGearAcquisition } from "../../apps/gear-acquisition.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
+import { undoHook } from "../undo-hook.mjs";
 import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { spendProfile } from "../../rules/gc/npc-state.mjs";
@@ -734,9 +735,23 @@ export const ActorOutcomes = Base =>
         await message.update({ "flags.spycraft2.criticalDeclined": next.criticalDeclined, flavor: checkFlavor(next) });
         return next;
       };
-      return useGC
-        ? spendGCDice(1, record, { purpose: loc`Bloodbath: critical hit declined`, messageUuid: message.uuid })
-        : this.spendActionDice(1, record);
+      // The Undo note returns the die and clears the mark, so a mistaken press costs nothing.
+      const flavor = message.flavor;
+      return undoHook.run(
+        useGC ? [] : [this],
+        loc`Bloodbath: ${this.name} declined the critical hit`,
+        () =>
+          useGC
+            ? spendGCDice(1, record, { purpose: loc`Bloodbath: critical hit declined`, messageUuid: message.uuid })
+            : this.spendActionDice(1, record),
+        result =>
+          result
+            ? {
+                gcDice: useGC ? 1 : 0,
+                cardMarks: [{ messageId: message.id, key: "criticalDeclined", flavor, whileOpen: true }]
+              }
+            : {}
+      );
     }
 
     /** The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow. */

@@ -393,6 +393,9 @@ test("a GC boost comes off its card only while the card stands as the boost left
   assert.match(cardBoostRefusal(card({ attackResolution: { hit: true } }), boost), /settled/);
   assert.match(cardBoostRefusal(card({ resolved: true }), boost), /settled/);
   assert.match(cardBoostRefusal(card({ boostTotal: 9, gcBoosts: [5, 4] }), boost), /later boost/);
+  const unconfirmed = { ...boost, before: { confirmed: null } };
+  assert.equal(cardBoostRefusal(card({}), unconfirmed), "");
+  assert.match(cardBoostRefusal(card({ successConfirmed: true }), unconfirmed), /confirmed since/);
 });
 
 test("a record written in the new scene is found on a sidebar actor or a token's actor", async () => {
