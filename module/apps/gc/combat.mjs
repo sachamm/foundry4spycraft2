@@ -1326,11 +1326,19 @@ export async function delayCombatant(combatant, counts = null) {
   if (times === null) {
     // The GC names the Count to act on; the ones still to come this round are listed to choose from.
     const now = combatant.initiative ?? 0,
-      later = (combatant.parent?.turns ?? []).filter(
-        other => other.id !== combatant.id && Number.isFinite(other.initiative) && other.initiative < now
-      ),
-      floor = GC_DATA.core.fluidInitiative.delayFloor,
-      suggested = Math.max(floor, later.length ? later[0].initiative - 1 : now - 1);
+      turns = combatant.parent?.turns ?? [],
+      at = turns.findIndex(other => other.id === combatant.id),
+      // Those still to act are the ones after this character in the order (ties included), standing ones only.
+      later = turns
+        .slice(at + 1)
+        .filter(other => other.id !== combatant.id && !other.isDefeated && Number.isFinite(other.initiative)),
+      // The lowest Count this Delay can reach this round: never below the floor, nor past the round's Delay uses.
+      floor = (() => {
+        for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
+          if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return count;
+        return now - 1;
+      })(),
+      suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
       title: loc`Delay: ${combatant.name}`,
