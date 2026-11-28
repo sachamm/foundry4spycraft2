@@ -683,3 +683,9 @@
 .spycraft2.sheet.agent .sc2-nonlethal-meter.pending b {
   color: var(--sc2-danger);
 }
+
+/* A control that is unavailable but stays reachable, so the reason in its tooltip can be read. */
+.spycraft2.sheet.agent button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: help;
+}

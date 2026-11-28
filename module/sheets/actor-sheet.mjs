@@ -766,7 +766,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       useIntelTemporaryFeats(event, target) {
         return this.actor.useIntelTemporaryFeats(target.dataset.resource);
       },
-      boostDefense() {
+      boostDefense(event, target) {
+        // Unavailable, the button stays reachable so its reason can be read: a press says it.
+        if (target?.getAttribute?.("aria-disabled") === "true") {
+          ui.notifications.info(target.dataset.tooltip || loc`Boost Defense is not available now.`);
+          return null;
+        }
         return this.actor.boostDefenseWithActionDie();
       },
       async endTurn() {

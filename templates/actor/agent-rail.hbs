@@ -91,8 +91,7 @@
       <button type="button"
         class="sc2-action"
         data-sc2-display="both"
-        data-action="boostDefense" {{#unless defenseBoost.available}}disabled{{/unless}}
-       
+        data-action="boostDefense" {{#unless defenseBoost.available}}aria-disabled="true"{{/unless}}
           data-tooltip="{{#if defenseBoost.reason}}{{defenseBoost.reason}}{{else}}{{localize 'SPYCRAFT.Template.ActorAgentHeader.BoostDefenseWithAnActionDie'}}{{/if}}">{{localize "SPYCRAFT.Template.ActorAgentHeader.Defense"}}</button>
       {{#if defenseBoost.active}}<span class="sc2-chip" role="status">{{defenseBoost.active}}</span>{{/if}}
       {{#if dying}}<button type="button" data-sc2-display="both" data-action="rollDying" class="bad sc2-action">{{playLabels.dying}}</button>{{/if}}

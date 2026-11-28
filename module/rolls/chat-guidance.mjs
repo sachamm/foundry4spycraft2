@@ -93,6 +93,13 @@ export function renderCheckGuidance(message, check, html, user) {
   icon.setAttribute("aria-hidden", "true");
   title.append(icon, document.createTextNode(` ${guidance.title}`));
   if (guidance.change) {
+    // The big number on the card is the total that counts now; the dice's own total stays in its tooltip.
+    const total = content.querySelector(".dice-total");
+    if (total && Number.isFinite(check.effectiveTotal) && total.dataset.sc2Rolled === undefined) {
+      total.dataset.sc2Rolled = total.textContent.trim();
+      total.textContent = String(check.effectiveTotal);
+      total.dataset.tooltip = loc`Rolled ${check.rawTotal}; now ${check.effectiveTotal}`;
+    }
     const change = document.createElement("span");
     change.className = "sc2-guide-change";
     change.textContent = guidance.change;
