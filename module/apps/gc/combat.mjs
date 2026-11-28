@@ -187,6 +187,9 @@ export async function jointActionDialog() {
         included = rolled.filter(c => c.id !== values.leader && values[`in-${c.id}`]),
         plan = jointActionPlan(leader?.actor?.system?.abilities?.cha?.mod, included.length);
       if (plan.none) return loc`Tick at least one teammate or ally to include.`;
+      const busy = [leader, ...included].filter(c => running.includes(c));
+      if (busy.length)
+        return loc`${busy.map(name).join(", ")}: already in a joint action. End that one first, or wait until its round is over.`;
       if (plan.over) return loc`${name(leader)} may include ${plan.limit} at most (Charisma modifier + 1).`;
       if (!values.passed) return loc`Tick the box once the Tactics check, DC ${plan.dc}, has succeeded.`;
       return "";

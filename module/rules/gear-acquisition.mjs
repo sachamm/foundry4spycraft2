@@ -395,9 +395,15 @@ export function gearAcquisitionPlan(
   if (!PICK_CATEGORIES.includes(category) || category === "CHA" || (!categoryConfirmed && !benefit?.outsideFaction))
     throw new Error(loc`Confirm the item’s equipment category and Faction availability.`);
   const allowed = system.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
-  if (!freePick && (pick === "CHA" ? !allowed.includes(category) : pick !== category))
-    throw new Error(loc`The Reserve pick must match the requested category and affiliation restrictions.`);
-  if (!freePick && pick === "CHA" && (record.charismaPicks?.[category] ?? 0) < 1)
+  // The pick that pays: the item's own category, or a Gadget pick while Historical makes it a gadget (p.407).
+  const payCategory = era.gadget ? "G" : category;
+  if (!freePick && (pick === "CHA" ? !allowed.includes(payCategory) : pick !== payCategory))
+    throw new Error(
+      era.gadget
+        ? loc`Not yet introduced in the campaign year, so this Request is paid for with a Gadget pick (Historical, p.407).`
+        : loc`The Reserve pick must match the requested category and affiliation restrictions.`
+    );
+  if (!freePick && pick === "CHA" && (record.charismaPicks?.[payCategory] ?? 0) < 1)
     throw new Error(
       loc`No Charisma Reserve pick remains in this category; its category was fixed during the Intel Phase.`
     );
@@ -459,7 +465,7 @@ export function gearAcquisitionPlan(
           ...record,
           charismaPicks:
             pick === "CHA"
-              ? { ...record.charismaPicks, [category]: record.charismaPicks[category] - 1 }
+              ? { ...record.charismaPicks, [payCategory]: record.charismaPicks[payCategory] - 1 }
               : record.charismaPicks,
           picks: { ...record.picks, [pick]: record.picks[pick] - 1 },
           spent: { ...record.spent, [pick]: (record.spent?.[pick] ?? 0) + 1 }

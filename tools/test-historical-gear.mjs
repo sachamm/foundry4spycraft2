@@ -64,7 +64,7 @@ const requester = caliber => ({
   missionReserves: {
     epoch: "m",
     caliber,
-    picks: { R: 1 },
+    picks: { R: 1, G: 1 },
     charismaPicks: {},
     spent: {},
     common: 0,
@@ -89,7 +89,10 @@ const request = {
 
 test("a Request for an item not yet introduced costs, and is checked at, the gadget's Caliber (p.407)", () => {
   inYear(1962, () => {
-    const plan = gearAcquisitionPlan(requester(3), request);
+    assert.throws(() => gearAcquisitionPlan(requester(3), request), /paid for with a Gadget pick/);
+    const plan = gearAcquisitionPlan(requester(3), { ...request, pick: "G" });
+    assert.equal(plan.pick, "G");
+    assert.equal(plan.category, "R", "the item keeps its own category");
     assert.equal(plan.caliber, 3);
     assert.equal(plan.ownCaliber, 2);
     assert.equal(plan.historicalGadget, true);

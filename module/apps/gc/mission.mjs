@@ -638,12 +638,14 @@ export async function missionDrafts() {
   if (input.step === "save") {
     const name = String(input.name).trim(),
       // The same name again replaces that draft, so a plan can be kept as it grows.
-      id = rows.find(([, draft]) => draft.name === name)?.[0] ?? foundry.utils.randomID();
-    await setMissionDrafts({ ...drafts, [id]: { name, savedAt: Date.now(), plan: missionPlan(mission) } });
+      // The list is read again: another dialog may have kept or deleted a draft while this one was open.
+      now = getMissionDrafts(),
+      id = Object.entries(now).find(([, draft]) => draft.name === name)?.[0] ?? foundry.utils.randomID();
+    await setMissionDrafts({ ...now, [id]: { name, savedAt: Date.now(), plan: missionPlan(getMission()) } });
     ui.notifications.info(loc`${name} is kept as a draft.`);
     return { saved: id };
   }
-  const draft = drafts[input.draft];
+  const draft = getMissionDrafts()[input.draft];
   if (!draft) return refuse(loc`That draft is no longer there.`);
   if (input.step === "delete") {
     const ok = await confirmStep(
@@ -655,7 +657,7 @@ export async function missionDrafts() {
       }
     );
     if (!ok) return null;
-    const { [input.draft]: _gone, ...rest } = drafts;
+    const { [input.draft]: _gone, ...rest } = getMissionDrafts();
     await setMissionDrafts(rest);
     return { deleted: input.draft };
   }
@@ -673,6 +675,7 @@ export async function missionDrafts() {
   // Read again: another GC may have started the mission while the question was open.
   if (getMission().active || getMission().ended)
     return refuse(loc`A mission was started meanwhile, so the draft was not loaded.`);
+  if (!getMissionDrafts()[input.draft]) return refuse(loc`That draft is no longer there.`);
   await setMission({
     ...missionPlan(draft.plan),
     name: draft.plan?.name || draft.name,
