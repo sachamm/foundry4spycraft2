@@ -49,7 +49,7 @@ import { npcIsSpecial } from "./npc-play.mjs";
 import { markAntagonistsFaced } from "./mission.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
-import { postUndo, withUndo } from "../undo.mjs";
+import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
@@ -993,6 +993,22 @@ export async function holdHandOver(combat) {
   if (want < 0) return null;
   return combat.update({ turn: want }, KEEP_TURN);
 }
+
+/**
+ * Undo of a Delay: the turn goes back to the character who delayed, once its Count is back, and no hand-over still
+ * under way moves it on again.
+ */
+export async function restoreActingTurn(combat, combatantId) {
+  if (!combat?.started || !combatantId) return null;
+  handOvers.delete(combat.id);
+  actingIn.set(combat.id, combatantId);
+  combat.setupTurns?.();
+  const index = combat.turns?.findIndex?.(entry => entry.id === combatantId) ?? -1;
+  if (index < 0) return null;
+  return combat.update({ turn: index }, KEEP_TURN);
+}
+
+turnRestorer.run = restoreActingTurn;
 
 export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
   if (!combat?.started || settling.has(combat.id)) return null;

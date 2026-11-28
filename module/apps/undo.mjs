@@ -10,6 +10,7 @@ import { readSetting } from "../settings.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { setDamageUndo } from "../documents/actor/damage-applications.mjs";
 import { undoHook } from "../documents/undo-hook.mjs";
+import { deletionEntry, replacementEntry } from "../rules/record-patch.mjs";
 
 // An empty record is a value too: without it, a record the step created could not be told from one it filled.
 const leaf = value => value === null || typeof value !== "object" || Array.isArray(value) || !Object.keys(value).length;
@@ -213,14 +214,15 @@ export function poolsGivenBack(entry, actor) {
 
 /** The update that puts one character back. A path that did not exist before is removed. */
 export function restoreUpdate(entry) {
-  const update = {},
-    keyed = (path, mark) => {
-      const cut = path.lastIndexOf(".");
-      return `${path.slice(0, cut + 1)}${mark}${path.slice(cut + 1)}`;
-    };
-  for (const [path, value] of pairs(entry.restore))
-    update[(entry.whole ?? []).includes(path) ? keyed(path, "==") : path] = value;
-  for (const path of entry.unset ?? []) update[keyed(path, "-=")] = null;
+  const update = {};
+  for (const [path, value] of pairs(entry.restore)) {
+    const [key, next] = (entry.whole ?? []).includes(path) ? replacementEntry(path, value) : [path, value];
+    update[key] = next;
+  }
+  for (const path of entry.unset ?? []) {
+    const [key, gone] = deletionEntry(path);
+    update[key] = gone;
+  }
   return update;
 }
 
@@ -305,6 +307,7 @@ export function postUndo(
     missionRow = null,
     placedTokens = null,
     combatSurprise = null,
+    combatTurn = null,
     closeSaves = null,
     missionCaliber = null,
     nextScene = null,
@@ -343,6 +346,7 @@ export function postUndo(
           missionRow,
           placedTokens,
           combatSurprise,
+          combatTurn,
           closeSaves,
           missionCaliber,
           nextScene,
@@ -352,6 +356,9 @@ export function postUndo(
     }
   });
 }
+
+/** Puts a fight's turn back on a combatant; the combat tracker code fills it in (it imports this file, not the reverse). */
+export const turnRestorer = { run: null };
 
 const running = new Set();
 const chatDocument = uuid => {
@@ -599,7 +606,12 @@ async function undoRecord(message, record) {
           continue;
         }
         if (key === "defeated" || key === "initiative") change[key] = was[key];
-        else change[was[key] ? `flags.spycraft2.==${key}` : `flags.spycraft2.-=${key}`] = was[key];
+        else {
+          const [mark, value] = was[key]
+            ? replacementEntry(`flags.spycraft2.${key}`, was[key])
+            : deletionEntry(`flags.spycraft2.${key}`);
+          change[mark] = value;
+        }
       }
       if (moved)
         ui.notifications.warn(
@@ -754,6 +766,18 @@ async function undoRecord(message, record) {
       await fight
         .update({ "flags.spycraft2.surprise": surprise.was ?? null })
         .catch(error => ui.notifications.warn(loc`The surprise round was not put back: ${error.message}`));
+  }
+  // A Delay: once the Count is back, the turn goes back to the one who delayed, in the same round only.
+  const turn = record.combatTurn;
+  if (turn?.combat && game.user.isGM) {
+    const fight = game.combats?.get(turn.combat);
+    if (!fight?.started || fight.round !== turn.round)
+      ui.notifications.warn(loc`The fight has moved on since, so the turn was left where it is.`);
+    else {
+      await Promise.resolve(turnRestorer.run?.(fight, turn.combatant)).catch(error =>
+        ui.notifications.warn(loc`The turn was not put back: ${error.message}`)
+      );
+    }
   }
   // Tokens Add NPC placed come off their scene, and with them the combatants they joined as; other tokens stay.
   const placed = record.placedTokens;

@@ -382,7 +382,12 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       }),
       actingDelay: guard((event, target) => {
         const acting = actingCombatant(target);
-        return acting && withUndo([acting.actor], loc`Delay: ${acting.name}`, () => combat.delayCombatant(acting));
+        return (
+          acting &&
+          withUndo([acting.actor], loc`Delay: ${acting.name}`, () => combat.delayCombatant(acting), {
+            combatTurn: { combat: acting.parent?.id, combatant: acting.id, round: acting.parent?.round }
+          })
+        );
       }),
       actingReady: guard((event, target) => {
         const acting = actingCombatant(target);
