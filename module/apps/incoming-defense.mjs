@@ -82,6 +82,7 @@ export async function checkIncomingDefense(actor, known = {}) {
       ? loc`${actor.name}'s Defense is ${actor.system.defense.total} as the sheet stands, with current conditions and class benefits. Press the button to check it as it is; open Cover only when this attack is affected by it.`
       : loc`Check Defense for one incoming attack. Current conditions and class benefits apply.`,
     ok: loc`Check Defense`,
+    focusOk: true,
     fields: [
       raw(
         actor.system.weaponSpecialist?.abilities?.includes("Foibles")

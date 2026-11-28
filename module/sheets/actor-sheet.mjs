@@ -1650,6 +1650,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     installResolutionGuide(this.element.querySelector(".play-dashboard"), "play");
+    // A keyboard user lands in the sheet, on the next setup step while the agent is being built.
+    if (options.isFirstRender) {
+      const start =
+        this.element.querySelector('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
+        this.element.querySelector('[data-action="setupTask"].sc2-primary-action');
+      const doc = this.element.ownerDocument;
+      if (start && (!doc.activeElement || doc.activeElement === doc.body)) start.focus({ preventScroll: true });
+    }
+    // A new contact or subplot row takes the focus on its first field.
+    if (this._focusNewRow) {
+      const key = this._focusNewRow;
+      this._focusNewRow = null;
+      const fields = this.element.querySelectorAll(
+        `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
+      );
+      fields[fields.length - 1]?.focus();
+    }
   }
 
   async _preparePartContext(partId, context, options) {
@@ -1874,7 +1891,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollVitality(Number(target.dataset.index));
   }
   /** Jump from a to-do entry to the tab where it gets resolved. */
-  static async #onTodo(event, target) {
+  static async #onTodo(event, target, { focus = true } = {}) {
     const { tab, skillLevel } = target.dataset;
     if (skillLevel) this._skillLevel = Number(skillLevel);
     this.changeTab(SpycraftAgentSheet.PANE_TABS[tab] ?? tab, "primary");
@@ -1882,11 +1899,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this._open.todo = false;
     if (tab === "main") this._open.origins = true;
     await this.render();
-    focusSetupTask(this.element, target.dataset);
+    if (focus) focusSetupTask(this.element, target.dataset);
   }
   static async #onSetupTask(event, target) {
     if (!this.isEditable) return;
-    await SpycraftAgentSheet.#onTodo.call(this, event, target);
+    // A step that opens a browser leaves the focus to the browser's search box.
+    await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
     if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);
   }
   static #onSpendActionDie() {
@@ -1984,6 +2002,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         : key === "skillFortes"
           ? { skill: "drive", focus: "", forte: "" }
           : { name: "", notes: "", complete: false, kind: "standard" };
+    this._focusNewRow = key;
     return this.actor.update({ [`system.${key}`]: [...(this.actor.system[key] ?? []).map(r => ({ ...r })), row] });
   }
   static async #onRemoveRow(event, target) {

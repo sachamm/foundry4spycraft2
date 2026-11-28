@@ -194,7 +194,17 @@ export function focusSetupTask(element, { tab, order } = {}) {
   const candidates = [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
     control => !control.disabled
   );
-  const field = candidates.find(control => control.tagName === "SELECT" && !control.value) ?? candidates[0];
+  // An empty choice or an empty text field is where the step still needs an answer.
+  const field =
+    candidates.find(control => control.tagName === "SELECT" && !control.value) ??
+    candidates.find(
+      control =>
+        (control.tagName === "TEXTAREA" ||
+          (control.tagName === "INPUT" && [undefined, "", "text"].includes(control.type))) &&
+        !control.value
+    ) ??
+    candidates.find(control => control.tagName !== "INPUT" || control.type !== "checkbox" || !control.checked) ??
+    candidates[0];
   if (!field) return;
   for (let parent = field.parentElement; parent && parent !== section; parent = parent.parentElement) {
     if (parent.tagName === "DETAILS") parent.open = true;

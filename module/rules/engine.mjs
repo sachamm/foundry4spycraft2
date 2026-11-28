@@ -2311,7 +2311,10 @@ function deriveProficiencies(state) {
   }
   const focusLeft = Object.entries(sys.focusPicks)
     .filter(([, value]) => value.remaining > 0)
-    .map(([key, value]) => `${key} ${value.remaining}`);
+    .map(
+      ([key, value]) =>
+        `${key === "generic" ? loc`Extra focuses & fortes` : key.charAt(0).toUpperCase() + key.slice(1)} ${value.remaining}`
+    );
   if (focusLeft.length)
     todo.push({ order: 51, tab: "training", text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.` });
 
