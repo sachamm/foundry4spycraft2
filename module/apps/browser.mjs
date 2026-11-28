@@ -424,6 +424,15 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         owned: owned.has(e.name.toLowerCase()),
         locked:
           (UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) && owned.has(e.name.toLowerCase()),
+        // What pressing Add does to something already owned: a class gains a level, anything else is added again.
+        ...(owned.has(e.name.toLowerCase())
+          ? {
+              addLabel:
+                this.itemType === "class"
+                  ? game.i18n.format("SPYCRAFT.Browser.AddLevelIn", { name: e.name })
+                  : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
+            }
+          : {}),
         qualified: check.ok,
         unmet: check.unmet.join("; "),
         prereq: req ? describe(req) : "",

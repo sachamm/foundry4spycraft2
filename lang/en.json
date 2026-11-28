@@ -533,6 +533,8 @@
    "NotQualified": "Not qualified",
    "Added": "Added {name} to {actor}.",
    "AddEntry": "Add {name}",
+   "AddLevelIn": "Add a level in {name}",
+   "AddAnother": "Add another {name}",
    "Empty": "Nothing matches.",
    "PreviewHint": "Choose an entry to read it here.",
    "OpenSheet": "Open full sheet",
