@@ -1645,6 +1645,19 @@ test("the Combat section names the acting combatant, words each row and finds th
   fight.combatants.get("g2").isDefeated = true;
   assert.equal(turnTools.mobGroups(fight).length, 0, "one standing guard is not a mob");
   assert.match(turnTools.combatRows(fight)[2].notes, /defeated/);
+  // Every condition shows on the row, once each; the defeated mark is not said twice (XG1-10).
+  const keptStatuses = twin.statuses;
+  twin.statuses = new Set(["stunned", "prone", "flat-footed", "dead"]);
+  assert.deepEqual(
+    turnTools.combatRows(fight)[2].tags.map(tag => [tag.text, tag.tone]),
+    [
+      ["defeated", "bad"],
+      ["flat-footed", "warn"],
+      ["stunned", "warn"],
+      ["prone", "warn"]
+    ]
+  );
+  twin.statuses = keptStatuses;
   assert.deepEqual(turnTools.shareTargets(["a", "b", "c"], ["x", "y"]), [
     ["a", "x"],
     ["b", "y"],

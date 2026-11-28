@@ -72,7 +72,7 @@ const names = [
   ["Agent Morrow", 22, ""],
   ["Agent Vasquez", 19, ""],
   ["Guard (Rook) #1", 17, "wounded", "warn"],
-  ["Guard (Rook) #2", 17, ""],
+  ["Guard (Rook) #2", 17, "stunned", "warn"],
   ["Guard (Rook) #3", 14, ""],
   ["Colonel Dragan", 12, ""],
   ["Agent Okafor", 9, "readied", "muted"],
