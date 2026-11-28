@@ -1537,7 +1537,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       key: k,
       label: p.label,
       ...(sys.proficiencyTotals ?? sys.proficiencies)[k],
-      hint: sys.proficiencyPicks?.hints?.[k]
+      hint: sys.proficiencyPicks?.hints?.[k],
+      unpaidLabel: loc`not paid`,
+      unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
     }));
     context.focusGroups = ["cultures", "drive", "science"].map(skill => ({
       skill,
