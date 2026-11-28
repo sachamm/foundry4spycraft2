@@ -258,7 +258,7 @@ function pendingOn(card) {
     // As on the card: the target the attack was resolved against comes first; map targets only stand in without one.
     const resolved = damageCardTarget(check);
     if (resolved) return applied.some(entry => entry.targetUuid === resolved.uuid) ? "" : resolved.name;
-    const targeted = targetedForDamage();
+    const targeted = !card.author || card.author.id === globalThis.game?.user?.id ? targetedForDamage() : [];
     if (targeted.length > 1) {
       const left = targeted.filter(actor => !applied.some(entry => entry.targetUuid === actor.uuid));
       if (left.length > 1) return loc`${left.length} targets`;
