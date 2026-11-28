@@ -28,7 +28,7 @@ import { cqbRangePlan, cqbRangedWeapon, recordedAttackDistance } from "../../rul
 import { damageTargetChoices, resolveDamageTarget, sneakAttackTargetSnapshot } from "../../apps/damage-target.mjs";
 import { unnervingGrade, unnervingEligible, unnervingPlan } from "../../rules/unnerving.mjs";
 import { hasSneakAttackSource, sneakAttackDamagePlan } from "../../rules/sneak-attack.mjs";
-import { gameHunterAttack, cunningPlanEffect } from "../../rules/class-checks.mjs";
+import { gameHunterAttack, cunningPlanEffect, flankingAttackEffects } from "../../rules/class-checks.mjs";
 import { millionDollarSkillPlan } from "../../rules/sniper.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { specialistApplies } from "../../rules/weapon-specialist.mjs";
@@ -68,7 +68,7 @@ async function whisperTargetRole(role, threat) {
 }
 
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
-function beyondReachAtOpen(actor, item, options) {
+function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
   if (
     !game.user?.isGM ||
     options.freeFinalAttack ||
@@ -83,7 +83,7 @@ function beyondReachAtOpen(actor, item, options) {
   } catch {
     /* a Reach quality that needs review adds nothing here */
   }
-  const reach = meleeReach(actor, 5 + extra);
+  const reach = meleeReach(actor, 5 + extra, targetActorUuid);
   return reach && !reach.within
     ? loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`
     : "";
@@ -178,6 +178,12 @@ export const ActorAttackRolls = Base =>
         const needsCQB = cqbRangePlan(this.system, item.system, options).active;
         // A GC's melee attack on a target beyond Reach is settled here, in the same dialog, not by a second one after.
         const beyond = beyondReachAtOpen(this, item, options),
+          reachChecked =
+            !!game.user?.isGM &&
+            !options.freeFinalAttack &&
+            options.reachConfirmed !== true &&
+            !!item.system?.isMelee &&
+            !cqbRangedWeapon(item.system),
           targetsAtOpen = targetKey();
         const input = await systemDialog.input({
           // The dialog names the attack it rolls, in its title and on its main button.
@@ -201,8 +207,18 @@ export const ActorAttackRolls = Base =>
               for (const control of root?.querySelectorAll?.('input[type="number"][name]') ?? [])
                 if (typeof values[control.name] === "string")
                   values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
-              // Out of reach and not confirmed: the dialog says so rather than closing on nothing.
-              if (beyond && values.beyondReach !== true && values.beyondReach !== "on")
+              // Out of reach and not confirmed: the dialog says so rather than closing on nothing. The target chosen
+              // in the dialog is the one measured, so picking another one there is checked too.
+              const chosenBeyond = values.targetActorUuid
+                ? beyondReachAtOpen(this, item, options, values.targetActorUuid)
+                : beyond;
+              const confirm = root?.querySelector?.("[data-beyond-reach]");
+              if (confirm) {
+                confirm.hidden = !chosenBeyond;
+                const text = confirm.querySelector("[data-beyond-text]");
+                if (text && chosenBeyond) text.textContent = chosenBeyond;
+              }
+              if (chosenBeyond && values.beyondReach !== true && values.beyondReach !== "on")
                 return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
               // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
               const on = value => value === true || value === "on";
@@ -216,8 +232,28 @@ export const ActorAttackRolls = Base =>
               });
               if (called?.blocked) return called.reason;
               try {
-                measuredShotInput(this, item, needsCQB, values);
-                rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                const measured = measuredShotInput(this, item, needsCQB, values);
+                // A flank the roll would refuse (a ranged flanker beyond CQB range) is said here, choices kept.
+                if (on(values.targetFlanked)) {
+                  const flank = flankingAttackEffects(this.system, item.system, {
+                    targetFlanked: true,
+                    distanceFeet: measured.distanceFeet ?? values.distanceFeet ?? options.distanceFeet ?? null
+                  });
+                  if (flank.blocked) return flank.reason;
+                }
+                const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                // A fire action the roll would refuse (no volley count, too few shots) is said here, choices kept.
+                if (read?.fireAction && !["coverFire", "suppressiveFire"].includes(read.fireAction)) {
+                  const ammunition = weaponAmmunition(item);
+                  const preview = this.weaponAttack(item, {
+                    ...options,
+                    ...measured,
+                    ...read,
+                    ...(ammunition ? { shotsRemaining: ammunition.loaded } : {}),
+                    ...(weaponHasUnlimitedAmmunition(item) ? { shotsRemaining: null } : {})
+                  });
+                  if (preview?.blocked) return preview.reason;
+                }
                 return null;
               } catch (error) {
                 return error.message;
@@ -232,15 +268,15 @@ export const ActorAttackRolls = Base =>
               needsCQB,
               options: { attackAction: "standard", ...options }
             }) +
-            (beyond
-              ? `<label class="sc2-check"><input type="checkbox" name="beyondReach" /> ${foundry.utils.escapeHTML(beyond)} ${loc`Attack anyway.`}</label>`
+            // Drawn for every GC melee attack and shown when the measured target is beyond Reach, so a target
+            // picked in the dialog can be confirmed too.
+            (reachChecked
+              ? `<label class="sc2-check" data-beyond-reach${beyond ? "" : " hidden"}><input type="checkbox" name="beyondReach" /> <span data-beyond-text>${foundry.utils.escapeHTML(beyond)}</span> ${loc`Attack anyway.`}</label>`
               : "")
         });
         if (!input) return null;
-        if (beyond) {
-          if (input.beyondReach !== true) return null;
-          options = { ...options, reachConfirmed: true };
-        }
+        if (input.beyondReach === true) options = { ...options, reachConfirmed: true };
+        else if (beyond && !input.targetActorUuid) return null;
         // The dialog's own target choice stands; a target changed on the map while it was open is said, not used.
         if (targetKey() !== targetsAtOpen)
           ui.notifications?.info?.(
@@ -702,7 +738,14 @@ export const ActorAttackRolls = Base =>
         const source = fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2;
         if (source?.attackContext?.underwater === true) options = { ...options, underwater: true };
       }
-      const targetChoices = damageTargetChoices(),
+      const sourceCheck = options.sourceAttack?.uuid ? fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2 : null;
+      const targetChoices = damageTargetChoices({
+          declared:
+            options.sourceAttack?.targetUuid ||
+            sourceCheck?.attackResolution?.targetUuid ||
+            sourceCheck?.attackContext?.targetActorUuid ||
+            ""
+        }),
         sideHits = eligibleSideStanceHits(this, item),
         attackBonusHits = eligibleAttackDamageHits(this, item),
         automaticAttackBonus =

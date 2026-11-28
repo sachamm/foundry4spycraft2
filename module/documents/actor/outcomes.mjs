@@ -112,6 +112,21 @@ export const ActorOutcomes = Base =>
           input = await systemDialog.input({
             window: { title: loc`Boost result before its outcome is described` },
             rejectClose: false,
+            // A boost the roll would refuse (an undecided error, too many dice) is said in the dialog, choices kept.
+            validate: values => {
+              const now = message.flags?.spycraft2 ?? check,
+                count = Number(values.count ?? 1),
+                plan = values.bonusPoolId
+                  ? checkBonusBoostPlan(this.actionDiceFundingSystem, message, {
+                      ...values,
+                      count,
+                      periods: this.usagePeriods
+                    })
+                  : actionDieBoostPlan(this.system, now, { ...values, count });
+              // A bonus pool asks about the error in its own step, after this one.
+              if (values.bonusPoolId && /error/i.test(plan.reason ?? "") && errorDecisionPending(now)) return null;
+              return plan.blocked ? plan.reason : null;
+            },
             content: `<div class="spycraft2-roll-options">
           <label>${loc`Funding`} <select name="bonusPoolId"><option value="" ${!input.bonusPoolId ? "selected" : ""} ${check.actionDiceAllowed === false ? "disabled" : ""}>${loc`Ordinary action dice`}</option>${pools.map(pool => `<option value="${pool.id}" ${input.bonusPoolId === pool.id ? "selected" : ""}>${esc(pool.label)}: ${pool.remaining} d${pool.die}, ${esc(pool.restrictionLabel ?? (pool.unrestricted ? loc`until scene end` : loc`this check only`))}</option>`).join("")}</select></label>
           ${

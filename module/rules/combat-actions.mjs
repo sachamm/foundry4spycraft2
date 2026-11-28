@@ -32,7 +32,13 @@ export const ACTION_COSTS = Object.freeze({
 });
 
 /** Aim taken from the Your turn strip still stands in this fight (it lasts until the target moves, p.352). */
-export const aimMarked = (flag, combat) => !!flag && !!combat?.started && flag.combatId === combat.id;
+export const aimMarked = (flag, combat, targetUuid = "") =>
+  !!flag &&
+  !!combat?.started &&
+  flag.combatId === combat.id &&
+  // Taken this round or the last, and on the same target once an aimed attack has named one.
+  Number(combat.round) - Number(flag.round ?? combat.round) <= 1 &&
+  (!flag.targetUuid || !targetUuid || flag.targetUuid === targetUuid);
 
 /** Fire actions that take the whole turn (pp.355–361). */
 const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiveFire"]);

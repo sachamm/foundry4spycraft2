@@ -605,13 +605,18 @@ rollPipeline.register({
     if (check.coverAwaiting) {
       const pending = check.coverAwaiting,
         complete = check.coverInterception?.state === "complete";
-      const rolled = damageHitCount(actor, message) ?? 0;
+      const counted = damageHitCount(actor, message),
+        rolled = counted ?? 0;
       if (user?.isGM && !complete) {
-        controls.push({
-          label: loc`GC: review original cover damage`,
-          placement: "card",
-          run: () => reviewDamageHitDialog(actor, message)
-        });
+        // Reviewing a recorded damage roll only means something once one is recorded; until then the damage card's
+        // own cover step is the way on. An older attack with no damage record at all still needs the review, which
+        // sets that record up before any damage can be rolled.
+        if (rolled > 0 || counted === null)
+          controls.push({
+            label: loc`GC: review the cover damage rolled`,
+            placement: "card",
+            run: () => reviewDamageHitDialog(actor, message)
+          });
         controls.push({
           label:
             check.successConfirmed !== true
@@ -1908,6 +1913,18 @@ rollPipeline.register({
           hint: loc`Choose a target, such as the character who took the shot as cover, and apply this damage to it`,
           run: () => applyDamage(message)
         });
+      return controls;
+    }
+    // A card Finished without applying: it says so, and a correction stays one quiet press away.
+    if (check.resolved && !applied.length) {
+      controls.push(
+        {
+          label: loc`Finished without applying damage`,
+          disabled: loc`This card was finished. Apply damage to a target still applies it, if that was a mistake.`,
+          run: () => null
+        },
+        { label: loc`Apply damage to a target…`, emphasis: "quiet", run: () => applyDamage(message) }
+      );
       return controls;
     }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.

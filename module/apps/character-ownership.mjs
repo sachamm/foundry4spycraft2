@@ -300,7 +300,10 @@ export function actorDirectoryHelp(html, user = game.user, actors = game.actors)
     holder.append(button);
   } else if (![...(actors ?? [])].some(actor => actor.isOwner)) {
     const note = document.createElement("p");
-    note.textContent = loc`No agent of yours yet. Your GC creates one for you, or gives you permission to create actors.`;
+    // A player who may create actors is told how, rather than to wait for the GC.
+    note.textContent = user?.can?.("ACTOR_CREATE")
+      ? loc`No agent of yours yet. Press Create Actor and choose Agent to start one.`
+      : loc`No agent of yours yet. Your GC creates one for you, or gives you permission to create actors.`;
     holder.append(note);
   } else return;
   const header = root.querySelector(".directory-header") ?? root.querySelector("header");

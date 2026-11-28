@@ -99,6 +99,21 @@ export function compactChatCard(message, html) {
   body.className = "sc2-card-notes";
   const flavor = html.querySelector(".message-header .flavor-text");
   const notes = flavor ? takeFlavorNotes(flavor, body) : 0;
+  // An error, threat or critical stays in sight on the header line, and a card with one opens its Details.
+  const marks = [...body.querySelectorAll(".spycraft2-error, .spycraft2-threat, strong")].filter(mark =>
+    /error|threat|critical/i.test(mark.textContent)
+  );
+  if (flavor && marks.length && !flavor.querySelector(".sc2-card-mark")) {
+    for (const mark of marks.slice(0, 2)) {
+      const badge = doc.createElement("b"),
+        bad = mark.classList.contains("spycraft2-error") || /error|failure|miss/i.test(mark.textContent);
+      badge.className = `sc2-card-mark ${bad ? "spycraft2-error" : "spycraft2-threat"}`;
+      badge.textContent = mark.textContent.replace(/\.$/, "");
+      flavor.append(doc.createTextNode(" "), badge);
+    }
+    if (marks.some(mark => mark.classList.contains("spycraft2-error") || /error|failure/i.test(mark.textContent)))
+      details.open = true;
+  }
   details.append(summary, body);
   const guide = doc.createElement("div");
   guide.className = "sc2-card-guide";

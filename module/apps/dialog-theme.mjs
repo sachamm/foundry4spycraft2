@@ -4,10 +4,16 @@
 
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { holdUntilValid } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
-  return { ...options, classes: [...new Set([...(options.classes ?? []), "spycraft2", "sc2-dialog"])] };
+  return {
+    ...options,
+    // The style guide's width for an ordinary dialog, unless the dialog sets its own.
+    position: { width: 560, ...(options.position ?? {}) },
+    classes: [...new Set([...(options.classes ?? []), "spycraft2", "sc2-dialog"])]
+  };
 }
 
 /**
@@ -18,8 +24,23 @@ export function withCancel(options = {}) {
   if (options.rejectClose !== false || (options.buttons ?? []).length) return options;
   return { ...options, buttons: [{ action: "cancel", label: loc`Cancel` }] };
 }
+/**
+ * `validate(values)` keeps the dialog open with the reason shown in it while the entry would be refused, so the
+ * choices made are not lost to a toast.
+ */
+function withValidation({ validate, ...options }) {
+  if (typeof validate !== "function") return options;
+  const render = options.render;
+  return {
+    ...options,
+    render: (event, dialog) => {
+      render?.(event, dialog);
+      holdUntilValid(dialog?.element ?? event?.target, validate);
+    }
+  };
+}
 async function inputWithCancel(options) {
-  const result = await foundry.applications.api.DialogV2.input(themedOptions(withCancel(options)));
+  const result = await foundry.applications.api.DialogV2.input(themedOptions(withCancel(withValidation(options))));
   return result === "cancel" ? null : result;
 }
 

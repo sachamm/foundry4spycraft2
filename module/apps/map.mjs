@@ -172,9 +172,17 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
  * @param {Actor} actor
  * @param {number} reachFeet  the attack's Reach in feet (5 for a Medium character, more with RCH or Dueling Basics)
  */
-export function meleeReach(actor, reachFeet = 5) {
+export function meleeReach(actor, reachFeet = 5, targetActorUuid = "") {
   const attacker = actorToken(actor),
-    target = targetedToken();
+    // A target chosen in a dialog is measured instead of the map's: its token on this scene.
+    // The map's own target comes first when it is that actor: a linked actor can have several tokens on the scene.
+    mapTarget = targetedToken(),
+    named = targetActorUuid
+      ? mapTarget?.actor?.uuid === targetActorUuid
+        ? mapTarget
+        : (globalThis.canvas?.tokens?.placeables ?? []).find(token => token.actor?.uuid === targetActorUuid)
+      : null,
+    target = targetActorUuid ? named : mapTarget;
   if (!attacker || !target || attacker === target) return null;
   const a = boxOf(attacker),
     t = boxOf(target);

@@ -285,6 +285,17 @@ const actorWorkflows = workflows =>
     ])
   );
 
+/** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
+function aimUnavailable(actor, combat) {
+  if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
+  if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
+  // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
+  const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+  if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
+    return loc`Already aiming: the next attack's dialog has Aim ticked.`;
+  return "";
+}
+
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
   /** Career level whose skill points are being edited on the Skills tab. */
   _skillLevel = null;
@@ -547,7 +558,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         result => result?.cost ?? null,
         async function () {
           const combat = this.actor.participatingCombat;
-          if (!combat?.started) return null;
+          const why = aimUnavailable(this.actor, combat);
+          if (why) {
+            ui.notifications.info(why);
+            return null;
+          }
           const cost = this._prepareAimCost();
           await this.actor.setFlag("spycraft2", "aim", { combatId: combat.id, round: combat.round });
           ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
@@ -977,7 +992,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       tabs: this._prepareTabs("primary"),
       warnings: sys.warnings ?? [],
       setupGuide: buildSetupGuide(sys.todo),
-      track: buildCreationTrack(sys.todo, { firstClassMissing: !(Number(sys.level) >= 1) }),
+      track: buildCreationTrack(sys.todo, {
+        firstClassMissing: !(Number(sys.level) >= 1),
+        warnings: (sys.warnings ?? []).length
+      }),
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],
       pinMode: this.isEditable && this._pinMode,
       actionCosts: Object.fromEntries(
@@ -1537,7 +1555,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       key: k,
       label: p.label,
       ...(sys.proficiencyTotals ?? sys.proficiencies)[k],
-      hint: sys.proficiencyPicks?.hints?.[k]
+      hint: sys.proficiencyPicks?.hints?.[k],
+      unpaidLabel: loc`not paid`,
+      unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
     }));
     context.focusGroups = ["cultures", "drive", "science"].map(skill => ({
       skill,
@@ -1663,7 +1683,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       inHand && cqbRangedWeapon(inHand.item.system)
         ? {
             label: inHand.attack?.trained === false ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
-            taken: aimMarked(aimFlag, actor.participatingCombat)
+            taken: aimMarked(aimFlag, actor.participatingCombat, [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? ""),
+            // Said on the button when Aim cannot be taken now (no fight, another turn, already aiming).
+            unavailable: aimUnavailable(actor, actor.participatingCombat)
           }
         : null;
     context.turnAttack = inHand

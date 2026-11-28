@@ -94,7 +94,7 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}) {
+export function buildCreationTrack(tasks = [], { firstClassMissing = null, warnings = 0 } = {}) {
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
@@ -144,12 +144,15 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,
+      // The exact control the task names (an attribute, a focus), as the rail and Next setup step use it.
+      field: target.field,
       skillLevel: target.skillLevel,
       browse: target.browse
     };
   });
   const waitingCount = steps.reduce((sum, step) => sum + step.count, 0);
-  return { steps, waiting: waitingCount, ready: waitingCount === 0 };
+  // An open build warning still needs a look, so Ready waits for it as well.
+  return { steps, waiting: waitingCount, warnings, ready: waitingCount === 0 && !warnings };
 }
 
 /** These flags choose shortcuts only. The action controllers still decide legality. */
@@ -219,7 +222,16 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
           : '[data-action="itemEdit"]'
   };
   // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
-  const exact = named ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`) : null;
+  const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
+  const exact = focusGroup
+    ? focusGroup === "generic"
+      ? section.querySelector('[name="professionText"]:not([disabled]), [name="fortesText"]:not([disabled])')
+      : section.querySelector(
+          `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
+        )
+    : named
+      ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
+      : null;
   const candidates = exact
     ? [exact]
     : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(

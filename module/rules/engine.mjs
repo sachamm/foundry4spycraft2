@@ -1068,13 +1068,17 @@ function deriveAttributes(state) {
       text: loc`Attribute points overspent by ${-sys.pointBuy.remaining}: lower an attribute.`
     });
   }
-  if (sys.pointBuy.remaining > 0)
+  if (sys.pointBuy.remaining > 0) {
+    // The step lands on the first attribute still at its lowest, where a point is most likely meant to go.
+    const lowest = ABILITIES.find(k => Number(sys.abilities?.[k]?.base) <= 8) ?? ABILITIES[0];
     todo.push({
       order: 10,
       always: true,
       tab: "main",
+      field: `system.abilities.${lowest}.base`,
       text: loc`${plural(sys.pointBuy.remaining, "attribute point")} left to spend.`
     });
+  }
   const targeted = resolveClassSkillSelections(items, progression, cfg, (key, career, item) => {
     const override = sys.skills?.[key];
     return (
@@ -2343,8 +2347,15 @@ function deriveProficiencies(state) {
       ([key, value]) =>
         `${key === "generic" ? loc`Extra focuses & fortes` : key.charAt(0).toUpperCase() + key.slice(1)} ${value.remaining}`
     );
+  // Next setup step goes to the first group that still has picks, not to the first box on the tab.
+  const firstFocusGroup = Object.entries(sys.focusPicks).find(([, value]) => value.remaining > 0)?.[0];
   if (focusLeft.length)
-    todo.push({ order: 51, tab: "training", text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.` });
+    todo.push({
+      order: 51,
+      tab: "training",
+      ...(firstFocusGroup ? { field: `focus:${firstFocusGroup}` } : {}),
+      text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.`
+    });
 
   const interestList = String(sys.interests ?? "")
     .split(/[\n,;]+/)
@@ -2882,7 +2893,12 @@ function settlePrerequisites(state) {
         res = { ok: false, unmet: [error.message] };
       }
     sys.featStatus[f.id] = res;
-    if (!res.ok && !exempt) warnings.push(loc`${f.name}: prerequisites not met (${res.unmet.join("; ")}).`);
+    if (!res.ok && !exempt) {
+      const text = loc`${f.name}: prerequisites not met (${res.unmet.join("; ")}).`;
+      warnings.push(text);
+      // A feat on the sheet that the character does not qualify for keeps the Feats step open.
+      todo.push({ order: 42, tab: "feats", error: true, text });
+    }
   }
   const classQualificationSystem = featItems.some(f => f.system.featKind === "virtual")
     ? computeAgent(

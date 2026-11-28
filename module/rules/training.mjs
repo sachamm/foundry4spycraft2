@@ -33,7 +33,18 @@ export function proficiencyTotals(system, cfg, bonus, available) {
     const forte = proficient && (forteGranted || paidForte);
     if ((selectedForte || forteGranted) && !proficient)
       warnings.push(loc`${cfg.proficiencies[key].label}: a forte requires its weapon proficiency.`);
-    totals[key] = { proficient, forte, granted, forteGranted };
+    // What the player ticked stays ticked on the sheet, so saving it again never erases an unpaid pick.
+    const unpaidProficiency = selectedProficiency && !granted && !paidProficiency,
+      unpaidForte = selectedForte && !forteGranted && !forte;
+    totals[key] = {
+      proficient,
+      forte,
+      granted,
+      forteGranted,
+      shownProficient: proficient || unpaidProficiency,
+      shownForte: forte || unpaidForte,
+      unpaid: unpaidProficiency || unpaidForte
+    };
     hints[key] = granted;
   }
   if (unpaid.length) warnings.push(loc`Not applied until a pick is earned: ${unpaid.join(", ")}.`);
