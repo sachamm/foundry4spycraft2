@@ -32,6 +32,8 @@ The reports are kept outside the repository, in the project's `reviews/` folder 
 
 ## Where it stands
 
+A second pass the same day went back through the 43 parked rows: six became Done (B-050, B-258, B-261, B-265, B-266, B-269), one Dropped (B-213), and B-191 and B-156 were partly built. The rest stay parked because they need a design from Sacha, a running world, artwork, or a measurement; each note says which.
+
 On 2026-11-28 every row was worked through: checked against the code, then built, dropped or parked. The tables
 below are empty and take new work. What happened to each old row is in
 [Closed on 2026-11-28, with notes](#closed-on-2026-11-28-with-notes). A row marked Parked there is still a true
@@ -140,6 +142,11 @@ Short passes in a running world. Delete a line when it has been seen working, or
   an agent and an NPC, then the result on an attack, skill, save and damage card; check the lines add up to the
   figure shown, that the tooltip does not cover the button being pressed, and that a player sees no parts on an
   NPC's card. (B-255)
+- Built from the parked rows on 2026-11-28, none seen in a running world yet: Joint Action from the console's
+  Initiative tools (the tracker's order for the one round, and back afterwards); Mission drafts (keep, load, delete);
+  the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the
+  blast dialog; injury healing moving on at Start mission; a team check from Ask for a skill check; Decline the
+  critical hit under Bloodbath and its Undo. (B-191, B-050, B-266, B-265, B-258, B-263)
 - The console keeps its scroll position across a redraw when it is docked in a live sidebar. (B-030)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
   closing, the main button's name, and the Spend dice cost line. (B-248, B-042)
@@ -277,7 +284,7 @@ were judged not worth doing, and "Parked" rows are still true but wait for the r
 | B-209 | Layering: documents and rolls import from apps | Parked | The import counts are capped by tools/test-module-graph.mjs so they cannot grow. Lowering them means moving dialogs out of documents and rolls, which is B-207's work. |
 | B-211 | Settings registered with no key list | Done | tools/test-code-health.mjs now holds the one list of all 43 settings with the file that owns each, and fails when a setting is added, moved or registered twice without the list. Keying by display name and unmarked test-only exports stay as they are: no fault is traced to either. |
 | B-212 | Template duplication and hidden edit markup | Parked | Eleven separate template clean-ups, each a medium change with layout risk. None changes what a player sees. Take one when its template is next opened. |
-| B-213 | Templates outside the formatter | Parked | The row itself says to do this last and one file per pull request, because it rewrites every template line and hides other diffs. |
+| B-213 | Templates outside the formatter | Dropped | Tried on 2026-11-28: the formatter cannot read 42 of the 49 templates, because they put Handlebars blocks inside attribute values and use Foundry partials. Formatting them would mean rewriting each template first, for no change a player sees. |
 | B-214 | Tests and tooling | Done | The 28 unused-variable warnings are cleared and the lint now allows none. One of them was a leftover Hybrid currency helper already replaced by the campaign policy. Still open by choice: a shared Foundry stub for the test files, a test inside Foundry, checkJs and a chat-card helper are each their own project. |
 
 ## Parked, with the reason
@@ -297,7 +304,7 @@ were judged not worth doing, and "Parked" rows are still true but wait for the r
 
 On 2026-11-28 the code was compared with main as it stood before that merge (commit 75b2b1b), three ways: every export that main had, every helper that lost its callers, and main's own 414 test files run against today's code. The merge kept main's features and replaced many implementations with the reviewed line's versions. Real losses were Bloodbath and the Delay line (both restored) and eight backlog rows (re-recorded, since closed). Of main's 4,119 old tests, 169 fail today, each because a workflow was deliberately reworked or a ruling changed, not because a feature is gone.
 
-Left over: about 29 helpers, mostly in `module/rules/campaign-rules.mjs`, have no caller now that the reviewed line's versions do their job. They are harmless; delete them when that file is next touched.
+Left over: about 24 helpers, mostly in `module/rules/campaign-rules.mjs` and `module/rules/damage-types.mjs`, have no caller outside their own tests now that the reviewed line's versions do their job (five with no test were deleted on 2026-11-28). They are harmless; delete each with its test when that file is next touched.
 
 ## Decisions the reviewers left open
 
