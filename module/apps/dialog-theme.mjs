@@ -8,7 +8,12 @@ import { holdUntilValid } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
-  return { ...options, classes: [...new Set([...(options.classes ?? []), "spycraft2", "sc2-dialog"])] };
+  return {
+    ...options,
+    // The style guide's width for an ordinary dialog, unless the dialog sets its own.
+    position: { width: 560, ...(options.position ?? {}) },
+    classes: [...new Set([...(options.classes ?? []), "spycraft2", "sc2-dialog"])]
+  };
 }
 
 /**
