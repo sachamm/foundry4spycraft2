@@ -34,7 +34,9 @@ export async function reportIncomingDefense(message, target, plan) {
   const value = {
     targetUuid: target.uuid,
     total: plan.total,
-    cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0
+    cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
+    // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
+    ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {})
   };
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });

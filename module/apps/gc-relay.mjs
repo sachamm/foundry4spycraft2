@@ -238,7 +238,8 @@ const MARKS = {
     Number.isSafeInteger(value?.total) &&
     Number.isSafeInteger(value?.cover) &&
     value.cover >= 0 &&
-    value.cover <= 4,
+    value.cover <= 4 &&
+    (value.coverBonus === undefined || (Number.isSafeInteger(value.coverBonus) && value.coverBonus >= 0)),
   damageAppliedEntry: value =>
     typeof value?.targetUuid === "string" &&
     typeof value?.name === "string" &&

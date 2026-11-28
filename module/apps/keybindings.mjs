@@ -274,7 +274,10 @@ function endMyTurn() {
   const fight = myTurnCombat({ user: game.user, combats: [...(game.combats ?? [])], active: game.combat });
   if (fight && game.user.isGM) return changeTurn("nextTurn");
   if (fight) {
-    turnChange = Promise.resolve(fight.nextTurn()).catch(() => null);
+    // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
+    turnChange = import("./gc/console-turn.mjs")
+      .then(module => (module.nextTurnAllowed(fight) ? fight.nextTurn() : null))
+      .catch(() => null);
     return true;
   }
   const acting = game.combat?.started ? game.combat.combatant : null;

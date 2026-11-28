@@ -319,6 +319,8 @@ export async function resolveAttack(message, options = {}) {
     }
   const cover = coverOnResolution(input.cover ?? (measured > 0 ? measured : undefined));
   if (cover && input.cover === undefined) cover.measured = true;
+  // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
+  if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
   const defense = baseDefense + (cover?.bonus ?? 0);
   let outcome;
@@ -648,7 +650,12 @@ rollPipeline.register({
       const reported = check.incomingDefense;
       if (known && reported?.targetUuid === known.actor.uuid && Number.isSafeInteger(reported.total)) {
         // The target's player checked Defense against this attack, cover included: that is what it is resolved against.
-        const coverBonus = reported.cover > 0 ? (coverOnResolution(reported.cover)?.bonus ?? 0) : 0;
+        const coverBonus =
+          reported.cover > 0
+            ? Number.isSafeInteger(reported.coverBonus)
+              ? reported.coverBonus
+              : (coverOnResolution(reported.cover)?.bonus ?? 0)
+            : 0;
         const label =
           reported.cover >= 4
             ? loc`Resolve vs checked Defense ${reported.total}: total cover`
@@ -662,7 +669,8 @@ rollPipeline.register({
             resolveAttack(message, {
               targetUuid: known.actor.uuid,
               defense: reported.total - coverBonus,
-              cover: reported.cover
+              cover: reported.cover,
+              coverBonus
             })
         });
       } else if (known) {
