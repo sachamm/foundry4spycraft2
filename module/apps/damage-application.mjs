@@ -1913,6 +1913,18 @@ rollPipeline.register({
         });
       return controls;
     }
+    // A card Finished without applying: it says so, and a correction stays one quiet press away.
+    if (check.resolved && !applied.length) {
+      controls.push(
+        {
+          label: loc`Finished without applying damage`,
+          disabled: loc`This card was finished. Apply damage to a target still applies it, if that was a mistake.`,
+          run: () => null
+        },
+        { label: loc`Apply damage to a target…`, emphasis: "quiet", run: () => applyDamage(message) }
+      );
+      return controls;
+    }
     // The target the attack was resolved against comes first; the map's current targets only stand in without one.
     const resolved = damageCardTarget(check),
       // Map targets stand in only for whoever rolled the card: another viewer's targets say nothing about this shot.

@@ -280,7 +280,8 @@ function sinceOthersActed(newestFirst, about, combatant) {
 
 function pendingOn(card) {
   const check = card?.flags?.spycraft2;
-  if (check?.checkKind !== "damage" || check.superseded) return "";
+  // A card its roller Finished is settled: nothing on it is waiting, whatever was applied.
+  if (check?.checkKind !== "damage" || check.superseded || check.resolved) return "";
   // A shot the cover stopped whole leaves nothing to apply.
   const cover = coverOutcomeOf(card);
   if (cover?.settled && cover.amount === 0) return "";
