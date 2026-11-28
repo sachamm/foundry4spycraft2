@@ -224,7 +224,11 @@ export function applyMeasurement(element, m) {
   const flanked = field("targetFlanked");
   if (flanked) flanked.checked = m.flanked;
   const reach = field("reachAdjacency");
-  if (reach && !reach.value) reach.value = m.adjacent ? "adjacent" : "nonadjacent";
+  // Like the distance, an adjacency the map filled in follows the target; one chosen by hand stays.
+  if (reach && (!reach.value || reach.dataset?.sc2Measured === reach.value)) {
+    reach.value = m.adjacent ? "adjacent" : "nonadjacent";
+    if (reach.dataset) reach.dataset.sc2Measured = reach.value;
+  }
   const target = field("targetActorUuid");
   if (target && m.targetActorUuid && [...(target.options ?? [])].some(option => option.value === m.targetActorUuid))
     target.value = m.targetActorUuid;

@@ -407,7 +407,17 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     html.addEventListener("dragstart", ev => {
       const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;
       if (!uuid || !ev.dataTransfer) return;
-      ev.dataTransfer.setData("text/plain", JSON.stringify({ type: "Item", uuid }));
+      // A bonus-feat source chosen in the browser travels with the drag, so dropping and Add make the same feat.
+      ev.dataTransfer.setData(
+        "text/plain",
+        JSON.stringify({
+          type: "Item",
+          uuid,
+          ...(this.filters.acquisitionSource
+            ? { spycraft2: { acquisitionSource: this.filters.acquisitionSource } }
+            : {})
+        })
+      );
     });
     // Escape clears a search first, then closes the browser alone, never the sheet behind it.
     html.addEventListener("keydown", ev => {

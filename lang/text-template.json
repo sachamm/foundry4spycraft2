@@ -11098,6 +11098,7 @@
    "TotalCountedMovementForThisBalance_1m1b6qp": "Total counted movement for this Balance sequence (ft.)",
    "TotalCountedMovementFt_1mcv33z": "Total counted movement (ft.)",
    "TotalCoverFromWalls8Defense_1upjgd2": "total cover from walls (+8 Defense, and the attack must get through it)",
+   "TotalCoverTheAttackMustGet_1amoqxm": "total cover: the attack must get through it first",
    "TotalCoverTheShotHasTo_0luxtyf": "Total cover: the shot has to get through the cover first; Defense alone does not permit a direct hit.",
    "TotalDefense4EquilibriumBasics_035oqx3": " (Total Defense +4, Equilibrium Basics +{0})",
    "TotalDefenseDodgeDefenseAtDeclaration_0fselrh": "Total Defense: +{0} dodge Defense at declaration{1} until the start of own Initiative Count in round {2}. Full action declared; included Standard Move {3} / {4} counted ft., movement resolved at the table. Dodge is lost when vulnerable.",

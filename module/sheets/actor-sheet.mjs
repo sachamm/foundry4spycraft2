@@ -1,3 +1,4 @@
+import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement } from "./sheet-placement.mjs";
@@ -1877,7 +1878,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
       const data = item.toObject?.() ?? foundry.utils.deepClone(item);
       delete data._id;
-      data.system.acquiredAtLevel = Math.max(1, this.actor.system.level ?? 1);
+      // Dragged from the feat browser, the feat keeps the bonus-feat source chosen there, as Add does.
+      let source = "";
+      try {
+        source = JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2?.acquisitionSource ?? "";
+      } catch {
+        source = "";
+      }
+      data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
+      data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
+      if (typeof source === "string" && source) data.system.acquisitionSource = source;
       return this.actor.createEmbeddedDocuments("Item", [data]);
     }
     if (item.type === "origin") {

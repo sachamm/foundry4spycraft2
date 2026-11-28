@@ -292,22 +292,22 @@
 }
 /* One line per skill: compact in-row controls (28px, guide 5.5), totals side by side, headers on one line. */
 .spycraft2.sheet.agent .skills-table :is(td, th) :is(button.sc2-action, input) {
-  min-height: 28px;
-  height: 28px;
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
 }
 .spycraft2.sheet.agent .skills-table td button.sc2-action {
   min-width: 0;
-  padding: 2px 6px;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .skills-table input.w-2 {
   width: 2.6em;
-  padding-inline: 2px;
+  padding-inline: var(--sc2-space-hair);
 }
 .spycraft2.sheet.agent .skills-table .skill-totals button + button {
-  margin-left: 2px;
+  margin-left: var(--sc2-space-hair);
 }
 .spycraft2.sheet.agent .skills-table .sc2-pin-skill {
-  min-width: 28px;
+  min-width: var(--sc2-control-compact);
 }
 .spycraft2.sheet.agent .skills-table :is(.skill-totals, .skill-points, .skill-ranks) {
   white-space: nowrap;
