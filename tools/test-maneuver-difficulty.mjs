@@ -32,9 +32,14 @@ test("collision damage by Size and speed; Demolition Derby and Bail Out! reduce 
     await import("../module/rules/collision.mjs");
   assert.deepEqual((({ formula, ap, takedown }) => ({ formula, ap, takedown }))(collisionDamagePlan("L", 40)), {
     formula: "4d6",
-    ap: 4,
+    ap: 5,
     takedown: true
   });
+  // Table 5.6: the Size of what deals the damage changes its armor-piercing, never below 0.
+  assert.equal(collisionDamagePlan("M", 40).ap, 4);
+  assert.equal(collisionDamagePlan("E", 40).ap, 12);
+  assert.equal(collisionDamagePlan("S", 40).ap, 3);
+  assert.equal(collisionDamagePlan("D", 20).ap, 0);
   assert.equal(collisionDamagePlan("M", 40, { source: "character" }).formula, "4");
   assert.equal(collisionDamagePlan("M", 5).formula, "0");
   assert.equal(reducePerDie([1, 2, 6]), 1 + 1 + 5);

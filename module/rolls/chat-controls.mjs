@@ -226,6 +226,7 @@ core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
+  if (check.criticalDeclined && !check.errorConfirmed) return null;
   // An NPC's own threat is paid from the GC pool by its own button (module/apps/gc/npc-card-dice.mjs).
   if (actor.type === "npc" && !check.errorConfirmed) return null;
   // An agent's error is activated by the GC, who pays for it: the player who rolled has nothing to spend here.
@@ -238,7 +239,16 @@ core("criticalControl", 9130, ctx => {
     : check.checkKind === "attack"
       ? loc`Activate critical miss… (an opponent pays)`
       : loc`Activate critical failure… (an opponent pays)`;
-  return card(label, () => actor.activateCritical(message));
+  const controls = card(label, () => actor.activateCritical(message));
+  // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
+  if (actor.bloodbathPending?.(check))
+    controls.push({
+      label: loc`Decline the critical hit (1 action die)`,
+      run: () => actor.declineCritical(message),
+      placement: "card",
+      emphasis: "quiet"
+    });
+  return controls;
 });
 
 /** Only agents carry action dice: an NPC's card has no boost of its own (the GC's dice are spent from the GC tools). */
@@ -329,10 +339,18 @@ function button(control) {
   else if (control.emphasis === "quiet") element.className = "sc2-quiet-action";
   if (control.split) element.classList.add("sc2-split-more");
   element.textContent = localizedLabel(control);
-  // The face stays short enough for the chat column; the full wording is the name and the tooltip.
-  const full = control.hint || element.textContent;
-  element.setAttribute("aria-label", full);
-  element.setAttribute("data-tooltip", full);
+  // The face stays short enough for the chat column; the full wording is the tooltip. The accessible name always
+  // contains the words on the face, so a voice command for what is seen finds the button; a button with no fuller
+  // wording keeps its face as its name and gets no tooltip repeating it.
+  const face = element.textContent,
+    full = control.hint || face;
+  if (control.hint) {
+    const name = control.hint.toLocaleLowerCase().includes(face.toLocaleLowerCase())
+      ? control.hint
+      : `${face}: ${control.hint}`;
+    element.setAttribute("aria-label", name);
+    element.setAttribute("data-tooltip", control.hint);
+  }
   element.dataset.rollControl = control.id;
   if (control.key) element.dataset.rollKey = control.key;
   // A control that is not legal now is shown disabled with its reason (style guide 8.6), and does nothing.

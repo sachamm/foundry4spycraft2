@@ -41,7 +41,8 @@ import { assertDamageNotStarted } from "./damage-hits.mjs";
 import { openingRound } from "../../rolls/chat-controls.mjs";
 import { finishGearAcquisition } from "../../apps/gear-acquisition.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
-import { criticalPlan } from "../../rules/criticals.mjs";
+import { undoHook } from "../undo-hook.mjs";
+import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { spendProfile } from "../../rules/gc/npc-state.mjs";
 import { applyCriticalChoice, criticalHitChoices, criticalMissChoices } from "../../rules/critical-effects.mjs";
@@ -708,6 +709,51 @@ export const ActorOutcomes = Base =>
       return queueResources([this], work, { messages: [message] });
     }
 
+    /** Whether this card's threat is a Bloodbath critical hit still waiting to be activated or declined. */
+    bloodbathPending(check) {
+      return bloodbathPending(this.system, check, currentCampaignRules().effects);
+    }
+
+    /**
+     * Bloodbath (p.406): the attacker spends 1 action die so the threat does not become a critical hit. An agent
+     * pays from their own dice, a special NPC from the GC's.
+     */
+    async declineCritical(message) {
+      const check = message?.flags?.spycraft2;
+      if (!this.isOwner || check?.actorUuid !== this.uuid) return null;
+      const effects = currentCampaignRules().effects;
+      if (!bloodbathPending(this.system, check, effects))
+        return refuse(loc`There is no Bloodbath critical hit to decline on this card.`);
+      assertDamageNotStarted(this, message, { allowCover: true });
+      const useGC = this.type === "npc";
+      if (useGC && !game.user?.isGM) return refuse(loc`The GC declines an NPC's critical hit.`);
+      const record = async () => {
+        const fresh = message.flags.spycraft2;
+        if (!bloodbathPending(this.system, fresh, effects))
+          throw new Error(loc`This result changed before the critical hit was declined.`);
+        const next = { ...fresh, criticalDeclined: { cost: 1, payer: useGC ? "gc" : this.uuid } };
+        await message.update({ "flags.spycraft2.criticalDeclined": next.criticalDeclined, flavor: checkFlavor(next) });
+        return next;
+      };
+      // The Undo note returns the die and clears the mark, so a mistaken press costs nothing.
+      const flavor = message.flavor;
+      return undoHook.run(
+        useGC ? [] : [this],
+        loc`Bloodbath: ${this.name} declined the critical hit`,
+        () =>
+          useGC
+            ? spendGCDice(1, record, { purpose: loc`Bloodbath: critical hit declined`, messageUuid: message.uuid })
+            : this.spendActionDice(1, record),
+        result =>
+          result
+            ? {
+                gcDice: useGC ? 1 : 0,
+                cardMarks: [{ messageId: message.id, key: "criticalDeclined", flavor, whileOpen: true }]
+              }
+            : {}
+      );
+    }
+
     /** The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow. */
     async activateCritical(message, options = {}) {
       assertDamageNotStarted(this, message, { allowCover: true });
@@ -764,6 +810,15 @@ export const ActorOutcomes = Base =>
             preset?.addEventListener("change", () => {
               if (agreed && preset.value) agreed.checked = true;
             });
+            // Choosing who pays is the declaration that they may: both conditions start ticked and can be unticked.
+            const payer = form?.querySelector?.('[name="payerId"]');
+            payer?.addEventListener("change", () => {
+              if (!payer.value) return;
+              for (const name of ["opponent", "lineOfSight"]) {
+                const box = form.querySelector(`[name="${name}"]`);
+                if (box) box.checked = true;
+              }
+            });
           },
           content: `<div class="spycraft2-roll-options">
         <p class="hint">${
@@ -782,8 +837,8 @@ export const ActorOutcomes = Base =>
         ${message.flags.spycraft2.checkKind === "attack" ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
         <details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
         <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${others.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
-        <label><input type="checkbox" name="opponent"${defaultGC ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
-        <label><input type="checkbox" name="lineOfSight"${defaultGC ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
+        <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
+        <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
         <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>
         </details>
         <details><summary>${loc`Pay from bonus dice or several wallets`}</summary>

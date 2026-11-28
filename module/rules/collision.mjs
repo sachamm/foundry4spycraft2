@@ -10,8 +10,8 @@
  * - Demolition Derby (p.192): a vehicle the character operates takes 1 less per die of collision damage (minimum 1).
  * - Bail Out! (p.191): a crash Reflex save that succeeds costs only 1 point per die; a failure costs 1 less per die
  *   (minimum 1 per die).
- * The Table 5.6 Size modifiers to armor-piercing are left to the GC: the table and its example disagree on whose
- * Size applies.
+ * The armor-piercing value is then changed by the Table 5.6 figure for the Size of whatever deals the damage, never
+ * below 0 (table ruling, 2026-11-28: the table's row is used where its worked example differs).
  */
 import { loc } from "../i18n.mjs";
 
@@ -27,6 +27,9 @@ export const COLLISION = Object.freeze({
   E: { object: { die: "2d12", type: "lethal" }, character: { die: "1d12", type: "lethal" }, takedown: true }
 });
 
+/** Table 5.6's change to armor-piercing, by the Size of the object or character dealing the damage. */
+export const COLLISION_AP_BY_SIZE = Object.freeze({ D: -4, T: -2, S: -1, M: 0, L: 1, H: 2, G: 4, C: 6, E: 8 });
+
 /** The collision damage a source of this Size deals at a relative speed. */
 export function collisionDamagePlan(size, mph, { source = "object" } = {}) {
   const row = COLLISION[size]?.[source];
@@ -38,7 +41,7 @@ export function collisionDamagePlan(size, mph, { source = "object" } = {}) {
     dice: row.die.includes("d") ? count * tens : 0,
     flat: row.die.includes("d") ? 0 : count * tens,
     type: row.type,
-    ap: tens,
+    ap: Math.max(0, tens + (COLLISION_AP_BY_SIZE[size] ?? 0)),
     takedown: COLLISION[size]?.takedown === true
   };
 }

@@ -1,6 +1,6 @@
 import { classFeatureLevels } from "./class-features.mjs";
 import { triumphAt } from "./check-candidates.mjs";
-import { campaignRules, criticalInjuryCostShift } from "./campaign-rules.mjs";
+import { campaignRules, criticalInjuryCostShift, threatsAutoActivate } from "./campaign-rules.mjs";
 import { appearanceCheckPlan } from "./appearance.mjs";
 import { cleaveCriticalPlan } from "./cleave.mjs";
 import { finesseCriticalEligible } from "./finesse.mjs";
@@ -10,6 +10,31 @@ import { specialistApplies } from "./weapon-specialist.mjs";
 import { loc } from "../i18n.mjs";
 import { coverCriticalContext } from "./cover-interception.mjs";
 /** Activation resources, pp.62,96–97,329–330. Effect and its table cost are adjudicated by the GC. */
+/** A character Bloodbath does not cover: a standard NPC that has not been promoted (p.406). */
+const bloodbathExcluded = system =>
+  typeof system?.npcType === "string" &&
+  !["special", "villain"].includes(system.npcType) &&
+  !system.promoted &&
+  !system.animalPartner;
+
+/**
+ * Bloodbath (p.406) on this card: a confirmed attack threat by a player or special character, not yet a critical
+ * hit and not declined. Such a threat is a critical hit unless the attacker spends 1 action die.
+ */
+export function bloodbathPending(system, check, effects = campaignRules()) {
+  return (
+    check?.checkKind === "attack" &&
+    check.threatConfirmed === true &&
+    !check.criticalSuccess &&
+    !check.criticalFailure &&
+    !check.criticalDeclined &&
+    !check.resolved &&
+    !check.superseded &&
+    !bloodbathExcluded(system) &&
+    threatsAutoActivate(effects)
+  );
+}
+
 export function criticalPlan(
   system,
   check,
@@ -57,6 +82,8 @@ export function criticalPlan(
       loc`Saves cannot cause threats, errors or critical results, except the explicit One in a Million Fortitude threat (pp.50,347).`
     );
   if (!["success", "failure"].includes(kind)) return reject(loc`Choose a critical success or failure.`);
+  if (kind === "success" && check.criticalDeclined)
+    return reject(loc`The attacker spent an action die to decline this critical hit (p.406).`);
   if (kind === "success" && !check.threatConfirmed)
     return reject(loc`Confirm a successful threat before activating it.`);
   if (kind === "failure" && !check.errorConfirmed) return reject(loc`Confirm an error before activating it.`);
@@ -149,9 +176,17 @@ export function criticalPlan(
       adjustment--;
       sources.push(loc`Most Lethal (vehicle-mounted weapon) –1`);
     }
-    if (check.triumphed && check.successConfirmed === true && check.effectiveTotal >= triumphAt(check)) {
+    const triumphIncluded =
+      check.triumphed && check.successConfirmed === true && check.effectiveTotal >= triumphAt(check);
+    if (triumphIncluded) {
       adjustment--;
       sources.push(loc`Attack Triumph: one-die critical hit included`);
+    }
+    // Bloodbath (p.406): a player or special character's threat on a hit is a critical hit without paying its one
+    // die; a dearer effect still costs the difference, and a Triumph's included critical is the same die.
+    if (!triumphIncluded && !bloodbathExcluded(system) && threatsAutoActivate(campaignEffects)) {
+      adjustment--;
+      sources.push(loc`Bloodbath: one-die critical hit included (p.406)`);
     }
     if (
       system.activeFeatNames?.includes("Sharpshooter Supremacy") &&
@@ -182,8 +217,6 @@ export function criticalPlan(
       adjustment--;
       sources.push("Overkill –1");
     }
-    // Bloodbath (p.406): a player or special character's threat on a hit is a critical hit outright, whatever its
-    // usual price; it is the attacker who must pay 1 die to stop it. Its cost is set to 0 below.
   }
   if (kind === "failure") {
     if (check.cleanAndPolished) {
