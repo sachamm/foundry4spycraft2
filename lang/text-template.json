@@ -533,6 +533,7 @@
    "AimRemainsValidForThisTarget_0vodp0g": "Aim remains valid for this target; it has not moved more than 5 ft.",
    "AimWasAlreadyTakenSeparatelyAnd_033fril": "Aim was already taken separately and remains valid for this target; it has not moved more than 5 ft.",
    "AimWasAlreadyTakenSeparatelyAnd_0k2oxpw": "Aim was already taken separately and remains valid for this target; the target has not moved more than 5 ft.",
+   "AimWasTakenAtAnotherTarget_02ltcim": "Aim was taken at another target: untick Aim, or choose the target it was taken at.",
    "Aim_16xmtue": "Aim",
    "AimsTheNextAttackSDialog_0ukr6zm": "{0} aims. The next attack's dialog has Aim ticked.",
    "Air_15jotdj": "Air",

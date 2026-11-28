@@ -564,7 +564,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             return null;
           }
           const cost = this._prepareAimCost();
-          await this.actor.setFlag("spycraft2", "aim", { combatId: combat.id, round: combat.round });
+          // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
+          const targetUuid = [...(game.user?.targets ?? [])][0]?.actor?.uuid;
+          await this.actor.setFlag("spycraft2", "aim", {
+            combatId: combat.id,
+            round: combat.round,
+            // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
+            targetUuid: targetUuid || null
+          });
           ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
           return { cost };
         },

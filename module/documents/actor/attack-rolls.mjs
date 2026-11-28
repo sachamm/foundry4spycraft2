@@ -35,6 +35,7 @@ import { specialistApplies } from "../../rules/weapon-specialist.mjs";
 import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
+import { aimMarked } from "../../rules/combat-actions.mjs";
 import { choiceKey, rememberChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
 import { measureInto, meleeReach } from "../../apps/map.mjs";
 import { esc } from "../../html.mjs";
@@ -201,6 +202,15 @@ export const ActorAttackRolls = Base =>
             // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
             // so the choices made are not lost.
             const root = dialog?.element ?? event?.target;
+            // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
+            // so its bonus never reaches a target it was not taken at (p.352).
+            const aimBox = root?.querySelector?.('input[name="aimed"]'),
+              aimFlag = this.getFlag?.("spycraft2", "aim"),
+              aimFromFlag = !!aimBox?.checked && !!aimFlag;
+            const stillAimed = uuid => aimMarked(aimFlag, game.combat, uuid ?? "");
+            root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
+              if (aimFromFlag && aimBox && !stillAimed(changed.target.value)) aimBox.checked = false;
+            });
             holdUntilValid(root, raw => {
               // Number fields are read as numbers, as the dialog itself hands them back.
               const values = { ...raw };
@@ -220,8 +230,10 @@ export const ActorAttackRolls = Base =>
               }
               if (chosenBeyond && values.beyondReach !== true && values.beyondReach !== "on")
                 return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
-              // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
               const on = value => value === true || value === "on";
+              if (aimFromFlag && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
+                return loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;
+              // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
               const called = calledShotPlan(this.system, {
                 calledShot: values.calledShot ?? "",
                 calledShotHelmet: on(values.calledShotHelmet),
