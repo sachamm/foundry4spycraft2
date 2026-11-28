@@ -928,6 +928,13 @@ function deriveAttributes(state) {
       warnings.push(text);
       todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.base`, text });
     }
+    // Misc is for a bonus the GC grants. While a level-1 agent is built, one not cleared holds the Attributes step,
+    // so a stray number cannot quietly lift a score past what the point buy allows.
+    if (level <= 1 && Number(a.misc)) {
+      const text = loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Keep it only if your GC granted it.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, tab: "main", field: `system.abilities.${k}.misc`, text });
+    }
     pointCost += a.cost;
   }
   sys.candidateScores = Object.fromEntries(

@@ -16,7 +16,12 @@ const announced = new Set();
 export function chatLogShown(doc = globalThis.document) {
   if (globalThis.ui?.chat?.popout?.rendered) return true;
   const log = doc?.querySelector?.("#chat");
-  return !!log && (log.checkVisibility?.() ?? log.offsetParent !== null);
+  if (!log || !(log.checkVisibility?.() ?? log.offsetParent !== null)) return false;
+  // A collapsed sidebar slides the log off the screen while it still counts as visible to the browser.
+  if (globalThis.ui?.sidebar?.expanded === false || doc.querySelector?.("#sidebar.collapsed")) return false;
+  const box = log.getBoundingClientRect?.(),
+    width = doc.defaultView?.innerWidth ?? globalThis.innerWidth;
+  return !(box && Number.isFinite(width) && (box.left >= width || box.right <= 0 || box.width === 0));
 }
 
 /**
