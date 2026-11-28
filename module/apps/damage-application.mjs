@@ -1181,9 +1181,9 @@ export async function applyDamage(message, options = {}) {
   const weaponProficiency = check.weaponProficiency ?? attack?.weaponProficiency ?? weapon?.system?.proficiency ?? "";
   const specialistDR = specialistDefense(target.system, weaponProficiency).damageReduction;
   // A Called Shot's hit ignores the damage reduction of the target's armor and gear (p.355), on its own target.
-  const calledShot =
-    !!attack?.attackContext?.calledShot &&
-    (!attack.attackContext.targetActorUuid || attack.attackContext.targetActorUuid === target.uuid);
+  // The settled target counts: one corrected at Resolve is the one the shot was called against.
+  const calledAt = attack?.attackResolution?.targetUuid || attack?.attackContext?.targetActorUuid || "";
+  const calledShot = !!attack?.attackContext?.calledShot && (!calledAt || calledAt === target.uuid);
   let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
   if (calledShot)
     try {
