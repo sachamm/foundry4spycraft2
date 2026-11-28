@@ -39,11 +39,12 @@ export function capturePlace(prior, committed = null) {
     // Text that was just sent for saving is not carried either: the document may correct it (a clamped number).
     const sent = committed && committed.name === active.name && committed.value === active.value;
     const dirty = active.tagName !== "SELECT" && active.value !== active.defaultValue && !sent;
-    if (!dirty) return null;
-    const place = {
-      selector: active.id ? `#${escape(active.id)}` : `${active.tagName.toLowerCase()}[name="${escape(active.name)}"]`,
-      value: active.value
-    };
+    const selector = active.id
+      ? `#${escape(active.id)}`
+      : `${active.tagName.toLowerCase()}[name="${escape(active.name)}"]`;
+    // A clean field keeps the focus alone (a Wealth number just saved stays focused), and takes the new value.
+    if (!dirty) return { selector, index: 0, focusOnly: true };
+    const place = { selector, value: active.value };
     try {
       place.caret = [active.selectionStart, active.selectionEnd, active.selectionDirection];
     } catch {
