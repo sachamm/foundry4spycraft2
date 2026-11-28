@@ -142,6 +142,18 @@ export function jointActionPlan(charismaMod, included) {
 }
 
 /**
+ * Where the turn stands once a joint action ends and its members go back to their own Counts. The acting combatant
+ * keeps the turn unless it was one of the members, whose turns are used up: then it passes to the first combatant
+ * in the new order who had not acted yet. `handed` says the turn passed on.
+ */
+export function turnAfterJointEnd({ order, turn }, newOrder, endedIds) {
+  const acting = order[turn],
+    waiting = order.slice(turn + 1).filter(id => !endedIds.includes(id));
+  const next = endedIds.includes(acting) ? newOrder.findIndex(id => waiting.includes(id)) : -1;
+  return next >= 0 ? { index: next, handed: true } : { index: newOrder.indexOf(acting), handed: false };
+}
+
+/**
  * Joint Action (p.358): after the leader's Tactics check succeeds, the leader and those included act on the leader's
  * Count during the next round, in any order, then go back to their own Counts. The same dialog ends one early, for
  * when a check or attack made as part of it fails.
@@ -190,7 +202,8 @@ export async function jointActionDialog() {
       });
     if (!ending.length) return refuse(loc`Choose a leader or member of the joint action to end.`);
     // Ended in its own round, the actions its members still had are lost (p.358); ended before, nothing is.
-    const underWay = chosen.round === combat.round;
+    const underWay = chosen.round === combat.round,
+      before = { order: (combat.turns ?? []).map(c => c.id), turn: combat.turn ?? 0 };
     for (const c of ending)
       await c.update({
         "flags.spycraft2.-=jointAction": null,
@@ -205,6 +218,16 @@ export async function jointActionDialog() {
           : {})
       });
     await combat.setupTurns?.();
+    // The members go back to their own Counts, so the order changes under the turn: point it at who acts now.
+    const turn = turnAfterJointEnd(
+      before,
+      (combat.turns ?? []).map(c => c.id),
+      underWay ? ending.map(c => c.id) : []
+    );
+    if (turn.index >= 0 && turn.index !== combat.turn)
+      await combat.update({ turn: turn.index }, { spycraft2KeepTurn: true, turnEvents: false });
+    actingIn.set(combat.id, combat.combatant?.id ?? null);
+    if (turn.handed) await turnStart(combat, combat.combatant);
     await say(
       underWay
         ? loc`The joint action ends: the actions still to come in it are lost, and its members' turns are marked used (p.358).`

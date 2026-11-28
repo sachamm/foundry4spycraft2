@@ -2388,6 +2388,22 @@ test("a Joint Action puts its members on the leader's Count for one round only (
   assert.equal(jointCount(member, 3), 17);
   assert.equal(jointCount(member, 4), 8, "back on their own Count afterwards");
   assert.equal(jointCount({ initiative: 12 }, 3), 12);
+  const { turnAfterJointEnd } = await import("../module/apps/gc/combat.mjs");
+  assert.deepEqual(
+    turnAfterJointEnd({ order: ["lead", "member", "foe"], turn: 1 }, ["lead", "foe", "member"], ["lead", "member"]),
+    { index: 1, handed: true },
+    "the acting member's turn is used up, so the opponent still to act is next"
+  );
+  assert.deepEqual(
+    turnAfterJointEnd({ order: ["lead", "member", "foe"], turn: 2 }, ["lead", "foe", "member"], ["lead", "member"]),
+    { index: 1, handed: false },
+    "an acting combatant outside the joint action keeps the turn"
+  );
+  assert.deepEqual(
+    turnAfterJointEnd({ order: ["foe", "lead", "member"], turn: 2 }, ["foe", "lead", "member"], ["lead", "member"]),
+    { index: 2, handed: false },
+    "nobody left to act: the turn stays where it is"
+  );
   assert.deepEqual(jointActionPlan(1, 2), { limit: 2, dc: 20, over: false, none: false });
   assert.equal(jointActionPlan(-2, 2).over, true, "a low Charisma still includes one");
   assert.equal(jointActionPlan(3, 0).none, true);

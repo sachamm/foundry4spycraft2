@@ -147,14 +147,15 @@ export async function advanceInjuryHealing(team) {
       : []
   );
   if (!open.length) return [];
-  return withUndo(
-    [...new Set(open.map(entry => entry.actor))],
-    loc`Injury healing at the mission's start`,
-    async () => {
+  return careInTurn(() =>
+    withUndo([...new Set(open.map(entry => entry.actor))], loc`Injury healing at the mission's start`, async () => {
       const lines = [];
       for (const { actor, row } of open) {
-        const timed = await withHealingTime(actor, row.id, careOf(actor, row.id));
-        if (!Number.isSafeInteger(timed.healingTotal)) continue;
+        const rolled = await withHealingTime(actor, row.id, careOf(actor, row.id));
+        if (!Number.isSafeInteger(rolled.healingTotal)) continue;
+        // Read again after the roll: a Surgery recorded meanwhile keeps its place.
+        const timed = { ...rolled, ...careOf(actor, row.id), healingTotal: rolled.healingTotal };
+        if (timed.healed === true) continue;
         const next = { ...timed, missions: Math.max(0, Math.trunc(Number(timed.missions) || 0)) + 1 },
           left = injuryHealingLeft(next);
         await careUpdate(actor, row.id, left === 0 ? { ...next, healed: true } : next);
@@ -169,10 +170,13 @@ export async function advanceInjuryHealing(team) {
           content: `<div class="spycraft2 chat-note"><p>${lines.map(line => foundry.utils.escapeHTML(line)).join("<br>")}</p></div>`
         });
       return lines;
-    }
+    })
   );
 }
 
+// One change to healing at a time on this client, so a mission's start and a Surgery never overwrite each other.
+let caring = Promise.resolve();
+const careInTurn = work => (caring = caring.catch(() => null).then(work));
 const careUpdate = (actor, id, change) => actor.update({ [`flags.spycraft2.criticalInjuryCare.${id}`]: change });
 const rolledInjury = (actor, id) => criticalInjuryRows(actor).find(row => row.id === id) ?? null;
 
@@ -180,23 +184,27 @@ const rolledInjury = (actor, id) => criticalInjuryRows(actor).find(row => row.id
 export async function recordInjurySurgery(actor, id) {
   const row = actor?.isOwner ? rolledInjury(actor, id) : null;
   if (!row?.canSurgery) return null;
-  const care = careOf(actor, id);
-  return withUndo([actor], loc`Surgery on ${row.name}: ${actor.name}`, async () => {
-    const timed = await withHealingTime(actor, id, care),
-      next = { ...timed, surgeries: Math.max(0, Math.trunc(Number(care.surgeries) || 0)) + 1 },
-      left = injuryHealingLeft(next);
-    await careUpdate(actor, id, left === 0 ? { ...next, healed: true } : next);
-    await ChatMessage.create({
-      speaker: ChatMessage.getSpeaker({ actor }),
-      content: `<div class="spycraft2 chat-note"><p>${
-        left === 0
-          ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2 and reaches 0, so it has healed (p.142). Remove any effect it left by hand.`
-          : left === null
-            ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2. At 0 it has healed (p.142).`
-            : loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2, leaving ${left} mission(s) (p.142).`
-      }</p></div>`
+  return careInTurn(async () => {
+    if (!rolledInjury(actor, id)?.canSurgery) return null;
+    return withUndo([actor], loc`Surgery on ${row.name}: ${actor.name}`, async () => {
+      const rolled = await withHealingTime(actor, id, careOf(actor, id)),
+        // Read again after the roll: healing a mission's start recorded meanwhile keeps its place.
+        timed = { ...rolled, ...careOf(actor, id), healingTotal: rolled.healingTotal },
+        next = { ...timed, surgeries: Math.max(0, Math.trunc(Number(timed.surgeries) || 0)) + 1 },
+        left = injuryHealingLeft(next);
+      await careUpdate(actor, id, left === 0 ? { ...next, healed: true } : next);
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        content: `<div class="spycraft2 chat-note"><p>${
+          left === 0
+            ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2 and reaches 0, so it has healed (p.142). Remove any effect it left by hand.`
+            : left === null
+              ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2. At 0 it has healed (p.142).`
+              : loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2, leaving ${left} mission(s) (p.142).`
+        }</p></div>`
+      });
+      return true;
     });
-    return true;
   });
 }
 

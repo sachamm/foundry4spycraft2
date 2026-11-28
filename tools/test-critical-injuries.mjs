@@ -337,6 +337,15 @@ test("a rolled injury is a sheet row with its name, effect, healing time and Sur
   assert.equal(criticalInjuryRows(a)[0].healed, true);
   assert.deepEqual(healingRolls, ["1d4"], "rolled once");
   assert.deepEqual(await advanceInjuryHealing([a]), [], "a healed injury is left alone");
+  // A Surgery and a mission's start recorded together both count.
+  const kept = notes.length;
+  await a.update({ "flags.spycraft2.criticalInjuryCare.injury": { healingTotal: 9, missions: 0, surgeries: 0 } });
+  await Promise.all([recordInjurySurgery(a, "injury"), advanceInjuryHealing([a])]);
+  assert.match(criticalInjuryRows(a)[0].facts, /healing 6 of 9/, "neither change overwrites the other");
+  notes.length = kept;
+  await a.update({
+    "flags.spycraft2.criticalInjuryCare.injury": { healingTotal: 4, missions: 2, surgeries: 1, healed: true }
+  });
   for (const note of notes.filter(entry => /mission's start/.test(entry.flags?.spycraft2?.undo?.label ?? "")).reverse())
     await applyUndo({ id: "m", flags: structuredClone(note.flags), update: async () => null });
   assert.match(criticalInjuryRows(a)[0].facts, /healing 2 of 4/, "Undo takes both mission steps back");

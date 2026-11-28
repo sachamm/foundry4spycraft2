@@ -36,9 +36,10 @@ export async function shakeTriumphWitnesses(message) {
     session()
   );
   if (!plan.length) return refuse(loc`Target the opponents who saw the Triumph, then press this again.`);
-  // Witnesses an interrupted try already reached are not rolled for again.
-  const reached = () => game.messages?.get(message.id)?.flags?.spycraft2?.triumphWitnessProgress ?? [];
-  if (!plan.some(row => row.formula && !reached().includes(row.actor.uuid)))
+  // Witnesses an interrupted try already reached are not rolled for again. The note is kept on the witness, so
+  // undoing that try clears it along with the stress.
+  const reached = actor => (actor.flags?.spycraft2?.triumphStressCards ?? []).includes(message.id);
+  if (!plan.some(row => row.formula && !reached(row.actor)))
     return refuse(loc`None of the targeted characters is owed stress damage from this Triumph.`);
   const rows = plan
     .map(
@@ -74,16 +75,21 @@ export async function shakeTriumphWitnesses(message) {
           check.actorUuid,
           session()
         )) {
-          if (!row.formula || reached().includes(row.actor.uuid)) continue;
+          if (!row.formula || reached(row.actor)) continue;
           const roll = await new Roll(row.formula).evaluate();
           await roll.toMessage({
             speaker: ChatMessage.getSpeaker({ actor: row.actor }),
             flavor: loc`Stress damage from seeing a Triumph (p.331)`
           });
           const note = await sufferStress(row.actor, roll.total, loc`a Triumph`);
-          if (row.special) await row.actor.update({ "flags.spycraft2.triumphStressSession": session() });
+          await row.actor.update({
+            "flags.spycraft2.triumphStressCards": [
+              ...(row.actor.flags?.spycraft2?.triumphStressCards ?? []),
+              message.id
+            ].slice(-10),
+            ...(row.special ? { "flags.spycraft2.triumphStressSession": session() } : {})
+          });
           lines.push(`${esc(row.actor.name)}: ${note}`);
-          await message.update({ "flags.spycraft2.triumphWitnessProgress": [...reached(), row.actor.uuid] });
         }
         await message.update({ "flags.spycraft2.triumphWitnesses": plan.map(row => row.actor.uuid) });
         await ChatMessage.create({
@@ -92,12 +98,7 @@ export async function shakeTriumphWitnesses(message) {
         });
         return lines;
       },
-      () => ({
-        cardMarks: [
-          { messageId: message.id, key: "triumphWitnesses" },
-          { messageId: message.id, key: "triumphWitnessProgress" }
-        ]
-      })
+      () => ({ cardMarks: [{ messageId: message.id, key: "triumphWitnesses" }] })
     );
   // One settlement at a time on this client; each one rereads who is still owed stress before it rolls.
   const run = (settling = settling.catch(() => null).then(settle));
