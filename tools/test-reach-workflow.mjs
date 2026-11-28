@@ -42,7 +42,7 @@ const system = (trained = true) => ({
   }),
   opts = { attackAction: "standard", reachAdjacent: true, reachGeometryConfirmed: true },
   attack = (s = system(), w = weapon(), o = opts) => weaponAttack(s, w, cfg, "agent", o);
-test("real weapon math applies adjacent minus five once and actual qualified Polearm Basics waives only that penalty", () => {
+test("real weapon math applies adjacent minus five once and qualified Polearm Basics waives only that penalty", () => {
   const s = system(),
     w = weapon(),
     a = attack(s, w),
@@ -78,7 +78,7 @@ test("Polearm waiver follows the attacking weapon family rather than another hel
   assert.equal(attack(system(), weapon("RCH")).blocked, true);
 });
 function sourceActor(w = weapon(), s = system()) {
-  const item = { id: w.id, uuid: "Actor.reach.Item." + w.id, type: "weapon", name: "Actual polearm", system: w },
+  const item = { id: w.id, uuid: "Actor.reach.Item." + w.id, type: "weapon", name: "Polearm", system: w },
     items = [item];
   items.get = id => items.find(i => i.id === id);
   return { uuid: "Actor.reach", type: "agent", system: s, items };
@@ -97,7 +97,7 @@ function context(a, p = attack(a.system, a.items[0].system).reach) {
     }
   };
 }
-test("owned-source proof binds actual training, family, qualities, identity and geometry; zero-quality proof catches late gains", () => {
+test("owned-source proof binds training, family, qualities, identity and geometry; zero-quality proof catches late gains", () => {
   for (const change of ["quality", "training", "family", "category", "identity", "adjacency", "confirmed", "feat"]) {
     const a = sourceActor();
     if (change === "feat") a.system.activeFeatNames = ["Polearm Basics"];
@@ -225,14 +225,14 @@ function actor(trained = true, qualities = "RCH (+5 ft.)") {
   a.system = system(trained);
   a.flags = {};
   a.items = [
-    { id: "polearm", uuid: a.uuid + ".Item.polearm", name: "Actual polearm", type: "weapon", system: weapon(qualities) }
+    { id: "polearm", uuid: a.uuid + ".Item.polearm", name: "Polearm", type: "weapon", system: weapon(qualities) }
   ];
   a.items.get = id => a.items.find(i => i.id === id);
   a.getRollData = () => ({});
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual Actor prompts for omitted Reach geometry, cancelled geometry rolls nothing, and explicit reviewed attacks record exact math", async () => {
+test("Actor prompts for omitted Reach geometry, cancelled geometry rolls nothing, and explicit reviewed attacks record exact math", async () => {
   const old = foundry.applications.api.DialogV2.input;
   try {
     posts = [];
@@ -262,7 +262,7 @@ test("actual Actor prompts for omitted Reach geometry, cancelled geometry rolls 
     foundry.applications.api.DialogV2.input = old;
   }
 });
-test("actual Actor holds untrained adjacent route before RNG while nonadjacent untrained use retains ordinary untrained costs", async () => {
+test("Actor holds untrained adjacent route before RNG while nonadjacent untrained use retains ordinary untrained costs", async () => {
   const a = actor(false);
   posts = [];
   rolls = 0;
@@ -274,7 +274,7 @@ test("actual Actor holds untrained adjacent route before RNG while nonadjacent u
   assert.equal(m.flags.spycraft2.attackContext.reach.attackPenalty, 0);
   assert.equal(m.flags.spycraft2.attackContext.trained, false);
 });
-test("actual before/after RNG guards reject source/feat/geometry changes, including a late quality gain from a zero proof", async () => {
+test("before/after RNG guards reject source/feat/geometry changes, including a late quality gain from a zero proof", async () => {
   for (const change of ["quality", "qualityGain", "training", "feat", "family", "adjacency", "confirmed", "removed"]) {
     const a = actor(true, change === "qualityGain" ? "" : "RCH (+5 ft.)"),
       o = { ...opts };
@@ -311,7 +311,7 @@ test("raw Actor pre/post guards validate public Reach proof without the original
   hook = async () => {};
 });
 
-test("original replacement can resolve its actual registered card when a synchronous UUID lookup is unavailable", () => {
+test("original replacement can resolve its registered card when a synchronous UUID lookup is unavailable", () => {
   const a = sourceActor(),
     p = attack(a.system, a.items[0].system).reach,
     c = context(a, p),
@@ -334,7 +334,7 @@ test("original replacement can resolve its actual registered card when a synchro
   }
 });
 
-test("actual incoming Disarm controller with a Reach weapon asks no outgoing-target geometry and keeps its ordinary opposed modifiers", async () => {
+test("incoming Disarm controller with a Reach weapon asks no outgoing-target geometry and keeps its ordinary opposed modifiers", async () => {
   const { readiedDisarmWeapons } = await import("../module/rules/disarm-response.mjs"),
     { rollDisarmResponse } = await import("../module/apps/disarm-response.mjs"),
     a = actor();
@@ -350,7 +350,7 @@ test("actual incoming Disarm controller with a Reach weapon asks no outgoing-tar
   try {
     const m = await rollDisarmResponse(a, {
         weaponId: "polearm",
-        opponentLabel: "Actual incoming attacker",
+        opponentLabel: "Incoming attacker",
         opponentWeaponSize: "Medium",
         incomingRanged: false,
         incomingProficient: true,

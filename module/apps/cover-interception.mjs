@@ -16,7 +16,7 @@ import { loc } from "../i18n.mjs";
 
 const checkOf = message => message?.flags?.spycraft2;
 const requireGC = () => {
-  if (!game.user?.isGM) throw Error(loc`The GC reviews actual cover and its Damage saves.`);
+  if (!game.user?.isGM) throw Error(loc`The GC reviews cover and its Damage saves.`);
 };
 
 export function interceptedBasis(message, attacker, resolution) {
@@ -50,7 +50,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       window: { title: loc`Cover struck before the protected target` },
       rejectClose: false,
       ok: { label: loc`Confirm cover contact` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first actual contact. Total cover must be penetrated (p.345).`}</p><label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" /></label><label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label><p class="hint">${loc`For combined cover, randomly determine personal cover, scenery or both, then use their actual order. Use the best personal and scenery grades, capped at total cover. The later save review records each actual contact and any damage remaining.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`}</p><label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" /></label><label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label><p class="hint">${loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`}</p></div>`
     });
     if (!input) return null;
   }
@@ -62,7 +62,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       coverActor.uuid === resolution.targetUuid ||
       coverActor.uuid === attacker.uuid)
   )
-    throw Error(loc`Choose the actual cover, separate from attacker and protected target.`);
+    throw Error(loc`Choose the cover, separate from attacker and protected target.`);
   let criticalTarget = null,
     criticalName = resolution.targetName,
     criticalRole = null;
@@ -217,15 +217,15 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
       window: { title: loc`Cover saves and penetrating damage` },
       rejectClose: false,
       ok: { label: loc`Record cover results` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Use the original damage shown for each shot. Record actual cover contacts in physical order, Damage save results, penetration and damage remaining. Special-character cover uses its Constitution score for its Damage save (p.345); scenery and items use p.224. Record damage to the cover separately, or apply the original card to its recorded first contact after this review.`}</p>${originals
+      content: `<div class="spycraft2-roll-options"><p>${loc`Use the original damage shown for each shot. Record cover contacts in physical order, Damage save results, penetration and damage remaining. Special-character cover uses its Constitution score for its Damage save (p.345); scenery and items use p.224. Record damage to the cover separately, or apply the original card to its recorded first contact after this review.`}</p>${originals
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
-          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}" required><option value="">${loc`Choose actual outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? 0}" required /></label><label>${loc`Actual contacts, save results and cover damage record`} <textarea name="note${row.index}" maxlength="2048" required>${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
+          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}" required><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? 0}" required /></label><label>${loc`Contacts, save results and cover damage record`} <textarea name="note${row.index}" maxlength="2048" required>${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
         })
         .join(
           ""
-        )}<label><input name="confirmed" type="checkbox" required /> ${loc`I reviewed the actual saves and each original damage card; no replacement damage was rolled.`}</label></div>`
+        )}<label><input name="confirmed" type="checkbox" required /> ${loc`I reviewed the saves and each original damage card; no replacement damage was rolled.`}</label></div>`
     });
     if (!input) return null;
   }
@@ -239,7 +239,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
   }));
   const record = coverInterceptionPlan(pending.basis, rows, { id: pending.id, confirmed: input.confirmed === true });
   if (coveredAttackOutcome(record).needsCoverReview.length)
-    throw Error(loc`Finish every intercepted shot's actual cover-save review.`);
+    throw Error(loc`Finish every intercepted shot's cover-save review.`);
   await queueResources(
     [attacker],
     async () => {

@@ -388,7 +388,7 @@ export function flankingAttackEffects(
       attackBonus: 0,
       threatIncrease: 0,
       blocked: true,
-      reason: loc`This lower-level attacker cannot flank the actual opponent in Whirling Stance (p.179).`,
+      reason: loc`This lower-level attacker cannot flank the opponent in Whirling Stance (p.179).`,
       notes: []
     };
   const has = name =>

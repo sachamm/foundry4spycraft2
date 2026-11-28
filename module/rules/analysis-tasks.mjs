@@ -225,7 +225,7 @@ export function analysisTaskCheckPlan(
     );
   const dc = typeof taskChallengeDC === "string" && taskChallengeDC.trim() ? Number(taskChallengeDC) : taskChallengeDC;
   if (pressureCheck && (!Number.isSafeInteger(dc) || dc < 0 || taskChallengeDCConfirmed !== true))
-    return reject(loc`Confirm the upcoming Challenge’s actual whole DC before its Resolve pressure check.`);
+    return reject(loc`Confirm the upcoming Challenge’s whole DC before its Resolve pressure check.`);
   const spec = pressureCheck ? taskPressureUseSpec(t) : null;
   return {
     context: {
@@ -312,7 +312,7 @@ export function settleAnalysisTaskPlan(
   )
     throw new Error(loc`The critical result contradicts the recorded outcome.`);
   if (t.timing && (!Number.isFinite(check.analysisTask.completedAt) || check.analysisTask.completedAt > at))
-    throw new Error(loc`The task receipt needs its actual completion time, no later than the GC settlement.`);
+    throw new Error(loc`The task receipt needs its completion time, no later than the GC settlement.`);
   let change = check.successConfirmed ? 1 : 0,
     activationCount = 0;
   if (check.criticalSuccess) {
@@ -323,7 +323,7 @@ export function settleAnalysisTaskPlan(
   if (check.criticalFailure) {
     const a = check.criticalActivation;
     if (a?.kind !== "failure" || !whole(a.cost))
-      throw new Error(loc`The critical failure needs its recorded actual activation-die cost.`);
+      throw new Error(loc`The critical failure needs its recorded activation-die cost.`);
     activationCount = a.cost;
     change = -activationCount;
   }

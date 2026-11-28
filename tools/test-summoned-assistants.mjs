@@ -47,7 +47,7 @@ function compute(id = "faculty", level = 20) {
 function group(system, id = "faculty", patch = {}) {
   return assistantSummonPlan(system, id, { ...options, groupId: "group1", ...patch });
 }
-test("all three native class sources require their actual selected milestone, use starting dice rather than remaining dice and specify Tier II with exact kit scope", () => {
+test("all three native class sources require their selected milestone, use starting dice rather than remaining dice and specify Tier II with exact kit scope", () => {
   assert.equal(Object.keys(ASSISTANT_SOURCES).length, 3);
   for (const [id, d] of Object.entries(ASSISTANT_SOURCES)) {
     const minimum = build(id).minimum;

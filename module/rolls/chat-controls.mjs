@@ -121,7 +121,7 @@ core("restraintEscapeControl", 9000, ctx => {
     return user.isGM ? content(loc`GC review grapple release`, () => actor.reviewRestraintRelease()) : null;
   }
   if (receipt?.movement?.state === "required") {
-    return content(loc`Confirm actual escape movement`, () => actor.confirmRestraintEscapeMove(message));
+    return content(loc`Confirm escape movement`, () => actor.confirmRestraintEscapeMove(message));
   }
   if (!receipt && check.successConfirmed === true && !check.superseded && !check.criticalFailure) {
     return content(loc`Apply grapple escape benefit`, () => actor.applyRestraintEscape(message));

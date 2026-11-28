@@ -67,7 +67,7 @@ async function write(actor, record, label, profile = null) {
   } catch (error) {
     if (!applied()) throw error;
   }
-  if (!applied()) throw Error(loc`Review the actual NPC Drained receipt before retrying.`);
+  if (!applied()) throw Error(loc`Review the NPC Drained receipt before retrying.`);
   const entry = undoEntry(actor, before, picture(actor, !!profile));
   if (entry) await postUndo(label, [entry]);
   return record;
@@ -139,7 +139,7 @@ export async function applyNpcDrained(actor, options = {}) {
           ? [
               {
                 check: "manualQualityHandled",
-                label: loc`For a separately handled quality, the GC applied its actual loss`
+                label: loc`For a separately handled quality, the GC applied its loss`
               },
               { check: "noQualityConfirmed", label: loc`For an empty quality list, the GC verified that none remains` }
             ]
@@ -147,7 +147,7 @@ export async function applyNpcDrained(actor, options = {}) {
         { text: "note", label: loc`Other affected benefits or history note`, maxlength: 1000 },
         {
           check: "confirmed",
-          label: loc`The GC confirmed the actual Drained source and resolved any existing, awarded or timed benefits separately`
+          label: loc`The GC confirmed the Drained source and resolved any existing, awarded or timed benefits separately`
         }
       ]
     });
@@ -210,7 +210,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     input = await formDialog({
       title: loc`GC: correct NPC Drained history`,
       ok: loc`Record verified history`,
-      intro: loc`Use this for a verified table resolution or imported history. Keep every loss that still applies. Existing recovery dice and actual manual changes must be resolved first; this correction rolls nothing.`,
+      intro: loc`Use this for a verified table resolution or imported history. Keep every loss that still applies. Existing recovery dice and manual changes must be resolved first; this correction rolls nothing.`,
       fields: [
         ...rows.map((row, index) => ({
           check: `keep${index}`,
@@ -229,7 +229,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
         { text: "note", label: loc`Verified current effects and correction reason`, maxlength: 1000 },
         {
           check: "confirmed",
-          label: loc`The GC verified the remaining losses, actual statistics and all original recovery dice; no replacement roll is authorized`
+          label: loc`The GC verified the remaining losses, statistics and all original recovery dice; no replacement roll is authorized`
         }
       ]
     });
@@ -245,7 +245,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     new Set(input.retained).size !== input.retained.length ||
     input.retained.some(id => !state?.stack.includes(id))
   )
-    throw Error(loc`Verify the original result, actual remaining losses and history correction.`);
+    throw Error(loc`Verify the original result, remaining losses and history correction.`);
   return queueResources([actor], async () => {
     requireGC(actor);
     unchanged(actor, expected);

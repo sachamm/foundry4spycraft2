@@ -14,6 +14,7 @@ import { ammunitionConfiguration, compatibleAmmunition } from "../rules/ammuniti
 import { ammunitionState } from "../rules/ammunition-use.mjs";
 import { FIRE_MODES, FIREARM_CATEGORIES, weaponFireModes } from "../rules/firearms.mjs";
 import { equipmentCategory, armorSlot } from "../rules/gear.mjs";
+import { pickCategory } from "../rules/mission-gear.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
 import { humanizeTemplate, renderTemplate } from "../rules/formula.mjs";
 import { VEHICLE_RULES } from "../rules/tables.mjs";
@@ -245,10 +246,11 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     if (sys.loadedAmmoId && !Object.hasOwn(context.ammunitionOptions, sys.loadedAmmoId))
       context.ammunitionOptions[sys.loadedAmmoId] = loc`Missing ammunition — review link`;
     if (["weapon", "armor", "gear", "vehicle"].includes(item.type)) {
-      const category = equipmentCategory(item);
+      const category = equipmentCategory(item),
+        paidWith = pickCategory(item);
       if (category)
         context.pickOptions = Object.fromEntries(
-          Object.entries(context.pickOptions).filter(([key]) => !key || key === "CHA" || key === category)
+          Object.entries(context.pickOptions).filter(([key]) => !key || key === "CHA" || key === paidWith)
         );
       if (sys.pick && !Object.hasOwn(context.pickOptions, sys.pick))
         context.pickOptions[sys.pick] = `${sys.pick} — review category`;

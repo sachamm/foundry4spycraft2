@@ -69,11 +69,11 @@ export function bullRushAttackPlan(
     Math.abs(bullRushAttackSizeDifference) > 11
   )
     return reject(
-      loc`The GC must confirm the actual on-foot opponent, straight legal route/contact, full action, threatening adjacency and actual Size difference (your Size minus the target’s).`
+      loc`The GC must confirm the on-foot opponent, straight legal route/contact, full action, threatening adjacency and Size difference (your Size minus the target’s).`
     );
   if (bullRushAttackOtherThreatAdjacency || bullRushAttackPassesOtherThreat)
     return reject(
-      loc`Another threatening opponent prevents this ordinary movement route (p.326); review an actual movement exception separately.`
+      loc`Another threatening opponent prevents this ordinary movement route (p.326); review a movement exception separately.`
     );
   if (bullRushAttackSizeDifference < -1)
     return reject(loc`The ordinary Bull Rush target cannot be more than one Size category larger than you (p.354).`);
@@ -168,7 +168,7 @@ export function validateBullRushAttackProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "str"))
-    throw Error(loc`The Bull Rush attacker attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Bull Rush attacker attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
     throw Error(
       loc`The Bull Rush attack route, current Size/Speed, posture or Initiative Count changed before posting.`

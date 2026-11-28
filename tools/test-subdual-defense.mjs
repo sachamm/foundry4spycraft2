@@ -82,7 +82,7 @@ test("subdual resistance applies after DR and bruising, rather than allowing res
   assert.equal(p.afterDR, 4);
   assert.equal(p.netDamage, 1);
 });
-test("all five actual attack categories retain armor-training and natural/class source rules without confusing ranged DR with subdual DR", () => {
+test("all five attack categories retain armor-training and natural/class source rules without confusing ranged DR with subdual DR", () => {
   let sys = prepared();
   for (const kind of ["unarmed", "meleeWeapon", "hurledWeapon"])
     assert.equal(subdualDefensePlan(sys, { rawDamage: 10, attackKind: kind }).effectiveDR, 6);
@@ -177,7 +177,7 @@ function actor(options) {
     }
   };
 }
-const baseline = { stress: 0, subdual: 14, note: "GC verified actual totals", confirmed: true },
+const baseline = { stress: 0, subdual: 14, note: "GC verified totals", confirmed: true },
   raw = {
     source: "hit",
     kind: "subdual",
@@ -227,7 +227,7 @@ test("Foibles is applied and retained in a real subdual ledger event with its in
   assert.deepEqual(await applyAccumulatedDamage(a, input), result);
   await assert.rejects(applyAccumulatedDamage(a, { ...input, weaponProficiency: "rifle" }), /different damage/);
 });
-test("actual ledger events use net subdual per hit and retain individual ordinary or critical saves without touching health or dice", async () => {
+test("ledger events use net subdual per hit and retain individual ordinary or critical saves without touching health or dice", async () => {
   const a = actor();
   await reviewDamageLedger(a, baseline);
   let r = await applyAccumulatedDamage(a, raw);
@@ -248,7 +248,7 @@ test("actual ledger events use net subdual per hit and retain individual ordinar
   assert.equal(r.save.dc, 16);
   assert.equal(r.save.tier, 1);
 });
-test("historical duplicate receipts survive DR changes, but changing actual AP or source category cannot reuse the same reference", async () => {
+test("historical duplicate receipts survive DR changes, but changing AP or source category cannot reuse the same reference", async () => {
   const a = actor();
   await reviewDamageLedger(a, baseline);
   const first = await applyAccumulatedDamage(a, { ...raw, armorPiercing: 1 }),
@@ -261,7 +261,7 @@ test("historical duplicate receipts survive DR changes, but changing actual AP o
   for (const patch of [{ armorPiercing: 2 }, { attackKind: "rangedWeapon" }, { damageMode: "net", newDamage: 6 }])
     await assert.rejects(applyAccumulatedDamage(a, { ...raw, armorPiercing: 1, ...patch }), /different damage/);
 });
-test("the actual dialog parses AP and checks source changes, while unsupported critical bruising cannot silently select a save policy", async () => {
+test("the dialog parses AP and checks source changes, while unsupported critical bruising cannot silently select a save policy", async () => {
   let a = actor();
   await reviewDamageLedger(a, baseline);
   response = { ...raw, newDamage: "10", armorPiercing: "1" };

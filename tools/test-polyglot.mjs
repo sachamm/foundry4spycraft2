@@ -138,7 +138,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor dispatch captures automatic synergy and checks the feat/rank source again before posting", async () => {
+test("Actor dispatch captures automatic synergy and checks the feat/rank source again before posting", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (_formula, _data, options) => options;
   const p = await a.rollSkill("impress", "cha", { check: "influence", ...input });

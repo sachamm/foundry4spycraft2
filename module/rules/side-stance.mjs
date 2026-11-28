@@ -91,7 +91,7 @@ export function assertSideStancePlan(system, proof, context) {
     (proof.dice === 1 && (typeof attemptId !== "string" || !attemptId)) ||
     stable(facts) !== stable(expected)
   )
-    throw Error(loc`The Side Stance die, successful Feints or actual opponent changed before posting.`);
+    throw Error(loc`The Side Stance die, successful Feints or opponent changed before posting.`);
 }
 export function sideStanceDefensePenalty(system) {
   return combatStanceState(system)?.key === "side" ? -1 : 0;

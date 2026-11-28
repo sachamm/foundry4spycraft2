@@ -169,7 +169,7 @@ export async function reviewDamageHits(actor, source, { legacyUsed, consumeClaim
         const existing = posted(actor, claimId);
         if (existing) return existing;
         if (!row.actualCheck || !row.actualRolls?.length)
-          throw Error(loc`This hit has no saved actual result. Review and consume it without rolling again.`);
+          throw Error(loc`This hit has no saved result. Review and consume it without rolling again.`);
         const message = await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: String(row.actualCheck.effectiveTotal),

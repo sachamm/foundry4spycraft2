@@ -405,7 +405,7 @@ export async function reviewUsagePeriod(options = {}) {
           missing.map(e => esc(e.name)).join(", ") +
           `.</p><label><input name="missingReviewed" type="checkbox" /> ${loc`The GC confirms these participants were removed from play`}</label>`
         : "") +
-      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed actual starting dice, counters and actions during the interruption`}</label></div>`;
+      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed starting dice, counters and actions during the interruption`}</label></div>`;
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted start` },
       rejectClose: false,
@@ -428,7 +428,7 @@ export async function reviewUsagePeriod(options = {}) {
           !input.resolution.trim() ||
           (missing.length && input.missingReviewed !== true)
         )
-          throw new Error(loc`Confirm the counter choice, actual balances, missing participants and resolution.`);
+          throw new Error(loc`Confirm the counter choice, balances, missing participants and resolution.`);
         const target = clone(
             mode === "new" ? saved.afterPeriods : mode === "old" ? saved.beforePeriods : periodState()
           ),

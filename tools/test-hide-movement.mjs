@@ -66,7 +66,7 @@ test("counted Hide movement is its own included allowance, without requiring or 
   assert.equal(plan(s, 30).evidence.maximumFeet, 30);
   assert.ok(plan(s, 31).blockedReason);
 });
-test("declarations require actual numbers, exact scope, explicit ground/action/route confirmations and strict threat booleans", () => {
+test("declarations require numbers, exact scope, explicit ground/action/route confirmations and strict threat booleans", () => {
   for (const distance of [undefined, NaN, Infinity, -1, "30", null]) {
     const patch = distance === undefined ? { hideDistanceFeet: undefined } : {};
     const p = hideMovementPlan(state(), "sneak", check, { ...input(distance), ...patch });
@@ -148,7 +148,7 @@ test("proof binds current Speed, sources, route and method without mutating any 
   assert.throws(() => validateHideMovementProof(s, p.evidence, context), /changed/);
   validateHideMovementProof(s, null, context);
 });
-test("native-style saved object-key reordering does not change the actual movement proof", () => {
+test("native-style saved object-key reordering does not change the movement proof", () => {
   const s = state(["Ghost Basics"]),
     proof = plan(s, 30).evidence,
     reversed = Object.fromEntries(Object.entries(proof).reverse());

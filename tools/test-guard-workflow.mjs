@@ -91,7 +91,7 @@ function calculate({
     cfg
   );
 }
-test("actual engine derives both catalog Guard weapons and incoming melee adds four while Main and ranged Defense stay unchanged", () => {
+test("engine derives both catalog Guard weapons and incoming melee adds four while Main and ranged Defense stay unchanged", () => {
   const s = calculate(),
     b = calculate({ count: 0 });
   assert.equal(s.guardWeapons.weapons.length, 2);
@@ -117,7 +117,7 @@ test("Guard stays separate from positive/negative gear and remains when vulnerab
       assert.equal(s.wounds.value, 4);
     }
 });
-test("actual catalog great sword combines Guard plus one with Great Sword Basics gear plus two, preserving the ordinary Main total", () => {
+test("catalog great sword combines Guard plus one with Great Sword Basics gear plus two, preserving the ordinary Main total", () => {
   const s = calculate({ count: 1, great: true }),
     r = incomingDefensePlan(s),
     noGuard = calculate({ count: 1, great: true, quality: "INA (-1), MAS, RGD, TKD" });
@@ -128,7 +128,7 @@ test("actual catalog great sword combines Guard plus one with Great Sword Basics
   assert.equal(r.total, incomingDefensePlan(noGuard).total + 1);
   assert.equal(incomingDefensePlan(s, { ranged: true }).total, s.defense.total);
 });
-test("malformed qualities and excessive actual equipped grips create a review warning and block melee previews, while unrelated ranged previews stay available", () => {
+test("malformed qualities and excessive equipped grips create a review warning and block melee previews, while unrelated ranged previews stay available", () => {
   for (const patch of [{ quality: "GAR (+1), GAR (+2)" }, { extra: true }]) {
     const s = calculate(patch);
     assert.ok(s.guardWeapons.blockedReason);
@@ -166,7 +166,7 @@ globalThis.foundry = {
   }
 };
 const { checkIncomingDefense } = await import("../module/apps/incoming-defense.mjs");
-test("actual incoming Defense controller displays both Guard sources and validates current readiness, proficiency, quality and identity while its result is open", async () => {
+test("incoming Defense controller displays both Guard sources and validates current readiness, proficiency, quality and identity while its result is open", async () => {
   const actor = () => ({ type: "agent", isOwner: true, uuid: "Actor.guard", name: "Defender", system: calculate() });
   input = {};
   change = () => {};

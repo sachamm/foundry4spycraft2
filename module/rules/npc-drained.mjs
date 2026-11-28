@@ -100,7 +100,7 @@ export function npcDrainedProjection(
     rows = profile?.qualities ?? [];
   for (const id of qualityIds)
     if (rows.filter(q => q.entryId === id).length > 1)
-      throw Error(loc`A forfeited quality has duplicate history references. The GC must identify its actual source.`);
+      throw Error(loc`A forfeited quality has duplicate history references. The GC must identify its source.`);
   if (projected?.enabled && gradeLosses) {
     for (const key of Object.keys(NPC_STATS)) {
       const grade = projected.grades?.[key];
@@ -152,7 +152,7 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
     !Number.isSafeInteger(input.levels) ||
     input.levels < 1
   )
-    throw Error(loc`The GC must confirm the NPC Drained source and actual loss.`);
+    throw Error(loc`The GC must confirm the NPC Drained source and loss.`);
   if (record?.applications?.[input.id]) return { record, profile: system.npcProfile, applied: 0, duplicate: true };
   if (Object.values(record?.recoveries ?? {}).some(r => r?.state !== "completed"))
     throw Error(loc`Finish or review the NPC's original recovery attempt before another Drained loss.`);
@@ -202,7 +202,7 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
       forfeit = { kind: "feat", id: idOf(feat), name: feat.name };
     } else if (target?.kind === "manual" && input.manualQualityHandled === true) {
       forfeit = { kind: "manual", note: String(input.note ?? "").trim() };
-      if (!forfeit.note) throw Error(loc`Record the actual quality loss handled by the GC.`);
+      if (!forfeit.note) throw Error(loc`Record the quality loss handled by the GC.`);
     } else if (
       target?.kind === "none" &&
       !(old.profile?.enabled && old.profile.qualities.length) &&
@@ -211,7 +211,7 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
       input.noQualityConfirmed === true
     )
       forfeit = { kind: "none" };
-    else throw Error(loc`Choose the actual forfeited quality, or verify that none remains.`);
+    else throw Error(loc`Choose the forfeited quality, or verify that none remains.`);
   }
   for (let index = 0; index < applied; index++) {
     const id = `${input.id}_${index}`;

@@ -194,7 +194,7 @@ function actor(type = "faction") {
   a.system.affiliationType = type;
   return a;
 }
-test("actual queued concurrent claims grant once; source reacquisition and affiliation changes cannot claim twice", async () => {
+test("queued concurrent claims grant once; source reacquisition and affiliation changes cannot claim twice", async () => {
   for (const type of ["faction", "freelance"]) {
     const a = actor(type),
       results = await Promise.allSettled([a.useCareerAgentReward(confirmed), a.useCareerAgentReward(confirmed)]);
@@ -279,7 +279,7 @@ test("partial or silently incomplete writes, changed posted balances and failed 
     await assert.rejects(a.useCareerAgentReward(confirmed), /Review/);
   }
 });
-test("GC review records the confirmed final balances without adding a second reward, and clearing a cancelled grant permits a later actual claim", async () => {
+test("GC review records the confirmed final balances without adding a second reward, and clearing a cancelled grant permits a later claim", async () => {
   for (const retainReward of [true, false]) {
     const a = actor();
     mode = "balanceOnly";
@@ -291,7 +291,7 @@ test("GC review records the confirmed final balances without adding a second rew
       reputation: final,
       netWorth: 100000,
       retainReward,
-      reason: "Confirmed actual balance and mission receipt",
+      reason: "Confirmed balance and mission receipt",
       confirmed: true
     });
     assert.equal(a.system.reputation, final);
@@ -309,7 +309,7 @@ test("review rejects malformed, unconfirmed and stale balances, and a partial re
   mode = "recordOnly";
   await a.useCareerAgentReward(confirmed);
   const review = getCareerAgentReview(a),
-    opts = { reputation: 3, netWorth: 100000, retainReward: true, reason: "Actual balances checked", confirmed: true };
+    opts = { reputation: 3, netWorth: 100000, retainReward: true, reason: "Balances checked", confirmed: true };
   for (const patch of [
     { confirmed: false },
     { retainReward: "true" },
@@ -328,7 +328,7 @@ test("review rejects malformed, unconfirmed and stale balances, and a partial re
   assert.equal(a.system.reputation, 3);
 });
 
-test("the actual review dialog accepts both numeric and string form values and does not grant resources again", async () => {
+test("the review dialog accepts both numeric and string form values and does not grant resources again", async () => {
   for (const numeric of [false, true]) {
     const a = actor();
     mode = "balanceOnly";

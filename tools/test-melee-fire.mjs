@@ -48,7 +48,7 @@ test("all into/out combinations explicitly stack independently; Basics waives on
             assert.equal(p.intoWaived, into && mastery);
           }
 });
-test("actual attack totals receive the declared penalties once across every ranged proficiency; melee, unarmed and placement checks receive none", () => {
+test("attack totals receive the declared penalties once across every ranged proficiency; melee, unarmed and placement checks receive none", () => {
   for (const key of Object.keys(cfg.proficiencies)) {
     const s = { ...sys(), activeFeatNames: [] },
       w = weapon(key),
@@ -176,7 +176,7 @@ test("the ordinary Gear context forwards both flags and changes only the scope p
   assert.equal(m.options.attackContext.meleeFire.outWaived, true);
   assert.equal(m.options.attackContext.meleeFire.intoWaived, false);
 });
-test("melee-fire source or weapon changes during RNG invalidate the actual attack even without an initial CQB range bonus, while existing Disarm-style validators still run", async () => {
+test("melee-fire source or weapon changes during RNG invalidate the attack even without an initial CQB range bonus, while existing Disarm-style validators still run", async () => {
   for (const change of [a => (a.system.activeFeatNames = ["CQB Mastery"]), a => a.items.splice(0)]) {
     const a = actor();
     a.system.activeFeatNames = [];

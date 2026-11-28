@@ -25,7 +25,7 @@ export function mobileOffensePlan(
     offCount &&
     (typeof offCountMoveSource !== "string" || !offCountMoveSource.trim() || offCountMoveSource.length > 300)
   )
-    throw new Error(loc`Name the actual GC-confirmed source allowing this Standard Move outside own Count.`);
+    throw new Error(loc`Name the GC-confirmed source allowing this Standard Move outside own Count.`);
   if (moveConfirmed !== true)
     throw new Error(
       loc`The GC must confirm a legal Standard Move is actually in progress and the final attack occurs at the declared point.`
@@ -60,7 +60,7 @@ export function mobileOffensePlan(
       moveDistanceFeet > r.movement.maximumFeet
     )
       throw new Error(
-        loc`Choose the Standard Move already recorded within this Count’s actual Total Defense action; this control cannot grant or replay one.`
+        loc`Choose the Standard Move already recorded within this Count’s Total Defense action; this control cannot grant or replay one.`
       );
     if (!Number.isFinite(speed) || speed < 0) throw new Error(loc`Resolve current Speed first.`);
     speed *= system.activeFeatNames?.includes("Combat Mobility") ? 2 : 1;

@@ -50,7 +50,7 @@ test("no combat, unstarted/malformed clocks, other stances, lost feat and forced
   ])
     assert.equal(plan({ ...a.system, ...patch }, "sneak", { id: "hide" }, { combat: a.clock }).evidence.bonus, 0);
 });
-test("actual actor ignores a forged combat checkbox/context and records3 only with actual participating clock", async () => {
+test("actor ignores a forged combat checkbox/context and records3 only with participating clock", async () => {
   const a = make(),
     m = await a.rollSkill("sneak", null, input);
   assert.equal(m.flags.spycraft2.stalkingStance.bonus, 3);
@@ -79,7 +79,7 @@ test("mid-RNG stance/feat/round changes reject without posting and zero proof pr
   await assert.rejects(a.rollSkill("sneak", null, input), /changed/);
   assert.equal(game.messages.length, 0);
 });
-test("actual original Sneak replacement keeps its historical bonus after exit and round advance; tampered or foreign proof fails", async () => {
+test("original Sneak replacement keeps its historical bonus after exit and round advance; tampered or foreign proof fails", async () => {
   const a = make(),
     m = await a.rollSkill("sneak", null, input),
     c = m.flags.spycraft2;

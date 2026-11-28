@@ -41,13 +41,13 @@ export async function recordUncontrolledFall(actor, options = {}) {
       window: { title: loc`Fall without an Acrobatics check` },
       rejectClose: false,
       ok: { label: loc`Record fall` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record a landing when no Acrobatics/Falling check was made. The character takes the ordinary impact and becomes Sprawled; qualified distance and per-die benefits still apply.`}</p><label>${loc`Actual fall distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required /></label><label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label><label><input name="softSurface" type="checkbox" /> ${loc`The landing surface is soft or yielding`}</label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this landing and that no Acrobatics check was made`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Record a landing when no Acrobatics/Falling check was made. The character takes the ordinary impact and becomes Sprawled; qualified distance and per-die benefits still apply.`}</p><label>${loc`Fall distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required /></label><label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label><label><input name="softSurface" type="checkbox" /> ${loc`The landing surface is soft or yielding`}</label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this landing and that no Acrobatics check was made`}</label></div>`
     });
     if (!input) return null;
     input.distanceFeet = String(input.distanceFeet ?? "").trim() ? Number(input.distanceFeet) : NaN;
   }
   if (input.confirmed !== true || !["solid", "fluid"].includes(input.surface))
-    throw Error(loc`Confirm the actual landing surface and absence of an Acrobatics check.`);
+    throw Error(loc`Confirm the landing surface and absence of an Acrobatics check.`);
   const proof = fallDistancePlan(actor.system, {
     fallDeclared: true,
     fallConfirmed: true,
@@ -55,7 +55,7 @@ export async function recordUncontrolledFall(actor, options = {}) {
     fallSoftSurface: input.softSurface === true
   });
   if (active && proof.actualDistanceFeet !== active.feet)
-    throw Error(loc`Use the tracked fall's actual height, or ask the GC to review its timing and height.`);
+    throw Error(loc`Use the tracked fall's height, or ask the GC to review its timing and height.`);
   fallingDamagePlan(proof, { result: 0, succeeded: false, surface: input.surface });
   const id = foundry.utils.randomID();
   let message;
@@ -141,8 +141,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
     if (!input) return null;
     input.waterDepthFeet = Number(input.waterDepthFeet);
   }
-  if (!previous && input.confirmed !== true)
-    throw Error(loc`Confirm the actual landing surface and diving conditions.`);
+  if (!previous && input.confirmed !== true) throw Error(loc`Confirm the landing surface and diving conditions.`);
   check = message.flags.spycraft2;
   if (original !== rollEvidence(check)) throw Error(loc`The Falling roll changed while its landing was reviewed.`);
   const context = previous?.context ?? {
@@ -235,8 +234,8 @@ export async function resolveFallingDamage(actor, message, options = {}) {
           review = await systemDialog.input({
             window: { title: loc`Review interrupted falling roll` },
             rejectClose: false,
-            ok: { label: loc`Record actual dice` },
-            content: `<div class="spycraft2-roll-options"><p>${loc`Recover the actual d6 results for this fall. Do not reroll a result that already occurred. The GC must adjudicate an unknown result separately.`}</p><label>${loc`Actual d6 results (comma separated)`} <input name="actualDice" required /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the actual result and these dice`}</label></div>`
+            ok: { label: loc`Record dice` },
+            content: `<div class="spycraft2-roll-options"><p>${loc`Recover the d6 results for this fall. Do not reroll a result that already occurred. The GC must adjudicate an unknown result separately.`}</p><label>${loc`D6 results (comma separated)`} <input name="actualDice" required /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the result and these dice`}</label></div>`
           });
           if (!review) return null;
           review.actualDice = review.actualDice
@@ -245,7 +244,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             .map(Number);
         }
         if (review.confirmed !== true || !String(review.note ?? "").trim())
-          throw Error(loc`Confirm the actual dice and add a GC review note.`);
+          throw Error(loc`Confirm the dice and add a GC review note.`);
         record = {
           ...record,
           state: "rolled",
@@ -271,7 +270,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             card = await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               ...(message.whisper?.length ? { whisper: [...message.whisper], blind: message.blind === true } : {}),
-              content: `<div class="spycraft2 chat-note"><p>${esc(component === "impact" ? loc`Falling impact: ${amount} ${result.kind} damage; AP ${result.armorPiercing}.` : loc`Falling stress: ${amount} damage.`)}</p><p>${esc(loc`Actual fall ${result.actualDistanceFeet} ft.; damage distance ${result.damageDistanceFeet} ft.; ${result.diceCount}d6. Dice: ${result.dice.join(", ") || "—"}; check reduction ${result.checkReduction}.`)}</p>${result.damageDivisor === 2 ? `<p>${esc(loc`Wire Fu: impact ×1/2; stress includes its ×1/2 multiplier. Combine stress multipliers additively before rounding down (pp.329,408).`)}</p>` : ""}${result.stressCampaignPolicy ? `<p>${esc(loc`Campaign stress multipliers included in this landing: ${result.stressCampaignPolicy.multipliers.join(", ")}; minimum ${result.stressCampaignPolicy.minimum}. Applying the stress card still checks resistance.`)}</p>` : ""}</div>`,
+              content: `<div class="spycraft2 chat-note"><p>${esc(component === "impact" ? loc`Falling impact: ${amount} ${result.kind} damage; AP ${result.armorPiercing}.` : loc`Falling stress: ${amount} damage.`)}</p><p>${esc(loc`Fall ${result.actualDistanceFeet} ft.; damage distance ${result.damageDistanceFeet} ft.; ${result.diceCount}d6. Dice: ${result.dice.join(", ") || "—"}; check reduction ${result.checkReduction}.`)}</p>${result.damageDivisor === 2 ? `<p>${esc(loc`Wire Fu: impact ×1/2; stress includes its ×1/2 multiplier. Combine stress multipliers additively before rounding down (pp.329,408).`)}</p>` : ""}${result.stressCampaignPolicy ? `<p>${esc(loc`Campaign stress multipliers included in this landing: ${result.stressCampaignPolicy.multipliers.join(", ")}; minimum ${result.stressCampaignPolicy.minimum}. Applying the stress card still checks resistance.`)}</p>` : ""}</div>`,
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,

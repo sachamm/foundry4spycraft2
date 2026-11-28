@@ -95,7 +95,7 @@ test("only the larger participant receives size bonus and ordinary targets canno
   assert.ok(p(sys(), { tripSizeDifference: 2 }).blockedReason);
   assert.ok(p(sys(), { tripSizeDifference: 11 }).blockedReason);
 });
-test("strict legal adjacent named opponent, rolled method and actual size difference are mandatory; other uses never receive this bonus", () => {
+test("strict legal adjacent named opponent, rolled method and size difference are mandatory; other uses never receive this bonus", () => {
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const c of skill.checks) assert.equal(plan(sys(), key, c, input()).evidence, null, key + "/" + c.id);
   for (const patch of [

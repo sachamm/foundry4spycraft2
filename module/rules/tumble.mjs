@@ -33,13 +33,13 @@ export function tumblePathPlan(
     tumbleAdjacentEnemySquares + tumbleOccupiedSquares === 0
   )
     return reject(
-      loc`The GC must confirm counted movement, actual enemy-occupied squares adjacent to/in the path (including suppressive-fire squares) and an otherwise legal half action ending in an unoccupied square.`
+      loc`The GC must confirm counted movement, enemy-occupied squares adjacent to/in the path (including suppressive-fire squares) and an otherwise legal half action ending in an unoccupied square.`
     );
   if (!Array.isArray(system?.activeFeatNames) || system.activeFeatNames.some(n => typeof n !== "string" || !n.trim()))
     return reject(loc`Review the current qualified Tumble feat sources.`);
   const speed = system.speed;
   if (!Number.isFinite(speed) || speed < 0 || system.conditionSpeedReview)
-    return reject(loc`Review the character’s actual current Speed before Tumble movement.`);
+    return reject(loc`Review the character’s current Speed before Tumble movement.`);
   if (system.conditionContext?.entangled || system.conditionContext?.bound)
     return reject(loc`Entangled/Bound prevents Tumble checks (p.341).`);
   const incapacity = restraintActionBlock(system) || attributeActionBlock(system, { kind: "skill", ability: "dex" });
@@ -90,7 +90,7 @@ export function tumblePathPlan(
     notes: [
       loc`Tumble: ${tumbleDistanceFeet}/${normalMaximumFeet} counted ft.; DC ${dc} (${baseDC} base +${adjacentDC} additional adjacent squares +${occupiedDC} additional occupied path squares); separate error +${errorIncrease} (Table 2.13, p.109).`,
       ...(sources.length ? [loc`Equilibrium Mastery permits full current Speed instead of Speed−10 (p.194).`] : []),
-      loc`Threat/critical movement allowances are ${threatMaximumFeet}/${criticalMaximumFeet} ft. only after their actual outcomes are resolved. Count enemy-occupied squares, not repeated adjacent path segments; enemy suppressive-fire squares count as occupied. The GC resolves token movement, outcomes and any lost Dexterity/sprawled/final attacks separately.`
+      loc`Threat/critical movement allowances are ${threatMaximumFeet}/${criticalMaximumFeet} ft. only after their outcomes are resolved. Count enemy-occupied squares, not repeated adjacent path segments; enemy suppressive-fire squares count as occupied. The GC resolves token movement, outcomes and any lost Dexterity/sprawled/final attacks separately.`
     ]
   };
 }

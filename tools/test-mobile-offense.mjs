@@ -44,7 +44,7 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 1, combatant
     actionConfirmed: true,
     movement: { distanceFeet: 60, maximumFeet: 60, routeConfirmed: true }
   });
-test("Mobile Offense permits every point of the actual Standard Move, including endpoints and zero-distance moves, without granting a move or accepting Run", () => {
+test("Mobile Offense permits every point of the Standard Move, including endpoints and zero-distance moves, without granting a move or accepting Run", () => {
   for (const p of [0, 0.5, 15, 30]) assert.equal(plan(sys(), clock(), { ...input(), attackAtFeet: p }).attackAtFeet, p);
   assert.ok(plan(sys(), clock(), { ...input(), moveDistanceFeet: 0, attackAtFeet: 0 }));
   for (const patch of [
@@ -61,7 +61,7 @@ test("Mobile Offense permits every point of the actual Standard Move, including 
   assert.throws(() => plan({ ...sys(), activeFeatNames: [] }, clock(), input()));
   assert.throws(() => plan(sys(), { ...clock(), started: false }, input()));
 });
-test("a legitimate off-Count Standard Move requires its actual grant source and the same confirmed immediate movement context", () => {
+test("a legitimate off-Count Standard Move requires its grant source and the same confirmed immediate movement context", () => {
   assert.throws(() => plan(sys(), { ...clock(), turn: 0 }, input()), /source/);
   const p = plan(
     sys(),
@@ -91,7 +91,7 @@ test("Total Defense only supplies its already-recorded included Standard Move, p
   assert.throws(() => plan(sys(), clock(), i));
   assert.throws(() => plan(s, clock(), { ...input(), moveDistanceFeet: 60, attackAtFeet: 30 }));
 });
-test("actual movement restrictions govern the trigger, including threatening adjacency, stopping, incapacities, posture and Refresh forfeiture", () => {
+test("movement restrictions govern the trigger, including threatening adjacency, stopping, incapacities, posture and Refresh forfeiture", () => {
   assert.ok(plan(sys(), clock(), { ...input(), adjacentThreateningOpponent: true }));
   assert.throws(() => plan(sys(), clock(), { ...input(), passesThreateningAdjacency: true }), /Stop/);
   for (const c of ["held", "pinned", "sleeping", "dead", "stunned", "paralyzed", "dazed"])

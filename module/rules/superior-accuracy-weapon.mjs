@@ -23,7 +23,7 @@ export function validateSuperiorAccuracyWeaponProof(actor, proof, context = {}) 
     });
   if (stable(current) !== stable(proof))
     throw Error(
-      loc`The Superior Accuracy weapon source, actual operating proficiency, valid Aim or valid Brace changed before posting.`
+      loc`The Superior Accuracy weapon source, operating proficiency, valid Aim or valid Brace changed before posting.`
     );
 }
 

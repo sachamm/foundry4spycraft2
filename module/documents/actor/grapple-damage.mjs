@@ -62,7 +62,7 @@ export async function validateGrappleDamage(actor, proof, plan) {
       !sameValues(plan, row.plan) ||
       !["reserved", "started", "rolled"].includes(row.state)
     )
-      throw Error(loc`The winner, weapon or earned benefit changed. Preserve any actual damage for GC review.`);
+      throw Error(loc`The winner, weapon or earned benefit changed. Preserve any damage for GC review.`);
     if (row.state === "reserved") await save(actor, proof.key, { ...row, state: "started" });
   });
 }
@@ -70,7 +70,7 @@ export async function validateGrappleDamage(actor, proof, plan) {
 export async function recordGrappleDamageDice(actor, proof, result) {
   return queueResources([actor], async () => {
     const row = claim(actor, proof);
-    if (row.state !== "started") throw Error(loc`The original grapple damage roll is not waiting for its actual dice.`);
+    if (row.state !== "started") throw Error(loc`The original grapple damage roll is not waiting for its dice.`);
     await save(actor, proof.key, {
       ...row,
       state: "rolled",
@@ -118,7 +118,7 @@ export async function reviewGrappleDamage(actor, key, { decision = "restore", no
       return null;
     }
     if (decision !== "restore" || !row.actualRolls?.length || !row.actualCheck)
-      throw Error(loc`This benefit has no saved actual dice to restore. Keep unknown dice consumed after GC review.`);
+      throw Error(loc`This benefit has no saved dice to restore. Keep unknown dice consumed after GC review.`);
     let message = card(row.proof.claimId);
     if (!message)
       message = await ChatMessage.create({

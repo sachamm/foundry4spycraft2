@@ -28,7 +28,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Declare two-weapon combat`,
-      intro: loc`At the start of your Initiative Count, choose the full-round tradeoff. Mark the two actual one-handed weapons equipped and carried on Gear first. Each final attack is one free-action Standard Attack; tricks may apply, but adjustments and action combinations do not (p.329). Use Main to take each final attack; the GC counts attacks to determine the least-used weapon.`,
+      intro: loc`At the start of your Initiative Count, choose the full-round tradeoff. Mark the two one-handed weapons equipped and carried on Gear first. Each final attack is one free-action Standard Attack; tricks may apply, but adjustments and action combinations do not (p.329). Use Main to take each final attack; the GC counts attacks to determine the least-used weapon.`,
       fields: [
         { select: "firstWeaponId", label: loc`First weapon`, optionsHtml: raw(choices) },
         { select: "secondWeaponId", label: loc`Second weapon`, optionsHtml: raw(choices) },
@@ -134,7 +134,7 @@ export async function reviewTwoWeapon(actor, options = {}) {
   if (!Object.hasOwn(input, "confirmed")) {
     input = await formDialog({
       title: loc`Review two-weapon tradeoff`,
-      intro: loc`Review the actual remaining penalty and final attacks at the table before clearing this declaration. Clearing preserves the declared round’s use and never grants more final attacks. A new round’s legitimate choice remains separate.`,
+      intro: loc`Review the remaining penalty and final attacks at the table before clearing this declaration. Clearing preserves the declared round’s use and never grants more final attacks. A new round’s legitimate choice remains separate.`,
       fields: [
         { text: "resolution", label: loc`Resolution` },
         {
@@ -264,7 +264,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     weapon = actor.items.get(plan.weaponId),
     preview = actor.weaponAttack(weapon, attackOptions);
   if (preview.ranged && !Number.isFinite(attackOptions.distanceFeet))
-    throw new Error(loc`Enter the actual target distance for the final ranged attack.`);
+    throw new Error(loc`Enter the target distance for the final ranged attack.`);
   if (preview.blocked || (preview.firearm && preview.fireMode !== "single"))
     throw new Error(preview.reason || loc`A final Standard Attack requires Single-Shot mode.`);
   const signature = JSON.stringify(preview),

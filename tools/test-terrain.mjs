@@ -143,7 +143,7 @@ test("Forest trap, Mountain natural climb and Jungle non-urban Hide keep their d
     15
   );
 });
-test("Swamp hearing synergy respects actual hearing and passive-mode restrictions, and Urban Tracking enforces the 10,000-person city boundary", () => {
+test("Swamp hearing synergy respects hearing and passive-mode restrictions, and Urban Tracking enforces the 10,000-person city boundary", () => {
   const s = state(["Swamp Training", "Urban Training"]),
     awareness = cfg.skills.notice.checks.find(c => c.id === "awareness");
   assert.equal(terrainSkillPlan(s, "notice", awareness, { hearingCheck: true }).synergies.length, 1);
@@ -200,7 +200,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("the actual skill path freezes terrain conditions and opponent modifiers without adding an opponent penalty to the actor’s own bonus", async () => {
+test("the skill path freezes terrain conditions and opponent modifiers without adding an opponent penalty to the actor’s own bonus", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });
   const m = await a.rollSkill("tactics", "wis", {
@@ -311,7 +311,7 @@ test("Home Turf discount stacks with applicable mastery, retains the zero floor 
     2
   );
 });
-test("actual skill workflow freezes Home Turf only for the declared check, with no action-die cost", async () => {
+test("skill workflow freezes Home Turf only for the declared check, with no action-die cost", async () => {
   const a = new SpycraftActor();
   a.system.activeFeatNames.push("Home Turf");
   a.system.skillTotals.search.cap = 65;
@@ -413,7 +413,7 @@ test("Local Hero opposition uses Networking’s own attribute bonus and cap with
     true
   );
 });
-test("actual Local Hero opposition workflow records its target scope and rejects unavailable or invalid use without making a roll", async () => {
+test("Local Hero opposition workflow records its target scope and rejects unavailable or invalid use without making a roll", async () => {
   const a = new SpycraftActor();
   a.system.activeFeatNames.push("Local Hero");
   a.rollCheck = async (formula, data, options) => ({ data, options });
@@ -472,7 +472,7 @@ test("conditional saving-throw insight competes with existing insight rather tha
     );
   }
 });
-test("actual saving-throw entry records conditional sources and keeps Brace independent of typed save bonuses", async () => {
+test("saving-throw entry records conditional sources and keeps Brace independent of typed save bonuses", async () => {
   const a = new SpycraftActor();
   a.system.activeFeatNames = ["Swamp Training", "Firefighter Training"];
   a.system.saves = {
@@ -507,7 +507,7 @@ test("Terrain damage resistance is unconditional by terrain, stacks with equippe
   assert.deepEqual(characterSurvivalStats(s).resistances, s.armor.resistances);
   assert.deepEqual(characterSurvivalStats(state([])).resistances, {});
 });
-test("breath allowance uses twice actual Constitution, Aquatic Athletics ranks, and twice the active Chase feat count for Wave Runner", () => {
+test("breath allowance uses twice Constitution, Aquatic Athletics ranks, and twice the active Chase feat count for Wave Runner", () => {
   const s = state(["Aquatic Training", "Wave Runner"]);
   s.abilities = { con: { value: 16 } };
   s.activeFeatSelections = [
@@ -716,7 +716,7 @@ test("Aquatic quality derives current underwater Speed and drowning immunity thr
   assert.equal(s.survivalStats.canDrown, true);
   assert.equal(s.survivalStats.underwaterSpeed, null);
 });
-test("actual Skill and Knowledge workflows record fresh underwater circumstances and current quality immunity", async () => {
+test("Skill and Knowledge workflows record fresh underwater circumstances and current quality immunity", async () => {
   const a = new SpycraftActor();
   a.system = state([]);
   a.system.skillTotals.athletics.ranks = 4;
@@ -831,7 +831,7 @@ test("pursuit role, source ranks, Terrain count, selected synergy and applied to
   }
   assert.equal(rollEvidenceMatches(e, { checkKind: "skill" }), false);
 });
-test("actual skill entry carries pursuit evidence and rejects a lost feat, changed Terrain count or synergy rank before posting", async () => {
+test("skill entry carries pursuit evidence and rejects a lost feat, changed Terrain count or synergy rank before posting", async () => {
   const a = new SpycraftActor();
   a.system = pursuitState();
   a.rollCheck = async (_f, _d, o) => {
@@ -888,7 +888,7 @@ test("Desert Training halves both printed daily fluid requirements everywhere, i
   for (const temperatureF of ["90", NaN, Infinity, -Infinity, {}, true])
     assert.throws(() => dailyWaterRequirements(state(), { temperatureF }), /finite/);
 });
-test("the actual agent engine derives water requirements only from an active Desert Training source and removes the benefit when its prerequisite is lost", () => {
+test("the agent engine derives water requirements only from an active Desert Training source and removes the benefit when its prerequisite is lost", () => {
   const soldier = classDefs.find(c => c.key === "soldier"),
     featDef = featDefs.find(f => f.name === "Desert Training"),
     cls = {
@@ -950,7 +950,7 @@ test("terrain feat skill evidence freezes declared terrain, granted synergies an
   );
   assert.equal(ambush.terrainFeat.context.opponentSurprisePenalty, -2);
 });
-test("actual terrain skill entry rechecks insight and synergy sources and dependent skill ranks before posting", async () => {
+test("terrain skill entry rechecks insight and synergy sources and dependent skill ranks before posting", async () => {
   const a = new SpycraftActor();
   a.system = state(["Arctic Training"]);
   a.rollCheck = async (_f, _d, o) => o;
@@ -963,7 +963,7 @@ test("actual terrain skill entry rechecks insight and synergy sources and depend
   a.system.activeFeatNames = [];
   assert.throws(() => r.validateSkillContext(), /changed/);
 });
-test("a terrain feat lost during actual RNG cannot post the stale bonus or recorded opponent penalty", async () => {
+test("a terrain feat lost during RNG cannot post the stale bonus or recorded opponent penalty", async () => {
   const a = new SpycraftActor();
   a.system = state(["Desert Training"]);
   let posted = 0;
@@ -989,7 +989,7 @@ test("a terrain feat lost during actual RNG cannot post the stale bonus or recor
   assert.equal(posted, 0);
 });
 
-test("actual Firefighter and Swamp conditional save bonuses freeze their source and reject feat or typed-insight drift before posting", async () => {
+test("Firefighter and Swamp conditional save bonuses freeze their source and reject feat or typed-insight drift before posting", async () => {
   for (const [feat, key, facts] of [
     ["Firefighter Training", "ref", { avoidCatchingFire: true }],
     ["Firefighter Training", "fort", { smokeInhalation: true }],
@@ -1075,7 +1075,7 @@ test("Poison Basics stacks with Swamp insight and existing untyped bonuses, with
     );
   }
 });
-test("actual disease/poison saves carry their typed proof and guard lost sources without changing independent typed insight", async () => {
+test("disease/poison saves carry their typed proof and guard lost sources without changing independent typed insight", async () => {
   for (const [feat, fact] of [
     ["Disease Basics", "disease"],
     ["Poison Basics", "poison"]
@@ -1097,7 +1097,7 @@ test("actual disease/poison saves carry their typed proof and guard lost sources
       assert.equal((await a.rollSave(key, { [fact]: false })).data.total, 7);
     }
 });
-test("disease and poison context controls appear on actual Fortitude and Will dialogs even without a terrain feat", async () => {
+test("disease and poison context controls appear on Fortitude and Will dialogs even without a terrain feat", async () => {
   const api = foundry.applications;
   let content = "";
   foundry.applications = {

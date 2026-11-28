@@ -22,7 +22,7 @@ export function damageSettlementPlan(
     check.superseded ||
     !Number.isFinite(check.effectiveTotal)
   )
-    throw new Error(loc`Confirm and finish the actual save in chat before settling its damage event.`);
+    throw new Error(loc`Confirm and finish the save in chat before settling its damage event.`);
   if (
     check.criticalFailure ||
     (check.criticalSuccess &&
@@ -98,7 +98,7 @@ export function validateDamageSettlement(record, message, plan) {
     plan.evidence !== rollEvidence(message?.flags?.spycraft2 ?? {})
   )
     throw new Error(
-      loc`The prepared damage settlement or finished save changed. The GC must review the actual result and condition before retrying.`
+      loc`The prepared damage settlement or finished save changed. The GC must review the result and condition before retrying.`
     );
   const expected = damageSettlementPlan(
     record,

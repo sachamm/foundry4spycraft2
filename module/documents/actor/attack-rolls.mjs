@@ -254,7 +254,7 @@ export const ActorAttackRolls = Base =>
         if (!input) return null;
         options = { ...options, ...reachContextInput(input) };
         if (typeof options.reachAdjacent !== "boolean" || options.reachGeometryConfirmed !== true)
-          throw Error(loc`Confirm actual target adjacency and legal Reach geometry before this attack.`);
+          throw Error(loc`Confirm target adjacency and legal Reach geometry before this attack.`);
       }
       const completedTarget = await completeCharacterTarget(this, item.system, options, {
         prompt: !options.freeFinalAttack

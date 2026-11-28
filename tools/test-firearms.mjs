@@ -369,7 +369,7 @@ test("all 21 entries cover the complete printed SAW/GPMG/HMG/flamethrower tables
   assert.equal(weapons.find(w => w.name === "FN MAG 7.62×51mm NATO").range, 275);
   assert.equal(weapons.find(w => w.name === "RSA KPV 14.5mm Russian").damage, "3d10+1 (AP 12)");
 });
-test("the four added categories enforce printed NFM exceptions, zero-threat flame damage and each category’s actual proficiency and untrained penalty", () => {
+test("the four added categories enforce printed NFM exceptions, zero-threat flame damage and each category’s proficiency and untrained penalty", () => {
   const s = sys(20);
   s.proficiencyTotals = { tactical: { proficient: false }, rifle: { proficient: false } };
   for (const w of equipment.weapons.filter(w => /^Table 4\.5[0-3]:/.test(w.sourceTable))) {
@@ -594,7 +594,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => [] }, i18n: { localize: s => s, format: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual actor attacks preserve the effective launcher proficiency and mount declaration; damage cancellation and missing mounts produce no roll", async () => {
+test("actor attacks preserve the effective launcher proficiency and mount declaration; damage cancellation and missing mounts produce no roll", async () => {
   const a = new SpycraftActor();
   a.type = "agent";
   a.isOwner = true;
@@ -655,7 +655,7 @@ test("mortars and rocket launchers use minus three per complete range increment 
     );
   }
 });
-test("the actual mortar/rocket range adjustment respects source range multipliers and improved vision, and is preserved by the actor attack record", async () => {
+test("the mortar/rocket range adjustment respects source range multipliers and improved vision, and is preserved by the actor attack record", async () => {
   const s = {
       ...sys(18),
       abilities: { str: { value: 18, mod: 4 }, dex: { value: 12, mod: 1 }, int: { value: 20, mod: 5 } },

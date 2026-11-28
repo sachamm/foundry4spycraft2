@@ -6,7 +6,7 @@ export function npcDefensePlan(system) {
   const extras = system.defenseExtras ?? {},
     misc = extras.misc ?? 0,
     dodge = extras.dodge ?? 0;
-  if (![misc, dodge].every(Number.isSafeInteger)) throw Error(loc`Review the NPC's actual extra Defense modifiers.`);
+  if (![misc, dodge].every(Number.isSafeInteger)) throw Error(loc`Review the NPC's extra Defense modifiers.`);
   const state = attributeDefensePlan(system, { dodgeEntries: [{ type: "dodge", value: dodge }] }),
     normalDexterity = system.abilities?.dex?.mod ?? 0,
     dexterityLost = normalDexterity - state.dexterity;

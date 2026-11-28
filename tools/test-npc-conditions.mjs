@@ -116,7 +116,7 @@ function model() {
   m.npcProfile.skills = [{ key: "notice", grade: 10 }];
   return m;
 }
-test("the actual graded data model and NPC sheet agree after apply, coexistence, clearing and repeated preparation without changing the profile", () => {
+test("the graded data model and NPC sheet agree after apply, coexistence, clearing and repeated preparation without changing the profile", () => {
   const m = model(),
     before = structuredClone(m.npcProfile);
   for (const statuses of [["baffled"], ["baffled", "incompetent"], ["incompetent"], [], ["baffled"]]) {
@@ -134,7 +134,7 @@ test("the actual graded data model and NPC sheet agree after apply, coexistence,
   assert.equal(m.competence, Math.ceil(normal.competence / 2));
   assert.equal(m.damageSave, normal.health);
 });
-test("manual NPCs expose actual skill-condition/save context without replacing their legacy combat statistics", () => {
+test("manual NPCs expose skill-condition/save context without replacing their legacy combat statistics", () => {
   const m = model();
   m.npcProfile.enabled = false;
   m.bab = 7;

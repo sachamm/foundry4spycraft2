@@ -30,7 +30,7 @@ const system = (qualities = []) => {
   };
 };
 
-test("NPC carried-weapon proficiency yields to Non-Combatant and actual built-in exceptions", () => {
+test("NPC carried-weapon proficiency yields to Non-Combatant and built-in exceptions", () => {
   const ordinary = weaponAttack(system(), weapon, cfg, "npc");
   const untrained = system([{ id: "non-combatant" }]);
   const attack = weaponAttack(untrained, weapon, cfg, "npc");
@@ -67,7 +67,7 @@ test("built-in choices are explicit, unique, typed and do not mutate owned data"
   assert.deepEqual({ profile, owned }, original);
 });
 
-test("an NPC attack keeps its actual proficiency evidence and rejects a changed source after dice", () => {
+test("an NPC attack keeps its proficiency evidence and rejects a changed source after dice", () => {
   const actor = {
     type: "npc",
     system: system([{ id: "non-combatant" }, { id: "natural-attack", details: weapon.name }]),

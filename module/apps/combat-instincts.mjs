@@ -51,17 +51,17 @@ export async function takeCombatInstincts(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Combat Instincts immediate final attack`,
-      intro: loc`Once per round, immediately attack the adjacent opponent who just missed you by at least 5 while you were not flat-footed. First resolve that actual attack as a miss in chat. The GC confirms the victim, adjacency and timing; this does not infer token geometry.`,
+      intro: loc`Once per round, immediately attack the adjacent opponent who just missed you by at least 5 while you were not flat-footed. First resolve that attack as a miss in chat. The GC confirms the victim, adjacency and timing; this does not infer token geometry.`,
       fields: [
         {
           select: "messageId",
           label: loc`Recorded missed attack`,
-          options: [["", loc`Choose the actual attack`]],
+          options: [["", loc`Choose the attack`]],
           optionsHtml: raw(choices)
         },
         {
           number: "defenseTotal",
-          label: loc`Your actual incoming Defense for that attack`,
+          label: loc`Your incoming Defense for that attack`,
           step: "any",
           required: true
         },
@@ -108,7 +108,7 @@ export async function takeCombatInstincts(actor, options = {}) {
         t => t.id === check?.rollCombat?.combatantId && t.actor?.uuid === check.actorUuid
       )
     )
-      throw new Error(loc`Choose the visible actual opponent’s attack from this combat.`);
+      throw new Error(loc`Choose the visible opponent’s attack from this combat.`);
     return {
       message,
       plan: combatInstinctsPlan(actor.system, now, check, { ...input, defenseTotal, gcTimingResolution: timing })

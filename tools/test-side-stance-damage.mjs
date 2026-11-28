@@ -147,7 +147,7 @@ test("failed posting and source/protection drift release only unused damage, whi
     assert.ok(a.system.sideStanceFeints[0].usedBy, "The attack die stays spent regardless of damage posting");
   }
 });
-test("GC review finds an actual posted damage receipt without reroll/refill, or releases a confirmed missing damage reservation", async () => {
+test("GC review finds a posted damage receipt without reroll/refill, or releases a confirmed missing damage reservation", async () => {
   const { a, m } = await hit(),
     d = await a.rollDamage(a.items[0], options(m)),
     use = a.system.sideStanceDamageUses[0];

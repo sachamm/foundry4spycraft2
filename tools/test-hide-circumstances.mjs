@@ -17,7 +17,7 @@ const sys = { activeFeatNames: ["Ghost Supremacy"] },
   }),
   p = (s = sys, patch = {}) => plan(s, "sneak", { id: "hide" }, input(patch)),
   scope = { checkKind: "skill", skillKey: "sneak", checkId: "hide" };
-test("Hide crowd boundaries select Dexterity below ten people and Charisma at ten or more in the actual thirty-foot area", () => {
+test("Hide crowd boundaries select Dexterity below ten people and Charisma at ten or more in the thirty-foot area", () => {
   for (const count of [0, 1, 8, 9, 10, 11, 100, Number.MAX_SAFE_INTEGER]) {
     const r = p({}, { hideAreaPeople: count });
     assert.equal(r.blockedReason, "");
@@ -27,7 +27,7 @@ test("Hide crowd boundaries select Dexterity below ten people and Charisma at te
     assert.deepEqual(r.evidence.sources, []);
   }
 });
-test("only actual qualified Supremacy permits a check without an apparent hiding place; it grants no other Ghost benefit", () => {
+test("only qualified Supremacy permits a check without an apparent hiding place; it grants no other Ghost benefit", () => {
   for (const names of [[], ["Ghost Basics"], ["Ghost Mastery"], ["Ghost Basics", "Ghost Mastery"]])
     assert.ok(p({ activeFeatNames: names }, { hideApparentPlace: false }).blockedReason);
   for (const names of [
@@ -41,7 +41,7 @@ test("only actual qualified Supremacy permits a check without an apparent hiding
     assert.equal(r.baseAbility, "dex");
   }
 });
-test("a known location still requires an actual distraction opportunity even with Supremacy, independent of crowd or hiding place", () => {
+test("a known location still requires a distraction opportunity even with Supremacy, independent of crowd or hiding place", () => {
   for (const hideApparentPlace of [false, true])
     for (const hideAreaPeople of [0, 10])
       for (const hideLocationKnown of [false, true])
@@ -50,7 +50,7 @@ test("a known location still requires an actual distraction opportunity even wit
           assert.equal(!!r.blockedReason, hideLocationKnown && !hideDistractionOpportunity);
         }
 });
-test("strict supported scope, whole actual people count and boolean GC declarations are mandatory", () => {
+test("strict supported scope, whole people count and boolean GC declarations are mandatory", () => {
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const check of skill.checks) {
       const r = plan(sys, key, check, input());

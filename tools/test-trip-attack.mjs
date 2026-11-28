@@ -29,7 +29,7 @@ test("ordinary Trip has canonical Acrobatics DEX, half action, Armor Check Penal
   assert.equal(p.ability, "dex");
   assert.equal(p.error, 2);
 });
-test("all twelve actual Size categories grant only the larger participant four per category and disallow targets more than one category larger", () => {
+test("all twelve Size categories grant only the larger participant four per category and disallow targets more than one category larger", () => {
   for (let own = 0; own < TRIP_SIZES.length; own++)
     for (let target = 0; target < TRIP_SIZES.length; target++) {
       const p = tripAttackPlan(
@@ -105,7 +105,7 @@ test("Baffled/incompetent and untrained error stay in the common skill pipeline,
   s.skillTotals.acrobatics.ranks = 0;
   assert.equal(resolveSkillCheck(s, "acrobatics", attack, input()).error, 4);
 });
-test("ordinary action requires actual own Count, adjacency, character/Size confirmation and a legal half action, with no take10/20 or free-action bypass", () => {
+test("ordinary action requires own Count, adjacency, character/Size confirmation and a legal half action, with no take10/20 or free-action bypass", () => {
   for (const patch of [
     { tripAttackCombat: null },
     { tripAttackCombat: { ...clock(), turn: 1 } },
@@ -142,7 +142,7 @@ test("ordinary skill and Knowledge checks do not inherit a retained Trip declara
     resolveKnowledgeCheck(s, { gearStatus: "available", synergySkill: "none" }).total
   );
 });
-test("actual Actor parses Size, binds the observed opponent and current combat, and ignores caller-supplied fake Count data", async () => {
+test("Actor parses Size, binds the observed opponent and current combat, and ignores caller-supplied fake Count data", async () => {
   const a = actor(),
     m = await roll(a, {
       tripAttackSizeDifference: "0",
@@ -162,7 +162,7 @@ test("actual Actor parses Size, binds the observed opponent and current combat, 
   assert.equal(c.actionDiceAllowed, true);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("actual target picker rejects self, foreign documents, unseen targets and changed current Size", () => {
+test("target picker rejects self, foreign documents, unseen targets and changed current Size", () => {
   const a = actor();
   for (const id of [a.uuid, "Item.object", "Actor.missing"])
     assert.throws(
@@ -180,14 +180,14 @@ test("actual target picker rejects self, foreign documents, unseen targets and c
     {}
   );
 });
-test("manual named opponent remains available only with actual adjacency/Size/half-action confirmations", async () => {
+test("manual named opponent remains available only with adjacency/Size/half-action confirmations", async () => {
   const a = actor(),
     m = await roll(a, { tripAttackOpponentUuid: "", tripAttackOpponentName: "GC-reviewed unrecorded adversary" });
   assert.equal(m.flags.spycraft2.tripAttack.opponentUuid, "");
   assert.equal(m.flags.spycraft2.tripAttack.opponentSize, null);
   assert.match(m.flags.spycraft2.baseFlavor, /unrecorded adversary/);
 });
-test("current Count, own Size, target Size/availability and readied bonus changes during actual RNG reject unpublished Trip checks", async () => {
+test("current Count, own Size, target Size/availability and readied bonus changes during RNG reject unpublished Trip checks", async () => {
   for (const change of ["round", "turn", "ownSize", "targetSize", "targetGone", "gear", "halfAction"]) {
     const a = actor(),
       request = input({ check: "trip", tripAttackOpponentUuid: "Actor.target" }),
@@ -208,7 +208,7 @@ test("current Count, own Size, target Size/availability and readied bonus change
     assert.equal(game.messages.length, n, change);
   }
 });
-test("replacements require the actual current action/attribute/substitution and retain the original Trip proof", async () => {
+test("replacements require the current action/attribute/substitution and retain the original Trip proof", async () => {
   const a = actor(),
     m = await roll(a),
     c = m.flags.spycraft2;
@@ -222,7 +222,7 @@ test("replacements require the actual current action/attribute/substitution and 
   assert.deepEqual(r.flags.spycraft2.tripAttack, c.tripAttack);
   assert.equal(draws, 1);
 });
-test("the actual Schemer substitution must still replace original DEX rather than another attribute", () => {
+test("the Schemer substitution must still replace original DEX rather than another attribute", () => {
   const s = { ...state(), classLevels: { schemer: 4 } },
     p = tripAttackPlan(s, "acrobatics", attack, input()).evidence,
     args = {
@@ -257,7 +257,7 @@ test("new Trip context participates in immutable evidence and cannot accept an o
     assert.equal(rollEvidenceMatches(e, altered), false, key);
   }
 });
-test("canonical Axe/Spear/Whip feats add their actual readied bonus to ordinary attacking Trip in the real engine", async () => {
+test("canonical Axe/Spear/Whip feats add their readied bonus to ordinary attacking Trip in the real engine", async () => {
   const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs"),
     { readFileSync } = await import("node:fs"),
     feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url)));
@@ -277,7 +277,7 @@ test("canonical Axe/Spear/Whip feats add their actual readied bonus to ordinary 
     });
     const w = {
       id: "tripWeapon",
-      name: "Actual reviewed " + family,
+      name: "Reviewed " + family,
       type: "weapon",
       system: {
         meleeFamily: family,
@@ -306,7 +306,7 @@ test("ordinary responding Trip keeps its separate Great Sword gear benefit and d
   a.clock.turn = 1;
   const m = await a.rollSkill("acrobatics", "dex", {
     check: "resist-trip",
-    tripOpponentName: "Actual incoming Trip opponent",
+    tripOpponentName: "Incoming Trip opponent",
     tripAdjacent: true,
     tripSizeDifference: 0,
     tripIncomingConfirmed: true,
@@ -332,7 +332,7 @@ test("an original owned Trip replacement stays bound to the same observed UUID t
   assert.equal(replacement.flags.spycraft2.tripAttack.opponentUuid, "Actor.target");
   assert.equal(replacement.flags.spycraft2.tripAttack.opponentName, "Target");
 });
-test("cancelling the actual skill dialog never rolls or mutates resources, and invalid form declarations do not post", async () => {
+test("cancelling the skill dialog never rolls or mutates resources, and invalid form declarations do not post", async () => {
   const a = actor(),
     before = game.messages.length,
     dice = a.system.actionDice.value;

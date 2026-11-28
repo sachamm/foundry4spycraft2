@@ -9,9 +9,9 @@ const valid = title => title === "" || (typeof title === "string" && Object.hasO
 export function ownedCrossroadsTitle(system) {
   const title = system.crossroadsTitle ?? "";
   if (title && system.classLevels && Object.values(system.classLevels).reduce((sum, n) => sum + n, 0) !== system.level)
-    throw Error(loc`Review the character's actual class progression before applying Crossroads title benefits.`);
+    throw Error(loc`Review the character's class progression before applying Crossroads title benefits.`);
   if (!valid(title) || (title && (!Number.isSafeInteger(system.level) || system.level < titles[title].level)))
-    throw Error(loc`Review the character's actual GC-confirmed Crossroads title and minimum career level.`);
+    throw Error(loc`Review the character's GC-confirmed Crossroads title and minimum career level.`);
   return title;
 }
 
@@ -25,7 +25,7 @@ export function crossroadsMissionXPPolicy(
   const base = { version: 1, mission: String(mission), actorUuid, ownedTitle };
   if (!percent) return { ...base, eligibleTitle: null, percent: 0, source: "no-xp-difference", needsReview: false };
   if (typeof actorUuid !== "string" || !actorUuid)
-    throw Error(loc`Identify the actual character before resolving Crossroads XP eligibility.`);
+    throw Error(loc`Identify the character before resolving Crossroads XP eligibility.`);
   const review = system.crossroadsMissionReviews?.[crossroadsMissionKey(mission)],
     snapshot = system.usagePeriods?.missionCareerLevels;
   let eligibleTitle, source, reviewId;

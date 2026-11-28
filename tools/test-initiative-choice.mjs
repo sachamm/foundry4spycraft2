@@ -139,7 +139,7 @@ function combatant() {
   c.parent = { id: "combat", round: 0, turn: null, started: false };
   return c;
 }
-test("the actual Combatant override preserves ordinary native rolls and freezes Lightning Reflexes eligibility, Count, modifier, Shaken and combat state", async () => {
+test("the Combatant override preserves ordinary native rolls and freezes Lightning Reflexes eligibility, Count, modifier, Shaken and combat state", async () => {
   setup();
   let c = combatant();
   c.actor.system.activeFeatNames = [];

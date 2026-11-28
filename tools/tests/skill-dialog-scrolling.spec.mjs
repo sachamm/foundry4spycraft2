@@ -174,7 +174,7 @@ const recoveryContent = content;
 content = ordinaryContent;
 
 const css = readFileSync(new URL("../../styles/spycraft2.css", import.meta.url), "utf8");
-test("the actual advancement review separates original history from a GC grant and remains usable at 720px", async ({
+test("the advancement review separates original history from a GC grant and remains usable at 720px", async ({
   page
 }) => {
   const prior = content,
@@ -281,8 +281,8 @@ for (const stage of ["boost", "rolling", "reserved", "postHit"])
         await page.locator('[name="atStartOfRound"]').check();
       } else {
         if (["rolling", "postHit"].includes(stage))
-          await page.getByLabel("Actual die results (comma separated)", { exact: true }).fill("4, 2");
-        await page.getByLabel("GC review note", { exact: true }).fill("Actual source reviewed");
+          await page.getByLabel("Die results (comma separated)", { exact: true }).fill("4, 2");
+        await page.getByLabel("GC review note", { exact: true }).fill("Source reviewed");
         await page.locator('[name="confirmed"]').check();
       }
       await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -345,7 +345,7 @@ for (const stage of ["review", "undo"])
       await page.setViewportSize({ width: 1280, height: 720 });
       if (stage === "review") {
         await page.getByRole("combobox", { name: "Recovery", exact: true }).selectOption("finish");
-        await page.getByLabel("GC review note", { exact: true }).fill("Actual recipient grants reviewed");
+        await page.getByLabel("GC review note", { exact: true }).fill("Recipient grants reviewed");
       }
       await page.locator('[name="confirmed"]').check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -406,7 +406,7 @@ for (const stage of ["declare", "recover", "claim"])
         await page.getByRole("combobox", { name: "Character", exact: true }).selectOption(actor.uuid);
         await page.getByLabel("Source DC before campaign modifiers", { exact: true }).fill("20");
       } else {
-        await page.getByLabel("GC review note", { exact: true }).fill("Actual native result reviewed");
+        await page.getByLabel("GC review note", { exact: true }).fill("Native result reviewed");
         await page.locator('[name="confirmed"]').check();
       }
       await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -555,7 +555,7 @@ test("scene disposition source and expiry controls remain reachable at720px", as
   }
 });
 
-test("actual disposition target selection and confirmation remain reachable at720px", async ({ page }) => {
+test("disposition target selection and confirmation remain reachable at720px", async ({ page }) => {
   const prior = content,
     oldGame = game;
   try {
@@ -566,7 +566,7 @@ test("actual disposition target selection and confirmation remain reachable at72
         {
           uuid: "Actor.disposition-target",
           type: "npc",
-          name: "Actual target NPC",
+          name: "Target NPC",
           isOwner: true,
           system: { npcType: "special", disposition: { base: "friendly" } }
         }
@@ -646,7 +646,7 @@ test("Paranoid NPC skill circumstances and roll confirmation remain reachable at
 });
 
 for (const theme of ["light", "dark"])
-  test(`actual NPC pinned escape selects its opposed check and keeps declarations and confirmation reachable in ${theme}`, async ({
+  test(`NPC pinned escape selects its opposed check and keeps declarations and confirmation reachable in ${theme}`, async ({
     page
   }) => {
     const prior = content,
@@ -719,7 +719,7 @@ test("reserved combat persuasion shows its fixed target guidance and no unrelate
 });
 
 for (const mode of ["eligibility", "session", "award", "settlement"])
-  test(`Crossroads XP ${mode} keeps actual source fields and confirmation reachable at720px`, async ({ page }) => {
+  test(`Crossroads XP ${mode} keeps source fields and confirmation reachable at720px`, async ({ page }) => {
     const prior = content,
       oldGame = game;
     try {
@@ -773,7 +773,7 @@ for (const mode of ["eligibility", "session", "award", "settlement"])
             name: mode === "session" ? "Title eligible for this session" : "Title eligible for this mission"
           })
           .selectOption("weathered");
-        await page.locator('[name="note"]').fill("Actual title eligibility checked");
+        await page.locator('[name="note"]').fill("Title eligibility checked");
         await page.locator('[name="confirmed"]').check();
       } else {
         await page.locator('[name="additionalXP"]').fill("100");
@@ -817,7 +817,7 @@ test("new-level favored items keep the full selection and confirmation reachable
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(page.locator("body")).toContainText("Favored item 11");
     await page.locator('[name="emptyStartConfirmed"]').check();
-    await page.locator('[name="note"]').fill("Actual complete selection reviewed");
+    await page.locator('[name="note"]').fill("Complete selection reviewed");
     await page.locator('[name="confirmed"]').check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
@@ -829,9 +829,7 @@ test("new-level favored items keep the full selection and confirmation reachable
   }
 });
 
-test("the actual NPC Damage save keeps the campaign stress choice and roll control reachable at 720px", async ({
-  page
-}) => {
+test("the NPC Damage save keeps the campaign stress choice and roll control reachable at 720px", async ({ page }) => {
   const prior = content;
   try {
     await npcDamageSave({
@@ -853,7 +851,7 @@ test("the actual NPC Damage save keeps the campaign stress choice and roll contr
   }
 });
 
-test("the actual Grapple settlement exposes opening Size context and keeps confirmation reachable at 720px", async ({
+test("the Grapple settlement exposes opening Size context and keeps confirmation reachable at 720px", async ({
   page
 }) => {
   const prior = content;
@@ -928,7 +926,7 @@ for (const review of [false, true])
       if (review) {
         await page.locator('[name="access_11"]').selectOption("available");
         await page.locator('[name="remaining_11"]').fill("1");
-        await page.locator('[name="note"]').fill("Actual balances verified");
+        await page.locator('[name="note"]').fill("Balances verified");
         await page.locator('[name="confirmed"]').check();
       } else await page.locator('[name="choice_11"]').selectOption("forfeit");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -972,7 +970,7 @@ test("combat persuasion side assignments remain reachable with a large cast at 7
     globalThis.game = oldGame;
   }
 });
-test("interrupted delivery recovery keeps the actual total and GC review reachable at 720px", async ({ page }) => {
+test("interrupted delivery recovery keeps the total and GC review reachable at 720px", async ({ page }) => {
   const prior = content,
     oldGame = globalThis.game;
   try {
@@ -1020,7 +1018,7 @@ test("interrupted delivery recovery keeps the actual total and GC review reachab
     await finishGearAcquisition(actor, message);
     await render(page, 720);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByLabel("Actual delivery roll total", { exact: true }).fill("7");
+    await page.getByLabel("Delivery roll total", { exact: true }).fill("7");
     await page.getByLabel("GC review note", { exact: true }).fill("Original dice checked");
     await page.locator('[name="confirmed"]').check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -1041,7 +1039,7 @@ test("a fall without a check keeps distance, surface and confirmation reachable 
     await recordUncontrolledFall({ type: "agent", isOwner: true });
     await render(page, 720);
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.getByLabel("Actual fall distance (feet)", { exact: true }).fill("50");
+    await page.getByLabel("Fall distance (feet)", { exact: true }).fill("50");
     await page.getByRole("combobox", { name: "Landing surface" }).selectOption("fluid");
     await page.locator('[name="softSurface"]').check();
     await page.locator('[name="confirmed"]').check();
@@ -1092,8 +1090,8 @@ for (const recovery of [false, true])
       await render(page, 720);
       await page.setViewportSize({ width: 1280, height: 720 });
       if (recovery) {
-        await page.getByLabel("Actual d6 results (comma separated)", { exact: true }).fill("6, 4, 3");
-        await page.getByLabel("GC review note", { exact: true }).fill("Actual dice confirmed");
+        await page.getByLabel("D6 results (comma separated)", { exact: true }).fill("6, 4, 3");
+        await page.getByLabel("GC review note", { exact: true }).fill("Dice confirmed");
       } else {
         await page.getByRole("combobox", { name: "Landing surface" }).selectOption("fluid");
         await page.locator('[name="diving"]').check();
@@ -1112,7 +1110,7 @@ for (const recovery of [false, true])
     }
   });
 
-test("Cakewalk's actual Intel dialog keeps every skill and the confirmation reachable at 720px", async ({ page }) => {
+test("Cakewalk's Intel dialog keeps every skill and the confirmation reachable at 720px", async ({ page }) => {
   const prior = content,
     oldGame = globalThis.game;
   try {
@@ -1143,9 +1141,7 @@ test("Cakewalk's actual Intel dialog keeps every skill and the confirmation reac
   }
 });
 
-test("Modular's actual creation trade keeps every tree, review note and confirmation reachable at 720px", async ({
-  page
-}) => {
+test("Modular's creation trade keeps every tree, review note and confirmation reachable at 720px", async ({ page }) => {
   const prior = content,
     oldGame = globalThis.game;
   try {
@@ -1358,7 +1354,7 @@ test("Count history review remains reachable at720px", async ({ page }) => {
     await render(page, 720);
     await page.setViewportSize({ width: 1280, height: 720 });
     await page
-      .getByLabel("Actual history and later actions", { exact: true })
+      .getByLabel("History and later actions", { exact: true })
       .fill("Recorded original round and later initiative order");
     await page.getByLabel("Reviewed current Count", { exact: true }).fill("27");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -1402,8 +1398,7 @@ for (const stage of ["legacy", "hits", "target"])
       await page.setViewportSize({ width: 1280, height: 720 });
       if (stage === "legacy") await page.getByLabel("Hits already rolled", { exact: true }).fill("2");
       else await expect(page.getByRole("combobox", { name: "Decision", exact: true })).toBeVisible();
-      if (stage === "target")
-        await page.getByLabel("What actually happened", { exact: true }).fill("Actual effects reviewed");
+      if (stage === "target") await page.getByLabel("What actually happened", { exact: true }).fill("Effects reviewed");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1622,7 +1617,7 @@ test("Complex Analysis Task controls keep creation, receipt settlement and confi
   await expect(page.locator("[name=sourceEffectsResolved]")).not.toBeChecked();
 });
 
-test("the real Resolve pressure dialog has a separate task section, Con check, actual DC and reachable confirmation", async ({
+test("the real Resolve pressure dialog has a separate task section, Con check, DC and reachable confirmation", async ({
   page
 }) => {
   await render(page, 800, pressureContent);
@@ -1644,7 +1639,7 @@ test("frozen stress recovery displays the retained die and keeps the valid choic
   await expect(page.locator("body")).toContainText("Frozen stress die: 4");
   await expect(page.locator("[name=action] option[value=reviewUndo]")).toHaveCount(0);
   await page.locator("[name=action]").selectOption("reviewKeep");
-  await page.locator("[name=reason]").fill("Retain the actual stress die after checking the receipt.");
+  await page.locator("[name=reason]").fill("Retain the stress die after checking the receipt.");
   await page.locator("[name=confirmed]").check();
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
@@ -1652,7 +1647,7 @@ test("frozen stress recovery displays the retained die and keeps the valid choic
   expect(b.y + b.height).toBeLessThanOrEqual(800);
 });
 
-test("Old School target qualification keeps its actual fields and confirmation reachable", async ({ page }) => {
+test("Old School target qualification keeps its fields and confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const { oldSchoolContext } = await import("../../module/apps/old-school.mjs");
@@ -1751,7 +1746,7 @@ test("fire-stress mode and the existing defense controls keep the full damage di
   }
 });
 
-test("Jinx activation choice, payer funding and final confirmation stay reachable in the actual critical dialog", async ({
+test("Jinx activation choice, payer funding and final confirmation stay reachable in the critical dialog", async ({
   page
 }) => {
   const previous = content,
@@ -1821,7 +1816,7 @@ test("Forensics task scope remains explicit beside the pressure and deadline cho
   expect(b.y + b.height).toBeLessThanOrEqual(800);
 });
 
-test("both actual Complex Analysis inputs reject one unmodified Challenge and accept two before reductions", async ({
+test("both Complex Analysis inputs reject one unmodified Challenge and accept two before reductions", async ({
   page
 }) => {
   for (const [html, name] of [
@@ -1839,9 +1834,7 @@ test("both actual Complex Analysis inputs reject one unmodified Challenge and ac
   }
 });
 
-test("disease and poison resistance controls on the actual save dialog keep confirmation reachable", async ({
-  page
-}) => {
+test("disease and poison resistance controls on the save dialog keep confirmation reachable", async ({ page }) => {
   const previous = content,
     locale = game.i18n;
   game.i18n = { localize: s => s };
@@ -1966,7 +1959,7 @@ test("distinct Threaten action and response controls keep participants, range, r
   }
 });
 
-test("terrain cover controls remain usable in the actual Reflex, incoming Defense and Superior Cover dialogs", async ({
+test("terrain cover controls remain usable in the Reflex, incoming Defense and Superior Cover dialogs", async ({
   page
 }) => {
   const previous = content,
@@ -2165,7 +2158,7 @@ test("Silver Tongue victory, correction and mission-end recovery dialogs keep th
   }
 });
 
-test("Ghost Basics Hide target types and GC confirmation remain usable in the expanded actual Sneak dialog", async ({
+test("Ghost Basics Hide target types and GC confirmation remain usable in the expanded Sneak dialog", async ({
   page
 }) => {
   const previous = content;
@@ -2232,7 +2225,7 @@ test("ordinary and Ghost Hide ground movement controls keep counted route and le
   }
 });
 
-test("both actual observer-distraction dialogs keep target, grade and GC confirmation reachable", async ({ page }) => {
+test("both observer-distraction dialogs keep target, grade and GC confirmation reachable", async ({ page }) => {
   const previous = content,
     actors = game.actors,
     user = game.user;
@@ -2436,9 +2429,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
   }
 });
 
-test("the distinct Resist Trip response keeps opponent, actual Size and legality confirmation reachable", async ({
-  page
-}) => {
+test("the distinct Resist Trip response keeps opponent, Size and legality confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2649,7 +2640,7 @@ test("all four conveyance Bull Rush profiles keep current Size/allowance and con
   }
 });
 
-test("actual quick ranged Aim, Brace and action controls remain unique and reachable at768px", async ({ page }) => {
+test("quick ranged Aim, Brace and action controls remain unique and reachable at768px", async ({ page }) => {
   const previous = content,
     source = new SpycraftActor();
   source.items = [];
@@ -2791,7 +2782,7 @@ test("Cheap Shot attack and outcome controls keep target, weakness and confirmat
     globalThis.game = {
       ...oldGame,
       user: { isGM: true },
-      actors: [{ uuid: "Actor.target", type: "agent", name: "Actual opponent", isOwner: true }],
+      actors: [{ uuid: "Actor.target", type: "agent", name: "Opponent", isOwner: true }],
       messages: []
     };
     await rollCheapShot(source);
@@ -2842,7 +2833,7 @@ test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and
     globalThis.game = {
       ...oldGame,
       user: { isGM: true },
-      actors: [{ uuid: "Actor.target", type: "npc", name: "Same actual opponent", isOwner: true }],
+      actors: [{ uuid: "Actor.target", type: "npc", name: "Same opponent", isOwner: true }],
       messages: [],
       combats: []
     };
@@ -2865,7 +2856,7 @@ test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and
   }
 });
 
-test("ordinary melee Gear quick dialog offers one actual target and Standard Attack choice without ranged Aim/Brace controls", async ({
+test("ordinary melee Gear quick dialog offers one target and Standard Attack choice without ranged Aim/Brace controls", async ({
   page
 }) => {
   const previous = content,
@@ -2884,7 +2875,7 @@ test("ordinary melee Gear quick dialog offers one actual target and Standard Att
     const w = {
       id: "sword",
       type: "weapon",
-      name: "Actual sword",
+      name: "Sword",
       system: {
         proficiency: "edged",
         equipped: true,
@@ -3093,7 +3084,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
   }
 });
 
-test("recorded Side Stance hit is selected in the actual damage dialog with combined sneak controls accessible at768px", async ({
+test("recorded Side Stance hit is selected in the damage dialog with combined sneak controls accessible at768px", async ({
   page
 }) => {
   const previous = content,
@@ -3255,7 +3246,7 @@ test("unified Feint review distinguishes Side attack and damage reservations wit
   }
 });
 
-test("Stalking Stance exposes its actual combat bonus and reviewed cap controls at768px", async ({ page }) => {
+test("Stalking Stance exposes its combat bonus and reviewed cap controls at768px", async ({ page }) => {
   const previous = content,
     oldGame = game;
   try {
@@ -3315,7 +3306,7 @@ test("Gripping Stance entry and its ranged-exit explanation remain reachable at7
   }
 });
 
-test("Sharpshooter incoming preview exposes an actual ranged source and reachable cover/Size result at768px", async ({
+test("Sharpshooter incoming preview exposes a ranged source and reachable cover/Size result at768px", async ({
   page
 }) => {
   const previous = content,
@@ -3410,7 +3401,7 @@ test("All-out Attack quick melee declaration keeps its bounded penalty and targe
   }
 });
 
-test("recorded All-Out hit is selected in the actual damage dialog and keeps the exact target and bonus controls reachable", async ({
+test("recorded All-Out hit is selected in the damage dialog and keeps the exact target and bonus controls reachable", async ({
   page
 }) => {
   const previous = content,
@@ -3552,7 +3543,7 @@ test("Bullseye quick ranged declaration keeps its exact one-shot confirmation an
   }
 });
 
-test("Bullseye recorded-hit damage picker supplies its actual target and equal bonus at768px", async ({ page }) => {
+test("Bullseye recorded-hit damage picker supplies its target and equal bonus at768px", async ({ page }) => {
   const previous = content,
     oldGame = game;
   try {
@@ -3844,7 +3835,7 @@ test("Chop quick melee declaration offers the earned hammer trick and keeps conf
   }
 });
 
-test("actual Takedown declaration keeps applied-damage, wound-loss and GC target controls reachable at768px", async ({
+test("Takedown declaration keeps applied-damage, wound-loss and GC target controls reachable at768px", async ({
   page
 }) => {
   const previous = content,
@@ -4140,7 +4131,7 @@ test("earned Driving stance exposes push, blocked damage and follow rules with o
   }
 });
 
-test("Driving push and blocked outcome control names its actual opponent and keeps route confirmations reachable", async ({
+test("Driving push and blocked outcome control names its opponent and keeps route confirmations reachable", async ({
   page
 }) => {
   const previous = content,
@@ -4149,7 +4140,7 @@ test("Driving push and blocked outcome control names its actual opponent and kee
   try {
     const { manageDrivingStance } = await import("../../module/apps/driving-stance.mjs"),
       a = { uuid: "Actor.drivingUI", isOwner: true, flags: {} },
-      target = { uuid: "Actor.drivingTarget", type: "npc", name: "Actual driving opponent" },
+      target = { uuid: "Actor.drivingTarget", type: "npc", name: "Driving opponent" },
       m = {
         uuid: "ChatMessage.drivingHitUI",
         flags: {
@@ -4174,7 +4165,7 @@ test("Driving push and blocked outcome control names its actual opponent and kee
     globalThis.game = { ...oldGame, user: { isGM: true }, messages: [m] };
     await manageDrivingStance(a);
     await render(page, 768);
-    await expect(page.locator("[name=operation]")).toContainText("Actual driving opponent · round 4");
+    await expect(page.locator("[name=operation]")).toContainText("Driving opponent · round 4");
     await page.locator("[name=outcome]").selectOption("blocked");
     await expect(page.locator("body")).toContainText("1d4 subdual");
     for (const name of ["routeConfirmed", "outcomeConfirmed"]) {
@@ -4292,7 +4283,7 @@ test("Power Count GC inclusion review explains historical Strength and keeps num
           conditionContext: {}
         }
       },
-      combat = { id: "combatPowerReview", name: "Actual combat" },
+      combat = { id: "combatPowerReview", name: "Combat" },
       c = {
         id: "actorPowerReview",
         parent: combat,
@@ -4349,7 +4340,7 @@ test("Power Count review selector labels combat and Count without exposing inter
           conditionContext: {}
         }
       },
-      combat = { id: "private-combat-id", name: "Actual scene combat" },
+      combat = { id: "private-combat-id", name: "Scene combat" },
       c = {
         id: "private-combatant-id",
         actor: a,
@@ -4371,7 +4362,7 @@ test("Power Count review selector labels combat and Count without exposing inter
     globalThis.game = { ...oldGame, combats: [combat], user: { isGM: true } };
     await managePowerStanceInitiative(a);
     await render(page, 768);
-    await expect(page.locator("[name=combatant]")).toContainText("Actual scene combat: 34");
+    await expect(page.locator("[name=combatant]")).toContainText("Scene combat: 34");
     await expect(page.locator("body")).not.toContainText("private-combatant-id");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
@@ -4401,7 +4392,7 @@ for (const height of [768, 1000])
         const target = {
           uuid: "Actor.tripObservedLayout",
           type: "npc",
-          name: "Actual adjacent opponent with a long descriptive designation ".repeat(3),
+          name: "Adjacent opponent with a long descriptive designation ".repeat(3),
           isOwner: true,
           system: { size: "Medium" }
         };
@@ -4450,7 +4441,7 @@ test("incoming Trip response retains independent defender confirmations alongsid
     await page.locator("[name=check]").selectOption("resist-trip");
     await expect(page.locator("[name=tripSizeDifference]")).toHaveCount(1);
     await expect(page.locator("[name=tripAttackSizeDifference]")).toHaveCount(1);
-    await page.locator("[name=tripOpponentName]").fill("Actual incoming Trip opponent");
+    await page.locator("[name=tripOpponentName]").fill("Incoming Trip opponent");
     await page.locator("[name=tripSizeDifference]").fill("0");
     for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
@@ -4564,7 +4555,7 @@ for (const height of [768, 1000])
           uuid: "Actor.tripCriticalOpponent",
           type: "npc",
           isOwner: true,
-          name: "Actual critical Trip opponent ".repeat(8),
+          name: "Critical Trip opponent ".repeat(8),
           system: { size: "Medium" }
         },
         a = {
@@ -4572,7 +4563,7 @@ for (const height of [768, 1000])
           type: "agent",
           isOwner: true,
           system: { activeFeatNames: [] },
-          items: [{ id: "weapon", type: "weapon", name: "Actual owned weapon ".repeat(8), system: { equipped: true } }]
+          items: [{ id: "weapon", type: "weapon", name: "Owned weapon ".repeat(8), system: { equipped: true } }]
         },
         m = {
           uuid: "ChatMessage.tripCriticalLayout",
@@ -4630,7 +4621,7 @@ for (const height of [768, 1000])
             uuid: "Actor.counterOriginalLayout",
             type: "npc",
             isOwner: true,
-            name: "Actual original attacker ".repeat(10),
+            name: "Original attacker ".repeat(10),
             system: { size: "Large" }
           },
           m = {
@@ -4866,7 +4857,7 @@ for (const height of [768, 1000])
   });
 
 for (const height of [768, 1000])
-  test(`Striking adjacent-entry reaction keeps its actual opponent, melee weapon and confirmations reachable at ${height}px`, async ({
+  test(`Striking adjacent-entry reaction keeps its opponent, melee weapon and confirmations reachable at ${height}px`, async ({
     page
   }) => {
     const oldGame = globalThis.game,
@@ -4883,15 +4874,13 @@ for (const height of [768, 1000])
             combatStance: { version: 1, key: "striking", id: "layoutStriking", enteredAt: 0 },
             abilities: { str: { mod: 2 } }
           },
-          items: [
-            { id: "polearm", type: "weapon", name: "Actual readied polearm", system: { equipped: true, carried: true } }
-          ]
+          items: [{ id: "polearm", type: "weapon", name: "Readied polearm", system: { equipped: true, carried: true } }]
         },
         opponent = {
           uuid: "Actor.strikingOpponent",
           type: "agent",
           isOwner: true,
-          name: "The actual approaching opponent",
+          name: "The approaching opponent",
           system: {}
         };
       globalThis.game = { ...oldGame, user: { isGM: true }, actors: [a, opponent], messages: [] };
@@ -4978,12 +4967,12 @@ for (const height of [768, 1000])
       oldGame = game;
     try {
       const { manageThreadNeedle, threadNeedleSource } = await import("../../module/apps/thread-needle.mjs"),
-        a = { uuid: "Actor.threadLayout", type: "agent", isOwner: true, name: "Actual staff user" },
+        a = { uuid: "Actor.threadLayout", type: "agent", isOwner: true, name: "Staff user" },
         target = {
           uuid: "Actor.threadTargetLayout",
           type: "agent",
           isOwner: true,
-          name: "Actual held target ".repeat(10)
+          name: "Held target ".repeat(10)
         },
         p = {
           version: 1,

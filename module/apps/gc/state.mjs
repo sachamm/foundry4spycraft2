@@ -42,6 +42,8 @@ export function registerGCSettings() {
   });
   game.settings.register(SYSTEM, "mission", hidden(defaultMission()));
   game.settings.register(SYSTEM, "campaign", hidden({ qualities: [] }));
+  // Missions prepared ahead, by id: { name, savedAt, plan }. Loading one replaces the plan of a mission not yet begun.
+  game.settings.register(SYSTEM, "missionDrafts", hidden({}, refreshConsole));
   game.settings.register(
     SYSTEM,
     "sceneState",
@@ -234,6 +236,12 @@ export async function saveOrganization(id, organization) {
 }
 /** The organization the GC marked as the team's Agency, if any. */
 export const agencyOrganization = () => Object.values(getOrganizations()).find(org => org?.agency) ?? null;
+export const getMissionDrafts = () => ({ ...read("missionDrafts", {}) });
+export async function setMissionDrafts(drafts) {
+  requireGC();
+  await game.settings.set(SYSTEM, "missionDrafts", drafts);
+  return getMissionDrafts();
+}
 export const getConflicts = () => ({ ...read("conflicts", {}) });
 export async function saveConflict(id, conflict) {
   requireGC();

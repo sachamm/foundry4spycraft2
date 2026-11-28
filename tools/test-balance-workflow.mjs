@@ -63,7 +63,7 @@ test("every named use confines Balance proof/errors/DC to its exact scope withou
       resolveKnowledgeCheck(state(), { skill }).total
     );
 });
-test("qualified Basics changes count only; Mastery reduces DC/error only on the actual surface and grants no roll bonus", () => {
+test("qualified Basics changes count only; Mastery reduces DC/error only on the surface and grants no roll bonus", () => {
   for (const names of [
     [],
     ["Equilibrium Basics"],
@@ -176,7 +176,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor parses counted movement and records table DC/check count without accepting fabricated DC or source payloads", async () => {
+test("Actor parses counted movement and records table DC/check count without accepting fabricated DC or source payloads", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -201,7 +201,7 @@ test("actual Actor parses counted movement and records table DC/check count with
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG source, Speed and selected-surface drift refuse stale Balance receipts without posting", async () => {
+test("RNG source, Speed and selected-surface drift refuse stale Balance receipts without posting", async () => {
   for (const change of ["basics", "mastery", "speed", "surface"]) {
     const a = new SpycraftActor(),
       request = { check: "balance", ...input() };

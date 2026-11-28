@@ -146,7 +146,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
     weapon = actor.items.get(plan.weaponId),
     preview = actor.weaponAttack(weapon, attackOptions);
   if (preview.ranged && !Number.isFinite(attackOptions.distanceFeet))
-    throw new Error(loc`Enter the actual target distance for the final hurled attack.`);
+    throw new Error(loc`Enter the target distance for the final hurled attack.`);
   if (preview.blocked) throw new Error(preview.reason || loc`This final attack is blocked.`);
   const signature = JSON.stringify(preview),
     receipt = {
@@ -191,7 +191,7 @@ export async function reviewDarting(actor, options = {}) {
   if (!Object.hasOwn(input, "confirmed")) {
     input = await formDialog({
       title: loc`Review Darting Weapon tradeoff`,
-      intro: loc`Resolve the actual remaining penalty and attacks at the table before clearing this saved declaration. Review preserves the used round and cannot grant more attacks.`,
+      intro: loc`Resolve the remaining penalty and attacks at the table before clearing this saved declaration. Review preserves the used round and cannot grant more attacks.`,
       fields: [
         { text: "resolution", label: loc`GC resolution`, maxlength: 500 },
         { check: "confirmed", label: loc`The GC resolved the remaining tradeoff` }
@@ -208,7 +208,7 @@ export async function reviewDarting(actor, options = {}) {
       !input.resolution.trim() ||
       input.resolution.length > 500
     )
-      throw new Error(loc`Confirm the actual GC resolution.`);
+      throw new Error(loc`Confirm the GC resolution.`);
     const old = structuredClone(actor.system.dartingStyle ?? null),
       c = expertiseCombatContext(actor),
       history = actor.flags?.spycraft2?.dartingDeclarations,

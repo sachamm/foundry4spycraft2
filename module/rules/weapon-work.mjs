@@ -38,7 +38,7 @@ export function weaponFocusWorkPlan(
     name.length > 200 ||
     weaponWorkConfirmed !== true
   )
-    return { ...inactive, blockedReason: loc`Confirm the actual target weapon/model and its covered proficiency.` };
+    return { ...inactive, blockedReason: loc`Confirm the target weapon/model and its covered proficiency.` };
   const choices = new Set(
     (system.activeFeatSelections ?? [])
       .filter(f => ruleName(f) === "Weapon Focus")

@@ -214,7 +214,7 @@ test("competing declarations execute once; forced rerolls fail and a permitted v
   assert.equal(next.flags.spycraft2.threat, 19);
   assert.equal(a.system.resourceUses.tenSecondSolution.used, 1);
 });
-test("actual skill entry supplies timing and standalone declarations to the same queued natural-20 use", async () => {
+test("skill entry supplies timing and standalone declarations to the same queued natural-20 use", async () => {
   reset();
   const a = new SpycraftActor(),
     check = cfg.skills.analysis.checks.find(c => c.attributes.includes("int"));

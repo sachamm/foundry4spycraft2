@@ -42,7 +42,7 @@ export function combatInstinctsPlan(
     );
   const margin = defenseTotal - check.effectiveTotal;
   if (!Number.isFinite(defenseTotal) || !Number.isFinite(margin) || margin < 5)
-    throw new Error(loc`The actual incoming Defense must exceed the final attack result by at least 5.`);
+    throw new Error(loc`The incoming Defense must exceed the final attack result by at least 5.`);
   const knownFlatFooted = system.conditionContext?.flatFooted === true && !uncannyDodgePlan(system).cannotBeFlatFooted;
   if (knownFlatFooted && !gcTimingResolution.trim())
     throw new Error(

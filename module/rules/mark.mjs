@@ -87,7 +87,7 @@ export function markDisclosurePlan(record, cfg, { bonuses = {}, contexts = {}, c
     Object.keys(bonuses).length !== 3 ||
     record.skills.some(k => !Object.hasOwn(bonuses, k) || !Number.isSafeInteger(bonuses[k]))
   )
-    throw new Error(loc`The GC must confirm an actual whole-number total bonus for each of the three named skills.`);
+    throw new Error(loc`The GC must confirm a whole-number total bonus for each of the three named skills.`);
   if (
     !contexts ||
     typeof contexts !== "object" ||

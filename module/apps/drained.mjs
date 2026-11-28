@@ -53,7 +53,7 @@ async function write(actor, record, title, { undo = true } = {}) {
   } catch (error) {
     if (!sameValues(recordOf(actor), record)) throw error;
   }
-  if (!sameValues(recordOf(actor), record)) throw Error(loc`Review the actual Drained receipt before retrying.`);
+  if (!sameValues(recordOf(actor), record)) throw Error(loc`Review the Drained receipt before retrying.`);
   if (undo) {
     const entry = undoEntry(actor, before, narrowSnapshot(actor));
     if (entry) await postUndo(title, [entry]);
@@ -153,18 +153,18 @@ export async function reviewDrainedBuild(actor, options = {}) {
         : await formDialog({
             title: loc`GC: correct Drained level count`,
             ok: loc`Review retained options`,
-            intro: loc`This imported record cannot define a safe temporary build. Verify the actual number of lost levels; the complete owned career remains saved.`,
+            intro: loc`This imported record cannot define a safe temporary build. Verify the number of lost levels; the complete owned career remains saved.`,
             fields: [
               {
                 number: "correctedLevels",
-                label: loc`Actual Drained levels`,
+                label: loc`Drained levels`,
                 min: 0,
                 max: maximum,
                 step: 1,
                 value: 0,
                 required: true
               },
-              { check: "levelCountVerified", label: loc`The GC verified the actual number of lost levels` },
+              { check: "levelCountVerified", label: loc`The GC verified the number of lost levels` },
               { text: "note", label: loc`Original history and correction reason` }
             ]
           });
@@ -348,7 +348,7 @@ export async function settleDrainedRecoveryCheck(actor, options = {}) {
       recovery = record?.recoveries?.[mission];
     if (!recovery) throw Error(loc`Roll the original mission-end recovery check first.`);
     const message = recoveryMessage(actor, recovery);
-    if (!message) throw Error(loc`The GC must review this interrupted recovery attempt's actual result.`);
+    if (!message) throw Error(loc`The GC must review this interrupted recovery attempt's result.`);
     const next = settleDrainedRecovery(actor.system, itemsOf(actor), record, mission, message, now(), {
       ...review,
       reviewer: game.user.id
@@ -380,7 +380,7 @@ export async function reviewDrainedRecovery(actor, options = {}) {
               ["unused", loc`No dice or effects; release unused attempt`]
             ]
           },
-          { check: "actualOutcomeConfirmed", label: loc`The GC verified the original dice and actual outcome` },
+          { check: "actualOutcomeConfirmed", label: loc`The GC verified the original dice and outcome` },
           { check: "noDiceConfirmed", label: loc`No recovery dice were rolled for this attempt` },
           { check: "noEffectsConfirmed", label: loc`No level was restored by this attempt` },
           { text: "note", label: loc`Original dice, source and review reason`, maxlength: 1000 },

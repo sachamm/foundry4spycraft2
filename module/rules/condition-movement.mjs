@@ -137,7 +137,7 @@ export function drunkRepositionCompletion(
     throw new Error(loc`Choose a frozen pending Drunk reposition.`);
   if (record.state === "applied") return { record, reused: true };
   if (record.state === "moving" && interruptedMovementReviewed !== true)
-    throw new Error(loc`The GC must review the interrupted token movement before confirming its actual resolution.`);
+    throw new Error(loc`The GC must review the interrupted token movement before confirming its resolution.`);
   if (movementConfirmed !== true)
     throw new Error(
       loc`The GC must confirm the recorded five-foot reposition actually occurred, without reducing allowed movement.`
@@ -240,7 +240,7 @@ export function drunkTokenMovementPlan(system, combat, { id, token, routeConfirm
   if (history.warnings.length) throw new Error(history.warnings.join(" "));
   const record = history.rows.find(r => r.id === id);
   if (!record || !["pending", "moving", "applied"].includes(record.state))
-    throw new Error(loc`Choose a frozen Drunk reposition requiring actual movement.`);
+    throw new Error(loc`Choose a frozen Drunk reposition requiring movement.`);
   if (record.state === "applied") return { record, reused: true, moveRequired: false };
   if (routeConfirmed !== true)
     throw new Error(loc`The GC must confirm the forced movement path, obstacles and hazards before moving this token.`);
@@ -274,9 +274,7 @@ export function drunkTokenMovementPlan(system, combat, { id, token, routeConfirm
     return { record, reused: false, moveRequired: true, movementPlan: p };
   }
   if (!currentRound)
-    throw new Error(
-      loc`Automatic movement requires the current Drunk combat round. Confirm older actual movement manually.`
-    );
+    throw new Error(loc`Automatic movement requires the current Drunk combat round. Confirm older movement manually.`);
   const p = {
     tokenUuid: token.uuid,
     actorUuid: token.actorUuid,

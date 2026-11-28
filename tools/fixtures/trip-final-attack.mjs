@@ -16,7 +16,7 @@ globalThis.ChatMessage = { getSpeaker: () => ({}) };
 ui.notifications.warn = () => null;
 const flail = () => ({
     ...sword({ meleeFamily: "flail", proficiency: "exoticBlunt", qualities: "" }),
-    name: "Actual flail"
+    name: "Flail"
   }),
   state = () => ({
     size: "Medium",
@@ -100,7 +100,7 @@ export function actor() {
     return m;
   };
   const p = tripAttackPlan(a.system, "acrobatics", tripAttackSkillChecks("acrobatics")[0], {
-      tripAttackOpponentName: "Actual opponent",
+      tripAttackOpponentName: "Opponent",
       tripAttackOpponentUuid: "Actor.opponent",
       tripAttackOpponentSize: "Medium",
       tripAttackAdjacent: true,
@@ -178,7 +178,7 @@ export function actor() {
       uuid: "Actor.opponent",
       type: "npc",
       isOwner: true,
-      name: "Actual opponent",
+      name: "Opponent",
       system: { size: "Medium", npcType: "standard" }
     }
   ];

@@ -15,8 +15,8 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 0, ownTurnIn
   }),
   input = (patch = {}) => ({
     focus: "Land Vehicles",
-    conveyanceBullRushName: "Actual conveyance",
-    conveyanceBullRushTargetName: "Actual target",
+    conveyanceBullRushName: "Conveyance",
+    conveyanceBullRushTargetName: "Target",
     conveyanceBullRushSize: "Large",
     conveyanceBullRushTargetSize: "Medium",
     conveyanceBullRushAllowanceFeet: 50,
@@ -61,7 +61,7 @@ test("all four conveyance categories borrow exactly the source Maneuver skill/at
   }
   assert.deepEqual(checks("athletics", []), []);
 });
-test("all twelve rushing/target Size categories calculate actual category difference and larger-participant bonus without operator Size", () => {
+test("all twelve rushing/target Size categories calculate category difference and larger-participant bonus without operator Size", () => {
   const s = sys();
   Object.defineProperty(s, "size", {
     get() {
@@ -80,7 +80,7 @@ test("all twelve rushing/target Size categories calculate actual category differ
         }
       }
 });
-test("current declared conveyance allowance is independent of foot Speed, with strict direct positive movement and actual Drive focus", () => {
+test("current declared conveyance allowance is independent of foot Speed, with strict direct positive movement and Drive focus", () => {
   const s = sys();
   Object.defineProperty(s, "speed", {
     get() {
@@ -99,7 +99,7 @@ test("current declared conveyance allowance is independent of foot Speed, with s
     assert.ok(p("drive", s, patch).blockedReason);
   for (const key of ["acrobatics", "survival", "tactics"]) assert.equal(p(key, s, { focus: "" }).blockedReason, "");
 });
-test("chosen-target adjacency exception does not waive other opponents; actual control/stats/contact/full action and own Count are mandatory", () => {
+test("chosen-target adjacency exception does not waive other opponents; control/stats/contact/full action and own Count are mandatory", () => {
   for (const target of [false, true])
     assert.equal(p("drive", sys(), { conveyanceBullRushTargetThreatening: target }).blockedReason, "");
   for (const patch of [
@@ -120,7 +120,7 @@ test("chosen-target adjacency exception does not waive other opponents; actual c
   ])
     assert.ok(p("drive", sys(), patch).blockedReason, JSON.stringify(patch));
 });
-test("operator action constraints apply, but own foot immobility is not substituted for vehicle operation and actual mental exceptions remain explicit", () => {
+test("operator action constraints apply, but own foot immobility is not substituted for vehicle operation and mental exceptions remain explicit", () => {
   for (const condition of ["held", "pinned", "prone", "sprawled", "stunned", "unconscious", "dead", "sleeping"]) {
     const s = sys();
     s.conditionContext[condition] = true;

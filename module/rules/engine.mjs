@@ -85,7 +85,12 @@ import { sneakAttackCapacity } from "./sneak-attack.mjs";
 import { eagleEyeState, sniperMagicTouchBonus } from "./sniper.mjs";
 import { markPrerequisiteBonus } from "./marks.mjs";
 import { classGearWarnings } from "./class-gear.mjs";
-import { missionCaliberOptions, missionCaliberMatches, campaignMissionBonusPicks } from "./mission-gear.mjs";
+import {
+  missionCaliberOptions,
+  missionCaliberMatches,
+  campaignMissionBonusPicks,
+  pickCategory
+} from "./mission-gear.mjs";
 import { isResourceLock } from "./resource-locks.mjs";
 import { improvedFortuneBonus, actionDieAwardSummary } from "./action-dice.mjs";
 import { currentReserves, reserveAllocations, managedAcquisition, hasProcure } from "./gear-acquisition.mjs";
@@ -117,7 +122,6 @@ import { resolveFeatChoices } from "./feats.mjs";
 import {
   armorTotals,
   loadTotals,
-  equipmentCategory,
   possessionBudget,
   armorGrantStatus,
   bigStickStatus,
@@ -717,7 +721,7 @@ function collectBonusSources(state) {
             return;
           }
           if (list.kind === "crossClass" && (classLevels[opt.classId] ?? 0) >= opt.assumedClassLevel) {
-            warnings.push(loc`${i.name}: replace ${opt.name}; actual class levels already grant it.`);
+            warnings.push(loc`${i.name}: replace ${opt.name}; class levels already grant it.`);
             return;
           }
           sys.classOptionSelections.push({ classId: cid, name: opt.name, level: slot.level });
@@ -1882,7 +1886,7 @@ function deriveFinalTotals(state) {
       fixed !== null || (Number.isSafeInteger(entry.vitality) && entry.vitality >= 0 && entry.vitality <= die);
     const roll = idx === 0 ? die : (fixed ?? (valid ? entry.vitality : 0));
     if (idx > 0 && entry.vitalityHistoryId && !entry.vitality && fixed === null) {
-      const text = loc`Level ${idx + 1}: the class or vitality die changed after a recorded level was removed. Review the actual raw vitality result; do not reroll it.`;
+      const text = loc`Level ${idx + 1}: the class or vitality die changed after a recorded level was removed. Review the raw vitality result; do not reroll it.`;
       warnings.push(text);
       todo.push({ order: 15, error: true, tab: "classes", text });
     }
@@ -2630,7 +2634,7 @@ function deriveWealthAndGear(state) {
   for (const item of items.filter(
     item => ["weapon", "armor", "gear", "vehicle"].includes(item.type) && item.system.pick
   )) {
-    const category = equipmentCategory(item),
+    const category = pickCategory(item),
       pick = item.system.pick,
       // Historical (p.407): an item newer than the campaign year is a gadget one Caliber higher, never past V.
       era = historicalCaliber(item.system),
@@ -2692,7 +2696,11 @@ function deriveWealthAndGear(state) {
         loc`${item.name}: this category is not permitted for ${sys.affiliationType ?? "faction"} Charisma picks.`
       );
     else if (pick !== "CHA" && pick !== category)
-      warnings.push(loc`${item.name}: a ${pick} pick cannot buy ${category} gear.`);
+      warnings.push(
+        era.gadget
+          ? loc`${item.name}: not yet introduced in the campaign year, so it is paid for with a Gadget pick (Historical, p.407).`
+          : loc`${item.name}: a ${pick} pick cannot buy ${category} gear.`
+      );
   }
 
   for (const item of items.filter(i => i.type === "gear" && i.system.kitGrade && i.system.kitNonPortable)) {

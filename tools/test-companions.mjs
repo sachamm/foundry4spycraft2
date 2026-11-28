@@ -194,7 +194,7 @@ test("lieutenant advancement follows the original acquisition cadence and never 
   );
 });
 
-test("an early Origin lieutenant can stay at Career Level 0 while actual origin choices remain visible", () => {
+test("an early Origin lieutenant can stay at Career Level 0 while origin choices remain visible", () => {
   const base = {
     abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(key => [key, { base: 12 }])),
     companionOf: { feat: "Personal Lieutenant", ownerLevelAtAcquisition: 1 },

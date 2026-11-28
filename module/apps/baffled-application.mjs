@@ -136,7 +136,7 @@ export async function reviewBaffledApplication(actor, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Review interrupted Baffled effect` },
       rejectClose: false,
-      content: `<p>${loc`${esc(review.source)}. Current Baffled: ${expected.baffled ? "yes" : "no"}; Incompetent: ${expected.incompetent ? "yes" : "no"}. Correct the current effects using the state controls first, if needed.`}</p><label>${loc`Resolution`} <select name="disposition"><option value="keep">${loc`Keep the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label><label>${loc`GC explanation`} <input name="resolution" type="text" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the actual sources and confirm the current condition states`}</label>`
+      content: `<p>${loc`${esc(review.source)}. Current Baffled: ${expected.baffled ? "yes" : "no"}; Incompetent: ${expected.incompetent ? "yes" : "no"}. Correct the current effects using the state controls first, if needed.`}</p><label>${loc`Resolution`} <select name="disposition"><option value="keep">${loc`Keep the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label><label>${loc`GC explanation`} <input name="resolution" type="text" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the sources and confirm the current condition states`}</label>`
     });
     if (!input) return null;
   }

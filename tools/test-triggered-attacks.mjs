@@ -84,7 +84,7 @@ test("a failed unposted attack voids its claim and refunds its use, while a comm
   assert.equal(a.flags.spycraft2.triggeredAttacks[key].state, "committed");
 });
 
-test("failure to finalize a posted claim keeps it reserved and consumed; GC cannot void an actual posted result", async () => {
+test("failure to finalize a posted claim keeps it reserved and consumed; GC cannot void a posted result", async () => {
   const { a, messages } = setup();
   const update = a.update.bind(a);
   a.update = async patch => {
@@ -107,8 +107,7 @@ test("failure to finalize a posted claim keeps it reserved and consumed; GC cann
     /posted result/
   );
   assert.equal(
-    (await reviewTriggeredAttacks(a, { key, resolution: "consumed", confirmed: true, note: "Actual attack retained" }))
-      .state,
+    (await reviewTriggeredAttacks(a, { key, resolution: "consumed", confirmed: true, note: "Attack retained" })).state,
     "committed"
   );
   assert.equal(messages.filter(m => m.flags.spycraft2.finalAttack).length, 1);

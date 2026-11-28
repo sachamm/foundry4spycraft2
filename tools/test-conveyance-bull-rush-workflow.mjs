@@ -173,7 +173,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor exposes all four profiles, parses conveyance facts, derives Size and overrides a forged current Count", async () => {
+test("Actor exposes all four profiles, parses conveyance facts, derives Size and overrides a forged current Count", async () => {
   liveClock = clock();
   hook = async () => {};
   posts = [];
@@ -209,7 +209,7 @@ test("actual Actor exposes all four profiles, parses conveyance facts, derives S
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG current Count, conveyance facts/focus and operator condition drift rejects without posting", async () => {
+test("RNG current Count, conveyance facts/focus and operator condition drift rejects without posting", async () => {
   for (const change of ["round", "size", "allowance", "focus", "control", "condition"]) {
     liveClock = clock();
     const a = new SpycraftActor(),

@@ -19,7 +19,7 @@ const source = (npcType = "standard") => ({
 });
 const input = patch => ({
   id: "event",
-  source: "Actual failed save",
+  source: "Failed save",
   levels: 1,
   confirmed: true,
   reviewer: "gc",
@@ -90,7 +90,7 @@ test("standard NPC recovery restores only the most recent quality and one grade 
   assert.deepEqual(failed.stack, result.stack);
 });
 
-test("manual NPC restoration requires the GC to restore the actual latest loss and keeps original outcome evidence", () => {
+test("manual NPC restoration requires the GC to restore the latest loss and keeps original outcome evidence", () => {
   const s = source();
   s.npcProfile.enabled = false;
   const plan = apply(s, [], null, {

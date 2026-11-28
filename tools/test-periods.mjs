@@ -386,7 +386,7 @@ test("GC can retain or cancel a failed session using exact confirmed balances wi
       keepStart,
       balances: { "Actor.a": keepStart ? 3 : 9, "Actor.b": keepStart ? 6 : 0 },
       confirmed: true,
-      resolution: "Reviewed the actual start"
+      resolution: "Reviewed the start"
     });
     assert.equal(result.needsReview, false);
     assert.deepEqual(

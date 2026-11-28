@@ -45,7 +45,7 @@ test("separate acid attacks retain independent amounts, DR and injury thresholds
   assert.equal(begun.damage, 6);
   assert.equal(begun.net, 4);
   const done = settleAcidRound(begun.hazards, "first", { attempt: "round1", suffered: 3 });
-  assert.equal(done.source.suffered, 15, "only the actual damage after resistance contributes");
+  assert.equal(done.source.suffered, 15, "only the damage after resistance contributes");
   assert.equal(readAcidSource(done.hazards, "second").suffered, 14);
   assert.equal(readAcidSource(done.hazards, "second").damage, 14);
   assert.deepEqual(checkRecord(RECORD_SHAPES.hazards, done.hazards), []);
@@ -66,7 +66,7 @@ test("washing away the final acid cannot erase its already-earned injury save", 
   assert.equal(readAcidSource(structuredClone(hazards), "attack").suffered, 25);
 });
 
-test("a round intent blocks another application and halving until its actual damage is settled", () => {
+test("a round intent blocks another application and halving until its damage is settled", () => {
   const before = halveAcidSource(hit(hazardState({}), "attack", 12), "attack", "end").hazards;
   const pending = beginAcidRound(before, "attack", { attempt: "original", protection: protection() }).hazards;
   assert.throws(() => beginAcidRound(pending, "attack", { attempt: "again", protection: protection() }), /interrupted/);
@@ -74,7 +74,7 @@ test("a round intent blocks another application and halving until its actual dam
   assert.throws(() => settleAcidRound(pending, "attack", { attempt: "wrong", suffered: 3 }), /original application/);
   const done = settleAcidRound(pending, "attack", { attempt: "original", suffered: 3 }).hazards;
   assert.throws(() => settleAcidRound(done, "attack", { attempt: "original", suffered: 3 }), /original application/);
-  assert.equal(readAcidSource(pending, "attack").suffered, 12, "the unmodified intent preserves prior actual damage");
+  assert.equal(readAcidSource(pending, "attack").suffered, 12, "the unmodified intent preserves prior damage");
 });
 
 test("natural halving is once per round, while washing is independent and consumes no automatic round", () => {
@@ -112,7 +112,7 @@ test("a known combat round cannot apply the same attack again despite extra butt
   assert.equal(next.net, 4);
 });
 
-test("armor protection requires actual object-save evidence and retains the original AP and struck layer", () => {
+test("armor protection requires object-save evidence and retains the original AP and struck layer", () => {
   assert.throws(() => acidProtection(protection({ ap: 0 })), /AP/);
   assert.throws(() => acidProtection(protection({ reduction: 4 })), /clothes/);
   assert.throws(() => acidProtection(protection({ reduction: 4, armorHit: true, armorPresent: true })), /Damage saves/);
@@ -144,7 +144,7 @@ test("complete protection ends only that acid attack while retaining any earlier
   assert.equal(readAcidSource(done.hazards, "other").damage, 5);
 });
 
-test("legacy merged history remains uncertain until a GC verifies its actual totals and defenses", () => {
+test("legacy merged history remains uncertain until a GC verifies its totals and defenses", () => {
   const original = { ...hazardState({}), acid: { damage: 6, suffered: 40, injuryChecked: false, startedAt: 1 } };
   assert.throws(() => hit(original, "newAttack", 4), /older merged/);
   const migrated = legacyAcidSourcePlan(original, "legacy");

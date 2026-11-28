@@ -10,7 +10,7 @@ import {
 import { tripAttackPlan, tripCounterSkillCheck } from "../module/rules/trip-attack.mjs";
 import { settleTripOutcome, counterTripSource } from "../module/apps/trip-outcomes.mjs";
 import { takeTripFinalAttack } from "../module/apps/trip-final-attack.mjs";
-test("earned counter-Trip is canonical free Acrobatics DEX with ACP/error+1, actual original target and one private source", async () => {
+test("earned counter-Trip is canonical free Acrobatics DEX with ACP/error+1, original target and one private source", async () => {
   const f = await fixture(),
     m = await take(f.d, request()),
     c = m.flags.spycraft2;
@@ -43,7 +43,7 @@ test("either original critical source and both together earn only one counter ac
 });
 test("no parent source, copied private facts, wrong actor or fabricated free check can authorize RNG", async () => {
   const f = await fixture();
-  await assert.rejects(take(f.a, request()), /actual visible/);
+  await assert.rejects(take(f.a, request()), /visible/);
   const m = await take(f.d, request()),
     p = m.flags.spycraft2.tripAttack;
   assert.throws(() => validateTripCounterIntent(f.d, p.counterTrip, {}), /control/);

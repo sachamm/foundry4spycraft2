@@ -30,7 +30,7 @@ function gain(s = state()) {
   const plan = eagleEyeDiePlan(s);
   return eagleEyeRecord(s, plan, { total: 12, dice: [{ total: 10 }] }, { scene: "a" });
 }
-test("Eagle Eye requires the actual core and a valid default die; exploding die totals and insight bonuses are included once", () => {
+test("Eagle Eye requires the core and a valid default die; exploding die totals and insight bonuses are included once", () => {
   const s = state(),
     plan = eagleEyeDiePlan(s);
   assert.equal(plan.formula, "1d8x>=7 + 2");
@@ -191,7 +191,7 @@ function reset() {
   failRestore = false;
   warnings = [];
 }
-test("the actual ability spends one ordinary die and one scene use, records its roll, and refreshes only with a new scene", async () => {
+test("the ability spends one ordinary die and one scene use, records its roll, and refreshes only with a new scene", async () => {
   reset();
   const a = new SpycraftActor(),
     r = await a.useEagleEye();
@@ -319,7 +319,7 @@ test("Magic Touch raises BAB only for Ranged Combat prerequisites; it never chan
     }
   }
 });
-test("actual feat evaluation and acquisition snapshots receive the ranged-tree context without waiving failed historical checks or other trees", () => {
+test("feat evaluation and acquisition snapshots receive the ranged-tree context without waiving failed historical checks or other trees", () => {
   const feat = {
       id: "ranged",
       name: "QA Ranged BAB prerequisite",
@@ -353,7 +353,7 @@ test("actual feat evaluation and acquisition snapshots receive the ranged-tree c
   );
   assert.equal(captureFeatAcquisition(a, feat.system).ok, true);
 });
-test("the actual attack entry freezes target and Sniper sources without changing stored weapon data", async () => {
+test("the attack entry freezes target and Sniper sources without changing stored weapon data", async () => {
   reset();
   const a = new SpycraftActor();
   a.system.classLevels.sniper = 7;
@@ -518,7 +518,7 @@ test("attack lighting records the target Defense effect without silently changin
 });
 
 const { gameHunterAttack } = await import("../module/rules/class-checks.mjs");
-test("Game Hunter affects every weapon proficiency against actual animal declarations, preserves no-threat weapons, and never changes attack totals", () => {
+test("Game Hunter affects every weapon proficiency against animal declarations, preserves no-threat weapons, and never changes attack totals", () => {
   for (const proficiency of Object.keys(cfg.proficiencies))
     for (const targetAnimal of [true, false, undefined, "true"])
       for (const errorThreat of ["1/20", "1/2", "1/—"]) {
@@ -630,7 +630,7 @@ test("measured ranged flanking is limited to current CQB even for weapons with l
   assert.equal(quick.flanking.geometryConfirmed, true);
   assert.match(quick.notes, /legal positioning, adjacency and ready-weapon/);
 });
-test("flanking and Wolfpack combine with independent Sniper and Game Hunter effects in the actual attack context", async () => {
+test("flanking and Wolfpack combine with independent Sniper and Game Hunter effects in the attack context", async () => {
   reset();
   const a = new SpycraftActor();
   a.system.classLevels.sniper = 7;

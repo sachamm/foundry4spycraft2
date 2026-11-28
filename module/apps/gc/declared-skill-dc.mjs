@@ -113,8 +113,7 @@ export async function declareSkillDC(input = {}) {
     };
   }
   const actor = input.actor;
-  if (!actor?.isOwner || !["agent", "npc"].includes(actor.type))
-    throw Error(loc`Choose an actual character owned by the GC.`);
+  if (!actor?.isOwner || !["agent", "npc"].includes(actor.type)) throw Error(loc`Choose a character owned by the GC.`);
   const skill = CONFIG.SPYCRAFT.skills?.[input.skillKey],
     kind = input.kind ?? "skill",
     checkId = input.checkId ?? "";
@@ -123,7 +122,7 @@ export async function declareSkillDC(input = {}) {
     (kind === "skill" && checkId && !(skill.checks ?? []).some(c => c.id === checkId)) ||
     (kind === "knowledge" && checkId)
   )
-    throw Error(loc`Choose an actual skill or named check for this declaration.`);
+    throw Error(loc`Choose a skill or named check for this declaration.`);
   return queueResources([actor], async () => {
     requireGC();
     const scope = { actorUuid: actor.uuid, checkKind: kind, skillKey: input.skillKey, checkId };
@@ -186,7 +185,7 @@ export async function declareSkillDC(input = {}) {
                 started = true;
                 const die = await new Roll("1d12").evaluate();
                 if (!Number.isSafeInteger(die.total) || die.total < 1 || die.total > 12)
-                  throw Error(loc`The actual d12 result is unavailable. Review this interrupted DC delivery.`);
+                  throw Error(loc`The d12 result is unavailable. Review this interrupted DC delivery.`);
                 rolls.push(die.total);
                 objects.push(die);
                 await writeRecord(message, { ...recordOf(message), dice: structuredClone(dice) }, { rolls: objects });
@@ -235,7 +234,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
       window: { title: loc`Recover declared DC dice` },
       rejectClose: false,
       ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded DC` },
-      content: `<p>${loc`Enter actual natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`}</p><label>${loc`Actual dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms the actual results and original payment`}</label>`
+      content: `<p>${loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`}</p><label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms the results and original payment`}</label>`
     });
   }
   if (!input) return null;
@@ -246,7 +245,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         pool = gcDiceStatus(),
         payment = pool.settlementReview;
       if (!sameValues(initial, r) || input.confirmed !== true || !String(input.note ?? "").trim())
-        throw Error(loc`Review the unchanged declaration, actual dice and recovery note.`);
+        throw Error(loc`Review the unchanged declaration, dice and recovery note.`);
       if (r.state === "ready" && !payment?.needsReview) {
         await receipt(actor, message);
         return r;
@@ -407,7 +406,7 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
       window: { title: loc`Review declared-DC check` },
       rejectClose: false,
       ok: { label: loc`Record GC review` },
-      content: `<p>${loc`Stop the original client's action and check its actual roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`}</p><label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC reviewed the actual result`}</label>`
+      content: `<p>${loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`}</p><label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC reviewed the result`}</label>`
     });
   }
   if (!input) return null;
@@ -422,9 +421,9 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
         !String(input.note ?? "").trim() ||
         !["posted", "unrolled", "consumed"].includes(input.outcome)
       )
-        throw Error(loc`Review the unchanged DC claim and record the actual outcome.`);
+        throw Error(loc`Review the unchanged DC claim and record the outcome.`);
       if (input.outcome === "posted" && !posted)
-        throw Error(loc`No matching posted check was found; review the actual result.`);
+        throw Error(loc`No matching posted check was found; review the result.`);
       if (input.outcome === "unrolled" && posted)
         throw Error(loc`This check already posted; its DC cannot be released for another roll.`);
       await writeMarker(actor, r.id, {

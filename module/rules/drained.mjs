@@ -292,7 +292,7 @@ export function reviewDrainedPlan(system, items, record, input) {
     levels > Math.max(0, (system.progression?.length ?? 0) - 1) ||
     (corrected && input.levelCountVerified !== true)
   )
-    throw Error(loc`Review the actual Drained level count before retaining build options.`);
+    throw Error(loc`Review the Drained level count before retaining build options.`);
   if (input.confirmed !== true || !input.note?.trim() || !input.reviewer || !Number.isFinite(input.at))
     throw Error(loc`The GC must confirm the retained build and review note.`);
   const level = system.progression.length - levels;
@@ -323,7 +323,7 @@ export function beginDrainedRecovery(system, items, record, { mission, attempt, 
     !/^[A-Za-z0-9_-]{1,80}$/.test(attempt ?? "") ||
     !Number.isFinite(at)
   )
-    throw Error(loc`Verify the current Drained build and actual end of this mission before recovery.`);
+    throw Error(loc`Verify the current Drained build and end of this mission before recovery.`);
   if (record.recoveries?.[mission])
     throw Error(loc`This mission already has a Drained recovery attempt. Keep its original dice.`);
   if (Object.values(record.recoveries ?? {}).some(r => r?.state !== "completed"))
@@ -374,7 +374,7 @@ export function settleDrainedRecovery(system, items, record, mission, message, a
     !check.criticalFailure &&
     check.successConfirmed !== check.effectiveTotal >= recovery.dc
   )
-    throw Error(loc`The confirmed recovery outcome disagrees with its actual result and original DC.`);
+    throw Error(loc`The confirmed recovery outcome disagrees with its result and original DC.`);
   return {
     ...record,
     ...restoredFields(record, check.successConfirmed, review, system, items),
@@ -425,7 +425,7 @@ export function reviewDrainedRecoveryPlan(system, items, record, mission, input)
     delete recoveries[mission];
   } else {
     if (!["success", "failure"].includes(input.mode) || input.actualOutcomeConfirmed !== true)
-      throw Error(loc`The GC must verify the original recovery dice and actual outcome before recording it.`);
+      throw Error(loc`The GC must verify the original recovery dice and outcome before recording it.`);
     recoveries[mission] = {
       ...recovery,
       state: "completed",

@@ -64,7 +64,7 @@ function setup() {
   reply = async (_o, n) => (n === 1 ? input() : null);
   return { ghost, opponent };
 }
-test("actual preview uses real source and opponent identities, never caller-supplied systems or names", () => {
+test("preview uses real source and opponent identities, never caller-supplied systems or names", () => {
   const { ghost, opponent } = setup();
   const p = ghostCoverPreview(
     opponent,
@@ -141,7 +141,7 @@ test("current proof rejects name, source, permission, identity, grade and circum
   ghost.system.activeFeatNames = [];
   assert.throws(() => validateGhostCoverPreview(opponent, i, p));
 });
-test("actual incoming Defense uses Ghost invisibility once, keeps source scenery separate, and respects Uncanny Dodge", async () => {
+test("incoming Defense uses Ghost invisibility once, keeps source scenery separate, and respects Uncanny Dodge", async () => {
   for (const grade of [0, 1]) {
     const { opponent } = setup();
     opponent.system.classLevels = { intruder: grade * 4 };
@@ -191,7 +191,7 @@ test("missing cover, hidden state or uninterrupted invisibility yields ordinary 
     assert.equal(Object.hasOwn(p, "ghostCover"), false);
   }
 });
-test("actual incoming dialogs reject changed live sources at either boundary and mismatched attack source declarations", async () => {
+test("incoming dialogs reject changed live sources at either boundary and mismatched attack source declarations", async () => {
   for (const stage of ["entry", "result"])
     for (const change of ["source", "name", "permission", "delete"]) {
       const { ghost, opponent } = setup();
@@ -221,7 +221,7 @@ test("actual incoming dialogs reject changed live sources at either boundary and
   game.actors.push(other);
   reply = async (_o, n) => (n === 1 ? input({ precisionAttacker: other.id }) : null);
   assert.equal(await checkIncomingDefense(opponent), false);
-  assert.match(warnings[0], /same actual attacker/);
+  assert.match(warnings[0], /same attacker/);
 });
 test("read-only preview never mutates actors, creates receipts or spends any resources", async () => {
   const { opponent } = setup(),

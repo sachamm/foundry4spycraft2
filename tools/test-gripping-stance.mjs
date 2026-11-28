@@ -15,7 +15,7 @@ const make = () => {
   Object.assign(a.items[0].system, { sizeHands: "M/2h", useHands: 1, qualities: "", meleeFamily: "spear" });
   return a;
 };
-test("actual two-handed one-hand grip replaces−4 with−2, while two hands and one-handed weapons keep their normal rules", () => {
+test("two-handed one-hand grip replaces−4 with−2, while two hands and one-handed weapons keep their normal rules", () => {
   const a = make(),
     w = a.items[0].system,
     s = a.system;
@@ -42,7 +42,7 @@ test("specific Gripping permission permits a Small one-hand two-handed grip, kee
   assert.equal(weaponGrip(s, { ...w, useHands: 2 }).blocked, true);
   assert.equal(weaponGrip(s, { ...w, sizeHands: "M/1h" }).blocked, true);
 });
-test("actual melee attack records the qualified grip once; no damage bonus or movement cap is invented", async () => {
+test("melee attack records the qualified grip once; no damage bonus or movement cap is invented", async () => {
   const a = make(),
     w = a.items[0],
     preview = a.weaponAttack(w, opts());

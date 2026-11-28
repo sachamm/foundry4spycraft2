@@ -12,14 +12,14 @@ export function terrainCoverPlan(
   } = {}
 ) {
   if (![personalCover, sceneryCover].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4))
-    throw new Error(loc`Choose actual personal/scenery cover grades from 0 through 4 before terrain feat adjustments.`);
+    throw new Error(loc`Choose personal/scenery cover grades from 0 through 4 before terrain feat adjustments.`);
   if ([homeTurfCover, partialSubmersionCover, terrainCoverConfirmed].some(v => typeof v !== "boolean"))
     throw new Error(loc`Declare the terrain cover circumstances with explicit boolean choices.`);
   if (!homeTurfCover && !partialSubmersionCover) return null;
   if (terrainCoverConfirmed !== true)
-    throw new Error(loc`The GC must confirm actual cover and the declared home-turf/submersion circumstances.`);
+    throw new Error(loc`The GC must confirm cover and the declared home-turf/submersion circumstances.`);
   if (homeTurfCover && !["personal", "scenery"].includes(homeTurfCoverSource))
-    throw new Error(loc`Choose which actual cover source Home Turf improves.`);
+    throw new Error(loc`Choose which cover source Home Turf improves.`);
   if (homeTurfCover && !system.activeFeatNames?.includes("Home Turf"))
     throw new Error(loc`Home Turf must be currently available.`);
   if (partialSubmersionCover && !system.activeFeatNames?.includes("Aquatic Training"))
@@ -27,7 +27,7 @@ export function terrainCoverPlan(
   if (homeTurfCover && (homeTurfCoverSource === "personal" ? personalCover : sceneryCover) === 0)
     throw new Error(loc`Home Turf improves an existing cover source; it cannot create cover.`);
   if (partialSubmersionCover && sceneryCover === 0)
-    throw new Error(loc`Partially submerged cover requires an actual scenery cover source supplied by the water.`);
+    throw new Error(loc`Partially submerged cover requires a scenery cover source supplied by the water.`);
   const context = {
       personalCover,
       sceneryCover,

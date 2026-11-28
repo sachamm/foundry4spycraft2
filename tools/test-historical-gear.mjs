@@ -64,7 +64,7 @@ const requester = caliber => ({
   missionReserves: {
     epoch: "m",
     caliber,
-    picks: { R: 1 },
+    picks: { R: 1, G: 1 },
     charismaPicks: {},
     spent: {},
     common: 0,
@@ -89,7 +89,10 @@ const request = {
 
 test("a Request for an item not yet introduced costs, and is checked at, the gadget's Caliber (p.407)", () => {
   inYear(1962, () => {
-    const plan = gearAcquisitionPlan(requester(3), request);
+    assert.throws(() => gearAcquisitionPlan(requester(3), request), /paid for with a Gadget pick/);
+    const plan = gearAcquisitionPlan(requester(3), { ...request, pick: "G" });
+    assert.equal(plan.pick, "G");
+    assert.equal(plan.category, "R", "the item keeps its own category");
     assert.equal(plan.caliber, 3);
     assert.equal(plan.ownCaliber, 2);
     assert.equal(plan.historicalGadget, true);
@@ -150,7 +153,10 @@ test("the sheet checks a mission pick at its gadget Caliber, and flags one past 
   };
   inYear(1962, () => {
     assert.match(warningsFor(2, car(2, "1970s")).join(" "), /Caliber III gadget \(Historical, p\.407\)/);
-    assert.deepEqual(warningsFor(3, car(2, "1970s")), []);
+    assert.match(warningsFor(3, car(2, "1970s")).join(" "), /paid for with a Gadget pick/);
+    const gadget = car(2, "1970s");
+    gadget.system.pick = "G";
+    assert.deepEqual(warningsFor(3, gadget), [], "a Gadget pick at the gadget Caliber is in order");
     assert.deepEqual(warningsFor(2, car(2, "1950s")), []);
     assert.match(warningsFor(5, car(5, "1980s")).join(" "), /cannot be had under Historical/);
   });
@@ -191,4 +197,24 @@ test("before reserves are allocated, picks are checked against the running missi
   assert.match(warningsFor(1, 3).join(" "), /allowance/);
   assert.deepEqual(warningsFor(3, 3), []);
   assert.deepEqual(warningsFor(null, 5), [], "no mission running: nothing to check against");
+});
+
+test("an item the campaign year has not reached is paid for with a Gadget pick (p.407)", async () => {
+  const { pickCategory } = await import("../module/rules/mission-gear.mjs");
+  const item = { type: "weapon", system: { caliber: 2, year: "1970s", category: "W" } };
+  const own = pickCategory(item);
+  assert.notEqual(own, "G");
+  assert.equal(
+    inYear(1962, () => pickCategory(item)),
+    "G"
+  );
+  assert.equal(
+    inYear(1975, () => pickCategory(item)),
+    own
+  );
+  // Past Caliber V it cannot be had at all, so no pick pays for it as a gadget.
+  assert.equal(
+    inYear(1962, () => pickCategory({ ...item, system: { ...item.system, caliber: 5 } })),
+    own
+  );
 });

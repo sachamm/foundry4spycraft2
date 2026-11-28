@@ -386,7 +386,7 @@ export function unconsciousSleepPlan(
     typeof reviewLegacyNoNewCause !== "boolean" ||
     !keysValid(ignoredCauseKeys)
   )
-    throw new Error(loc`Confirm current unconsciousness causes and the start of actual sleep.`);
+    throw new Error(loc`Confirm current unconsciousness causes and the start of sleep.`);
   const previous = system.mentalLeapSleep,
     history = sleepHistory(previous, system.worldTime),
     causes = state.unconsciousCauses,
@@ -414,7 +414,7 @@ export function unconsciousSleepPlan(
   const missing = applicable.filter(c => !Object.hasOwn(rollHoursByCause, c.key));
   if (missing.length) return { needsRoll: missing, record: null };
   if (applicable.some(c => !hoursValid(rollHoursByCause[c.key])))
-    throw new Error(loc`Each applicable new cause requires an actual 2d4-hour result.`);
+    throw new Error(loc`Each applicable new cause requires a 2d4-hour result.`);
   let requirements = history.requirements,
     at = previous?.completedAt === null ? previous.at : system.worldTime,
     requiredHours = previous?.completedAt === null ? previous.requiredHours : null,
@@ -479,7 +479,7 @@ export function unconsciousSleepCompletionPlan(
     sleep = system.mentalLeapSleep,
     history = sleepHistory(sleep, system.worldTime);
   if (!state.recoveryAvailable || !sleep || sleep.completedAt !== null || fullSleepConfirmed !== true)
-    throw new Error(loc`Confirm every retained requirement’s full hours of actual sleep.`);
+    throw new Error(loc`Confirm every retained requirement’s full hours of sleep.`);
   const keys = state.unconsciousCauses.map(c => c.key).sort();
   if (history.legacy ? reviewLegacyNoNewCause !== true : !sameKeys(sleep.causeKeys, keys))
     throw new Error(loc`New or unreviewed unconsciousness causes require review before recovery.`);

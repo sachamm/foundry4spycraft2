@@ -35,7 +35,7 @@ async function holdReview(actor, transaction, error) {
     );
   }
   ui.notifications.warn(
-    loc`The Career Agent reward needs GC review. Check the actual resource balances and mission receipt before retrying.`
+    loc`The Career Agent reward needs GC review. Check the resource balances and mission receipt before retrying.`
   );
   return { needsReview: true, id: review.id };
 }
@@ -132,7 +132,7 @@ export async function reviewCareerAgentReward(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review Career Agent reward` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the actual balances and any posted receipt. Enter final balances; this control does not add the reward again.`}</p><label>${loc`Reputation`} <input name="reputation" type="number" step="1" value="${actor.system.reputation}" /></label><label>${loc`Net Worth`} <input name="netWorth" type="number" step="1" value="${actor.system.netWorth}" /></label><label>${loc`Mission reward`} <select name="retainReward"><option value="retain">${loc`Keep recorded: prevent another claim`}</option><option value="clear">${loc`Clear: allow a later claim`}</option></select></label><label>${loc`Resolution / source`} <input name="reason" maxlength="1000" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirmed both actual balances and the mission reward disposition`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the balances and any posted receipt. Enter final balances; this control does not add the reward again.`}</p><label>${loc`Reputation`} <input name="reputation" type="number" step="1" value="${actor.system.reputation}" /></label><label>${loc`Net Worth`} <input name="netWorth" type="number" step="1" value="${actor.system.netWorth}" /></label><label>${loc`Mission reward`} <select name="retainReward"><option value="retain">${loc`Keep recorded: prevent another claim`}</option><option value="clear">${loc`Clear: allow a later claim`}</option></select></label><label>${loc`Resolution / source`} <input name="reason" maxlength="1000" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirmed both balances and the mission reward disposition`}</label></div>`
     });
     if (!input) return null;
     input = {

@@ -163,7 +163,7 @@ function actor(guts = false) {
     }
   };
 }
-test("actual injury workflow freezes the original roll, survives duplicates and concurrent requests, and never changes health or action dice", async () => {
+test("injury workflow freezes the original roll, survives duplicates and concurrent requests, and never changes health or action dice", async () => {
   const a = actor(true);
   const [one, two] = await Promise.all([rollCriticalInjury(a, input()), rollCriticalInjury(a, input())]);
   assert.equal(draws, 1);
@@ -312,8 +312,44 @@ test("a rolled injury is a sheet row with its name, effect, healing time and Sur
   assert.match(row.effect, /Permanent/);
   assert.equal(criticalInjuryReviews(a).length, 1, "the review list still holds every saved record");
 
+  // The healing time is rolled once, the first time it is needed.
+  const InjuryRoll = globalThis.Roll,
+    healingRolls = [];
+  globalThis.Roll = class {
+    constructor(formula) {
+      healingRolls.push(formula);
+    }
+    async evaluate() {
+      this.total = 4;
+      return this;
+    }
+    async toMessage() {}
+  };
   await recordInjurySurgery(a, "injury");
   assert.equal(criticalInjuryRows(a)[0].surgery, "Surgery has taken 2 off the healing time.");
+  assert.match(criticalInjuryRows(a)[0].facts, /healing 2 of 4 mission\(s\) left/);
+  const { advanceInjuryHealing } = await import("../module/apps/critical-injuries.mjs");
+  a.isOwner = true;
+  assert.deepEqual(await advanceInjuryHealing([a]), ["Latch: Internal rupture, 1 mission(s) of healing left."]);
+  assert.deepEqual(await advanceInjuryHealing([a]), [
+    "Latch: Internal rupture has healed. Remove any effect it left by hand."
+  ]);
+  assert.equal(criticalInjuryRows(a)[0].healed, true);
+  assert.deepEqual(healingRolls, ["1d4"], "rolled once");
+  assert.deepEqual(await advanceInjuryHealing([a]), [], "a healed injury is left alone");
+  // A Surgery and a mission's start recorded together both count.
+  const kept = notes.length;
+  await a.update({ "flags.spycraft2.criticalInjuryCare.injury": { healingTotal: 9, missions: 0, surgeries: 0 } });
+  await Promise.all([recordInjurySurgery(a, "injury"), advanceInjuryHealing([a])]);
+  assert.match(criticalInjuryRows(a)[0].facts, /healing 6 of 9/, "neither change overwrites the other");
+  notes.length = kept;
+  await a.update({
+    "flags.spycraft2.criticalInjuryCare.injury": { healingTotal: 4, missions: 2, surgeries: 1, healed: true }
+  });
+  for (const note of notes.filter(entry => /mission's start/.test(entry.flags?.spycraft2?.undo?.label ?? "")).reverse())
+    await applyUndo({ id: "m", flags: structuredClone(note.flags), update: async () => null });
+  assert.match(criticalInjuryRows(a)[0].facts, /healing 2 of 4/, "Undo takes both mission steps back");
+  globalThis.Roll = InjuryRoll;
   const undo = notes.find(note => note.flags?.spycraft2?.undo);
   assert.equal(undo.flags.spycraft2.undo.label, "Surgery on Internal rupture: Latch");
   await applyUndo({ id: "u1", flags: structuredClone(undo.flags), update: async () => null });
@@ -323,4 +359,16 @@ test("a rolled injury is a sheet row with its name, effect, healing time and Sur
   assert.deepEqual([criticalInjuryRows(a)[0].healed, criticalInjuryRows(a)[0].canSurgery], [true, false]);
   assert.equal(await recordInjurySurgery(a, "injury"), null, "no Surgery on a healed injury");
   delete ChatMessage.create;
+});
+
+test("healing time is in missions, less missions started and 2 for each Surgery (pp.142, 332)", async () => {
+  const { injuryHealingDice, injuryHealingLeft } = await import("../module/rules/critical-injuries.mjs");
+  assert.deepEqual(injuryHealingDice({ healingTime: "1d4 missions" }), { formula: "1d4", fixed: null });
+  assert.deepEqual(injuryHealingDice({ healingTime: "1 mission" }), { formula: null, fixed: 1 });
+  assert.equal(injuryHealingDice({ healingTime: "1 scene" }), null);
+  assert.equal(injuryHealingDice({ healingTime: null }), null);
+  assert.equal(injuryHealingLeft({}), null);
+  assert.equal(injuryHealingLeft({ healingTotal: 4 }), 4);
+  assert.equal(injuryHealingLeft({ healingTotal: 4, missions: 1, surgeries: 1 }), 1);
+  assert.equal(injuryHealingLeft({ healingTotal: 3, surgeries: 2 }), 0);
 });

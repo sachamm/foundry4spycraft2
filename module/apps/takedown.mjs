@@ -49,7 +49,7 @@ export function validateTakedownSaveProof(
 ) {
   if (!proof) return;
   if (!actor.isOwner || checkKind !== "save" || checkId !== "fort" || checkMethod !== "roll")
-    throw Error(loc`Use this character’s actual rolled Fortitude save for the recorded takedown.`);
+    throw Error(loc`Use this character’s rolled Fortitude save for the recorded takedown.`);
   const r = row(actor, proof);
   validateTakedownSource(actor, proof);
   if (r.settlement) throw Error(loc`This takedown save already has an outcome awaiting completion or already settled.`);
@@ -128,7 +128,7 @@ export async function rollTakedown(actor, input = {}) {
         takedownAttackConfirmed: true
       }),
       save = posted();
-    if (result && !save) throw Error(loc`The actual takedown save posted no matching receipt.`);
+    if (result && !save) throw Error(loc`The takedown save posted no matching receipt.`);
     await stamp(save);
     return save ?? result;
   } catch (error) {
@@ -187,7 +187,7 @@ function resolvedSave(actor, message) {
     stable(c.takedown) !== stable(r.proof)
   )
     throw Error(
-      loc`Confirm and finish the actual adopted Fortitude save against its recorded takedown DC before settling it.`
+      loc`Confirm and finish the adopted Fortitude save against its recorded takedown DC before settling it.`
     );
   if (
     c.criticalFailure ||
@@ -207,7 +207,7 @@ async function stampOutcome(actor, message, prepared, result = {}) {
       if (r.settlement?.state === "applied") return r;
       if (stable(r.settlement) !== stable(prepared)) throw Error(loc`Review the changed prepared takedown outcome.`);
       if (rollEvidence(message.flags.spycraft2) !== prepared.evidence)
-        throw Error(loc`The actual takedown save changed during its outcome.`);
+        throw Error(loc`The takedown save changed during its outcome.`);
       return { ...r, settlement: final };
     });
   await message.update({ "flags.spycraft2.takedownSettlement": saved.settlement });
@@ -222,7 +222,7 @@ export function settleTakedown(actor, message) {
 }
 async function settleTakedownWork(actor, message) {
   if (!actor.isOwner || message?.flags?.spycraft2?.actorUuid !== actor.uuid || (message.blind && !game.user.isGM))
-    throw Error(loc`Only an owner or the GC may settle this actual takedown save.`);
+    throw Error(loc`Only an owner or the GC may settle this takedown save.`);
   return queueResources(
     [actor],
     async () => {
@@ -385,31 +385,31 @@ export async function manageTakedown(actor, input = {}) {
       window: { title: loc`Takedown saves and outcomes` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish the actual attack and damage results in chat first. Apply health damage separately, then confirm what this character actually suffered. Takedown uses pre-DR damage as its Fortitude DC, plus 10 if this attack lost at least one wound point. Failure causes sprawled.`}</p><label>${loc`Operation`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish the attack and damage results in chat first. Apply health damage separately, then confirm what this character actually suffered. Takedown uses pre-DR damage as its Fortitude DC, plus 10 if this attack lost at least one wound point. Failure causes sprawled.`}</p><label>${loc`Operation`} <select name="operation">` +
         (attacks.length && damages.length
           ? `<option value="new">${loc`New save for a reviewed damage event`}</option>`
           : "") +
         entries.map(e => '<option value="' + esc(e.value) + '">' + esc(e.label) + "</option>").join("") +
         "</select></label><details" +
         (attacks.length && damages.length ? " open" : "") +
-        `><summary>${loc`Only for a new takedown save`}</summary><label>${loc`Finished successful attack`} <select name="attackUuid"><option value="">${loc`Choose actual attack`}</option>` +
+        `><summary>${loc`Only for a new takedown save`}</summary><label>${loc`Finished successful attack`} <select name="attackUuid"><option value="">${loc`Choose attack`}</option>` +
         options(attacks) +
-        `</select></label><label>${loc`Its finished damage result`} <select name="damageUuid"><option value="">${loc`Choose actual damage`}</option>` +
+        `</select></label><label>${loc`Its finished damage result`} <select name="damageUuid"><option value="">${loc`Choose damage`}</option>` +
         options(damages) +
-        `</select></label><label>${loc`Damage sustained before DR`} <input name="preDRDamage" type="number" min="1" step="1" /></label><label>${loc`Net damage actually suffered after defenses`} <input name="netDamage" type="number" min="1" step="1" /></label><label><input name="woundsLost" type="checkbox" /> ${loc`This attack lost at least one wound point (+10 DC)`}</label><label><input name="targetConfirmed" type="checkbox" /> ${loc`The GC confirms this actual character was the target and this damage belongs to the selected attack`}</label></details>` +
+        `</select></label><label>${loc`Damage sustained before DR`} <input name="preDRDamage" type="number" min="1" step="1" /></label><label>${loc`Net damage actually suffered after defenses`} <input name="netDamage" type="number" min="1" step="1" /></label><label><input name="woundsLost" type="checkbox" /> ${loc`This attack lost at least one wound point (+10 DC)`}</label><label><input name="targetConfirmed" type="checkbox" /> ${loc`The GC confirms this character was the target and this damage belongs to the selected attack`}</label></details>` +
         (game.user.isGM
           ? `<label>${loc`For an interrupted condition outcome`} <select name="resolution"><option value="alreadyApplied">${loc`It was already applied; complete its record without refreshing the condition`}</option><option value="applyPending">${loc`It was not applied; apply the pending failed-save condition now`}</option></select></label>`
           : "") +
-        `<label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed the actual event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`}</label><p>${loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`}</p></div>`
+        `<label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`}</label><p>${loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`}</p></div>`
     });
     if (!input) return null;
   }
   if (typeof input.operation !== "string" || input.confirmed !== true)
-    throw Error(loc`Confirm the actual takedown event or interrupted outcome with the GC.`);
+    throw Error(loc`Confirm the takedown event or interrupted outcome with the GC.`);
   if (input.operation === "new")
     return rollTakedown(actor, { ...input, preDRDamage: whole(input.preDRDamage), netDamage: whole(input.netDamage) });
   const [kind, id] = input.operation.split("|");
-  if (!id) throw Error(loc`Choose a listed actual takedown operation.`);
+  if (!id) throw Error(loc`Choose a listed takedown operation.`);
   if (kind === "recover") return reviewTakedownSave(actor, { eventId: id, confirmed: true });
   if (kind === "settle") return settleTakedown(actor, takedownMessage(id));
   if (kind === "outcome")

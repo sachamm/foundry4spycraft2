@@ -25,7 +25,7 @@ export function targetSkillEffectPlan(
     !actorName.trim() ||
     confirmed !== true
   )
-    return reject(loc`Choose an actual target character and confirm with the GC that this skill check targets them.`);
+    return reject(loc`Choose a target character and confirm with the GC that this skill check targets them.`);
   if (!targetSystem || !targetSkillEffectApplicable(targetSystem, key))
     return reject(loc`The selected target no longer has an applicable target feat source for this skill.`);
   if (typeof purpose !== "string" || !["", "past", "location", "intentions", "motives"].includes(purpose))

@@ -68,7 +68,7 @@ const levelInput = {
   actorUuid: "Actor.a",
   missionCaliber: 2,
   careerDie: 6,
-  note: "All actual new-level benefits and favored choices checked",
+  note: "All new-level benefits and favored choices checked",
   confirmed: true,
   userId: "gc"
 };
@@ -105,7 +105,7 @@ test("new-level favored replacements retire only removed item dice, preserve mis
   assert.match(favoredGearAccess(f.system, f.items[1].uuid, f.items[1].system), /forfeited/);
   assert.equal(favoredGearPoolStatus(f.system, "receipt_0").available, 0);
 });
-test("unchanged favored items retain actual historical wallets and complete new-level choices are idempotent", () => {
+test("unchanged favored items retain historical wallets and complete new-level choices are idempotent", () => {
   const f = fixture();
   f.settle();
   f.system.level = 10;
@@ -139,7 +139,7 @@ test("level replacements require a new level, complete approved selections and b
   assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, levelInput), /new level/);
   f.system.level = 10;
   f.system.classLevels = { soldier: 9 };
-  assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, levelInput), /actual class progression/);
+  assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, levelInput), /class progression/);
   f.system.classLevels.soldier = 10;
   for (const patch of [{ confirmed: false }, { note: "" }, { userId: "" }, { note: "x".repeat(501) }])
     assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, { ...levelInput, ...patch }));
@@ -174,7 +174,7 @@ test("GC balance reviews preserve new-level selections without generating fees o
 test("ordinary catalog and reference items without UUIDs need no Favored Gear record", () => {
   assert.equal(favoredGearAccess({}, undefined, { caliber: 1 }), "");
 });
-test("Favored Gear compares actual mission and item Calibers, with separate bonus wallets and exact ordinary discards", () => {
+test("Favored Gear compares mission and item Calibers, with separate bonus wallets and exact ordinary discards", () => {
   const f = fixture(),
     plan = f.settle();
   assert.equal(plan.discarded, 1);
@@ -265,7 +265,7 @@ test("Fortune Favors the Bold improves only the awarded item wallets and preserv
     assert.equal(favoredGearPoolStatus(f.system, pool.id, { check: check(f.items[0]) }).available, 2 * multiplier);
   }
 });
-test("grants expire at session end, survive mission changes in the same session and retain their actual historical die", () => {
+test("grants expire at session end, survive mission changes in the same session and retain their historical die", () => {
   const f = fixture([1]);
   f.settle();
   f.system.actionDice.die = 10;
@@ -339,7 +339,7 @@ test("unknown historical pools, invalid grades, missing approval or excess favor
   assert.equal(status.needsReview, true);
 });
 
-test("generic funding rejects restricted item dice while skill boosts and actual threat payments can use them", () => {
+test("generic funding rejects restricted item dice while skill boosts and threat payments can use them", () => {
   const f = fixture([1]);
   f.settle();
   const skill = { uuid: "ChatMessage.skill", flags: { spycraft2: check(f.items[0], { rawTotal: 25 }) } };
@@ -476,7 +476,7 @@ test("rejected completion leaves favored items held; retry finishes the same res
   assert.equal(f.record().id, "id1");
   assert.equal(f.a.system.actionDice.value, 4);
 });
-test("lost responses after either write are proved from the retained receipt and every actual balance", async () => {
+test("lost responses after either write are proved from the retained receipt and every balance", async () => {
   const f = controllerFixture(),
     update = f.a.update.bind(f.a);
   f.a.update = async patch => {
@@ -522,11 +522,11 @@ const reviewInput = f => ({
     { itemUuid: f.items[0].uuid, mode: "available", die: 6, remaining: 1 },
     { itemUuid: f.items[1].uuid, mode: "pay" }
   ],
-  note: "Actual balances and prior item fees reviewed",
+  note: "Balances and prior item fees reviewed",
   confirmed: true
 });
 
-test("the actual level-choice controller commits retired wallets once and reconciles a lost update response", async () => {
+test("the level-choice controller commits retired wallets once and reconciles a lost update response", async () => {
   for (const lost of [false, true]) {
     const f = controllerFixture();
     await settleFavoredGearSession(f.a, f.options);
@@ -539,7 +539,7 @@ test("the actual level-choice controller commits retired wallets once and reconc
         await update(patch);
         throw Error("response lost");
       };
-    const options = { missionCaliber: 2, note: "Actual complete level10 selection", confirmed: true };
+    const options = { missionCaliber: 2, note: "Complete level10 selection", confirmed: true };
     const r = await recordFavoredGearLevelChoices(f.a, options);
     assert.equal(r.lastSelectionLevel, 10);
     assert.equal(f.a.system.bonusActionDice.id1_0.remaining, 0);
@@ -559,7 +559,7 @@ test("changed resources while the level-choice dialog is open cannot overwrite t
   const input = foundry.applications.api.DialogV2.input;
   foundry.applications.api.DialogV2.input = async () => {
     f.a.system.actionDice.value--;
-    return { confirmed: true, note: "Actual complete level10 selection" };
+    return { confirmed: true, note: "Complete level10 selection" };
   };
   try {
     await assert.rejects(recordFavoredGearLevelChoices(f.a, { missionCaliber: 2 }), /resources changed/);
@@ -615,7 +615,7 @@ test("session settlement does not replay session-start awards for a first feat g
   await assert.rejects(settleFavoredGearSession(f.a, f.options), /new-level favored/);
   assert.equal(f.writes(), 0);
 });
-test("GC review separates actual wallets, preserves earlier evidence and does not reapply historical discards", async () => {
+test("GC review separates wallets, preserves earlier evidence and does not reapply historical discards", async () => {
   const f = controllerFixture(),
     original = await settleFavoredGearSession(f.a, f.options),
     balance = f.a.system.actionDice.value;
@@ -628,7 +628,7 @@ test("GC review separates actual wallets, preserves earlier evidence and does no
   assert.equal(f.a.flags.spycraft2.favoredGearReviews[result.id].record.id, original.id);
   assert.equal(possessedActionDice(f.a.actionDiceFundingSystem).total, balance + 1);
 });
-test("a GC correction can reconcile a mistaken forfeiture with actual paid history and keeps its original evidence", async () => {
+test("a GC correction can reconcile a mistaken forfeiture with paid history and keeps its original evidence", async () => {
   const f = controllerFixture();
   await settleFavoredGearSession(f.a, { ...f.options, choices: { [f.items[1].uuid]: "forfeit" } });
   const original = f.record().id;
@@ -638,7 +638,7 @@ test("a GC correction can reconcile a mistaken forfeiture with actual paid histo
   assert.equal(f.a.flags.spycraft2.favoredGearReviews[result.id].record.id, original);
   assert.equal(f.a.system.actionDice.value, 4);
 });
-test("lost review responses preserve the actual wallet writes, original evidence and removal of an obsolete forfeiture", async () => {
+test("lost review responses preserve the wallet writes, original evidence and removal of an obsolete forfeiture", async () => {
   const f = controllerFixture();
   await settleFavoredGearSession(f.a, { ...f.options, choices: { [f.items[1].uuid]: "forfeit" } });
   const update = f.a.update.bind(f.a);
@@ -650,7 +650,7 @@ test("lost review responses preserve the actual wallet writes, original evidence
   assert.equal(result.review.reviewerId, "gc");
   assert.equal(f.a.system.actionDice.value, 4);
 });
-test("manual-history review requires actual complete values and a GC attestation", async () => {
+test("manual-history review requires complete values and a GC attestation", async () => {
   for (const patch of [
     { ordinaryBalance: "" },
     { ordinaryBalance: -1 },
@@ -667,7 +667,7 @@ test("manual-history review requires actual complete values and a GC attestation
   game.user.isGM = false;
   await assert.rejects(reviewFavoredGearSession(f.a, reviewInput(f)), /owning GC/);
 });
-test("reviewed historical die types retain their actual Bold improvement and cannot invent extra dice", () => {
+test("reviewed historical die types retain their Bold improvement and cannot invent extra dice", () => {
   const f = fixture([1]);
   f.system.actionDice.die = 12;
   const options = {

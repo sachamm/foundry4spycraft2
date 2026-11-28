@@ -133,7 +133,7 @@ test("take-10 normalization, forte, False Start and half-time benefits compete i
   );
   assert.equal(skillTimingPlan({ method: "take20", take10Normal: true }).timeMultiplier, 20);
 });
-test("automatic selection compares actual minima for fixed listed times, while variable times expose an explicit choice", () => {
+test("automatic selection compares minima for fixed listed times, while variable times expose an explicit choice", () => {
   const input = { method: "take20", falseStart: true, classEffect: analysis };
   const short = skillTimingPlan({ ...input, time: "1 Second" });
   assert.equal(short.timeReduction, "falseStart");
@@ -364,7 +364,7 @@ globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor skill entry preserves Professional context and rejects a source lost during the real roll before posting", async () => {
+test("Actor skill entry preserves Professional context and rejects a source lost during the real roll before posting", async () => {
   const a = new SpycraftActor();
   let captured,
     posted = 0,

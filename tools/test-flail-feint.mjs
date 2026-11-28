@@ -145,7 +145,7 @@ function actor() {
   a.flags = {};
   return a;
 }
-test("actual Actor posts authoritative Flail proof for either role and rejects source changes during RNG", async () => {
+test("Actor posts authoritative Flail proof for either role and rejects source changes during RNG", async () => {
   hook = async () => {};
   for (const [key, id] of [
     ["sleightOfHand", "feint"],

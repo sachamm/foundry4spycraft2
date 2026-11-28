@@ -161,7 +161,7 @@ export async function rollGearAcquisition(actor, options = {}) {
    <label><input type="checkbox" name="politicalOptionConfirmed" /> ${loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`}</label>
    <label><input type="checkbox" name="hourAvailable" /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>
    <label>${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>
-   <label><input type="checkbox" name="sourcesOptionConfirmed" /> ${loc`The GC confirms this is that actual Resource option (Sources only)`}</label>
+   <label><input type="checkbox" name="sourcesOptionConfirmed" /> ${loc`The GC confirms this is that Resource option (Sources only)`}</label>
    <label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>
    <label><input type="checkbox" name="originResourceConfirmed" /> ${loc`The GC confirms the exact Resource and its Caliber II source. This benefit works in any mission and consumes no Reserve pick.`}</label>
    <label>${loc`Exact item or option`} <input name="name" required /></label>
@@ -665,11 +665,11 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
       !options.note.trim() ||
       options.note.length > 500
     )
-      throw Error(loc`The GC must confirm the actual delivery result and add a review note.`);
+      throw Error(loc`The GC must confirm the delivery result and add a review note.`);
     const value = Number(options.deliveryTotal),
       bounds = deliveryBounds(spec);
     if (!Number.isSafeInteger(value) || value < bounds.minimum || value > bounds.maximum)
-      throw Error(loc`Record an actual delivery total from ${bounds.minimum} to ${bounds.maximum}.`);
+      throw Error(loc`Record a delivery total from ${bounds.minimum} to ${bounds.maximum}.`);
     pending = {
       roll: await new Roll(String(value)).evaluate(),
       origin: "reviewed",
@@ -685,7 +685,7 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
         window: { title: loc`Review interrupted delivery` },
         rejectClose: false,
         ok: { label: loc`Record delivery result` },
-        content: `<div class="spycraft2-roll-options"><p>${loc`The acquisition result is closed. Record the actual delivery roll total (${spec.formula}), before its time multiplier. Do not reroll a result that already occurred; adjudicate an unknown result separately.`}</p><label>${loc`Actual delivery roll total`} <input name="deliveryTotal" type="number" min="${bounds.minimum}" max="${bounds.maximum}" step="1" required /></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed this actual delivery result`}</label></div>`
+        content: `<div class="spycraft2-roll-options"><p>${loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}), before its time multiplier. Do not reroll a result that already occurred; adjudicate an unknown result separately.`}</p><label>${loc`Delivery roll total`} <input name="deliveryTotal" type="number" min="${bounds.minimum}" max="${bounds.maximum}" step="1" required /></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed this delivery result`}</label></div>`
       });
       if (!input) return null;
       return completeDelivery(actor, message, record, attempt, receipt, { fresh: false, options: input });
@@ -709,9 +709,7 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
       multiplier <= 0 ||
       pending.roll.formula !== (pending.origin === "rolled" ? spec.formula : String(value))
     )
-      throw Error(
-        loc`Review the actual delivery dice and positive time multiplier before completing this acquisition.`
-      );
+      throw Error(loc`Review the delivery dice and positive time multiplier before completing this acquisition.`);
   }
   const delivery = spec
     ? {

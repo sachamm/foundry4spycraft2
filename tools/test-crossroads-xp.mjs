@@ -37,7 +37,7 @@ const reviewed = (s, title = "weathered") =>
     actorUuid: "Actor.a",
     mission: "m",
     eligibleTitle: title,
-    note: "Actual title eligibility at mission start checked",
+    note: "Title eligibility at mission start checked",
     reviewerId: "gc",
     confirmed: true
   });
@@ -145,9 +145,9 @@ test("reviewed eligibility is mission- and actor-bound, can preserve no current 
 });
 test("malformed or impossible held titles require correction before a reward can be enhanced", () => {
   for (const title of ["made-up", "constructor", "__proto__"])
-    assert.throws(() => policy(system(title)), /actual GC-confirmed/);
+    assert.throws(() => policy(system(title)), /GC-confirmed/);
   assert.throws(() => policy(system("crafty", 7)), /minimum career level/);
-  assert.throws(() => policy({ ...system(), classLevels: { soldier: 6 } }), /actual class progression/);
+  assert.throws(() => policy({ ...system(), classLevels: { soldier: 6 } }), /class progression/);
   const s = system();
   s.usagePeriods.missionCareerLevels = snapshot("made-up");
   assert.throws(() => policy(s), /mission-start/);
@@ -217,7 +217,7 @@ function awardController() {
   return c;
 }
 const awardInput = { index: 2, note: "GC confirmed completion and entry requirements", confirmed: true };
-test("the actual title controller writes completion, title, prior eligibility and Undo once despite a lost response", async () => {
+test("the title controller writes completion, title, prior eligibility and Undo once despite a lost response", async () => {
   for (const lost of [false, true]) {
     const { a, posts } = awardController(),
       update = a.update.bind(a);
@@ -284,7 +284,7 @@ test("session eligibility controller preserves dice and XP and records an undoab
   assert.deepEqual(a.flags.spycraft2.crossroadsSessionReviewHistory[r.id].before, { version: 0, obsolete: true });
   assert.ok(posts[0].flags.spycraft2.undo);
 });
-test("an actual session eligibility dialog refuses a changed session or held title before writing", async () => {
+test("a session eligibility dialog refuses a changed session or held title before writing", async () => {
   for (const change of [
     a => {
       a.usagePeriods.session = "next";
@@ -303,7 +303,7 @@ test("an actual session eligibility dialog refuses a changed session or held tit
     assert.equal(a.system.xp, 1000);
   }
 });
-test("the actual eligibility controller records source history and Undo without changing XP, even after a lost successful response", async () => {
+test("the eligibility controller records source history and Undo without changing XP, even after a lost successful response", async () => {
   for (const lost of [false, true]) {
     const { a, posts } = controller(),
       beforeXP = a.system.xp,
@@ -321,7 +321,7 @@ test("the actual eligibility controller records source history and Undo without 
     assert.ok(posts[0].flags.spycraft2.undo);
   }
 });
-test("a failed eligibility write or changed mission during its actual dialog cannot establish a bonus", async () => {
+test("a failed eligibility write or changed mission during its dialog cannot establish a bonus", async () => {
   const { a } = controller();
   a.update = async () => {
     throw Error("write rejected");

@@ -149,7 +149,7 @@ test("special NPC stress saves apply the recorded Shaken tier once per event, in
 const resolve = {
   disposition: "keep",
   confirmed: true,
-  resolution: "Verified the actual source and retained its application"
+  resolution: "Verified the source and retained its application"
 };
 test("separate incoming grades add without rewriting or expiring existing sources, including totals above IV", async () => {
   const a = actor();
@@ -263,7 +263,7 @@ test("an unproved committed creation exposes a durable pending source receipt af
   assert.equal((await applyShaken(a, event())).state, "reviewed");
   assert.equal(a.effects.length, 1);
 });
-test("failed source deletion retains the actual condition and blocks reapplication until reviewed", async () => {
+test("failed source deletion retains the condition and blocks reapplication until reviewed", async () => {
   const a = actor();
   a.receiptFail = "before";
   a.fail = "deleteBefore";

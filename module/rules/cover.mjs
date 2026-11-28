@@ -8,7 +8,7 @@ export const COVER_GRADES = ["None", "One-quarter (1/4)", "One-half (1/2)", "Thr
 export function precisionTakedownGrade(system) {
   const level = classFeatureLevels(system)?.counterterrorist ?? 0;
   if (!Number.isSafeInteger(level) || level < 0 || level > 10)
-    throw new Error(loc`Review the actual Counter-Terrorist class level before reducing cover.`);
+    throw new Error(loc`Review the Counter-Terrorist class level before reducing cover.`);
   return level >= 7 ? 2 : level >= 2 ? 1 : 0;
 }
 /** Table 5.10 p.345. Inputs are the best personal/scenery grades, after other adjudicated grade adjustments. */
@@ -87,9 +87,7 @@ export function coverPlan({
       loc`Review the remaining human-shield Defense component after grade reductions; it cannot exceed personal or total remaining cover Defense.`
     );
   if (humanShieldDefense > 0 && !humanShieldConfirmed)
-    throw new Error(
-      loc`The GC must confirm the actual remaining human-shield Defense component after grade reductions.`
-    );
+    throw new Error(loc`The GC must confirm the remaining human-shield Defense component after grade reductions.`);
   const humanShieldEffective = safeAttack ? Math.floor(humanShieldDefense / 2) : humanShieldDefense,
     safeAttackReduction = humanShieldDefense - humanShieldEffective;
   return {

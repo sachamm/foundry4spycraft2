@@ -3,7 +3,7 @@ import { loc } from "../i18n.mjs";
 /** Physical descent, p.107; reductions to damage distance do not change duration. */
 export function fallingRounds(feet) {
   if (!Number.isFinite(feet) || feet < 0 || feet > Number.MAX_SAFE_INTEGER)
-    throw Error(loc`Enter the actual nonnegative fall height.`);
+    throw Error(loc`Enter the nonnegative fall height.`);
   return feet <= 150 ? 0 : 1 + Math.ceil(Math.max(0, feet - 600) / 400);
 }
 
@@ -15,7 +15,7 @@ export function fallingTimeRecord({ id, actorUuid, feet, worldTime, combat = nul
     combat &&
     (!combat.id || !Number.isSafeInteger(combat.round) || combat.round < 1 || !Number.isFinite(combat.count))
   )
-    throw Error(loc`A combat fall needs its actual starting round and Initiative Count.`);
+    throw Error(loc`A combat fall needs its starting round and Initiative Count.`);
   return {
     version: 1,
     id,
@@ -57,11 +57,11 @@ export function fallingTimeStatus(record, { actorUuid, worldTime, combat = null 
       combat.round < start.round ||
       !Number.isFinite(combat.count)
     )
-      throw Error(loc`The fall's original combat or clock changed. The GC must review the actual landing time.`);
+      throw Error(loc`The fall's original combat or clock changed. The GC must review the landing time.`);
     elapsed = combat.round - start.round - (combat.count > start.count ? 1 : 0);
   } else {
     if (!Number.isFinite(worldTime) || worldTime < record.worldTime)
-      throw Error(loc`The game clock precedes this fall. The GC must review its actual timing.`);
+      throw Error(loc`The game clock precedes this fall. The GC must review its timing.`);
     elapsed = Math.floor((worldTime - record.worldTime) / 6);
   }
   const remaining = Math.max(0, record.rounds - Math.max(0, elapsed));

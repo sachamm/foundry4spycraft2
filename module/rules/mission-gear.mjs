@@ -62,10 +62,18 @@ export function missionCaliberLimit(system, key) {
   const source = MISSION_CALIBER_SOURCES[key];
   return source?.extraAt && (classFeatureLevels(system)?.[source.classId] ?? 0) >= source.extraAt ? 2 : 1;
 }
+/**
+ * The pick that pays for an item: its own category, or a Gadget pick while Historical makes it a gadget because the
+ * campaign year has not reached it (p.407).
+ */
+export function pickCategory(item) {
+  const era = historicalCaliber(item?.system);
+  return era.gadget && era.available ? "G" : equipmentCategory(item);
+}
 function eligibleItem(system, item, source) {
   const gear = item?.system;
   const allowedCHA = system.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
-  const category = equipmentCategory(item);
+  const category = pickCategory(item);
   return (
     (source.types ?? ["gear"]).includes(item?.type) &&
     ["E", "G", "R", "S", "T", "V", "W"].includes(category) &&
@@ -190,7 +198,7 @@ export function campaignMissionBonusPicks(system, items = []) {
     for (const item of primary) {
       const s = item.system,
         count = s.pickCount ?? 1,
-        category = equipmentCategory(item);
+        category = pickCategory(item);
       if (
         !Number.isSafeInteger(count) ||
         count < 1 ||

@@ -195,7 +195,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor entry parses numeric form distances, records the authoritative allowance and never accepts a fabricated Speed/maximum payload", async () => {
+test("Actor entry parses numeric form distances, records the authoritative allowance and never accepts a fabricated Speed/maximum payload", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];

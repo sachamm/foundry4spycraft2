@@ -103,7 +103,7 @@ function actor(type = "agent") {
   a.rollAttack = (w, o) => SpycraftActor.prototype.rollAttack.call(a, w, o);
   return a;
 }
-test("actual PC and NPC attacks save their policy and reject campaign changes during RNG", async () => {
+test("PC and NPC attacks save their policy and reject campaign changes during RNG", async () => {
   for (const type of ["agent", "npc"]) {
     const a = actor(type),
       preview = a.weaponAttack(a.items[0]),

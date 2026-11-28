@@ -81,7 +81,7 @@ export function crossroadsSessionReviewPlan(system, { id, eligibleTitle, note, r
     !system.actorUuid ||
     !Number.isFinite(system.worldTime)
   )
-    throw Error(loc`Confirm this session's actual title eligibility and a bounded GC review note.`);
+    throw Error(loc`Confirm this session's title eligibility and a bounded GC review note.`);
   return {
     version: 1,
     id,

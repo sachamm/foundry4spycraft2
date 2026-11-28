@@ -33,7 +33,7 @@ export function favoredGearState(system, items = []) {
     let reason = "";
     if (favored.length > allowed) reason = loc`Each favored item needs its own active Favored Gear feat.`;
     else if (!Number.isSafeInteger(item.system.caliber) || item.system.caliber < 1 || item.system.caliber > 5)
-      reason = loc`${item.name}: record the favored item's actual Caliber from I to V.`;
+      reason = loc`${item.name}: record the favored item's Caliber from I to V.`;
     else if (item.system.caliber > cap)
       reason = loc`${item.name}: a favored item’s Caliber may not exceed ${cap} (one third of career level).`;
     else if (item.system.possessionApproved !== true || item.system.pick || item.system.reserveAcquisition)

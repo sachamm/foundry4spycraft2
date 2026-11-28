@@ -63,7 +63,7 @@ export function npcWeaponTraining(system, weapon = {}) {
     builtIn,
     source: source ? { ...source } : null,
     blockedReason: unresolved
-      ? loc`Resolve this Non-Combatant NPC's actual built-in choices before deciding weapon proficiency.`
+      ? loc`Resolve this Non-Combatant NPC's built-in choices before deciding weapon proficiency.`
       : ""
   };
 }
@@ -73,7 +73,7 @@ export function validateNpcWeaponTraining(context) {
   if (actor?.type !== "npc" || !options.weaponUuid) return;
   const item = [...(actor.items ?? [])].find(row => row.uuid === options.weaponUuid);
   if (!item && context.npcTrainingProof)
-    throw Error(loc`The NPC's original weapon is no longer present. Keep the actual dice for GC review.`);
+    throw Error(loc`The NPC's original weapon is no longer present. Keep the dice for GC review.`);
   if (!item) return; // A manual attack without an owned weapon remains a separate GC declaration.
   const training = npcWeaponTraining(actor.system, { ...item.system, id: item.id });
   if (training.blockedReason) throw Error(training.blockedReason);
@@ -83,7 +83,7 @@ export function validateNpcWeaponTraining(context) {
     context.npcTraining = training;
   } else if (phase === "after" && !sameValues(context.npcTrainingProof, proof))
     throw Error(
-      loc`The NPC's weapon proficiency or built-in source changed during this attack. Keep the actual dice for GC review.`
+      loc`The NPC's weapon proficiency or built-in source changed during this attack. Keep the dice for GC review.`
     );
 }
 

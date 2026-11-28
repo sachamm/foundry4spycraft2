@@ -20,7 +20,7 @@ export function damageTargetChoices() {
 }
 export async function resolveDamageTarget(uuid) {
   if (uuid === "" || uuid === undefined || uuid === null) return null;
-  if (typeof uuid !== "string") throw new Error(loc`Choose an actual character target or confirm a manual target.`);
+  if (typeof uuid !== "string") throw new Error(loc`Choose a character target or confirm a manual target.`);
   const actor = await fromUuid(uuid);
   if (actor?.documentName !== "Actor" || !["agent", "npc"].includes(actor.type) || !actor.system)
     throw new Error(loc`The selected character target is unavailable. Confirm it again.`);

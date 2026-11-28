@@ -255,7 +255,7 @@ test("RAW pp.20–24: Gifted and City Dweller grant the chosen skill and its cap
   assert.equal(compute(10, [makeOrigin("Retired", { threatSkill: "notice" })]).skillTotals.notice.threat, 17);
 });
 
-test("RAW pp.20–24: class-skill and maximum-rank selections are gained at their actual milestones", () => {
+test("RAW pp.20–24: class-skill and maximum-rank selections are gained at their milestones", () => {
   for (const name of ["Reliable", "Rowdy"]) {
     const selected = makeOrigin(name, { classSkill0: "bluff", classSkill1: "notice" });
     assert.equal(compute(3, [selected]).skillTotals.notice.isClass, false);
@@ -474,7 +474,7 @@ function fleetFixture({ level = 6, grades = 2, sprint = true, extra = [] } = {})
   source.progression = source.progression.map(p => ({ ...p, classId: "intruder" }));
   return { source, items: [cls, subject, ...extra], subject, cls };
 }
-test("Fleet competes with the actual Intruder Sprint choice at its earned milestone and combines repeated quality applications only with each other", () => {
+test("Fleet competes with the Intruder Sprint choice at its earned milestone and combines repeated quality applications only with each other", () => {
   for (const level of [1, 5, 6, 9, 20])
     for (const grades of [0, 1, 2]) {
       const f = fleetFixture({ level, grades }),

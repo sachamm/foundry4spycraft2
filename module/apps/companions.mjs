@@ -170,7 +170,7 @@ async function createCompanionLocked(owner, feat) {
     actor = await Actor.create(data);
   } catch {
     return refuse(
-      loc`The companion's creation result is uncertain. The GC must check for the actual character before another attempt.`
+      loc`The companion's creation result is uncertain. The GC must check for the character before another attempt.`
     );
   }
   if (!actor)
@@ -206,7 +206,7 @@ export async function reviewCompanionCreation(owner) {
     window: { title: loc`Review companion creation` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${loc`Find the character from this attempt before allowing another creation. Use its UUID if it exists, or confirm that no character was created.`}</p><label>${loc`Actual companion UUID, if created`} <input name="actorUuid" /></label><label><input type="checkbox" name="notCreated" /> ${loc`The GC verified that this attempt created no character`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: `<p>${loc`Find the character from this attempt before allowing another creation. Use its UUID if it exists, or confirm that no character was created.`}</p><label>${loc`Companion UUID, if created`} <input name="actorUuid" /></label><label><input type="checkbox" name="notCreated" /> ${loc`The GC verified that this attempt created no character`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
   });
   if (!input) return null;
   return queueResources([owner], async () => {
@@ -233,7 +233,7 @@ export async function reviewCompanionCreation(owner) {
           actor.flags?.spycraft2?.companionCreation?.id !== original.id
         : input.notCreated !== true || candidates.length > 0)
     )
-      throw Error(loc`Verify this attempt's actual companion, or confirm that none exists, and record the reason.`);
+      throw Error(loc`Verify this attempt's companion, or confirm that none exists, and record the reason.`);
     const next = {
         ...original,
         state: actor ? "created" : "cancelled",
@@ -291,8 +291,7 @@ export async function reviewLieutenantHistory(actor) {
   });
   if (!input) return null;
   const owner = fromUuidSync(String(input.ownerUuid).trim());
-  if (!owner || owner.type !== "agent")
-    return refuse(loc`Choose the actual owner character before recording this history.`);
+  if (!owner || owner.type !== "agent") return refuse(loc`Choose the owner character before recording this history.`);
   return queueResources([actor, owner], async () => {
     if (!same(actor.system.companionOf, original)) throw Error(loc`The companion link changed. Reopen the review.`);
     const acquired = Number(input.ownerLevelAtAcquisition),
@@ -321,7 +320,7 @@ export async function recordCompanionDeath(owner, companionUuid) {
   if (!game.user?.isGM) return refuse(loc`The GC records a companion’s death.`);
   const companion = fromUuidSync(companionUuid);
   if (!owner?.isOwner || !companion || companion.system.companionOf?.ownerUuid !== owner.uuid)
-    return refuse(loc`Verify this companion's actual owner before recording a loss.`);
+    return refuse(loc`Verify this companion's owner before recording a loss.`);
   if (
     losses(owner)[companionLossKey(companionUuid)]?.state !== "cancelled" &&
     losses(owner)[companionLossKey(companionUuid)]
@@ -381,7 +380,7 @@ export async function reviewCompanionLoss(owner, companionUuid) {
     window: { title: loc`Review companion loss` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${esc(original.companionName)}: ${esc(loc`Verify the original loss and the owner's present balance. An uncertain charge is never repeated automatically. To reverse a mistake, include the refund in the actual balance below.`)}</p><p>${loc`Original balance change`}: ${original.before} → ${original.after}</p><label>${loc`Verified outcome`} <select name="outcome"><option value="charged">${loc`Companion lost; replacement next mission`}</option><option value="cancelled">${loc`Loss reversed; companion remains`}</option></select></label><label>${loc`Actual present balance after resolving this loss`} <input type="number" name="balance" step="1" value="${beforeBalance}" required /></label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: `<p>${esc(original.companionName)}: ${esc(loc`Verify the original loss and the owner's present balance. An uncertain charge is never repeated automatically. To reverse a mistake, include the refund in the balance below.`)}</p><p>${loc`Original balance change`}: ${original.before} → ${original.after}</p><label>${loc`Verified outcome`} <select name="outcome"><option value="charged">${loc`Companion lost; replacement next mission`}</option><option value="cancelled">${loc`Loss reversed; companion remains`}</option></select></label><label>${loc`Present balance after resolving this loss`} <input type="number" name="balance" step="1" value="${beforeBalance}" required /></label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
   });
   if (!input) return null;
   return queueResources([owner], async () => {

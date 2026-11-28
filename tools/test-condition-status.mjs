@@ -183,7 +183,7 @@ test("failed condition creation cleans up only its own tagged effect, including 
   await assert.rejects(setConditionStatus(a, "sickened", "true"), /state/);
 });
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("the actual reviewed-condition API serializes duplicate apply/clear requests, requires confirmation and retains read-only ownership boundaries", async () => {
+test("the reviewed-condition API serializes duplicate apply/clear requests, requires confirmation and retains read-only ownership boundaries", async () => {
   const a = makeActor();
   Object.setPrototypeOf(a, SpycraftActor.prototype);
   assert.equal(await a.setReviewedCondition("sickened", { active: true }), false);
@@ -250,7 +250,7 @@ const sleeper = () => {
   Object.setPrototypeOf(a, SpycraftActor.prototype);
   return a;
 };
-test("wake snapshots freeze only actual sleep sources, ignore unrelated metadata/statuses and reject unknown or new causes", () => {
+test("wake snapshots freeze only sleep sources, ignore unrelated metadata/statuses and reject unknown or new causes", () => {
   const a = sleeper(),
     event = sleepingSourceSnapshot(a);
   assert.equal(event.state, "sleeping");

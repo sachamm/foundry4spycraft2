@@ -31,7 +31,7 @@ export function fendTiming(actor) {
       activeCombatantId,
       worldTime: combat ? null : (globalThis.game?.time?.worldTime ?? actor.system.worldTime)
     };
-  if (!validFendTiming(p)) throw Error(loc`Review the actual active participant or world time before declaring Fend.`);
+  if (!validFendTiming(p)) throw Error(loc`Review the active participant or world time before declaring Fend.`);
   return p;
 }
 export function sameFendTiming(original, current) {
@@ -66,7 +66,7 @@ export function fendMovementPlan(
     !sameFendTiming(originalTiming, timing)
   )
     throw Error(
-      loc`Confirm Fend’s legal 5 ft move completed immediately after this actual Standard Attack, during the same active participant’s Count.`
+      loc`Confirm Fend’s legal 5 ft move completed immediately after this Standard Attack, during the same active participant’s Count.`
     );
   const block = attributeActionBlock(system, { purelyMental: false }) || restraintActionBlock(system);
   if (

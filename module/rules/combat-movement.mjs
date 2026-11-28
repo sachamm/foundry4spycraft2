@@ -74,10 +74,10 @@ export function combatMovementPlan(
   if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
     throw new Error(loc`Enter a nonnegative counted movement distance in feet.`);
   if (!Array.isArray(turnDegrees) || turnDegrees.some(d => !Number.isFinite(d) || d < 0 || d > 180))
-    throw new Error(loc`Enter each actual direction change as an angle from 0 to 180 degrees.`);
+    throw new Error(loc`Enter each direction change as an angle from 0 to 180 degrees.`);
   if (adjacentThreateningOpponent && !(action === "standardMove" && rules.mobility))
     throw new Error(
-      loc`While adjacent to a threatening opponent, use Withdraw or an actual movement exception (p.326). Combat Mobility permits Standard Move away.`
+      loc`While adjacent to a threatening opponent, use Withdraw or a movement exception (p.326). Combat Mobility permits Standard Move away.`
     );
   if (passesThreateningAdjacency)
     throw new Error(
@@ -125,7 +125,7 @@ export function combatMovementPlan(
     notes: [
       ...(wireFu
         ? [
-            loc`Wire Fu permits movement through the air or along vertical surfaces. Ordinary action distance, conditions and other movement limits still apply. If the completed movement ends without a stable surface, start a fall from the actual height (p.408).`
+            loc`Wire Fu permits movement through the air or along vertical surfaces. Ordinary action distance, conditions and other movement limits still apply. If the completed movement ends without a stable surface, start a fall from the height (p.408).`
           ]
         : []),
       ...(stanceMovement

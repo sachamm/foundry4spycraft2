@@ -20,7 +20,7 @@ const context = (baseline = 1, effects = {}) => ({
   }
 });
 
-test("normal and Fast Growth ceilings use the last mission's actual starting level at all career levels", () => {
+test("normal and Fast Growth ceilings use the last mission's starting level at all career levels", () => {
   for (let baseline = 1; baseline < 20; baseline++) {
     assert.equal(advancementPlan(source(baseline), cfg, context(baseline)).allowed, true);
     assert.equal(advancementPlan(source(baseline + 1), cfg, context(baseline)).allowed, false);

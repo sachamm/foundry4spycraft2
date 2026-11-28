@@ -95,7 +95,7 @@ const confirm = (a, extra = {}) =>
   reviewMultipartActionDice(a, {
     balances: [2, 2],
     benefitRemains: true,
-    resolution: "Verified actual benefit and both balances",
+    resolution: "Verified benefit and both balances",
     healthReviewed: true,
     ...extra
   });
@@ -378,7 +378,7 @@ test("review merging preserves conflicting original grant evidence and cannot lo
   assert.equal(next.payments[0].poolFingerprint, null);
   assert.deepEqual(next.markerIds, ["older", "newer"]);
 });
-test("multi-payer GC recovery freezes the related Request attempt and actual posted result, including result-UUID fallback", async () => {
+test("multi-payer GC recovery freezes the related Request attempt and posted result, including result-UUID fallback", async () => {
   const a = actor(),
     receiver = {
       uuid: "Actor.receiver",

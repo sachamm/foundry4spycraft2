@@ -86,7 +86,7 @@ const apply = (s, record = null, patch = {}) =>
     ...patch
   });
 
-test("Drained projects the reduced career's actual numbers without deleting advancement or choices", () => {
+test("Drained projects the reduced career's numbers without deleting advancement or choices", () => {
   const s = source(),
     original = structuredClone(s),
     record = apply(s),
@@ -166,7 +166,7 @@ test("build changes require GC review, while health, gear and wallets do not inv
   assert.throws(() => apply(s, record, { id: "next" }), /current Drained build/);
 });
 
-test("a failed preparation restores the actual owned inputs", () => {
+test("a failed preparation restores the owned inputs", () => {
   const s = source(),
     original = structuredClone(s),
     record = apply(s);
@@ -284,7 +284,7 @@ test("malformed imported Drained flags do not break preparation and remain block
         { version: 1, levels: 20 },
         { correctedLevels: 1, confirmed: true, note: "Unverified count", reviewer: "gc", at: 1 }
       ),
-    /actual Drained level/
+    /Drained level/
   );
   const corrected = reviewDrainedPlan(
     s,
@@ -306,7 +306,7 @@ test("malformed imported Drained flags do not break preparation and remain block
   assert.equal(s.drainedState, undefined);
 });
 
-test("the actual named recovery check reaches ordinary skill planning with its original Wisdom and passive category", () => {
+test("the named recovery check reaches ordinary skill planning with its original Wisdom and passive category", () => {
   const system = source();
   computeAgent(system, items, cfg);
   const checks = rollPipeline.skillChecks(

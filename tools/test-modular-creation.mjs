@@ -106,7 +106,7 @@ test("surrendered choices expose an existing overspend instead of silently remov
   assert.equal(s.modularCreation.available.basicCombat, 1);
 });
 
-test("the actual creation workflow saves only the trade, guards player timing and handles committed-response loss", async () => {
+test("the creation workflow saves only the trade, guards player timing and handles committed-response loss", async () => {
   globalThis.CONFIG = { SPYCRAFT: cfg };
   globalThis.game = { user: { id: "owner", isGM: false }, settings: { get: () => ({}) } };
   const C = ActorProgression(class {});
@@ -163,7 +163,7 @@ test("the actual creation workflow saves only the trade, guards player timing an
     a.configureModularCreation(trade(0, { basicCombat: 1 })),
     /character, campaign or trade changed/
   );
-  assert.equal(a.flags.spycraft2.modularTrade.bought, 1, "Actual allowance changes still reject the stale trade");
+  assert.equal(a.flags.spycraft2.modularTrade.bought, 1, "Allowance changes still reject the stale trade");
   a.items = originalItems;
   delete game.spycraft2;
   a.usagePeriods.mission = "second";

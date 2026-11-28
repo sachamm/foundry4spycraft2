@@ -5,9 +5,9 @@ import { stable } from "./equal.mjs";
  */
 export function trainedOnlyAttackPlan(weapon, { trained = false } = {}) {
   if (typeof trained !== "boolean")
-    throw Error(loc`Review the actual operating proficiency before using a Trained Only weapon.`);
+    throw Error(loc`Review the operating proficiency before using a Trained Only weapon.`);
   const qualities = weapon?.qualities ?? "";
-  if (typeof qualities !== "string") throw Error(loc`Review the actual weapon qualities before checking Trained Only.`);
+  if (typeof qualities !== "string") throw Error(loc`Review the weapon qualities before checking Trained Only.`);
   const trainedOnly = /\bTRO\b/.test(qualities),
     blocked = trainedOnly && !trained;
   return {
@@ -23,6 +23,6 @@ export function validateTrainedOnlyProof(weapon, proof, { checkKind, trained = f
   const p = trainedOnlyAttackPlan(weapon, { trained });
   if (checkKind !== "attack" || p.blocked || stable(p.evidence) !== stable(proof))
     throw Error(
-      loc`The Trained Only weapon quality or actual operating proficiency changed or no longer permits this attack.`
+      loc`The Trained Only weapon quality or operating proficiency changed or no longer permits this attack.`
     );
 }

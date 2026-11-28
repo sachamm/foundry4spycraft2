@@ -31,7 +31,7 @@ test("Mastery needs three-quarter scenery cover; Supremacy needs half, only agai
         assert.equal(p.sources.length, new Set(names.filter(n => n !== "Ghost Basics")).size);
       }
 });
-test("personal cover and attack cover reductions do not replace the actual scenery prerequisite or modify its confirmed grade", () => {
+test("personal cover and attack cover reductions do not replace the scenery prerequisite or modify its confirmed grade", () => {
   for (const personalCover of [0, 1, 2, 3, 4]) {
     assert.equal(plan(sys(), input({ sceneryCover: 2, personalCover })).invisible, false);
     assert.equal(
@@ -50,7 +50,7 @@ test("invisibility is lost at exactly 25 percent visible material or strictly mo
       assert.equal(p.invisible, visibleMaterialPercent < 25 && disturbingMovementFeet <= 5);
     }
 });
-test("strict declarations require distinct actual actor identities, supported grades, booleans and finite measurements", () => {
+test("strict declarations require distinct actor identities, supported grades, booleans and finite measurements", () => {
   for (const patch of [
     { declared: "true" },
     { confirmed: "true" },

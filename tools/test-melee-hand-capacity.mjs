@@ -65,7 +65,7 @@ test("capacity includes other usable held weapons but excludes stowed, reserve, 
     2
   );
 });
-test("two legally held one-hand grips of two-handed weapons retain one bonus and actual source identities without multiplying stockpile quantity", () => {
+test("two legally held one-hand grips of two-handed weapons retain one bonus and source identities without multiplying stockpile quantity", () => {
   const s = prep(state(), [item("spear", { useHands: 1, quantity: 99 }), item("secondSpear", { useHands: 1 })]),
     p = source(s, spec);
   assert.equal(p.bonus, 2);
@@ -96,7 +96,7 @@ test("legacy pure melee snapshots still reject an overfull or duplicate hand set
   p.disarmWeapons.weapons.push({ ...p.disarmWeapons.weapons[0] });
   assert.throws(() => source(p, spec), /two hands/);
 });
-test("actual physical source and recorded family grip must agree; malformed capacity is reviewable, while absent legacy quality text defaults to empty", () => {
+test("physical source and recorded family grip must agree; malformed capacity is reviewable, while absent legacy quality text defaults to empty", () => {
   for (const patch of [{ hands: 1 }, { requiredHands: 1 }, { proficiency: "handgun" }, { id: "foreign" }]) {
     const s = prep(state(), [item()]);
     Object.assign(s.disarmWeapons.weapons[0], patch);
@@ -110,7 +110,7 @@ test("actual physical source and recorded family grip must agree; malformed capa
   w.system.qualities = null;
   assert.throws(() => source(prep(state(), [w]), spec), /qualities/);
 });
-test("conditional Great Sword and passive Polearm Defense cannot use an impossible hand set; correcting the actual grip restores only the earned typed bonus", () => {
+test("conditional Great Sword and passive Polearm Defense cannot use an impossible hand set; correcting the grip restores only the earned typed bonus", () => {
   let s = prep(state("Great Sword Basics"), [item("sword", { meleeFamily: "twoHandedSword" }), gun()]);
   assert.throws(() => greatSwordDefensePlan(s), /two hands/);
   s = prep(state("Polearm Basics"), [item("polearm", { meleeFamily: "polearm" }), gun()]);
@@ -168,7 +168,7 @@ test("real engine stays renderable, removes unearned Polearm gear and surfaces o
 });
 const { actor: staffActor, attack, controls } = await import("./fixtures/thread-needle.mjs");
 const { prep: prepare } = await import("./fixtures/feint.mjs");
-test("actual feat-trick before/after RNG guards include an otherwise unrelated held gun without granting another attack or consuming resources", async () => {
+test("feat-trick before/after RNG guards include an otherwise unrelated held gun without granting another attack or consuming resources", async () => {
   for (const phase of ["before", "after"]) {
     const a = staffActor(),
       add = () => {
@@ -188,7 +188,7 @@ test("actual feat-trick before/after RNG guards include an otherwise unrelated h
     assert.equal(a.system.actionDice.value, 0);
   }
 });
-test("actual Trip-defense skill refuses overfull holding before RNG and catches the same capacity change after RNG", async () => {
+test("Trip-defense skill refuses overfull holding before RNG and catches the same capacity change after RNG", async () => {
   for (const phase of ["before", "after"]) {
     const a = staffActor();
     Object.assign(a.items[0].system, { meleeFamily: "spear", proficiency: "exoticEdged" });
@@ -210,7 +210,7 @@ test("actual Trip-defense skill refuses overfull holding before RNG and catches 
         check: "resist-trip",
         gearStatus: "available",
         synergySkill: "none",
-        tripOpponentName: "Actual incoming opponent",
+        tripOpponentName: "Incoming opponent",
         tripAdjacent: true,
         tripSizeDifference: 0,
         tripIncomingConfirmed: true

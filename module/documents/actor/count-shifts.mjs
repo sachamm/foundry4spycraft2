@@ -60,7 +60,7 @@ export async function recordCountShift(message, actor, amount, flag, label) {
         throw Error(loc`Finish this Count modifier's recorded GC correction first.`);
       if (!row && flags(message)[flag])
         throw Error(
-          loc`This older Count change is already marked. Review its actual initiative history instead of repeating it.`
+          loc`This older Count change is already marked. Review its initiative history instead of repeating it.`
         );
       const context = row ?? flags(message).countContext;
       if (!context) throw Error(loc`The GC must review which combat and round this older Count trigger belongs to.`);
@@ -70,7 +70,7 @@ export async function recordCountShift(message, actor, amount, flag, label) {
         throw Error(loc`Finish this combatant's recorded end-of-round conditions from Fluid initiative event first.`);
       if (!row) {
         if (settlement?.round === context.round && settlement.state === "complete")
-          throw Error(loc`This trigger's round already settled. Ask the GC to review its actual Count history.`);
+          throw Error(loc`This trigger's round already settled. Ask the GC to review its Count history.`);
         if (combat.round !== context.round)
           throw Error(loc`This Count trigger belongs to an earlier round. Ask the GC to review it.`);
         row = {
@@ -183,7 +183,7 @@ export function settledCountEvents(combatant, round) {
 
 export async function reviewCountShift(actor, key, { note, correct = false, currentCount = null } = {}) {
   if (!game.user?.isGM || !actor?.isOwner || typeof correct !== "boolean" || typeof note !== "string" || !note.trim())
-    throw Error(loc`The GC must record the actual Count history and any later actions before correcting it.`);
+    throw Error(loc`The GC must record the Count history and any later actions before correcting it.`);
   const original = countClaims(actor)[key];
   if (!original || original.actorUuid !== actor.uuid)
     throw Error(loc`The original Count receipt is unavailable for this character.`);

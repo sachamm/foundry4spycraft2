@@ -23,7 +23,7 @@ const input = {
   opponentFinalConfirmed: true,
   declaredBeforeRolling: true
 };
-test("RAW p.38 Master Thief checks every Intruder class skill, four-rank threshold and the actual selected source", () => {
+test("RAW p.38 Master Thief checks every Intruder class skill, four-rank threshold and the selected source", () => {
   const s = state();
   for (const skillKey of Object.keys(cfg.skills)) {
     if (skills.includes(skillKey)) {

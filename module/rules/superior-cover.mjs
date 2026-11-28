@@ -102,7 +102,7 @@ export function superiorCoverPlan(
     partialSubmersionCover,
     terrainCoverConfirmed
   });
-  if (!cover.reflexBonus) throw new Error(loc`Superior Cover requires actual cover.`);
+  if (!cover.reflexBonus) throw new Error(loc`Superior Cover requires cover.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
     throw new Error(loc`Confirm the current cover, its source and the full-round attack/skill penalty.`);
   if (superiorCoverState(system).needsReview)
@@ -138,7 +138,7 @@ export function superiorCoverReviewPlan(
   if (state.needsReview || !state.active)
     throw new Error(loc`Superior Cover is not an active valid full-round declaration.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
-    throw new Error(loc`Confirm the actual current cover and a source/review note.`);
+    throw new Error(loc`Confirm the current cover and a source/review note.`);
   const cover = coverPlan({
     personalCover,
     sceneryCover,

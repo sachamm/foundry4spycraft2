@@ -40,7 +40,7 @@ export async function takeContempt(actor, options = {}) {
       fields: [
         {
           select: "targetUuid",
-          label: loc`Actual standard target`,
+          label: loc`Standard target`,
           options: [["", loc`Choose target`]],
           optionsHtml: raw(targets)
         },
@@ -48,7 +48,7 @@ export async function takeContempt(actor, options = {}) {
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
           check: "targetStandardConfirmed",
-          label: loc`The GC confirms this actual target is a standard character (including a standard animal)`
+          label: loc`The GC confirms this target is a standard character (including a standard animal)`
         },
         {
           check: "attackLegalConfirmed",
@@ -67,7 +67,7 @@ export async function takeContempt(actor, options = {}) {
       if (!damageTargetChoices().actors.some(t => t.uuid === input.targetUuid))
         throw new Error(loc`The selected target is no longer available to this user.`);
       const target = await resolveDamageTarget(input.targetUuid);
-      if (!target || target.uuid === actor.uuid) throw new Error(loc`Choose the actual standard target.`);
+      if (!target || target.uuid === actor.uuid) throw new Error(loc`Choose the standard target.`);
       return target;
     },
     target = await currentTarget(),

@@ -140,7 +140,7 @@ const system = () => ({
       proficiency: w.proficiency === "Hurled" ? "hurled" : w.proficiency === "Exotic (Blunt)" ? "exoticBlunt" : "blunt"
     };
   };
-test("actual backend adds flat knuckle modifiers to base unarmed dice and rolls a fixed rock, preserving Strength and minimum-zero brass knuckles", () => {
+test("backend adds flat knuckle modifiers to base unarmed dice and rolls a fixed rock, preserving Strength and minimum-zero brass knuckles", () => {
   for (const [name, formula, expression, min] of [
     ["Garrote", "max(1, 1d4 + 0 + (2))", "0", 1],
     ["Punch gloves", "max(1, 1d4 + 2 + (2))", "2", 1],
@@ -196,7 +196,7 @@ function actor(name = "Punch gloves") {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual damage controller records fixed/knuckle formula and current damage text in immutable modern evidence", async () => {
+test("damage controller records fixed/knuckle formula and current damage text in immutable modern evidence", async () => {
   const a = actor();
   posts = [];
   formulas = [];
@@ -210,7 +210,7 @@ test("actual damage controller records fixed/knuckle formula and current damage 
   n.finesseDamage.formula = "99";
   assert.equal(rollEvidenceMatches(e, n), false);
 });
-test("actual RNG changes to base damage, damage type text, unarmed die or removed damage reject posting even when Strength/grip stay the same", async () => {
+test("RNG changes to base damage, damage type text, unarmed die or removed damage reject posting even when Strength/grip stay the same", async () => {
   for (const change of ["damage", "type", "die", "absent"]) {
     const a = actor();
     posts = [];
@@ -225,7 +225,7 @@ test("actual RNG changes to base damage, damage type text, unarmed die or remove
   }
   hook = async () => {};
 });
-test("linked projectile damage uses the actual ammunition expression and rejects an ammo-damage change during RNG", async () => {
+test("linked projectile damage uses the ammunition expression and rejects an ammo-damage change during RNG", async () => {
   const a = actor();
   a.items[0].name = "Longbow";
   a.items[0].system = {

@@ -73,7 +73,7 @@ test("dramatic post-hit dice can turn a hit into a miss, apply only to this atta
   assert.throws(() => addNpcHitDefenseDie(next, c, boost("c", [2])), /still hits/);
 });
 
-test("actual exploding dice are validated and a saved receipt cannot contribute twice", () => {
+test("exploding dice are validated and a saved receipt cannot contribute twice", () => {
   const c = check(30),
     review = start(c),
     b = boost("a", [1, 4, 2]),
@@ -399,7 +399,7 @@ test("pending Defense dice can be undone before settlement and their completed s
   assert.equal(appSettings.gcActionDice.value, 10);
 });
 
-test("a failed post-hit effect write holds the actual die and payment, and recovery applies it once", async () => {
+test("a failed post-hit effect write holds the die and payment, and recovery applies it once", async () => {
   const ctx = appContext();
   await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
   failReviewWrite = true;
@@ -412,7 +412,7 @@ test("a failed post-hit effect write holds the actual die and payment, and recov
   await recoverNpcHitDefense(ctx.npc, ctx.source(), {
     confirmed: true,
     results: "3",
-    note: "Actual die/payment checked"
+    note: "Die/payment checked"
   });
   assert.equal(ctx.attack.flags.spycraft2.npcDefensePending.boosts.length, 1);
   assert.equal(appSettings.gcActionDice.settlementReview.needsReview, false);

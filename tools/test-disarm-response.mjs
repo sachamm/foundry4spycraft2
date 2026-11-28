@@ -73,7 +73,7 @@ test("SUR grants +3 only to the exact targeted readied weapon response, with no 
   assert.equal(a.disarm.sureGripBonus, 0);
   assert.equal(attack([item()], state(), { targetWeaponId: "other" }).blocked, true);
 });
-test("actual physical readiness, valid grips, quantity, availability and two-hand capacity guard the targeted weapon", () => {
+test("physical readiness, valid grips, quantity, availability and two-hand capacity guard the targeted weapon", () => {
   for (const patch of [
     { equipped: false },
     { carried: false },
@@ -145,7 +145,7 @@ test("strict incoming declarations block before modifiers, no voluntary attack c
   assert.equal(plan(state(), item().system, { context: { role: "attacker" } }).active, false);
   assert.match(attack().disarm.actionCost, /Opposed response/);
 });
-test("all catalog SUR weapons derive from actual quality data and retain source fields", () => {
+test("all catalog SUR weapons derive from quality data and retain source fields", () => {
   const rows = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons.filter(w =>
     /\bSUR\b/.test(w.qualities)
   );

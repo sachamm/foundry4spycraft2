@@ -40,14 +40,14 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
     chosen = attackCharacterTargetChoices().find(a => a.uuid === fixedTargetUuid),
     picker = fixed
       ? `<input name="targetActorUuid" type="hidden" value="${esc(fixedTargetUuid)}" /><p>${loc`Original opponent: ${esc(chosen?.name ?? fixedTargetName ?? "The attacking opponent")}`}</p>`
-      : `<label>${loc`Actual target`} <select name="targetActorUuid"><option value="">${loc`Unrecorded target`}</option>${attackCharacterTargetChoices()
+      : `<label>${loc`Target`} <select name="targetActorUuid"><option value="">${loc`Unrecorded target`}</option>${attackCharacterTargetChoices()
           .map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`)
           .join("")}</select></label>`;
   return `<fieldset class="spycraft2-character-target"><legend>${loc`Target for Cleave bonuses`}</legend><p>${loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`}</p>${picker}<label>${loc`GC classification for unrecorded target, animal or object`} <select name="targetCharacterType"><option value="">${loc`Use the selected sheet`}</option><option value="standard"${input.targetCharacterType === "standard" ? " selected" : ""}>${loc`Standard character`}</option><option value="special"${input.targetCharacterType === "special" ? " selected" : ""}>${loc`Special character`}</option><option value="object"${input.targetCharacterType === "object" ? " selected" : ""}>${loc`Object / non-character`}</option></select></label><label>${loc`Unrecorded target name`} <input name="targetName" maxlength="200" value="${esc(fixedTargetName ?? input.targetName ?? "")}"${fixed ? " readonly" : ""} /></label></fieldset>`;
 }
 async function resolve(input) {
   const uuid = input.targetActorUuid ?? "";
-  if (typeof uuid !== "string") throw new Error(loc`Choose the actual target.`);
+  if (typeof uuid !== "string") throw new Error(loc`Choose the target.`);
   if (!uuid) return characterTargetPlan(null, input);
   const a = await fromUuid(uuid);
   if (
@@ -112,7 +112,7 @@ export async function validateCharacterTarget(target) {
     targetName: ""
   });
   if (!characterTargetsEqual(fresh, target))
-    throw new Error(loc`The actual target classification changed during the attack. Confirm it again.`);
+    throw new Error(loc`The target classification changed during the attack. Confirm it again.`);
 }
 
 export function knownCharacterTargetInput(uuid, input = {}, characterType = "") {
@@ -165,5 +165,5 @@ export function observedAttackTargetContent(actor, input = {}) {
     targets = observedAttackTargetChoices(actor),
     targeted = values(game.user?.targets),
     selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
-  return `<label>${loc`Actual opponent (optional; retain in the attack receipt)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
+  return `<label>${loc`Opponent (optional; retain in the attack receipt)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
 }

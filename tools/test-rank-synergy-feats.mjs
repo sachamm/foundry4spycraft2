@@ -170,7 +170,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual actor dispatch retains each automatic source and rejects feat/rank changes before posting", async () => {
+test("actor dispatch retains each automatic source and rejects feat/rank changes before posting", async () => {
   for (const row of mapping) {
     const a = new SpycraftActor();
     a.system = state([row.feat]);
@@ -185,7 +185,7 @@ test("actual actor dispatch retains each automatic source and rejects feat/rank 
     assert.throws(() => r.options.validateSkillContext(), /changed/);
   }
 });
-test("actual Silver Tongue Persuasion records its language context, supporting ranks and reduced cap without a new dialog or fixed-result permission", async () => {
+test("Silver Tongue Persuasion records its language context, supporting ranks and reduced cap without a new dialog or fixed-result permission", async () => {
   const a = new SpycraftActor();
   a.system = state(["Silver Tongue"]);
   a.rollCheck = async (f, data, options) => ({ data, options });
@@ -273,7 +273,7 @@ test("Ghost Basics target declarations are strict, named and source-qualified wh
     "Named sensor"
   );
 });
-test("actual Ghost Hide dispatch freezes target/ranks in existing immutable proof and rejects live source or supporting-rank drift", async () => {
+test("Ghost Hide dispatch freezes target/ranks in existing immutable proof and rejects live source or supporting-rank drift", async () => {
   const a = new SpycraftActor();
   a.system = state(["Ghost Basics"]);
   a.rollCheck = async (_f, _d, o) => o;

@@ -254,7 +254,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual document workflow defers success until boosts are finished, rolls delivery only on success, and claims the exact item once", async () => {
+test("document workflow defers success until boosts are finished, rolls delivery only on success, and claims the exact item once", async () => {
   const actor = new SpycraftActor();
   await actor.allocateMissionReserves(initialize);
   const msg = await actor.rollGearAcquisition(request);
@@ -449,7 +449,7 @@ test("starting a new mission archives the old ledger and explicitly deletes merg
   );
 });
 
-test("claiming a canonical weapon uses the actual weapons pack and retains its complete statistics", async () => {
+test("claiming a canonical weapon uses the weapons pack and retains its complete statistics", async () => {
   const actor = new SpycraftActor();
   await actor.allocateMissionReserves({ picks: { W: 1 }, caliber: 1, intelComplete: true });
   rollTotal = 20;
@@ -631,7 +631,7 @@ test("origin Resource waivers preserve every Reserve balance and pay only the no
   assert.deepEqual(funded.record, before);
 });
 
-test("all three Request sources enforce actual origin types, class milestone, unique copies and independent limits", () => {
+test("all three Request sources enforce origin types, class milestone, unique copies and independent limits", () => {
   const items = requestOrigins(),
     specs = requestSources({ classLevels: { politico: 10 } }, [...items, ...items]);
   assert.deepEqual(
@@ -732,7 +732,7 @@ test("free rolled Request consumes one use/pick even on failure; posting failure
     /total/
   );
 });
-test("actual free origin acquisition posts without check RNG, settles delivery once and claims a Resource without spending a pick", async () => {
+test("free origin acquisition posts without check RNG, settles delivery once and claims a Resource without spending a pick", async () => {
   const oldCreate = ChatMessage.create,
     oldEvaluate = Roll.prototype.evaluate;
   let evaluations = 0;
@@ -904,7 +904,7 @@ test("automatic delivery begins only after reservation, retains unknown RNG for 
     const result = await finishAcquisition(a, m, {
       deliveryTotal: 9,
       confirmed: true,
-      note: "Actual delivery total reviewed after interruption"
+      note: "Delivery total reviewed after interruption"
     });
     assert.equal(result.success, true);
     assert.equal(result.delivery.total, 9);
@@ -1178,7 +1178,7 @@ test("Local Hero never modifies Common Item Gear checks and re-derives the count
   assert.equal(common.cost, 0);
 });
 
-test("field acquisition claims a kit from the new catalog through any actual gear category, retaining grade, size and weight", async () => {
+test("field acquisition claims a kit from the new catalog through any gear category, retaining grade, size and weight", async () => {
   const actor = new SpycraftActor();
   actor.system = system();
   actor.system.missionReserves = reserveInitialization(actor.system, [], { ...initialize, picks: { E: 1 } });
@@ -1345,7 +1345,7 @@ test("Sources replaces Career Level with effective Sleuth level, allows one-hour
   s.missionReserves.picks.R = 0;
   assert.throws(() => gearAcquisitionPlan(s, sourcesInput), /Reserve/);
 });
-test("actual Sources Request spends its session use and Reserve pick once, records its outside-Faction scope, and refunds failed posting", async () => {
+test("Sources Request spends its session use and Reserve pick once, records its outside-Faction scope, and refunds failed posting", async () => {
   const a = new SpycraftActor();
   a.system = sourcesSystem();
   postFails = true;
@@ -1615,7 +1615,7 @@ test("delivery writes freeze the check before RNG and retry the same raw roll wi
   }
 });
 
-test("after client state is lost, an interrupted delivery needs GC review of its actual result and cannot reroll", async () => {
+test("after client state is lost, an interrupted delivery needs GC review of its result and cannot reroll", async () => {
   const a = new SpycraftActor();
   await a.allocateMissionReserves(initialize);
   const m = await a.rollGearAcquisition(request),
@@ -1643,12 +1643,12 @@ test("after client state is lost, an interrupted delivery needs GC review of its
     game.user.isGM = true;
     await assert.rejects(
       reloaded.finishGearAcquisition(a, m, { deliveryTotal: 1, confirmed: true, note: "Checked" }),
-      /actual delivery total/
+      /delivery total/
     );
     const result = await reloaded.finishGearAcquisition(a, m, {
       deliveryTotal: 7,
       confirmed: true,
-      note: "Actual original delivery total checked"
+      note: "Original delivery total checked"
     });
     assert.equal(result.delivery.total, 7);
     assert.equal(dice, 0);
@@ -2113,7 +2113,7 @@ test("Request costs apply Shaken after ordinary, Veteran, Geek and Executive Dec
     );
   }
 });
-test("actual Shaken Request funding can combine two wallets on one payer without nested same-Actor reservations", async () => {
+test("Shaken Request funding can combine two wallets on one payer without nested same-Actor reservations", async () => {
   const a = await shakenRequester(2);
   grantRequestPool(a);
   a.system.actionDice.value = 1;
@@ -2186,7 +2186,7 @@ test("Shaken IV funders and insufficient combined budgets are rejected before re
   assert.equal(a.system.actionDice.value, 2);
   await assert.rejects(a.rollGearAcquisition({ ...request, funding: [{ actor: a, count: 2 }] }), /total/);
 });
-test("actual waived rolled Requests pay only the Shaken fee and retain a single use and pick", async () => {
+test("waived rolled Requests pay only the Shaken fee and retain a single use and pick", async () => {
   const a = reserveActor();
   a.flags = {};
   a.system = withRequestBenefits();
@@ -2355,7 +2355,7 @@ test("the same home Gear bonus applies to Common Item and improvised checks, sta
   assert.equal(improvisedSearchPlan(s, { nonBarrenConfirmed: true, atHome: true }).bonus, 12);
   assert.equal(improvisedSearchPlan(s, { nonBarrenConfirmed: true }).bonus, 10);
 });
-test("actual Common Item checks save the home bonus and preserve ordinary Reserve and action-die costs", async () => {
+test("Common Item checks save the home bonus and preserve ordinary Reserve and action-die costs", async () => {
   const a = reserveActor();
   withStash(a.system);
   await a.allocateMissionReserves(initialize);
@@ -2372,7 +2372,7 @@ test("actual Common Item checks save the home bonus and preserve ordinary Reserv
   changed.gearCheckContext.atHome = false;
   assert.equal(rollEvidenceMatches(e, changed), false);
 });
-test("losing the home feat or changing its Gear selection count during actual RNG prevents posting and restores the reserved Common Item", async () => {
+test("losing the home feat or changing its Gear selection count during RNG prevents posting and restores the reserved Common Item", async () => {
   for (const kind of ["source", "count"]) {
     const a = reserveActor();
     withStash(a.system);
@@ -2427,7 +2427,7 @@ test("Personal Stash waives only one Common Item check per session inside home, 
   s.usagePeriods.session = "next";
   assert.equal(gearAcquisitionPlan(s, stashUse).abilityRecord.used, 1);
 });
-test("actual waived Common Item checks consume the session allowance on failure too, preserve all Reserve balances and add no Shaken fee", async () => {
+test("waived Common Item checks consume the session allowance on failure too, preserve all Reserve balances and add no Shaken fee", async () => {
   for (const grade of [0, 2, 3, 4]) {
     const a = reserveActor();
     a.system = stashSystem();
@@ -2636,7 +2636,7 @@ test("Office Gossip has one mission Request waiver per active Tradecraft selecti
     false
   );
 });
-test("Office Gossip actual Requests retain used history across source reacquisition and consume Reserve picks even on a failed final result", async () => {
+test("Office Gossip Requests retain used history across source reacquisition and consume Reserve picks even on a failed final result", async () => {
   const a = reserveActor();
   a.system = officeSystem();
   await a.allocateMissionReserves({ picks: { R: 3 }, common: 0, caliber: 2, intelComplete: true });

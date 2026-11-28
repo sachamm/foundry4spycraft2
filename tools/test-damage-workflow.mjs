@@ -192,7 +192,7 @@ test("Blockbuster hazard saves snapshot PC protection and ignore secondary effec
   }
 });
 
-test("Blockbuster's tripled blast distance reaches actual multi-target health application", async () => {
+test("Blockbuster's tripled blast distance reaches multi-target health application", async () => {
   reset();
   const before = game.settings;
   game.settings = { get: (_id, key) => (key === "campaign" ? { qualities: ["blockbuster"] } : {}) };
@@ -816,7 +816,7 @@ test("the connected cover review freezes original burst damage, keeps direct sho
   await assert.rejects(
     () =>
       reviewCoverSaves(source, shooter, {
-        input: { confirmed: true, result3: "penetrated", remaining3: 99, note3: "Actual save failed" }
+        input: { confirmed: true, result3: "penetrated", remaining3: 99, note3: "Save failed" }
       }),
     /Review each/
   );
@@ -827,7 +827,7 @@ test("the connected cover review freezes original burst damage, keeps direct sho
       confirmed: true,
       result3: "penetrated",
       remaining3: 4,
-      note3: "Scenery failed its actual Damage save; GC confirmed four remaining damage"
+      note3: "Scenery failed its Damage save; GC confirmed four remaining damage"
     }
   });
   const result = await resolveAttack(source);
@@ -849,7 +849,7 @@ test("the connected cover review freezes original burst damage, keeps direct sho
   );
 });
 
-test("total cover identifies actual first contact before threat confirmation and a stopped shot leaves target untouched", async () => {
+test("total cover identifies first contact before threat confirmation and a stopped shot leaves target untouched", async () => {
   reset();
   const { prepareCoverAttack, reviewCoverSaves } = await import("../module/apps/cover-interception.mjs");
   const { adjudicateCheck } = await import("../module/rules/outcomes.mjs");
@@ -1090,7 +1090,7 @@ test("an interrupted second sensory save preserves first delivery and blocks rep
   assert.equal(rolls, 2);
 });
 
-test("standard NPC hazard stress rolls its actual Damage save with campaign factors once", async () => {
+test("standard NPC hazard stress rolls its Damage save with campaign factors once", async () => {
   reset();
   const actor = character("Standard-stress", {
     npcType: "standard",
@@ -1102,7 +1102,7 @@ test("standard NPC hazard stress rolls its actual Damage save with campaign fact
   const { sufferStress } = await import("../module/apps/hazards.mjs");
   await sufferStress(actor, 6, "Sensory hazard");
   const report = posted.find(m => m.flags?.spycraft2?.npcDamageSave);
-  assert.ok(report, "actual Damage save posted rather than a reminder");
+  assert.ok(report, "Damage save posted rather than a reminder");
   assert.equal(report.flags.spycraft2.npcDamageSave.campaignStressAdjusted, true);
   assert.equal(report.flags.spycraft2.npcDamageSave.damage, 12);
   assert.equal(actor.system.damageTrack.state, "unconscious");
@@ -1131,7 +1131,7 @@ test("standard NPC cold, heat and electrical hits use subdual Damage saves and t
   }
 });
 
-test("standard NPC laser and collision stress uses damage after actual armor piercing and DR", async () => {
+test("standard NPC laser and collision stress uses damage after armor piercing and DR", async () => {
   for (const [type, dr, ap, net, stress] of [
     ["laser", 20, 0, 8, 2],
     ["collision", 4, 3, 13, 3]
@@ -1185,7 +1185,7 @@ test("acid and laser conversion is refused before source or target mutation", as
   }
 });
 
-test("standard NPC acid, explosive, vacuum and fire use actual Damage saves and tracked hazard state", async () => {
+test("standard NPC acid, explosive, vacuum and fire use Damage saves and tracked hazard state", async () => {
   for (const type of ["acid", "explosive", "vacuum", "fire"]) {
     reset();
     const actor = character(`Standard-full-${type}`, {
@@ -1201,7 +1201,7 @@ test("standard NPC acid, explosive, vacuum and fire use actual Damage saves and 
     await applyDamage(damage, { targetUuid: actor.uuid, damage: 14, kind: "lethal", type });
     assert.equal(asked[0][0], type === "vacuum" ? "fort" : "ref");
     if (type !== "fire") {
-      assert.equal(actor.system.damageTrack, undefined, "damage waits for its actual first save");
+      assert.equal(actor.system.damageTrack, undefined, "damage waits for its first save");
       const save = card(`delayed-${type}`, {
         actorUuid: actor.uuid,
         checkKind: "save",
@@ -1351,7 +1351,7 @@ test("typed Reflex damage uses recorded Evasion, retains earlier acid and preser
   }
 });
 
-test("an acid weapon rolls actual coverage and preserves non-armor DR after its original AP", async () => {
+test("an acid weapon rolls coverage and preserves non-armor DR after its original AP", async () => {
   reset();
   const actor = character("Acid-armor", {
     vitality: { value: 100, max: 100 },
@@ -2079,7 +2079,7 @@ test("an interrupted acid round blocks other hits and requires a verified GC cor
   assert.equal(actor.system.vitality.value, 48);
 });
 
-test("the actual acid injury workflow rolls once after washing and binds its outcome to that attack", async () => {
+test("the acid injury workflow rolls once after washing and binds its outcome to that attack", async () => {
   const { acidStep } = await import("../module/apps/damage-types.mjs"),
     { rollAcidSourceInjury } = await import("../module/apps/acid-sources.mjs");
   const actor = acidRoundCharacter("Washed-acid-injury", { damage: 30, suffered: 25, ready: false });
@@ -2104,7 +2104,7 @@ test("the actual acid injury workflow rolls once after washing and binds its out
   await resolveHazardSave(actor, original);
   assert.equal(actor.system.hazards.acid, null);
   assert.equal(actor.system.hazards.acidSources.attack.injuryChecked, true);
-  await assert.rejects(rollAcidSourceInjury(actor, "attack"), /actual acid total/);
+  await assert.rejects(rollAcidSourceInjury(actor, "attack"), /acid total/);
   assert.equal(rolls, 1);
 });
 
@@ -2504,7 +2504,7 @@ function grappleParticipant(name, statuses = []) {
   }
   return actor;
 }
-test("actual benefit settlement frees another participant and preserves the winner", async () => {
+test("benefit settlement frees another participant and preserves the winner", async () => {
   reset();
   const winner = grappleParticipant("Helpful winner"),
     foe = grappleParticipant("Holding foe", ["held"]),
@@ -2574,7 +2574,7 @@ test("earned benefits may break a pin and release that same assisted participant
   );
 });
 
-test("actual opening grapple settlement rejects oversized, missing, self or unconfirmed participants before writing conditions or chat", async () => {
+test("opening grapple settlement rejects oversized, missing, self or unconfirmed participants before writing conditions or chat", async () => {
   reset();
   const grappler = character("Small grappler", { size: "Small" });
   const foe = character("Large foe", { size: "Large (1×1)" });
@@ -2603,7 +2603,7 @@ test("actual opening grapple settlement rejects oversized, missing, self or unco
   assert.equal(foe.statuses.has("held"), true);
 });
 
-test("actual opening crowd overflow and unearned benefits refuse before any grapple condition or report", async () => {
+test("opening crowd overflow and unearned benefits refuse before any grapple condition or report", async () => {
   reset();
   const grappler = character("Crowd grappler", { size: "Large" }),
     foe = character("Crowd target", { size: "Medium" }),
@@ -2627,7 +2627,7 @@ test("actual opening crowd overflow and unearned benefits refuse before any grap
   assert.match(posted.at(-1).content, /2 grappler\(s\).*limit of 2/);
 });
 
-test("Throw's actual benefit report adds at least one extra damage even when Strength is negative", async () => {
+test("Throw's benefit report adds at least one extra damage even when Strength is negative", async () => {
   reset();
   const grappler = character("Thrower", { abilities: { str: { mod: -2 } } }),
     foe = character("Thrown", {});
@@ -2766,7 +2766,7 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   assert.deepEqual(
     [guard.system.vitality.value, second.system.vitality.value],
     [6, 13],
-    "this actual second damage card cannot apply twice"
+    "this second damage card cannot apply twice"
   );
   game.user.targets = [];
   // A target the damage cannot reach is named as not applied, never counted as done.
@@ -2998,7 +2998,7 @@ test("rest, a dying roll, Stabilize, a hazard save's result and a grapple each l
   assert.equal(
     save.flags.spycraft2.hazardSave.resolved,
     true,
-    "Undo restores effects while the actual hazard result stays consumed"
+    "Undo restores effects while the hazard result stays consumed"
   );
   await resolveHazardSave(victim, save);
   assert.equal(victim.system.wounds.value, 5, "a consumed hazard cannot replay secondary effects");
@@ -3098,7 +3098,7 @@ test("a grapple is settled from the two check cards, with the Size bonus read on
   game.messages = keptMessages;
 });
 
-test("NPC Grapple awards retain actual participants and leave damage to their original tracked roll", async () => {
+test("NPC Grapple awards retain participants and leave damage to their original tracked roll", async () => {
   reset();
   const { grappleDamagePlan } = await import("../module/rules/grapple-damage.mjs");
   const { npcWeaponTraining } = await import("../module/rules/npc-weapons.mjs");

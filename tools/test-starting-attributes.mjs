@@ -94,14 +94,14 @@ test("recorded starting scores remain distinct from later gains, while altered c
   assert.equal(s.startingAttributeReview.needsReview, true);
 });
 
-test("a new-character review cannot hide excessive actual scores; historical level-one reconstruction is explicit", () => {
+test("a new-character review cannot hide excessive scores; historical level-one reconstruction is explicit", () => {
   const items = [...classes, origin(4)];
   const s = source();
   s.abilities.str.base = 16;
   computeAgent(s, items, cfg, { campaignEffects: effects });
   assert.throws(
     () => startingAttributeRecord(s, items, { ...review, scores: scores(18) }),
-    /correct the actual starting attributes/
+    /correct the starting attributes/
   );
   const record = startingAttributeRecord(s, items, { ...review, scores: scores(18), alreadyInPlay: true });
   assert.equal(record.historical, true);

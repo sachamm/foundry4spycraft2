@@ -235,7 +235,7 @@ const helperMessage = (id, actor, total, extra = {}) =>
     ...extra
   });
 
-test("dynamic Grapple cooperation records actual opening/joined participation and Size-based helper limits", () => {
+test("dynamic Grapple cooperation records opening/joined participation and Size-based helper limits", () => {
   const actor = { uuid: "Actor.leader", system: {} };
   const named = cooperativeChecks("athletics", actor).find(c => c.id === "grapple");
   assert.equal(helperLimit(named).max, 7);
@@ -291,7 +291,7 @@ test("dynamic Grapple cooperation records actual opening/joined participation an
   assert.match(cooperativeContent("athletics", actor), /cooperativeGrappleMax/);
 });
 
-test("the actual grapple tally counts each helper once and refuses an over-cap or mismatched group", async () => {
+test("the grapple tally counts each helper once and refuses an over-cap or mismatched group", async () => {
   const actor = { uuid: "Actor.leader", system: {} },
     coop = { role: "leader", setDC: false, max: 1, grappleConfirmed: true, grappleMode: "joined", priorSynergy: 0 };
   const source = message("GL", "Leader", {

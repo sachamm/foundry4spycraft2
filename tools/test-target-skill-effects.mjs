@@ -133,7 +133,7 @@ test("Zeroed counts current Covert selections including itself, excludes other t
       }).blockedReason
     );
 });
-test("an actual named target and strict GC confirmation are required, while no target leaves ordinary checks unchanged", () => {
+test("a named target and strict GC confirmation are required, while no target leaves ordinary checks unchanged", () => {
   const options = { actorUuid: "Actor.target", actorName: "Target", confirmed: true };
   for (const patch of [
     { actorUuid: {} },
@@ -205,7 +205,7 @@ test("target candidate controls and proof access honor Owner/GC/Observer permiss
   assert.equal(targetSkillEffectContent("drive"), "");
   game.user.isGM = true;
 });
-test("actual actor entry overwrites invented target payloads, records the real source, and rechecks target qualification/stat/permission changes", async () => {
+test("actor entry overwrites invented target payloads, records the real source, and rechecks target qualification/stat/permission changes", async () => {
   const t = target(),
     a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
@@ -233,7 +233,7 @@ test("actual actor entry overwrites invented target payloads, records the real s
   assert.throws(() => r.options.validateSkillContext(), /cannot be read/);
   game.user.isGM = true;
 });
-test("caller-supplied target data without an actual selection cannot manufacture an opposing modifier", async () => {
+test("caller-supplied target data without a selection cannot manufacture an opposing modifier", async () => {
   target();
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => options;
@@ -291,7 +291,7 @@ test("Faceless requires an exact declared information purpose and triples standa
       }
     }
 });
-test("Faceless never infers research from a skill name or applies without its actual source, named target and strict confirmation", () => {
+test("Faceless never infers research from a skill name or applies without its source, named target and strict confirmation", () => {
   const o = { actorUuid: "Actor.target", actorName: "Target", confirmed: true, purpose: "past" };
   for (const purpose of ["unknown", {}, true, 1])
     assert.ok(targetSkillEffectPlan(faceless(), "investigation", appraise, { ...o, purpose }).blockedReason);
@@ -325,7 +325,7 @@ test("user ruling combines Faceless, taking, Cross-Check and one reduction addit
     );
   }
 });
-test("Faceless purpose enters actual skill calls, replacement evidence and current source guards without changing old error-only proofs", async () => {
+test("Faceless purpose enters skill calls, replacement evidence and current source guards without changing old error-only proofs", async () => {
   const t = target(faceless()),
     a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
@@ -395,7 +395,7 @@ test("Faceless cannot claim entire task or conflict timing through a standalone 
     );
 });
 
-test("deferred skill-point spending retains the actual selected target on the post-allocation recalculation", async () => {
+test("deferred skill-point spending retains the selected target on the post-allocation recalculation", async () => {
   const t = target(faceless()),
     a = new SpycraftActor();
   let spent = 0,

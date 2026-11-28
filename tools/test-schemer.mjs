@@ -87,7 +87,7 @@ test("native source milestone and starting-dice use limits are precise; invalid 
     true
   );
 });
-test("Hyperconscious applies to the actual INT check at level ten, competes with other time reductions and does not change non-INT or take-20 checks", () => {
+test("Hyperconscious applies to the INT check at level ten, competes with other time reductions and does not change non-INT or take-20 checks", () => {
   const check = {
     id: "test",
     name: "Test",
@@ -204,7 +204,7 @@ function reset() {
   rolls = 0;
   session = "s";
 }
-test("actual skill entry permits Bright Idea on a substituted INT check and commits both independent uses and Hail Mary payment once", async () => {
+test("skill entry permits Bright Idea on a substituted INT check and commits both independent uses and Hail Mary payment once", async () => {
   reset();
   const a = new SpycraftActor(),
     m = await a.rollSkill("acrobatics", "dex", {

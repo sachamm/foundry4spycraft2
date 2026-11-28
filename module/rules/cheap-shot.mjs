@@ -34,7 +34,7 @@ export function cheapShotPlan(
     (weapon.quantity ?? 1) < 1 ||
     weaponUnavailable(weapon)
   )
-    return reject(loc`Cheap Shot requires the actual available readied attack weapon.`);
+    return reject(loc`Cheap Shot requires the available readied attack weapon.`);
   if (fireMode !== null && fireMode !== "single") return reject(loc`Cheap Shot uses a Single-Shot Standard Attack.`);
   if (action !== "standard" || disarm)
     return reject(
@@ -54,7 +54,7 @@ export function cheapShotPlan(
     context.eligibleConfirmed !== true
   )
     return reject(
-      loc`Choose the actual opponent and one attribute or Speed before rolling; confirm a legal Standard Attack/free action and no previous successful Cheap Shot against this target this scene.`
+      loc`Choose the opponent and one attribute or Speed before rolling; confirm a legal Standard Attack/free action and no previous successful Cheap Shot against this target this scene.`
     );
   let flailBasics = null;
   try {
@@ -67,7 +67,7 @@ export function cheapShotPlan(
           ready.blockedReason ||
           flailBasics.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands))
         )
-          throw Error(ready?.blockedReason || loc`Review the actual held flail and grip.`);
+          throw Error(ready?.blockedReason || loc`Review the held flail and grip.`);
       }
     }
   } catch (e) {
@@ -132,9 +132,7 @@ export function validateCheapShotProof(
       }
     );
   if (p.blocked || stable(p) !== stable(proof))
-    throw Error(
-      loc`The Cheap Shot choice, actual held flail, qualified feat or Initiative Count changed before posting.`
-    );
+    throw Error(loc`The Cheap Shot choice, held flail, qualified feat or Initiative Count changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

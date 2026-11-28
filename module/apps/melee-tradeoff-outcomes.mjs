@@ -26,7 +26,7 @@ export async function settleMeleeTradeoffMiss(actor, message) {
     [actor],
     async () => {
       const c = message.flags.spycraft2;
-      if (!miss(c)) throw Error(loc`Confirm and resolve the actual recorded attack miss first.`);
+      if (!miss(c)) throw Error(loc`Confirm and resolve the recorded attack miss first.`);
       if (c.meleeTradeoffSettlement) return c.meleeTradeoffSettlement;
       const evidence = rollEvidence(c);
       await setConditionStatus(actor, "flat-footed", true, {

@@ -79,7 +79,7 @@ test("earned Driving Stance requires legal own-turn half action and uses shared 
   );
   assert.deepEqual({ speed: a.system.speed, defense: a.system.defense.total }, before);
 });
-test("actual sword hit pushes five feet and optional follow is exactly five without requiring a held hammer or rolling damage", async () => {
+test("sword hit pushes five feet and optional follow is exactly five without requiring a held hammer or rolling damage", async () => {
   const { a, m } = await hit();
   let draws = 0;
   controls.draw = async () => draws++;
@@ -113,7 +113,7 @@ test("blocked outcome rolls only 1d4 subdual, permits ordinary damage boosts and
   assert.equal(c.rolls.length, 1);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("actual Sickened penalty applies once to blocked damage and its original unresolved replacement retains the earned formula after recovery", async () => {
+test("Sickened penalty applies once to blocked damage and its original unresolved replacement retains the earned formula after recovery", async () => {
   const { a, m } = await hit();
   a.system.conditionContext = { sickened: true };
   const c = await settle(a, m, route("blocked"));
@@ -145,11 +145,11 @@ test("unresolved, miss, ranged, wrong stance, defensive Disarm and known object 
     assert.equal(drivingRows(a).length, 0);
   }
 });
-test("a hit must bind the actual other character, rejecting absent target, self and noncharacter", async () => {
+test("a hit must bind the other character, rejecting absent target, self and noncharacter", async () => {
   for (const id of ["", "Actor.feint", "Item.target"]) {
     const { a, m } = await hit();
     m.flags.spycraft2.attackContext.targetActorUuid = id;
-    await assert.rejects(settle(a, m), /actual character/);
+    await assert.rejects(settle(a, m), /character/);
   }
 });
 test("foreign, unreadable and forged unregistered hit objects cannot acquire an outcome", async () => {
@@ -174,7 +174,7 @@ test("route and outcome confirmations cannot be omitted; blocked damage cannot g
     { outcome: "blocked", follow: true }
   ]) {
     const { a, m } = await hit();
-    await assert.rejects(settle(a, m, { ...route(), ...patch }), /Confirm the actual/);
+    await assert.rejects(settle(a, m, { ...route(), ...patch }), /Confirm the/);
     assert.equal(drivingRows(a).length, 0);
   }
 });
@@ -362,7 +362,7 @@ test("source proof canonical serialization tolerates object-key order but not ch
   m.flags.spycraft2.attackContext.targetActorUuid = "Actor.other";
   assert.throws(() => validateDrivingSource(a, proof), /changed/);
 });
-test("actual blocked result uses the common one-action-die damage limit and fixed push has no boostable roll", async () => {
+test("blocked result uses the common one-action-die damage limit and fixed push has no boostable roll", async () => {
   const { actionDieBoostPlan, actionDieBoostResult } = await import("../module/rules/action-dice.mjs"),
     { a, m } = await hit(),
     c = await settle(a, m, route("blocked")),
@@ -396,7 +396,7 @@ test("a real pending reservation still rejects invented formula, added data, wea
   await settle(a, m, route("blocked"));
   assert.equal(checks, 1);
 });
-test("canonical Hammer Basics qualifies Driving in actual engine with no incidental Speed or Defense change", async () => {
+test("canonical Hammer Basics qualifies Driving in engine with no incidental Speed or Defense change", async () => {
   const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs"),
     { readFileSync } = await import("node:fs"),
     a = makeFatigueActor(),

@@ -11,7 +11,7 @@ import { loc } from "../../i18n.mjs";
 /** dialog id → { title(context), parts: [[position, render(context)]] } */
 export const FOLLOW_UP_DIALOGS = {
   reachGeometry: {
-    title: () => loc`Reach weapon — actual target geometry`,
+    title: () => loc`Reach weapon — target geometry`,
     parts: [
       [10, () => '<div class="spycraft2-roll-options">'],
       [20, ({ options }) => reachContextContent(options)],
@@ -66,7 +66,7 @@ export const FOLLOW_UP_DIALOGS = {
       [
         10,
         () =>
-          `<div class="spycraft2-roll-options"><p>${loc`CQB Basics adds 1 damage against targets within current CQB Range. Enter the actual target distance for this damage; this does not take another attack or spend dice.`}</p>`
+          `<div class="spycraft2-roll-options"><p>${loc`CQB Basics adds 1 damage against targets within current CQB Range. Enter the target distance for this damage; this does not take another attack or spend dice.`}</p>`
       ],
       [
         20,

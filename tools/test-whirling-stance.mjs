@@ -43,7 +43,7 @@ test("only strictly lower career levels lose flanking; equal/higher preserve ord
   for (const level of [null, 0, 21, 1.5, "3", NaN])
     assert.throws(() => whirlingStancePlan(defender(), { flanked: true, attackerLevel: level }), /career level/);
 });
-test("NPC career level uses current TL, never its Tier-adjusted statistic level, and full agent characters use actual career level", () => {
+test("NPC career level uses current TL, never its Tier-adjusted statistic level, and full agent characters use career level", () => {
   assert.equal(characterCareerLevel("npc", { threatLevel: 4, npcBuild: { effectiveLevel: 8 }, level: 17 }), 4);
   assert.equal(characterCareerLevel("agent", { level: 7, threatLevel: 3 }), 7);
   for (const [type, s] of [
@@ -53,7 +53,7 @@ test("NPC career level uses current TL, never its Tier-adjusted statistic level,
   ])
     assert.equal(characterCareerLevel(type, s), null);
 });
-test("actual lower-level attacking character cannot acquire flanking attack or Wolfpack bonuses against observed Whirling target before RNG", async () => {
+test("lower-level attacking character cannot acquire flanking attack or Wolfpack bonuses against observed Whirling target before RNG", async () => {
   const { a, d } = setup();
   let draws = 0;
   controls.draw = async () => draws++;
@@ -65,7 +65,7 @@ test("actual lower-level attacking character cannot acquire flanking attack or W
   assert.equal(game.messages.length, 0);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("actual peer/higher attackers retain the normal flanking bonus with immutable actual participant evidence", async () => {
+test("peer/higher attackers retain the normal flanking bonus with immutable participant evidence", async () => {
   for (const level of [5, 7]) {
     const { a, d } = setup(level, 5),
       normal = a.weaponAttack(a.items[0], opts(d.uuid)),
@@ -107,7 +107,7 @@ test("stance, target feat and participant level changes during RNG reject unpubl
   await assert.rejects(a.rollAttack(a.items[0], { ...opts(d.uuid), targetFlanked: true }), /changed/);
   assert.equal(game.messages.length, 0);
 });
-test("incoming preview accepts actual known attacker levels or explicit GC unrecorded level, rejects lost/replaced facts and leaves Defense unchanged", () => {
+test("incoming preview accepts known attacker levels or explicit GC unrecorded level, rejects lost/replaced facts and leaves Defense unchanged", () => {
   const { a, d } = setup();
   const p = whirlingDefensePreview(d, { flanked: true, whirlingAttackerUuid: a.uuid });
   assert.equal(p.plan.prevented, true);
@@ -133,7 +133,7 @@ test("owned original unresolved replacements retain original temporal flanking p
   assert.deepEqual(r.flags.spycraft2.attackContext.flanking.whirling, c.attackContext.flanking.whirling);
 });
 
-test("actual lower-level flanking-only sneak damage is rejected; another legal vulnerability preserves ordinary dice while suppressing Wolfpack dice", async () => {
+test("lower-level flanking-only sneak damage is rejected; another legal vulnerability preserves ordinary dice while suppressing Wolfpack dice", async () => {
   const { a, d } = setup();
   a.system.activeFeatNames.push("Ambush Basics", "Wolfpack Mastery");
   const input = {
@@ -155,7 +155,7 @@ test("actual lower-level flanking-only sneak damage is rejected; another legal v
     ["Ambush Basics"]
   );
 });
-test("a current actual Whirling target or either participant’s level cannot drift during sneak damage RNG", async () => {
+test("a current Whirling target or either participant’s level cannot drift during sneak damage RNG", async () => {
   for (const change of [
     (a, d) => (a.system.level = 7),
     (a, d) => (d.system.level = 7),
@@ -188,7 +188,7 @@ test("unconditional Uncanny Dodge immunity requires no irrelevant attacker-level
   assert.equal(incomingDefensePlan(sys, { flanked: true }).flanked, false);
 });
 
-test("actual incoming controller displays the observed level restriction and rejects level/stance changes while its result is open", async () => {
+test("incoming controller displays the observed level restriction and rejects level/stance changes while its result is open", async () => {
   const { checkIncomingDefense } = await import("../module/apps/incoming-defense.mjs"),
     { a, d } = setup();
   Object.assign(d.system, { defense: { total: 12 }, abilities: { dex: { mod: 2 } } });
@@ -231,8 +231,8 @@ test("known cover or invisibility attackers cannot be replaced by a different Wh
     { a, d } = setup(),
     proof = whirlingDefensePreview(d, { flanked: true, whirlingAttackerUuid: a.uuid });
   validateWhirlingIncomingIdentity(proof, [a.uuid, null, a.uuid]);
-  assert.throws(() => validateWhirlingIncomingIdentity(proof, ["Actor.other"]), /same actual/);
+  assert.throws(() => validateWhirlingIncomingIdentity(proof, ["Actor.other"]), /same/);
   const manual = whirlingDefensePreview(d, { flanked: true, whirlingAttackerLevel: 1, whirlingLevelConfirmed: true });
-  assert.throws(() => validateWhirlingIncomingIdentity(manual, [a.uuid]), /same actual/);
+  assert.throws(() => validateWhirlingIncomingIdentity(manual, [a.uuid]), /same/);
   validateWhirlingIncomingIdentity({ plan: { stance: null, declared: true } }, ["Actor.other"]);
 });

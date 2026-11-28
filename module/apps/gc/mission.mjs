@@ -12,10 +12,12 @@ import {
   characterMissionXP,
   exposurePenalty,
   defaultMission,
+  missionPlan,
   sessionDiceApplied,
   antagonistPreview
 } from "../../rules/gc/mission.mjs";
 import { qualityAddition, qualityClash, adjustedStartingDice } from "../../rules/gc/campaign.mjs";
+import { advanceInjuryHealing } from "../critical-injuries.mjs";
 import { campaignStandingCurrency } from "../../rules/campaign-affiliation.mjs";
 import { resolveDevice, SECURITY_DEVICES } from "../../rules/gc/security.mjs";
 import { GC_DATA } from "../../rules/gc-tables.mjs";
@@ -23,6 +25,8 @@ import { gearRestrictionNames } from "../../rules/gear-restrictions.mjs";
 import {
   requireGC,
   getMission,
+  getMissionDrafts,
+  setMissionDrafts,
   setMission,
   updateMission,
   teamActors,
@@ -438,6 +442,10 @@ export async function startMission() {
     `<b>${loc`Mission ${esc(mission.name || "")} begins.`}</b> ${loc`Threat Level`} <b>${tl.value}</b>${loc`${tl.override ? " (fixed)" : ` (${tl.base}${tl.adjust ? ` ${signed(tl.adjust)}` : ""})`}, Caliber ${mission.caliber}.${tl.bonusDice ? loc` Each player character starts each session with ${tl.bonusDice} extra action di${tl.bonusDice === 1 ? "e" : "ce"} (p.61).` : ""} Base standing reward: Reputation ${standing.reputation} or Net Worth ${money(standing.netWorth)}. The GC's action dice come with each session, not the mission: ${teamActors(mission).length} + ${2 * mission.caliber} at the next Begin session (p.396).`}`
   );
   await rollLiquidations(teamActors(mission));
+  // Each mission started moves the team's open injuries one step toward healed (p.332).
+  await advanceInjuryHealing(teamActors(mission)).catch(error =>
+    ui.notifications.warn(loc`Injury healing was not moved on: ${error.message}`)
+  );
   // A session already under way began without this mission's Threat Level, so its bonus dice are given now (p.61).
   if (sessionStarted()) await applySessionDiceAdjustments({ quiet: true });
   return tl;
@@ -591,6 +599,92 @@ export async function planNextMission() {
   });
   ui.notifications.info(loc`${name} is filed under Mission records. The new mission keeps the team and Caliber.`);
   return entry;
+}
+
+/**
+ * Mission drafts: keep the plan on screen under a name, load a kept plan in its place, or delete one. A plan can be
+ * loaded only while no run is under way or waiting to be settled, so no results are lost.
+ */
+export async function missionDrafts() {
+  requireGC();
+  const mission = getMission(),
+    drafts = getMissionDrafts(),
+    rows = Object.entries(drafts).sort(([, a], [, b]) => String(a.name).localeCompare(String(b.name))),
+    busy = mission.active || mission.ended;
+  const input = await formDialog({
+    title: loc`Mission drafts`,
+    ok: loc`Do this`,
+    fields: [
+      raw(
+        `<p>${loc`A draft is a mission's plan kept for later: its Caliber, team, objectives, antagonists and complications, with no results.`}</p>
+        <label>${loc`What to do`} <select name="step"><option value="save">${loc`Keep the plan on screen as a draft`}</option>${
+          rows.length
+            ? `<option value="load"${busy ? " disabled" : ""}>${loc`Load a draft in place of the plan on screen`}</option><option value="delete">${loc`Delete a draft`}</option>`
+            : ""
+        }</select></label>
+        <label data-when="step=save">${loc`Name of the draft`} <input name="name" maxlength="120" value="${esc(mission.name || "")}" /></label>
+        ${rows.length ? `<label data-when="step=load|delete">${loc`Draft`} <select name="draft">${rows.map(([id, draft]) => `<option value="${esc(id)}">${esc(draft.name)}</option>`).join("")}</select></label>` : ""}
+        ${busy ? `<p class="hint">${loc`A draft can be loaded once this mission is settled and the next one is being planned.`}</p>` : ""}`
+      )
+    ],
+    validate: values =>
+      values.step === "save" && !String(values.name ?? "").trim()
+        ? loc`Give the draft a name.`
+        : values.step === "load" && busy
+          ? loc`Settle this mission and plan the next one before loading a draft.`
+          : ""
+  });
+  if (!input) return null;
+  if (input.step === "save") {
+    const name = String(input.name).trim(),
+      // The same name again replaces that draft, so a plan can be kept as it grows.
+      // The list is read again: another dialog may have kept or deleted a draft while this one was open.
+      now = getMissionDrafts(),
+      id = Object.entries(now).find(([, draft]) => draft.name === name)?.[0] ?? foundry.utils.randomID();
+    await setMissionDrafts({ ...now, [id]: { name, savedAt: Date.now(), plan: missionPlan(getMission()) } });
+    ui.notifications.info(loc`${name} is kept as a draft.`);
+    return { saved: id };
+  }
+  const draft = getMissionDrafts()[input.draft];
+  if (!draft) return refuse(loc`That draft is no longer there.`);
+  if (input.step === "delete") {
+    const ok = await confirmStep(
+      loc`Delete the draft`,
+      [loc`The draft ${draft.name} is removed.`],
+      loc`Delete the draft`,
+      {
+        warning: loc`This cannot be undone.`
+      }
+    );
+    if (!ok) return null;
+    const { [input.draft]: _gone, ...rest } = getMissionDrafts();
+    await setMissionDrafts(rest);
+    return { deleted: input.draft };
+  }
+  if (getMission().active || getMission().ended)
+    return refuse(loc`Settle this mission and plan the next one before loading a draft.`);
+  const ok = await confirmStep(
+    loc`Load the draft`,
+    [
+      loc`The plan on screen is replaced by ${draft.name}.`,
+      loc`Keep the plan on screen as a draft first if it should not be lost.`
+    ],
+    loc`Load the draft`
+  );
+  if (!ok) return null;
+  // Read again: another GC may have started the mission while the question was open.
+  if (getMission().active || getMission().ended)
+    return refuse(loc`A mission was started meanwhile, so the draft was not loaded.`);
+  // And the draft itself: it may have been kept again under the same name, or deleted, meanwhile.
+  const current = getMissionDrafts()[input.draft];
+  if (!current) return refuse(loc`That draft is no longer there.`);
+  await setMission({
+    ...missionPlan(current.plan),
+    name: current.plan?.name || current.name,
+    recordId: foundry.utils.randomID()
+  });
+  ui.notifications.info(loc`${current.name} is loaded. The draft stays in the list.`);
+  return { loaded: input.draft };
 }
 
 /** End the mission after asking: the record stays for the XP report, settlement and the standing payout. */

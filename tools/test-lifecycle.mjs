@@ -56,7 +56,7 @@ test("grant synchronisation creates one copy and removes it when the origin disa
   assert.equal(actor.items.filter(i => i.type === "feat").length, 0);
 });
 
-test("legacy granted feat receives its actual class acquisition level", async () => {
+test("legacy granted feat receives its class acquisition level", async () => {
   const actor = new SpycraftActor([
     {
       id: "class",

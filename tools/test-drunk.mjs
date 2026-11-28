@@ -83,7 +83,7 @@ test("Reflex, Will, Initiative and ranged Main totals take −2 while Fortitude,
   for (const key of ["unarmed", "melee"]) assert.equal(b.attack[key], a.attack[key]);
   assert.equal(b.unarmed.damageBonus, a.unarmed.damageBonus);
 });
-test("every catalog attack uses its actual resolved ability, including launcher substitutions, and Drunk never changes weapon damage", () => {
+test("every catalog attack uses its resolved ability, including launcher substitutions, and Drunk never changes weapon damage", () => {
   const a = compute(),
     b = compute({ drunk: true });
   let count = 0;
@@ -136,7 +136,7 @@ function actor() {
   a.rollCheck = async (formula, data, options) => ({ formula, data, options });
   return a;
 }
-test("actual ability/save/attack entries freeze the scoped Drunk adjustment and keep health and dice intact", async () => {
+test("ability/save/attack entries freeze the scoped Drunk adjustment and keep health and dice intact", async () => {
   const a = actor();
   for (const ability of keys) {
     const m = await a.rollAbility(ability);

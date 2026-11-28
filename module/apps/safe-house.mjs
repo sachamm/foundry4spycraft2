@@ -144,7 +144,7 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Correct erroneous Safe House history` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`This archives an erroneous declaration. It does not refund mission or scene uses; review the actual counters separately if needed.`}</p><label>${loc`Reason`} <input name="reason" maxlength="1000" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this declaration is erroneous and should be archived`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`This archives an erroneous declaration. It does not refund mission or scene uses; review the counters separately if needed.`}</p><label>${loc`Reason`} <input name="reason" maxlength="1000" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this declaration is erroneous and should be archived`}</label></div>`
     });
     if (!input) return null;
   }

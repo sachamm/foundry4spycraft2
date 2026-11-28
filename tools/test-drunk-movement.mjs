@@ -123,7 +123,7 @@ test("malformed, duplicate, future, interrupted or edited-roll histories require
   ])
     assert.throws(() => drunkRepositionPlan({ ...base(), drunkRepositions: records }, combat, request), /review/i);
 });
-test("a frozen result is completed only after actual movement confirmation, and later rounds retain earlier pending obligations", () => {
+test("a frozen result is completed only after movement confirmation, and later rounds retain earlier pending obligations", () => {
   const one = freezeDrunkReposition(drunkRepositionPlan(base(), combat, request).record, {
       die: 3,
       rollJSON: rollJSON(3)
@@ -137,7 +137,7 @@ test("a frozen result is completed only after actual movement confirmation, and 
   assert.equal(two.record.id, "combat:2");
   assert.equal(s.drunkRepositions[0].state, "pending");
 });
-test("actual competing/repeated confirmations draw and post once; movement confirmation does not spend health, dice or allowed movement", async () => {
+test("competing/repeated confirmations draw and post once; movement confirmation does not spend health, dice or allowed movement", async () => {
   const a = actor();
   await Promise.all([a.rollDrunkReposition(request), a.rollDrunkReposition(request)]);
   assert.equal(draws, 1);
@@ -184,7 +184,7 @@ test("an interrupted result write retains a reserved round for review and cannot
   await assert.rejects(a.rollDrunkReposition(request), /review/i);
   assert.equal(draws, 1);
 });
-test("actual not-standing rounds draw no die, stale rounds are rejected, and involuntary reposition is distinct from voluntary actions", async () => {
+test("not-standing rounds draw no die, stale rounds are rejected, and involuntary reposition is distinct from voluntary actions", async () => {
   const a = actor();
   await a.rollDrunkReposition({ ...request, standing: false });
   assert.equal(draws, 0);
@@ -306,7 +306,7 @@ test("automatic token movement rejects other actors, unowned tokens, unconfirmed
     /current Drunk/
   );
 });
-test("actual token application reserves before moving and repeated requests never move twice or spend resources", async () => {
+test("token application reserves before moving and repeated requests never move twice or spend resources", async () => {
   const a = actor(),
     t = withToken(a);
   await a.rollDrunkReposition(request);

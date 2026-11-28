@@ -30,7 +30,7 @@ async function settleFeintOutcomeWork(actor, actingMessage, defendingMessage, in
     !opponent?.isOwner ||
     defending?.actorUuid !== opponent.uuid
   )
-    throw Error(loc`An owner of both actual Feint participants must settle their recorded checks.`);
+    throw Error(loc`An owner of both Feint participants must settle their recorded checks.`);
   if (input.opposedConfirmed !== true) throw Error(loc`Confirm these are the two checks for the same opposed Feint.`);
   return queueResources(
     [actor, opponent],
@@ -92,7 +92,7 @@ async function settleFeintOutcomeWork(actor, actingMessage, defendingMessage, in
       await defendingMessage.update({ "flags.spycraft2.feintSettlement": settlement });
       if (plan.criticalAttackBonus)
         ui.notifications.info(
-          loc`Feint: ${plan.winnerUuid} gains +2 with the next attack against ${plan.loserUuid}, expiring at the end of round ${plan.criticalDueRound}. Select that actual opponent in the next attack dialog to apply and consume it.`
+          loc`Feint: ${plan.winnerUuid} gains +2 with the next attack against ${plan.loserUuid}, expiring at the end of round ${plan.criticalDueRound}. Select that opponent in the next attack dialog to apply and consume it.`
         );
       return settlement;
     },
@@ -126,7 +126,7 @@ export async function manageFeintOutcomes(actor, input = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Feint opposed outcome` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Choose the two resolved participant checks for one recorded Feint. Finish boosts/critical activation and mark one winner and one loser in chat. Settlement applies flat-footed to the loser and records a successful target’s round restriction. If you do not own the opponent, the GC is asked to settle it.`}</p><label>${loc`Acting Sleight of Hand check`} <select name="actingMessage">${options(acting)}</select></label><label>${loc`Opposing Notice check`} <select name="defendingMessage">${options(defending)}</select></label><label><input type="checkbox" name="opposedConfirmed" /> ${loc`These checks are the same opposed Feint, with the winner confirmed`}</label><label><input type="checkbox" name="tieResolvedConfirmed" /> ${loc`If results AND skill bonuses tie, the GC used the p.91 random 1d20 tie-break to determine the declared winner`}</label><p>${loc`A winning critical success or losing critical failure grants the winner +2 on the next attack against the loser until the end of the following round; select the actual opponent on that next attack to apply and consume the bonus.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Choose the two resolved participant checks for one recorded Feint. Finish boosts/critical activation and mark one winner and one loser in chat. Settlement applies flat-footed to the loser and records a successful target’s round restriction. If you do not own the opponent, the GC is asked to settle it.`}</p><label>${loc`Acting Sleight of Hand check`} <select name="actingMessage">${options(acting)}</select></label><label>${loc`Opposing Notice check`} <select name="defendingMessage">${options(defending)}</select></label><label><input type="checkbox" name="opposedConfirmed" /> ${loc`These checks are the same opposed Feint, with the winner confirmed`}</label><label><input type="checkbox" name="tieResolvedConfirmed" /> ${loc`If results AND skill bonuses tie, the GC used the p.91 random 1d20 tie-break to determine the declared winner`}</label><p>${loc`A winning critical success or losing critical failure grants the winner +2 on the next attack against the loser until the end of the following round; select the opponent on that next attack to apply and consume the bonus.`}</p></div>`
     });
     if (!input) return null;
   }

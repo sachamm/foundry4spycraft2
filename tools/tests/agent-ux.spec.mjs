@@ -12,7 +12,7 @@ const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", im
 const css = systemCss();
 
 for (const theme of ["light", "dark"])
-  test(`the actual Athletics grapple section remains visible for ordinary grapplers and other Athletics uses in ${theme}`, async ({
+  test(`the Athletics grapple section remains visible for ordinary grapplers and other Athletics uses in ${theme}`, async ({
     page
   }) => {
     await page.setContent(`<style>${css}</style><form class="spycraft2 theme-${theme}"><div class="spycraft2-roll-options">

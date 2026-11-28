@@ -66,7 +66,7 @@ function replacement(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.attackContext?.feintBonus) !== stable(proof)
   )
-    throw Error(loc`Use the actual original attack to replace this recorded Feint benefit.`);
+    throw Error(loc`Use the original attack to replace this recorded Feint benefit.`);
   const rows = validateSources(actor, proof),
     wanted = new Set(rows.map(r => r.receiptUuid)),
     seen = new Set();
@@ -101,7 +101,7 @@ export function validateFeintAttackBonusProof(
 ) {
   if (!proof) return;
   if (checkKind !== "attack" || proof.targetUuid !== targetOf(attackContext, finalAttack))
-    throw Error(loc`The recorded Feint bonus must use its actual opposing character.`);
+    throw Error(loc`The recorded Feint bonus must use its opposing character.`);
   if (rerollOf) {
     if (proof.attackBonus === 2) replacement(actor, proof, rerollOf);
     else {

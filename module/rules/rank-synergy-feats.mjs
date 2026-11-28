@@ -31,7 +31,7 @@ export function rankSynergyFeatPlan(
     )
       return {
         ...empty,
-        blockedReason: loc`Name the actual security sensor, living opponent, or both, and confirm those Hide targets with the GC.`
+        blockedReason: loc`Name the security sensor, living opponent, or both, and confirm those Hide targets with the GC.`
       };
     ghostHide = { targetKind: ghostHideTargetKind, targetName: ghostHideTargetName.trim(), confirmed: true };
     if (["sensor", "both"].includes(ghostHideTargetKind)) eligible.push({ feat: "Ghost Basics", skill: "acrobatics" });

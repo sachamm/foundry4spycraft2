@@ -47,7 +47,7 @@ function getRecord(actor, id) {
 function targetActor(uuid) {
   const target = actors().find(a => a.uuid === uuid);
   if (!target || target.type !== "agent")
-    throw new Error(loc`Choose an actual available agent target. Generic NPC profile damage remains separate.`);
+    throw new Error(loc`Choose an available agent target. Generic NPC profile damage remains separate.`);
   return target;
 }
 async function saveRecord(actor, record) {
@@ -81,7 +81,7 @@ async function finishCancellation(source, target, record) {
   const damage = currentDamage(target),
     existing = damage.record.events.find(e => e.id === record.event.id);
   if (existing && !same(existing, record.event))
-    throw new Error(loc`The target’s recorded source differs from the accepted victory; review its actual history.`);
+    throw new Error(loc`The target’s recorded source differs from the accepted victory; review its history.`);
   if (existing) {
     const correction = attributeDamageCorrectionPlan(state(target), {
       id: "Silver Tongue correction:" + record.event.id,
@@ -105,7 +105,7 @@ async function finishPending(source, target, record) {
     existing = damage.record.events.find(e => e.id === record.event.id);
   if (existing) {
     if (!same(existing, record.event))
-      throw new Error(loc`The target’s recorded source differs from the accepted victory; review its actual history.`);
+      throw new Error(loc`The target’s recorded source differs from the accepted victory; review its history.`);
   } else {
     if (
       (state(target).usagePeriods?.mission ?? "initial") !== record.missionId ||
@@ -122,7 +122,7 @@ async function finishPending(source, target, record) {
     await saveDamage(target, after);
     if (target.system.abilities?.wis?.value !== record.event.before - record.event.amount)
       throw new Error(
-        loc`The target’s derived Wisdom changed during saving. Review the actual saved event before completing this victory.`
+        loc`The target’s derived Wisdom changed during saving. Review the saved event before completing this victory.`
       );
   }
   requireGC(source, target);
@@ -148,7 +148,7 @@ export async function settleSilverTongueVictory(source, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Silver Tongue — settle seduction victory` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`After an actual won seduction Conflict, inflict one temporary Wisdom damage on its opponent, never reducing Wisdom below 6 (p.205). Reuse the same Conflict ID on retries. This does not resolve the Conflict itself.`}</p><label>${loc`Actual opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Stable seduction Conflict ID`} <input name="conflictId" maxlength="200" required /></label><label><input name="victoryConfirmed" type="checkbox" /> ${loc`The GC confirms this character won that actual seduction Conflict against this opponent`}</label><label><input name="sourceAtVictoryConfirmed" type="checkbox" /> ${loc`Silver Tongue was active at that victory`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`After a won seduction Conflict, inflict one temporary Wisdom damage on its opponent, never reducing Wisdom below 6 (p.205). Reuse the same Conflict ID on retries. This does not resolve the Conflict itself.`}</p><label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Stable seduction Conflict ID`} <input name="conflictId" maxlength="200" required /></label><label><input name="victoryConfirmed" type="checkbox" /> ${loc`The GC confirms this character won that seduction Conflict against this opponent`}</label><label><input name="sourceAtVictoryConfirmed" type="checkbox" /> ${loc`Silver Tongue was active at that victory`}</label></div>`
     });
     if (!input) return null;
   }
@@ -238,7 +238,7 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) throw new Error(loc`Confirm the actual end of the current mission.`);
+  if (input.confirmed !== true) throw new Error(loc`Confirm the end of the current mission.`);
   const sources = actors().filter(
     a =>
       a.type === "agent" &&

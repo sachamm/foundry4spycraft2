@@ -172,7 +172,7 @@ export async function applyRestraintEscape(actor, message, options = {}) {
             evidence: expected,
             plan: clone(plan),
             needsReview: true,
-            reason: loc`The interrupted grapple release could not be fully restored. Review its actual condition sources and any required movement.`
+            reason: loc`The interrupted grapple release could not be fully restored. Review its condition sources and any required movement.`
           });
           throw new AggregateError(
             [error, ...failures],
@@ -200,7 +200,7 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Review grapple release` },
       rejectClose: false,
-      content: `<p>${loc`Current Held: ${expected.held ? "yes" : "no"}; Pinned: ${expected.pinned ? "yes" : "no"}. Correct actual condition sources with Main's state controls first. Then record whether this benefit stands; this review does not change effects or move a token.`}</p><label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Keep the reviewed benefit`}</option><option value="cancel">${loc`Cancel the benefit`}</option></select></label><label>${loc`GC explanation`} <input name="resolution" /></label><label><input name="movementResolvedConfirmed" type="checkbox" /> ${loc`I separately resolved any required Escape Hold movement`}</label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm the actual sources and disposition`}</label>`
+      content: `<p>${loc`Current Held: ${expected.held ? "yes" : "no"}; Pinned: ${expected.pinned ? "yes" : "no"}. Correct condition sources with Main's state controls first. Then record whether this benefit stands; this review does not change effects or move a token.`}</p><label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Keep the reviewed benefit`}</option><option value="cancel">${loc`Cancel the benefit`}</option></select></label><label>${loc`GC explanation`} <input name="resolution" /></label><label><input name="movementResolvedConfirmed" type="checkbox" /> ${loc`I separately resolved any required Escape Hold movement`}</label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm the sources and disposition`}</label>`
     });
     if (!input) return null;
   }
@@ -266,7 +266,7 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Confirm Escape Hold movement` },
       rejectClose: false,
-      content: `<p>${loc`Escape Hold requires an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the actual move after resolving its path and hazards with the GC. This control does not move a token.`}</p><label>${loc`Actual distance (ft.)`} <input name="distance" type="number" min="5" value="5" /></label>${record.movement.maximum === null ? `<label>${loc`GC-reviewed maximum distance (ft.)`} <input name="approvedMaximum" type="number" min="5" /></label><label>${loc`Capacity review explanation`} <input name="resolution" /></label>` : `<p>${loc`Recorded maximum ${record.movement.maximum} ft.`}</p>`}<label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms the immediate Standard Move actually occurred within the allowed distance`}</label>`
+      content: `<p>${loc`Escape Hold requires an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move after resolving its path and hazards with the GC. This control does not move a token.`}</p><label>${loc`Distance (ft.)`} <input name="distance" type="number" min="5" value="5" /></label>${record.movement.maximum === null ? `<label>${loc`GC-reviewed maximum distance (ft.)`} <input name="approvedMaximum" type="number" min="5" /></label><label>${loc`Capacity review explanation`} <input name="resolution" /></label>` : `<p>${loc`Recorded maximum ${record.movement.maximum} ft.`}</p>`}<label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms the immediate Standard Move actually occurred within the allowed distance`}</label>`
     });
     if (!input) return null;
     const number = value =>
@@ -285,7 +285,7 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
       (!game.user.isGM || typeof input.resolution !== "string" || !input.resolution.trim()))
   )
     throw new Error(
-      loc`Confirm the actual 5-ft.-or-longer move within the allowed Speed; unresolved capacity requires a GC explanation.`
+      loc`Confirm the 5-ft.-or-longer move within the allowed Speed; unresolved capacity requires a GC explanation.`
     );
   return queueResources(
     [actor],

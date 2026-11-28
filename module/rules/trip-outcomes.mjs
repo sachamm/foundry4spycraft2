@@ -38,7 +38,7 @@ export function tripOutcomePlan(
     q.opponentUuid !== attackerUuid
   )
     throw Error(
-      loc`Pair actual attacking and defending ordinary Trip receipts with reciprocal recorded character identities; name-only responses require manual adjudication.`
+      loc`Pair attacking and defending ordinary Trip receipts with reciprocal recorded character identities; name-only responses require manual adjudication.`
     );
   if (
     counter &&
@@ -48,7 +48,7 @@ export function tripOutcomePlan(
       p.counterTrip.targetUuid !== defenderUuid ||
       p.counterTrip.activeCombatantId !== q.combat?.combatantId)
   )
-    throw Error(loc`The counter-Trip must retain its actual reciprocal parent participants and one-step chain.`);
+    throw Error(loc`The counter-Trip must retain its reciprocal parent participants and one-step chain.`);
   for (const c of [a, d])
     if (
       c.resolved !== true ||
@@ -86,7 +86,7 @@ export function tripOutcomePlan(
     combat.round !== p.combat.round ||
     combat.turn !== p.combat.turn
   )
-    throw Error(loc`Settle the ordinary Trip during the actual original round and attacking Initiative Count.`);
+    throw Error(loc`Settle the ordinary Trip during the original round and attacking Initiative Count.`);
   if (
     p.adjacent !== true ||
     q.adjacent !== true ||

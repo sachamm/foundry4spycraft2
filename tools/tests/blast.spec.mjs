@@ -35,7 +35,7 @@ for (const theme of ["light", "dark"])
       .filter({ has: page.locator('[name="route1"]') })
       .locator("details");
     await evidence.locator("summary").click();
-    await evidence.locator("input").fill("Reviewed actual failed cover save");
+    await evidence.locator("input").fill("Reviewed failed cover save");
     await page.locator('[name="shape"]').selectOption("cone");
     await page.locator('[name="routeConfirmed"]').check();
     const apply = page.getByRole("button", { name: "Apply to those ticked" });

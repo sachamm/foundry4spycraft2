@@ -87,7 +87,7 @@ const list = xs => {
   return m;
 };
 function setup() {
-  weapon = { id: "gun", type: "weapon", name: "Actual pistol", system: structuredClone(gun) };
+  weapon = { id: "gun", type: "weapon", name: "Pistol", system: structuredClone(gun) };
   attacker = {
     id: "sharp",
     uuid: "Actor.sharp",
@@ -129,7 +129,7 @@ function setup() {
   warnings = [];
   hook = null;
 }
-test("actual incoming dialog selects the observed qualified attacker/weapon and combines cover and Size without document mutation", async () => {
+test("incoming dialog selects the observed qualified attacker/weapon and combines cover and Size without document mutation", async () => {
   setup();
   const before = structuredClone([target.system, attacker.system, weapon.system]),
     p = await checkIncomingDefense(target);

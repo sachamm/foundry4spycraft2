@@ -182,7 +182,7 @@ test("creation calculates all legal unmodified counts with and without Forensic 
   assert.equal(analysisTaskValid(t), true);
   assert.throws(() => createAnalysisTaskPlan(a.system, { ...t, unpressuredUntimedConfirmed: true }));
 });
-test("actual Analysis rolls bind the current task revision and use its original challenge count exactly once; other skills, ended/malformed records and changed sources cannot bind", async () => {
+test("Analysis rolls bind the current task revision and use its original challenge count exactly once; other skills, ended/malformed records and changed sources cannot bind", async () => {
   const a = reset(),
     t = await create(a),
     m = await roll(a, t.id);
@@ -259,7 +259,7 @@ test("critical failure undoes the recorded number of dice, including zero-cost a
     }
   }
 });
-test("outcomes must be adjudicated, error decisions resolved and actual critical costs recorded; unrelated, stale, replaced and already-used receipts are rejected", async () => {
+test("outcomes must be adjudicated, error decisions resolved and critical costs recorded; unrelated, stale, replaced and already-used receipts are rejected", async () => {
   const a = reset(),
     t = await create(a),
     m = await roll(a, t.id),
@@ -521,7 +521,7 @@ test("timed tasks validate positive finite durations and preserve existing untim
   assert.equal(legacy.timing, undefined);
   assert.equal(analysisTaskValid(legacy), true);
 });
-test("actual task rolls stamp their completion time and the actor’s clock overrides a forged client clock at the exact deadline", async () => {
+test("task rolls stamp their completion time and the actor’s clock overrides a forged client clock at the exact deadline", async () => {
   const a = reset(),
     t = await timed(a);
   game.time.worldTime = 1;
@@ -558,7 +558,7 @@ test("expiry during RNG prevents posting and leaves task progress and resources 
   assert.equal(a.system.actionDice.value, 0);
   assert.deepEqual(a.system.resourceUses, {});
 });
-test("a timely Challenge may be adjudicated and settled after the deadline using its frozen actual completion time", async () => {
+test("a timely Challenge may be adjudicated and settled after the deadline using its frozen completion time", async () => {
   const a = reset(),
     t = await timed(a);
   game.time.worldTime = 1;

@@ -137,7 +137,7 @@ function pending({
     base = reviewDamageLedgerPlan(
       empty,
       empty,
-      { stress: 0, subdual: 0, note: "GC actual totals", confirmed: true },
+      { stress: 0, subdual: 0, note: "GC totals", confirmed: true },
       "review",
       "gc",
       0
@@ -198,7 +198,7 @@ test("a finished failed stress save applies its table grade once, preserves exis
   assert.equal(again.settlement.id, r.settlement.id);
   assert.equal(a.effects.length, 2);
 });
-test("every failed ordinary stress band I–IV applies its actual grade and retains explicit self-inflicted provenance", async () => {
+test("every failed ordinary stress band I–IV applies its grade and retains explicit self-inflicted provenance", async () => {
   for (let grade = 1; grade <= 4; grade++) {
     const { a } = pending({ damage: grade * 12 + 1 });
     await settlePendingDamageSave(a, { confirmed: true, selfInflicted: true });
@@ -287,7 +287,7 @@ test("a tier-five stress settlement applies one retained Drained build and resum
   a.system.progression = [{ classId: "test" }, { classId: "test" }];
   foundry.applications.api.DialogV2.input = async () => ({
     confirmed: true,
-    source: "Actual stress event",
+    source: "Stress event",
     note: "Confirmed retained options and other effects",
     lifestyle: 0,
     possessions: 0,
@@ -303,7 +303,7 @@ test("a tier-five stress settlement applies one retained Drained build and resum
   assert.equal(a.flags.spycraft2.drained.levels, 1);
 });
 
-test("a changed actual stress save invalidates its open Drained form before any level is suspended", async () => {
+test("a changed stress save invalidates its open Drained form before any level is suspended", async () => {
   const { a, m: message } = pending({ damage: 61 });
   a.items = [];
   a.system.progression = [{ classId: "test" }, { classId: "test" }];
@@ -311,7 +311,7 @@ test("a changed actual stress save invalidates its open Drained form before any 
     message.flags.spycraft2.effectiveTotal += 1;
     return {
       confirmed: true,
-      source: "Actual stress event",
+      source: "Stress event",
       note: "Stale original save",
       lifestyle: 0,
       possessions: 0,

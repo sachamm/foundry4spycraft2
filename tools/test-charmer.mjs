@@ -140,7 +140,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor entry records timing, rejects absent facts before rolling, and pre/post source guard rejects feat loss", async () => {
+test("Actor entry records timing, rejects absent facts before rolling, and pre/post source guard rejects feat loss", async () => {
   const a = new SpycraftActor();
   let rolls = 0,
     captured;
@@ -161,7 +161,7 @@ test("actual Actor entry records timing, rejects absent facts before rolling, an
   a.system.activeFeatNames = [];
   assert.throws(() => captured.validateSkillContext(), /changed/);
 });
-test("actual Impress dialog renders the declaration before a named check is selected and closes without rolling", async () => {
+test("Impress dialog renders the declaration before a named check is selected and closes without rolling", async () => {
   const a = new SpycraftActor();
   a.rollCheck = () => {
     throw Error("must not roll");

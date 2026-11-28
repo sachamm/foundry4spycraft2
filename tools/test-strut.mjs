@@ -184,7 +184,7 @@ test("Strut freezes career die/Bold once and expires at combat end, preserving s
       assert.equal(unrestrictedBonusPoolStatus(s, "grant").available, 0);
     }
 });
-test("actual Strut grants once without ordinary awards/XP and its typed dice pay their own source", async () => {
+test("Strut grants once without ordinary awards/XP and its typed dice pay their own source", async () => {
   const { a, m } = fixture();
   a.system.level = 20;
   a.system.activeFeatNames = ["Fortune Favors the Bold"];
