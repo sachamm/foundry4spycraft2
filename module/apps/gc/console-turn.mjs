@@ -254,14 +254,17 @@ function pendingOn(card) {
   if (cover?.settled && cover.amount === 0) return "";
   // The same choice the card's own main button makes: several targeted tokens get one press each, else the named one.
   try {
-    const targeted = targetedForDamage();
     const applied = appliedDamageEntries(check);
+    // As on the card: the target the attack was resolved against comes first; map targets only stand in without one.
+    const resolved = damageCardTarget(check);
+    if (resolved) return applied.some(entry => entry.targetUuid === resolved.uuid) ? "" : resolved.name;
+    const targeted = targetedForDamage();
     if (targeted.length > 1) {
       const left = targeted.filter(actor => !applied.some(entry => entry.targetUuid === actor.uuid));
       if (left.length > 1) return loc`${left.length} targets`;
       return left.length ? left[0].name : "";
     }
-    const named = damageCardTarget(check) ?? (targeted.length === 1 ? targeted[0] : null);
+    const named = targeted.length === 1 ? targeted[0] : null;
     return named && !applied.some(entry => entry.targetUuid === named.uuid) ? named.name : "";
   } catch {
     return "";
