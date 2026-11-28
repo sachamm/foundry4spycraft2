@@ -2343,8 +2343,15 @@ function deriveProficiencies(state) {
       ([key, value]) =>
         `${key === "generic" ? loc`Extra focuses & fortes` : key.charAt(0).toUpperCase() + key.slice(1)} ${value.remaining}`
     );
+  // Next setup step goes to the first group that still has picks, not to the first box on the tab.
+  const firstFocusGroup = Object.entries(sys.focusPicks).find(([, value]) => value.remaining > 0)?.[0];
   if (focusLeft.length)
-    todo.push({ order: 51, tab: "training", text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.` });
+    todo.push({
+      order: 51,
+      tab: "training",
+      ...(firstFocusGroup ? { field: `focus:${firstFocusGroup}` } : {}),
+      text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.`
+    });
 
   const interestList = String(sys.interests ?? "")
     .split(/[\n,;]+/)

@@ -219,7 +219,16 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
           : '[data-action="itemEdit"]'
   };
   // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
-  const exact = named ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`) : null;
+  const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
+  const exact = focusGroup
+    ? focusGroup === "generic"
+      ? section.querySelector('[name="professionText"]:not([disabled]), [name="fortesText"]:not([disabled])')
+      : section.querySelector(
+          `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
+        )
+    : named
+      ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
+      : null;
   const candidates = exact
     ? [exact]
     : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
