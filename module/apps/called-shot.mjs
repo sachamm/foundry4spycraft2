@@ -2,6 +2,7 @@
 import { shiftCount } from "./dueling.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { gcAvailable } from "./gc-relay.mjs";
 
 rollPipeline.register({
   id: "calledShotControl",
@@ -10,9 +11,14 @@ rollPipeline.register({
   chatControls({ message, check, actor }) {
     const called = check.attackContext?.calledShot;
     if (!called || check.superseded || check.calledShotCount || !actor?.isOwner) return null;
+    // A player's Count change is recorded by the GC: with none connected, the button says so rather than do nothing.
+    const away = !gcAvailable();
     return [
       {
         label: loc`Called Shot: Initiative Count −${called.countCost}`,
+        ...(away
+          ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` }
+          : {}),
         run: () => shiftCount(message, actor, -called.countCost, "calledShotCount", "Called Shot")
       }
     ];
@@ -28,6 +34,13 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   if (message.author && message.author.id !== globalThis.game?.user?.id) return;
   const actor = globalThis.fromUuidSync?.(check.actorUuid ?? "");
   if (!actor?.isOwner) return;
+  // With no GC to record it, the player hears so at once; the card's button records it once the GC joins.
+  if (!gcAvailable()) {
+    globalThis.ui?.notifications?.info?.(
+      loc`No GC is connected, so the Called Shot’s Count −${called.countCost} has not been set yet. Press its button on the card once the GC joins.`
+    );
+    return;
+  }
   try {
     await shiftCount(message, actor, -called.countCost, "calledShotCount", loc`Called Shot`);
   } catch (error) {
@@ -51,4 +64,23 @@ globalThis.Hooks?.on?.("updateToken", (token, changed, _options, userId) => {
   if (userId !== globalThis.game?.user?.id || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;
   const actor = token.actor;
   if (actor?.isOwner && actor.getFlag?.("spycraft2", "aim")) actor.unsetFlag("spycraft2", "aim").catch(() => null);
+});
+
+// Card buttons that wait on a GC (a player's Count change) say so while none is connected: a GC joining or leaving
+// redraws the system's cards drawn in the log, so those buttons follow at once.
+globalThis.Hooks?.on?.("userConnected", user => {
+  if (!user?.isGM || globalThis.game?.user?.isGM) return;
+  const drawn = new Set(
+    [...(globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? [])].map(
+      node => node.dataset.messageId
+    )
+  );
+  for (const id of drawn) {
+    const message = globalThis.game?.messages?.get?.(id);
+    if (
+      message?.flags?.spycraft2?.calledShotCount === undefined &&
+      message?.flags?.spycraft2?.attackContext?.calledShot
+    )
+      globalThis.ui?.chat?.updateMessage?.(message);
+  }
 });
