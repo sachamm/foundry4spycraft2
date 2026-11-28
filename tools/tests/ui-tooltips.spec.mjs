@@ -41,14 +41,15 @@ test("system fields, actions, tabs, editors and compact table cells receive cont
   await expect(page.locator('[name="distanceFeet"]')).toHaveAttribute("aria-description", "Range (ft)");
   await expect(page.locator(".form-group input")).toHaveAttribute("data-tooltip", "Mission budget (0–10)");
   await expect(page.locator('[data-action="itemDelete"]')).toHaveAttribute("data-tooltip", "Remove item");
-  await expect(page.locator('[data-tab="gear"]')).toHaveAttribute("data-tooltip", "Gear");
-  await expect(page.locator("#skills-tab")).toHaveAttribute("data-tooltip", "Skills");
+  // A tab or link whose visible words are its whole help gets no tooltip repeating them.
+  await expect(page.locator('[data-tab="gear"]')).not.toHaveAttribute("data-tooltip");
+  await expect(page.locator("#skills-tab")).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("prose-mirror")).toHaveAttribute("data-tooltip", "Biography");
   await expect(page.locator("td input")).toHaveAttribute("data-tooltip", "Skill ranks");
   await expect(page.locator("summary")).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("#portrait")).toHaveAttribute("data-tooltip", "Change image");
   await expect(page.locator("#icon-only")).toHaveAttribute("data-tooltip", "review Special Case");
-  await expect(page.locator("#reference")).toHaveAttribute("data-tooltip", "Reference");
+  await expect(page.locator("#reference")).not.toHaveAttribute("data-tooltip");
 });
 
 test("button help is compact while user values and unrelated applications are preserved", async ({ page }) => {
@@ -75,7 +76,8 @@ test("controls added after rendering receive tooltips on focus or hover", async 
       .insertAdjacentHTML("beforeend", '<button data-action="reload" id="reload">Reload</button>')
   );
   await page.locator("#reload").hover();
-  await expect(page.locator("#reload")).toHaveAttribute("data-tooltip", "Reload");
+  await expect(page.locator("#reload")).toHaveAccessibleName("Reload");
+  await expect(page.locator("#reload")).not.toHaveAttribute("data-tooltip");
 });
 
 test("system chat gets help without changing other chat cards", async ({ page }) => {

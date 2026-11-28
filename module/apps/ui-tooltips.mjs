@@ -539,10 +539,12 @@ export function installUITooltipHooks() {
     }
   };
   // Foundry calls the render hook once for each class in an application's chain, so this one also covers dialogs.
-  Hooks.on("renderApplicationV2", render);
-  // A window drawn, redrawn or closed takes away any hover help left over it from the control that opened it.
+  // A window drawn, redrawn or closed also takes away any hover help left over it from the control that opened it.
   const dismiss = () => globalThis.game?.tooltip?.deactivate?.();
-  Hooks.on("renderApplicationV2", dismiss);
+  Hooks.on("renderApplicationV2", app => {
+    dismiss();
+    render(app);
+  });
   Hooks.on("closeApplicationV2", dismiss);
   Hooks.on("renderChatMessageHTML", (message, html) => {
     if (!message.flags?.spycraft2) return;
