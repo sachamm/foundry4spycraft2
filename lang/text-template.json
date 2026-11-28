@@ -4809,6 +4809,7 @@
    "IsOutOfFuel_1y791ce": "is out of fuel.{0}",
    "IsOutsideTheCreationPointBuy_1d5xg86": "{0} {1} is outside the creation point-buy range (8–18).",
    "IsOverItsRankMaximumRemove_0a3ez0x": "{0} is over its rank maximum ({1} / {2}): remove {3}.",
+   "IsReelingAndLosesThisTurn_06jev2h": "{0} is reeling and loses this turn's 2 half actions (p.344).",
    "IsSharedWithWhoIntroducedIts_0kji9me": "{0} is shared with {1}, who introduced its consultants and specialists first. Use theirs (p.459).",
    "IsSpecialUntilTheMissionEnds_0jpmznj": "{0} is special until the mission ends; its XP counts 300 for each scene it appears in. Add scenes on the console's Antagonists list.",
    "IsStabilizedAt0WoundsAnd_1sgk1xp": "{0} is stabilized at 0 wounds and stays unconscious.",

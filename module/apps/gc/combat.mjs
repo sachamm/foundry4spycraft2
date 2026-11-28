@@ -1020,6 +1020,18 @@ export async function turnStart(combat, combatant) {
   if (!combat?.started || !combatant) return;
   const readied = combatant.flags?.spycraft2?.readied;
   if (readied && readied.round !== combat.round) await combatant.update({ "flags.spycraft2.readied": null });
+  // A reeling character loses its next 2 half actions (p.344): this turn's are marked spent and the condition ends.
+  // It has not acted, so flat-footedness stays.
+  if (actor?.statuses?.has?.("reeling")) {
+    try {
+      await combatant.update({ "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), 2, loc`Reeling`) });
+      await setConditionStatus(actor, "reeling", false, { label: loc`Reeling` });
+      await say(loc`${combatant.name} is reeling and loses this turn's 2 half actions (p.344).`, gcOnly(combatant));
+    } catch {
+      /* left for the GC */
+    }
+    return;
+  }
   if (!actor?.statuses?.has?.("flat-footed")) return;
   const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
   if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
