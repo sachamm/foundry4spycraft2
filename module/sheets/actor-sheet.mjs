@@ -181,6 +181,7 @@ import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
 import { loc } from "../i18n.mjs";
+import { signed as signedNumber } from "../handlebars-helpers.mjs";
 import { featActions } from "./feat-actions.mjs";
 import { quickAttackOptions, quickAttackHasTarget, skipDialog } from "../apps/remembered-choices.mjs";
 import { enableHotbarDrag } from "../apps/hotbar.mjs";
@@ -1572,6 +1573,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.threatLabel = formatRange("threat", row.attack?.threat);
       row.errorLabel = formatRange("error", row.attack?.error);
     }
+    // The Your turn strip attacks with the weapon in hand: the first one equipped, or the only weapon carried.
+    const inHand =
+      context.weapons.find(row => row.item.system?.equipped === true) ??
+      (context.weapons.length === 1 ? context.weapons[0] : null);
+    context.turnAttack = inHand
+      ? {
+          id: inHand.item.id,
+          label: loc`Attack: ${inHand.item.name}`,
+          ariaLabel: loc`Roll attack with ${inHand.item.name} ${signedNumber(inHand.attack?.total)}`,
+          tip: inHand.attackTip
+        }
+      : null;
     // Play: the skills the character is trained in, one click from a roll.
     context.miscLabels = miscModifierLabels(cfg);
     // An untrained skill the player pinned from the Skills tab joins them.
@@ -1649,7 +1662,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
-    installResolutionGuide(this.element.querySelector(".play-dashboard"), "play");
+    // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
+    const playTab = this.element.querySelector('section.tab[data-tab="play"]');
+    installResolutionGuide(playTab, "play", { append: true });
+    playTab?.querySelector(":scope > .sc2-resolution-guide")?.classList.add("play-only");
     // A keyboard user lands in the sheet, on the next setup step while the agent is being built.
     if (options.isFirstRender) {
       const start =
