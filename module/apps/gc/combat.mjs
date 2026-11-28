@@ -1049,6 +1049,24 @@ export function installFluidInitiativeHooks() {
   Hooks.on("deleteCombat", combat => {
     actingIn.delete(combat.id);
     flatFootedFights.delete(combat.id);
+    // Flat-footedness belongs to a fight (p.342): a fight ended before someone acted leaves no stale marker, unless
+    // that character is still in another running fight.
+    if (!isLeadGM()) return;
+    const stillFighting = new Set(
+      [...(game.combats ?? [])]
+        .filter(other => other.id !== combat.id && other.started)
+        .flatMap(other => [...other.combatants].map(combatant => combatant.actor?.uuid))
+    );
+    return (async () => {
+      for (const combatant of combat.combatants ?? []) {
+        const actor = combatant.actor;
+        if (!actor?.statuses?.has?.("flat-footed") || stillFighting.has(actor.uuid)) continue;
+        await setConditionStatus(actor, "flat-footed", false, {
+          label: loc`Flat-footed`,
+          aliases: ["flatFooted"]
+        }).catch(() => null);
+      }
+    })();
   });
   // After a reload the lead GM learns who is acting before any Count can move.
   const learn = () => {
