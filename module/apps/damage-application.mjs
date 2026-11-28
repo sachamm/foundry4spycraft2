@@ -646,15 +646,36 @@ rollPipeline.register({
     else if (!check.resolved && !check.gcPostHitDefense && check.attackContext?.fireAction?.action !== "strafe") {
       // A target recorded with the attack: one click settles it against that target's listed Defense.
       const known = !check.attackResolution ? declaredTarget(check) : null;
-      if (known)
+      if (known) {
+        // The press counts the cover the map shows between the two tokens, so the label must count it too.
+        let grade = 0;
+        try {
+          grade = Math.max(0, coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0);
+        } catch {
+          grade = 0;
+        }
+        const bonus = grade > 0 ? (coverOnResolution(grade)?.bonus ?? 0) : 0,
+          against = known.defense + bonus,
+          label =
+            grade >= 4
+              ? loc`Resolve vs Defense ${known.defense}: total cover`
+              : bonus
+                ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                : loc`Resolve vs Defense ${known.defense}${standingAgainst(check, against, actor)}`;
         controls.push({
           // The viewer can already read this Defense, so the button says how the roll stands against it.
-          label: loc`Resolve vs Defense ${known.defense}${standingAgainst(check, known.defense, actor)}`,
-          hint: loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, known.defense, actor)}`,
+          label,
+          hint:
+            grade >= 4
+              ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
+              : bonus
+                ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
           emphasis: "primary",
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
+      }
       controls.push({
         label: check.attackResolution
           ? loc`Resolve against Defense again`

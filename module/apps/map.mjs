@@ -119,9 +119,9 @@ export function coverBetween(attackerActor, targetActor, { tokenId = null } = {}
  * What the scene shows about an attack by this character on the targeted token.
  * @returns {object|null} null when it cannot be measured
  */
-export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}) {
+export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chosen = null) {
   const attacker = actorToken(actor),
-    target = targetedToken();
+    target = chosen ?? targetedToken();
   if (!attacker || !target || attacker === target) return null;
   const a = boxOf(attacker),
     t = boxOf(target),
@@ -216,7 +216,11 @@ export function applyMeasurement(element, m) {
   const form = element.querySelector?.("form") ?? element;
   const field = name => form.querySelector?.(`[name="${name}"]`);
   const distance = field("distanceFeet");
-  if (distance && distance.value === "") distance.value = String(m.distanceFeet);
+  // A distance the map filled in follows the target; one typed by hand stays.
+  if (distance && (distance.value === "" || distance.dataset?.sc2Measured === distance.value)) {
+    distance.value = String(m.distanceFeet);
+    if (distance.dataset) distance.dataset.sc2Measured = distance.value;
+  }
   const flanked = field("targetFlanked");
   if (flanked) flanked.checked = m.flanked;
   const reach = field("reachAdjacency");
@@ -226,6 +230,7 @@ export function applyMeasurement(element, m) {
     target.value = m.targetActorUuid;
   const holder = form.querySelector?.(".spycraft2-roll-options") ?? form;
   if (holder?.prepend && globalThis.document) {
+    form.querySelector?.(".spycraft2-map-measure")?.remove();
     const note = document.createElement("p");
     note.className = "spycraft2-map-measure hint";
     note.textContent = `${measurementLine(m)}. ${loc`Change anything the map has wrong.`}`;
@@ -237,12 +242,25 @@ export function applyMeasurement(element, m) {
 /** A dialog `render` callback that fills in what the scene shows for this character's attack. */
 export function measureInto(actor, reach = {}) {
   return (event, dialog) => {
+    const element = dialog?.element ?? event?.target;
     try {
       const measurement = measureAttack(actor, reach);
-      if (measurement) applyMeasurement(dialog?.element ?? event?.target, measurement);
+      if (measurement) applyMeasurement(element, measurement);
     } catch (error) {
       console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
     }
+    // A target picked from the list is measured too, not only one targeted on the map.
+    const select = element?.querySelector?.('[name="targetActorUuid"]');
+    select?.addEventListener?.("change", () => {
+      try {
+        const picked = select.value ? globalThis.fromUuidSync?.(select.value) : null,
+          token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
+        const measurement = token ? measureAttack(actor, reach, token) : null;
+        if (measurement) applyMeasurement(element, measurement);
+      } catch (error) {
+        console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
+      }
+    });
   };
 }
 

@@ -4,7 +4,7 @@ import { refuse } from "../../error-notices.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { enhanceAttackDialog } from "../../apps/attack-dialog-ux.mjs";
+import { enhanceAttackDialog, holdUntilValid } from "../../apps/attack-dialog-ux.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { reachContextInput } from "../../apps/reach.mjs";
@@ -191,6 +191,23 @@ export const ActorAttackRolls = Base =>
               reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)
             })(event, dialog);
             enhanceAttackDialog(event, dialog);
+            // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
+            // so the choices made are not lost.
+            const root = dialog?.element ?? event?.target;
+            holdUntilValid(root, raw => {
+              // Number fields are read as numbers, as the dialog itself hands them back.
+              const values = { ...raw };
+              for (const control of root?.querySelectorAll?.('input[type="number"][name]') ?? [])
+                if (typeof values[control.name] === "string")
+                  values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
+              try {
+                measuredShotInput(this, item, needsCQB, values);
+                rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                return null;
+              } catch (error) {
+                return error.message;
+              }
+            });
           },
           content:
             rollPipeline.dialog({
