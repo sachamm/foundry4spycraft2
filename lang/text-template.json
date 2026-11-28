@@ -1425,6 +1425,7 @@
    "CannotBeMadeToGiveUp_0it470q": "Cannot be made to give up its masters; immune to snitching.",
    "CannotBeTheTargetOfIts_0o8dsbz": "{0} cannot be the target of its own attack. Choose another target.",
    "CannotDefendDefenseLosesItsDexterity_0fb5lzd": "Cannot defend: Defense loses its Dexterity and dodge bonuses while this lasts.",
+   "CannotDelayAnyLowerThisRound_1dn23a2": "{0} cannot Delay any lower this round.",
    "CannotFlankYou_0wm9qjl": " cannot flank you.",
    "CannotMakeSkillChecksHere_02xzcxw": "{0} cannot make skill checks here.",
    "CannotRefreshBeforeItsResourceTransactio_0azfita": "Cannot refresh {0} before its resource transaction.",

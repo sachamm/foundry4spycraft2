@@ -1332,9 +1332,14 @@ export async function delayCombatant(combatant, counts = null) {
       floor = (() => {
         for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
           if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return count;
-        return now - 1;
-      })(),
-      suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
+        return null;
+      })();
+    // No legal Count left (at the floor, or the round's Delays used up): said before any dialog opens.
+    if (floor === null) {
+      const why = fluidEventRefusal(combatant, "delay", { times: 1 });
+      return refuse(why || loc`${combatant.name} cannot Delay any lower this round.`);
+    }
+    const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
       title: loc`Delay: ${combatant.name}`,
