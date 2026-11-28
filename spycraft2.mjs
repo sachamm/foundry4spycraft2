@@ -237,6 +237,12 @@ Hooks.once("init", () => {
   installTurnCue();
   installPendingCardCue();
   installCoverLabelRefresh();
+  // A tooltip whose control was redrawn or closed would stay on screen over other controls: it goes with it.
+  for (const hook of ["closeApplicationV2", "renderApplicationV2"])
+    Hooks.on(hook, app => {
+      if (app?.element?.classList?.contains?.("spycraft2") || hook === "closeApplicationV2")
+        globalThis.game?.tooltip?.deactivate?.();
+    });
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();
