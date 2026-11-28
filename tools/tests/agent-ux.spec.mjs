@@ -43,7 +43,8 @@ const inline = source =>
   source
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
-    .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")));
+    .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
+    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });
