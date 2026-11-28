@@ -289,7 +289,9 @@ const actorWorkflows = workflows =>
 function aimUnavailable(actor, combat) {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
-  if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat))
+  // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
+  const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+  if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";
 }
@@ -1681,7 +1683,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       inHand && cqbRangedWeapon(inHand.item.system)
         ? {
             label: inHand.attack?.trained === false ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
-            taken: aimMarked(aimFlag, actor.participatingCombat),
+            taken: aimMarked(aimFlag, actor.participatingCombat, [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? ""),
             // Said on the button when Aim cannot be taken now (no fight, another turn, already aiming).
             unavailable: aimUnavailable(actor, actor.participatingCombat)
           }

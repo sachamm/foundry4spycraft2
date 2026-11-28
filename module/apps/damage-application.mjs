@@ -605,11 +605,13 @@ rollPipeline.register({
     if (check.coverAwaiting) {
       const pending = check.coverAwaiting,
         complete = check.coverInterception?.state === "complete";
-      const rolled = damageHitCount(actor, message) ?? 0;
+      const counted = damageHitCount(actor, message),
+        rolled = counted ?? 0;
       if (user?.isGM && !complete) {
         // Reviewing a recorded damage roll only means something once one is recorded; until then the damage card's
-        // own cover step is the way on.
-        if (rolled > 0)
+        // own cover step is the way on. An older attack with no damage record at all still needs the review, which
+        // sets that record up before any damage can be rolled.
+        if (rolled > 0 || counted === null)
           controls.push({
             label: loc`GC: review the cover damage rolled`,
             placement: "card",
