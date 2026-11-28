@@ -31,6 +31,9 @@ export const ACTION_COSTS = Object.freeze({
   standOff: "free"
 });
 
+/** Aim taken from the Your turn strip still stands in this fight (it lasts until the target moves, p.352). */
+export const aimMarked = (flag, combat) => !!flag && !!combat?.started && flag.combatId === combat.id;
+
 /** Fire actions that take the whole turn (pp.355–361). */
 const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiveFire"]);
 

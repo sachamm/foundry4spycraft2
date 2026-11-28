@@ -212,7 +212,8 @@ export function holdUntilValid(root, validate) {
   let passed = false,
     // A button press that passed the check: Foundry's own click handler and the form's submit both go ahead.
     clickedAt = 0,
-    clicked = null;
+    clicked = null,
+    checking = false;
   const recentlyPassed = () => Date.now() - clickedAt < 500;
   /** Show the reason in the dialog, or clear it; true when the entry may go ahead. */
   const check = () =>
@@ -241,19 +242,29 @@ export function holdUntilValid(root, validate) {
     event => {
       const button = event.target?.closest?.("button[data-action]");
       if (!button || !form.contains(button) || isCancel(button) || !button.closest(".form-footer, footer")) return;
-      if (clicked === button && recentlyPassed()) return;
+      // The one replay a passed check allows goes through once; any later press is checked again.
+      if (clicked === button && recentlyPassed()) {
+        clicked = null;
+        return;
+      }
       event.preventDefault();
       event.stopImmediatePropagation();
+      // One check at a time: a second press while one runs is dropped, so the handler cannot run twice.
+      if (checking) return;
       if (!form.checkValidity()) {
         form.reportValidity();
         return;
       }
+      checking = true;
       check()
+        .finally(() => (checking = false))
         .then(ok => {
           if (!ok) return;
           clicked = button;
           clickedAt = Date.now();
-          button.click();
+          // Pressed again on the next task: a click started while Enter's own click is still being dispatched is
+          // ignored by the browser, so the dialog would do nothing.
+          setTimeout(() => button.click(), 0);
         })
         .catch(error => console.warn("Field Agent's Handbook | A dialog check failed.", error));
     },

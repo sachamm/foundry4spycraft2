@@ -926,7 +926,7 @@ function deriveAttributes(state) {
       a.cost = 0;
       const text = loc`${k.toUpperCase()} ${a.base} is outside the creation point-buy range (8–18).`;
       warnings.push(text);
-      todo.push({ order: 9, always: true, error: true, tab: "main", text });
+      todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.base`, text });
     }
     pointCost += a.cost;
   }
@@ -2141,6 +2141,18 @@ function deriveSkillTotals(state) {
       ? earnedInt
       : Math.floor((stageAt(idx + 1).abilities.int.value - (sys.abilities.int.misc ?? 0) - 10) / 2);
     sp.intelligenceModifier = historicalInt;
+    // Still at first level, the recorded Int follows the build: a talent swap that changes Int is flagged here.
+    if (idx === 0 && Number(sys.level) === 1 && Number.isFinite(earnedInt)) {
+      const nowInt = Math.floor((stageAt(1).abilities.int.value - (sys.abilities.int.misc ?? 0) - 10) / 2);
+      if (Number.isFinite(nowInt) && nowInt !== earnedInt)
+        todo.push({
+          order: 31,
+          error: true,
+          tab: "classes",
+          field: "progression.0.intelligenceModifier",
+          text: loc`Int has changed since level 1 was taken: set its INT to ${nowInt >= 0 ? "+" : ""}${nowInt}.`
+        });
+    }
     const keySkillPoint =
       ci && (ci.system.identifier || ci.name) === "virtuoso" && cfg.skills[ci.system.keySkill] ? 1 : 0;
     const schemerLevel = ci?.system.identifier === "schemer" ? (stageAt(idx + 1).classLevels.schemer ?? 0) : 0;
@@ -2505,6 +2517,17 @@ function deriveWealthAndGear(state) {
   }
   sys.wealth.possessions.budget = possessionBudget(items, sys.wealth.possessions.picks, sys);
   warnings.push(...sys.wealth.possessions.budget.warnings);
+  // Possessions the Wealth allowance cannot pay for keep the Gear step open, like a Wealth overspend.
+  const unfundedPossessions = sys.wealth.possessions.budget.unfunded ?? 0;
+  if (unfundedPossessions > 0)
+    todo.push({
+      order: 60,
+      always: true,
+      error: true,
+      over: unfundedPossessions,
+      tab: "gear",
+      text: loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+    });
   if (allocated > wealthTotal) {
     warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
     // An overspend is a step to put right, not only a warning in a closed panel.

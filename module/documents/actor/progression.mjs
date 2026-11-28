@@ -467,7 +467,10 @@ export const ActorProgression = Base =>
       ) {
         const roll = await systemDialog.confirm({
           window: { title: game.i18n.localize("SPYCRAFT.VitalityRoll") },
-          content: `<p>${game.i18n.format("SPYCRAFT.VitalityPrompt", { level, name: esc(cls.name), die: esc(cls.system.vitalityDie) })}</p>`
+          content: `<p>${game.i18n.format("SPYCRAFT.VitalityPrompt", { level, name: esc(cls.name), die: esc(cls.system.vitalityDie) })}</p>`,
+          // Rolling is the usual answer, so Enter rolls.
+          yes: { default: true },
+          no: { default: false }
         });
         if (roll) await this.rollVitality(level - 1);
       }

@@ -50,7 +50,7 @@ rollPipeline.register({
     ];
   }
 });
-import { runChatAction } from "../apps/chat-action-feedback.mjs";
+import { confirmUnresolvedFinish, runChatAction } from "../apps/chat-action-feedback.mjs";
 import { targetResponseControls } from "../apps/target-response.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 
@@ -322,7 +322,18 @@ export const awaitingAttackResolution = check =>
 
 core("finishControl", 9180, ctx => {
   if (!open(ctx) || awaitingAttackResolution(ctx.check)) return null;
-  return card("Finish", () => ctx.actor.finishCheck(ctx.message), "quiet");
+  // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
+  const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
+  return card(
+    "Finish",
+    async () => {
+      if (unresolved) {
+        if (!(await confirmUnresolvedFinish())) return null;
+      }
+      return ctx.actor.finishCheck(ctx.message);
+    },
+    "quiet"
+  );
 });
 
 /* ---- The chat hook ---- */

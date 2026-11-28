@@ -7,7 +7,7 @@ import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
-import { gcDiceStatus, manageGCDice } from "../../services/gc-dice.mjs";
+import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
 import { getMission, teamActors } from "./state.mjs";
 import {
   FLUID_EVENTS,
@@ -1046,11 +1046,14 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     const nextId = next?.id ?? null;
     // Learned before anything is awaited: a tie roll-off or another Count change in the meantime keeps the turn with
     // the one taking over, not with the delayer.
-    if (nextId) {
+    const token = nextId ? { id: nextId, until: Date.now() + 3000, round: combat.round } : null;
+    if (token) {
       actingIn.set(combat.id, nextId);
-      handOvers.set(combat.id, { id: nextId, until: Date.now() + 3000 });
+      handOvers.set(combat.id, token);
     }
     for (let attempt = 0; attempt < 3 && nextId; attempt++) {
+      // Next or Previous turn, or a new round, cancels the hand-over: the retry stops there.
+      if (handOvers.get(combat.id) !== token || combat.round !== token.round) return null;
       combat.setupTurns?.();
       const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
       if (want < 0 || (combat.turn === want && combat.combatant?.id === nextId && attempt > 0)) break;
@@ -1139,18 +1142,11 @@ export function installFluidInitiativeHooks() {
         .filter(actor => actor?.type === "agent" && actor.hasPlayerOwner)
         .map(actor => actor.id)
     );
-    return (async () => {
-      const yes = await systemDialog.confirm({
-        window: { title: loc`GC action dice` },
-        content: `<p>${loc`The GC's action dice are not set up for this session yet. Set them up now?`}</p>`,
-        yes: { label: loc`Set up GC dice` },
-        no: { label: loc`Not now` },
-        rejectClose: false
-      });
-      if (!yes) return null;
-      const mission = getMission();
-      return manageGCDice({ playersPresent: agents.size || teamActors(mission).length, caliber: mission.caliber });
-    })().catch(error => ui.notifications.warn(error.message));
+    // One short dialog: the two numbers, the count they give and Set up the pool; closing it means not now.
+    const mission = getMission();
+    return setUpGCDice({ playersPresent: agents.size || teamActors(mission).length, caliber: mission.caliber }).catch(
+      error => ui.notifications.warn(error.message)
+    );
   });
   Hooks.on("createCombatant", combatant => {
     if (combatant.combat?.started) faced([combatant]);
@@ -1336,9 +1332,14 @@ export async function delayCombatant(combatant, counts = null) {
       floor = (() => {
         for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
           if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return count;
-        return now - 1;
-      })(),
-      suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
+        return null;
+      })();
+    // No legal Count left (at the floor, or the round's Delays used up): said before any dialog opens.
+    if (floor === null) {
+      const why = fluidEventRefusal(combatant, "delay", { times: 1 });
+      return refuse(why || loc`${combatant.name} cannot Delay any lower this round.`);
+    }
+    const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
       title: loc`Delay: ${combatant.name}`,

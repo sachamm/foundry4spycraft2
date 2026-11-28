@@ -815,14 +815,16 @@ async function undoRecord(message, record) {
       holder = keys.reduce((value, key) => value?.[key], marked.flags?.spycraft2);
     // Set again by a later step since: that step's mark stays.
     if ("left" in mark && mark.left !== undefined && !same(holder?.[last], mark.left)) continue;
-    if (holder?.[last] !== undefined)
+    if (holder?.[last] !== undefined) {
+      const [gone, value] = deletionEntry(`flags.spycraft2.${[...keys, last].join(".")}`);
       await marked
         .update({
-          [`flags.spycraft2.${[...keys, `-=${last}`].join(".")}`]: null,
+          [gone]: value,
           // A mark that changed the card's heading line puts the earlier line back with it.
           ...(typeof mark.flavor === "string" ? { flavor: mark.flavor } : {})
         })
         .catch(() => null);
+    }
   }
   // A save the step called for is closed: the damage it would follow from has been taken back.
   for (const id of record.closeSaves ?? []) {

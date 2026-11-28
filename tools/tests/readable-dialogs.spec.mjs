@@ -163,4 +163,12 @@ test("a press Foundry handles from the click alone is checked too, with the fiel
   await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok"]);
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok", "cancel"]);
+  // Enter in a field and Enter on the button press it too, once the entry passes.
+  await page.evaluate(() => (window.pressed = []));
+  await page.getByLabel("Count").fill("3");
+  await page.getByLabel("Count").press("Enter");
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok"]);
+  await page.getByRole("button", { name: "Delay" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok", "ok"]);
 });

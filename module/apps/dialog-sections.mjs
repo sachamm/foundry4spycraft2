@@ -207,6 +207,21 @@ export function enhanceDamageDialog(_event, dialog) {
   const root = dialog.element?.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.damageUx || !root.querySelector('[name="damage"]')) return;
   root.dataset.damageUx = "true";
+  const missNote = root.querySelector("[data-miss-notes]"),
+    target = root.querySelector('[name="targetUuid"]');
+  if (missNote && target) {
+    let notes = {};
+    try {
+      notes = JSON.parse(missNote.dataset.missNotes || "{}");
+    } catch {
+      notes = {};
+    }
+    target.addEventListener("change", () => {
+      const note = notes[target.value] ?? "";
+      missNote.textContent = note;
+      missNote.hidden = !note;
+    });
+  }
   const details = root.ownerDocument.createElement("details");
   details.className = "sc2-damage-options";
   const summary = root.ownerDocument.createElement("summary");

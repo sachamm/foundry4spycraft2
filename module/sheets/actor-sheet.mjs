@@ -6,7 +6,13 @@ import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
 import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
-import { HALF_ACTIONS_PER_TURN, actionBudget, pipSources, setActionsUsed } from "../rules/action-budget.mjs";
+import {
+  HALF_ACTIONS_PER_TURN,
+  actionBudget,
+  giveBackAction,
+  pipSources,
+  setActionsUsed
+} from "../rules/action-budget.mjs";
 import { manageNpcPackages } from "../apps/npc-packages.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
@@ -146,7 +152,8 @@ import { cakewalkSelectionState } from "../rules/cakewalk.mjs";
 import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
 import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
-import { ACTION_COSTS, attackActionCost } from "../rules/combat-actions.mjs";
+import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { nonLethalTotals, resolveQuickAttack } from "../apps/damage-application.mjs";
 import { woundState } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
@@ -494,11 +501,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!combatant) return;
         const index = Number(target.dataset.index);
         const spent = this._roundActionsSpent();
-        // One press is one half action: a spent pip gives one back, a free pip marks one spent.
-        const next = index < spent ? spent - 1 : spent + 1;
+        // One press is one half action: a spent pip gives back the action it names, a free pip marks one spent.
         // The same record the combat tracker's menu keeps, so the two always agree.
         const record = actionBudget(combatant.flags?.spycraft2?.actions, { round: combat.round });
-        await combatant.update({ "flags.spycraft2.actions": setActionsUsed(record, next, loc`a click on the pip`) });
+        const change =
+          index < spent ? giveBackAction(record, index) : setActionsUsed(record, spent + 1, loc`a click on the pip`);
+        await combatant.update({ "flags.spycraft2.actions": change });
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
@@ -534,6 +542,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       markInjuryHealed(event, target) {
         return markInjuryHealed(this.actor, target.dataset.injury);
       },
+      // Aim from the Your turn strip: its time is marked, and the next attack dialog starts with Aim ticked.
+      takeAim: costsAction(
+        result => result?.cost ?? null,
+        async function () {
+          const combat = this.actor.participatingCombat;
+          if (!combat?.started) return null;
+          const cost = this._prepareAimCost();
+          await this.actor.setFlag("spycraft2", "aim", { combatId: combat.id, round: combat.round });
+          ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
+          return { cost };
+        },
+        () => loc`Aim`
+      ),
       takeTotalDefense: costsAction(
         "full",
         function () {
@@ -885,6 +906,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   _roundCombatant() {
     const combat = this.actor.participatingCombat;
     return combat?.started ? (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null) : null;
+  }
+
+  /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
+  _prepareAimCost() {
+    const weapons = this.actor.items.filter(i => i.type === "weapon"),
+      inHand = weapons.find(w => w.system?.equipped === true) ?? (weapons.length === 1 ? weapons[0] : null);
+    return inHand && this.actor.weaponAttack(inHand)?.trained === false ? "full" : "half";
   }
 
   /** Half actions this round: two, and one more after a Press. */
@@ -1629,6 +1657,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const inHand =
       context.weapons.find(row => row.item.system?.equipped === true) ??
       (context.weapons.length === 1 ? context.weapons[0] : null);
+    // Aim, for a ranged weapon in hand: a half action, or a full one untrained (p.352).
+    const aimFlag = actor.getFlag?.("spycraft2", "aim");
+    context.turnAim =
+      inHand && cqbRangedWeapon(inHand.item.system)
+        ? {
+            label: inHand.attack?.trained === false ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
+            taken: aimMarked(aimFlag, actor.participatingCombat)
+          }
+        : null;
     context.turnAttack = inHand
       ? {
           id: inHand.item.id,
@@ -1692,7 +1729,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       tip:
         index < halfSpent
           ? pipMarks[index]
-            ? loc`Spent: marked by ${pipMarks[index]}. Click to give back one half action.`
+            ? loc`Spent: marked by ${pipMarks[index]}. Click to give back this half action.`
             : loc`Spent. Click to give back one half action.`
           : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));

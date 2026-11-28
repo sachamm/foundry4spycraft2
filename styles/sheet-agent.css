@@ -519,15 +519,20 @@
   background: var(--sc2-danger);
   color: var(--sc2-on-action);
 }
-/* The problem badge carries words, so it sits in the tile's flow and wraps there instead of spilling out. */
+/*
+ * The problem badge carries words, so it sits in the tile's flow, on one line: it never makes the stepper taller and
+ * moves nothing under the pointer. Text that does not fit is cut short; the button's name carries all of it.
+ */
 .spycraft2.sheet.agent .track-step.over .sc2-uses.track-over {
   position: static;
+  display: block;
   width: auto;
   max-width: 100%;
   min-width: 0;
   padding: 0 6px;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* A finished step reads as finished: a tick, a muted number and a flat tile. */
 .spycraft2.sheet.agent .track-step.done .track-button {

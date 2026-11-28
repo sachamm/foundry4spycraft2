@@ -494,6 +494,49 @@ export async function recoverGCBookkeeping({ confirmed = false } = {}) {
     return pool;
   });
 }
+/**
+ * Setting up the session's pool when a fight starts: only the two numbers it needs, the starting count worked out
+ * as they change, and a notice once it is done. The full manager stays on the Console.
+ */
+export async function setUpGCDice(defaults = {}) {
+  requireGC();
+  const status = gcDiceStatus();
+  if (status.current) return null;
+  const players = Math.max(0, Math.trunc(Number(defaults.playersPresent ?? status.playersPresent ?? 1)) || 0),
+    caliber = Math.min(5, Math.max(1, Math.trunc(Number(defaults.caliber ?? status.caliber ?? 1)) || 1));
+  const input = await systemDialog.input({
+    window: { title: loc`Set up the GC's action dice` },
+    position: { width: 560 },
+    rejectClose: false,
+    ok: { label: loc`Set up the pool` },
+    render: (_event, dialog) => {
+      const root = dialog.element,
+        total = root?.querySelector("[data-gc-dice-total]");
+      const update = () => {
+        const p = Number(root.querySelector('[name="playersPresent"]')?.value),
+          c = Number(root.querySelector('[name="caliber"]')?.value);
+        let count = "—";
+        try {
+          count = String(startingGCDice(p, c));
+        } catch {
+          // A number out of range shows a dash until it is corrected.
+        }
+        if (total) total.textContent = count;
+      };
+      root?.addEventListener("input", update);
+      update();
+    },
+    content: `<p>${loc`This session's GC action dice are not set up yet.`} ${loc`It starts with one die per player character present plus two per point of mission Caliber (p.397).`}</p>
+ <label>${loc`Player characters present`} <input type="number" name="playersPresent" min="0" step="1" value="${players}" required /></label>
+ <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" step="1" value="${caliber}" required /></label>
+ <p role="status">${loc`Starting dice:`} <strong data-gc-dice-total>${startingGCDice(players, caliber)}</strong></p>`
+  });
+  if (!input) return null;
+  const pool = await initializeGCDice({ playersPresent: Number(input.playersPresent), caliber: Number(input.caliber) });
+  if (pool) ui.notifications.info(loc`GC action dice set up: ${pool.value}.`);
+  return pool;
+}
+
 /** @param {object} [defaults] { playersPresent, caliber } for a pool not yet set up this session */
 export async function manageGCDice(defaults = {}) {
   requireGC();

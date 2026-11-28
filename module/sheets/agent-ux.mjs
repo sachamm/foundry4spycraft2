@@ -187,7 +187,7 @@ export function combatToolVisibility(system = {}, stances = {}, { showAll = fals
 }
 
 /** Reveal the actual build field, including any collapsed ancestors, after navigation. */
-export function focusSetupTask(element, { tab, order } = {}) {
+export function focusSetupTask(element, { tab, order, field: named } = {}) {
   // A pane is the part of a tab that one build step works in; a tab without panes is its own pane.
   const section = element.querySelector(`[data-pane="${tab}"]`) ?? element.querySelector(`section[data-tab="${tab}"]`);
   if (!section) return;
@@ -218,9 +218,13 @@ export function focusSetupTask(element, { tab, order } = {}) {
           ? '[data-action="browse"][data-type="weapon"]'
           : '[data-action="itemEdit"]'
   };
-  const candidates = [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
-    control => !control.disabled
-  );
+  // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
+  const exact = named ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`) : null;
+  const candidates = exact
+    ? [exact]
+    : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
+        control => !control.disabled
+      );
   // An empty choice or an empty text field is where the step still needs an answer.
   const field =
     candidates.find(control => control.tagName === "SELECT" && !control.value) ??

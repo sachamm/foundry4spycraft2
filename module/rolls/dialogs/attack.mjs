@@ -20,6 +20,7 @@ import {
   bullseyeContent
 } from "../../apps/standard-attack-context.mjs";
 import { cqbRangedWeapon } from "../../rules/cqb.mjs";
+import { aimMarked } from "../../rules/combat-actions.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** A weapon with a range increment, whose attack takes a range modifier when the distance is known. */
@@ -45,7 +46,14 @@ const parts = [
     50,
     ({ actor, item, options }) =>
       cqbRangedWeapon(item.system)
-        ? meleeFireContextContent(options) + quickRangedAimContent(options) + bullseyeContent(actor, options)
+        ? meleeFireContextContent(options) +
+          // Aim taken from the Your turn strip starts ticked here too, unless this attack already says otherwise.
+          quickRangedAimContent({
+            ...options,
+            aimed:
+              options?.aimed ?? (aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat) || undefined)
+          }) +
+          bullseyeContent(actor, options)
         : quickAttackActionContent(options) + allOutAttackContent(actor, options) + meleeTrickContent(actor, options)
   ],
   [
