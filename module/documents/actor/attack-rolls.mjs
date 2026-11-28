@@ -28,7 +28,7 @@ import { cqbRangePlan, cqbRangedWeapon, recordedAttackDistance } from "../../rul
 import { damageTargetChoices, resolveDamageTarget, sneakAttackTargetSnapshot } from "../../apps/damage-target.mjs";
 import { unnervingGrade, unnervingEligible, unnervingPlan } from "../../rules/unnerving.mjs";
 import { hasSneakAttackSource, sneakAttackDamagePlan } from "../../rules/sneak-attack.mjs";
-import { gameHunterAttack, cunningPlanEffect } from "../../rules/class-checks.mjs";
+import { gameHunterAttack, cunningPlanEffect, flankingAttackEffects } from "../../rules/class-checks.mjs";
 import { millionDollarSkillPlan } from "../../rules/sniper.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { specialistApplies } from "../../rules/weapon-specialist.mjs";
@@ -216,7 +216,15 @@ export const ActorAttackRolls = Base =>
               });
               if (called?.blocked) return called.reason;
               try {
-                measuredShotInput(this, item, needsCQB, values);
+                const measured = measuredShotInput(this, item, needsCQB, values);
+                // A flank the roll would refuse (a ranged flanker beyond CQB range) is said here, choices kept.
+                if (on(values.targetFlanked)) {
+                  const flank = flankingAttackEffects(this.system, item.system, {
+                    targetFlanked: true,
+                    distanceFeet: measured.distanceFeet ?? values.distanceFeet ?? options.distanceFeet ?? null
+                  });
+                  if (flank.blocked) return flank.reason;
+                }
                 rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
                 return null;
               } catch (error) {
