@@ -202,7 +202,19 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   get title() {
-    return game.i18n.format("SPYCRAFT.Browser.Title", { type: game.i18n.localize(`TYPES.Item.${this.itemType}`) });
+    // The same plural the sheet's Browse buttons use, so the window is named as the button that opened it.
+    const plural = {
+      gear: loc`Browse gear`,
+      vehicle: loc`Browse vehicles`,
+      class: loc`Browse classes`,
+      origin: loc`Browse origins`,
+      feat: loc`Browse feats`,
+      weapon: loc`Browse weapons`,
+      armor: loc`Browse armor`
+    }[this.itemType];
+    return (
+      plural ?? game.i18n.format("SPYCRAFT.Browser.Title", { type: game.i18n.localize(`TYPES.Item.${this.itemType}`) })
+    );
   }
 
   async _prepareContext(options) {

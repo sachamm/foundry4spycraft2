@@ -79,7 +79,9 @@ export function attackResolutionNote(check) {
   }
   const base = r.targetName ? loc`${r.targetName}'s Defense ${r.defense}` : loc`Defense ${r.defense}`;
   const against = r.cover
-    ? loc`${base} (with ${r.cover.label}${r.cover.measured ? loc` measured from the map` : ""} cover, +${r.cover.bonus})`
+    ? r.cover.measured
+      ? loc`${base} (with ${String(r.cover.label ?? "").toLowerCase()} cover from the map, +${r.cover.bonus})`
+      : loc`${base} (with ${r.cover.label} cover, +${r.cover.bonus})`
     : base;
   const note = r.specialistDodge ? " " + loc`Foibles adds 1 dodge to this Defense (p.49).` : "";
   if (r.hit && check.effectiveTotal >= 75 && r.margin < 0)

@@ -1391,14 +1391,20 @@ export async function applyDamage(message, options = {}) {
     );
     if (inline && !marked) reportCard = await postDamageReport(target, lines, { pendingSave, rolls });
     const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
+    // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
+    const net = Number.isFinite(result?.net) && result.net !== damage ? result.net : null,
+      appliedLabel =
+        net === null
+          ? loc`${damage} ${kind} damage applied to ${target.name}`
+          : loc`${damage} ${kind} damage (${net} after DR) applied to ${target.name}`;
     if (!failed) {
       await finishDamageApplication(application, true, {
         undoEntry: entry,
-        label: loc`${damage} ${kind} damage applied to ${target.name}`
+        label: appliedLabel
       });
       completed = true;
       if (entry)
-        await postUndo(loc`${damage} ${kind} damage applied to ${target.name}`, [entry], {
+        await postUndo(appliedLabel, [entry], {
           damageCard: { messageId: message.id, targetUuid: target.uuid, entryId },
           ...(pendingSave && reportCard?.id ? { closeSaves: [reportCard.id] } : {}),
           damageApplicationUndo: damageApplicationUndo(application)
