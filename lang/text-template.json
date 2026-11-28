@@ -11708,6 +11708,8 @@
    "YourActualIncomingDefenseForThat_1qyqwc0": "Your actual incoming Defense for that attack",
    "YourActualReadiedMeleeWeapon_04r9k12": "Your actual readied melee weapon",
    "YourAppearanceModifierIsNotPositive_0geie1p": "Your Appearance modifier is not positive.",
+   "YourCardIsWaitingForYou_1cj182u": "Your card is waiting for you: {0}. Find it in the Chat tab.",
+   "YourCardIsWaitingForYou_1y8w05t": "Your card is waiting for you: {0}. Press {1}, or find it in the Chat tab.",
    "YourCriticalFailure_19hi3k5": "Your critical failure",
    "YourCriticalSuccess_1hukfys": "Your critical success",
    "YourEarnedBrawlerPloyGives8_0ml8zbb": "Your earned Brawler Ploy gives +8 on one Fortitude save only: the save to stay on your feet when a takedown-quality attack hits.",

@@ -141,6 +141,10 @@ Short passes in a running world. Delete a line when it has been seen working, or
   figure shown, that the tooltip does not cover the button being pressed, and that a player sees no parts on an
   NPC's card. (B-255)
 - The console keeps its scroll position across a redraw when it is docked in a live sidebar. (B-030)
+- Council of 2026-11-28, layout pass: as a player with the chat log hidden, attack and check that "Your card is
+  waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E and Alt+C as a
+  player; the GC Console with Combat first in the docked sidebar and the window; the Play tab's Your turn at
+  1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
   closing, the main button's name, and the Spend dice cost line. (B-248, B-042)
 - Undo of a GC boost on an NPC's card, the GC ruling from a card's right-click menu, and Show the card on an Undo
