@@ -2422,3 +2422,28 @@ test("a Joint Action puts its members on the leader's Count for one round only (
   assert.equal(jointActionPlan(-2, 2).over, true, "a low Charisma still includes one");
   assert.equal(jointActionPlan(3, 0).none, true);
 });
+
+test("a Delay hands the turn on even when the fight first keeps the delayer active", async () => {
+  const { keepActingTurn } = await import("../module/apps/gc/combat.mjs");
+  // Guard (11) delays to 5 behind Latch and Mercenary (6): Latch, in the Guard's old place, acts next.
+  const fight = {
+    id: "delay-race",
+    started: true,
+    turn: 0,
+    turns: ["guard", "latch", "merc", "anton"].map(id => ({ id })),
+    get combatant() {
+      return this.turns[this.turn];
+    },
+    flips: 1,
+    async update(change) {
+      Object.assign(this, change);
+      // The core fight keeps its current combatant once, moving the turn back onto the delayer.
+      if (this.flips-- > 0) setTimeout(() => (this.turn = this.turns.findIndex(e => e.id === "guard")), 10);
+    }
+  };
+  await keepActingTurn(fight);
+  fight.turns = ["latch", "merc", "guard", "anton"].map(id => ({ id }));
+  fight.turn = 2;
+  await keepActingTurn(fight, { handOver: true, handOverTurn: 0 });
+  assert.equal(fight.combatant.id, "latch");
+});

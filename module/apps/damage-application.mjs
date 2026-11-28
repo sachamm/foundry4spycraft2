@@ -309,7 +309,7 @@ export async function resolveAttack(message, options = {}) {
     if (!input) return null;
     // The cover shown was measured for the target first selected: when another target is chosen and the cover was
     // left as shown, it is measured again for the new one.
-    if (input.targetUuid !== (selected || "") && Number(input.cover) === Math.min(3, mapCover ?? 0))
+    if (input.targetUuid !== (selected || "") && Number(input.cover) === Math.min(4, mapCover ?? 0))
       input = { ...input, cover: undefined };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;

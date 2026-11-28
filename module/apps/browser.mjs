@@ -485,16 +485,27 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         });
       }, 250)
     );
-    // Enter in the search adds the selected entry, or the only one left, without reaching for the mouse.
+    // Enter in the search previews the selected entry, or the first match, and takes the keyboard to the preview's
+    // Add button: adding (or replacing an owned Talent) is always a separate, named press.
     search.addEventListener("keydown", async ev => {
-      if (ev.key !== "Enter" || !this.actor) return;
+      if (ev.key !== "Enter") return;
       ev.preventDefault();
       await applySearch(ev.target);
       const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
-      const row = rows.find(r => r.dataset.uuid === this.selected) ?? (rows.length === 1 ? rows[0] : null);
-      const add = row?.querySelector('[data-action="add"]:not([disabled])');
-      if (add) add.click();
-      else if (rows.length > 1) ui.notifications.info(loc`Choose an entry first: several match this search.`);
+      const row = rows.find(r => r.dataset.uuid === this.selected) ?? rows[0] ?? null;
+      if (!row) {
+        ui.notifications.info(loc`Nothing matches this search.`);
+        return;
+      }
+      if (this.selected !== row.dataset.uuid) {
+        this.selected = row.dataset.uuid;
+        await this.renderResults();
+      }
+      const preview = this.element.querySelector(".browser-preview");
+      const target =
+        preview?.querySelector('.preview-actions [data-action="add"]:not([disabled])') ??
+        this.element.querySelector(`.browser-list [data-uuid="${CSS.escape(row.dataset.uuid)}"]`);
+      target?.focus?.();
     });
     html.querySelector("[name=acquisitionSource]")?.addEventListener("change", ev => {
       this.filters.acquisitionSource = ev.target.value;

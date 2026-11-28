@@ -979,9 +979,19 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
   const expected = actingIn.get(combat.id);
   const index = expected ? (combat.turns?.findIndex?.(entry => entry.id === expected) ?? -1) : -1;
   if (handOver && Number.isInteger(handOverTurn)) {
-    // The acting character delayed: whoever now stands in its old place acts next, with its turn start.
-    if (combat.turn !== handOverTurn)
-      await combat.update({ turn: handOverTurn }, { spycraft2KeepTurn: true, turnEvents: false });
+    // The acting character delayed: whoever now stands in its old place acts next, with its turn start. That one is
+    // named by id now, from the new order: Foundry may still move the turn to keep the delayer active, so the turn is
+    // set after that settles and checked again by id, never left on the delayer.
+    const delayer = expected,
+      next = combat.turns?.[handOverTurn] ?? null,
+      nextId = next && next.id !== delayer ? next.id : (combat.turns?.find?.((_e, i) => i > handOverTurn)?.id ?? null);
+    for (let attempt = 0; attempt < 3 && nextId; attempt++) {
+      combat.setupTurns?.();
+      const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
+      if (want < 0 || combat.turn === want) break;
+      await combat.update({ turn: want }, { spycraft2KeepTurn: true, turnEvents: false });
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
     actingIn.set(combat.id, combat.combatant?.id ?? null);
     await turnStart(combat, combat.combatant);
     return null;
