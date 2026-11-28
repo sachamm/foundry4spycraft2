@@ -16,9 +16,7 @@ rollPipeline.register({
     return [
       {
         label: loc`Called Shot: Initiative Count −${called.countCost}`,
-        ...(away
-          ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` }
-          : {}),
+        ...(away ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` } : {}),
         run: () => shiftCount(message, actor, -called.countCost, "calledShotCount", "Called Shot")
       }
     ];
