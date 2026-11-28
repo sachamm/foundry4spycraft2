@@ -242,17 +242,40 @@ export function pendingDamageTarget(combatant) {
   const about = message =>
     (tokenId && message.speaker?.token === tokenId) ||
     (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
-  const mine = [...(globalThis.game?.messages ?? [])].reverse().filter(about);
+  const newestFirst = [...(globalThis.game?.messages ?? [])].reverse(),
+    mine = newestFirst.filter(about);
   // Every damage card of this turn counts, not just the newest card: a skill roll after the damage must not hide it.
-  // With no turn start seen (after a reload), the newest card alone is read.
   const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
     since = started && started.id === combatant?.id ? started.at : null;
-  const cards = Number.isFinite(since) ? mine.filter(message => (message.timestamp ?? 0) >= since) : mine.slice(0, 1);
+  const cards = Number.isFinite(since)
+    ? mine.filter(message => (message.timestamp ?? 0) >= since)
+    : sinceOthersActed(newestFirst, about, combatant);
   for (const card of cards) {
     const name = pendingOn(card);
     if (name) return name;
   }
   return "";
+}
+
+/**
+ * With no turn start seen (after a reload): this combatant's cards back to the newest attack or damage card of
+ * another combatant in the fight, which marks a turn before this one. Reactions such as Defense rolls do not count.
+ */
+function sinceOthersActed(newestFirst, about, combatant) {
+  const fight = combatant?.parent ?? combatant?.combat,
+    others = [...(fight?.combatants ?? [])].filter(entry => entry.id !== combatant?.id),
+    byOther = message =>
+      others.some(
+        entry =>
+          (entry.tokenId && message.speaker?.token === entry.tokenId) ||
+          (!message.speaker?.token && entry.actor?.id && message.speaker?.actor === entry.actor.id)
+      );
+  const cards = [];
+  for (const message of newestFirst) {
+    if (about(message)) cards.push(message);
+    else if (["attack", "damage"].includes(message.flags?.spycraft2?.checkKind) && byOther(message)) break;
+  }
+  return cards;
 }
 
 function pendingOn(card) {

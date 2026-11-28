@@ -2550,3 +2550,36 @@ test("the Combat section shows a Joint Action member on the shared Count", async
   assert.match(row.count, /Count 17 \(joint action; own 12\)/);
   assert.match(turnTools.actingBlock(fight).next, /count 17/);
 });
+
+test("after a reload, End turn reads this combatant's cards back to another combatant's attack", async () => {
+  const { pendingDamageTarget } = await import("../module/apps/gc/console-turn.mjs");
+  const previous = game.messages,
+    keepTargets = game.user.targets;
+  const other = { id: "o", tokenId: "t2", actor: { id: "boss" } };
+  const combatant = { id: "c", tokenId: "t1", actor: { id: "guard" } };
+  combatant.combat = { id: "fight-reload", combatants: [combatant, other] };
+  const by = (token, flags) => ({ speaker: { token }, flags: { spycraft2: flags } });
+  game.user.targets = new Set([
+    { actor: { uuid: "Actor.ta", name: "A", type: "npc", isOwner: true } },
+    { actor: { uuid: "Actor.tb", name: "B", type: "npc", isOwner: true } }
+  ]);
+  try {
+    // This turn: damage, then a skill roll. The damage still counts.
+    game.messages = [
+      by("t2", { checkKind: "attack" }),
+      by("t1", { checkKind: "damage" }),
+      by("t1", { checkKind: "skill" })
+    ];
+    assert.equal(pendingDamageTarget(combatant), "2 targets");
+    // Damage from an earlier turn, before the other combatant attacked, is not this turn's.
+    game.messages = [
+      by("t1", { checkKind: "damage" }),
+      by("t2", { checkKind: "attack" }),
+      by("t1", { checkKind: "skill" })
+    ];
+    assert.equal(pendingDamageTarget(combatant), "");
+  } finally {
+    game.messages = previous;
+    game.user.targets = keepTargets;
+  }
+});
