@@ -175,16 +175,28 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       return false;
     };
     if (focus(this.opener) || !this.openerWindow) return;
-    // The sheet may still be re-rendering from the add: look again once it has drawn.
+    // The sheet is still redrawing from the add: the focus lands once it has drawn (or after a second at most).
     const windowId = this.openerWindow,
       selector = this.openerSelector;
-    globalThis.requestAnimationFrame?.(() => {
+    let done = false;
+    const land = () => {
+      if (done) return;
       const root = globalThis.document?.getElementById(windowId);
       if (!root) return;
-      focus(selector ? root.querySelector(selector) : null) ||
-        focus(root.querySelector('[aria-current="step"]')) ||
+      done = true;
+      Hooks.off("renderApplicationV2", onRender);
+      focus(root.querySelector('[aria-current="step"]')) ||
+        focus(selector ? root.querySelector(selector) : null) ||
         focus(root.querySelector(".window-content"));
-    });
+    };
+    const onRender = app => {
+      if (app?.id === windowId) setTimeout(land, 0);
+    };
+    Hooks.on("renderApplicationV2", onRender);
+    setTimeout(() => {
+      land();
+      Hooks.off("renderApplicationV2", onRender);
+    }, 1000);
   }
 
   static DEFAULT_OPTIONS = {

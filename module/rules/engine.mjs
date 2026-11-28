@@ -2494,7 +2494,18 @@ function deriveWealthAndGear(state) {
   }
   sys.wealth.possessions.budget = possessionBudget(items, sys.wealth.possessions.picks, sys);
   warnings.push(...sys.wealth.possessions.budget.warnings);
-  if (allocated > wealthTotal) warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
+  if (allocated > wealthTotal) {
+    warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
+    // An overspend is a step to put right, not only a warning in a closed panel.
+    todo.push({
+      order: 60,
+      always: true,
+      error: true,
+      over: allocated - wealthTotal,
+      tab: "gear",
+      text: loc`Wealth overspent by ${allocated - wealthTotal}: lower Lifestyle, Possessions or Spending Cash.`
+    });
+  }
   if (allocated < wealthTotal)
     todo.push({ order: 60, tab: "gear", text: loc`${plural(wealthTotal - allocated, "wealth point")} to allocate.` });
 
