@@ -607,11 +607,14 @@ rollPipeline.register({
         complete = check.coverInterception?.state === "complete";
       const rolled = damageHitCount(actor, message) ?? 0;
       if (user?.isGM && !complete) {
-        controls.push({
-          label: loc`GC: review original cover damage`,
-          placement: "card",
-          run: () => reviewDamageHitDialog(actor, message)
-        });
+        // Reviewing a recorded damage roll only means something once one is recorded; until then the damage card's
+        // own cover step is the way on.
+        if (rolled > 0)
+          controls.push({
+            label: loc`GC: review the cover damage rolled`,
+            placement: "card",
+            run: () => reviewDamageHitDialog(actor, message)
+          });
         controls.push({
           label:
             check.successConfirmed !== true
