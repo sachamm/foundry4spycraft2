@@ -72,7 +72,7 @@ const names = [
   ["Agent Morrow", 22, ""],
   ["Agent Vasquez", 19, ""],
   ["Guard (Rook) #1", 17, "wounded", "warn"],
-  ["Guard (Rook) #2", 17, ""],
+  ["Guard (Rook) #2", 17, "stunned", "warn"],
   ["Guard (Rook) #3", 14, ""],
   ["Colonel Dragan", 12, ""],
   ["Agent Okafor", 9, "readied", "muted"],
@@ -145,18 +145,18 @@ const scenarios = {
   "play-no-fight": () => withState(clone(base), { view: "play", active: true, ended: false }),
   "play-fight-setup": () =>
     fight(
-      withState(clone(base), { view: "play", active: true, ended: false, combat: { started: false, unrolled: 3 } }),
+      withState(clone(base), { view: "play", active: true, ended: false, combat: { started: false, npcUnrolled: 2 } }),
       { started: false }
     ),
   "play-fight": () =>
     fight(
-      withState(clone(base), { view: "play", active: true, ended: false, combat: { started: true, unrolled: 0 } }),
+      withState(clone(base), { view: "play", active: true, ended: false, combat: { started: true, npcUnrolled: 0 } }),
       { started: true }
     ),
   // Damage rolled on the acting NPC's card and not applied yet: the card button leads the row.
   "play-fight-damage": () =>
     fight(
-      withState(clone(base), { view: "play", active: true, ended: false, combat: { started: true, unrolled: 0 } }),
+      withState(clone(base), { view: "play", active: true, ended: false, combat: { started: true, npcUnrolled: 0 } }),
       { started: true, applyTarget: "Agent Morrow" }
     ),
   "wrap-active": () => withState(clone(base), { view: "wrap", active: true, ended: false }),

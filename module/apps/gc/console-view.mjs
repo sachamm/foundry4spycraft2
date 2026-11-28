@@ -178,7 +178,9 @@ export function primaryAction({
   // Once the mission has ended and every agent's standing is paid, what is left is the next mission.
   if (view === "wrap")
     return missionActive ? "endMission" : missionEnded && settled ? "planNextMission" : "missionReport";
-  if (combat) return combat.unrolled ? "groupInitiative" : "nextTurn";
+  // A disabled button is never the primary: once every NPC has a Count, Begin combat is next even while an agent
+  // still has to roll (the agents roll on their own sheets).
+  if (combat) return combat.npcUnrolled ? "groupInitiative" : "nextTurn";
   // Between fights a session moves scene by scene; the dice are spent from the turn bar or the dice section.
   return diceCurrent ? "nextScene" : "beginSession";
 }

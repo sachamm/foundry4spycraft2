@@ -606,3 +606,28 @@ test("a damage report kept on the card is plain text within its limits", async (
   assert.equal(validReport([{}]), false);
   assert.equal(validReport(["x".repeat(401)]), false);
 });
+
+test("End my turn finds the fight where the acting combatant is the player's own, and the GC's active fight", async () => {
+  const { myTurnCombat } = await import("../module/apps/keybindings.mjs");
+  const fight = (owned, started = true) => ({ started, combatant: { isOwner: owned } });
+  const theirs = fight(false),
+    mine = fight(true),
+    notBegun = fight(true, false);
+  const player = { isGM: false },
+    gc = { isGM: true };
+  assert.equal(myTurnCombat({ user: player, combats: [theirs, mine], active: theirs }), mine);
+  assert.equal(myTurnCombat({ user: player, combats: [theirs, notBegun], active: theirs }), null);
+  assert.equal(myTurnCombat({ user: player, combats: [], active: null }), null);
+  assert.equal(myTurnCombat({ user: gc, combats: [mine], active: theirs }), theirs);
+  assert.equal(myTurnCombat({ user: gc, combats: [mine], active: notBegun }), null);
+});
+
+test("Open my character sheet takes the assigned character, else the only agent the player owns", async () => {
+  const { myCharacter } = await import("../module/apps/keybindings.mjs");
+  const agent = (name, isOwner = true) => ({ name, type: "agent", isOwner });
+  const vector = agent("Vector");
+  assert.equal(myCharacter({ character: vector }, []), vector);
+  assert.equal(myCharacter({ isGM: false }, [vector, agent("Other", false), { type: "npc", isOwner: true }]), vector);
+  assert.equal(myCharacter({ isGM: false }, [vector, agent("Second")]), null, "two agents: no guess");
+  assert.equal(myCharacter({ isGM: true }, [vector]), null, "a GC owns every agent");
+});
