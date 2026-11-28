@@ -27,7 +27,7 @@ const check = {
   actionDiceAllowed: true
 };
 
-test("RAW pp.61,88: action dice add to the cap, and Triumph is tested on the actual boosted result", () => {
+test("RAW pp.61,88: action dice add to the cap, and Triumph is tested on the boosted result", () => {
   assert.equal(resolveSkillResult(71, 17, { cap: 60, actionDieBonus: 4 }).total, 64);
   assert.equal(resolveSkillResult(74, 17, { cap: 60, actionDieBonus: 15 }).total, 75);
   assert.equal(resolveSkillResult(75, 17, { cap: 60, actionDieBonus: 4 }).total, 79);
@@ -143,7 +143,7 @@ function message(patch = {}) {
   };
 }
 
-test("document boost spends actual dice, updates the effective result and retains the original total", async () => {
+test("document boost spends dice, updates the effective result and retains the original total", async () => {
   const actor = new SpycraftActor(),
     msg = message();
   const result = await actor.boostCheck(msg, { count: 1 });

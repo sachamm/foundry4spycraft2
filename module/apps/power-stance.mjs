@@ -219,7 +219,7 @@ export async function reviewPowerStanceInitiative(actor, combatId, combatantId, 
   if (!actor.isOwner || !game.user.isGM)
     throw Error(loc`The owning GC must review the included Power Stance Count bonus.`);
   const c = game.combats.get(combatId)?.combatants.get(combatantId);
-  if (c?.actor?.uuid !== actor.uuid) throw Error(loc`Choose this character’s actual combatant.`);
+  if (c?.actor?.uuid !== actor.uuid) throw Error(loc`Choose this character’s combatant.`);
   if (c.group && Number.isFinite(c.group.initiative))
     throw Error(loc`Remove the combatant from its shared Initiative group first.`);
   const expected = powerStanceInitiativeEvidence(c);

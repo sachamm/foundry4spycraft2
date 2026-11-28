@@ -113,8 +113,8 @@ function actor() {
   };
   return a;
 }
-const review = { value: 4, note: "GC checked the actual raw result", confirmed: true };
-test("actual Actor dispatch records one raw class die result before chat and preserves health, skills and dice", async () => {
+const review = { value: 4, note: "GC checked the raw result", confirmed: true };
+test("Actor dispatch records one raw class die result before chat and preserves health, skills and dice", async () => {
   const a = actor(),
     r = await SpycraftActor.prototype.rollVitality.call(a, 1);
   assert.equal(r.total, 4);
@@ -161,7 +161,7 @@ test("an already recorded legacy value is respected without a new roll or an inv
   assert.equal(a.flags.spycraft2, undefined);
   assert.equal(game.messages.length, 0);
 });
-test("a later first level in another class uses its actual die, rather than first-career maximum", async () => {
+test("a later first level in another class uses its die, rather than first-career maximum", async () => {
   const a = actor();
   a.items.push({ id: "other", name: "Other class", type: "class", system: { identifier: "other", vitalityDie: 6 } });
   a.system.progression[1].classId = "other";
@@ -306,7 +306,7 @@ test("normalizing a wrong roll result cannot fabricate a class gain", async () =
   const a = actor();
   for (const value of [0, 13, 1.5]) {
     raw = value;
-    await assert.rejects(rollCareerVitality(a, 1), /actual raw vitality/);
+    await assert.rejects(rollCareerVitality(a, 1), /raw vitality/);
     assert.equal(a.system.progression[1].vitality, 0);
   }
   assert.equal(game.messages.length, 0);

@@ -62,7 +62,7 @@ export function criticalInjuryRollPlan(system, { id, damage, source = "", confir
     confirmed !== true
   )
     throw new Error(
-      loc`Confirm the actual Table of Ouch trigger, event reference, source and nonnegative whole damage suffered.`
+      loc`Confirm the Table of Ouch trigger, event reference, source and nonnegative whole damage suffered.`
     );
   const die = system.activeFeatNames?.includes("Guts") ? 10 : 20;
   return { id, damage, source: source.trim(), die, formula: `1d${die} + ${damage}` };
@@ -78,7 +78,7 @@ export function criticalInjuryResult(plan, dieResult) {
     dieResult < 1 ||
     dieResult > plan.die
   )
-    throw new Error(loc`Use the actual original injury die within its frozen range.`);
+    throw new Error(loc`Use the original injury die within its frozen range.`);
   const total = plan.damage + dieResult,
     row = rows.find(r => total <= r[0]);
   return {

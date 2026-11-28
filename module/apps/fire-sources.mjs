@@ -26,7 +26,7 @@ export async function rollFireSourceSave(actor, id) {
         previous = source.scarRoll.messageUuid;
         return;
       }
-      throw Error(loc`This fire's scarring roll needs GC review. Keep its actual dice and outcome before continuing.`);
+      throw Error(loc`This fire's scarring roll needs GC review. Keep its dice and outcome before continuing.`);
     }
     attempt = foundry.utils.randomID();
     await write(actor, {
@@ -58,7 +58,7 @@ export async function rollFireSourceSave(actor, id) {
       const state = hazardState(actor.system),
         source = readFireSource(state, id);
       if (source.scarRoll?.attempt !== attempt)
-        throw Error(loc`The fire's scarring history changed. Ask the GC to review its actual save.`);
+        throw Error(loc`The fire's scarring history changed. Ask the GC to review its save.`);
       const next = { ...source };
       if (message) next.scarRoll = { attempt, state: "posted", messageUuid: message.uuid };
       else if (failed) next.scarRoll = { attempt, state: "needsReview", messageUuid: null };
@@ -105,7 +105,7 @@ export async function reviewFireSource(actor, id) {
     window: { title: loc`Review fire damage` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${loc`Verify all damage from this fire, including its first hit. Keep any scarring dice already rolled; apply an uncertain outcome by hand.`}</p><label>${loc`Fire name`} <input name="label" maxlength="100" value="${esc(source.label)}" required /></label><label>${loc`Actual damage suffered from this fire`} <input type="number" name="suffered" min="0" step="1" value="${source.suffered}" required /></label><label><input type="checkbox" name="scarChecked"${source.scarChecked ? " checked" : ""} /> ${loc`The scarring save and its effects are already resolved`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: `<p>${loc`Verify all damage from this fire, including its first hit. Keep any scarring dice already rolled; apply an uncertain outcome by hand.`}</p><label>${loc`Fire name`} <input name="label" maxlength="100" value="${esc(source.label)}" required /></label><label>${loc`Damage suffered from this fire`} <input type="number" name="suffered" min="0" step="1" value="${source.suffered}" required /></label><label><input type="checkbox" name="scarChecked"${source.scarChecked ? " checked" : ""} /> ${loc`The scarring save and its effects are already resolved`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
   });
   if (!input) return null;
   return queueResources([actor], async () => {

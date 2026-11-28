@@ -162,7 +162,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor parses route counts and movement and records authoritative allowance/DC rather than caller payloads", async () => {
+test("Actor parses route counts and movement and records authoritative allowance/DC rather than caller payloads", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -195,7 +195,7 @@ test("actual Actor parses route counts and movement and records authoritative al
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG source, Speed, condition or path count drift rejects without posting a stale receipt", async () => {
+test("RNG source, Speed, condition or path count drift rejects without posting a stale receipt", async () => {
   for (const change of ["source", "speed", "entangled", "count"]) {
     const a = new SpycraftActor(),
       request = { check: "tumble", ...input({ tumbleDistanceFeet: 30 }) };

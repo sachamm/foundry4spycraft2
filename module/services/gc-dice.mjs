@@ -194,7 +194,7 @@ export function reviewUndoGCDice({ sourceUuid, count, session, credit, note }) {
     const old = receipts.find(r => r.sourceUuid === sourceUuid);
     if (old) {
       if (old.count !== count || old.session !== session || old.credit !== credit)
-        throw Error(loc`This Undo refund already has a different GC decision. Review the actual pool.`);
+        throw Error(loc`This Undo refund already has a different GC decision. Review the pool.`);
       return old;
     }
     const value = before.value + (credit ? count : 0);
@@ -439,7 +439,7 @@ export function reviewGCDiceSettlement(options = {}) {
       input = await systemDialog.input({
         window: { title: loc`Review interrupted GC payment` },
         rejectClose: false,
-        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the actual effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and actual pool`}</label>`
+        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and pool`}</label>`
       });
       if (!input) return null;
     }

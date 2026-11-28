@@ -146,7 +146,7 @@ const input = {
   coverDistance: "30",
   coverOpponent: true
 };
-test("the real incoming preview reads an actual attacker and weapon, presents exact Defense/Reflex context and performs no document mutation", async () => {
+test("the real incoming preview reads an attacker and weapon, presents exact Defense/Reflex context and performs no document mutation", async () => {
   setup(input);
   const before = structuredClone(target.system),
     p = await checkIncomingDefense(target);
@@ -266,7 +266,7 @@ test("Precision Takedown II replaces grade I and stacks with ranged CQB Supremac
         assert.equal(p.reflexBonus, base);
       }
 });
-test("actual preview selects a current Precision Takedown owner for melee or ranged attacks and automatically includes it for the selected CQB owner", async () => {
+test("preview selects a current Precision Takedown owner for melee or ranged attacks and automatically includes it for the selected CQB owner", async () => {
   for (const level of [2, 7])
     for (const ranged of [false, true]) {
       setup({ personalCover: "2", sceneryCover: "1", precisionAttacker: "shooter", coverOpponent: true, ranged });
@@ -303,7 +303,7 @@ test("precision owner deletion, level loss and mixing two attackers stop the pre
     items: []
   });
   assert.equal(await checkIncomingDefense(target), false);
-  assert.match(warnings[0], /same actual attacker/);
+  assert.match(warnings[0], /same attacker/);
 });
 
 test("cover selectors require ownership or Observer access and reject permission loss while the dialog is open", async () => {
@@ -326,7 +326,7 @@ test("cover selectors require ownership or Observer access and reject permission
   delete attacker.testUserPermission;
 });
 
-test("Safe Attack starts at Counter-Terrorist4 and halves only the actual shield component, rounding down for all amounts and retaining total-cover penetration", () => {
+test("Safe Attack starts at Counter-Terrorist4 and halves only the shield component, rounding down for all amounts and retaining total-cover penetration", () => {
   for (let level = 0; level <= 10; level++)
     for (let humanShieldDefense = 0; humanShieldDefense <= 8; humanShieldDefense++) {
       const p = coverPlan({
@@ -396,7 +396,7 @@ test("unconfirmed, malformed or impossible human-shield components cannot invent
     /remaining human-shield/
   );
 });
-test("actual preview uses the selected current Safe Attack source and records the GC component without changing the target", async () => {
+test("preview uses the selected current Safe Attack source and records the GC component without changing the target", async () => {
   const request = {
     personalCover: "2",
     sceneryCover: "1",

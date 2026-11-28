@@ -16,22 +16,20 @@ export function blastExposurePlan(
   const spreading = Math.max(0, Math.max(0, damage) - smothered);
   if (routeConfirmed !== true || !["circle", "cone"].includes(shape))
     throw Error(loc`Confirm the blast shape, direct paths and all intervening cover with the GC.`);
-  if (!Array.isArray(targets) || !targets.length) throw Error(loc`Choose the actual characters caught in the blast.`);
+  if (!Array.isArray(targets) || !targets.length) throw Error(loc`Choose the characters caught in the blast.`);
   const seen = new Set();
   const rows = targets.map(row => {
     if (!row || typeof row.uuid !== "string" || !row.uuid.trim() || row.uuid.trim() !== row.uuid || seen.has(row.uuid))
-      throw Error(loc`Choose each actual blast target only once.`);
+      throw Error(loc`Choose each blast target only once.`);
     seen.add(row.uuid);
     if (row.coverNote != null && typeof row.coverNote !== "string")
-      throw Error(loc`Record the actual cover decision as a brief note.`);
+      throw Error(loc`Record the cover decision as a brief note.`);
     const route = row.route ?? "clear",
       coverNote = (row.coverNote ?? "").trim();
     if (coverNote.length > 2048) throw Error(loc`Keep the cover decision within 2048 characters.`);
-    if (!["clear", "blocked", "breached"].includes(route)) throw Error(loc`Review each target's actual blast path.`);
+    if (!["clear", "blocked", "breached"].includes(route)) throw Error(loc`Review each target's blast path.`);
     if (route === "breached" && !coverNote)
-      throw Error(
-        loc`Identify the intervening cover and its actual failed Damage save before passing the blast through it.`
-      );
+      throw Error(loc`Identify the intervening cover and its failed Damage save before passing the blast through it.`);
     const at = blastDamageAt(spreading, row.distanceFeet, incrementFeet);
     return {
       uuid: row.uuid,

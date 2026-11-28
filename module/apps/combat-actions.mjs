@@ -449,7 +449,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
       if (!uuid || uuid === winner?.uuid) return winner;
       const recipient = await fromUuid(uuid);
       if (!recipient || !["agent", "npc"].includes(recipient.type))
-        throw Error(loc`Choose an actual character participating in this grapple.`);
+        throw Error(loc`Choose a character participating in this grapple.`);
       return recipient;
     })
   );
@@ -499,7 +499,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
       );
     else if (["injure", "useWeapon"].includes(id))
       lines.push(
-        loc`Roll the selected legal weapon or unarmed damage once for this benefit and apply it before defenses. Any lethal/subdual conversion penalty belongs on the opposed Athletics check, with the actual feat waiver.`
+        loc`Roll the selected legal weapon or unarmed damage once for this benefit and apply it before defenses. Any lethal/subdual conversion penalty belongs on the opposed Athletics check, with the feat waiver.`
       );
   }
   return { lines, chosen, winner, loser, eligibility };
@@ -568,7 +568,7 @@ export async function settleGrapple(actor, options = {}) {
         )
         .join(
           ""
-        )}</select></label><label><input type="checkbox" name="opening" checked /> ${loc`This check starts the grapple`}</label><label>${loc`Your result`} <input type="number" name="total" step="1" /></label><label>${loc`Opponent's result`} <input type="number" name="opponentTotal" step="1" /></label><label><input type="checkbox" name="critical" /> ${loc`Your critical success`}</label><label><input type="checkbox" name="criticalFailure" /> ${loc`Your critical failure`}</label><label><input type="checkbox" name="opponentCritical" /> ${loc`Opponent's critical success`}</label><label><input type="checkbox" name="opponentCriticalFailure" /> ${loc`Opponent's critical failure`}</label><label>${loc`Size difference when a participant has no recorded Size (negative when smaller)`} <input type="number" name="sizeDifference" value="0" min="-9" max="9" step="1" /></label><label>${loc`Opponents I already hold`} <input name="heldOpponents" type="number" value="0" min="0" max="2" step="1" /></label><label><input name="secondOpponentBenefit" type="checkbox" /> ${loc`This opening uses an earned second-opponent benefit; my current opponent is held, not pinned, and my result includes the −4 Athletics penalty`}</label><label>${loc`Other characters already grappling this target`} <input name="otherGrapplers" type="number" value="0" min="0" max="7" step="1" /></label><p>${loc`Target smaller than you: at most 2 grapplers; same Size: 4; one Size larger: 8. The GC checks every participant when Sizes differ.`}</p><label><input name="grappleContextConfirmed" type="checkbox" /> ${loc`For an opening grapple, the GC confirms adjacency, current Sizes and the actual other-grappler count; recorded character Sizes take precedence`}</label></div>`
+        )}</select></label><label><input type="checkbox" name="opening" checked /> ${loc`This check starts the grapple`}</label><label>${loc`Your result`} <input type="number" name="total" step="1" /></label><label>${loc`Opponent's result`} <input type="number" name="opponentTotal" step="1" /></label><label><input type="checkbox" name="critical" /> ${loc`Your critical success`}</label><label><input type="checkbox" name="criticalFailure" /> ${loc`Your critical failure`}</label><label><input type="checkbox" name="opponentCritical" /> ${loc`Opponent's critical success`}</label><label><input type="checkbox" name="opponentCriticalFailure" /> ${loc`Opponent's critical failure`}</label><label>${loc`Size difference when a participant has no recorded Size (negative when smaller)`} <input type="number" name="sizeDifference" value="0" min="-9" max="9" step="1" /></label><label>${loc`Opponents I already hold`} <input name="heldOpponents" type="number" value="0" min="0" max="2" step="1" /></label><label><input name="secondOpponentBenefit" type="checkbox" /> ${loc`This opening uses an earned second-opponent benefit; my current opponent is held, not pinned, and my result includes the −4 Athletics penalty`}</label><label>${loc`Other characters already grappling this target`} <input name="otherGrapplers" type="number" value="0" min="0" max="7" step="1" /></label><p>${loc`Target smaller than you: at most 2 grapplers; same Size: 4; one Size larger: 8. The GC checks every participant when Sizes differ.`}</p><label><input name="grappleContextConfirmed" type="checkbox" /> ${loc`For an opening grapple, the GC confirms adjacency, current Sizes and the other-grappler count; recorded character Sizes take precedence`}</label></div>`
     });
     if (!input) return null;
     input = {

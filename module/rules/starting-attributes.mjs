@@ -98,7 +98,7 @@ export function startingAttributeRecord(
   const current = currentCreationScores(system);
   if (!historical && CREATION_ABILITIES.some(k => scores[k] !== current[k]))
     throw new Error(
-      loc`For a new character, correct the actual starting attributes before recording them. Use historical review only for a character already in play.`
+      loc`For a new character, correct the starting attributes before recording them. Use historical review only for a character already in play.`
     );
   return {
     version: 1,

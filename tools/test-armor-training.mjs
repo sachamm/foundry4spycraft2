@@ -251,7 +251,7 @@ test("conditional armor DR uses the correct melee/unarmed/hurled/ranged axis and
   assert.throws(() => armorTrainingDRForAttack({}, "meleeWeapon"), /components/);
   assert.throws(() => armorTrainingDRForAttack({ damageReductionComponents: components }, "unknown"), /category/);
 });
-test("the actual engine exposes worn choices and per-attack DR while keeping Base Defense and equipment source values intact", () => {
+test("the engine exposes worn choices and per-attack DR while keeping Base Defense and equipment source values intact", () => {
   const items = [armor("P"), basics("P"), mastery("M"), supremacy()],
     before = structuredClone(items),
     s = calculate(items),

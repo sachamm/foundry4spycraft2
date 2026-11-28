@@ -393,7 +393,7 @@ export function gearAcquisitionPlan(
   if (!freePick && (!PICK_CATEGORIES.includes(pick) || (record.picks?.[pick] ?? 0) < 1))
     throw new Error(loc`Choose an available Reserve gear pick.`);
   if (!PICK_CATEGORIES.includes(category) || category === "CHA" || (!categoryConfirmed && !benefit?.outsideFaction))
-    throw new Error(loc`Confirm the item’s actual equipment category and Faction availability.`);
+    throw new Error(loc`Confirm the item’s equipment category and Faction availability.`);
   const allowed = system.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
   if (!freePick && (pick === "CHA" ? !allowed.includes(category) : pick !== category))
     throw new Error(loc`The Reserve pick must match the requested category and affiliation restrictions.`);

@@ -107,7 +107,7 @@ export function reviewDamageLedgerPlan(current, expected, { stress, subdual, not
     !reviewer ||
     !Number.isFinite(at)
   )
-    throw new Error(loc`Confirm actual whole stress/subdual totals and a bounded GC review note.`);
+    throw new Error(loc`Confirm whole stress/subdual totals and a bounded GC review note.`);
   const review = {
       id,
       reviewer,

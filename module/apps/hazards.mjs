@@ -191,7 +191,7 @@ export async function sufferLethal(actor, amount, hitContext = {}) {
       : null;
     if (amount && !result)
       throw Error(
-        loc`The standard character's lethal Damage save was not recorded. Review its actual damage before retrying.`
+        loc`The standard character's lethal Damage save was not recorded. Review its damage before retrying.`
       );
     return { standard: true, damage: amount, vitalityLoss: 0, woundLoss: 0, notes: [], result };
   }
@@ -248,11 +248,11 @@ export async function sufferBruise(actor, hitContext = {}, originalSource = unde
       armorPiercingAll: true,
       confirmed: true
     });
-    if (!record) throw Error(loc`Bruising was not recorded. Review the actual subdual damage before continuing.`);
+    if (!record) throw Error(loc`Bruising was not recorded. Review the subdual damage before continuing.`);
   } else if (npcIsSpecial(actor)) {
     await postNonLethalDamage(actor, "subdual", 1, loc`Bruising`, { armorPiercingAll: true });
   } else if (!(await npcDamageSave(actor, { damage: 1, kind: "subdual" }))) {
-    throw Error(loc`The bruising Damage save was not recorded. Review the actual result before continuing.`);
+    throw Error(loc`The bruising Damage save was not recorded. Review the result before continuing.`);
   }
   return loc`Damage reduction stops the injury; one subdual bruising point is recorded after resistance.`;
 }
@@ -280,7 +280,7 @@ export async function sufferStress(actor, amount, source, damageMode = "stressBe
         );
       if (amount > 0 && !(await npcDamageSave(actor, { damage: amount, kind: "stress", campaignStressAdjusted: true })))
         throw Error(
-          loc`The standard character's stress Damage save was not recorded. Review its actual damage before retrying.`
+          loc`The standard character's stress Damage save was not recorded. Review its damage before retrying.`
         );
       return (
         prefix +
@@ -533,9 +533,7 @@ async function sufferFire(actor, state, damage, reduction, label, hitContext = {
         }
       : fireDamagePlan(state.fire, taken);
   if (!loss)
-    throw Error(
-      loc`Fire damage was not recorded. Review the character's actual health and ownership before continuing.`
-    );
+    throw Error(loc`Fire damage was not recorded. Review the character's health and ownership before continuing.`);
   const lines = [
     loss?.standard
       ? taken

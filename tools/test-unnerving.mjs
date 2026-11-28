@@ -166,7 +166,7 @@ test("ownership, source loss during the queued operation, a different acting cha
   await assert.rejects(pending, /selected quality/);
   assert.equal(m.flags.spycraft2.unnerving, undefined);
 });
-test("the ordinary damage entry preserves the actual weapon identity and proficiency for the later Unnerving check", async () => {
+test("the ordinary damage entry preserves the weapon identity and proficiency for the later Unnerving check", async () => {
   const a = actor();
   a.system = {
     ...a.system,

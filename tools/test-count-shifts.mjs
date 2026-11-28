@@ -194,7 +194,7 @@ test("unknown source identity and ambiguous combatants do not gain a guessed Cou
 test("GC correction is absolute, journaled and retried without another adjustment", async () => {
   setup();
   const { key } = await record();
-  await assert.rejects(reviewCountShift(actor, key, { correct: true, currentCount: 31 }), /actual Count history/);
+  await assert.rejects(reviewCountShift(actor, key, { correct: true, currentCount: 31 }), /Count history/);
   loseCombatantResponse = true;
   const input = { note: "Reviewed the trigger and later turn order", correct: true, currentCount: 31 };
   await assert.rejects(reviewCountShift(actor, key, input), /lost combatant response/);
@@ -211,7 +211,7 @@ test("unknown interrupted delivery can be consumed without changing the current 
   setup();
   const { key } = await record();
   combat.round = 2;
-  await reviewCountShift(actor, key, { note: "Kept current Count after reviewing actual history" });
+  await reviewCountShift(actor, key, { note: "Kept current Count after reviewing history" });
   assert.equal(combatant.initiative, 20);
   assert.equal(fluid().modifiers.length, 0);
   game.user.isGM = false;

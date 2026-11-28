@@ -139,7 +139,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
     }) !==
       stable({ targetUuid: p.targetUuid, manualTargetName: p.manualTargetName, targetConfirmed: p.targetConfirmed })
   )
-    throw Error(loc`Use the same actual target for the melee trick and attack damage.`);
+    throw Error(loc`Use the same target for the melee trick and attack damage.`);
   const actualTarget =
     c.attackContext.targetActorUuid ||
     c.attackContext.characterTarget?.actorUuid ||
@@ -148,7 +148,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
     c.finalAttack?.targetUuid ||
     (p.manualTargetName ? "manual:" + named : null);
   if (actualTarget !== p.targetUuid || (targetUuid && targetUuid !== p.targetUuid))
-    throw Error(loc`Use the recorded attack’s actual target.`);
+    throw Error(loc`Use the recorded attack’s target.`);
   const rootAttackUuid = attackRoot(actor, attack, damageDeclaration(c));
   // Impale's bonus comes from the GC-confirmed Defense, which is recorded with the damage.
   const impale =
@@ -192,7 +192,7 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
   if (item?.uuid !== c.weaponUuid) throw Error(loc`Choose the recorded attack’s exact weapon.`);
   const owned = actor.items?.get?.(item.id) ?? values(actor.items).find(i => i.id === item.id);
   if (!owned || owned.uuid !== c.weaponUuid || owned.type !== "weapon" || p.weaponId !== owned.id)
-    throw Error(loc`Use the actual owned weapon and operating proficiency of the recorded attack.`);
+    throw Error(loc`Use the owned weapon and operating proficiency of the recorded attack.`);
   const training = ownedWeaponTraining(actor, p, {
     checkKind: "attack",
     weaponUuid: c.weaponUuid,
@@ -277,7 +277,7 @@ function originalDamage(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.attackDamageBenefit) !== stable(proof)
   )
-    throw Error(loc`Use the actual original damage receipt to replace its recorded attack bonus die.`);
+    throw Error(loc`Use the original damage receipt to replace its recorded attack bonus die.`);
   const use = attackDamageUseRows(actor.system).find(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId
     ),

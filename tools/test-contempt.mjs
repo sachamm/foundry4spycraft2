@@ -31,7 +31,7 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 1, combatant
     attackLegalConfirmed: true,
     distanceFeet: 5
   });
-test("Contempt requires Career Level6, the actual standard-character classification and own Count; standard animals qualify only with GC confirmation", () => {
+test("Contempt requires Career Level6, the standard-character classification and own Count; standard animals qualify only with GC confirmation", () => {
   for (const npcType of ["standard", "animal"])
     assert.equal(plan(sys(), clock(), { ...target(), npcType }, input()).targetType, npcType);
   for (const patch of [
@@ -266,7 +266,7 @@ test("cancellation and unposted failure refund both allowances, while a committe
     assert.equal(a.system.resourceUses[id].used, "0");
   }
 });
-test("the actual Actor maps combat periods independently of rounds; final evidence binds standard target, weapon and combat sequence", async () => {
+test("the Actor maps combat periods independently of rounds; final evidence binds standard target, weapon and combat sequence", async () => {
   const b = new SpycraftActor();
   b.system = {};
   Object.defineProperty(b, "participatingCombat", { value: { id: "real", round: 4, started: true } });

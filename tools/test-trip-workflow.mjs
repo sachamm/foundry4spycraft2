@@ -75,7 +75,7 @@ test("Mastery typed dodge stacks with existing dodge, while the Size bonus remai
   s.skillTotals.acrobatics.totals.forEach(r => (r.total = 12));
   assert.equal(resolveSkillCheck(s, "acrobatics", trip, input()).total, 15);
 });
-test("only Dexterity is selected before actual All According to Plan, with no invented Vision/Hearing penalties or error reduction", () => {
+test("only Dexterity is selected before All According to Plan, with no invented Vision/Hearing penalties or error reduction", () => {
   const s = state(names);
   s.conditionContext = { blinded: true, deafened: true };
   s.armor = { check: -2, visionCheck: -3 };
@@ -154,7 +154,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor exposes the distinct response, parses Size and records authoritative dodge/count rather than caller values", async () => {
+test("Actor exposes the distinct response, parses Size and records authoritative dodge/count rather than caller values", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -180,7 +180,7 @@ test("actual Actor exposes the distinct response, parses Size and records author
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG source, Covert count, vulnerability and named declaration drift reject without posting", async () => {
+test("RNG source, Covert count, vulnerability and named declaration drift reject without posting", async () => {
   for (const change of ["source", "count", "vulnerable", "name", "size"]) {
     const a = new SpycraftActor(),
       request = { check: "resist-trip", ...input() };
@@ -198,7 +198,7 @@ test("actual RNG source, Covert count, vulnerability and named declaration drift
   }
   hook = async () => {};
 });
-test("replacement validates current count, vulnerability and actual base/substituted attribute before RNG", async () => {
+test("replacement validates current count, vulnerability and base/substituted attribute before RNG", async () => {
   const a = new SpycraftActor(),
     proof = resolveSkillCheck(a.system, "acrobatics", trip, input()).tripDefense,
     scope = { checkKind: "skill", skillKey: "acrobatics", checkId: "resist-trip", ability: "dex", tripDefense: proof };

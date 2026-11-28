@@ -141,7 +141,7 @@ test("NPC Defense follows start-of-round, participation and one-boost limits, wi
     );
 });
 
-test("one GC payment records the actual exploding die and applies one timed Defense state with Undo", async () => {
+test("one GC payment records the exploding die and applies one timed Defense state with Undo", async () => {
   const { actor, delivery, undo } = setup();
   values = [4, 2];
   await boostNpcDefense(actor, { atStartOfRound: true });
@@ -173,7 +173,7 @@ test("dramatic NPC duration dice use the NPC role and explode on both one and ma
   assert.equal(settings.gcActionDice.value, 4);
 });
 
-test("a failed effect write holds the actual roll and GC payment; recovery neither rolls nor pays again", async () => {
+test("a failed effect write holds the roll and GC payment; recovery neither rolls nor pays again", async () => {
   const { actor, delivery } = setup();
   applyFailure = "before";
   await assert.rejects(boostNpcDefense(actor, { atStartOfRound: true }), /Effect write failed/);
@@ -183,7 +183,7 @@ test("a failed effect write holds the actual roll and GC payment; recovery neith
   assert.equal(delivery().flags.spycraft2.gcDefenseDelivery.state, "rolled");
   await assert.rejects(boostNpcDefense(actor, { atStartOfRound: true }), /Recover/);
   applyFailure = "";
-  await recoverNpcDefense(actor, delivery(), { confirmed: true, results: "3", note: "Actual die and pool checked" });
+  await recoverNpcDefense(actor, delivery(), { confirmed: true, results: "3", note: "Die and pool checked" });
   assert.equal(actor.system.defenseBoost.rounds, 3);
   assert.equal(rng, 1);
   assert.equal(settings.gcActionDice.value, 4);
@@ -207,7 +207,7 @@ test("an explicit replacement pays once for a new duration and Undo restores the
   assert.equal(settings.gcActionDice.value, 4);
 });
 
-test("NPC Defense spending requires both GC authority and actual ownership before any payment or roll", async () => {
+test("NPC Defense spending requires both GC authority and ownership before any payment or roll", async () => {
   const { actor } = setup();
   game.user.isGM = false;
   await assert.rejects(boostNpcDefense(actor, { atStartOfRound: true }), /owning GC/);
@@ -238,7 +238,7 @@ test("a session change before RNG cancels the reservation and refunds only the n
   assert.equal(actor.system.defenseBoost, null);
 });
 
-test("unknown result persistence blocks reroll; a reviewed actual natural recovers the original delivery", async () => {
+test("unknown result persistence blocks reroll; a reviewed natural recovers the original delivery", async () => {
   const { actor, delivery } = setup();
   saveFailure = true;
   await assert.rejects(boostNpcDefense(actor, { atStartOfRound: true }), /Natural-result save failed/);
@@ -347,7 +347,7 @@ test("recovery preserves saved explosion prefixes and does not extend a boost in
   await recoverNpcDefense(current.actor, current.delivery(), {
     confirmed: true,
     results: "4, 2",
-    note: "Actual explosion checked"
+    note: "Explosion checked"
   });
   assert.equal(rng, 2);
   assert.equal(current.actor.system.defenseBoost.rounds, 6);

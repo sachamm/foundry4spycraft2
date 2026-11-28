@@ -26,7 +26,7 @@ export async function rollCheapShot(actor, options = {}) {
         },
         {
           select: "cheapShotTargetUuid",
-          label: loc`Actual opponent`,
+          label: loc`Opponent`,
           options: [["", loc`Choose opponent`]],
           optionsHtml: raw(
             attackCharacterTargetChoices()
@@ -52,10 +52,10 @@ export async function rollCheapShot(actor, options = {}) {
   }
   const target = await fromUuid(input.cheapShotTargetUuid);
   if (!target || !["agent", "npc"].includes(target.type) || target.uuid === actor.uuid)
-    throw Error(loc`Choose the actual opposing character.`);
+    throw Error(loc`Choose the opposing character.`);
   const item = actor.items.get(input.weaponId);
   if (item?.type !== "weapon" || item.system.equipped !== true || item.system.carried === false || item.system.reserve)
-    throw Error(loc`Choose the actual readied weapon.`);
+    throw Error(loc`Choose the readied weapon.`);
   const opts = await completeCharacterTarget(
     actor,
     item.system,
@@ -95,8 +95,7 @@ export async function rollCheapShot(actor, options = {}) {
 
 export async function validateCheapShotTarget(actor, context, { targetUuid } = {}) {
   if (!context) return;
-  if (targetUuid && targetUuid !== context.targetUuid)
-    throw Error(loc`Cheap Shot must use this attack’s actual opponent.`);
+  if (targetUuid && targetUuid !== context.targetUuid) throw Error(loc`Cheap Shot must use this attack’s opponent.`);
   const target = await fromUuid(context.targetUuid);
   if (
     !target ||
@@ -105,7 +104,7 @@ export async function validateCheapShotTarget(actor, context, { targetUuid } = {
     target.name !== context.targetName ||
     !(target.isOwner || game.user.isGM || target.testUserPermission?.(game.user, "OBSERVER"))
   )
-    throw Error(loc`The actual Cheap Shot opponent changed or is no longer observable.`);
+    throw Error(loc`The Cheap Shot opponent changed or is no longer observable.`);
   const prior = cheapShotRecords({ ...target.system, usagePeriods: target.usagePeriods ?? actor.usagePeriods });
   // Submission Supremacy (p.188): further Cheap Shots in a scene, each with a different penalty.
   const supremacy = actor.system?.activeFeatNames?.includes("Submission Supremacy") === true;

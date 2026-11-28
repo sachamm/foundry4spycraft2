@@ -7,7 +7,7 @@ import { clock, sword, prep } from "./fixtures/feint.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 const flail = (patch = {}) => ({
     ...sword({ meleeFamily: "flail", proficiency: "exoticBlunt", qualities: "", ...patch }),
-    name: "Actual flail"
+    name: "Flail"
   }),
   state = (names = ["Flail Basics", "Fencing Basics"]) => ({
     size: "Medium",
@@ -49,7 +49,7 @@ const flail = (patch = {}) => ({
     attackContext: { attackAction: "standard", missTrickSources: p },
     ...patch
   });
-test("Double Twirl and Remiss require the actual used qualified family/readiness and effective FIN; no name inference or other held weapon substitution", () => {
+test("Double Twirl and Remiss require the used qualified family/readiness and effective FIN; no name inference or other held weapon substitution", () => {
   for (const w of [flail(), sword()]) {
     const p = profile(state(), w).missTrickSources;
     assert.deepEqual(p.sources, [w.system.meleeFamily === "flail" ? "doubleTwirl" : "remiss"]);
@@ -73,7 +73,7 @@ test("Double Twirl and Remiss require the actual used qualified family/readiness
   );
   assert.deepEqual(profile(state(), sword({ sizeHands: "M/2h" })).missTrickSources.sources, []);
 });
-test("only a resolved actual Standard Attack miss without an error can trigger a same-opponent immediate final attack", () => {
+test("only a resolved Standard Attack miss without an error can trigger a same-opponent immediate final attack", () => {
   const s = state(),
     p = profile(s, flail()).missTrickSources,
     c = miss(p);
@@ -242,13 +242,13 @@ function actor(trick = "doubleTwirl") {
   game.messages = [m];
   game.messages.get = id => game.messages.find(m => m.id === id);
   game.actors = [
-    { uuid: "Actor.opponent", type: "npc", isOwner: true, name: "Actual opponent", system: { npcType: "standard" } }
+    { uuid: "Actor.opponent", type: "npc", isOwner: true, name: "Opponent", system: { npcType: "standard" } }
   ];
   game.combats = [];
   return a;
 }
 const request = (trick = "doubleTwirl") => ({ messageId: "miss", ...input({ trick }) });
-test("actual Actor/resource controller supplies one immediate same-weapon/opponent final attack per miss across duplicate clicks for both tricks", async () => {
+test("Actor/resource controller supplies one immediate same-weapon/opponent final attack per miss across duplicate clicks for both tricks", async () => {
   for (const trick of ["doubleTwirl", "remiss"]) {
     const a = actor(trick),
       out = await Promise.allSettled([take(a, request(trick)), take(a, request(trick))]);
@@ -277,7 +277,7 @@ test("unposted failures/cancellation refund only reserved counters; committed po
     assert.equal(!!game.messages[0].flags.spycraft2.missTrickUse, mode === "after");
   }
 });
-test("source, trigger result, actual weapon, current Count and ownership drift reject posting without consuming another opportunity", async () => {
+test("source, trigger result, weapon, current Count and ownership drift reject posting without consuming another opportunity", async () => {
   for (const change of [
     a => (a.system.activeFeatNames = []),
     a => (a.items[0].system.meleeFamily = ""),

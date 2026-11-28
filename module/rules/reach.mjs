@@ -2,7 +2,7 @@ import { loc } from "../i18n.mjs";
 /** Reach (RCH), p.302. Quality distances are feet; prepared character Reach
  * uses squares. Keep the weapon's added distance separate from that base. */
 export function reachIncreaseFeet(qualities = "") {
-  if (typeof qualities !== "string") throw Error(loc`Review the actual Reach weapon qualities.`);
+  if (typeof qualities !== "string") throw Error(loc`Review the Reach weapon qualities.`);
   if (!/\bRCH\b/i.test(qualities)) return 0;
   const entries = [...qualities.matchAll(/\bRCH\b\s*\(([^)]*)\)/gi)],
     rest = qualities.replace(/\bRCH\b\s*\([^)]*\)/gi, "");
@@ -28,7 +28,7 @@ export function reachAttackPlan(
     [trained, ranged, geometryConfirmed, polearmBasics, defensive].some(v => typeof v !== "boolean") ||
     (adjacent !== null && typeof adjacent !== "boolean")
   )
-    throw Error(loc`Review actual Reach training, adjacency and geometry declarations.`);
+    throw Error(loc`Review Reach training, adjacency and geometry declarations.`);
   const listedFeet = reachIncreaseFeet(weapon?.qualities ?? ""),
     polearm = weapon?.meleeFamily === "polearm" && weapon?.proficiency === "exoticEdged" && !ranged,
     waiver = !defensive && !!listedFeet && polearm && polearmBasics;
@@ -56,12 +56,12 @@ export function reachAttackPlan(
         ? [
             loc`Reach (RCH): ${trained ? "+" + listedFeet + loc` ft. with this trained attack` : loc`no extra Reach with this untrained attack`}.`,
             ...(adjacent === null
-              ? [loc`Confirm actual adjacency and legal Reach geometry before rolling.`]
+              ? [loc`Confirm adjacency and legal Reach geometry before rolling.`]
               : !geometryConfirmed
-                ? [loc`The GC must confirm the actual target and legal Reach geometry.`]
+                ? [loc`The GC must confirm the target and legal Reach geometry.`]
                 : []),
             ...(waiver && adjacent === true
-              ? [loc`Polearm Basics: this actual polearm ignores the adjacent-target −5 penalty (p.179).`]
+              ? [loc`Polearm Basics: this polearm ignores the adjacent-target −5 penalty (p.179).`]
               : evidence.attackPenalty
                 ? [loc`Reach: adjacent target, attack −5 (p.302).`]
                 : [])

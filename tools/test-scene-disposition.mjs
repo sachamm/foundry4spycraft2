@@ -19,7 +19,7 @@ const source = (id, direction = 1, extra = {}) => ({
   ...extra
 });
 
-test("only PCs and actual villain roles use temporary disposition effects", () => {
+test("only PCs and villain roles use temporary disposition effects", () => {
   assert.equal(usesSceneDisposition("agent", {}), true);
   assert.equal(usesSceneDisposition("agent", { companionOf: { ownerUuid: "Actor.owner" } }), false);
   assert.equal(usesSceneDisposition("npc", { npcType: "special" }), false);
@@ -61,7 +61,7 @@ test("successive sources cap at two degrees and opposite sources cancel one degr
   assert.equal(state(record, { ...context, actingActorUuid: "Actor.other" }).degree, 0);
 });
 
-test("scene boundaries, exact expiry and explicit early ends remove only their actual source effects", () => {
+test("scene boundaries, exact expiry and explicit early ends remove only their source effects", () => {
   const first = change(null, source("first", 1, { durationSeconds: 5 })),
     record = change(first, source("second", 1));
   assert.equal(state(record, { ...context, worldTime: 104.99 }).degree, 2);

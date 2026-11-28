@@ -53,7 +53,7 @@ export function dispositionSkillPlan(system, key, check, target = null) {
   )
     return {
       ...empty,
-      blockedReason: loc`Confirm the actual disposition target and acting character.`
+      blockedReason: loc`Confirm the disposition target and acting character.`
     };
   if (target.sceneEffects === true) return sceneSkillPlan(system, key, check, target, empty, name);
   if (target.type !== "npc" || target.npcType === "villain")

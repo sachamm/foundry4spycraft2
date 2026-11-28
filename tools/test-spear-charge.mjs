@@ -38,7 +38,7 @@ const make = () => {
     spearChargeMovementCompleted: true
   }),
   attack = (a, patch = {}) => a.rollAttack(a.items[0], { ...input(), ...patch });
-test("actual Spear Charge attack and recorded damage apply -2 attack, +3 threat range and +3 damage once", async () => {
+test("Spear Charge attack and recorded damage apply -2 attack, +3 threat range and +3 damage once", async () => {
   const a = make(),
     normal = a.weaponAttack(a.items[0], opts()),
     m = await attack(a),

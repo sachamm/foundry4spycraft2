@@ -379,7 +379,7 @@ test("Well-Funded does not waive safety, Concentration, unsupported methods or c
   s.activeFeatNames = [];
   assert.match(resolveSkillCheck(s, "bureaucracy", { ...c, error: 5 }, opts).blockedReason, /error range/);
 });
-test("the actual Bribe fixed-result receipt records and freezes the Well-Funded permission; source loss during evaluation blocks posting", async () => {
+test("the Bribe fixed-result receipt records and freezes the Well-Funded permission; source loss during evaluation blocks posting", async () => {
   const a = new SpycraftActor();
   a.system = {
     activeFeatNames: ["Well-Funded"],

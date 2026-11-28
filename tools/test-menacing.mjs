@@ -77,7 +77,7 @@ test("earned Menacing enters with one legal own-turn half action, shares single-
   );
   assert.deepEqual({ speed: s.speed, defense: s.defense.total }, before);
 });
-test("actual sword melee hit earns two separate stress without changing its ordinary attack or weapon damage", async () => {
+test("sword melee hit earns two separate stress without changing its ordinary attack or weapon damage", async () => {
   const a = make(),
     w = a.items[0],
     base = weaponDamage(a.system, w.system),
@@ -145,7 +145,7 @@ test("the historical hit retains its component after stance exit, feat loss or w
   await assert.rejects(a.rollAttack(w, opts()), /owned|changed|weapon/);
   assert.equal(game.messages.length, count);
 });
-test("actual adopted replacement chain shares one original attack root and an unadopted replacement cannot record damage", async () => {
+test("adopted replacement chain shares one original attack root and an unadopted replacement cannot record damage", async () => {
   const a = make(),
     original = await a.rollAttack(a.items[0], opts()),
     c = original.flags.spycraft2,
@@ -281,7 +281,7 @@ test("GC review cannot race a component still recording on this client", async (
   release();
   assert.ok(await pending);
 });
-test("actual ranged attack exits Menacing before RNG and cannot supply stress; cancelling its declaration preserves stance", async () => {
+test("ranged attack exits Menacing before RNG and cannot supply stress; cancelling its declaration preserves stance", async () => {
   const a = make();
   Object.assign(a.items[0].system, { proficiency: "hurled", range: 20, sizeHands: "T/1h" });
   a.system = prep(a.system, a.items);

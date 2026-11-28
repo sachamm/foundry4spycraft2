@@ -53,11 +53,11 @@ export function bullRushDefensePlan(
     Math.abs(bullRushSizeDifference) > 11
   )
     return reject(
-      loc`Name the actual rushing opponent and confirm a legal on-foot targeted Bull Rush, contact in your square and actual Size difference (your Size minus the attacker’s). Mounted/vehicle and intervening-character checks use separate rules.`
+      loc`Name the rushing opponent and confirm a legal on-foot targeted Bull Rush, contact in your square and Size difference (your Size minus the attacker’s). Mounted/vehicle and intervening-character checks use separate rules.`
     );
   if (bullRushSizeDifference > 1)
     return reject(
-      loc`An ordinary Bull Rush cannot target someone more than one Size category larger than the rushing character (p.354); review actual exceptions separately.`
+      loc`An ordinary Bull Rush cannot target someone more than one Size category larger than the rushing character (p.354); review exceptions separately.`
     );
   let stillStanding, ownSize;
   try {
@@ -122,9 +122,9 @@ export function validateBullRushDefenseProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "str"))
-    throw Error(loc`The Bull Rush response attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Bull Rush response attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Bull Rush response, actual Size or Still Standing source changed before posting.`);
+    throw Error(loc`The Bull Rush response, Size or Still Standing source changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

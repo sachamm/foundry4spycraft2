@@ -117,7 +117,7 @@ function actor({ nauseated = false, known = false } = {}) {
     );
   return a;
 }
-test("shared spec requires actual baseline only for unknown Nauseated history, retains prior healthy counts and supports ordinary new-round resets", () => {
+test("shared spec requires baseline only for unknown Nauseated history, retains prior healthy counts and supports ordinary new-round resets", () => {
   assert.equal(finalAttackRoundSpec({ conditionContext: { nauseated: true } }).requiresEpochReceipt, true);
   assert.equal(finalAttackRoundSpec({}).limit, Number.MAX_SAFE_INTEGER);
   for (const stored of [null, [], 3, { epoch: "", used: 0 }, { epoch: "combat:2", used: -1 }])
@@ -145,7 +145,7 @@ test("shared spec requires actual baseline only for unknown Nauseated history, r
     2
   );
 });
-test("first unknown Nauseated use is held without reserving a source or rolling; GC-confirmed actual zero enables one attack", async () => {
+test("first unknown Nauseated use is held without reserving a source or rolling; GC-confirmed zero enables one attack", async () => {
   const a = actor({ nauseated: true });
   assert.equal(await a.take("dartingFinalAttack"), null);
   assert.equal(game.messages.length, 0);
@@ -233,7 +233,7 @@ test("condition/round/count/ownership changes during RNG invalidate the shared r
     assert.equal(a._finalAttackReservation, undefined);
   }
 });
-test("actual attack roots cannot bypass the reserved shared counter, and outcome evidence freezes its period/count/condition", async () => {
+test("attack roots cannot bypass the reserved shared counter, and outcome evidence freezes its period/count/condition", async () => {
   const a = actor({ nauseated: true, known: true });
   await assert.rejects(
     a.rollAttack(a.items[0], {

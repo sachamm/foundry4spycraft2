@@ -368,7 +368,7 @@ export const ActorConditions = Base =>
         input = await systemDialog.input({
           window: { title: loc`Drunk round-start reposition` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`At the start of this round`} <select name="standing"><option value="true">${loc`Standing — roll the five-foot reposition`}</option><option value="false">${loc`Not standing — no reposition this round`}</option></select></label><label><input name="roundStartConfirmed" type="checkbox" /> ${loc`The GC confirms this round-start condition and posture`}</label><p>${loc`Direction 1 points to the top of the scene; 2–8 proceed clockwise. This involuntary movement does not count against allowed movement. The GC resolves the actual position, walls and hazards; recording a roll alone does not move a token.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><label>${loc`At the start of this round`} <select name="standing"><option value="true">${loc`Standing — roll the five-foot reposition`}</option><option value="false">${loc`Not standing — no reposition this round`}</option></select></label><label><input name="roundStartConfirmed" type="checkbox" /> ${loc`The GC confirms this round-start condition and posture`}</label><p>${loc`Direction 1 points to the top of the scene; 2–8 proceed clockwise. This involuntary movement does not count against allowed movement. The GC resolves the position, walls and hazards; recording a roll alone does not move a token.`}</p></div>`
         });
         if (!input) return null;
         input = { ...input, standing: input.standing === "true" ? true : input.standing === "false" ? false : null };
@@ -517,7 +517,7 @@ export const ActorConditions = Base =>
         const answer = await systemDialog.input({
           window: { title: loc`Confirm Drunk reposition` },
           rejectClose: false,
-          content: `${this.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving" ? `<label><input name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its actual resolution`}</label>` : ""}<label><input name="movementConfirmed" type="checkbox" /> ${loc`The GC confirms the recorded five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`}</label>`
+          content: `${this.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving" ? `<label><input name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its resolution`}</label>` : ""}<label><input name="movementConfirmed" type="checkbox" /> ${loc`The GC confirms the recorded five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`}</label>`
         });
         if (!answer) return null;
         input = { ...input, ...answer };
@@ -590,7 +590,7 @@ export const ActorConditions = Base =>
         input = await systemDialog.input({
           window: { title: restKind === "drunk" ? loc`Begin Drunk sleep` : loc`Begin fatigue recovery` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Recovery`} <select name="condition">${available.map(c => `<option value="${c}">${c === "drunk" ? loc`Drunk — 4 full hours asleep` : c === "exhausted" ? loc`Exhausted — 1 full hour asleep` : loc`Fatigued — 8 hours of inactive rest`}</option>`).join("")}</select></label><label><input name="ordinaryRuleConfirmed" type="checkbox" /> ${loc`This condition uses its ordinary recovery rule; any special source restrictions are met`}</label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms the required sleep/rest begins now`}</label>${this.system[restKey]?.completedAt === null ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the tracked rest period from now`}</label>` : ""}<p>${loc`Actual sleep/rest must be confirmed after enough game time has passed. Natural healing is separate.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><label>${loc`Recovery`} <select name="condition">${available.map(c => `<option value="${c}">${c === "drunk" ? loc`Drunk — 4 full hours asleep` : c === "exhausted" ? loc`Exhausted — 1 full hour asleep` : loc`Fatigued — 8 hours of inactive rest`}</option>`).join("")}</select></label><label><input name="ordinaryRuleConfirmed" type="checkbox" /> ${loc`This condition uses its ordinary recovery rule; any special source restrictions are met`}</label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms the required sleep/rest begins now`}</label>${this.system[restKey]?.completedAt === null ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the tracked rest period from now`}</label>` : ""}<p>${loc`Sleep/rest must be confirmed after enough game time has passed. Natural healing is separate.`}</p></div>`
         });
         if (!input) return null;
         input = { ...input, restart: input.restart === true };
@@ -628,7 +628,7 @@ export const ActorConditions = Base =>
         input = await systemDialog.input({
           window: { title: restKind === "drunk" ? loc`Confirm Drunk recovery` : loc`Confirm fatigue recovery` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label><input name="fullRecoveryConfirmed" type="checkbox" /> ${loc`The GC confirms the full required period of actual sleep or inactive rest was completed`}</label><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><label><input name="fullRecoveryConfirmed" type="checkbox" /> ${loc`The GC confirms the full required period of sleep or inactive rest was completed`}</label><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
         });
         if (!input) return null;
       }
@@ -897,7 +897,7 @@ export const ActorConditions = Base =>
         input = await systemDialog.input({
           window: { title: loc`Unconsciousness sleep requirements` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Each applicable new cause receives a frozen 2d4-hour sleep requirement. The GC decides whether another application can affect an already unconscious character (p.340). Existing rolled requirements remain in force.`}</p>${newCauses.map((c, i) => `<label><input name="cause${i}" type="checkbox" checked /> ${loc`${esc(c.label)} — apply a new sleep duration`}</label>`).join("")}${beforeInput?.completedAt === null && !Array.isArray(beforeInput.causeKeys) ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms all current causes were already covered when the earlier tracked sleep began`}</label>` : ""}${beforeInput?.completedAt === null ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the current tracked sleep period from now`}</label>` : ""}<label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms these causes and the beginning or continuation of actual sleep`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Each applicable new cause receives a frozen 2d4-hour sleep requirement. The GC decides whether another application can affect an already unconscious character (p.340). Existing rolled requirements remain in force.`}</p>${newCauses.map((c, i) => `<label><input name="cause${i}" type="checkbox" checked /> ${loc`${esc(c.label)} — apply a new sleep duration`}</label>`).join("")}${beforeInput?.completedAt === null && !Array.isArray(beforeInput.causeKeys) ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms all current causes were already covered when the earlier tracked sleep began`}</label>` : ""}${beforeInput?.completedAt === null ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the current tracked sleep period from now`}</label>` : ""}<label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms these causes and the beginning or continuation of sleep`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -940,7 +940,7 @@ export const ActorConditions = Base =>
         if (!plan.record) throw new Error(loc`All new applicable causes need their sleep rolls.`);
         try {
           await this.update({ "system.mentalLeapSleep": plan.record });
-          const text = loc`Sleep requirements retained: ${plan.record.requirements.map(r => r.requiredHours + " full hours").join("; ")}. Confirm actual sleep for every retained requirement after its deadline.`,
+          const text = loc`Sleep requirements retained: ${plan.record.requirements.map(r => r.requiredHours + " full hours").join("; ")}. Confirm sleep for every retained requirement after its deadline.`,
             message = {
               speaker: ChatMessage.getSpeaker({ actor: this }),
               flags: {
@@ -973,7 +973,7 @@ export const ActorConditions = Base =>
         input = await systemDialog.input({
           window: { title: loc`Confirm full sleep recovery` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options">${requirements.map(r => `<p>${loc`Retained requirement: ${r.requiredHours} full hours asleep.`}</p>`).join("")}<label><input name="fullSleepConfirmed" type="checkbox" /> ${loc`The GC confirms all required actual sleep for every retained requirement was completed`}</label>${sleep && !Array.isArray(sleep.causeKeys) ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms no additional cause was omitted from this earlier sleep record`}</label>` : ""}${sleep?.legacyReviewRequired || (sleep && !Array.isArray(sleep.requirements) && sleep.previousDueAt > sleep.at + sleep.requiredHours * 3600) ? `<label><input name="earlierRequirementsConfirmed" type="checkbox" /> ${loc`The GC reviewed and satisfied all earlier retained sleep requirements`}</label>` : ""}<p>${loc`The game clock must also reach every deadline. Other conditions and health remain separate.`}</p></div>`
+          content: `<div class="spycraft2-roll-options">${requirements.map(r => `<p>${loc`Retained requirement: ${r.requiredHours} full hours asleep.`}</p>`).join("")}<label><input name="fullSleepConfirmed" type="checkbox" /> ${loc`The GC confirms all required sleep for every retained requirement was completed`}</label>${sleep && !Array.isArray(sleep.causeKeys) ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms no additional cause was omitted from this earlier sleep record`}</label>` : ""}${sleep?.legacyReviewRequired || (sleep && !Array.isArray(sleep.requirements) && sleep.previousDueAt > sleep.at + sleep.requiredHours * 3600) ? `<label><input name="earlierRequirementsConfirmed" type="checkbox" /> ${loc`The GC reviewed and satisfied all earlier retained sleep requirements`}</label>` : ""}<p>${loc`The game clock must also reach every deadline. Other conditions and health remain separate.`}</p></div>`
         });
         if (!input) return null;
       }

@@ -69,7 +69,7 @@ export function declaredDCResult(record, { complete = true } = {}) {
   validateDCRecord(record);
   let total = 0;
   for (const [index, rolls] of record.dice.entries()) {
-    if (!Array.isArray(rolls) || !rolls.length) throw Error(loc`Review the actual d12 results for this DC.`);
+    if (!Array.isArray(rolls) || !rolls.length) throw Error(loc`Review the d12 results for this DC.`);
     const die = actionDieTotal(12, rolls, { explodeLow: record.explodeLow });
     if (die.used !== rolls.length || (!die.complete && (complete || index !== record.dice.length - 1)))
       throw Error(loc`Keep each DC die's complete explosion sequence in its original order.`);
@@ -108,7 +108,7 @@ export function declaredDCOutcome(check) {
     check.criticalFailure ||
     !Number.isFinite(check.effectiveTotal)
   )
-    throw Error(loc`Choose the actual skill check with its reserved DC declaration.`);
+    throw Error(loc`Choose the skill check with its reserved DC declaration.`);
   const expected = declaredDCProof(proof, proof);
   if (expected.boost !== proof.boost || expected.dc !== proof.dc)
     throw Error(loc`The check's declared DC changed. Ask the GC to review it.`);

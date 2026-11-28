@@ -14,7 +14,7 @@ export function validateDrainedRoll(context) {
     });
     if (phase === "before") context.drainedPolicy = policy;
     else if (context.drainedPolicy !== policy)
-      throw Error(loc`Drained benefits changed during this roll. Keep the actual dice for GC review.`);
+      throw Error(loc`Drained benefits changed during this roll. Keep the dice for GC review.`);
   }
   if (options.drainedRecovery) {
     const source = options.drainedRecovery,

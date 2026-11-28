@@ -192,7 +192,7 @@ test("all weapons, named skill uses and Knowledge receive the penalty once after
       assert.equal(b.bab, a.bab);
     }
 });
-test("Both Guns Blazing waives only this penalty on actual handgun attacks and skills for an all-handgun declaration, retaining unrelated penalties; mixed scope remains held", () => {
+test("Both Guns Blazing waives only this penalty on handgun attacks and skills for an all-handgun declaration, retaining unrelated penalties; mixed scope remains held", () => {
   const s = {
       ...base(),
       bab: 9,
@@ -369,7 +369,7 @@ test("malformed declaration history never invents an unused choice and explicit 
   assert.equal(a.system.twoWeaponStyle, undefined);
   const audit = await reviewTwoWeapon(a, {
     confirmed: true,
-    resolution: "Verified actual remaining tradeoff and unknown saved history; no extra current-round use"
+    resolution: "Verified remaining tradeoff and unknown saved history; no extra current-round use"
   });
   assert.equal(audit.historyBefore.declarations, 7);
   assert.ok(audit.blockedRounds.includes("combat:2"));

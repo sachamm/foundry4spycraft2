@@ -119,7 +119,7 @@ function actor() {
   writeHook = null;
   return new SpycraftActor();
 }
-test("actual concurrent grants share one mission allowance, spend no dice or Reserves and do not refresh after feat reacquisition", async () => {
+test("concurrent grants share one mission allowance, spend no dice or Reserves and do not refresh after feat reacquisition", async () => {
   const a = actor();
   await Promise.all([a.useWellFunded(input), a.useWellFunded(input)]);
   assert.equal(posts.length, 1);

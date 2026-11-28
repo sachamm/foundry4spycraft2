@@ -15,7 +15,7 @@ const html = hbs.compile(fragment)({
   subplotKindLabel: "Subplot type",
   subplotNotesLabel: "Subplot notes",
   subplotRows: Array.from({ length: 9 }, (_, i) => ({
-    name: `Actual story ${i}`,
+    name: `Story ${i}`,
     notes: "Saved story notes",
     complete: false,
     kinds: [
@@ -25,7 +25,7 @@ const html = hbs.compile(fragment)({
   }))
 });
 for (const width of [264, 480])
-  test(`actual Subplot rows keep their name, type, notes and remove control aligned in a ${width}px column at720px`, async ({
+  test(`Subplot rows keep their name, type, notes and remove control aligned in a ${width}px column at720px`, async ({
     page
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });

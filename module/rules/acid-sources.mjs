@@ -87,9 +87,7 @@ export function acidAttackPlan(
     !whole(suffered) ||
     suffered > damage
   )
-    throw Error(
-      loc`Record a new acid attack with its actual initial damage; do not merge or repeat an earlier attack.`
-    );
+    throw Error(loc`Record a new acid attack with its initial damage; do not merge or repeat an earlier attack.`);
   if (hazards?.acid && !Array.isArray(hazards.acid.sourceIds))
     throw Error(loc`Review the older merged acid history before recording another attack.`);
   const source = {
@@ -159,7 +157,7 @@ export function settleAcidRound(hazards, id, { attempt, suffered, effectsPrevent
   const old = readAcidSource(hazards, id),
     pending = old.roundAttempt;
   if (pending?.state !== "applying" || pending.attempt !== attempt || !whole(suffered) || suffered > pending.net)
-    throw Error(loc`Review this acid round's original application and actual damage before continuing.`);
+    throw Error(loc`Review this acid round's original application and damage before continuing.`);
   const source = {
     ...old,
     suffered: old.suffered + suffered,
@@ -234,7 +232,7 @@ export function reviewAcidSourcePlan(
     !reviewer ||
     !Number.isFinite(at)
   )
-    throw Error(loc`Verify the actual acid totals, timing, injury outcome and review reason.`);
+    throw Error(loc`Verify the acid totals, timing, injury outcome and review reason.`);
   const source = {
     ...old,
     provenSingleAttack,

@@ -6,7 +6,7 @@ import { computeAgent } from "../module/rules/engine.mjs";
 import { checkBurrowMaterial } from "../module/apps/burrow-material.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 const state = strength => ({ originEffects: [{ qualityKey: "burrow" }], abilities: { str: { value: strength } } });
-test("Burrow uses rounded-up half of the actual Strength score for every boundary and never permits Run actions", () => {
+test("Burrow uses rounded-up half of the Strength score for every boundary and never permits Run actions", () => {
   for (let strength = 0; strength <= 60; strength++) {
     const s = state(strength),
       cap = burrowCapabilities(s);

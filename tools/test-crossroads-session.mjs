@@ -22,7 +22,7 @@ const review = (s, eligibleTitle) =>
   reviewPlan(s, {
     id: "review",
     eligibleTitle,
-    note: "Actual title timing checked",
+    note: "Title timing checked",
     reviewerId: "gc",
     confirmed: true
   });
@@ -79,7 +79,7 @@ function prepare(s, config = cfg, feats = [bold]) {
     config
   );
 }
-test("actual prepared Fortune d12 keeps the previous title this session and adds the new title once next session", () => {
+test("prepared Fortune d12 keeps the previous title this session and adds the new title once next session", () => {
   const s = source();
   s.sessionDiceReset = reset("seasoned");
   let p = prepare(s);
@@ -95,7 +95,7 @@ test("actual prepared Fortune d12 keeps the previous title this session and adds
   assert.equal(nextSessionStartingDice(p), 8);
   assert.equal(p.crossroadsSession.needsReview, false);
 });
-test("only an actual original d12 doubles title dice, while Personal Lieutenant stays fixed at one", () => {
+test("only an original d12 doubles title dice, while Personal Lieutenant stays fixed at one", () => {
   const config = {
     ...cfg,
     tables: { ...cfg.tables, levels: { ...cfg.tables.levels, 20: { ...cfg.tables.levels[20], actionDie: 12 } } }

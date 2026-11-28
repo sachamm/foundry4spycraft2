@@ -91,7 +91,7 @@ export async function settleCombatPersuasion(npc, message, { combat = game.comba
   const check = message?.flags?.spycraft2,
     binding = check?.combatPersuasion;
   if (binding?.npcUuid !== npc.uuid || !message.rolls?.length)
-    throw Error(loc`Choose the actual check recorded for this NPC's persuasion attempt.`);
+    throw Error(loc`Choose the check recorded for this NPC's persuasion attempt.`);
   const actor = fromUuidSync(check.actorUuid),
     record = recordOf(npc, combat),
     claim = record?.attempts?.[persuasionKey(binding.side)];

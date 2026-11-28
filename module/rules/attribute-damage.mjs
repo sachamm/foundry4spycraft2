@@ -128,7 +128,7 @@ export function attributeDamagePlan(
     (floor !== null && !Number.isSafeInteger(floor)) ||
     !time(worldTime)
   )
-    throw new Error(loc`Confirm a named attribute-damage event, kind, amount and actual time with the GC.`);
+    throw new Error(loc`Confirm a named attribute-damage event, kind, amount and time with the GC.`);
   const existing = state.record.events.find(e => e.id === id);
   if (existing) {
     const original = Object.fromEntries(Object.keys(request).map(k => [k, existing[k]]));
@@ -141,8 +141,7 @@ export function attributeDamagePlan(
       loc`This mission’s attribute recovery is already settled. Begin the next mission before recording new damage.`
     );
   const before = system.abilities?.[ability]?.value;
-  if (!Number.isSafeInteger(before))
-    throw new Error(loc`Review the actual current attribute score before applying damage.`);
+  if (!Number.isSafeInteger(before)) throw new Error(loc`Review the current attribute score before applying damage.`);
   const resistance = ability === "cha" ? notTheFaceCharismaResistance(system) : 0,
     net = Math.max(0, amount - resistance),
     applied = floor === null ? net : Math.min(net, Math.max(0, before - floor)),
@@ -168,7 +167,7 @@ export function attributeMissionRecoveryPlan(system, { id, missionId, confirmed 
   const state = ready(system),
     current = currentMission(system);
   if (confirmed !== true || !text(id) || missionId !== current || !time(worldTime))
-    throw new Error(loc`Confirm the actual current mission has ended and review the recovery time.`);
+    throw new Error(loc`Confirm the current mission has ended and review the recovery time.`);
   const existing = state.record.recoveries.find(r => r.id === id);
   if (existing) {
     if (existing.missionId !== missionId)
@@ -220,7 +219,7 @@ export function attributeDamageCorrectionPlan(system, { id, eventId, reason, con
     !time(worldTime) ||
     worldTime < event.worldTime
   )
-    throw new Error(loc`Confirm the actual erroneous attribute-damage source and explain its correction.`);
+    throw new Error(loc`Confirm the erroneous attribute-damage source and explain its correction.`);
   const existing = state.record.recoveries.find(r => r.id === id);
   if (existing) {
     if (existing.kind !== "correction" || existing.eventId !== eventId || existing.reason !== reason)

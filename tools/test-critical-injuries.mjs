@@ -163,7 +163,7 @@ function actor(guts = false) {
     }
   };
 }
-test("actual injury workflow freezes the original roll, survives duplicates and concurrent requests, and never changes health or action dice", async () => {
+test("injury workflow freezes the original roll, survives duplicates and concurrent requests, and never changes health or action dice", async () => {
   const a = actor(true);
   const [one, two] = await Promise.all([rollCriticalInjury(a, input()), rollCriticalInjury(a, input())]);
   assert.equal(draws, 1);

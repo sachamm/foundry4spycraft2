@@ -22,7 +22,7 @@ export function validateAccurizedWeaponProof(actor, proof, context = {}) {
       operatingProficiency
     });
   if (stable(current) !== stable(proof))
-    throw Error(loc`The Accurized weapon source, actual operating proficiency or valid Aim changed before posting.`);
+    throw Error(loc`The Accurized weapon source, operating proficiency or valid Aim changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

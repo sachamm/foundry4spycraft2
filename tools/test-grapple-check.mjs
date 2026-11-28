@@ -42,7 +42,7 @@ test("Grapple is a named Athletics check", () => {
   assert.deepEqual(grappleSkillChecks("notice", []), []);
 });
 
-test("second-opponent, Mute and converted-damage penalties reach actual skill planning without double-counting a second hold", () => {
+test("second-opponent, Mute and converted-damage penalties reach skill planning without double-counting a second hold", () => {
   const system = state([]),
     base = roll(system).total;
   assert.equal(roll(system, { grappleSecondOpponent: true }).total, base - 4);
@@ -60,7 +60,7 @@ test("second-opponent, Mute and converted-damage penalties reach actual skill pl
   assert.equal(grappleCheckPlan(system, "notice", { id: "awareness" }, { grappleHoldingTwo: true }).bonuses.length, 0);
 });
 
-test("grapple conversion uses actual Bludgeon or readied Club Basics waivers and rejects missing or two-handed weapons", () => {
+test("grapple conversion uses Bludgeon or readied Club Basics waivers and rejects missing or two-handed weapons", () => {
   const plain = state([]),
     bludgeon = state(["Bludgeon"]),
     input = { grappleDamageConversion: true };

@@ -58,7 +58,7 @@ test("the library contains the twenty core roles as reusable, private NPC actors
   }
 });
 
-test("every profile resolves under the actual NPC calculator at all twenty Threat Levels", () => {
+test("every profile resolves under the NPC calculator at all twenty Threat Levels", () => {
   for (const doc of pack.docs) {
     let originalXP;
     for (let tl = 1; tl <= 20; tl++) {

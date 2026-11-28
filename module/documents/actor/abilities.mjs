@@ -174,7 +174,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review saved uses: ${spec.name}` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview ? loc`This use history needs verification.` : loc`Review the actual uses already resolved, including uses handled at the table or through other controls.`} Confirm the actual uses already spent in the current ${esc(spec.period)}. No unused allowance is assumed. Current source allowance: ${esc(spec.limitLabel ?? String(spec.limit))}.`}</p><details><summary>${loc`Saved record for review`}</summary><pre>${esc(JSON.stringify(this.system.resourceUses?.[id]) ?? "missing")}</pre></details><label>${loc`Uses already spent`} <input name="used" type="number" min="0" step="1" required /></label><label>${loc`Reason / source of corrected history`} <input name="reason" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`This is the GC-confirmed count for the current period`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview ? loc`This use history needs verification.` : loc`Review the uses already resolved, including uses handled at the table or through other controls.`} Confirm the uses already spent in the current ${esc(spec.period)}. No unused allowance is assumed. Current source allowance: ${esc(spec.limitLabel ?? String(spec.limit))}.`}</p><details><summary>${loc`Saved record for review`}</summary><pre>${esc(JSON.stringify(this.system.resourceUses?.[id]) ?? "missing")}</pre></details><label>${loc`Uses already spent`} <input name="used" type="number" min="0" step="1" required /></label><label>${loc`Reason / source of corrected history`} <input name="reason" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`This is the GC-confirmed count for the current period`}</label></div>`
         });
         if (!input) return null;
       }
@@ -588,7 +588,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Improved Fortune teammates` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Choose actual Pointman teammates. Their Improved Fortune combines with your own, up to +3 starting action dice. Current dice are not refilled by changing this list.`}</p>${candidates.map(actor => `<label><input type="checkbox" name="ally_${actor.id}" ${this.system.fortuneTeammateIds?.includes(actor.id) ? "checked" : ""} /> ${loc`${esc(actor.name)} (Pointman ${pointmanLevel(actor)})`}</label>`).join("")}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`These characters are teammates who provide Improved Fortune`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Choose Pointman teammates. Their Improved Fortune combines with your own, up to +3 starting action dice. Current dice are not refilled by changing this list.`}</p>${candidates.map(actor => `<label><input type="checkbox" name="ally_${actor.id}" ${this.system.fortuneTeammateIds?.includes(actor.id) ? "checked" : ""} /> ${loc`${esc(actor.name)} (Pointman ${pointmanLevel(actor)})`}</label>`).join("")}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`These characters are teammates who provide Improved Fortune`}</label></div>`
         });
         if (!input) return null;
         input.ids = candidates.filter(actor => input[`ally_${actor.id}`]).map(actor => actor.id);
@@ -598,7 +598,7 @@ export const ActorAbilities = Base =>
         input.ids.some(id => !candidates.some(actor => actor.id === id)) ||
         (input.ids.length && !input.teammatesConfirmed)
       )
-        return refuse(loc`Choose actual qualifying teammates and confirm their team membership.`);
+        return refuse(loc`Choose qualifying teammates and confirm their team membership.`);
       return this.update({ "system.fortuneTeammateIds": [...new Set(input.ids)] });
     }
 
@@ -1384,7 +1384,7 @@ export const ActorAbilities = Base =>
       const key = woundEventKey(input.eventRef);
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Error(loc`Only the GC may record this wound loss.`);
-        if (input.confirmed !== true) throw new Error(loc`Confirm the actual wound-loss event.`);
+        if (input.confirmed !== true) throw new Error(loc`Confirm the wound-loss event.`);
         const existing = recordedWoundEvent(this.flags?.spycraft2?.woundEvents?.[key], {
           ...input,
           opponentAttack: input.opponentAttack ?? false,
@@ -1395,7 +1395,7 @@ export const ActorAbilities = Base =>
           return existing;
         }
         if (state() !== expected)
-          throw new Error(loc`Wounds, source, allowance or usage period changed. Review the actual event again.`);
+          throw new Error(loc`Wounds, source, allowance or usage period changed. Review the event again.`);
         const spec = adrenalineSource(this.system),
           status = resourceStatus(spec, this.system.resourceUses, this.usagePeriods),
           id = foundry.utils.randomID(),

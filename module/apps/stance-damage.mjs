@@ -155,7 +155,7 @@ function recorded(actor, facts) {
   if (found.length > 1) throw Error(loc`Multiple stance damage receipts for this attack require GC review.`);
   const receipt = found[0];
   if (receipt && !validAlias(actor, receipt, facts))
-    throw Error(loc`The existing stance component does not match its actual recorded attack.`);
+    throw Error(loc`The existing stance component does not match its recorded attack.`);
   return receipt ?? null;
 }
 function validateReceipt(actor, m, p) {
@@ -293,9 +293,7 @@ export function settleMenacingDamage(actor, message, input = {}) {
 }
 export async function reviewStanceDamage(actor, { reservationId, confirmed = false } = {}) {
   if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
-    throw Error(
-      loc`The owning GC must review the actual stance component and check every client for a posted receipt.`
-    );
+    throw Error(loc`The owning GC must review the stance component and check every client for a posted receipt.`);
   return queueRuleState(actor, async () => {
     const rows = stanceDamageUseRows(actor),
       use = rows.find(r => r.reservationId === reservationId && !r.receiptUuid);
@@ -337,7 +335,7 @@ export async function manageStanceDamage(actor, input = {}, options = {}) {
       window: { title },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Confirm and finish the actual melee hit in chat first. Record its additional fixed 2 damage once. Resolve the component’s defenses and health separately; stress ignores DR but retains applicable stress resistance. No action die can increase this fixed component.`}</p><label>${loc`Operation`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Confirm and finish the melee hit in chat first. Record its additional fixed 2 damage once. Resolve the component’s defenses and health separately; stress ignores DR but retains applicable stress resistance. No action die can increase this fixed component.`}</p><label>${loc`Operation`} <select name="operation">` +
         eligible
           .map(
             ({ m, p }, i) =>

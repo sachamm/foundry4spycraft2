@@ -145,7 +145,7 @@ function criticalRefusal(check, actor) {
 /** Pay for an NPC's confirmed threat from the GC pool and record the critical on its card. */
 export async function gcActivateThreat(message, actor, options = {}) {
   if (!game.user?.isGM || actor?.type !== "npc" || !actor.isOwner || message.flags?.spycraft2?.actorUuid !== actor.uuid)
-    throw Error(loc`The GC activates the actual NPC's own confirmed threat.`);
+    throw Error(loc`The GC activates the NPC's own confirmed threat.`);
   assertDamageNotStarted(actor, message, { allowCover: true });
   if (message.flags?.spycraft2?.npcDefensePending)
     throw Error(loc`Finish the NPC Defense decision before activating a critical hit.`);

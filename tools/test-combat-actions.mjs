@@ -63,7 +63,7 @@ test("opening crowd limits use the target's Size relative to the acting grappler
   for (const otherGrapplers of [-1, NaN, "1", 1.5])
     assert.throws(
       () => grappleOpeningContext({ size: "Medium" }, { size: "Medium" }, { ...options, otherGrapplers }),
-      /actual number/
+      /number/
     );
   for (const difference of [undefined, NaN, "1", 0.5]) assert.throws(() => grapplerLimit(difference), /whole Size/);
 });

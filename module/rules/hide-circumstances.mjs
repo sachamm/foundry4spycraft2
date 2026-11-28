@@ -28,11 +28,11 @@ export function hideCircumstancePlan(
     hideAreaPeople < 0
   )
     return reject(
-      loc`The GC must confirm the actual people in this 30-ft. × 30-ft. area, apparent hiding place and observer/distraction circumstances.`
+      loc`The GC must confirm the people in this 30-ft. × 30-ft. area, apparent hiding place and observer/distraction circumstances.`
     );
   if (hideLocationKnown && !hideDistractionOpportunity)
     return reject(
-      loc`An observer who knows your location must have an actual distraction opportunity before you can escape detection with Hide (p.161), including with Ghost Supremacy.`
+      loc`An observer who knows your location must have a distraction opportunity before you can escape detection with Hide (p.161), including with Ghost Supremacy.`
     );
   const sources = [];
   if (!hideApparentPlace) {
@@ -61,12 +61,10 @@ export function hideCircumstancePlan(
     baseAbility,
     blockedReason: "",
     notes: [
-      loc`GC-confirmed Hide area: ${hideAreaPeople} people in 30 ft. × 30 ft.; normal key attribute ${baseAbility.toUpperCase()} (p.161), before any actual attribute substitution.`,
+      loc`GC-confirmed Hide area: ${hideAreaPeople} people in 30 ft. × 30 ft.; normal key attribute ${baseAbility.toUpperCase()} (p.161), before any attribute substitution.`,
       ...(sources.length ? [loc`Ghost Supremacy permits this check without an apparent hiding place (p.195).`] : []),
       ...(hideLocationKnown
-        ? [
-            loc`The observer knows your location; the GC confirms an actual opportunity to duck away while distracted (p.161).`
-          ]
+        ? [loc`The observer knows your location; the GC confirms an opportunity to duck away while distracted (p.161).`]
         : []),
       loc`Resolve the opposed observer result and any gained/lost hidden state separately.`
     ]
@@ -97,7 +95,7 @@ export function validateHideCircumstanceProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : proof.baseAbility))
-    throw Error(loc`The Hide key attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Hide key attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
     throw Error(loc`The Hide circumstances or qualified Ghost Supremacy source changed before posting.`);
 }

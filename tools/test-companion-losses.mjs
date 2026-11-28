@@ -127,14 +127,14 @@ test("duplicate and concurrent companion death clicks charge once, retain the li
   assert.equal(owner.system.reputation, 23);
 });
 
-test("freelance companion loss uses current owner level and actual Net Worth, without touching Reputation", async () => {
+test("freelance companion loss uses current owner level and Net Worth, without touching Reputation", async () => {
   const { owner, companion } = setup({ freelance: true, feat: "Animal Partner" });
   await recordCompanionDeath(owner, companion.uuid);
   assert.equal(owner.system.netWorth, 650000);
   assert.equal(owner.system.reputation, 30);
 });
 
-test("the actual Undo action restores only the original balance and loss, retaining later unrelated edits", async () => {
+test("the Undo action restores only the original balance and loss, retaining later unrelated edits", async () => {
   const { owner, companion } = setup();
   const note = await recordCompanionDeath(owner, companion.uuid);
   owner.system.notes = "Unrelated later edit";
@@ -165,7 +165,7 @@ test("an uncertain debit stays blocked across missions, including after the comp
   assert.equal(owner.system.reputation, 30);
 });
 
-test("a lost charge response retains its actual debit and cannot be charged again", async () => {
+test("a lost charge response retains its debit and cannot be charged again", async () => {
   const { owner, companion } = setup();
   owner.failAfter = change => Object.hasOwn(change, "system.reputation");
   await recordCompanionDeath(owner, companion.uuid);
@@ -192,7 +192,7 @@ test("a failed loss intent or Undo post never causes an automatic second debit",
   assert.equal(messages.length, 0);
 });
 
-test("the GC resolves a pending charge with an explicit actual balance and can Undo that correction", async () => {
+test("the GC resolves a pending charge with an explicit balance and can Undo that correction", async () => {
   const { owner, companion, key } = setup();
   owner.failBefore = change => Object.hasOwn(change, "system.reputation");
   await assert.rejects(recordCompanionDeath(owner, companion.uuid));
@@ -261,22 +261,22 @@ test("loss plans reject invalid owner links, balances and GC corrections rather 
   };
   assert.throws(
     () => companionLossPlan(owner.system, { ownerUuid: "wrong", feat: "Personal Lieutenant" }, options),
-    /actual owner/
+    /owner/
   );
   assert.throws(
     () => companionLossPlan({ ...owner.system, reputation: NaN }, companion.system.companionOf, options),
-    /actual balance/
+    /balance/
   );
   const record = companionLossPlan(owner.system, companion.system.companionOf, options);
   assert.equal(companionLossStatus(record, "mission2").replacementAvailable, false);
   assert.throws(
     () => reviewCompanionLossPlan(record, { outcome: "charged", balance: 23, note: "", reviewer: "gc", at: 1 }),
-    /actual present balance/
+    /present balance/
   );
   assert.equal(companionLossStatus({ ...record, state: "charged" }, "mission2").replacementAvailable, true);
 });
 
-test("a created companion with a lost creation response blocks retries until the GC binds its actual actor", async () => {
+test("a created companion with a lost creation response blocks retries until the GC binds its actor", async () => {
   const { owner, companion } = setup();
   await recordCompanionDeath(owner, companion.uuid);
   currentMission = "mission2";
@@ -290,7 +290,7 @@ test("a created companion with a lost creation response blocks retries until the
   assert.equal(actors.length, 3);
   assert.equal(await createCompanion(owner, "Personal Lieutenant"), false);
   input = () => ({ notCreated: true, note: "Wrong assumption" });
-  await assert.rejects(reviewCompanionCreation(owner), /actual companion/);
+  await assert.rejects(reviewCompanionCreation(owner), /companion/);
   input = () => ({ actorUuid: actors[2].uuid, note: "Found the character from the original creation attempt" });
   await reviewCompanionCreation(owner);
   assert.equal(owner.flags.spycraft2.companionCreation.state, "created");

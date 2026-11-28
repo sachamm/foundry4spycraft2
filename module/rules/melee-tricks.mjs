@@ -173,12 +173,12 @@ export function meleeTrickPlan(
     held.requiredHands !== grip.required
   )
     throw Error(
-      loc`${d.source} requires its earned ${d.feat} feat and this actual readied ${d.weaponLabel} with a legal grip.`
+      loc`${d.source} requires its earned ${d.feat} feat and this readied ${d.weaponLabel} with a legal grip.`
     );
   if (trick === "threadNeedle" && (typeof targetUuid !== "string" || !targetUuid || targetUuid.startsWith("manual:")))
-    throw Error(loc`Thread the Needle requires its actual observed character target.`);
+    throw Error(loc`Thread the Needle requires its observed character target.`);
   if (trick === "fend" && !validFendTiming(fendTiming))
-    throw Error(loc`Declare Fend with the actual active participant or out-of-combat world time.`);
+    throw Error(loc`Declare Fend with the active participant or out-of-combat world time.`);
   const movement = trick === "spearCharge" ? spearChargeMovementPlan(system, spearChargeMovement ?? {}) : null;
   return {
     version: 1,
@@ -257,7 +257,7 @@ export function validateMeleeTrickProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? actor.items?.find?.(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.uuid !== weaponUuid)
-    throw Error(loc`The actual owned melee trick weapon changed.`);
+    throw Error(loc`The owned melee trick weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -295,7 +295,7 @@ export function validateMeleeTrickProof(
     stable(meleeTrickSourceFacts(p.meleeTrick)) !== stable(meleeTrickSourceFacts(proof)) ||
     (proof.grantedQuality && p.effectiveQualities !== weaponQualities)
   )
-    throw Error(loc`The actual melee trick, qualified source, readied weapon, grip or target changed before posting.`);
+    throw Error(loc`The melee trick, qualified source, readied weapon, grip or target changed before posting.`);
 }
 
 /** Local derived view only; never edits the source Item or accepts arbitrary qualities. */
@@ -365,7 +365,7 @@ rollPipeline.register({
         fendTiming: options.fendTiming
       });
       if (plan && plans.meleeTradeoff && plan.targetUuid !== plans.meleeTradeoff.targetUuid)
-        throw Error(loc`Use the same actual target for this melee feat trick and All-out Attack.`);
+        throw Error(loc`Use the same target for this melee feat trick and All-out Attack.`);
     } catch (error) {
       review = error.message;
     }

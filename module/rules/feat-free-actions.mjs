@@ -116,7 +116,7 @@ function roundActionPlan(
   if (d.totalDefense && !totalDefenseState(system).active)
     throw new Error(loc`Weather the Storm works while you benefit from Total Defense.`);
   if (confirmed !== true || typeof description !== "string" || !description.trim() || description.length > 1000)
-    throw new Error(loc`Describe the actual legal action and confirm its circumstances with the GC.`);
+    throw new Error(loc`Describe the legal action and confirm its circumstances with the GC.`);
   return {
     version: 1,
     source: d.label ?? d.feat,
@@ -177,7 +177,7 @@ export function featFreeActionPlan(
   )
     throw new Error(loc`Refresh forfeited this round’s chance to act.`);
   if (confirmed !== true || typeof description !== "string" || !description.trim() || description.length > 1000)
-    throw new Error(loc`Describe the actual legal action and confirm its circumstances with the GC.`);
+    throw new Error(loc`Describe the legal action and confirm its circumstances with the GC.`);
   if (source === "quickDraw" && !Object.hasOwn(QUICK_DRAW_ACTIONS, action))
     throw new Error(loc`Quick Draw permits only Draw Weapon, Holster Weapon, Pick Up Weapon or Reload.`);
   if (source === "surgeOfSpeed" && (action !== "nonAttackHalfAction" || nonAttackHalfActionConfirmed !== true))

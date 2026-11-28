@@ -263,7 +263,7 @@ export async function recoverShare(source, ability, input, ask) {
         !["consume", "finish"].includes(input.action) ||
         !String(input.note ?? "").trim()
       )
-        throw Error(loc`Review the unchanged selection, actual recipient history and GC note.`);
+        throw Error(loc`Review the unchanged selection, recipient history and GC note.`);
       claim = {
         ...claim,
         recovery: { note: String(input.note).trim(), reviewerId: game.user.id, action: input.action }

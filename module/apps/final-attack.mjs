@@ -57,7 +57,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
         )
         .join(
           ""
-        )}</select></label><label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label><label>${loc`Review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC checked the actual results and confirms this resolution`}</label></div>`
+        )}</select></label><label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label><label>${loc`Review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC checked the results and confirms this resolution`}</label></div>`
     });
     if (!input) return null;
   }
@@ -72,7 +72,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
       !input.note.trim() ||
       !["consumed", "unused"].includes(input.resolution)
     )
-      throw new Error(loc`Confirm the actual attack outcome and add a review note.`);
+      throw new Error(loc`Confirm the attack outcome and add a review note.`);
     if (
       !expected?.id ||
       !expected.source ||
@@ -126,7 +126,7 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
     if (!message) throw new Error(loc`The final attack was cancelled before posting.`);
     const recorded = posted();
     if (!message.uuid || !recorded || recorded.uuid !== message.uuid)
-      throw new Error(loc`The final attack did not post an actual recorded result.`);
+      throw new Error(loc`The final attack did not post a recorded result.`);
     return recorded;
   } catch (error) {
     const message = posted();

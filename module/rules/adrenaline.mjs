@@ -39,9 +39,7 @@ export function recordedWoundEvent(record, { actorUuid, eventRef, loss, cause, o
     typeof record.granted === "boolean";
   if (!valid) throw new Error(loc`The saved wound event needs GC review before it can be used again.`);
   if (record.loss !== loss || record.cause !== cause || record.opponentAttack !== opponentAttack)
-    throw new Error(
-      loc`This event reference already records different wound loss. Use the actual unique event reference.`
-    );
+    throw new Error(loc`This event reference already records different wound loss. Use the unique event reference.`);
   return record;
 }
 /** p.81: one grant per actual eligible wound-loss event, bounded by starting dice per session. */
@@ -61,9 +59,9 @@ export function adrenalineWoundPlan(
     !Number.isSafeInteger(loss) ||
     loss < 1
   )
-    throw new Error(loc`Confirm one actual event and its final positive whole wound loss after defenses.`);
+    throw new Error(loc`Confirm one event and its final positive whole wound loss after defenses.`);
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(before - loss))
-    throw new Error(loc`Review the character’s actual wound balance.`);
+    throw new Error(loc`Review the character’s wound balance.`);
   const session = String(periods?.session ?? "initial");
   if (
     !Number.isSafeInteger(source.limit) ||

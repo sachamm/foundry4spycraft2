@@ -1510,7 +1510,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           ? loc`Standard Subplot`
           : loc`Review Subplot type`,
       kinds: [
-        { value: "", label: loc`Choose actual Subplot type` },
+        { value: "", label: loc`Choose Subplot type` },
         { value: "standard", label: loc`Standard Subplot` },
         ...(row.kind && row.kind !== "standard" && !Object.hasOwn(cfg.tables.crossroads, row.kind)
           ? [{ value: row.kind, label: loc`${row.kind} — review saved type` }]

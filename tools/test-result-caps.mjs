@@ -143,7 +143,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual fixed-check chat records the modified cap and correctly caps a non-Triumph result at sixty-five", async () => {
+test("fixed-check chat records the modified cap and correctly caps a non-Triumph result at sixty-five", async () => {
   const a = new SpycraftActor(),
     m = await a.rollSkill("analysis", "int", {
       gearStatus: "available",

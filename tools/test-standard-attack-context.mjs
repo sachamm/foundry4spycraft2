@@ -72,7 +72,7 @@ test("ordinary Standard Attack benefits apply once to final/Disarm contexts with
   assert.equal(trained.stance.aimBonus, 2);
   assert.equal(trained.stance.braceBonus, 1);
 });
-test("target and sensory declarations preserve real conditions; false extra-blindness cannot remove an actual blinded source", () => {
+test("target and sensory declarations preserve real conditions; false extra-blindness cannot remove a blinded source", () => {
   const s = system();
   s.conditionContext.blinded = true;
   const p = weaponAttack(s, weapon, cfg, "agent", {

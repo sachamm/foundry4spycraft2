@@ -31,7 +31,7 @@ const resolve = (s, key, id, extra = {}) =>
     cfg.skills[key].checks.find(c => c.id === id),
     { ...opts, ...extra }
   );
-test("Paranoid morale bonus requires the actual named surprise use and player/special role", () => {
+test("Paranoid morale bonus requires the named surprise use and player/special role", () => {
   for (const npcType of [undefined, "standard", "special", "villain"]) {
     const s = { ...state(), npcType };
     for (const [key, id] of [
@@ -100,7 +100,7 @@ test("the surprise bonus uses ordinary morale stacking and does not affect non-s
   s.skillTotals.blend.bonusEntries = [{ type: "morale", value: 5 }];
   assert.equal(resolve(s, "blend", "stealth", { surprise: true }).total, normal);
 });
-test("actual NPC skill path applies role-scoped surprise and shared Shaken/social penalties with saved check evidence", async () => {
+test("NPC skill path applies role-scoped surprise and shared Shaken/social penalties with saved check evidence", async () => {
   globalThis.CONFIG = { SPYCRAFT: cfg };
   globalThis.game = { user: { isGM: true, id: "gc" } };
   const actor = {
@@ -125,7 +125,7 @@ test("actual NPC skill path applies role-scoped surprise and shared Shaken/socia
   await assert.rejects(rollNpcSkill(actor, { key: "impress", surprise: true }), /Blend\/Stealth/);
 });
 
-test("the actual PC roll forwards campaign evidence and guards both adding and removing campaign effects before posting", async () => {
+test("the PC roll forwards campaign evidence and guards both adding and removing campaign effects before posting", async () => {
   globalThis.Actor = class {
     constructor() {
       this.system = state();

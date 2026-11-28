@@ -67,7 +67,7 @@ function fixture() {
   globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : messages.find(m => m.uuid === uuid));
   const input = {
     id: "stress-event",
-    source: "Actual stress save",
+    source: "Stress save",
     levels: 1,
     confirmed: true,
     retained: [],
@@ -99,7 +99,7 @@ function fixture() {
   return { actor, input, notes, messages, post };
 }
 
-test("actual Drained writes survive lost update responses without deleting the original build or unrelated uses", async () => {
+test("Drained writes survive lost update responses without deleting the original build or unrelated uses", async () => {
   const { actor, input, notes } = fixture(),
     original = structuredClone(actor.system.progression);
   actor.updateHook = async patch => {

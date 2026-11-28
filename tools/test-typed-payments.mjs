@@ -304,7 +304,7 @@ test("a failed pre-commit health write does not subtract an unrelated coincident
   assert.equal(a.system.bonusActionDice.mp.remaining, 4);
   assert.equal(a.flags.spycraft2?.healingReceipt, undefined);
 });
-test("a healing receipt that commits before the post reports failure retains the actual healing and one payment", async () => {
+test("a healing receipt that commits before the post reports failure retains the healing and one payment", async () => {
   const a = actor();
   postFailure = "after";
   const r = await heal(a);
@@ -332,7 +332,7 @@ test("failed health restoration keeps payment spent, blocks more dice use and re
   game.user.isGM = true;
   await a.reviewActionDiceSettlement({
     balance: 3,
-    resolution: "Verified actual healing; retained the paid die",
+    resolution: "Verified healing; retained the paid die",
     healthReviewed: true
   });
   assert.equal(a.flags.spycraft2.actionDiceSettlementReview.needsReview, false);
@@ -1059,7 +1059,7 @@ test("source, scene and no-action changes while the die rolls cannot leave an Ea
     assert.equal(a.system.resourceUses.eagleEye, undefined);
   }
 });
-test("Eagle Eye uncertain effect rollback holds its paid die/use and preserves the actual range effect for reviewed settlement", async () => {
+test("Eagle Eye uncertain effect rollback holds its paid die/use and preserves the range effect for reviewed settlement", async () => {
   const a = eagleActor(),
     update = a.update.bind(a);
   a.update = async patch => {
@@ -1075,7 +1075,7 @@ test("Eagle Eye uncertain effect rollback holds its paid die/use and preserves t
   await a.reviewActionDiceSettlement({
     balance: 3,
     healthReviewed: true,
-    resolution: "Verified and retained actual range effect, die and use"
+    resolution: "Verified and retained range effect, die and use"
   });
   assert.equal(a.system.eagleEyeBoost.rangeIncrease, 30);
   assert.equal(a.system.resourceUses.eagleEye.used, 1);
@@ -2080,7 +2080,7 @@ test("failed Shaken healing and Refresh posts restore both selected wallets and 
         assert.equal(a.system.refreshAction.state, fail === "before" ? "waiting" : "completed");
     }
 });
-test("uncertain Shaken healing restoration holds every selected balance and preserves the actual health for GC review", async () => {
+test("uncertain Shaken healing restoration holds every selected balance and preserves the health for GC review", async () => {
   const a = actor();
   a.system.conditionContext.shakenGrade = 3;
   a.system.bonusActionDice.mp.remaining = 1;
@@ -2209,7 +2209,7 @@ test("critical split contributions must equal the final cost, use valid sources 
     assert.equal(m.flags.spycraft2.criticalSuccess, undefined);
   }
 });
-test("separate critical base/fee sources keep the actual source allocations and do not charge another actor’s named pool", async () => {
+test("separate critical base/fee sources keep the source allocations and do not charge another actor’s named pool", async () => {
   const a = actor(),
     m = criticalMessage(a);
   a.system.conditionContext.shakenGrade = 3;
@@ -3037,7 +3037,7 @@ test("split Generous and own boost fees remain once per check in either payment 
     assert.equal(formulas.length, 2);
   }
 });
-test("failed split boost and Generous receipts restore all actual fee wallets while committed results retain their debits", async () => {
+test("failed split boost and Generous receipts restore all fee wallets while committed results retain their debits", async () => {
   for (const workflow of ["boost", "generous"])
     for (const fail of ["before", "after"]) {
       const f = generousFixture({ fail });
@@ -3217,7 +3217,7 @@ test("mixed healing caps the combined gain once at the current maximum without c
   assert.equal(a.system.wounds.value, 4);
   assert.equal(r.cost, 2);
 });
-test("failed mixed healing posts restore each actual wallet and only their own healing while committed posts retain one payment", async () => {
+test("failed mixed healing posts restore each wallet and only their own healing while committed posts retain one payment", async () => {
   for (const fail of ["before", "after"]) {
     const a = mixedHealActor(3);
     postFailure = fail;
@@ -3246,7 +3246,7 @@ test("changed modifiers or Shaken sources during mixed healing abort and refund 
     assert.equal(a.system.vitality.value, 4);
   }
 });
-test("a changed grant during mixed healing holds its actual payment rather than refunding dice into the replacement", async () => {
+test("a changed grant during mixed healing holds its payment rather than refunding dice into the replacement", async () => {
   const a = mixedHealActor(3);
   rollHook = () => {
     a.system.bonusActionDice.mp.die = 6;
@@ -3256,7 +3256,7 @@ test("a changed grant during mixed healing holds its actual payment rather than 
   assert.equal(a.system.bonusActionDice.mp.die, 6);
   assert.equal(a.system.actionDiceSettlementReview.needsReview, true);
 });
-test("missing final mixed-healing receipts retain the actual health and hold all selected wallets for GC review", async () => {
+test("missing final mixed-healing receipts retain the health and hold all selected wallets for GC review", async () => {
   const a = mixedHealActor(3),
     update = a.update;
   a.update = async function (p) {
@@ -3304,7 +3304,7 @@ test("malformed empty or unknown wallet form identifiers cannot redirect a contr
     );
 });
 
-test("actual damage roll rechecks target protection before RNG and before posting a result", async () => {
+test("damage roll rechecks target protection before RNG and before posting a result", async () => {
   const old = globalThis.fromUuid;
   const target = {
     uuid: "Actor.protection",

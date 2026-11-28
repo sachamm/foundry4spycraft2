@@ -26,7 +26,7 @@ const base = level => ({
   conditionContext: {}
 });
 
-test("actual Origin bonus feats can be acquired at Career Level 0 without treating legacy zero as known history", () => {
+test("Origin bonus feats can be acquired at Career Level 0 without treating legacy zero as known history", () => {
   const training = item("Training", "feat");
   Object.assign(training.system, {
     acquiredAtLevel: 0,

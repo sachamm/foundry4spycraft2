@@ -479,7 +479,7 @@ test("GC hint committed credit/post/final writes keep one credit; rejected posts
     assert.equal(settings.gcActionDice.settlementReview.needsReview, false);
   }
 });
-test("uncertain GC hint restoration holds the actual balance for review without posting another hint", async () => {
+test("uncertain GC hint restoration holds the balance for review without posting another hint", async () => {
   fresh();
   const set = game.settings.set;
   game.messages = [];

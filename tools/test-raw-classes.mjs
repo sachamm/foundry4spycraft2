@@ -83,7 +83,7 @@ test("RAW unique class options cannot duplicate their permanent effects", () => 
   assert.ok(twice.warnings.some(w => w.includes("Inner Drive") && w.includes("only 1")));
 });
 
-test("RAW p.39: Pointman and Schemer expose actual abilities, not class-only placeholders", () => {
+test("RAW p.39: Pointman and Schemer expose abilities, not class-only placeholders", () => {
   for (const name of ["Pointman", "Schemer"]) {
     const cls = classes.find(c => c.name === name),
       list = cls.choiceLists.find(l => l.kind === "crossClass");

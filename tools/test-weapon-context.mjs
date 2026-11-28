@@ -274,7 +274,7 @@ test("an untrained attack increases a zero base error range by two; Bleed does n
     2
   );
 });
-test("document attack and damage controls resolve the actor’s linked projectile item and preserve the actual ammunition in chat", async () => {
+test("document attack and damage controls resolve the actor’s linked projectile item and preserve the ammunition in chat", async () => {
   const actor = new SpycraftActor();
   actor.system.proficiencyTotals.exoticHurled = { proficient: true };
   const ammo = {

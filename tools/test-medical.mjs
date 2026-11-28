@@ -96,7 +96,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual entry uses current combat participation even if the input tries to clear it, records Bandage and blocks Therapy before rolling", async () => {
+test("entry uses current combat participation even if the input tries to clear it, records Bandage and blocks Therapy before rolling", async () => {
   class CombatActor extends SpycraftActor {
     get participatingCombat() {
       return this.fighting ? { id: "c", round: 1 } : null;

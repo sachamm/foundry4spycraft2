@@ -154,7 +154,7 @@ test("NPC skill rolls preserve the strongest morale source and reduce quality, a
   assert.throws(() => p.options.validateSkillContext(), /changed before posting/);
 });
 
-test("derived sheet figures and actual named/Knowledge checks agree without applying the reduction twice", () => {
+test("derived sheet figures and named/Knowledge checks agree without applying the reduction twice", () => {
   const data = {
     abilities: Object.fromEntries(
       ["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { base: ["dex", "int"].includes(k) ? 4 : 10 }])
@@ -239,7 +239,7 @@ test("Knowledge becomes active without granting Photographic Memory taking permi
   assert.match(taking.blockedReason, /Photographic Memory/);
 });
 
-test("actual NPC checks save uncapped campaign policy and reject a changed policy before posting", async () => {
+test("NPC checks save uncapped campaign policy and reject a changed policy before posting", async () => {
   globalThis.CONFIG = { SPYCRAFT: cfg };
   globalThis.game = { user: { isGM: true } };
   for (const npcType of ["standard", "special", "villain"])
@@ -259,7 +259,7 @@ test("actual NPC checks save uncapped campaign policy and reject a changed polic
     }
 });
 
-test("actual PC named and Knowledge entry points bind policy changes in either direction", async () => {
+test("PC named and Knowledge entry points bind policy changes in either direction", async () => {
   globalThis.Actor = class {
     constructor() {
       this.system = state();

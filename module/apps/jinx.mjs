@@ -39,9 +39,7 @@ export async function withJinxReservation(payer, plan, message, perform, { valid
   const refund = async () => {
     if (!same(payer.system.resourceUses?.jinx, reserved)) {
       if (!same(payer.system.resourceUses?.jinx, before))
-        ui.notifications.warn(
-          loc`Jinx’s reserved counter changed; the GC must review its actual use before correcting it.`
-        );
+        ui.notifications.warn(loc`Jinx’s reserved counter changed; the GC must review its use before correcting it.`);
       return;
     }
     try {

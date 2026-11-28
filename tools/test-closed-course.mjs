@@ -207,7 +207,7 @@ test("the source is required and ordinary fixed-result, safety, focus and Gear O
   assert.equal(fixed.synergy, 1);
   assert.equal(fixed.actionDiceAllowed, false);
 });
-test("actual document rolls record the source, selected synergy and visibility without consuming dice or uses", async () => {
+test("document rolls record the source, selected synergy and visibility without consuming dice or uses", async () => {
   const a = actor();
   for (const key of MANEUVER_SKILLS) {
     const m = await a.rollSkill(key, null, { check: "maneuver", gearStatus: "available", synergySkill: "impress" });

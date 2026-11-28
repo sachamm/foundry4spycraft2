@@ -95,7 +95,7 @@ export async function createAnalysisTask(a, options = {}) {
 export async function settleAnalysisTask(a, id, message, options = {}) {
   gc(a);
   clearForWork(a);
-  if (!message?.uuid) throw new Error(loc`Choose the actual recorded Challenge message.`);
+  if (!message?.uuid) throw new Error(loc`Choose the recorded Challenge message.`);
   const expectedTask = copy(current(a, id)),
     expectedCheck = copy(message.flags?.spycraft2);
   return queueResources([a], async () => {
@@ -346,7 +346,7 @@ async function taskAfter(a, id, check, message, options, at) {
   const candidates = pressureStressMessages(a, check),
     stressMessage = candidates[0] ?? null;
   if (candidates.some(m => m.flags.spycraft2.rawTotal !== stressMessage.flags.spycraft2.rawTotal))
-    throw new Error(loc`The pressure stress receipts disagree; review their actual roll.`);
+    throw new Error(loc`The pressure stress receipts disagree; review their roll.`);
   const damageEvent = Object.values(a.flags?.spycraft2?.damageEvents ?? {}).find(
     e => e?.source === pressureStressSource(message.uuid)
   );
@@ -382,7 +382,7 @@ function pressureParent(a, id, message, options) {
 export async function prepareAnalysisTaskPressure(a, id, message, options = {}) {
   gc(a);
   clearForWork(a);
-  if (!message?.uuid) throw new Error(loc`Choose the actual failed pressure receipt.`);
+  if (!message?.uuid) throw new Error(loc`Choose the failed pressure receipt.`);
   if (
     message.flags?.spycraft2?.analysisTaskSettlement?.state === "settled" &&
     current(a, id)?.pressureAttempts?.some(e => e.messageUuid === message.uuid)

@@ -84,7 +84,7 @@ test("on-foot attack grants no Still Standing resistance bonus; Size stays separ
   const s = state(["Combat Mobility", "Run"]);
   assert.ok(resolveSkillCheck(s, "athletics", attack, input({ bullRushAttackDistanceFeet: 31 })).blocked);
 });
-test("actual on-foot check keeps STR/Armor and no invented Vision/Hearing tags, with genuine INT substitution and chosen-target adjacency scope", () => {
+test("on-foot check keeps STR/Armor and no invented Vision/Hearing tags, with genuine INT substitution and chosen-target adjacency scope", () => {
   const s = state();
   s.conditionContext = { blinded: true, deafened: true };
   s.armor = { check: -2, visionCheck: -3 };
@@ -162,7 +162,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor parses distance/Size, uses trusted current combat and ignores forged Speed/Count/maximum data", async () => {
+test("Actor parses distance/Size, uses trusted current combat and ignores forged Speed/Count/maximum data", async () => {
   liveClock = clock();
   hook = async () => {};
   posts = [];
@@ -199,7 +199,7 @@ test("actual Actor parses distance/Size, uses trusted current combat and ignores
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG current Count, Speed, Size, posture and route drift rejects without posting", async () => {
+test("RNG current Count, Speed, Size, posture and route drift rejects without posting", async () => {
   for (const change of ["round", "turn", "speed", "size", "posture", "distance", "target"]) {
     liveClock = clock();
     const a = new SpycraftActor(),
@@ -220,7 +220,7 @@ test("actual RNG current Count, Speed, Size, posture and route drift rejects wit
   hook = async () => {};
   liveClock = clock();
 });
-test("replacement validates current Count, live movement capacity and actual STR/substitution before RNG", async () => {
+test("replacement validates current Count, live movement capacity and STR/substitution before RNG", async () => {
   liveClock = clock();
   const a = new SpycraftActor(),
     proof = resolveSkillCheck(a.system, "athletics", attack, input()).bullRushAttack,

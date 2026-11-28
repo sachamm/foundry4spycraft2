@@ -211,7 +211,7 @@ test("Wire Fu covers PCs, special characters and current promotions; ordinary NP
   assert.equal(campaignFallingDamageDivisor(npc, effects), 1);
   assert.equal(campaignFallingDamageDivisor({ type: "agent", system: {} }, {}), 1);
 });
-test("the actual falling controller saves Wire Fu with both applicable cards and retains it after a campaign change", async () => {
+test("the falling controller saves Wire Fu with both applicable cards and retains it after a campaign change", async () => {
   const f = fixture();
   f.actor.type = "agent";
   game.settings.get = (_namespace, key) => (key === "campaign" ? { qualities: ["wire-fu"] } : {});
@@ -320,7 +320,7 @@ test("a reserved roll requires actual-dice GC recovery and never rerolls an unkn
   const result = await resolveFallingDamage(f.actor, f.message, {
     actualDice: [6, 4, 3],
     confirmed: true,
-    note: "Actual dice verified"
+    note: "Dice verified"
   });
   assert.equal(result.state, "complete");
   assert.equal(result.plan.impact, 13);

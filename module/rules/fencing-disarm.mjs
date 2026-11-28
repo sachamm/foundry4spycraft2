@@ -7,7 +7,7 @@ import { stable } from "./equal.mjs";
  * Shared ready-source proof for melee Disarm and Feint; stance/trick are separate.
  */
 export function fencingDisarmPlan(system, { ranged = false } = {}) {
-  if (typeof ranged !== "boolean") throw Error(loc`Review the actual melee/ranged Disarm check.`);
+  if (typeof ranged !== "boolean") throw Error(loc`Review the melee/ranged Disarm check.`);
   if (ranged) return null;
   const weapons = system.readiedMeleeWeapons ?? [];
   if (!Array.isArray(weapons)) throw Error(loc`Review the current readied sword sources.`);
@@ -18,7 +18,7 @@ export function fencingDisarmPlan(system, { ranged = false } = {}) {
   if (!source) return null;
   const ready = system.disarmWeapons;
   if (!ready || ready.blockedReason)
-    throw Error(ready?.blockedReason || loc`Prepare the actual held weapons for Fencing Basics.`);
+    throw Error(ready?.blockedReason || loc`Prepare the held weapons for Fencing Basics.`);
   if (source.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands)))
     throw Error(loc`The Fencing Basics sword is not physically held with this grip.`);
   return { ...source, gearBonus: 2 };

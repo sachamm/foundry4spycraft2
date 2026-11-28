@@ -30,7 +30,7 @@ const sys = () => ({
     errorThreat: "1/20",
     damage: "1d6"
   });
-test("CQB range includes its exact boundary, respects actual prepared extended range and never guesses unknown distance or opponent-only Mastery", () => {
+test("CQB range includes its exact boundary, respects prepared extended range and never guesses unknown distance or opponent-only Mastery", () => {
   for (const range of [30, 60])
     for (const distanceFeet of [0, range, range + 0.001]) {
       const p = plan({ ...sys(), cqbRange: range }, weapon(), { distanceFeet, targetOpponentConfirmed: true }),
@@ -66,7 +66,7 @@ test("every ranged proficiency gains exactly one attack/damage bonus and one opp
     assert.equal(a.error, b.error, key);
   }
 });
-test("CQB bonuses combine once with actual forte and unrelated animal/flanking threat effects; source removal immediately removes only its range benefits", () => {
+test("CQB bonuses combine once with forte and unrelated animal/flanking threat effects; source removal immediately removes only its range benefits", () => {
   const s = sys();
   s.proficiencyTotals.handgun.forte = true;
   s.classOptionSelections = [{ classId: "scout", name: "Game Hunter" }];
@@ -195,7 +195,7 @@ test("attack and damage evidence freeze the range, source and opponent eligibili
   }
 });
 
-test("the actual ordinary Gear attack context collects CQB range/opponent inputs before rolling and cancels or rejects missing distance cleanly", async () => {
+test("the ordinary Gear attack context collects CQB range/opponent inputs before rolling and cancels or rejects missing distance cleanly", async () => {
   let a = actor();
   assert.equal(await a.rollAttack(a.items[0], { askContext: true }), null);
   a = actor();
@@ -206,7 +206,7 @@ test("the actual ordinary Gear attack context collects CQB range/opponent inputs
   assert.equal(m.options.attackContext.cqbRange.distanceFeet, 30);
   a = actor();
   response = { distanceFeet: "", targetOpponentConfirmed: true };
-  await assert.rejects(a.rollAttack(a.items[0], { askContext: true }), /actual finite/);
+  await assert.rejects(a.rollAttack(a.items[0], { askContext: true }), /finite/);
 });
 
 test("class/API attack entries automatically collect missing range or opponent facts while fully specified and outside-range checks avoid an unnecessary dialog", async () => {

@@ -32,14 +32,14 @@ test("blast path review preserves ring attenuation, excludes blocked paths and r
     assert.equal(validBlastExposureReview({ ...plan, ...change }), false);
 });
 
-test("blast geometry requires actual confirmation, unique targets and evidence for breached cover", () => {
+test("blast geometry requires confirmation, unique targets and evidence for breached cover", () => {
   const target = { uuid: "Actor.target", distanceFeet: 5 };
   assert.throws(() => blastExposurePlan(40, [target], 5), /Confirm the blast shape/);
   assert.throws(() => blastExposurePlan(40, [target], 5, { routeConfirmed: true, shape: "bent" }));
   assert.throws(() => blastExposurePlan(40, [target, target], 5, { routeConfirmed: true }), /only once/);
   assert.throws(
     () => blastExposurePlan(40, [{ ...target, route: "breached" }], 5, { routeConfirmed: true }),
-    /actual failed Damage save/
+    /failed Damage save/
   );
   assert.throws(() => blastExposurePlan(40, [{ ...target, coverNote: {} }], 5, { routeConfirmed: true }));
 });

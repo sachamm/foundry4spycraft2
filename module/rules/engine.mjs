@@ -721,7 +721,7 @@ function collectBonusSources(state) {
             return;
           }
           if (list.kind === "crossClass" && (classLevels[opt.classId] ?? 0) >= opt.assumedClassLevel) {
-            warnings.push(loc`${i.name}: replace ${opt.name}; actual class levels already grant it.`);
+            warnings.push(loc`${i.name}: replace ${opt.name}; class levels already grant it.`);
             return;
           }
           sys.classOptionSelections.push({ classId: cid, name: opt.name, level: slot.level });
@@ -1885,7 +1885,7 @@ function deriveFinalTotals(state) {
       fixed !== null || (Number.isSafeInteger(entry.vitality) && entry.vitality >= 0 && entry.vitality <= die);
     const roll = idx === 0 ? die : (fixed ?? (valid ? entry.vitality : 0));
     if (idx > 0 && entry.vitalityHistoryId && !entry.vitality && fixed === null) {
-      const text = loc`Level ${idx + 1}: the class or vitality die changed after a recorded level was removed. Review the actual raw vitality result; do not reroll it.`;
+      const text = loc`Level ${idx + 1}: the class or vitality die changed after a recorded level was removed. Review the raw vitality result; do not reroll it.`;
       warnings.push(text);
       todo.push({ order: 15, error: true, tab: "classes", text });
     }

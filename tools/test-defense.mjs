@@ -357,7 +357,7 @@ test("the pinned-target bonus is applied once across every catalog weapon withou
   }
   assert.equal(equipment.weapons.length, 458);
 });
-test("the actual attack dialog and receipt retain the scoped Pinned-target declaration and arithmetic", async () => {
+test("the attack dialog and receipt retain the scoped Pinned-target declaration and arithmetic", async () => {
   const { a } = actor(),
     item = {
       id: "blade",
@@ -405,7 +405,7 @@ test("other Initiative losses and their post-failure rollback preserve a protect
     assert.equal(c.flags.spycraft2.shakenInitiative.includedPenalty, 0);
   }
 });
-test("a committed initiative-loss post retains the actual loss and independent later Count changes instead of refunding a posted event", async () => {
+test("a committed initiative-loss post retains the loss and independent later Count changes instead of refunding a posted event", async () => {
   const create = ChatMessage.create;
   try {
     for (const later of [0, 3]) {
@@ -438,7 +438,7 @@ test("Armor Mastery bars non-helpless Coup de Grace exceptions while preserving 
           const p = incomingDefensePlan(s, {
             adjacent,
             coupDeGraceException: exception,
-            coupDeGraceExceptionSource: exception ? "Actual class option" : ""
+            coupDeGraceExceptionSource: exception ? "Class option" : ""
           });
           assert.equal(p.coupDeGraceEligible, adjacent && (helpless || exception) && (!mastery || helpless));
           assert.equal(p.sneakAttackImmune, mastery);
@@ -449,7 +449,7 @@ test("Armor Mastery bars non-helpless Coup de Grace exceptions while preserving 
       incomingDefensePlan(s, {
         adjacent: true,
         coupDeGraceException: true,
-        coupDeGraceExceptionSource: "Actual class option"
+        coupDeGraceExceptionSource: "Class option"
       }).coupDeGraceEligible,
       false
     );

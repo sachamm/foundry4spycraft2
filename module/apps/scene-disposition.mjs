@@ -72,7 +72,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       });
     else if (input.action === "record" || input.action === undefined) {
       if (!candidates().some(a => a.uuid === input.actingActorUuid))
-        throw Error(loc`Choose an actual acting character for these disposition effects.`);
+        throw Error(loc`Choose an acting character for these disposition effects.`);
       record = sceneDispositionChange(current.record, {
         ...input,
         id,

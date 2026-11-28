@@ -22,7 +22,7 @@ const source = () => ({
 });
 const basis = check => attackDamageBasis(check, { actorUuid: "Actor.pc", weaponUuid: "Actor.pc.Item.weapon" });
 
-test("each actual attack hit reserves one damage roll, including pending and missing deliveries", () => {
+test("each attack hit reserves one damage roll, including pending and missing deliveries", () => {
   const b = basis(source()),
     first = reserveDamageHit(newDamageHitLedger(b), b, "first"),
     second = reserveDamageHit(first, b, "second");

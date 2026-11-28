@@ -68,7 +68,7 @@ function npcContext() {
   globalThis.game = { user: { id: "gc", isGM: true }, actors: [actor, npc] };
   return { actor, npc };
 }
-test("actual NPC named checks apply target disposition and role-scoped Diplomatic with saved ranges and identity", async () => {
+test("NPC named checks apply target disposition and role-scoped Diplomatic with saved ranges and identity", async () => {
   const { actor, npc } = npcContext(),
     input = {
       key: "impress/persuasion",
@@ -118,7 +118,7 @@ function frozenContext(actor, npc) {
   };
   return binding;
 }
-test("unlinked combat targets resolve to their actual actor and private scenes stay unread before target preparation", () => {
+test("unlinked combat targets resolve to their actor and private scenes stay unread before target preparation", () => {
   const { actor, npc } = npcContext(),
     tokenActor = { ...npc, uuid: "Scene.scene.Token.token.Actor.target", isToken: true },
     scene = {
@@ -258,7 +258,7 @@ test("PC and villain scene degrees affect every Intimacy/Fondness use, including
       }
 });
 
-test("actual scene target records ignore invented payloads and posting rejects an expiry or a changed scene", () => {
+test("scene target records ignore invented payloads and posting rejects an expiry or a changed scene", () => {
   const { actor, npc } = npcContext();
   actor.type = "agent";
   npc.type = "agent";
@@ -305,7 +305,7 @@ test("actual scene target records ignore invented payloads and posting rejects a
   );
 });
 
-test("printed disposition result/error/threat values apply to the actual intimacy/fondness check", () => {
+test("printed disposition result/error/threat values apply to the intimacy/fondness check", () => {
   for (const [grade, intimacy, ie, fondness, fe, ft] of [
     ["helpful", -8, 3, 6, 0, 3],
     ["supportive", -6, 2, 4, 0, 2],
@@ -340,7 +340,7 @@ test("Diplomatic improves positive check bonuses only for player/special actors,
     assert.equal(plan(s, "impress", check("impress", "persuasion"), target("aloof")).penalty, -1);
   }
 });
-test("the actual skill planner applies result, ranges, exact priority and rounding; unsupported timing combinations stay explicit", () => {
+test("the skill planner applies result, ranges, exact priority and rounding; unsupported timing combinations stay explicit", () => {
   const s = state(),
     c = check("impress", "persuasion"),
     base = resolveSkillCheck(s, "impress", c, opts),
@@ -422,7 +422,7 @@ test("target access precedes private reads; invented target records are replaced
   assert.deepEqual(dispositionTargetCandidates("impress"), [npc]);
 });
 
-test("actual PC combat roll automatically binds the reserved NPC and frozen attitude without trusting a supplied target record", async () => {
+test("PC combat roll automatically binds the reserved NPC and frozen attitude without trusting a supplied target record", async () => {
   globalThis.Actor = class {
     constructor() {
       this.id = "pc";

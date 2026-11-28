@@ -69,7 +69,7 @@ test("Axe Basics adds one gear point to melee Disarm attacks with any attacking 
     null
   );
 });
-test("actual qualification and held family/grip gate the benefit and multiple readied axes do not multiply it", () => {
+test("qualification and held family/grip gate the benefit and multiple readied axes do not multiply it", () => {
   const s = state();
   s.readiedMeleeWeapons.push(held("second"));
   assert.equal(attack(s).total - attack(state(false)).total, 1);
@@ -165,7 +165,7 @@ function actor() {
   a.weaponAttack = (item, opts) => weaponAttack(a.system, item.system, cfg, "agent", opts);
   return a;
 }
-test("actual Disarm controller rejects qualified source gain/loss and held axe identity/grip drift even when the attacking weapon is unchanged", async () => {
+test("Disarm controller rejects qualified source gain/loss and held axe identity/grip drift even when the attacking weapon is unchanged", async () => {
   for (const change of ["gain", "loss", "identity", "grip"]) {
     const a = actor();
     if (change === "gain") a.system.activeFeatNames = [];
@@ -199,7 +199,7 @@ globalThis.Roll = class {
     return d;
   }
 };
-test("actual pre/post RNG and replacement checks enforce source proof even without a retained controller closure", async () => {
+test("pre/post RNG and replacement checks enforce source proof even without a retained controller closure", async () => {
   for (const change of ["gain", "loss", "identity"]) {
     const a = actor();
     if (change === "gain") a.system.activeFeatNames = [];

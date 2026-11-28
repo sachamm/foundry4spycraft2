@@ -103,7 +103,7 @@ const parts = [
     ({ actor, key }) =>
       key === "resolve" &&
       Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active")
-        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the actual upcoming Challenge DC`}</label>`
+        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the upcoming Challenge DC`}</label>`
         : ""
   ],
   [
@@ -175,7 +175,7 @@ const parts = [
     400,
     ({ actor, key }) =>
       key === "sneak" && actor.system.activeFeatNames?.includes("Ghost Basics")
-        ? `<details><summary>${loc`Ghost Basics Hide targets`}</summary><p>${loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.`}</p><label>${loc`Hide target type`} <select name="ghostHideTargetKind"><option value="">${loc`No Ghost Basics target synergy`}</option><option value="sensor">${loc`Security sensor`}</option><option value="living">${loc`Living opponent`}</option><option value="both">${loc`Both security sensors and living opponents`}</option></select></label><label>${loc`Actual sensor / living opponent`} <input name="ghostHideTargetName" maxlength="200" /></label><label><input name="ghostHideConfirmed" type="checkbox" /> ${loc`The GC confirms this Hide check evades the named target types`}</label></details>`
+        ? `<details><summary>${loc`Ghost Basics Hide targets`}</summary><p>${loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.`}</p><label>${loc`Hide target type`} <select name="ghostHideTargetKind"><option value="">${loc`No Ghost Basics target synergy`}</option><option value="sensor">${loc`Security sensor`}</option><option value="living">${loc`Living opponent`}</option><option value="both">${loc`Both security sensors and living opponents`}</option></select></label><label>${loc`Sensor / living opponent`} <input name="ghostHideTargetName" maxlength="200" /></label><label><input name="ghostHideConfirmed" type="checkbox" /> ${loc`The GC confirms this Hide check evades the named target types`}</label></details>`
         : ""
   ],
   [
@@ -246,7 +246,7 @@ const parts = [
     () => `</select></label>
             <label>${loc`DC before Weapon Focus`} <input name="weaponWorkDC" type="number" min="0" step="1" /></label>
             <label><input name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
-            <p>${loc`The selected owned weapon supplies its actual proficiency. For an unowned or not-yet-built model, confirm its specifications with the GC. Weapon Focus changes the DC, not the roll total.`}</p>
+            <p>${loc`The selected owned weapon supplies its proficiency. For an unowned or not-yet-built model, confirm its specifications with the GC. Weapon Focus changes the DC, not the roll total.`}</p>
           `
   ],
   [

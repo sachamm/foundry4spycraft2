@@ -31,7 +31,7 @@ export async function rollGrappleBenefitDamage(source, index, options = {}) {
       window: { title: loc`${grappleBenefitText(benefit)[0]}: earned damage` },
       rejectClose: false,
       ok: { label: loc`Roll this benefit's damage` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`One original damage roll is available for this earned benefit against ${opponent.name}. Deleted or interrupted dice are recovered by the GC; they are not rolled again.`}</p><label>${loc`Actual readied weapon`} <select name="weaponUuid"${benefit === "useWeapon" ? " required" : ""}><option value="">${benefit === "useWeapon" ? loc`Choose the opponent's weapon…` : loc`Standard unarmed damage`}</option>${weapons.map(i => `<option value="${esc(i.uuid)}">${esc(i.name)}</option>`).join("")}</select></label><label>${loc`Damage type`} <select name="kind"><option value="">${loc`Its normal damage type`}</option><option value="lethal">${loc`Lethal`}</option><option value="subdual">${loc`Subdual`}</option></select></label><label><input name="conversionConfirmed" type="checkbox" /> ${loc`If changing damage type, the opposed Athletics check included the actual conversion penalty or an applicable feat waiver.`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`One original damage roll is available for this earned benefit against ${opponent.name}. Deleted or interrupted dice are recovered by the GC; they are not rolled again.`}</p><label>${loc`Readied weapon`} <select name="weaponUuid"${benefit === "useWeapon" ? " required" : ""}><option value="">${benefit === "useWeapon" ? loc`Choose the opponent's weapon…` : loc`Standard unarmed damage`}</option>${weapons.map(i => `<option value="${esc(i.uuid)}">${esc(i.name)}</option>`).join("")}</select></label><label>${loc`Damage type`} <select name="kind"><option value="">${loc`Its normal damage type`}</option><option value="lethal">${loc`Lethal`}</option><option value="subdual">${loc`Subdual`}</option></select></label><label><input name="conversionConfirmed" type="checkbox" /> ${loc`If changing damage type, the opposed Athletics check included the conversion penalty or an applicable feat waiver.`}</label></div>`
     });
     if (!input) return null;
   }
@@ -42,7 +42,7 @@ export async function rollGrappleBenefitDamage(source, index, options = {}) {
   };
   const selected = selection.weaponUuid ? await fromUuid(selection.weaponUuid) : null;
   if (selection.weaponUuid && (!selected || selected.parent?.uuid !== owner.uuid))
-    throw Error(loc`Use the actual weapon belonging to the grapple participant named by this benefit.`);
+    throw Error(loc`Use the weapon belonging to the grapple participant named by this benefit.`);
   const planNow = () => {
     const weapon = selection.weaponUuid
       ? (owner.items.get?.(selected?.id) ?? [...owner.items].find(i => i.uuid === selection.weaponUuid))
@@ -110,7 +110,7 @@ async function reviewOriginalDamage(actor, source) {
     window: { title: loc`Review original grapple damage` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<div class="spycraft2-roll-options"><label>${loc`Earned benefit`} <select name="key">${rows.map(([key, row]) => `<option value="${esc(key)}">${esc(grappleBenefitText(row.proof.benefit)[0])} ${row.proof.index + 1}: ${esc(row.state)}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore the saved actual dice; no new roll`}</option><option value="keep">${loc`Keep this benefit consumed after reviewing its actual effects`}</option></select></label><label>${loc`Actual effects and review note`} <textarea name="note" maxlength="2048"></textarea></label></div>`
+    content: `<div class="spycraft2-roll-options"><label>${loc`Earned benefit`} <select name="key">${rows.map(([key, row]) => `<option value="${esc(key)}">${esc(grappleBenefitText(row.proof.benefit)[0])} ${row.proof.index + 1}: ${esc(row.state)}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore the saved dice; no new roll`}</option><option value="keep">${loc`Keep this benefit consumed after reviewing its effects`}</option></select></label><label>${loc`Effects and review note`} <textarea name="note" maxlength="2048"></textarea></label></div>`
   });
   return input ? reviewGrappleDamage(actor, input.key, input) : null;
 }

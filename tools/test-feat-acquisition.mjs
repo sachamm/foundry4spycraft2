@@ -40,7 +40,7 @@ function compute(items, level) {
   return computeAgent(system, items, cfg);
 }
 
-test("RAW p.42: all six Intense Study milestones produce unique, tree-specific sources at their actual career level", () => {
+test("RAW p.42: all six Intense Study milestones produce unique, tree-specific sources at their career level", () => {
   const item = scientist(),
     progression = Array.from({ length: 20 }, () => ({ classId: "scientist" })),
     sources = classFeatSources([item], progression);

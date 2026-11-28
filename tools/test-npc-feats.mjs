@@ -45,7 +45,7 @@ test("skill mastery and False Start must name a possessed Basic Skill feat", () 
   );
 });
 
-test("each template gets its actual feat items and exactly one priced quality per purchase", () => {
+test("each template gets its feat items and exactly one priced quality per purchase", () => {
   for (const actor of packs["core-npcs"].docs) {
     const template = source.templates.find(template => template.id === actor.flags.spycraft2.npcTemplate);
     const owned = actor.embedded.items.filter(item => item.type === "feat");

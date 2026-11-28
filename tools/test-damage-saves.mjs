@@ -98,7 +98,7 @@ function actor(kind = "stress") {
     base = reviewDamageLedgerPlan(
       empty,
       empty,
-      { stress: 0, subdual: 0, note: "Actual totals", confirmed: true },
+      { stress: 0, subdual: 0, note: "Totals", confirmed: true },
       "review",
       "gc",
       0
@@ -128,7 +128,7 @@ function actor(kind = "stress") {
   };
   return a;
 }
-test("the actual Actor save retains the frozen event DC, uses its normal modifier and binds exactly one original result", async () => {
+test("the Actor save retains the frozen event DC, uses its normal modifier and binds exactly one original result", async () => {
   const a = actor(),
     before = structuredClone(a.system.accumulatedDamage),
     m = await rollPendingDamageSave(a, { confirmed: true });
@@ -154,7 +154,7 @@ test("the actual Actor save retains the frozen event DC, uses its normal modifie
   assert.match(content, /Current recorded result 9/);
   assert.equal(rolls, 1);
 });
-test("Fortitude keeps its actual conditional-save dialog and benefits while preserving controller metadata through that dialog", async () => {
+test("Fortitude keeps its conditional-save dialog and benefits while preserving controller metadata through that dialog", async () => {
   const a = actor("subdual");
   a.system.activeFeatNames = ["Swamp Training"];
   responses = [{ poison: true }];
@@ -164,7 +164,7 @@ test("Fortitude keeps its actual conditional-save dialog and benefits while pres
   assert.equal(m.flags.spycraft2.terrainSave.adjustment, 2);
   assert.equal(m.flags.spycraft2.damageSave.eventId, "event1");
 });
-test("cancelling confirmation or the actual save context rolls nothing and leaves the event unbound", async () => {
+test("cancelling confirmation or the save context rolls nothing and leaves the event unbound", async () => {
   let a = actor();
   assert.equal(await rollPendingDamageSave(a), null);
   assert.equal(rolls, 0);

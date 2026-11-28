@@ -56,12 +56,12 @@ export async function trackFall(actor, input = {}) {
       window: { title: loc`Track a fall` },
       rejectClose: false,
       ok: { label: loc`Start fall` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record the fall when it begins. Its actual height sets the landing time; damage reductions do not shorten the descent. In combat the current Count is saved, including falls outside this character's own turn.`}</p><label>${loc`Actual fall height (feet)`} <input name="feet" type="number" min="0" step="any" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The fall begins now, from this confirmed height`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Record the fall when it begins. Its height sets the landing time; damage reductions do not shorten the descent. In combat the current Count is saved, including falls outside this character's own turn.`}</p><label>${loc`Fall height (feet)`} <input name="feet" type="number" min="0" step="any" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The fall begins now, from this confirmed height`}</label></div>`
     });
     if (!input) return null;
     input.feet = String(input.feet ?? "").trim() ? Number(input.feet) : NaN;
   }
-  if (input.confirmed !== true) throw Error(loc`Confirm the actual height and start of the fall.`);
+  if (input.confirmed !== true) throw Error(loc`Confirm the height and start of the fall.`);
   return queueResources([actor], async () => {
     if (!actor.isOwner) throw Error(loc`You must own the character.`);
     const previous = currentFall(actor);
@@ -86,7 +86,7 @@ export async function reviewFallTiming(actor, input = {}) {
       window: { title: loc`Review fall timing` },
       rejectClose: false,
       ok: { label: loc`Record decision` },
-      content: `<div class="spycraft2-roll-options"><p>${esc(fallTimingView(actor)?.text ?? "")}</p><label>${loc`Reviewed actual fall height (feet)`} <input name="feet" type="number" min="0" step="any" value="${esc(Number.isFinite(before.feet) ? before.feet : "")}" required /></label><label>${loc`Actual outcome`} <select name="decision"><option value="due">${loc`The landing time has arrived`}</option><option value="caught">${loc`Caught or arrested before impact`}</option></select></label><label>${loc`Source and timing reviewed`} <textarea name="note" required></textarea></label><label><input name="confirmed" type="checkbox" /> ${loc`Confirm the actual history; no damage or dice are reversed`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${esc(fallTimingView(actor)?.text ?? "")}</p><label>${loc`Reviewed fall height (feet)`} <input name="feet" type="number" min="0" step="any" value="${esc(Number.isFinite(before.feet) ? before.feet : "")}" required /></label><label>${loc`Outcome`} <select name="decision"><option value="due">${loc`The landing time has arrived`}</option><option value="caught">${loc`Caught or arrested before impact`}</option></select></label><label>${loc`Source and timing reviewed`} <textarea name="note" required></textarea></label><label><input name="confirmed" type="checkbox" /> ${loc`Confirm the history; no damage or dice are reversed`}</label></div>`
     });
     if (!input) return null;
   }

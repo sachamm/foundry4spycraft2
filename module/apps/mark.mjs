@@ -16,7 +16,7 @@ export async function useMark(actor, options = {}) {
       .join("");
     input = await formDialog({
       title: loc`Mark — name three skills`,
-      intro: loc`One character in line of sight; three different skills. A free action, usable once per active Style feat per session (p.203). The GC discloses the target’s actual total bonuses after the declaration.`,
+      intro: loc`One character in line of sight; three different skills. A free action, usable once per active Style feat per session (p.203). The GC discloses the target’s total bonuses after the declaration.`,
       fields: [
         { text: "target", label: loc`Target character`, maxlength: 200 },
         raw(
@@ -106,7 +106,7 @@ export async function discloseMark(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`GC: disclose Mark skill bonuses` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(original.target)}: disclose the actual total bonuses for the three named skills. Include the relevant attribute/focus or other context where needed; this does not roll checks or disclose the rest of the target’s sheet.`}</p>${original.skills.map(k => `<label>${loc`${esc(CONFIG.SPYCRAFT.skills[k].name)} total bonus`} <input name="bonus_${k}" type="number" step="1" required /></label><label>${loc`Bonus context`} <input name="context_${k}" maxlength="500" /></label>`).join("")}<label><input name="confirmed" type="checkbox" /> ${loc`I confirm these are this target’s actual total skill bonuses when observed`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(original.target)}: disclose the total bonuses for the three named skills. Include the relevant attribute/focus or other context where needed; this does not roll checks or disclose the rest of the target’s sheet.`}</p>${original.skills.map(k => `<label>${loc`${esc(CONFIG.SPYCRAFT.skills[k].name)} total bonus`} <input name="bonus_${k}" type="number" step="1" required /></label><label>${loc`Bonus context`} <input name="context_${k}" maxlength="500" /></label>`).join("")}<label><input name="confirmed" type="checkbox" /> ${loc`I confirm these are this target’s total skill bonuses when observed`}</label></div>`
     });
     if (!input) return null;
     input = {

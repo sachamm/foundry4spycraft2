@@ -38,7 +38,7 @@ export function ownedWeaponTraining(
     }),
     operatingProficiency = launcher.applicable ? launcher.proficiency : weapon.proficiency;
   if (launcher.blocked || operatingProficiency !== weaponProficiency)
-    throw Error(loc`The actual operating proficiency or launcher context changed before posting.`);
+    throw Error(loc`The operating proficiency or launcher context changed before posting.`);
   const npcTraining = actor.type === "npc" ? npcWeaponTraining(actor.system, weapon) : null;
   if (npcTraining?.blockedReason) throw Error(npcTraining.blockedReason);
   const trained = npcTraining

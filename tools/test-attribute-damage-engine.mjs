@@ -75,7 +75,7 @@ test("current typed damage changes all six scores/modifiers while retaining base
     assert.equal(raw.attributeDamage, undefined);
   }
 });
-test("current defenses, saves, initiative, health maxima and damage thresholds follow their actual damaged attributes", () => {
+test("current defenses, saves, initiative, health maxima and damage thresholds follow their damaged attributes", () => {
   const base = compute(source());
   for (const [ability, checks] of [
     [
@@ -137,7 +137,7 @@ test("negative typed scores reach existing collapse rules, and recovering damage
     assert.equal(healed.abilities[ability].base, 12);
   }
 });
-test("actual hazard attribute loss applies current defensive Charisma resistance and re-derives it after damage and expiry", async () => {
+test("hazard attribute loss applies current defensive Charisma resistance and re-derives it after damage and expiry", async () => {
   const priorGame = globalThis.game,
     priorFoundry = globalThis.foundry;
   try {
@@ -210,7 +210,7 @@ test("malformed damage records produce a visible review task and block voluntary
   assert.match(attributeActionBlock(d), /Review/);
   assert.throws(() => attributeDamageEvidence(d, "save"), /Review/);
 });
-test("active damage evidence freezes sorted actual source remainders, excludes healed history and rejects later additions/changes/recoveries", () => {
+test("active damage evidence freezes sorted source remainders, excludes healed history and rejects later additions/changes/recoveries", () => {
   const s = compute(source());
   s.attributeDamage = damage(s, { id: "b" });
   s.attributeDamage = attributeDamagePlan(s, {
@@ -286,7 +286,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual save entry records current typed damage, blocks real RNG additions and recovery, and preserves ordinary no-damage receipt shape", async () => {
+test("save entry records current typed damage, blocks real RNG additions and recovery, and preserves ordinary no-damage receipt shape", async () => {
   const a = new SpycraftActor();
   posts = [];
   hook = async () => {};
@@ -322,7 +322,7 @@ test("actual save entry records current typed damage, blocks real RNG additions 
   assert.equal(posts.length, 3);
   hook = async () => {};
 });
-test("replacement and fabricated proof payloads cannot bypass the actual damage state or replay old no-damage modifiers", async () => {
+test("replacement and fabricated proof payloads cannot bypass the damage state or replay old no-damage modifiers", async () => {
   const a = new SpycraftActor();
   a.system.attributeDamage = damage(a.system);
   compute(a.system);

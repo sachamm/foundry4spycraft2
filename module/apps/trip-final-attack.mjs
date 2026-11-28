@@ -46,10 +46,10 @@ function source(actor, proof) {
         started: true
       })
   )
-    throw Error(loc`The actual critical Trip opportunity changed.`);
+    throw Error(loc`The critical Trip opportunity changed.`);
   const use = row.acting.flags.spycraft2.tripFinalUse;
   if (!["reserved", "posted"].includes(use?.state) || use?.id !== proof.id || stable(use.proof) !== stable(proof))
-    throw Error(loc`This critical Trip final attack is not reserved for that actual source.`);
+    throw Error(loc`This critical Trip final attack is not reserved for that source.`);
   return { ...row, use };
 }
 function currentTiming(actor, proof) {
@@ -77,7 +77,7 @@ export function validateTripFinalAttackProof(
     attackContext?.disarm?.active ||
     (attackContext?.targetActorUuid || attackContext?.characterTarget?.actorUuid) !== proof.opponentUuid
   )
-    throw Error(loc`The Trip final attack must use its actual weapon and recorded opponent as a Standard Attack.`);
+    throw Error(loc`The Trip final attack must use its weapon and recorded opponent as a Standard Attack.`);
   if (rerollOf) {
     const roots = [...game.messages].filter(
       m =>
@@ -98,7 +98,7 @@ export function validateTripFinalAttackProof(
       c.superseded ||
       stable(c.finalAttack) !== stable(proof)
     )
-      throw Error(loc`Replace the actual owned unresolved Trip final attack.`);
+      throw Error(loc`Replace the owned unresolved Trip final attack.`);
     while (m && !seen.has(m.uuid)) {
       seen.add(m.uuid);
       c = m.flags?.spycraft2;
@@ -115,9 +115,9 @@ export function validateTripFinalAttackProof(
     throw Error(loc`Use the earned Trip final-attack control to reserve its opportunity.`);
   currentTiming(actor, proof);
   if (!finalWeaponReady([...actor.items].find(w => w.uuid === proof.weaponUuid)))
-    throw Error(loc`The actual Trip final-attack weapon is no longer readied.`);
+    throw Error(loc`The Trip final-attack weapon is no longer readied.`);
   if (!attackCharacterTargetChoices().some(a => a.uuid === proof.opponentUuid))
-    throw Error(loc`The actual Trip opponent is no longer observed.`);
+    throw Error(loc`The Trip opponent is no longer observed.`);
 }
 /** The settled critical Trips that earned this agent a final attack. */
 export function tripFinalAttackCandidates(actor) {
@@ -144,7 +144,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
       window: { title: loc`Critical Trip final attack` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Use one earned winning Trip opportunity immediately against its original opponent. This final Standard Attack suffers−4 and uses the shared final-attack allowance, including Nauseated. Choose an actual owned readied weapon and confirm current range, line of sight and action legality.`}</p><label>${loc`Settled critical Trip`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Use one earned winning Trip opportunity immediately against its original opponent. This final Standard Attack suffers−4 and uses the shared final-attack allowance, including Nauseated. Choose an owned readied weapon and confirm current range, line of sight and action legality.`}</p><label>${loc`Settled critical Trip`} <select name="sourceMessage">` +
         ms
           .map(
             m =>
@@ -160,7 +160,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label>${loc`Actual weapon`} <select name="weaponId">` +
+        `</select></label><label>${loc`Weapon`} <select name="weaponId">` +
         weapons.map(w => '<option value="' + esc(w.id) + '">' + esc(w.name) + "</option>").join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
@@ -194,7 +194,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
     );
   }
   const weapon = actor.items.get(input.weaponId);
-  if (!finalWeaponReady(weapon)) throw Error(loc`Choose an actual owned readied weapon.`);
+  if (!finalWeaponReady(weapon)) throw Error(loc`Choose an owned readied weapon.`);
   const target = attackCharacterTargetChoices().find(a => a.uuid === s.defenderUuid);
   if (!target) throw Error(loc`The original Trip opponent is no longer observed.`);
   const clock = row.acting.flags.spycraft2.tripAttack.combat,
@@ -305,7 +305,7 @@ export async function reviewTripFinalAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its actual receipts and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no attack exists, close the unused opportunity without releasing a new roll`}</label></div>`
+        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its receipts and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no attack exists, close the unused opportunity without releasing a new roll`}</label></div>`
     });
     if (!input) return null;
   }

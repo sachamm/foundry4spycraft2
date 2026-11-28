@@ -69,7 +69,7 @@ test("recovery families reject misplaced records and cannot use a Drunk sleep re
     /review/i
   );
 });
-test("actual Drunk sleep recovers at four hours while a parallel eight-hour fatigue rest keeps its exact source and progress", async () => {
+test("Drunk sleep recovers at four hours while a parallel eight-hour fatigue rest keeps its exact source and progress", async () => {
   const a = actor();
   await a.createEmbeddedDocuments("ActiveEffect", [source("fatigued", "fatigue-other")]);
   assert.equal(await a.beginDrunkSleep(), null);

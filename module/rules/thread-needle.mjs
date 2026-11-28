@@ -19,7 +19,7 @@ export function threadNeedleAttackFacts(check) {
     p.targetUuid.startsWith("manual:") ||
     (c.targetActorUuid || c.characterTarget?.actorUuid) !== p.targetUuid
   )
-    throw Error(loc`Choose the finished successful Thread the Needle attack against its actual character target.`);
+    throw Error(loc`Choose the finished successful Thread the Needle attack against its character target.`);
   return {
     version: 1,
     actorUuid: check.actorUuid,

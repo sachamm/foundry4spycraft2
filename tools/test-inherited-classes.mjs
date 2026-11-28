@@ -57,7 +57,7 @@ test("RAW pp.40–41: each of 42 inherited choices resolves for both Pointman an
     }
 });
 
-test("inherited limited abilities reach actual use counters with only their own entitlement and printed period", () => {
+test("inherited limited abilities reach use counters with only their own entitlement and printed period", () => {
   for (const ownerKey of ["pointman", "schemer"])
     for (const [choice, id, limit] of [
       ["Faceman: Cold read (1/session)", "classUse_faceman_ColdRead", 1],
@@ -86,7 +86,7 @@ test("inherited limited abilities reach actual use counters with only their own 
     }
 });
 
-test("duplicate inherited sources share one allowance and actual class takeover retains the counter identity", () => {
+test("duplicate inherited sources share one allowance and class takeover retains the counter identity", () => {
   const pointman = doc("pointman"),
     schemer = doc("schemer");
   const p = select(pointman, "Faceman: Cold read (1/session)"),

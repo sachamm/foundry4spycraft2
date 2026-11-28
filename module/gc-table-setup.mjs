@@ -94,7 +94,7 @@ export function inputRollTableClass(Base) {
         damage > Number.MAX_SAFE_INTEGER - 20 ||
         ![10, 20].includes(die)
       )
-        throw Error(loc`Enter nonnegative whole damage and choose the actual injury die.`);
+        throw Error(loc`Enter nonnegative whole damage and choose the injury die.`);
       return super.roll({ ...options, roll: new Roll(`1d${die} + @damage`, { damage }) });
     }
   };

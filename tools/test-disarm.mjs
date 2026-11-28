@@ -33,7 +33,7 @@ const context = () => ({
     activeFeatNames: [],
     proficiencyTotals: { edged: { proficient: true }, handgun: { proficient: true } }
   });
-test("Disarm grip, actual weapon Size differences and Expert Disarm bonuses are independent and use a Standard Attack", () => {
+test("Disarm grip, weapon Size differences and Expert Disarm bonuses are independent and use a Standard Attack", () => {
   for (const expert of [false, true]) {
     const s = system();
     if (expert) s.activeFeatNames = ["Expert Disarm"];
@@ -86,7 +86,7 @@ test("missing GC circumstances, unarmed opponent or unresolved Sizes block befor
   assert.equal(p.error, 7);
   assert.match(p.disarm.actionCost, /1 full action/);
 });
-test("Expert Disarm critical reduction applies only to actual Disarm attack successes and floors at zero, retaining all ordinary activation requirements", () => {
+test("Expert Disarm critical reduction applies only to Disarm attack successes and floors at zero, retaining all ordinary activation requirements", () => {
   const s = { ...system(), activeFeatNames: ["Expert Disarm"] },
     check = { checkKind: "attack", threatConfirmed: true, attackContext: { disarm: { active: true } } },
     input = {
@@ -137,7 +137,7 @@ function actor() {
   };
   return a;
 }
-test("the controller rejects unavailable weapons and stale ownership/source/grip; ranged checks require actual measured CQB distance and Single-Shot mode", async () => {
+test("the controller rejects unavailable weapons and stale ownership/source/grip; ranged checks require measured CQB distance and Single-Shot mode", async () => {
   const input = { ...context(), weaponId: "blade" };
   let a = actor();
   assert.equal((await rollDisarm(a, input)).attackAction, "standard");

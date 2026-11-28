@@ -162,7 +162,7 @@ export async function boostNpcDefense(actor, input = {}) {
       window: { title: loc`${actor.name}: boost Defense` },
       rejectClose: false,
       ok: { label: loc`Spend 1 GC die` },
-      content: `<p>${loc`One GC die grants +2 Defense; its actual result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`}</p><label>${loc`Combat`} <select name="combatId">${available.map(c => `<option value="${esc(c.id)}">${esc(c.name ?? c.id)} · ${loc`round ${c.round}`}</option>`).join("")}</select></label>${active ? `<label><input name="replaceExisting" type="checkbox" /> ${loc`Replace the active boost; pay for a new duration without stacking`}</label>` : ""}<label><input name="atStartOfRound" type="checkbox" /> ${loc`Declared at the start of this round`}</label>`
+      content: `<p>${loc`One GC die grants +2 Defense; its result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`}</p><label>${loc`Combat`} <select name="combatId">${available.map(c => `<option value="${esc(c.id)}">${esc(c.name ?? c.id)} · ${loc`round ${c.round}`}</option>`).join("")}</select></label>${active ? `<label><input name="replaceExisting" type="checkbox" /> ${loc`Replace the active boost; pay for a new duration without stacking`}</label>` : ""}<label><input name="atStartOfRound" type="checkbox" /> ${loc`Declared at the start of this round`}</label>`
     });
     if (!picked) return null;
     input = { ...input, ...picked };
@@ -202,7 +202,7 @@ export async function boostNpcDefense(actor, input = {}) {
         },
         message = await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
-          content: `<p>${loc`${esc(actor.name)}: NPC Defense boost reserved; waiting for its actual die.`}</p>`,
+          content: `<p>${loc`${esc(actor.name)}: NPC Defense boost reserved; waiting for its die.`}</p>`,
           whisper: input.public ? [] : ChatMessage.getWhisperRecipients("GM").map(u => u.id),
           flags: {
             spycraft2: {
@@ -295,12 +295,12 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
     throw Error(loc`Choose this NPC's interrupted Defense delivery.`);
   const recoveryHelp =
       initial.kind === "postHit"
-        ? loc`Use the actual natural results from this die, including explosions, in their original order. Recovery changes only the saved attack's Defense. It rolls no die and makes no new payment. Review the corresponding GC payment as spent.`
-        : loc`Use the actual natural results from this one die, including explosions. Saved results must stay in order. No die is rolled and no new payment is made. The boost keeps its original combat round; review the corresponding GC payment as spent.`,
+        ? loc`Use the natural results from this die, including explosions, in their original order. Recovery changes only the saved attack's Defense. It rolls no die and makes no new payment. Review the corresponding GC payment as spent.`
+        : loc`Use the natural results from this one die, including explosions. Saved results must stay in order. No die is rolled and no new payment is made. The boost keeps its original combat round; review the corresponding GC payment as spent.`,
     recoveryConfirmation =
       initial.kind === "postHit"
-        ? loc`The GC confirms the actual die, saved attack and paid pool`
-        : loc`The GC confirms the actual die, original round and paid pool`;
+        ? loc`The GC confirms the die, saved attack and paid pool`
+        : loc`The GC confirms the die, original round and paid pool`;
   if (input.confirmed !== true) {
     input = await systemDialog.input({
       window: { title: loc`Recover NPC Defense boost` },
@@ -309,7 +309,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
       content:
         initial.state === "reserved"
           ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this reservation is unrolled`}</label>`
-          : `<p>${recoveryHelp}</p><label>${loc`Actual die results (comma separated)`} <input name="results" value="${esc((initial.rolls ?? []).join(", "))}" /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${recoveryConfirmation}</label>`
+          : `<p>${recoveryHelp}</p><label>${loc`Die results (comma separated)`} <input name="results" value="${esc((initial.rolls ?? []).join(", "))}" /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${recoveryConfirmation}</label>`
     });
   }
   if (!input) return null;
