@@ -14,7 +14,7 @@
         aria-label="{{ariaLabel}}" {{sc2tip tip}}>{{label}}</button> {{/with}}{{#with turnAim}}<button type="button"
         class="sc2-action"
         data-action="takeAim"
-        aria-pressed="{{taken}}">{{label}}</button> {{/with}}<button type="button"
+        aria-pressed="{{taken}}"{{#if unavailable}} aria-disabled="true" {{sc2tip unavailable}}{{/if}}>{{label}}</button> {{/with}}<button type="button"
         class="sc2-action"
         data-action="takeTotalDefense">{{localize "SPYCRAFT.Template.ActorAgentMain.TakeTotalDefense"}}</button> <button type="button"
         class="sc2-action"

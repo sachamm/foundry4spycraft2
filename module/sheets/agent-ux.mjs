@@ -144,6 +144,8 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,
+      // The exact control the task names (an attribute, a focus), as the rail and Next setup step use it.
+      field: target.field,
       skillLevel: target.skillLevel,
       browse: target.browse
     };
