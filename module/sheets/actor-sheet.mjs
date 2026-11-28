@@ -494,8 +494,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!combatant) return;
         const index = Number(target.dataset.index);
         const spent = this._roundActionsSpent();
-        // Choosing the last spent pip frees it; choosing any other marks everything up to it as spent.
-        const next = spent === index + 1 ? index : index + 1;
+        // One press is one half action: a spent pip gives one back, a free pip marks one spent.
+        const next = index < spent ? spent - 1 : spent + 1;
         // The same record the combat tracker's menu keeps, so the two always agree.
         const record = actionBudget(combatant.flags?.spycraft2?.actions, { round: combat.round });
         await combatant.update({ "flags.spycraft2.actions": setActionsUsed(record, next, loc`a click on the pip`) });
@@ -1648,16 +1648,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             halfSpent
           )
         : [];
-    context.roundActions = Array.from({ length: this._roundActionLimit() }, (_, index) => ({
+    const pipCount = this._roundActionLimit();
+    context.roundActionsLeft = Math.max(0, pipCount - halfSpent);
+    context.roundActions = Array.from({ length: pipCount }, (_, index) => ({
       index,
       spent: index < halfSpent,
+      // Each pip is named by its place and state, so a screen reader tells them apart.
+      label:
+        index < halfSpent
+          ? loc`Half action ${index + 1} of ${pipCount}: spent`
+          : loc`Half action ${index + 1} of ${pipCount}: free`,
       // On hover, a spent pip says what marked it; a free one says what a click does.
       tip:
         index < halfSpent
           ? pipMarks[index]
-            ? loc`Spent: marked by ${pipMarks[index]}. Click the last spent pip to free it.`
-            : loc`Spent. Click the last spent pip to free it.`
-          : loc`Free. Click to mark it spent for something this sheet did not count.`
+            ? loc`Spent: marked by ${pipMarks[index]}. Click to give back one half action.`
+            : loc`Spent. Click to give back one half action.`
+          : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));
     context.dying = woundState(Number(sys.wounds?.value), sys.deathThreshold) === "dying";
     context.armor = byType("armor").map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));

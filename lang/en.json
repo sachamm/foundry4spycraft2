@@ -232,6 +232,7 @@
   "Round": {
    "Title": "This round",
    "Half": "Half action",
+   "Left": "{count} left",
    "Hint": "Each turn holds two half actions or one full action. Attacks, Disarm, reloads and Total Defense from this sheet mark their time on your turn; click a pip to correct the count for anything else."
   },
   "Pins": {
