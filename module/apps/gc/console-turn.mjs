@@ -188,10 +188,17 @@ let skipArmed = null;
  * Next turn while the acting combatant's newest card still has damage nobody applied: the first press says so and
  * stays, a second press within three seconds moves on. Returns whether the turn may change.
  */
-export function nextTurnAllowed(combat = globalThis.game?.combat) {
+export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
   const acting = combat?.started ? combat.combatant : null,
     target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
-  if (!target) {
+  // A player ending their own turn before doing anything is asked once too: a stray key must not skip a turn.
+  let idle = false;
+  try {
+    idle = ownTurn && !target && acting && !acting.isDefeated && halfActionsLeft(acting) >= 2;
+  } catch {
+    idle = false;
+  }
+  if (!target && !idle) {
     skipArmed = null;
     return true;
   }
@@ -201,7 +208,11 @@ export function nextTurnAllowed(combat = globalThis.game?.combat) {
     return true;
   }
   skipArmed = { key, at: Date.now() };
-  ui.notifications.warn(loc`Damage to ${target} is not applied yet. Press again within 3 seconds to move on anyway.`);
+  ui.notifications.warn(
+    target
+      ? loc`Damage to ${target} is not applied yet. Press again within 3 seconds to move on anyway.`
+      : loc`${acting.name} has not acted this turn. Press again within 3 seconds to end the turn anyway.`
+  );
   return false;
 }
 

@@ -775,7 +775,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
-        if (!nextTurnAllowed(combat)) return null;
+        if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
         return combat.nextTurn();
       },
       async adjustActionDice() {
@@ -944,7 +944,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       tabs: this._prepareTabs("primary"),
       warnings: sys.warnings ?? [],
       setupGuide: buildSetupGuide(sys.todo),
-      track: buildCreationTrack(sys.todo),
+      track: buildCreationTrack(sys.todo, { firstClassMissing: !(Number(sys.level) >= 1) }),
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],
       pinMode: this.isEditable && this._pinMode,
       actionCosts: Object.fromEntries(
@@ -1301,7 +1301,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
     context.xpNext = sys.xpNext;
     // Enough experience for the next Career Level: the rail offers to add it.
-    context.levelUpReady = Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level < 20;
+    // A level-0 agent is still being made: its first class level comes from the Classes step, not from Level up.
+    context.levelUpReady =
+      Number.isFinite(sys.xpNext) && Number(sys.xp) >= sys.xpNext && sys.level >= 1 && sys.level < 20;
 
     // Skills
     const lvl = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level));

@@ -27,7 +27,8 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
   if (!message?.id || !user || user.isGM || !isFresh || shown) return null;
   if ((message.author?.id ?? message.author) !== user.id) return null;
   const button = [...(html?.querySelectorAll?.(SELECTOR) ?? [])].find(candidate => !candidate.disabled);
-  const label = button?.textContent?.trim();
+  // A label that already ends in an ellipsis or a stop is not given a second one by the sentence around it.
+  const label = button?.textContent?.trim().replace(/(?:…|\.{3}|\.)$/, "");
   if (!label || announced.has(`${message.id}:${label}`)) return null;
   announced.add(`${message.id}:${label}`);
   const key = shortcutLabel("cardPrimary");

@@ -979,9 +979,26 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
   const expected = actingIn.get(combat.id);
   const index = expected ? (combat.turns?.findIndex?.(entry => entry.id === expected) ?? -1) : -1;
   if (handOver && Number.isInteger(handOverTurn)) {
-    // The acting character delayed: whoever now stands in its old place acts next, with its turn start.
-    if (combat.turn !== handOverTurn)
-      await combat.update({ turn: handOverTurn }, { spycraft2KeepTurn: true, turnEvents: false });
+    // The acting character delayed: whoever now stands in its old place acts next, with its turn start. That one is
+    // named by id now, from the new order: Foundry may still move the turn to keep the delayer active, so the turn is
+    // set after that settles and checked again by id, never left on the delayer.
+    const delayer = expected,
+      next = combat.turns?.[handOverTurn] ?? null;
+    // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
+    if (next && next.id === delayer) {
+      if (combat.turn !== handOverTurn)
+        await combat.update({ turn: handOverTurn }, { spycraft2KeepTurn: true, turnEvents: false });
+      actingIn.set(combat.id, combat.combatant?.id ?? null);
+      return null;
+    }
+    const nextId = next?.id ?? null;
+    for (let attempt = 0; attempt < 3 && nextId; attempt++) {
+      combat.setupTurns?.();
+      const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
+      if (want < 0 || combat.turn === want) break;
+      await combat.update({ turn: want }, { spycraft2KeepTurn: true, turnEvents: false });
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
     actingIn.set(combat.id, combat.combatant?.id ?? null);
     await turnStart(combat, combat.combatant);
     return null;
@@ -1049,6 +1066,24 @@ export function installFluidInitiativeHooks() {
   Hooks.on("deleteCombat", combat => {
     actingIn.delete(combat.id);
     flatFootedFights.delete(combat.id);
+    // Flat-footedness belongs to a fight (p.342): a fight ended before someone acted leaves no stale marker, unless
+    // that character is still in another running fight.
+    if (!isLeadGM()) return;
+    const stillFighting = new Set(
+      [...(game.combats ?? [])]
+        .filter(other => other.id !== combat.id && other.started)
+        .flatMap(other => [...other.combatants].map(combatant => combatant.actor?.uuid))
+    );
+    return (async () => {
+      for (const combatant of combat.combatants ?? []) {
+        const actor = combatant.actor;
+        if (!actor?.statuses?.has?.("flat-footed") || stillFighting.has(actor.uuid)) continue;
+        await setConditionStatus(actor, "flat-footed", false, {
+          label: loc`Flat-footed`,
+          aliases: ["flatFooted"]
+        }).catch(() => null);
+      }
+    })();
   });
   // After a reload the lead GM learns who is acting before any Count can move.
   const learn = () => {

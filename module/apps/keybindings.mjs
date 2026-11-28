@@ -276,7 +276,7 @@ function endMyTurn() {
   if (fight) {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     turnChange = import("./gc/console-turn.mjs")
-      .then(module => (module.nextTurnAllowed(fight) ? fight.nextTurn() : null))
+      .then(module => (module.nextTurnAllowed(fight, { ownTurn: true }) ? fight.nextTurn() : null))
       .catch(() => null);
     return true;
   }
@@ -300,7 +300,16 @@ function openMySheet() {
     return true;
   }
   if (sheet.rendered) sheet.bringToFront?.();
-  sheet.render(true);
+  // Once drawn, the keyboard lands in the sheet: on End turn when it is this character's turn, else its first control.
+  Promise.resolve(sheet.render(true))
+    .then(() => {
+      const root = sheet.element;
+      const target =
+        root?.querySelector?.('[data-action="endTurn"]:not([disabled])') ??
+        root?.querySelector?.(".window-content button:not([disabled]), .window-content [tabindex='0']");
+      target?.focus?.({ preventScroll: true });
+    })
+    .catch(() => null);
   return true;
 }
 

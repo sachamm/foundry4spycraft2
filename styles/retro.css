@@ -700,3 +700,7 @@
 .spycraft2.application.sc2-dialog .form-footer button:is([data-action="ok"], [data-action="yes"]):hover {
   background: var(--sc2-action-strong);
 }
+/* Foundry's table rule clips overflow, which keeps the sticky header from sticking: the tab itself scrolls. */
+.spycraft2.sheet.agent .skills-table {
+  overflow: visible;
+}

@@ -40,6 +40,9 @@ export async function reportIncomingDefense(message, target, plan) {
   };
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    globalThis.ui?.notifications?.info(
+      loc`${target.name}'s Defense ${plan.total} is on the attack card for the attacker.`
+    );
   } catch (error) {
     globalThis.ui?.notifications?.warn(loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`);
   }
@@ -90,14 +93,26 @@ export function targetResponseControls({ message, check, user }) {
     // Whoever also owns the attacker has Resolve as the card's main step; Check Defense then stays a plain button,
     // so the card keeps one filled button.
     const ownsAttacker = !!(check.actorUuid && fromUuidSync(check.actorUuid)?.isOwner);
+    // Once this target's Defense is on the card, the row says so and checking again is no longer the main step.
+    const sent =
+      check.incomingDefense?.targetUuid === target.uuid && Number.isSafeInteger(check.incomingDefense.total)
+        ? check.incomingDefense
+        : null;
     // An action-die Defense boost is declared at the start of a round (p.62), never against one attack already
     // made, so it is not offered here; the sheet keeps it for the round start.
     return [
       {
         id: "targetCheckDefense",
-        label: loc`Check Defense for ${target.name}`,
-        hint: loc`${target.name} is the target: work out Defense against this attack`,
-        ...(ownsAttacker ? {} : { emphasis: "primary" }),
+        ...(sent
+          ? {
+              label: loc`Defense ${sent.total} sent · Check again`,
+              hint: loc`${target.name}'s Defense ${sent.total} is on this card for the attacker to resolve`
+            }
+          : {
+              label: loc`Check Defense for ${target.name}`,
+              hint: loc`${target.name} is the target: work out Defense against this attack`,
+              ...(ownsAttacker ? {} : { emphasis: "primary" })
+            }),
         run: () => {
           // The walls the map shows between the two tokens start as the scenery cover (p.345).
           let sceneryCover = null;
@@ -126,14 +141,20 @@ export function targetResponseControls({ message, check, user }) {
     const target = respondent(damageCardTarget(check)?.uuid, check, user);
     const applied = appliedDamageEntries(check);
     if (!target || applied.some(entry => entry.targetUuid === target.uuid)) return ouch;
-    const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
-    const amount = Math.max(0, Math.trunc(Number(rolled) || 0));
+    // The press applies what reaches this target (after any cover review), so its label names that amount.
+    let input;
+    try {
+      input = quickApplyInput(message, target.uuid);
+    } catch {
+      return ouch;
+    }
+    const amount = Math.max(0, Math.trunc(Number(input.damage) || 0));
     return [
       {
         id: "targetTakeDamage",
         label: loc`Apply ${amount} to ${targetLabel(target)}`,
         emphasis: "primary",
-        run: () => applyDamage(message, quickApplyInput(message, target.uuid))
+        run: () => applyDamage(message, input)
       },
       ...ouch
     ];

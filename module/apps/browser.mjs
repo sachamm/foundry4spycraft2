@@ -156,12 +156,35 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     this.summaries = new Map();
     /** The control that opened the browser, which gets the focus back when it closes. */
     this.opener = globalThis.document?.activeElement ?? null;
+    // A sheet that re-renders after an add replaces that control: its window and a selector for it find the new one.
+    const opener = this.opener;
+    this.openerWindow = opener?.closest?.(".application")?.id ?? "";
+    this.openerSelector = ["action", "type", "originType"]
+      .filter(key => opener?.dataset?.[key])
+      .map(key => `[data-${key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}="${CSS.escape(opener.dataset[key])}"]`)
+      .join("");
   }
 
   _onClose(options) {
     super._onClose(options);
-    const opener = this.opener;
-    if (opener?.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true });
+    const focus = element => {
+      if (element?.isConnected && typeof element.focus === "function") {
+        element.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
+    };
+    if (focus(this.opener) || !this.openerWindow) return;
+    // The sheet may still be re-rendering from the add: look again once it has drawn.
+    const windowId = this.openerWindow,
+      selector = this.openerSelector;
+    globalThis.requestAnimationFrame?.(() => {
+      const root = globalThis.document?.getElementById(windowId);
+      if (!root) return;
+      focus(selector ? root.querySelector(selector) : null) ||
+        focus(root.querySelector('[aria-current="step"]')) ||
+        focus(root.querySelector(".window-content"));
+    });
   }
 
   static DEFAULT_OPTIONS = {
@@ -202,7 +225,19 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   get title() {
-    return game.i18n.format("SPYCRAFT.Browser.Title", { type: game.i18n.localize(`TYPES.Item.${this.itemType}`) });
+    // The same plural the sheet's Browse buttons use, so the window is named as the button that opened it.
+    const plural = {
+      gear: loc`Browse gear`,
+      vehicle: loc`Browse vehicles`,
+      class: loc`Browse classes`,
+      origin: loc`Browse origins`,
+      feat: loc`Browse feats`,
+      weapon: loc`Browse weapons`,
+      armor: loc`Browse armor`
+    }[this.itemType];
+    return (
+      plural ?? game.i18n.format("SPYCRAFT.Browser.Title", { type: game.i18n.localize(`TYPES.Item.${this.itemType}`) })
+    );
   }
 
   async _prepareContext(options) {
@@ -450,16 +485,27 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         });
       }, 250)
     );
-    // Enter in the search adds the selected entry, or the only one left, without reaching for the mouse.
+    // Enter in the search previews the selected entry, or the first match, and takes the keyboard to the preview's
+    // Add button: adding (or replacing an owned Talent) is always a separate, named press.
     search.addEventListener("keydown", async ev => {
-      if (ev.key !== "Enter" || !this.actor) return;
+      if (ev.key !== "Enter") return;
       ev.preventDefault();
       await applySearch(ev.target);
       const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
-      const row = rows.find(r => r.dataset.uuid === this.selected) ?? (rows.length === 1 ? rows[0] : null);
-      const add = row?.querySelector('[data-action="add"]:not([disabled])');
-      if (add) add.click();
-      else if (rows.length > 1) ui.notifications.info(loc`Choose an entry first: several match this search.`);
+      const row = rows.find(r => r.dataset.uuid === this.selected) ?? rows[0] ?? null;
+      if (!row) {
+        ui.notifications.info(loc`Nothing matches this search.`);
+        return;
+      }
+      if (this.selected !== row.dataset.uuid) {
+        this.selected = row.dataset.uuid;
+        await this.renderResults();
+      }
+      const preview = this.element.querySelector(".browser-preview");
+      const target =
+        preview?.querySelector('.preview-actions [data-action="add"]:not([disabled])') ??
+        this.element.querySelector(`.browser-list [data-uuid="${CSS.escape(row.dataset.uuid)}"]`);
+      target?.focus?.();
     });
     html.querySelector("[name=acquisitionSource]")?.addEventListener("change", ev => {
       this.filters.acquisitionSource = ev.target.value;

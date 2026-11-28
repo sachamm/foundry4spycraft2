@@ -94,7 +94,7 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = []) {
+export function buildCreationTrack(tasks = [], { firstClassMissing = null } = {}) {
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
@@ -109,6 +109,10 @@ export function buildCreationTrack(tasks = []) {
     }
   }
   let started = false;
+  // The steps after Class have nothing to ask until a class is taken: they wait for it rather than look finished.
+  const classAt = TRACK_STEPS.findIndex(step => step.key === "class"),
+    // Only a missing first class holds the later steps; an open class task on a built agent (a vitality roll) does not.
+    classOpen = firstClassMissing ?? waiting.has("class");
   const steps = TRACK_STEPS.map((step, index) => {
     const open = waiting.get(step.key);
     const target = open?.first ?? step;
@@ -118,7 +122,8 @@ export function buildCreationTrack(tasks = []) {
     // "Over budget" is said only of spending; any other problem says how many things need fixing.
     const overLabel = open?.over ? loc`over by ${open.over}` : "";
     const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
-    const done = !open && !!step.tab;
+    const blocked = !open && classOpen && index > classAt;
+    const done = !open && !!step.tab && !blocked;
     return {
       key: step.key,
       number: index + 1,
@@ -129,8 +134,9 @@ export function buildCreationTrack(tasks = []) {
       overLabel,
       fixLabel,
       done,
+      blocked,
       // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
-      tip: (open?.firstError ?? open?.first)?.text ?? "",
+      tip: blocked ? loc`Opens after Class` : ((open?.firstError ?? open?.first)?.text ?? ""),
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,

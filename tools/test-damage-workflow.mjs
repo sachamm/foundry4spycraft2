@@ -359,7 +359,7 @@ test("lethal damage comes off a special character's vitality and wounds and sets
   assert.equal(posted.length, 0);
   assert.match(onCard(damage), /takes 9 damage \(11 less damage reduction 2\)/);
   const note = undoNotes.at(-1).flags.spycraft2.undo;
-  assert.equal(note.label, "11 lethal damage applied to Kevin");
+  assert.equal(note.label, "11 lethal damage (9 after DR) applied to Kevin");
   assert.ok(note.entries[0].restore.some(([path]) => path.startsWith("system.vitality")));
   assert.equal(note.damageCard.targetUuid, note.entries[0].uuid);
   assert.deepEqual(

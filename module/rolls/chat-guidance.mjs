@@ -41,15 +41,18 @@ export function checkGuidance(check) {
     ? [outcomeLabel(check, "criticalFailure"), "bad"]
     : check.criticalSuccess
       ? [outcomeLabel(check, "criticalSuccess"), "good"]
-      : check.successConfirmed === true
-        ? [outcomeLabel(check, "success"), "good"]
-        : check.successConfirmed === false
-          ? [outcomeLabel(check, "failure"), "bad"]
-          : hit !== undefined
-            ? [hit ? loc`Hit` : loc`Miss`, hit ? "good" : "bad"]
-            : check.resolved
-              ? [loc`Finished`, "neutral"]
-              : [loc`Pending`, "pending"];
+      : check.attackResolution?.hitsCover && !check.attackResolution.hit
+        ? // A miss on the target that the cover took: the attack succeeds against the cover, not the person.
+          [loc`Hit the cover`, "neutral"]
+        : check.successConfirmed === true
+          ? [outcomeLabel(check, "success"), "good"]
+          : check.successConfirmed === false
+            ? [outcomeLabel(check, "failure"), "bad"]
+            : hit !== undefined
+              ? [hit ? loc`Hit` : loc`Miss`, hit ? "good" : "bad"]
+              : check.resolved
+                ? [loc`Finished`, "neutral"]
+                : [loc`Pending`, "pending"];
   const note = check.resolved
     ? loc`Finished. Complete any follow-up actions shown below.`
     : check.checkKind === "attack" && check.attackResolution?.hit && check.successConfirmed === true

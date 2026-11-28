@@ -924,7 +924,7 @@
     "WealthPossessions": "Wealth Possessions:",
     "Picks": "picks ·",
     "WithoutAnEligibleCaliberSlot": "without an eligible Caliber slot.",
-    "GearEntriesHaveNoAcquisitionClassification": "gear entries have no acquisition classification; review their item editors. Common Items and specific feat grants need their own accounting.",
+    "GearEntriesHaveNoAcquisitionClassification": "gear item(s) not marked with how they were acquired: open each and choose one, such as Possession pick. Common Items and feat grants count apart.",
     "PossessionsAllowanceByMaximumCaliber": "Possessions allowance by maximum Caliber",
     "Slots": "slots,",
     "Remaining": "remaining.",
@@ -1404,7 +1404,7 @@
     "NameOrAttribute": "Name or attribute…",
     "TrainedSkillsOnly": "Trained skills only",
     "ChooseASkillNameOrBonus": "Choose a skill name or bonus to roll a named check.",
-    "GCOverride": "GC override",
+    "GCOverride": "GC",
     "ChooseVersatilitySkillsOnClassesThe": "Choose Versatility skills on Classes. The GC override checkbox is a manual exception; it does not represent a class-specific choice."
    },
    "ActorAgentTraining": {

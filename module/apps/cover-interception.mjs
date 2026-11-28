@@ -11,6 +11,7 @@ import { damageSaveDC } from "../rules/vehicles.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { holdUntilValid } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
 
@@ -43,14 +44,22 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
   if (check.criticalSuccess || check.criticalFailure)
     throw Error(loc`Review the already activated critical before changing this attack to cover.`);
   if (initial.directHits === 0 && !input) {
-    const actors = [...game.actors].filter(
+    // The characters on this scene can be the cover, never the attacker or the protected target; the world's whole
+    // cast is not listed.
+    const onScene = [...(globalThis.canvas?.scene?.tokens ?? [])].map(token => token.actor).filter(Boolean);
+    const actors = [...new Map(onScene.map(a => [a.uuid, a])).values()].filter(
       a => ["agent", "npc", "vehicle"].includes(a.type) && a.uuid !== attacker.uuid && a.uuid !== resolution.targetUuid
     );
     input = await systemDialog.input({
       window: { title: loc`Cover struck before the protected target` },
       rejectClose: false,
+      // A refused entry keeps the dialog and what was chosen: the reason shows beside the button.
+      render: (event, dialog) =>
+        holdUntilValid(dialog?.element ?? event?.target, values =>
+          !values.actorUuid && !String(values.name ?? "").trim() ? loc`Name the cover, or choose a character.` : null
+        ),
       ok: { label: loc`Confirm cover contact` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`}</p><label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" /></label><label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label><p class="hint">${loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`}</p><label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" value="${esc(loc`Cover`)}" /></label><label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label><p class="hint">${loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`}</p></div>`
     });
     if (!input) return null;
   }

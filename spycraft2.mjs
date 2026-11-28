@@ -91,7 +91,7 @@ import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
 import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
-import { registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
+import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
 import { installTurnCue } from "./module/apps/turn-cue.mjs";
 import { installPendingCardCue } from "./module/apps/pending-card-cue.mjs";
 import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
@@ -236,6 +236,13 @@ Hooks.once("init", () => {
   installTokenLinks();
   installTurnCue();
   installPendingCardCue();
+  installCoverLabelRefresh();
+  // A tooltip whose control was redrawn or closed would stay on screen over other controls: it goes with it.
+  for (const hook of ["closeApplicationV2", "renderApplicationV2"])
+    Hooks.on(hook, app => {
+      if (app?.element?.classList?.contains?.("spycraft2") || hook === "closeApplicationV2")
+        globalThis.game?.tooltip?.deactivate?.();
+    });
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();
