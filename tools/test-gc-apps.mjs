@@ -2537,3 +2537,16 @@ test("a Delay's hand-over skips defeated combatants when the fight does", async 
     game.settings = settings;
   }
 });
+
+test("the Combat section shows a Joint Action member on the shared Count", async () => {
+  const turnTools = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([
+    ["h", actors.get("a1"), 17, true],
+    ["g1", guard, 12, false]
+  ]);
+  fight.combatants.get("g1").flags = { spycraft2: { jointAction: { round: 1, count: 17, leader: "h" } } };
+  const row = turnTools.combatRows(fight).find(entry => entry.id === "g1");
+  assert.equal(row.countValue, "17");
+  assert.match(row.count, /Count 17 \(joint action; own 12\)/);
+  assert.match(turnTools.actingBlock(fight).next, /count 17/);
+});

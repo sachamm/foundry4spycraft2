@@ -10,7 +10,14 @@ import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembe
 import { coverOutcomeOf, damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
-import { combatantLabels, halfActionsLeft, markActionSpent, spendTurnAction, trackerRowStates } from "./combat.mjs";
+import {
+  combatantLabels,
+  halfActionsLeft,
+  jointCount,
+  markActionSpent,
+  spendTurnAction,
+  trackerRowStates
+} from "./combat.mjs";
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { meleeReach } from "../map.mjs";
@@ -175,8 +182,10 @@ function nextUp(combat) {
   for (let step = 1; step < turns.length; step++) {
     const entry = turns[(at + step) % turns.length];
     if (entry.isDefeated) continue;
-    const name = labels.get(entry.id) ?? entry.name;
-    return Number.isFinite(entry.initiative) ? loc`${name} · count ${entry.initiative}` : name;
+    const name = labels.get(entry.id) ?? entry.name,
+      // A Joint Action member acts on the shared Count, as the order is sorted.
+      count = jointCount(entry, combat.round);
+    return Number.isFinite(count) ? loc`${name} · count ${count}` : name;
   }
   return "";
 }
@@ -290,7 +299,8 @@ export function combatRows(combat) {
   return combat.turns.map(combatant => {
     const fluid = combatant.flags?.spycraft2?.fluid,
       pending = fluid?.round === combat.round ? fluid.modifiers.reduce((sum, entry) => sum + entry.amount, 0) : 0,
-      current = combat.started && combat.combatant?.id === combatant.id;
+      current = combat.started && combat.combatant?.id === combatant.id,
+      acting = jointCount(combatant, combat.round);
     // Short tags, coloured by what they mean: out of the fight, hurt, or a plain reminder.
     const tags = [];
     if (combatant.isDefeated) tags.push({ text: loc`defeated`, tone: "bad" });
@@ -320,13 +330,15 @@ export function combatRows(combat) {
       current,
       defeated: !!combatant.isDefeated,
       // A defeated combatant needs no roll, so it is not counted as waiting for one.
-      count: Number.isFinite(combatant.initiative)
-        ? loc`Count ${combatant.initiative}`
+      count: Number.isFinite(acting)
+        ? acting !== combatant.initiative
+          ? loc`Count ${acting} (joint action; own ${combatant.initiative})`
+          : loc`Count ${acting}`
         : combatant.isDefeated
           ? loc`defeated`
           : loc`not rolled`,
       // The number alone, for the list's Count column; "—" until rolled.
-      countValue: Number.isFinite(combatant.initiative) ? String(combatant.initiative) : "—",
+      countValue: Number.isFinite(acting) ? String(acting) : "—",
       notes: notes.join(", "),
       tags,
       // Kept for callers that read the older fields.

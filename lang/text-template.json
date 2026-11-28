@@ -2569,6 +2569,7 @@
    "CountAmmunition_16vo7br": "Count ammunition",
    "CountAtWhichTheReadyTrigger_0rhi7j3": "Count at which the Ready trigger occurred",
    "CountEveryOtherDiagonalSquareAs_1d8tak6": "Count every other diagonal square as 10 ft.; include terrain and other movement costs in the declared distance (pp.325–326).",
+   "CountJointActionOwn_1qrbgvd": "Count {0} (joint action; own {1})",
    "CountTheAdjustFireRelaysAs_0yjq2j0": "Count the adjust-fire relays as a whole number, 0 or more.",
    "CountTheSceneBeingPlayedNow_0xsehi3": "Count the scene being played now as the mission's last (scene {0})",
    "CountTheSceneJustPlayedToward_1iqaocw": "Count the scene just played toward the mission's XP.",
