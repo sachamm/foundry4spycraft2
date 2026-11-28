@@ -2505,6 +2505,17 @@ function deriveWealthAndGear(state) {
   }
   sys.wealth.possessions.budget = possessionBudget(items, sys.wealth.possessions.picks, sys);
   warnings.push(...sys.wealth.possessions.budget.warnings);
+  // Possessions the Wealth allowance cannot pay for keep the Gear step open, like a Wealth overspend.
+  const unfundedPossessions = sys.wealth.possessions.budget.unfunded ?? 0;
+  if (unfundedPossessions > 0)
+    todo.push({
+      order: 60,
+      always: true,
+      error: true,
+      over: unfundedPossessions,
+      tab: "gear",
+      text: loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+    });
   if (allocated > wealthTotal) {
     warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
     // An overspend is a step to put right, not only a warning in a closed panel.
