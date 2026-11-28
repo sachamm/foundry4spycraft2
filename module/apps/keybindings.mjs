@@ -487,6 +487,50 @@ const bindings = ({ openConsole }) => [
 
 export function registerKeybindings(actions) {
   installShortcutFocusRelease();
-  for (const [id, name, hint, editable, restricted, onDown] of bindings(actions))
+  const handlers = [];
+  for (const [id, name, hint, editable, restricted, onDown] of bindings(actions)) {
     game.keybindings.register("spycraft2", id, { name, hint, editable, restricted, onDown });
+    handlers.push({ id, restricted, onDown });
+  }
+  installChoiceControlShortcuts(handlers);
+}
+
+/** Inputs Foundry leaves to typing; a checkbox, radio button, slider or select is not one of them for this system. */
+const TEXT_INPUTS = new Set(["text", "search", "number", "email", "password", "tel", "url", "date", "time"]);
+const choiceControl = node =>
+  node?.tagName === "SELECT" || (node?.tagName === "INPUT" && !TEXT_INPUTS.has(String(node.type).toLowerCase()));
+
+/**
+ * Foundry runs no shortcut while focus is in a form field, so a keyboard user who just ticked a box would have to
+ * leave it first. The system's own modified shortcuts (Alt+C, Alt+E…) also work from a checkbox or select.
+ */
+function installChoiceControlShortcuts(handlers) {
+  document.addEventListener(
+    "keydown",
+    event => {
+      if (event.repeat || !choiceControl(event.target) || !(event.altKey || event.ctrlKey || event.metaKey)) return;
+      const held = new Set(
+        [event.altKey && "Alt", event.ctrlKey && "Control", event.shiftKey && "Shift", event.metaKey && "Meta"].filter(
+          Boolean
+        )
+      );
+      for (const { id, restricted, onDown } of handlers) {
+        if (restricted && !game.user?.isGM) continue;
+        const keys = game.keybindings.get?.("spycraft2", id) ?? [];
+        const match = keys.some(
+          binding =>
+            binding.key === event.code &&
+            (binding.modifiers ?? []).length === held.size &&
+            (binding.modifiers ?? []).every(modifier => held.has(modifier))
+        );
+        if (!match) continue;
+        if (onDown({ event }) !== false) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
+    },
+    { capture: true }
+  );
 }
