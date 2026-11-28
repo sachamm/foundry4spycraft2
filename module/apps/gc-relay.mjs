@@ -233,6 +233,12 @@ const MARKS = {
   firstAid: value => typeof value?.patientUuid === "string" && typeof value?.name === "string",
   stabilized: value => typeof value?.patientUuid === "string" && typeof value?.name === "string",
   criticalShotApplied: value => typeof value?.damageMessageId === "string",
+  incomingDefense: value =>
+    typeof value?.targetUuid === "string" &&
+    Number.isSafeInteger(value?.total) &&
+    Number.isSafeInteger(value?.cover) &&
+    value.cover >= 0 &&
+    value.cover <= 4,
   damageAppliedEntry: value =>
     typeof value?.targetUuid === "string" &&
     typeof value?.name === "string" &&
@@ -265,6 +271,9 @@ registerRelay("markCard", {
       ["damageAppliedEntry", "damageApplicationStarted"].includes(key) && value?.targetUuid
         ? await fromUuid(value.targetUuid)
         : null;
+    // The attack's own target reports the Defense its player worked out against it.
+    if (key === "incomingDefense" && value.targetUuid === check?.attackContext?.targetActorUuid)
+      damaged = await fromUuid(value.targetUuid);
     if (key === "criticalShotApplied") {
       const damage = game.messages.get(value.damageMessageId)?.flags?.spycraft2;
       if (damage?.sourceAttack?.uuid === message.uuid)

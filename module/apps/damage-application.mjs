@@ -646,7 +646,27 @@ rollPipeline.register({
     else if (!check.resolved && !check.gcPostHitDefense && check.attackContext?.fireAction?.action !== "strafe") {
       // A target recorded with the attack: one click settles it against that target's listed Defense.
       const known = !check.attackResolution ? declaredTarget(check) : null;
-      if (known) {
+      const reported = check.incomingDefense;
+      if (known && reported?.targetUuid === known.actor.uuid && Number.isSafeInteger(reported.total)) {
+        // The target's player checked Defense against this attack, cover included: that is what it is resolved against.
+        const coverBonus = reported.cover > 0 ? (coverOnResolution(reported.cover)?.bonus ?? 0) : 0;
+        const label =
+          reported.cover >= 4
+            ? loc`Resolve vs checked Defense ${reported.total}: total cover`
+            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor)}`;
+        controls.push({
+          label,
+          hint: loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`,
+          placement: "card",
+          emphasis: "primary",
+          run: () =>
+            resolveAttack(message, {
+              targetUuid: known.actor.uuid,
+              defense: reported.total - coverBonus,
+              cover: reported.cover
+            })
+        });
+      } else if (known) {
         // The press counts the cover the map shows between the two tokens, so the label must count it too.
         let grade = 0;
         try {
