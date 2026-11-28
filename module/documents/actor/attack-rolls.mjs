@@ -201,7 +201,7 @@ export const ActorAttackRolls = Base =>
               options: { attackAction: "standard", ...options }
             }) +
             (beyond
-              ? `<label class="sc2-check"><input type="checkbox" name="beyondReach" checked /> ${foundry.utils.escapeHTML(beyond)} ${loc`Attack anyway.`}</label>`
+              ? `<label class="sc2-check"><input type="checkbox" name="beyondReach" /> ${foundry.utils.escapeHTML(beyond)} ${loc`Attack anyway.`}</label>`
               : "")
         });
         if (!input) return null;

@@ -1,6 +1,6 @@
 /**
  * The prototype-token settings a new agent takes unless the creator chose otherwise: sight on, linked to the actor,
- * friendly. Null when every one of them was given.
+ * friendly, vitality and wounds bars for its owner and the name on hover. Null when every one of them was given.
  * @param {object} given  the prototype token in the creation data
  */
 export function agentTokenDefaults(given = {}) {
@@ -8,6 +8,11 @@ export function agentTokenDefaults(given = {}) {
   if (given.sight?.enabled === undefined) out.sight = { enabled: true };
   if (given.actorLink === undefined) out.actorLink = true;
   if (given.disposition === undefined) out.disposition = globalThis.CONST?.TOKEN_DISPOSITIONS?.FRIENDLY ?? 1;
+  // The agent's own player and the GC see the vitality and wounds bars; everyone sees the name on hover.
+  if (given.displayBars === undefined) out.displayBars = globalThis.CONST?.TOKEN_DISPLAY_MODES?.OWNER ?? 40;
+  if (given.displayName === undefined) out.displayName = globalThis.CONST?.TOKEN_DISPLAY_MODES?.HOVER ?? 30;
+  if (given.bar1?.attribute === undefined) out.bar1 = { attribute: "vitality" };
+  if (given.bar2?.attribute === undefined) out.bar2 = { attribute: "wounds" };
   return Object.keys(out).length ? out : null;
 }
 

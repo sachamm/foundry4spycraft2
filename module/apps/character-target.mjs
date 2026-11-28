@@ -144,7 +144,7 @@ export function observedAttackTargetChoices(actor) {
     if (inView || canRead(token.actor)) add(token.actor, token.name);
   }
   for (const c of values(game.combats))
-    for (const t of c.turns ?? []) if (canRead(t.actor)) add(t.actor, t.token?.name ?? t.name);
+    for (const t of c.turns ?? []) if (isGM || t.hidden !== true || canRead(t.actor)) add(t.actor, t.token?.name ?? t.name);
   if (!rows.size) for (const a of values(game.actors)) if (canRead(a)) add(a, a.name);
   // Identical tokens are numbered so they can be told apart.
   const totals = new Map(),
