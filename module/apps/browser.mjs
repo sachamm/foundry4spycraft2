@@ -135,6 +135,37 @@ function eraStatus(year, later, showFuture) {
  * Compendium browser that shows which options a character
  * qualifies for (feats, expert classes) and lets the player add them in one click.
  */
+
+/** Everyday words a player types for a kind of weapon or gear, read as the browser's own group names. */
+const SEARCH_WORDS = {
+  pistol: "handgun",
+  pistols: "handgun",
+  revolver: "handgun",
+  sidearm: "handgun",
+  smg: "submachine gun",
+  "machine pistol": "submachine gun",
+  knife: "edged",
+  blade: "edged",
+  sword: "edged",
+  club: "blunt",
+  grenade: "explosives",
+  bomb: "explosives",
+  carbine: "rifle",
+  sniper: "rifle"
+};
+
+/** Whether a row matches the search: its name, summary, group or facts hold the words, or an everyday name for them. */
+export function matchesSearch(search, fields) {
+  const text = fields
+    .filter(Boolean)
+    .map(field => String(field).toLowerCase())
+    .join(" \n ");
+  const term = search.trim().toLowerCase();
+  if (!term || text.includes(term)) return true;
+  const alias = SEARCH_WORDS[term];
+  return !!alias && text.includes(alias);
+}
+
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor({ actor, itemType = "feat", originType = null, ...options } = {}) {
     super(options);
@@ -373,7 +404,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const gadget = era.gadget && era.available ? loc`Gadget, Caliber ${cfg.calibers[era.caliber]}` : "";
       let summary = this.summaries.get(e.uuid);
       if (summary === undefined) this.summaries.set(e.uuid, (summary = plainText(s.description)));
-      if (search && !e.name.toLowerCase().includes(search) && !summary.toLowerCase().includes(search)) continue;
+      if (search && !matchesSearch(search, [e.name, summary, groupLabel, extra])) continue;
       const check =
         this.actor && (req || this.filters.acquisitionSource)
           ? this.actor.checkPrerequisites(req, {

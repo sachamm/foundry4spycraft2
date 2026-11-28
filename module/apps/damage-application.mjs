@@ -1842,6 +1842,13 @@ rollPipeline.register({
           emphasis: "primary",
           run: () => resolveAttack(attackMessage)
         });
+      // A player sees why there is nothing to apply yet.
+      else
+        controls.push({
+          label: loc`Waiting for the GC's cover review`,
+          disabled: loc`The shot struck cover first: the GC settles the cover's save, then what gets through can be applied.`,
+          run: () => null
+        });
       return controls;
     }
     if (attack?.coverAwaiting)

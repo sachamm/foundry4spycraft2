@@ -63,3 +63,13 @@ test("under Historical, newer gear is listed as a gadget one Caliber up, and gea
   const all = await rows({ historicalGear: true }, { showFuture: true });
   assert.equal(all.find(r => r.name === "New cannon").future, true);
 });
+
+test("the browser search matches a weapon's group and everyday names for it", async () => {
+  const { matchesSearch } = await import("../module/apps/browser.mjs");
+  const row = ["Walther PPK", "A compact automatic.", "Handgun", "II · 1d8 · 19-20"];
+  assert.equal(matchesSearch("handgun", row), true);
+  assert.equal(matchesSearch("pistol", row), true);
+  assert.equal(matchesSearch("revolver", row), true);
+  assert.equal(matchesSearch("rifle", row), false);
+  assert.equal(matchesSearch("ppk", row), true);
+});
