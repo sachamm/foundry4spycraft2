@@ -4,7 +4,7 @@
  * still be found once the card has gone from view.
  */
 import { loc } from "../i18n.mjs";
-import { shortcutLabel } from "./keybindings.mjs";
+import { noteAnnouncedCard, shortcutLabel } from "./keybindings.mjs";
 
 const SELECTOR = "button.sc2-primary-action[data-roll-control]";
 /** Messages created or changed in this session: a card drawn again when the log loads is not news. */
@@ -31,6 +31,7 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
   const label = button?.textContent?.trim().replace(/(?:…|\.{3}|\.)$/, "");
   if (!label || announced.has(`${message.id}:${label}`)) return null;
   announced.add(`${message.id}:${label}`);
+  noteAnnouncedCard(message.id);
   const key = shortcutLabel("cardPrimary");
   return key
     ? loc`Your card is waiting for you: ${label}. Press ${key}, or find it in the Chat tab.`

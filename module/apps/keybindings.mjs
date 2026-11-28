@@ -68,7 +68,27 @@ function showPressed(button) {
  * Alt+Enter: during a fight, the acting combatant's newest card when it has a next step, else this user's own newest
  * card that has one; outside a fight, the newest card in the log. The console's "Next step on this combatant's card" uses the first half alone.
  */
+/** The card the newest "your card is waiting" notice named: the key it advertises presses that card. */
+let lastAnnounced = null;
+export function noteAnnouncedCard(id) {
+  lastAnnounced = { id, at: Date.now() };
+}
+const announcedCard = (within = 60000) =>
+  lastAnnounced && Date.now() - lastAnnounced.at < within ? lastAnnounced.id : null;
+
 export function pressNextStep(selector) {
+  // A player just told "Your card is waiting" gets that card pressed.
+  const announced = globalThis.game?.user?.isGM ? null : announcedCard();
+  if (announced) {
+    const button = chatRoots()
+      .map(root => newestCardButton(root, selector, card => card.dataset?.messageId === announced))
+      .find(Boolean);
+    if (button) {
+      showPressed(button);
+      button.click();
+      return true;
+    }
+  }
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
   if (acting && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });

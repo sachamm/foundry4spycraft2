@@ -2466,3 +2466,26 @@ test("a Delay that passes nobody keeps the delayer's turn", async () => {
   await keepActingTurn(fight, { handOver: true, handOverTurn: 0 });
   assert.equal(fight.combatant.id, "guard");
 });
+
+test("a tie roll-off during a Delay's hand-over keeps the turn with the one taking over", async () => {
+  const { keepActingTurn } = await import("../module/apps/gc/combat.mjs");
+  const fight = {
+    id: "delay-tiebreak",
+    started: true,
+    turn: 0,
+    turns: ["guard", "latch", "merc", "anton"].map(id => ({ id })),
+    get combatant() {
+      return this.turns[this.turn];
+    },
+    async update(change) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      Object.assign(this, change);
+    }
+  };
+  await keepActingTurn(fight);
+  fight.turns = ["latch", "merc", "guard", "anton"].map(id => ({ id }));
+  fight.turn = 2;
+  // The delay's hand-over and a tie roll-off's ordinary keep-turn pass run at once.
+  await Promise.all([keepActingTurn(fight, { handOver: true, handOverTurn: 0 }), keepActingTurn(fight)]);
+  assert.equal(fight.combatant.id, "latch");
+});

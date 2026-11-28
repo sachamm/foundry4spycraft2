@@ -973,6 +973,20 @@ const actingIn = new Map(),
  * would pass to whoever now stands in the old place. Unless the acting character stepped down on purpose, the
  * lead GM points the turn back at the same character.
  */
+/** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
+const handOvers = new Map();
+export async function holdHandOver(combat) {
+  const pending = handOvers.get(combat?.id);
+  if (!pending || Date.now() > pending.until) {
+    handOvers.delete(combat?.id);
+    return null;
+  }
+  if (!combat.started || combat.combatant?.id === pending.id) return null;
+  const want = combat.turns?.findIndex?.(entry => entry.id === pending.id) ?? -1;
+  if (want < 0) return null;
+  return combat.update({ turn: want }, { spycraft2KeepTurn: true, turnEvents: false });
+}
+
 export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
   if (!combat?.started || settling.has(combat.id)) return null;
   combat.setupTurns?.();
@@ -992,6 +1006,12 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
       return null;
     }
     const nextId = next?.id ?? null;
+    // Learned before anything is awaited: a tie roll-off or another Count change in the meantime keeps the turn with
+    // the one taking over, not with the delayer.
+    if (nextId) {
+      actingIn.set(combat.id, nextId);
+      handOvers.set(combat.id, { id: nextId, until: Date.now() + 3000 });
+    }
     for (let attempt = 0; attempt < 3 && nextId; attempt++) {
       combat.setupTurns?.();
       const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
@@ -1103,6 +1123,12 @@ export function installFluidInitiativeHooks() {
   };
   if (game.ready) learn();
   else Hooks.once("ready", learn);
+  // The core fight may keep its current combatant active after a Count change, moving the turn back onto a
+  // character who just delayed past others: the lead GM moves it on again.
+  Hooks.on("updateCombat", (combat, changed) => {
+    if (isLeadGM() && Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round"))
+      holdHandOver(combat).catch(() => null);
+  });
   Hooks.on("updateCombat", async (combat, changed, options) => {
     if (!isLeadGM() || !combat?.started) return;
     if (!Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round")) return;
