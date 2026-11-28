@@ -3186,3 +3186,23 @@ test("an outcome on a whispered damage card keeps a card of its own", async () =
   assert.match(posted.at(-1).content, /Kevin/);
   assert.equal(appliedDamageEntries(damage.flags.spycraft2).at(-1).report, undefined);
 });
+
+test("a later attack on someone else does not hide an earlier miss on the chosen target", async () => {
+  const { missConcern } = await import("../module/apps/damage-application.mjs");
+  const attack = (id, target, hit) => ({
+    id,
+    flags: {
+      spycraft2: {
+        checkKind: "attack",
+        actorUuid: "Actor.me",
+        attackContext: { targetActorUuid: target },
+        attackResolution: { targetUuid: target, hit }
+      }
+    }
+  });
+  const damage = { id: "d", flags: { spycraft2: { checkKind: "damage", actorUuid: "Actor.me" } } };
+  const log = [attack("a1", "Actor.a", false), attack("a2", "Actor.b", true), damage];
+  assert.match(missConcern(damage, "Actor.a", log), /missed/);
+  assert.equal(missConcern(damage, "Actor.b", log), null);
+  assert.equal(missConcern(damage, "Actor.c", log), null);
+});

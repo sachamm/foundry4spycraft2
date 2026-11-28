@@ -1076,12 +1076,16 @@ export async function applyDamage(message, options = {}) {
         check.attackDamageBenefit?.targetUuid ||
         choices.selected,
       selected = named && named !== roller ? named : "";
-    let missNote = null;
-    try {
-      missNote = missConcern(message, selected || check.attackContext?.targetActorUuid || "");
-    } catch {
-      missNote = null;
-    }
+    // The miss warning follows the chosen target, so it is worked out for each one offered.
+    const missNotes = {};
+    for (const actor of ordered)
+      try {
+        const note = missConcern(message, actor.uuid);
+        if (note) missNotes[actor.uuid] = note;
+      } catch {
+        // No warning for a target whose history cannot be read.
+      }
+    const missNote = missNotes[selected || check.attackContext?.targetActorUuid || ""] ?? null;
     input = await systemDialog.input({
       window: {
         title:
@@ -1093,7 +1097,7 @@ export async function applyDamage(message, options = {}) {
       rejectClose: false,
       render: enhanceDamageDialog,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}${missNote ? `<p class="inventory-warning">${esc(missNote)}</p>` : ""}<label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,
         selected,
         actor =>
@@ -1503,14 +1507,20 @@ export function missConcern(message, targetUuid, messages = game.messages) {
   const all = [...(messages ?? [])],
     at = all.findIndex(m => m.id === message.id),
     earlier = at >= 0 ? all.slice(0, at) : all;
+  // The newest attack by this character on this target: a later attack on someone else does not hide an earlier miss.
+  const aimedAt = c => c?.attackResolution?.targetUuid || c?.attackContext?.targetActorUuid || "";
   const attack = earlier.reverse().find(m => {
     const c = m.flags?.spycraft2;
-    return c?.checkKind === "attack" && c.actorUuid === check.actorUuid && !c.superseded;
+    return (
+      c?.checkKind === "attack" &&
+      c.actorUuid === check.actorUuid &&
+      !c.superseded &&
+      (!aimedAt(c) || aimedAt(c) === targetUuid)
+    );
   });
   const c = attack?.flags?.spycraft2,
-    r = c?.attackResolution,
-    aimed = r?.targetUuid || c?.attackContext?.targetActorUuid || "";
-  if (!c || (aimed && aimed !== targetUuid)) return null;
+    r = c?.attackResolution;
+  if (!c) return null;
   if (r?.hit === false) return loc`The newest attack by this character on this target missed.`;
   if (!r && !c.resolved) return loc`The newest attack by this character is not resolved yet.`;
   return null;
