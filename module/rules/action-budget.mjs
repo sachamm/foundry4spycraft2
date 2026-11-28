@@ -35,5 +35,14 @@ export function setActionsUsed(state, used, label = "") {
   return { ...state, used, sources: [...kept, ...Array(Math.max(0, used - kept.length)).fill(String(label ?? ""))] };
 }
 
+/** The record after the half action marked at `index` is given back: the other marks keep their sources. */
+export function giveBackAction(state, index) {
+  const used = Math.max(0, (state?.used ?? 0) - 1),
+    sources = pipSources(state);
+  if (index >= 0 && index < sources.length) sources.splice(index, 1);
+  else sources.pop();
+  return { ...state, used, sources: sources.slice(0, used) };
+}
+
 /** Give back everything spent this turn. */
 export const resetActions = state => ({ ...state, used: 0, sources: [] });

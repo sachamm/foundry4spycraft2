@@ -719,3 +719,10 @@ test("patches use Foundry 14's update operators when the core has them, and the 
     globalThis.foundry = saved;
   }
 });
+
+test("giving back a spent pip removes the action it names, not the latest one", async () => {
+  const { giveBackAction } = await import("../module/rules/action-budget.mjs");
+  const state = { round: 1, used: 2, sources: ["Attack", "Reload"] };
+  assert.deepEqual(giveBackAction(state, 0), { round: 1, used: 1, sources: ["Reload"] });
+  assert.deepEqual(giveBackAction(state, 1), { round: 1, used: 1, sources: ["Attack"] });
+});

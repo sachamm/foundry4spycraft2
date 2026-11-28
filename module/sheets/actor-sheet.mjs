@@ -6,7 +6,13 @@ import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
 import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
-import { HALF_ACTIONS_PER_TURN, actionBudget, pipSources, setActionsUsed } from "../rules/action-budget.mjs";
+import {
+  HALF_ACTIONS_PER_TURN,
+  actionBudget,
+  giveBackAction,
+  pipSources,
+  setActionsUsed
+} from "../rules/action-budget.mjs";
 import { manageNpcPackages } from "../apps/npc-packages.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
@@ -494,11 +500,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!combatant) return;
         const index = Number(target.dataset.index);
         const spent = this._roundActionsSpent();
-        // One press is one half action: a spent pip gives one back, a free pip marks one spent.
-        const next = index < spent ? spent - 1 : spent + 1;
+        // One press is one half action: a spent pip gives back the action it names, a free pip marks one spent.
         // The same record the combat tracker's menu keeps, so the two always agree.
         const record = actionBudget(combatant.flags?.spycraft2?.actions, { round: combat.round });
-        await combatant.update({ "flags.spycraft2.actions": setActionsUsed(record, next, loc`a click on the pip`) });
+        const change =
+          index < spent ? giveBackAction(record, index) : setActionsUsed(record, spent + 1, loc`a click on the pip`);
+        await combatant.update({ "flags.spycraft2.actions": change });
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
@@ -1692,7 +1699,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       tip:
         index < halfSpent
           ? pipMarks[index]
-            ? loc`Spent: marked by ${pipMarks[index]}. Click to give back one half action.`
+            ? loc`Spent: marked by ${pipMarks[index]}. Click to give back this half action.`
             : loc`Spent. Click to give back one half action.`
           : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));
