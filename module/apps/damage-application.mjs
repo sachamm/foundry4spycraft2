@@ -483,7 +483,9 @@ export async function settleAttackResolution(
   if (outcome.hit && target?.statuses?.has("flat-footed"))
     try {
       if (target.isOwner)
-        await setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+        await withUndo([target], loc`Hit ends ${target.name}'s flat-footedness`, () =>
+          setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+        );
       else if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
     } catch {
       /* supplied by another source, or no GC to carry it: left for the GC */
