@@ -1110,6 +1110,8 @@ export async function applyDamage(message, options = {}) {
       position: { width: 560 },
       rejectClose: false,
       render: enhanceDamageDialog,
+      // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
+      validate: values => (values.targetUuid ? "" : loc`Choose a target.`),
       ok: { label: loc`Apply` },
       content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,

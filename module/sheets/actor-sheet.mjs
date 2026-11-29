@@ -675,7 +675,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   await card
                     .update({
                       content: foundry.utils.escapeHTML(
-                        loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                        targetName
+                          ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                          : loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
                       )
                     })
                     .catch(() => null);
@@ -2261,6 +2263,29 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #onSetupTask(event, target) {
     if (!this.isEditable) return;
+    // Pressed while the field just typed in is still saving: the save may finish this step and redraw the sheet. The
+    // press then goes to what the button shows after the save, not to the step it showed before.
+    if (this._saving?.size) {
+      const primary = target.classList.contains("sc2-primary-action"),
+        tab = target.dataset.tab,
+        order = target.dataset.order;
+      await this.whenSaved();
+      const frame = () => new Promise(resolve => (globalThis.requestAnimationFrame ?? setTimeout)(resolve));
+      for (let tries = 0; tries < 10 && target.isConnected; tries++) await frame();
+      if (!target.isConnected) {
+        const same = primary
+          ? ".sc2-primary-action"
+          : [
+              tab !== undefined ? `[data-tab="${CSS.escape(tab)}"]` : "",
+              order !== undefined ? `[data-order="${CSS.escape(order)}"]` : ""
+            ].join("");
+        const replacement =
+          (primary && this.element?.querySelector('.sheet-rail [data-action="setupTask"].sc2-primary-action')) ||
+          this.element?.querySelector(`[data-action="setupTask"]${same}`);
+        if (!replacement) return;
+        target = replacement;
+      }
+    }
     // A step that opens a browser leaves the focus to the browser's search box.
     await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
     if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);

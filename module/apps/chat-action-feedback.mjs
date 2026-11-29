@@ -49,9 +49,19 @@ export async function runChatAction(button, run) {
   const answerHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relayAnswered", answered) : null;
   // The card can be redrawn while the step runs, taking the status line with it (a pop-out copy, say): a result that
   // is not done is then given as a notice, so it is never lost.
+  // A status line nobody can see (the chat sidebar collapsed, the card scrolled away) counts as lost too.
+  const seen = () => {
+    if (!status?.isConnected || !status.getClientRects?.().length) return false;
+    const box = status.getBoundingClientRect?.(),
+      view = status.ownerDocument?.defaultView;
+    return (
+      !box || !view || (box.bottom > 0 && box.top < view.innerHeight && box.right > 0 && box.left < view.innerWidth)
+    );
+  };
   const say = (text, { notice = false } = {}) => {
+    const visible = seen();
     if (status?.isConnected) status.textContent = text;
-    else if (notice) globalThis.ui?.notifications?.warn?.(text);
+    if (notice && !visible) globalThis.ui?.notifications?.warn?.(text);
   };
   inFlight += 1;
   try {
@@ -61,7 +71,7 @@ export async function runChatAction(button, run) {
     // nested step refused and its value was lost on the way up. null is a dialog the user closed, which needs no
     // status line. Anything else ran to the end.
     if (refusalCount() > refusedBefore) say(loc`Not done: ${lastRefusalMessage()}`);
-    else if (result === false) say(loc`Not done.`);
+    else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
