@@ -1212,6 +1212,7 @@ export async function applyDamage(message, options = {}) {
   const calledAt = attack?.attackResolution?.targetUuid || attack?.attackContext?.targetActorUuid || "";
   const calledShot = !!attack?.attackContext?.calledShot && (!calledAt || calledAt === target.uuid);
   let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
+  const armorDR = baseDR;
   if (calledShot)
     try {
       baseDR = Math.min(baseDR, drWithoutWornArmor(target.system, attackKind, weaponProficiency));
@@ -1413,6 +1414,9 @@ export async function applyDamage(message, options = {}) {
     const ouchHit = crit.ouch && isSpecial(target) && kind === "lethal" && Number.isFinite(result?.net),
       ouch = ouchHit && target.type === "agent",
       rolls = [];
+    // The Called Shot's own effect is said, not left to be guessed from the numbers.
+    if (calledShot && baseDR < armorDR)
+      lines.unshift(loc`Called Shot: ${esc(target.name)}’s armor DR ${armorDR - baseDR} is ignored (p.355).`);
     if (ouch) lines.push(loc`Table of Ouch critical: roll ${esc(target.name)}’s injury from the damage card.`);
     else if (ouchHit) {
       const plan = criticalInjuryRollPlan(target.system, {
@@ -1978,7 +1982,12 @@ rollPipeline.register({
       targeted = resolved || !rolledHere ? [] : targetedForDamage(),
       named = resolved ?? (targeted.length === 1 ? targeted[0] : null);
     // What a one-press apply takes as given, so the player knows when to open the full dialog instead.
-    const assumes = loc`Applies the rolled damage as the card shows it, with the target's armor and no further boost. To change any of that, use Apply damage to a target.`;
+    const called = check.sourceAttack?.uuid
+      ? globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2?.attackContext?.calledShot
+      : null;
+    const assumes = called
+      ? loc`Applies the rolled damage as the card shows it: a Called Shot ignores the target's armor DR (p.355), other DR still counts, and no further boost. To change any of that, use Apply damage to a target.`
+      : loc`Applies the rolled damage as the card shows it, with the target's armor and no further boost. To change any of that, use Apply damage to a target.`;
     if (targeted.length > 1) {
       // The recipients are fixed when the card is drawn and named on it: a target changed since does not join.
       const recipients = [...targeted];

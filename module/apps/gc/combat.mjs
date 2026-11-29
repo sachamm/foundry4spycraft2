@@ -105,7 +105,7 @@ export async function confirmInitiativeBeforeStart(combat) {
   const names = missing.map(c => esc(c.name)).join(", ");
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
-    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins sorts in above the current turn and misses the first round.`}</p>`,
+    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
     rejectClose: false,
     buttons: [
       ...(npcs.length ? [{ action: "roll", label: loc`Roll for NPCs and remind players`, default: true }] : []),
