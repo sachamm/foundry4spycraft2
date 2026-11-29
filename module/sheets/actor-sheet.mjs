@@ -404,6 +404,21 @@ function markOffTurn(root, actor) {
     delete button.dataset.tooltipHtml;
   }
 }
+/** A row's label for its Remove button: the first named field's text, so each Remove says which row it takes. */
+function rowLabel(button) {
+  const row = button.closest("li, tr, fieldset");
+  const field = row?.querySelector?.('input[type="text"][name], select[name]');
+  if (!field) return "";
+  return (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "";
+}
+function nameRemoveButtons(root) {
+  for (const button of root?.querySelectorAll?.('[data-action="removeRow"]') ?? []) {
+    const base = button.dataset.baseLabel ?? button.getAttribute("aria-label") ?? "";
+    button.dataset.baseLabel = base;
+    const label = rowLabel(button);
+    button.setAttribute("aria-label", label ? `${base}: ${label}` : base);
+  }
+}
 function markTurnCosts(root, actor) {
   markOffTurn(root, actor);
   for (const [selector, need, reason] of TURN_COSTS) {
@@ -2135,6 +2150,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this.#keepSetupPress();
     installAimRefresh();
     markTurnCosts(this.element, this.actor);
+    nameRemoveButtons(this.element);
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
@@ -2684,10 +2700,26 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #onRemoveRow(event, target) {
     const key = target.dataset.list;
+    const label = rowLabel(target);
     await this.whenSaved();
     const rows = this.actor.system[key].map(r => ({ ...r }));
-    rows.splice(Number(target.dataset.index), 1);
-    return this.actor.update({ [`system.${key}`]: rows });
+    const index = Number(target.dataset.index);
+    rows.splice(index, 1);
+    await this.actor.update({ [`system.${key}`]: rows });
+    ui.notifications.info(label ? loc`Removed ${label}.` : loc`Row removed.`);
+    // The focus goes to the first field of the row now in that place (or the list's Add button), never to the next
+    // row's Remove, where a second Enter would take that row too.
+    const doc = this.element?.ownerDocument;
+    if (!doc) return;
+    laterUnlessMoved(doc, () => {
+      const active = doc.activeElement;
+      if (active && active !== doc.body && !active.matches?.('[data-action="removeRow"]')) return;
+      const fields = [...(this.element?.querySelectorAll?.(`[name^="${key}."]`) ?? [])].filter(field =>
+        field.name.startsWith(`${key}.${Math.min(index, rows.length - 1)}.`)
+      );
+      const next = fields[0] ?? this.element?.querySelector?.(`[data-action="addRow"][data-list="${key}"]`);
+      next?.focus();
+    }, [60, 400]);
   }
   static #onSkillLevel(event, target) {
     this._skillLevel = Number(target.dataset.level);
