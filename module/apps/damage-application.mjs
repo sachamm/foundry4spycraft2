@@ -1076,6 +1076,10 @@ export async function applyDamage(message, options = {}) {
           defense: attack.attackResolution.defense
         }).damage.find(r => r.damageUuid === message.uuid)?.amount ?? 0)
       : Math.max(0, Math.trunc(rolled));
+  const coverProtected =
+    attack?.coverAwaiting && attack.coverInterception?.state === "complete"
+      ? (attack.coverInterception.record?.basis?.targetUuid ?? "")
+      : "";
   let crit = criticalDamageDefaults(check.sourceAttack?.criticalSource ?? attack, message.id, {
     hitIndex: check.sourceAttack?.hitIndex,
     targetUuid: input.targetUuid ?? check.sourceAttack?.targetUuid
@@ -1121,7 +1125,24 @@ export async function applyDamage(message, options = {}) {
       },
       position: { width: 560 },
       rejectClose: false,
-      render: enhanceDamageDialog,
+      render: (event, dialog) => {
+        enhanceDamageDialog(event, dialog);
+        // The cover limits only the target it protected: another target chosen here (whoever took the shot as
+        // cover) starts from the rolled damage, and the protected one from what got through.
+        if (!coverProtected) return;
+        const root = dialog?.element,
+          select = root?.querySelector?.('select[name="targetUuid"]'),
+          damage = root?.querySelector?.('input[name="damage"]');
+        if (!select || !damage) return;
+        let edited = false;
+        damage.addEventListener("input", () => (edited = true));
+        const follow = () => {
+          if (edited) return;
+          damage.value = String(select.value === coverProtected ? coverDefault : Math.max(0, Math.trunc(rolled)));
+        };
+        select.addEventListener("change", follow);
+        follow();
+      },
       // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
       validate: values => (values.targetUuid ? "" : loc`Choose a target.`),
       ok: { label: loc`Apply` },
