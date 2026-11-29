@@ -754,7 +754,7 @@ rollPipeline.register({
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
       if (rolled >= Math.max(1, resolution.hits || 1)) return controls.length ? controls : null;
       controls.push({
-        label: resolution.hits > 1 ? loc`Roll damage (one of ${resolution.hits} hits)` : loc`Roll damage`,
+        label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
         ...(rolled < Math.max(1, resolution.hits || 1) ? { emphasis: "primary" } : {}),
         run: () =>

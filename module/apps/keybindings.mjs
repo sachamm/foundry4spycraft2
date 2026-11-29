@@ -171,6 +171,16 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
     // Only the newest card about this combatant: an older card's step, still live after its damage card was
     // settled, is never pressed a second time from here.
     const cards = [...(root.querySelectorAll?.("[data-message-id]") ?? [])].filter(about).reverse().slice(0, 1);
+    // A damage card that is done hands on to its attack card, which may have another hit to roll.
+    const newest = cards[0] && globalThis.game?.messages?.get?.(cards[0].dataset?.messageId);
+    const source = newest?.flags?.spycraft2?.checkKind === "damage" ? newest.flags.spycraft2.sourceAttack?.uuid : null;
+    const attackCard = source
+      ? [...(root.querySelectorAll?.("[data-message-id]") ?? [])].find(
+          card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.uuid === source
+        )
+      : null;
+    if (attackCard && cards[0] && ![...cards[0].querySelectorAll(selector)].some(button => !button.disabled))
+      cards.push(attackCard);
     for (const card of cards) {
       const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
       if (!button) continue;
