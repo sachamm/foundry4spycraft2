@@ -366,7 +366,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     super._onClose(options);
-    rememberSheetPlacement("agent", this.position);
+    rememberSheetPlacement("agent", this.position, undefined, { minimized: this.minimized === true });
   }
 
   static DEFAULT_OPTIONS = {
@@ -2556,7 +2556,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     super._onClose(options);
-    rememberSheetPlacement("npc", this.position);
+    rememberSheetPlacement("npc", this.position, undefined, { minimized: this.minimized === true });
   }
 
   static DEFAULT_OPTIONS = {

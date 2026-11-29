@@ -9283,6 +9283,7 @@
    "TheDamageLedgerChangedWhileThe_0jnrn0d": "The damage ledger changed while the save was prepared.",
    "TheDamageLedgerRevisionIsUnsafe_01v6wpu": "The damage-ledger revision is unsafe.",
    "TheDamageRollSOwnerOr_082v4sg": "The damage roll's owner or GC must record its application.",
+   "TheDamageToWaitsForThe_1qzrflp": "The damage to {0} waits for the GC to apply.",
    "TheDartingWeaponDeclarationOrOwnership_1b1z6gr": "The Darting Weapon declaration or ownership changed.",
    "TheDartingWeaponReviewSourceOr_1pjf7li": "The Darting Weapon review source or ownership changed.",
    "TheDeclarationOrInitiativeCountChanged_1h8r2g5": "The declaration or Initiative Count changed. Review the final attack again.",

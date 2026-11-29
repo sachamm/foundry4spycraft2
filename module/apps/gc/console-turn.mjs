@@ -219,8 +219,14 @@ let skipArmed = null;
  * stays, a second press within three seconds moves on. Returns whether the turn may change.
  */
 export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
-  const acting = combat?.started ? combat.combatant : null,
-    target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
+  const acting = combat?.started ? combat.combatant : null;
+  let target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
+  // A player with no GC online cannot apply damage to someone else's character: asking twice over it gains nothing.
+  // The turn ends, and the player is told the damage waits for the GC.
+  if (target && ownTurn && !globalThis.game?.user?.isGM && !globalThis.game?.users?.activeGM) {
+    globalThis.ui?.notifications?.info?.(loc`The damage to ${target} waits for the GC to apply.`);
+    target = "";
+  }
   // A player ending their own turn before doing anything is asked once too: a stray key must not skip a turn.
   let idle = false,
     attack = false;
