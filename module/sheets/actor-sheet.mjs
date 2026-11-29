@@ -521,6 +521,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
+      // Every step is done but build warnings are left: open the list on the rail and put focus on it.
+      reviewWarnings() {
+        const list = this.element.querySelector("details.warnings");
+        if (!list) return;
+        list.open = true;
+        list.scrollIntoView?.({ block: "nearest" });
+        list.querySelector("summary")?.focus();
+      },
       editShakenSource(event, target) {
         return this.actor.editShakenSource(target.dataset.sourceUuid);
       },

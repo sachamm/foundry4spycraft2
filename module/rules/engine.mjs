@@ -935,6 +935,12 @@ function deriveAttributes(state) {
       warnings.push(text);
       todo.push({ order: 9, always: true, tab: "main", field: `system.abilities.${k}.misc`, text });
     }
+    // The box allows −20 to +20; a value past that is a slip at any level (a Tab into Misc while typing scores).
+    if (Math.abs(Number(a.misc) || 0) > 20) {
+      const text = loc`${k.toUpperCase()} Misc ${a.misc} is outside −20 to +20. Correct it.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.misc`, text });
+    }
     pointCost += a.cost;
   }
   sys.candidateScores = Object.fromEntries(
