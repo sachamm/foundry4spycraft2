@@ -584,7 +584,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       if (this.filters.search !== ev.target.value) this.typedSinceSelect = true;
       await applySearch(ev.target);
       const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
-      const row = (this.typedSinceSelect ? null : rows.find(r => r.dataset.uuid === this.selected)) ?? rows[0] ?? null;
+      // In the class browser with nothing searched, Enter goes to a class the character already has (another level)
+      // before a new one: the first row is otherwise a multiclass the player never chose.
+      const owned =
+        this.itemType === "class" && !this.filters.search.trim() ? rows.find(r => r.classList.contains("owned")) : null;
+      const row =
+        (this.typedSinceSelect ? null : rows.find(r => r.dataset.uuid === this.selected)) ?? owned ?? rows[0] ?? null;
       this.typedSinceSelect = false;
       if (!row) {
         ui.notifications.info(loc`Nothing matches this search.`);
@@ -637,6 +642,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       // One class level per press: the browser closes, so a second press cannot add another level by accident.
       if (added === null || added === false || added === undefined) return null;
       ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
+      // As from the sheet's own Add level: the sheet turns to Edit with the To do list open, so the level's
+      // choices (skill points, a feat, class options) are carried on from one place.
+      const sheet = this.actor.sheet;
+      if (sheet?.rendered && sheet.isEditable && "_editMode" in sheet) {
+        sheet._editMode = true;
+        if (sheet._open) sheet._open.todo = true;
+        sheet.render();
+      }
       return this.close();
     } else {
       // A new talent or specialty replaces the old one only once it is on the sheet, so a failed add loses nothing.
