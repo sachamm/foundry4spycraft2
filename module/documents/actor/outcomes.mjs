@@ -844,12 +844,41 @@ export const ActorOutcomes = Base =>
                 criticalForm?.elements?.[key]?.type === "number" && value !== "" ? Number(value) : value
               ])
             );
+            let applied;
             try {
-              applyCriticalChoice(message.flags.spycraft2, { ...typed, splitFunding: splitFrom(typed) });
-              return "";
+              applied = applyCriticalChoice(message.flags.spycraft2, { ...typed, splitFunding: splitFrom(typed) });
             } catch (error) {
-              return error.message;
+              return { reason: error.message, field: "preset" };
             }
+            // The same payer and plan checks the activation makes, so a refusal keeps the dialog and its choices.
+            const npcHit = applied.kind === "success" && this.type === "npc",
+              gcPays = (applied.kind === "failure" || npcHit) && applied.payerId === "gc";
+            if (gcPays && !game.user?.isGM)
+              return { reason: loc`Only the GC can spend GC action dice.`, field: "payerId" };
+            const chosen = gcPays ? null : applied.kind === "failure" ? game.actors?.get(applied.payerId) : this;
+            if (applied.kind === "failure" && !gcPays && !chosen)
+              return { reason: loc`Choose the opponent who pays.`, field: "payerId" };
+            const plan = criticalPlan(this.system, message.flags.spycraft2, {
+              ...applied,
+              baseCost: Number(applied.baseCost ?? 1),
+              samePayer: (npcHit && gcPays) || (!gcPays && chosen?.uuid === this.uuid),
+              available: Number.MAX_SAFE_INTEGER,
+              campaignEffects: currentCampaignRules().effects
+            });
+            if (!plan.blocked) return "";
+            const field =
+              applied.kind === "failure" && !applied.opponent
+                ? "opponent"
+                : applied.kind === "failure" && !applied.lineOfSight
+                  ? "lineOfSight"
+                  : !applied.effectConfirmed
+                    ? "effectConfirmed"
+                    : !String(applied.effect ?? "").trim()
+                      ? "effect"
+                      : applied.kind === "success" && check.checkKind === "attack" && !applied.beforeDamage
+                        ? "beforeDamage"
+                        : null;
+            return field ? { reason: plan.reason, field } : plan.reason;
           },
           render: (event, dialog) => {
             criticalForm = (dialog?.element ?? event?.target)?.querySelector?.("form") ?? null;
