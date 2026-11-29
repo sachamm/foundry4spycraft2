@@ -609,9 +609,9 @@ rollPipeline.register({
         rolled = counted ?? 0;
       if (user?.isGM && !complete) {
         // Reviewing a recorded damage roll only means something once one is recorded; until then the damage card's
-        // own cover step is the way on. An older attack with no damage record at all still needs the review, which
+        // own cover step is the way on. An older attack (made before damage records) with none still needs the review, which
         // sets that record up before any damage can be rolled.
-        if (rolled > 0 || counted === null)
+        if (rolled > 0 || (counted === null && check.damageHitsVersion !== 1))
           controls.push({
             label: loc`GC: review the cover damage rolled`,
             placement: "card",

@@ -575,7 +575,8 @@
 }
 .gc-console-body ul.gc-combat-rows .gc-row-button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  /* The name keeps room for a word; the tags wrap and are capped so they never squeeze it to a letter a line. */
+  grid-template-columns: minmax(8ch, 1fr) minmax(0, max-content) auto;
   gap: 8px;
   align-items: baseline;
   color: var(--sc2-ink);
@@ -805,4 +806,9 @@
 .gc-console-body button[aria-busy="true"] {
   cursor: progress;
   opacity: 0.7;
+}
+
+.gc-console-body .gc-row-tags {
+  max-width: 18ch;
+  overflow-wrap: anywhere;
 }

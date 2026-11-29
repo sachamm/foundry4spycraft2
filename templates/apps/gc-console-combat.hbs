@@ -78,7 +78,7 @@
           class="fa-solid fa-eye-slash" role="img" aria-label="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"
           data-tooltip="{{localize 'SPYCRAFT.Console.HiddenCombatant'}}"></i> {{/if}}{{name}}{{#if defeated}}
           <span class="tag gc-tag-muted">{{localize "SPYCRAFT.Console.Defeated"}}</span>{{/if}}</span>{{#if tags.length}}<span class="gc-row-tags">{{#each tags}}<span
-          class="tag gc-tag-{{tone}}">{{text}}</span>{{/each}}</span>{{/if}}<span
+          class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}}<span
           class="gc-row-count" aria-label="{{count}}">{{countValue}}</span></button></li>{{/each}}
     </ul>
     {{#if combat.readied.length}}<p class="controls gc-readied">{{#each combat.readied}}<button type="button" data-action="triggerReadied" data-id="{{id}}" data-tooltip="{{hint}}">{{label}}</button>{{/each}}</p>{{/if}}

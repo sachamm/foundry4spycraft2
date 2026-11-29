@@ -6646,7 +6646,6 @@
    "ReadiedAction_1mz26r9": "readied action",
    "ReadiedWeapon_0tbmvfz": "Readied weapon",
    "Readied_09759h1": "readied",
-   "Readied_0qbdggz": "readied: {0}",
    "ReadiesAnActionWhenItHappens_06lmcav": "{0} readies an action: {1}. When it happens, press Readied action triggered in the GC Console or on its tracker row.",
    "ReadiesAnActionWhenItsTrigger_11lsobz": "{0} readies an action. When its trigger happens, press Readied action triggered in the GC Console or on its tracker row.",
    "ReadyAnAction_0s16db9": "Ready an action: {0}",

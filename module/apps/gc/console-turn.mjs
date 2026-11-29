@@ -338,7 +338,8 @@ export function combatRows(combat) {
       tags.push({ text, tone: "warn" });
     }
     const readied = combatant.flags?.spycraft2?.readied;
-    if (readied) tags.push({ text: readied.trigger ? loc`readied: ${readied.trigger}` : loc`readied`, tone: "muted" });
+    // The tag stays short; the trigger itself is its tooltip, so a long one never squeezes the name.
+    if (readied) tags.push({ text: loc`readied`, tone: "muted", ...(readied.trigger ? { tip: readied.trigger } : {}) });
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });
     if (combatant.flags?.spycraft2?.mustPress) tags.push({ text: loc`must Press`, tone: "warn" });
     const notes = tags.map(tag => tag.text);
