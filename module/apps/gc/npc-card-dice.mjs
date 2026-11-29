@@ -158,6 +158,17 @@ export async function gcActivateThreat(message, actor, options = {}) {
       window: { title: loc`Activate NPC critical result` },
       rejectClose: false,
       ok: { label: loc`Activate chosen effect` },
+      // Refused inside the dialog, on the field to change, so the choice is not lost.
+      validate: values =>
+        choices.length
+          ? values.preset
+            ? ""
+            : { reason: loc`Choose the critical effect.`, field: "preset" }
+          : !String(values.effect ?? "").trim()
+            ? { reason: loc`Describe the effect the GC confirms.`, field: "effect" }
+            : !(Number.isInteger(Number(values.baseCost)) && Number(values.baseCost) >= 1)
+              ? { reason: loc`Enter the base cost as a whole number of 1 or more.`, field: "baseCost" }
+              : "",
       content: `<div class="spycraft2-roll-options">${check.coverAwaiting?.basis.directHits === 0 ? `<p>${loc`Critical target: ${check.coverAwaiting.criticalName}. This critical does not transfer to the protected character.`}</p>` : ""}${choices.length ? `<label>${loc`GC-confirmed critical effect`} <select name="preset" required><option value="">${loc`Choose…`}</option>${choices.map(c => `<option value="${esc(c.id)}">${esc(c.label)} (${c.cost})</option>`).join("")}</select></label>` : `<label>${loc`GC-confirmed effect`} <textarea name="effect" required></textarea></label><label>${loc`Base cost in action dice`} <input name="baseCost" type="number" min="1" step="1" value="1" required /></label>`}<p class="hint">${loc`The GC's action dice pay the final cost after applicable discounts and target-role adjustments. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
     });
     if (!input) return null;

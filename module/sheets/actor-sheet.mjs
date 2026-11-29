@@ -2213,21 +2213,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const careerRequests = [];
     const itemUpdates = {};
     const skillIdx = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level)) - 1;
-    // A number outside its field's own limits is not saved: the field goes back to what is stored and says why, so a
-    // run of fast typing cannot leave an attribute in the millions.
+    // A number outside its field's own limits is not saved: the field goes back to what is stored, so a run of fast
+    // typing cannot leave an attribute in the millions.
     for (const field of form?.querySelectorAll?.('input[type="number"][name]') ?? []) {
       if (!Object.hasOwn(flat, field.name) || !(field.validity?.rangeUnderflow || field.validity?.rangeOverflow))
         continue;
       delete flat[field.name];
-      const typed = field.value;
+      // The page's number check has already said why (number-fields.mjs); the stored value comes back.
       field.value = field.defaultValue;
-      // A change and the submit after it both pass through here: the same entry is said once.
-      const key = `${field.name}=${typed}`;
-      if (this._rangeWarned === key) continue;
-      this._rangeWarned = key;
-      setTimeout(() => this._rangeWarned === key && (this._rangeWarned = null), 1500);
-      const what = field.getAttribute("aria-label") || field.name;
-      ui.notifications.warn(loc`${what}: enter a number from ${field.min || "…"} to ${field.max || "…"}.`);
     }
 
     for (const [k, v] of Object.entries(flat)) {

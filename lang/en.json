@@ -115,6 +115,7 @@
    "Done": "done",
    "Left": "{count} left",
    "DoneHint": "Nothing waits in this step. Click to look it over.",
+   "AfterClass": "best after Class",
    "Ready": "Ready to play",
    "ReadyHint": "Every step is done. Press Done to see the play view.",
    "NotReadyHint": "Lights up once no step waits on anything.",
