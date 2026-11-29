@@ -1989,7 +1989,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       const fields = this.element.querySelectorAll(
         `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
       );
-      fields[fields.length - 1]?.focus();
+      const fresh = fields[fields.length - 1];
+      fresh?.focus();
+      // A redraw from the name saved just before can land after this one and put the focus back on that row, where
+      // the next name typed would replace the one just entered: the new row keeps it.
+      const doc = this.element.ownerDocument,
+        sameList = `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`;
+      setTimeout(() => {
+        const now = this.element?.querySelectorAll(
+          `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
+        );
+        const target = now?.[now.length - 1],
+          active = doc.activeElement;
+        if (target && target !== active && (!active || active === doc.body || active.matches?.(sameList)))
+          target.focus();
+      }, 150);
     }
   }
 
@@ -2005,18 +2019,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this.element.addEventListener(
       "pointerdown",
       event => {
-        const button = event.target?.closest?.('[data-action="setupTask"]');
+        // The Add contact and Add subplot buttons lose their press the same way, right after a name is typed.
+        const button = event.target?.closest?.('[data-action="setupTask"], [data-action="addRow"]');
         const typing = doc.activeElement?.matches?.("input, textarea, select");
         if (!button || !typing || event.button !== 0) return;
         // The save may have finished the step pressed: the Next setup step button then names the new next step, and
         // that is the one pressed. Another step is matched by its tab and order, not by the field it pointed at.
-        const primary = button.classList.contains("sc2-primary-action");
-        const same = primary
-          ? ".sc2-primary-action"
-          : ["tab", "order", "field"]
-              .filter(key => button.dataset[key] !== undefined)
-              .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
-              .join("");
+        const primary = button.classList.contains("sc2-primary-action"),
+          action = button.dataset.action;
+        const same =
+          action === "addRow"
+            ? `[data-list="${CSS.escape(button.dataset.list ?? "")}"]`
+            : primary
+              ? ".sc2-primary-action"
+              : ["tab", "order", "field"]
+                  .filter(key => button.dataset[key] !== undefined)
+                  .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
+                  .join("");
         // Only the same pointer, let go over the button that replaced it, presses it: releasing elsewhere cancels, as
         // it would on the original button, and so does a cancelled pointer.
         const pointerId = event.pointerId,
@@ -2038,7 +2057,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           if (up.pointerId !== pointerId) return;
           disarm();
           if (button.isConnected) return;
-          const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
+          const replacement = this.element?.querySelector(`[data-action="${action}"]${same}`);
           // The redraw can shift the button a little: where it was pressed counts as well as where it is now.
           if (replacement && (inside(replacement.getBoundingClientRect?.(), up) || inside(pressedBox, up)))
             setTimeout(() => replacement.isConnected && replacement.click(), 0);

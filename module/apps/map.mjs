@@ -22,6 +22,7 @@ import {
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { loc } from "../i18n.mjs";
+import { readiedMeleeWeapons, readiedRangedWeapons } from "../rules/readied-weapons.mjs";
 
 const SETTING = "mapMeasure";
 
@@ -136,7 +137,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     if (token.document.disposition !== attacker.document.disposition) return false;
     if (token.actor?.statuses?.has?.("dead")) return false;
     const box = boxOf(token);
-    return distanceFeet(box, t, { square }) <= cqb && flanking(a, box, t);
+    return distanceFeet(box, t, { square }) <= cqb && flanking(a, box, t) && flanksFrom(token.actor, adjacent(box, t));
   });
   const blocked = coverPoints(t).filter(point => sightBlocked(centre, point)).length,
     cover = coverGrade(blocked);
@@ -182,12 +183,30 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
     targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
     // A melee attacker flanks only from within Reach; a ranged one from within CQB Range (p.341).
-    flanked: (melee ? withinReach(a, t, reachFeet) : distance <= cqb) && partners.length > 0,
+    // A ranged attacker flanks only from beyond adjacency (p.341).
+    flanked: (melee ? withinReach(a, t, reachFeet) : distance <= cqb && !isAdjacent) && partners.length > 0,
     flankers: partners.map(token => token.name),
     cover,
     coverId: COVER[cover].id,
     inLine: between.map(row => row.name)
   };
+}
+
+/**
+ * Whether a partner can flank from where it stands (p.341): next to the target only unarmed or with a readied melee
+ * weapon, and from further off only with a readied ranged weapon. A partner with no weapons at all is unarmed.
+ */
+function flanksFrom(actor, isAdjacent) {
+  const items = [...(actor?.items ?? [])];
+  let ranged = [],
+    melee = [];
+  try {
+    ranged = readiedRangedWeapons(actor?.system, items);
+    melee = readiedMeleeWeapons(actor?.system, items);
+  } catch {
+    return true;
+  }
+  return isAdjacent ? melee.length > 0 || ranged.length === 0 : ranged.length > 0;
 }
 
 /**

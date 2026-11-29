@@ -547,11 +547,27 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   doc?.addEventListener?.("focusout", leaving, { capture: true, passive: true });
   // Help whose control was redrawn away, or that a redraw's focus restore raised while the pointer is elsewhere, goes.
   // Help stays while the pointer is over its control or keyboard focus is on it.
+  // Focus holds help only for a keyboard user: focus a script put back after a click (a step press, a redraw) must
+  // not keep help standing over the window that click opened.
+  let keyboard = false;
+  doc?.addEventListener?.("keydown", () => (keyboard = true), { capture: true, passive: true });
+  doc?.addEventListener?.("pointerdown", () => (keyboard = false), { capture: true, passive: true });
+  // A control another window now covers holds no help either: the help would sit over that window.
+  const covered = anchor => {
+    const box = anchor.getBoundingClientRect?.();
+    if (!box || !box.width || !box.height || typeof doc?.elementFromPoint !== "function") return false;
+    const top = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!top || anchor.contains(top) || top.closest?.("#tooltip, .locked-tooltip")) return false;
+    const own = anchor.closest?.(".application, .app, #interface");
+    return !own?.contains?.(top);
+  };
   const held = anchor => {
     try {
       // The same exception as on leaving: help the pointer is reading stays.
       if (doc?.querySelector?.("#tooltip:hover, .locked-tooltip:hover")) return true;
-      return anchor.matches(":hover") || anchor.matches(":focus-visible") || !!anchor.querySelector?.(":focus-visible");
+      if (covered(anchor)) return false;
+      if (anchor.matches(":hover")) return true;
+      return keyboard && (anchor.matches(":focus-visible") || !!anchor.querySelector?.(":focus-visible"));
     } catch {
       return true;
     }

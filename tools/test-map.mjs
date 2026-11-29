@@ -159,7 +159,9 @@ test("an attack is measured from the character's token to the single targeted to
   const actor = { system: { cqbRange: 30 }, getActiveTokens: () => [hero] };
   assert.equal(mapAvailable(), true);
 
-  const melee = measureAttack(actor);
+  const melee = measureAttack(actor, { melee: true });
+  // A ranged attacker standing next to the target does not flank it (p.341).
+  assert.equal(measureAttack(actor).flanked, false);
   assert.deepEqual(
     {
       d: melee.distanceFeet,
