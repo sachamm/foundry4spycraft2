@@ -556,10 +556,21 @@ export function dismissStaleTooltips(doc = globalThis.document) {
       return true;
     }
   };
+  // Leaving the window (another tab, another program) takes the help with it: nothing is pointing at it any more.
+  doc?.addEventListener?.("visibilitychange", () => {
+    if (doc.visibilityState === "hidden") tooltip()?.deactivate?.();
+  });
+  globalThis.window?.addEventListener?.("blur", () => tooltip()?.deactivate?.());
   return setInterval(() => {
     const anchor = tooltip()?.element;
     if (!anchor) return;
-    if (anchor.isConnected === false || (typeof anchor.matches === "function" && !held(anchor)))
+    const shown = tooltip()._sc2Shown;
+    const text = anchor.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : null;
+    if (
+      anchor.isConnected === false ||
+      (typeof anchor.matches === "function" && !held(anchor)) ||
+      (typeof shown === "string" && typeof text === "string" && shown !== text)
+    )
       tooltip().deactivate?.();
   }, 400);
 }
@@ -576,6 +587,9 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   if (typeof activate !== "function" || typeof deactivate !== "function") return false;
   manager.activate = function (...args) {
     const result = activate.apply(this, args);
+    // The help as it was raised: a control whose help text changes under it (a fixed warning) drops the old one.
+    const anchor = args[0];
+    manager._sc2Shown = anchor?.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : null;
     // Lifted after Foundry's own work, which may dismiss the last help first.
     const element = panel();
     if (element?.style) element.style.visibility = "";
