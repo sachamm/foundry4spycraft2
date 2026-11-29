@@ -233,12 +233,16 @@ export const ActorAttackRolls = Base =>
             const relabel = () => {
               if (!okText) return;
               const action = fireSelect?.value;
-              okText.textContent =
+              const text =
                 action === "coverFire"
                   ? loc`Lay Cover Fire with ${item.name}`
                   : action === "suppressiveFire"
                     ? loc`Lay Suppressive Fire with ${item.name}`
                     : loc`Roll ${item.name} attack`;
+              okText.textContent = text;
+              // Its accessible name and hover help say the same.
+              for (const attribute of ["aria-label", "data-tooltip"])
+                if (okButton?.hasAttribute?.(attribute)) okButton.setAttribute(attribute, text);
             };
             fireSelect?.addEventListener?.("change", relabel);
             relabel();

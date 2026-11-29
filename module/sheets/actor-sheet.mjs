@@ -185,7 +185,7 @@ import { classSkillSelections, orderedClassChoices } from "../rules/class-skills
 import { armorSlot } from "../rules/gear.mjs";
 import { renderTemplate } from "../rules/formula.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
-import { SpycraftBrowser } from "../apps/browser.mjs";
+import { SpycraftBrowser, confirmFeatAdd } from "../apps/browser.mjs";
 import {
   rollNpcSkill,
   callQualitySave,
@@ -2275,6 +2275,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       } catch {
         source = "";
       }
+      // A drop asks the same questions as the browser's Add: unmet prerequisites, or no feat pick left.
+      if (!(await confirmFeatAdd(this.actor, item, typeof source === "string" ? source : ""))) return null;
       data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
       data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
       if (typeof source === "string" && source) data.system.acquisitionSource = source;
