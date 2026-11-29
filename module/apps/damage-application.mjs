@@ -2324,7 +2324,13 @@ rollPipeline.register({
         emphasis: "primary",
         run: () => applyDamageToEach(message, recipients)
       });
-    } else if (named && !applied.some(entry => entry.targetUuid === named.uuid) && (named.isOwner || gcAvailable()))
+    } else if (
+      named &&
+      // A card rolled for an attack that missed is not applied in one press: the dialog says why first.
+      attack?.attackResolution?.hit !== false &&
+      !applied.some(entry => entry.targetUuid === named.uuid) &&
+      (named.isOwner || gcAvailable())
+    )
       controls.push({
         label: loc`Apply ${amount} to ${targetLabel(named)}`,
         hint: assumes,
