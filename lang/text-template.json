@@ -3372,6 +3372,7 @@
    "EnterANonnegativeWholeCityPopulation_199a3h3": "Enter a nonnegative whole city population, or zero outside a city.",
    "EnterANonnegativeWholeDamageTotal_0g6xmi2": "Enter a nonnegative whole damage total.",
    "EnterANonnegativeWholeInitiativeCount_1sx2s0m": "Enter a nonnegative whole Initiative Count loss and declare whether it comes from your own action.",
+   "EnterANumberFromTo_06kovod": "{0}: enter a number from {1} to {2}.",
    "EnterAPositiveFiniteTimeLimit_16p8cnu": "Enter a positive finite time limit in seconds, or leave it empty for no deadline.",
    "EnterAPositiveSourceDurationIn_0lvof54": "Enter a positive source duration in seconds, or leave it until the scene ends.",
    "EnterAPositiveWholeNumberOf_1rv6ldp": "Enter a positive whole number of ordinary award dice and their reason.",
