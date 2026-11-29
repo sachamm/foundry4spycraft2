@@ -329,6 +329,11 @@ function actingWeapon(index) {
     ui.notifications.info(loc`${combatantName(combatant)} has no weapon ${index + 1} on its sheet.`);
     return true;
   }
+  // The Console's Attack is off with no half action left; the key says so rather than opening the attack.
+  if (halfActionsLeft(combatant) < 1) {
+    ui.notifications.info(loc`No half actions left this turn.`);
+    return true;
+  }
   import("./gc/console-turn.mjs")
     .then(module => module.attackWith(actor, weapon.id, null, combatant))
     .catch(error => ui.notifications.warn(error.message));
@@ -554,6 +559,16 @@ const bindings = ({ openConsole }) => [
           const group = module.mobGroups(fight).find(entry => entry.members.some(m => m.id === fight.combatant.id));
           if (!group) {
             ui.notifications.info(loc`${combatantName(fight.combatant)} is not part of a mob in this fight.`);
+            return null;
+          }
+          // As the Console shows it: one member acting is an ordinary attack, and a blocked mob says why.
+          if (module.mobAttackers(fight, group).length < 2) {
+            ui.notifications.info(loc`Only one of ${group.name} acts now: attack with its weapon instead.`);
+            return null;
+          }
+          const blocked = module.mobAttackBlocked(fight, group);
+          if (blocked) {
+            ui.notifications.info(blocked);
             return null;
           }
           return module.mobAttackDialog(fight, group.key);

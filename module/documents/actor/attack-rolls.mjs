@@ -54,6 +54,7 @@ import {
 } from "../../apps/ammunition-use.mjs";
 import { loc } from "../../i18n.mjs";
 import { breakdownRows, weaponAttackBreakdown } from "../../rules/bonus-breakdown.mjs";
+import { numberedName } from "../../rules/token-numbers.mjs";
 
 /** Tell the GC alone what the target's villain role does to this attack. */
 async function whisperTargetRole(role, threat) {
@@ -211,7 +212,7 @@ export const ActorAttackRolls = Base =>
           targetsAtOpen = targetKey();
         const input = await systemDialog.input({
           // The dialog names the attack it rolls, in its title and on its main button.
-          window: { title: loc`${this.name}: ${item.name} attack` },
+          window: { title: loc`${numberedName(this.name, this)}: ${item.name} attack` },
           position: { width: 560 },
           rejectClose: false,
           ok: { label: loc`Roll ${item.name} attack` },

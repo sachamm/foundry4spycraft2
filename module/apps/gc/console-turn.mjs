@@ -172,6 +172,8 @@ export function actingBlock(combat) {
     conditions: conditionNames(actor).join(", "),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
+    // A full action needs two half actions left, as Ready does.
+    fullOut: !defeated && left === 1 ? loc`A full action takes two half actions; one is left this turn.` : "",
     // Delay is off, with its reason, when no lower Count is left to reach this round.
     delayOut: defeated ? "" : delayUnavailable(combatant),
     // Readying takes a full action (p.355): with less left, the button is off and says so.

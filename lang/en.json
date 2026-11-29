@@ -385,7 +385,7 @@
    "DelayHint": "Steps this combatant's Count down by the number you choose; only before it acts this round",
    "ReadyHint": "Spends a full action to hold one for a trigger until your Count next round (p.355). Leaves an Undo note",
    "DamageSaveHint": "Rolls this standard NPC's Damage save",
-   "MobAttackHint": "One attack roll for the whole group, with its mob bonus",
+   "MobAttackHint": "Each member acting on this Count makes one attack; ticked targets are shared out among them",
    "StepsDone": "{done} of {total} done; the steps left are below",
    "DoneToggle": "Done",
    "DoneNamed": "{name} done",

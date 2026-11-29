@@ -609,6 +609,10 @@ export function dismissStaleTooltips(doc = globalThis.document) {
     if (doc.visibilityState === "hidden") tooltip()?.deactivate?.();
   });
   globalThis.window?.addEventListener?.("blur", () => tooltip()?.deactivate?.());
+  // A window that opens takes the help away: it was about a control the new window may now cover.
+  globalThis.Hooks?.on?.("renderApplicationV2", (app, element, context, options) => {
+    if (options?.isFirstRender) tooltip()?.deactivate?.();
+  });
   helpStands = held;
   return setInterval(() => {
     const anchor = tooltip()?.element;

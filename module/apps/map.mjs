@@ -156,7 +156,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         canvas.tokens.placeables
           .filter(token => token !== attacker && token !== target && !token.document.hidden)
           .filter(token => !token.actor?.statuses?.has?.("dead") && !token.actor?.statuses?.has?.("prone"))
-          .map(token => ({ id: token.id, name: token.name, box: boxOf(token) }))
+          .map(token => ({ id: token.id, name: numberedName(token.name, token.document), box: boxOf(token) }))
       );
   return {
     attackerName: numberedName(attacker.name, attacker.document),
@@ -366,7 +366,7 @@ export function blastCaught(total, increment) {
     origin = boxOf(zero);
   return blastTargets(
     origin,
-    tokens.map(token => ({ id: token.id, name: token.name, box: boxOf(token) })),
+    tokens.map(token => ({ id: token.id, name: numberedName(token.name, token.document), box: boxOf(token) })),
     total,
     increment
   ).map(row => {

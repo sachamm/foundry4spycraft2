@@ -225,16 +225,24 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const windowId = this.openerWindow,
       selector = this.openerSelector;
     let done = false;
+    const place = root =>
+      focus(root.querySelector('[aria-current="step"]')) ||
+      focus(selector ? root.querySelector(selector) : null) ||
+      focus(root.querySelector(".window-content"));
     const land = () => {
       if (done) return;
       const root = globalThis.document?.getElementById(windowId);
       if (!root) return;
       done = true;
       Hooks.off("renderApplicationV2", onRender);
-      focus(root.querySelector('[aria-current="step"]')) ||
-        focus(selector ? root.querySelector(selector) : null) ||
-        focus(root.querySelector(".window-content"));
+      // Moved on meanwhile (a click, a key that took the focus elsewhere): the focus is the user's.
+      const active = globalThis.document.activeElement;
+      if (active && active !== globalThis.document.body && !active.matches?.(".window-content")) return;
+      place(root);
     };
+    // Until the redraw lands, the focus waits in the same window rather than on the page body.
+    const waiting = globalThis.document?.getElementById(windowId);
+    if (waiting) place(waiting);
     const onRender = app => {
       if (app?.id === windowId) setTimeout(land, 0);
     };

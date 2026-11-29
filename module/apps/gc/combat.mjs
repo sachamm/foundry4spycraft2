@@ -1496,7 +1496,7 @@ export async function delayCombatant(combatant, counts = null) {
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
             // Only those a Delay can still fall behind: one below the floor is out of reach.
             reachable.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
@@ -1505,12 +1505,16 @@ export async function delayCombatant(combatant, counts = null) {
         )
       ],
       validate: values => {
+        // Each refusal is about the Count typed, so that field is the one marked.
+        const field = "count";
         if (values.count === null || values.count === undefined || String(values.count).trim() === "")
-          return loc`Enter the Count to act on, from ${floor} to ${now - 1}.`;
+          return { reason: loc`Enter the Count to act on, from ${floor} to ${now - 1}.`, field };
         const steps = stepsFor(values);
-        if (!Number.isSafeInteger(steps) || steps < 1) return loc`Choose a Count below ${now}.`;
-        if (Number(values.count) < floor) return loc`A Delay goes no lower than Count ${floor}.`;
-        return fluidEventRefusal(combatant, "delay", { times: steps });
+        if (!Number.isSafeInteger(steps) || steps < 1) return { reason: loc`Choose a Count below ${now}.`, field };
+        if (Number(values.count) < floor)
+          return { reason: loc`Count ${values.count} is too low: choose ${floor} to ${now - 1}.`, field };
+        const why = fluidEventRefusal(combatant, "delay", { times: steps });
+        return why ? { reason: why, field } : "";
       }
     });
     if (!input) return null;
@@ -1655,7 +1659,12 @@ export async function triggerReadied(combatant) {
 export function trackerMenuEntries() {
   const mine = li => rowCombatant(li)?.isOwner === true,
     started = li => mine(li) && rowCombatant(li)?.parent?.started === true,
-    readied = li => !!rowCombatant(li)?.flags?.spycraft2?.readied;
+    readied = li => !!rowCombatant(li)?.flags?.spycraft2?.readied,
+    // A step the row's turn cannot take is left off the menu, as the Console turns its button off, not refused after.
+    acting = li =>
+      rowCombatant(li)?.parent?.started === true && rowCombatant(li)?.parent?.combatant?.id === rowCombatant(li)?.id,
+    canPay = need => li => mine(li) && (!acting(li) || halfActionsLeft(rowCombatant(li)) >= need),
+    canDelay = li => started(li) && !delayUnavailable(rowCombatant(li));
   const entry = (label, icon, visible, run) => ({
     label,
     icon: `fa-solid ${icon}`,
@@ -1664,15 +1673,15 @@ export function trackerMenuEntries() {
   });
   return [
     // Named as the GC Console names the same steps, so the two read as one tool.
-    entry(loc`Spend half action`, "fa-circle-half-stroke", mine, c => spendTurnAction(c, "half")),
-    entry(loc`Spend full action`, "fa-circle", mine, c => spendTurnAction(c, "full")),
+    entry(loc`Spend half action`, "fa-circle-half-stroke", canPay(1), c => spendTurnAction(c, "half")),
+    entry(loc`Spend full action`, "fa-circle", canPay(2), c => spendTurnAction(c, "full")),
     entry(loc`Give back this turn's actions`, "fa-rotate-left", mine, c => spendTurnAction(c, "reset")),
-    entry(loc`Delay 1 Count`, "fa-arrow-down", started, c => delayCombatant(c, 1)),
-    entry(loc`Delay…`, "fa-arrow-down-wide-short", started, c => delayCombatant(c)),
+    entry(loc`Delay 1 Count`, "fa-arrow-down", canDelay, c => delayCombatant(c, 1)),
+    entry(loc`Delay…`, "fa-arrow-down-wide-short", canDelay, c => delayCombatant(c)),
     entry(
       loc`Ready an action`,
       "fa-hourglass-half",
-      li => started(li) && !readied(li),
+      li => started(li) && !readied(li) && !hasActed(rowCombatant(li)) && canPay(2)(li),
       c => readyCombatant(c)
     ),
     entry(

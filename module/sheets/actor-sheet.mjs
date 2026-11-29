@@ -327,6 +327,48 @@ function installAimRefresh() {
   });
 }
 
+/**
+ * On a player's own turn, the sheet's costed buttons look the way the GC Console's do: one the turn's time cannot pay
+ * for is shown unavailable, with the reason on it, before it is pressed. The press is still refused with that reason.
+ */
+const TURN_COSTS = [
+  [
+    '[data-action="rollAttack"]',
+    1,
+    () => loc`No half actions left this turn for an attack. End your turn, or ask the GC.`
+  ],
+  ['[data-action="takeTotalDefense"]', 2, () => loc`Total Defense takes a full action, and less is left this turn.`],
+  [
+    '[data-action="setMovementCondition"][data-condition="prone"]',
+    1,
+    () => loc`No half actions left this turn to drop prone or stand up.`
+  ]
+];
+export function turnCostReason(actor, need) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
+  return halfActionsLeft(combat.combatant) < need ? (TURN_COSTS.find(([, n]) => n === need)?.[2]() ?? "") : "";
+}
+/** Why a player cannot drop prone or stand up now, or "": it is their own half action, taken on their turn. */
+export function postureReason(actor) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started) return "";
+  if (combat.combatant?.actor?.uuid !== actor.uuid)
+    return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
+  return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
+}
+function markTurnCosts(root, actor) {
+  for (const [selector, need, reason] of TURN_COSTS) {
+    const short = selector.includes("prone") ? postureReason(actor) : turnCostReason(actor, need) ? reason() : "";
+    for (const button of root?.querySelectorAll?.(selector) ?? []) {
+      if (!short || button.getAttribute("aria-disabled") === "true") continue;
+      button.setAttribute("aria-disabled", "true");
+      button.dataset.tooltip = short;
+      delete button.dataset.tooltipHtml;
+    }
+  }
+}
+
 /** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
 function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
@@ -630,6 +672,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         async function (event, target) {
           const condition = target.dataset.condition;
           if (condition !== "prone") return this.actor.setReviewedCondition(condition);
+          // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
+          const short = postureReason(this.actor);
+          if (short) {
+            ui.notifications.info(short);
+            return null;
+          }
           const prone = !!this.actor.system.postureMovement?.prone;
           const done = await this.actor.setReviewedCondition("prone", { confirmed: true, active: !prone });
           return done === null ? null : { posture: "half" };
@@ -2020,6 +2068,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
     installAimRefresh();
+    markTurnCosts(this.element, this.actor);
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
@@ -2143,6 +2192,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const careerRequests = [];
     const itemUpdates = {};
     const skillIdx = Math.clamp(this._skillLevel ?? sys.level, 1, Math.max(1, sys.level)) - 1;
+    // A number outside its field's own limits is not saved: the field goes back to what is stored and says why, so a
+    // run of fast typing cannot leave an attribute in the millions.
+    for (const field of form?.querySelectorAll?.('input[type="number"][name]') ?? []) {
+      if (!Object.hasOwn(flat, field.name) || !(field.validity?.rangeUnderflow || field.validity?.rangeOverflow))
+        continue;
+      delete flat[field.name];
+      field.value = field.defaultValue;
+      const what = field.getAttribute("aria-label") || field.name;
+      ui.notifications.warn(loc`${what}: enter a number from ${field.min || "…"} to ${field.max || "…"}.`);
+    }
 
     for (const [k, v] of Object.entries(flat)) {
       let m;

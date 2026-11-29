@@ -57,6 +57,7 @@ import {
   runChatAction
 } from "../apps/chat-action-feedback.mjs";
 import { targetResponseControls } from "../apps/target-response.mjs";
+import { damageHitCount } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 
 /** The viewer rolled this check (or is the GC) and it carries a result. */
@@ -229,6 +230,10 @@ core("requiredBonusControl", 9120, ctx => {
 });
 
 /** Whether any damage card answers this attack yet: a critical can no longer be activated once one does. */
+const damageCardsOf = message =>
+  [...(globalThis.game?.messages ?? [])].filter(
+    m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
+  ).length;
 const damageStarted = message =>
   [...(globalThis.game?.messages ?? [])].some(
     m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
@@ -370,17 +375,23 @@ core("finishControl", 9180, ctx => {
   const unapplied = ctx.check.checkKind === "damage" && !ctx.user?.isGM;
   // A hit with no damage rolled yet, or a critical still to decide, would lose that step: Finish asks first.
   const check = ctx.check,
+    hits = Math.max(1, check.attackResolution?.hits || 1),
+    // Counted as the card's Roll damage counts them: a Burst's later hits are still waiting after the first card.
+    rolled = check.checkKind === "attack" ? (damageHitCount(ctx.actor, ctx.message) ?? damageCardsOf(ctx.message)) : 0,
+    hitsLeft = check.checkKind === "attack" && check.attackResolution?.hit === true ? Math.max(0, hits - rolled) : 0,
     hitWaiting =
       check.checkKind === "attack" &&
       check.attackResolution?.hit === true &&
-      (!damageStarted(ctx.message) || (check.threatConfirmed && !check.criticalSuccess && !check.criticalDeclined));
+      (hitsLeft > 0 ||
+        !damageStarted(ctx.message) ||
+        (check.threatConfirmed && !check.criticalSuccess && !check.criticalDeclined));
   const [control] = card(
     "Finish",
     async () => {
       if (unresolved) {
         if (!(await confirmUnresolvedFinish())) return null;
       }
-      if (hitWaiting && !(await confirmOpenHitFinish())) return null;
+      if (hitWaiting && !(await confirmOpenHitFinish(hitsLeft))) return null;
       if (unapplied && !settledDamage(ctx.check)) {
         if (!(await confirmUnappliedFinish())) return null;
       }
