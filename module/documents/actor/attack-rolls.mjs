@@ -593,9 +593,7 @@ export const ActorAttackRolls = Base =>
         // The sheet passes what is left of the player's own turn.
         if (cost === "full" && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
           return refuseStep(
-            atk.trained === false
-              ? loc`An untrained attack takes a full action (p.352), and less is left this turn. End your turn, or ask the GC.`
-              : loc`This attack takes a full action, and less is left this turn. End your turn, or ask the GC.`
+            loc`This attack takes a full action, and less is left this turn. End your turn, or ask the GC.`
           );
         }
       }

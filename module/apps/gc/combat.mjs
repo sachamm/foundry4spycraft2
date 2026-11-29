@@ -1145,13 +1145,38 @@ export async function catchUpFlatFooted(combat) {
     const sources = actionsOf(combatant).sources ?? [];
     if (sources.includes(loc`Reeling`)) continue;
     // The acting combatant counts only once it has acted: until then a flat-footed mark may be newer than its turn.
-    if (combatant === combat.combatant && !sources.length) continue;
+    // Its first action, or its turn ending, clears it then (see installFluidInitiativeHooks).
+    if (combatant === combat.combatant && !sources.length) {
+      awaitingFirstAction.add(combatant.uuid ?? combatant.id);
+      continue;
+    }
     if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) continue;
     try {
       await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
     } catch {
       /* supplied by another source: left for the GC */
     }
+  }
+}
+
+/** Acting combatants the catch-up left flat-footed until they act: their first action ends it. */
+const awaitingFirstAction = new Set();
+
+/** The catch-up's waiting combatant has acted (or its turn has passed): its flat-footedness ends now. */
+async function clearOnFirstAction(combatant) {
+  const key = combatant?.uuid ?? combatant?.id;
+  if (!key || !awaitingFirstAction.has(key)) return;
+  awaitingFirstAction.delete(key);
+  const combat = combatant.parent ?? combatant.combat,
+    actor = combatant.actor;
+  if (!combat?.started || !actor?.statuses?.has?.("flat-footed")) return;
+  const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
+  if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
+  if ((actionsOf(combatant).sources ?? []).includes(loc`Reeling`)) return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+  } catch {
+    /* supplied by another source: left for the GC */
   }
 }
 
@@ -1165,6 +1190,21 @@ export function installFluidInitiativeHooks() {
   };
   if (game.ready) catchUp();
   else Hooks.once("ready", catchUp);
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    if (
+      !awaitingFirstAction.size ||
+      !isLeadGM() ||
+      !foundry.utils.hasProperty(changed ?? {}, "flags.spycraft2.actions")
+    )
+      return;
+    if ((actionsOf(combatant).sources ?? []).length) clearOnFirstAction(combatant).catch(() => null);
+  });
+  Hooks.on("updateCombat", (combat, changed) => {
+    if (!awaitingFirstAction.size || !isLeadGM() || !("turn" in (changed ?? {}) || "round" in (changed ?? {}))) return;
+    for (const combatant of combat.combatants ?? [])
+      if (combatant !== combat.combatant && awaitingFirstAction.has(combatant.uuid ?? combatant.id))
+        clearOnFirstAction(combatant).catch(() => null);
+  });
   // Becoming fatigued or exhausted in a fight changes the Count at the end of the round (Table 5.2, p.324), recorded
   // for the round as wound loss is, once the application has gone through. The client that applied it records it.
   Hooks.on("spycraft2.fatigueApplied", (actor, kind) => {

@@ -53,8 +53,7 @@ export function attackActionCost(result) {
   if (FULL_ACTION_FIRE.has(fire)) return "full";
   if (context.pummel && !context.pummel.blocked) return "full";
   if (context.disarm?.fullAction === true) return "full";
-  // Without the weapon's proficiency the time is doubled (Proficiency tag, p.352): a half-action attack takes a full one.
-  if (context.trained === false) return "full";
+  // A Standard Attack carries no Proficiency tag (p.353): untrained, it takes the attack penalty but not double time.
   return "half";
 }
 

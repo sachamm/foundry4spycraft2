@@ -85,8 +85,8 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   }
 });
 
-// Aim taken from the Your turn strip lasts while the aimer stays put and keeps the same target (p.352): the first
-// aimed attack names the target, and a move by the aimer ends it.
+// Aim taken from the Your turn strip lasts while its target moves no more than 5 ft. (p.356): the first
+// aimed attack names the target.
 globalThis.Hooks?.on?.("createChatMessage", async message => {
   const check = message?.flags?.spycraft2;
   if (check?.checkKind !== "attack" || !check.attackContext?.aimed) return;
