@@ -382,7 +382,20 @@ export const ActorAttackRolls = Base =>
         // Both take a full action: refused before any shots are spent when less is left of the player's own turn.
         // Autofire Basics makes Cover Fire a half action once a round (p.180): the use is spent with the shots.
         const halfUse = halfActionFireUse(this, options.fireAction);
-        if (halfUse && options.turnHalfActionsLeft === 1) {
+        // With a full action left the player chooses: spend the once-a-round use for a half action, or not.
+        const useHalf =
+          !!halfUse &&
+          (options.turnHalfActionsLeft === 1 ||
+            (Number.isFinite(options.turnHalfActionsLeft) &&
+              options.turnHalfActionsLeft >= 2 &&
+              (await systemDialog.confirm({
+                window: { title: loc`Cover Fire` },
+                content: `<p>${loc`Autofire Basics lets you take Cover Fire as a half action once a round. Use it now?`}</p>`,
+                yes: { label: loc`Half action (uses Autofire Basics)`, default: true },
+                no: { label: loc`Full action` },
+                rejectClose: false
+              })) === true));
+        if (useHalf) {
           const left = weaponShotsLeft(item),
             fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
           return this.useLimitedAbility(
