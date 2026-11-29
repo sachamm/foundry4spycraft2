@@ -385,7 +385,7 @@ export async function recordAutomaticFluidEvent(actor, id) {
     console.warn("Field Agent's Handbook | Fluid initiative was not recorded from damage.", error);
     return loc`Fluid initiative was not recorded for this (${error?.message ?? ""}); add it with Fluid initiative event.`;
   }
-  return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}); change it with Fluid initiative event if it should not count.`;
+  return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}). The GC can take it back if it should not count.`;
 }
 
 export function registerAutomaticFluidSetting() {

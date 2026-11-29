@@ -4754,7 +4754,7 @@
    "InitializeTheGCActionDiceFor_0j0cvko": "Initialize the GC action dice for this session first.",
    "InitializeTheGCSActionDice_0png897": "Initialize the GC's action dice for this session before reviewing this refund.",
    "InitializeThisSession_0zyv021": "Initialize this session",
-   "InitiativeAtTheEndOfThe_0z07bt7": "Initiative {0} at the end of the round ({1}); change it with Fluid initiative event if it should not count.",
+   "InitiativeAtTheEndOfThe_0ia7szf": "Initiative {0} at the end of the round ({1}). The GC can take it back if it should not count.",
    "InitiativeChangedAgainReviewTheUnposted_1qiimsc": "Initiative changed again; review the unposted loss before applying another.",
    "InitiativeCountChangedWithoutItsPower_0qo5eod": "Initiative Count changed without its Power Stance record. Confirm its included bonus.",
    "InitiativeCountChangedWithoutItsShaken_09q6h18": "Initiative Count changed without its Shaken record. Confirm its included penalty.",
