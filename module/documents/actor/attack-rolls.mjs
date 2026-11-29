@@ -270,7 +270,9 @@ export const ActorAttackRolls = Base =>
               }
               const on = value => value === true || value === "on";
               if (aimFromFlag && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
-                return loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;
+                return aimFlag?.targetUuid && globalThis.fromUuidSync?.(aimFlag.targetUuid)?.name
+                  ? loc`Aim was taken at ${globalThis.fromUuidSync(aimFlag.targetUuid).name}: untick Aim, or choose that target.`
+                  : loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;
               // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
               const called = calledShotPlan(this.system, {
                 calledShot: values.calledShot ?? "",

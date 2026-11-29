@@ -29,10 +29,14 @@ export function holdUntilValid(root, validate) {
     checking = false;
   const recentlyPassed = () => Date.now() - clickedAt < 500;
   /** Show the reason in the dialog, or clear it; true when the entry may go ahead. */
-  const check = () =>
-    Promise.resolve()
+  // Each check is numbered: an older, slower answer never replaces the one for the values chosen now.
+  let latest = 0;
+  const check = () => {
+    const mine = ++latest;
+    return Promise.resolve()
       .then(() => validate(formValues(form)))
       .then(reason => {
+        if (mine !== latest) return false;
         let alert = form.querySelector(".sc2-dialog-refusal");
         if (reason) {
           if (!alert) {
@@ -48,6 +52,7 @@ export function holdUntilValid(root, validate) {
         alert?.remove();
         return true;
       });
+  };
   // A reason on show is checked again when a choice changes, so it never names a target or value no longer chosen.
   // Only a pick (a select, a box): a typed field's change fires on the way to the button, and moving the footer
   // then would make that press miss.

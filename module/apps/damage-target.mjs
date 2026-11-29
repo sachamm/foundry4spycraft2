@@ -5,7 +5,13 @@ const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.i
 export function damageTargetChoices({ declared = "" } = {}) {
   const targets = values(game.user?.targets),
     actors = new Map();
-  const listed = actor => ["agent", "npc"].includes(actor?.type) && (actor.visible || actor.isOwner || game.user.isGM);
+  // A character the player can see in the fight or on the scene is listed even when its sheet is closed to them: the
+  // one just hit is usually an NPC the player has no rights to.
+  const listed = actor => ["agent", "npc"].includes(actor?.type);
+  // A character the player has no rights to is listed only where its token is in their view (not hidden, not behind
+  // walls or in the dark), as the attack's own target picker does.
+  const seen = (token, actor) =>
+    game.user?.isGM || actor?.isOwner || actor?.visible || (token?.hidden !== true && token?.object?.visible === true);
   for (const token of targets)
     if (token.actor?.uuid)
       actors.set(token.actor.uuid, { uuid: token.actor.uuid, name: token.name ?? token.actor.name });
@@ -20,10 +26,22 @@ export function damageTargetChoices({ declared = "" } = {}) {
   if (named?.uuid && listed(named) && !actors.has(named.uuid))
     actors.set(named.uuid, { uuid: named.uuid, name: named.token?.name ?? named.name });
   for (const turn of values(game.combat?.turns))
-    if (turn.actor?.uuid && turn.hidden !== true && listed(turn.actor) && !actors.has(turn.actor.uuid))
+    if (
+      turn.actor?.uuid &&
+      turn.hidden !== true &&
+      listed(turn.actor) &&
+      seen(turn.token, turn.actor) &&
+      !actors.has(turn.actor.uuid)
+    )
       actors.set(turn.actor.uuid, { uuid: turn.actor.uuid, name: turn.name ?? turn.actor.name });
   for (const token of values(globalThis.canvas?.scene?.tokens))
-    if (token.actor?.uuid && !token.hidden && listed(token.actor) && !actors.has(token.actor.uuid))
+    if (
+      token.actor?.uuid &&
+      !token.hidden &&
+      listed(token.actor) &&
+      seen(token, token.actor) &&
+      !actors.has(token.actor.uuid)
+    )
       actors.set(token.actor.uuid, { uuid: token.actor.uuid, name: token.name ?? token.actor.name });
   const selected =
     (named?.uuid && actors.has(named.uuid) ? named.uuid : "") ||

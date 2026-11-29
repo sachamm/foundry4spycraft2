@@ -288,14 +288,20 @@ const actorWorkflows = workflows =>
   );
 
 /** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
-function aimUnavailable(actor, combat) {
+function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
   // Aim is a half action; with none left a player cannot take it (the GC may still record one).
-  if (!globalThis.game?.user?.isGM && halfActionsLeft(combat.combatant) < 1)
-    return loc`No half actions left this turn for Aim.`;
+  // Aim is a half action, a full one with an untrained weapon; a player needs that much left (the GC may still record one).
+  const need = cost === "full" ? 2 : 1;
+  if (!globalThis.game?.user?.isGM && halfActionsLeft(combat.combatant) < need)
+    return need === 2
+      ? loc`Aim with an untrained weapon takes a full action, and less is left this turn.`
+      : loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+  // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
+  if (!targeted) return loc`Target the token to aim at first.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";
@@ -526,6 +532,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
+      // The GC grants a new agent's Misc modifier at its current value; unticking withdraws the grant.
+      async grantMisc(event, target) {
+        if (!game.user?.isGM) return null;
+        // A Misc just typed is saving as the box is ticked: the grant is for the value it saves.
+        const ticked = target.checked;
+        await this.whenSaved();
+        const key = target.dataset.ability,
+          misc = this.actor.system.abilities?.[key]?.misc;
+        if (!key || misc === undefined) return null;
+        return this.actor.update({ [`system.abilities.${key}.miscGrantedValue`]: ticked ? misc : null });
+      },
       // Every step is done but build warnings are left: open the list on the rail and put focus on it.
       reviewWarnings() {
         const list = this.element.querySelector("details.warnings");
@@ -571,12 +588,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         result => result?.cost ?? null,
         async function () {
           const combat = this.actor.participatingCombat;
-          const why = aimUnavailable(this.actor, combat);
+          // The cost is known first, so a turn without enough left never arms Aim or asks for its Count.
+          const cost = this._prepareAimCost();
+          const why = aimUnavailable(this.actor, combat, cost);
           if (why) {
             ui.notifications.info(why);
             return null;
           }
-          const cost = this._prepareAimCost();
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
           const targetUuid = [...(game.user?.targets ?? [])][0]?.actor?.uuid;
           await this.actor.setFlag("spycraft2", "aim", {
@@ -592,7 +610,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             const actor = this.actor;
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
-              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 (p.356).`),
+              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 asked for (p.356).`),
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,
@@ -604,10 +622,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                 }
               }
             })
-              .then(card => shiftCount(card, actor, 1, "aimCount", loc`Aim`))
+              .then(async card => {
+                try {
+                  await shiftCount(card, actor, 1, "aimCount", loc`Aim`);
+                } catch (error) {
+                  // The card says what happened: the Aim stands, its +1 Count was not added.
+                  await card
+                    .update({
+                      content: foundry.utils.escapeHTML(
+                        loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                      )
+                    })
+                    .catch(() => null);
+                  throw error;
+                }
+              })
               .catch(error =>
                 ui.notifications.warn(
-                  loc`Aim's Count +1 did not go through: ${error.message} The GC can add it by hand.`
+                  loc`Aim is set for your next attack. Its Initiative Count +1 was not added: ${error.message}`
                 )
               );
           }
@@ -1152,6 +1184,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       label: game.i18n.localize(label),
       abbr: game.i18n.localize(`SPYCRAFT.AbilityAbbr.${key}`),
       ...sys.abilities[key],
+      // The GC's grant holds only for the value granted.
+      miscGrantedNow:
+        Number(sys.abilities[key]?.misc) !== 0 && sys.abilities[key]?.miscGrantedValue === sys.abilities[key]?.misc,
       tip: abilityTip(sys, key, game.i18n.localize(label))
     }));
     context.increaseLevels = (sys.abilityIncreaseLevels ?? cfg.abilityIncreaseLevels).map(l => ({
@@ -1730,7 +1765,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             label: inHand.attack?.trained === false ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
             taken: aimMarked(aimFlag, actor.participatingCombat, [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? ""),
             // Said on the button when Aim cannot be taken now (no fight, another turn, already aiming).
-            unavailable: aimUnavailable(actor, actor.participatingCombat)
+            unavailable: aimUnavailable(actor, actor.participatingCombat, this._prepareAimCost())
           }
         : null;
     context.turnAttack = inHand
@@ -1838,6 +1873,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
+    this.#keepSetupPress();
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
@@ -1859,6 +1895,39 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       );
       fields[fields.length - 1]?.focus();
     }
+  }
+
+  /**
+   * A press on a setup step straight after typing: leaving the field saves, the redraw replaces the button under the
+   * pointer, and the browser drops the click. When the button is gone by the time the pointer lifts, its new copy
+   * is pressed instead.
+   */
+  #keepSetupPress() {
+    if (this._setupPressWatched || !this.element) return;
+    this._setupPressWatched = true;
+    const doc = this.element.ownerDocument;
+    this.element.addEventListener(
+      "pointerdown",
+      event => {
+        const button = event.target?.closest?.('[data-action="setupTask"]');
+        const typing = doc.activeElement?.matches?.("input, textarea, select");
+        if (!button || !typing || event.button !== 0) return;
+        const same = ["tab", "order", "field"]
+          .filter(key => button.dataset[key] !== undefined)
+          .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
+          .join("");
+        doc.addEventListener(
+          "pointerup",
+          () => {
+            if (button.isConnected) return;
+            const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
+            if (replacement) requestAnimationFrame(() => replacement.click());
+          },
+          { once: true, capture: true }
+        );
+      },
+      true
+    );
   }
 
   async _preparePartContext(partId, context, options) {
@@ -2182,11 +2251,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
     ]);
   }
-  static async #onToggleFocus(event, target) {
+  static #onToggleFocus(event, target) {
+    // Quick ticks queue: each takes its place before waiting, then builds on the list the one before it saved.
+    const prior = this._focusToggle;
+    const mine = (async () => {
+      await prior;
+      await this.whenSaved();
+      return SpycraftAgentSheet.#toggleFocusNow.call(this, target);
+    })();
+    this._focusToggle = mine.catch(() => null);
+    return mine;
+  }
+  static async #toggleFocusNow(target) {
     const { skill, value } = target.dataset;
-    // Two quick ticks: build on the first tick's saved list, or the second save drops it.
-    await this.whenSaved();
-    await this._focusToggle;
     const aliases = CONFIG.SPYCRAFT.tables.focusAliases ?? {};
     const list = new Set(this.actor.system.focuses[skill].map(value => aliases[value] ?? value));
     if (list.has(value)) list.delete(value);
@@ -2198,8 +2275,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
       list.add(value);
     }
-    this._focusToggle = this.actor.update({ [`system.focuses.${skill}`]: [...list] }).catch(() => null);
-    return this._focusToggle;
+    return this.actor.update({ [`system.focuses.${skill}`]: [...list] });
   }
   static async #onAddRow(event, target) {
     const key = target.dataset.list;

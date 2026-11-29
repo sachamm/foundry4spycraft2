@@ -2,6 +2,10 @@ import { isRefusal, lastRefusalMessage, plainErrorMessage, refusalCount } from "
 import { loc } from "../i18n.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 
+// Chat actions running now. The GC's answers carry no link to the button that asked, so while two run at once
+// neither claims them: each says only what its own step returned.
+let inFlight = 0;
+
 /** Keep feedback local to an explicit action, rather than announcing historical chat on render. */
 export async function runChatAction(button, run) {
   if (button.disabled) return;
@@ -25,15 +29,25 @@ export async function runChatAction(button, run) {
   let sentToGC = false,
     gcRefused = false,
     finished = false;
+  let shared = false;
+  const alone = () => {
+    if (inFlight > 1) shared = true;
+    return !shared;
+  };
   const relayed = () => {
+    if (!alone()) return;
     sentToGC = true;
     if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
   };
-  const answered = (action, ok) => {
-    if (!ok) gcRefused = true;
+  let gcReason = "";
+  const answered = (action, ok, reason = "") => {
+    if (!alone() || ok) return;
+    gcRefused = true;
+    gcReason ||= reason;
   };
   const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
   const answerHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relayAnswered", answered) : null;
+  inFlight += 1;
   try {
     const refusedBefore = refusalCount();
     const result = await run();
@@ -42,12 +56,17 @@ export async function runChatAction(button, run) {
     // status line. Anything else ran to the end.
     if (!status?.isConnected) return;
     if (refusalCount() > refusedBefore) status.textContent = loc`Not done: ${lastRefusalMessage()}`;
-    else if (result === false) status.textContent = loc`Not done: see the notice.`;
+    else if (result === false) status.textContent = loc`Not done.`;
     else if (result === null) status.remove();
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
       status.textContent = loc`Done. The next step is on the new card below.`;
-    else if (sentToGC && gcRefused) status.textContent = loc`Not done: the GC's client did not carry out the request.`;
+    // A request the GC declined, or that could not reach the GC, is not done, even when the step went on without it.
+    else if (shared) status.textContent = loc`Done.`;
+    else if (gcRefused)
+      status.textContent = gcReason
+        ? loc`Not done: ${gcReason}`
+        : loc`Not done: the GC's client did not carry out the request.`;
     else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.
@@ -63,6 +82,7 @@ export async function runChatAction(button, run) {
       : loc`Action failed: ${plainErrorMessage(error)}. Review the settings and try again.`;
     if (!isRefusal(error)) console.error(error);
   } finally {
+    inFlight -= 1;
     if (relayHook !== null) Hooks.off("spycraft2.relaySent", relayHook);
     if (answerHook !== null) Hooks.off("spycraft2.relayAnswered", answerHook);
     button.disabled = finished;

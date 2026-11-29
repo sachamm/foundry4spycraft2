@@ -549,6 +549,8 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   // Help stays while the pointer is over its control or keyboard focus is on it.
   const held = anchor => {
     try {
+      // The same exception as on leaving: help the pointer is reading stays.
+      if (doc?.querySelector?.("#tooltip:hover, .locked-tooltip:hover")) return true;
       return anchor.matches(":hover") || anchor.matches(":focus-visible") || !!anchor.querySelector?.(":focus-visible");
     } catch {
       return true;

@@ -197,7 +197,11 @@ export function defenseVisibleToPlayers() {
 export function targetLabel(actor) {
   const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
   const name = token?.name || actor.name;
-  const onScene = !!actor.token || (actor.getActiveTokens?.().length ?? 0) > 0;
+  // The scene's token records count too: a card drawn before the canvas is ready (a reload) has no live tokens yet.
+  const onScene =
+    !!actor.token ||
+    (actor.getActiveTokens?.().length ?? 0) > 0 ||
+    !!globalThis.game?.scenes?.viewed?.tokens?.some?.(token => token.actorId === actor.id);
   return onScene || actor.type === "vehicle" ? name : loc`${name} (not on the scene)`;
 }
 
@@ -1439,7 +1443,13 @@ export async function applyDamage(message, options = {}) {
     const through = Number.isFinite(result?.net) ? result.net : landed,
       net = Number.isFinite(through) && through !== damage ? through : null,
       // DR that stopped the hit leaves only a subdual bruise, which is not lethal damage after DR.
-      bruised = kind === "lethal" && (result?.stopped === true || result?.bruise > 0),
+      bruised =
+        kind === "lethal" &&
+        damage > 0 &&
+        (result?.stopped === true ||
+          result?.bruise > 0 ||
+          // A standard NPC's path reports no plan: DR that covers the whole hit stops it the same way.
+          (!armorPiercingAll && Number.isFinite(hit?.dr) && damage <= Math.max(0, hit.dr - (armorPiercing || 0)))),
       appliedLabel = bruised
         ? loc`${damage} ${kind} damage stopped by DR (1 subdual bruise) applied to ${target.name}`
         : net === null

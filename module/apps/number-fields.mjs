@@ -1,7 +1,7 @@
 /**
  * Number boxes on the system's sheets and dialogs.
  *
- * A click into a number box selects its value, so typing replaces it ("4", not "40" after the caret lands before
+ * A click into a number box, or a dialog opening on one, selects its value, so typing replaces it ("4", not "40" after the caret lands before
  * the 0). A mouse wheel over a focused box scrolls the window instead of nudging the number by one.
  */
 const SCOPE = ".spycraft2, .sc2-card";
@@ -10,13 +10,18 @@ const numberBox = target =>
     ? target
     : null;
 
-function scroller(element) {
+/** The nearest pane that can still scroll the way the wheel turns. */
+function scroller(element, deltaY) {
   for (let node = element?.parentElement; node; node = node.parentElement) {
     const style = node.ownerDocument?.defaultView?.getComputedStyle?.(node);
-    if (/(auto|scroll)/.test(style?.overflowY ?? "") && node.scrollHeight > node.clientHeight) return node;
+    if (!/(auto|scroll)/.test(style?.overflowY ?? "") || node.scrollHeight <= node.clientHeight) continue;
+    const room = deltaY < 0 ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+    if (room) return node;
   }
   return null;
 }
+// Wheel deltas come in pixels, lines or pages.
+const pixels = event => event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
 
 export function installNumberFieldHooks(doc = globalThis.document) {
   if (!doc?.addEventListener) return;
@@ -32,8 +37,15 @@ export function installNumberFieldHooks(doc = globalThis.document) {
   doc.addEventListener(
     "focusin",
     event => {
+      // Clicked, or first focused in a dialog (which opens on its field): typing replaces the value. A sheet's redraw
+      // that hands the focus back to the box being typed in is left alone.
       const box = numberBox(event.target);
-      if (box && box === clicked) box.select?.();
+      if (!box) return;
+      const firstInDialog = !!box.closest(".sc2-dialog, dialog") && !box.dataset.sc2Selected;
+      if (box === clicked || firstInDialog) {
+        box.dataset.sc2Selected = "true";
+        box.select?.();
+      }
     },
     true
   );
@@ -52,7 +64,8 @@ export function installNumberFieldHooks(doc = globalThis.document) {
       const box = numberBox(event.target);
       if (!box || doc.activeElement !== box) return;
       event.preventDefault();
-      scroller(box)?.scrollBy?.({ top: event.deltaY });
+      const top = pixels(event);
+      scroller(box, top)?.scrollBy?.({ top });
     },
     { capture: true, passive: false }
   );

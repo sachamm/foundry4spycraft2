@@ -930,7 +930,7 @@ function deriveAttributes(state) {
     }
     // Misc is for a bonus the GC grants. While a level-1 agent is built, one not cleared holds the Attributes step,
     // so a stray number cannot quietly lift a score past what the point buy allows.
-    if (level <= 1 && Number(a.misc) && !a.miscGranted) {
+    if (level <= 1 && Number(a.misc) && a.miscGrantedValue !== a.misc && Math.abs(Number(a.misc)) <= 20) {
       const text = loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Clear it, or ask your GC to tick GC granted beside it.`;
       warnings.push(text);
       todo.push({ order: 9, always: true, tab: "main", field: `system.abilities.${k}.misc`, text });
@@ -2289,6 +2289,8 @@ function deriveFeatSlots(state) {
       order: 40,
       tab: "feats",
       weight: sys.feats.any.remaining,
+      // As the talent and class steps do: the step opens the browser, so letters typed next reach its search.
+      browse: { type: "feat", originType: "" },
       text: loc`${plural(sys.feats.any.remaining, "feat slot")} open (any tree).`
     });
   if (unusedTree.length)
@@ -2296,6 +2298,7 @@ function deriveFeatSlots(state) {
       order: 41,
       tab: "feats",
       weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
+      browse: { type: "feat", originType: "" },
       text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
     });
 }
