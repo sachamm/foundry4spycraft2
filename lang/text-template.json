@@ -4904,7 +4904,7 @@
    "ItWasAlreadyAppliedCompleteIts_0u8wwne": "It was already applied; complete its record without refreshing the condition",
    "ItWasNotAppliedApplyThe_1xjsye6": "It was not applied; apply the pending failed-save condition now",
    "ItemAccess_0q9v238": "Item access",
-   "ItemOrSceneryCoverDamageSave_0n70mxo": "Item or scenery cover: Damage save DC {0} before damage reduction; review AP, melee/hurled Strength, blast and critical adjustments (p.224). Special-character cover uses its Constitution (p.345).",
+   "ItemOrSceneryCoverDamageSave_16e55bl": "Item or scenery cover: Damage save DC {0} before DR, adjusted for AP, Strength, blast and criticals (p.224). A special character uses Constitution (p.345).",
    "ItemRestrictedDiceRemaining_0ov9p5j": "Item-restricted dice remaining",
    "ItemRestrictedDie_0co7lwu": "Item-restricted die",
    "Item_08pkkxy": "Item",
