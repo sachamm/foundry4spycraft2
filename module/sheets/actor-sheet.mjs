@@ -2334,7 +2334,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     } catch {
       hit = null;
     }
-    return this.actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...(hit ?? {}) });
+    // The hit it answers is named, so a roll never joins an attack the player did not mean.
+    if (hit?.targetName) ui.notifications.info(loc`Damage for the hit on ${hit.targetName}.`);
+    const { targetName: _named, ...link } = hit ?? {};
+    return this.actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...link });
   }
   static #onRollInitiative() {
     return this.actor.rollInitiative({ createCombatants: true });

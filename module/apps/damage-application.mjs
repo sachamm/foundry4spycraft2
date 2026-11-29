@@ -829,24 +829,37 @@ rollPipeline.register({
 });
 
 /**
- * The damage-roll options for this weapon's newest attack card when it hit and still waits for damage, else null: a
- * damage roll from the sheet then answers that hit, as the card's own Roll damage does.
+ * The damage-roll options for this weapon's one hit in the character's current fight that still waits for damage,
+ * else null: a damage roll from the sheet then answers that hit, as the card's own Roll damage does. Only an unsettled
+ * hit from the fight now running counts; with none, or with several to choose between, the roll stands alone.
  */
 export function waitingHitDamage(actor, weapon, messages = globalThis.game?.messages ?? []) {
   if (!actor || !weapon) return null;
-  const recent = [...messages].slice(-40).reverse();
-  const message = recent.find(
-    m =>
-      m.flags?.spycraft2?.checkKind === "attack" &&
-      m.flags.spycraft2.actorUuid === actor.uuid &&
-      m.flags.spycraft2.weaponUuid === weapon.uuid
-  );
-  const check = message?.flags?.spycraft2,
-    resolution = check?.attackResolution;
-  if (!resolution?.hit || check.successConfirmed !== true || check.superseded || check.attackContext?.pummel)
-    return null;
-  const rolled = damageHitCount(actor, message) ?? damageCardsFor(message, messages);
-  if (rolled >= Math.max(1, resolution.hits || 1)) return null;
+  const fight = countContextFor(actor);
+  if (!fight) return null;
+  const list = [...messages];
+  const waiting = list.filter(m => {
+    const check = m.flags?.spycraft2,
+      resolution = check?.attackResolution;
+    if (
+      check?.checkKind !== "attack" ||
+      check.actorUuid !== actor.uuid ||
+      check.weaponUuid !== weapon.uuid ||
+      check.countContext?.combatUuid !== fight.combatUuid ||
+      !resolution?.hit ||
+      check.successConfirmed !== true ||
+      check.superseded ||
+      check.resolved ||
+      check.attackContext?.pummel
+    )
+      return false;
+    const rolled = damageHitCount(actor, m) ?? damageCardsFor(m, list);
+    return rolled < Math.max(1, resolution.hits || 1);
+  });
+  if (waiting.length !== 1) return null;
+  const message = waiting[0],
+    check = message.flags.spycraft2,
+    resolution = check.attackResolution;
   const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
   return {
     ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
@@ -854,7 +867,8 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
       uuid: message.uuid,
       targetUuid: resolution.targetUuid,
       ranged: check.attackContext?.ranged === true
-    }
+    },
+    targetName: resolution.targetName || target?.name || ""
   };
 }
 
