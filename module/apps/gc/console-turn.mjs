@@ -15,6 +15,7 @@ import {
   halfActionsLeft,
   jointCount,
   markActionSpent,
+  readiedLapsed,
   spendTurnAction,
   trackerRowStates
 } from "./combat.mjs";
@@ -117,9 +118,7 @@ export async function actingOutcome(actor, step) {
 
 // A readied action lasts into the next round until its owner's Count (p.355); an older mark has lapsed (an Undo can
 // restore one), so it is not offered or shown.
-const liveReadied = (readied, combat) =>
-  !!readied &&
-  (!Number.isFinite(readied.round) || !Number.isFinite(combat?.round) || readied.round >= combat.round - 1);
+const liveReadied = (readied, combat, combatant) => !!readied && !readiedLapsed(readied, combat, combatant);
 
 /** Combatants holding a readied action, with what sets it off, for the console's "triggered" buttons. */
 export function readiedRows(combat) {
@@ -127,7 +126,9 @@ export function readiedRows(combat) {
   return [...(combat?.turns ?? [])]
     .filter(
       combatant =>
-        liveReadied(combatant.flags?.spycraft2?.readied, combat) && !combatant.isDefeated && combatant.isOwner !== false
+        liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant) &&
+        !combatant.isDefeated &&
+        combatant.isOwner !== false
     )
     .map(combatant => {
       const name = labels.get(combatant.id) ?? combatant.name,
@@ -233,9 +234,11 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   ui.notifications.warn(
     target
       ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
-      : attack
-        ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
-        : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
+      : attack === "damage"
+        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within 6 seconds to move on anyway.`
+        : attack
+          ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
+          : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
   );
   return false;
 }
@@ -285,16 +288,26 @@ export function pendingAttackOf(combatant) {
   const cards = Number.isFinite(since)
     ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
     : sinceOthersActed(newestFirst, about, combatant);
-  return cards.some(card => {
+  const live = card => {
     const check = card?.flags?.spycraft2;
-    return (
-      check?.checkKind === "attack" &&
-      !check.superseded &&
-      !check.resolved &&
-      !check.criticalFailure &&
-      check.attackResolution === undefined
-    );
-  });
+    return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure;
+  };
+  if (
+    cards.some(
+      card => live(card) && !card.flags.spycraft2.resolved && card.flags.spycraft2.attackResolution === undefined
+    )
+  )
+    return "resolve";
+  // A hit settled against its Defense still has its damage to roll: the turn is not over with that left undone.
+  const damaged = new Set(
+    [...(globalThis.game?.messages ?? [])]
+      .filter(m => m.flags?.spycraft2?.checkKind === "damage")
+      .map(m => m.flags.spycraft2.sourceAttack?.uuid)
+      .filter(Boolean)
+  );
+  if (cards.some(card => live(card) && card.flags.spycraft2.attackResolution?.hit === true && !damaged.has(card.uuid)))
+    return "damage";
+  return false;
 }
 
 /**
@@ -376,7 +389,9 @@ export function combatRows(combat) {
       said.add(text.toLocaleLowerCase());
       tags.push({ text, tone: "warn" });
     }
-    const readied = liveReadied(combatant.flags?.spycraft2?.readied, combat) ? combatant.flags.spycraft2.readied : null;
+    const readied = liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant)
+      ? combatant.flags.spycraft2.readied
+      : null;
     // The tag stays short; the trigger itself is its tooltip, so a long one never squeezes the name.
     if (readied) tags.push({ text: loc`readied`, tone: "muted", ...(readied.trigger ? { tip: readied.trigger } : {}) });
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });

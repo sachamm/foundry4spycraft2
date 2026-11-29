@@ -331,8 +331,10 @@ function aimUnavailable(actor, combat, cost = "half") {
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
   // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
-  if (!targeted)
-    return loc`Choose whom to aim at first: hover their token on the map and press T, or click it while holding T.`;
+  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
+  // Several tokens targeted would leave the one aimed at to chance.
+  if ((globalThis.game?.user?.targets?.size ?? 0) > 1)
+    return loc`Aim is taken at one target: keep only one token targeted.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";
@@ -636,7 +638,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
             targetUuid: targetUuid || null
           });
-          ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
+          ui.notifications.info(
+            targetName
+              ? loc`${this.actor.name} aims at ${targetName}. The next attack's dialog has Aim ticked.`
+              : loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`
+          );
           // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
           const context = countContextFor(this.actor);
           if (context) {
@@ -1973,15 +1979,34 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               .filter(key => button.dataset[key] !== undefined)
               .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
               .join("");
-        doc.addEventListener(
-          "pointerup",
-          () => {
-            if (button.isConnected) return;
-            const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
-            if (replacement) requestAnimationFrame(() => replacement.click());
-          },
-          { once: true, capture: true }
-        );
+        // Only the same pointer, let go over the button that replaced it, presses it: releasing elsewhere cancels, as
+        // it would on the original button, and so does a cancelled pointer.
+        const pointerId = event.pointerId,
+          pressedBox = button.getBoundingClientRect?.();
+        const inside = (box, at) =>
+          !!box &&
+          at.clientX >= box.left &&
+          at.clientX <= box.right &&
+          at.clientY >= box.top &&
+          at.clientY <= box.bottom;
+        const disarm = () => {
+          doc.removeEventListener("pointerup", release, true);
+          doc.removeEventListener("pointercancel", cancel, true);
+        };
+        const cancel = cancelled => {
+          if (cancelled.pointerId === pointerId) disarm();
+        };
+        const release = up => {
+          if (up.pointerId !== pointerId) return;
+          disarm();
+          if (button.isConnected) return;
+          const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
+          // The redraw can shift the button a little: where it was pressed counts as well as where it is now.
+          if (replacement && (inside(replacement.getBoundingClientRect?.(), up) || inside(pressedBox, up)))
+            requestAnimationFrame(() => replacement.isConnected && replacement.click());
+        };
+        doc.addEventListener("pointerup", release, true);
+        doc.addEventListener("pointercancel", cancel, true);
       },
       true
     );

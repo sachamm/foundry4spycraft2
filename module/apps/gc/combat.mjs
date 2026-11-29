@@ -1449,6 +1449,20 @@ export async function readyCombatant(combatant) {
 }
 
 /** The readied action goes off now: the combatant drops to the acting combatant's Count if that is lower. */
+/**
+ * Whether a readied action has lapsed (p.355): it lasts into the next round until its owner's Count comes round, so
+ * one from the last round is gone once the owner's turn in this round has begun. An Undo can restore such a mark.
+ */
+export function readiedLapsed(readied, combat, combatant) {
+  if (!readied || !Number.isFinite(readied.round) || !Number.isFinite(combat?.round)) return false;
+  if (readied.round < combat.round - 1) return true;
+  if (readied.round === combat.round - 1) {
+    const index = [...(combat.turns ?? [])].findIndex(row => row.id === combatant?.id);
+    return index >= 0 && Number.isFinite(combat.turn) && index <= combat.turn;
+  }
+  return false;
+}
+
 export async function triggerReadied(combatant) {
   if (!combatant) return null;
   const combat = combatant.parent,
@@ -1457,7 +1471,7 @@ export async function triggerReadied(combatant) {
     readied = combatant.flags?.spycraft2?.readied ?? null;
   // A readied action lasts into the next round until its owner's Count (p.355); one older than that has lapsed, even
   // if its mark was restored (Undo) or never cleared.
-  if (readied && Number.isFinite(readied.round) && readied.round < (combat?.round ?? 0) - 1) {
+  if (readiedLapsed(readied, combat, combatant)) {
     await combatant.update({ "flags.spycraft2.readied": null });
     return refuse(loc`${combatant.name}'s readied action was from round ${readied.round} and has lapsed.`);
   }

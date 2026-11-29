@@ -844,12 +844,15 @@ export async function lethalOnSpecial(target, hit, source) {
   if (plan.stateChanged) lines.push(...(await woundConditions(target, plan.state)));
   if (plan.woundLoss > 0)
     lines.push(await recordAutomaticFluidEvent(target, hit.critical === true ? "criticalWoundLoss" : "woundLoss"));
-  if (plan.bruise)
-    lines.push(
-      ...(
-        await nonLethalDamage(target, "subdual", plan.bruise, { source: loc`Bruising: ${source}`, attackKind: "other" })
-      ).lines
-    );
+  if (plan.bruise) {
+    const bruising = await nonLethalDamage(target, "subdual", plan.bruise, {
+      source: loc`Bruising: ${source}`,
+      attackKind: "other"
+    });
+    lines.push(...bruising.lines);
+    // What the bruise actually marked once a resistance had its say.
+    plan.bruiseTaken = Number.isFinite(bruising.net) ? bruising.net : plan.bruise;
+  }
   const pendingSave = plan.massive
     ? {
         kind: "massiveDamage",
@@ -1450,10 +1453,22 @@ export async function applyDamage(message, options = {}) {
         damage > 0 &&
         (result?.stopped === true ||
           result?.bruise > 0 ||
-          // A standard NPC's path reports no plan: DR that covers the whole hit stops it the same way.
-          (!armorPiercingAll && Number.isFinite(hit?.dr) && damage <= Math.max(0, hit.dr - (armorPiercing || 0)))),
+          // A standard NPC's path reports no plan: DR that covers the whole hit stops it the same way. A save still
+          // to settle (acid, say) decides what lands, so nothing is said to be stopped yet.
+          (!pendingSave &&
+            !armorPiercingAll &&
+            Number.isFinite(hit?.dr) &&
+            damage <= Math.max(0, hit.dr - (armorPiercing || 0)))),
+      // A resistance can take the bruise too: the note gives what was actually marked.
+      bruise = Number.isFinite(result?.bruiseTaken)
+        ? result.bruiseTaken
+        : Number.isFinite(result?.bruise)
+          ? result.bruise
+          : 1,
       appliedLabel = bruised
-        ? loc`${damage} ${kind} damage stopped by DR (1 subdual bruise) applied to ${target.name}`
+        ? bruise > 0
+          ? loc`${damage} ${kind} damage stopped by DR (${bruise} subdual bruise) applied to ${target.name}`
+          : loc`${damage} ${kind} damage stopped by DR, and no subdual got through, for ${target.name}`
         : net === null
           ? loc`${damage} ${kind} damage applied to ${target.name}`
           : loc`${damage} ${kind} damage (${net} after DR) applied to ${target.name}`;
