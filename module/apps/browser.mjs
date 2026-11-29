@@ -439,7 +439,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
               addLabel:
                 this.itemType === "class"
                   ? game.i18n.format("SPYCRAFT.Browser.AddLevelIn", { name: e.name })
-                  : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
+                  : // Something that cannot be taken twice says it is already on the agent.
+                    UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)
+                    ? loc`Already on ${this.actor?.name ?? loc`this agent`}`
+                    : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
             }
           : {}),
         qualified: check.ok,
