@@ -66,7 +66,7 @@ function criticalPresetContent(check) {
   const esc = foundry.utils.escapeHTML,
     group = (label, choices) =>
       choices.length
-        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}">${esc(`${c.cost === 1 ? loc`Base 1 die` : loc`Base ${c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
+        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${c.cost === 1 ? loc`Base 1 die` : loc`Base ${c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
         : "";
   const hits = check.threatConfirmed ? criticalHitChoices(check) : [],
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
@@ -75,7 +75,7 @@ function criticalPresetContent(check) {
   const only = criticalOnlyPreset(check);
   const markup = `<label>${loc`Ready-made effect (sets the effect and base cost; match it to the result chosen above)`} <select name="preset"><option value="">${loc`None — describe the effect below`}</option>${group(loc`Critical hit`, hits)}${group(loc`Critical miss (one per error; needs the listed error range)`, misses)}</select></label>`;
   return only
-    ? markup.replace(`<option value="${esc(only.id)}">`, `<option value="${esc(only.id)}" selected>`)
+    ? markup.replace(`<option value="${esc(only.id)}" `, `<option value="${esc(only.id)}" selected `)
     : markup;
 }
 /** The one ready-made effect a result offers, when there is exactly one. */
@@ -918,6 +918,15 @@ export const ActorOutcomes = Base =>
               preset?.addEventListener("change", () => {
                 if (agreed && preset.value) agreed.checked = true;
               });
+            // The base cost shown is the chosen effect's own, so the cost the dialog checks is the one on screen.
+            const cost = form?.querySelector?.('[name="baseCost"]');
+            const showCost = () => {
+              const set = preset?.selectedOptions?.[0]?.dataset?.cost;
+              if (cost && set) cost.value = set;
+              if (cost) cost.readOnly = !!set;
+            };
+            preset?.addEventListener("change", showCost);
+            showCost();
             // Choosing who pays is the declaration that they may: both conditions start ticked and can be unticked.
             const payer = form?.querySelector?.('[name="payerId"]');
             payer?.addEventListener("change", () => {
