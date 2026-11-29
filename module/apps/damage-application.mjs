@@ -690,7 +690,7 @@ rollPipeline.register({
         const label =
           reported.cover >= 4
             ? loc`Resolve vs checked Defense ${reported.total} (total cover)`
-            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor)}`;
+            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor, coverBonus ? reported.total - coverBonus : null)}`;
         controls.push({
           label,
           hint: loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`,

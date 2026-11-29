@@ -54,9 +54,16 @@ export async function runChatAction(button, run) {
     if (!status?.isConnected || !status.getClientRects?.().length) return false;
     const box = status.getBoundingClientRect?.(),
       view = status.ownerDocument?.defaultView;
-    return (
-      !box || !view || (box.bottom > 0 && box.top < view.innerHeight && box.right > 0 && box.left < view.innerWidth)
-    );
+    if (!box || !view) return true;
+    const within = (outer, inner) =>
+      inner.bottom > outer.top && inner.top < outer.bottom && inner.right > outer.left && inner.left < outer.right;
+    if (!within({ top: 0, left: 0, bottom: view.innerHeight, right: view.innerWidth }, box)) return false;
+    // A scrolling box around it (the chat log) can hide it while it is still inside the window.
+    for (let node = status.parentElement; node && node !== status.ownerDocument.body; node = node.parentElement) {
+      const overflow = view.getComputedStyle?.(node)?.overflowY ?? "";
+      if (/(auto|scroll|hidden|clip)/.test(overflow) && !within(node.getBoundingClientRect(), box)) return false;
+    }
+    return true;
   };
   const say = (text, { notice = false } = {}) => {
     const visible = seen();

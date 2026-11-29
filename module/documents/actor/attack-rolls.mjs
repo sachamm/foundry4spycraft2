@@ -35,7 +35,7 @@ import { specialistApplies } from "../../rules/weapon-specialist.mjs";
 import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
-import { aimMarked } from "../../rules/combat-actions.mjs";
+import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { choiceKey, rememberChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
 import { measureInto, meleeReach } from "../../apps/map.mjs";
 import { esc } from "../../html.mjs";
@@ -569,6 +569,30 @@ export const ActorAttackRolls = Base =>
       const targetRole = declaredTargetUuid
         ? targetRoleCriticalRules(globalThis.fromUuidSync?.(declaredTargetUuid)?.system)
         : null;
+      // On a player's own turn the time the declared attack takes is checked before the roll, once the firing mode
+      // and training are known: a full action with less left is refused, and the GC can allow it from the Console.
+      if (!game.user?.isGM) {
+        const cost = attackActionCost({
+          flags: {
+            spycraft2: {
+              attackContext: {
+                fireAction: atk.fireAction ?? null,
+                pummel: atk.pummel ?? null,
+                disarm: atk.disarm?.active ? atk.disarm : null,
+                trained: atk.trained
+              }
+            }
+          }
+        });
+        // The sheet passes what is left of the player's own turn.
+        if (cost === "full" && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
+          return refuse(
+            atk.trained === false
+              ? loc`An untrained attack takes a full action (p.352), and less is left this turn. End your turn, or ask the GC.`
+              : loc`This attack takes a full action, and less is left this turn. End your turn, or ask the GC.`
+          );
+        }
+      }
       const message = await this.rollCheck(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
