@@ -451,8 +451,14 @@ export function enhanceAgentSheet(element, context, state) {
       element.querySelector(".skill-count").textContent =
         loc`${rows.filter(row => !row.hidden).length} of ${rows.length} skills`;
     };
-    search.addEventListener("input", filter);
-    trained.addEventListener("change", filter);
+    // The count speaks only when the user narrows the list, not on every redraw of the sheet.
+    const count = element.querySelector(".skill-count");
+    const speak = () => {
+      count?.setAttribute("aria-live", "polite");
+      filter();
+    };
+    search.addEventListener("input", speak);
+    trained.addEventListener("change", speak);
     filter();
   }
 }

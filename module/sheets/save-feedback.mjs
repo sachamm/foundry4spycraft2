@@ -17,12 +17,12 @@ function show(sheet) {
     if (!header) return;
     badge = root.ownerDocument.createElement("span");
     badge.className = "sc2-save-status";
-    badge.setAttribute("role", "status");
-    badge.setAttribute("aria-live", "polite");
     badge.setAttribute("aria-atomic", "true");
     header.querySelector(".window-title")?.after(badge);
   }
   badge.dataset.state = sheet._saveState ?? "idle";
+  // Only a failed save is spoken: "Saving… Saved" after every field would talk over the user's own typing.
+  badge.setAttribute("aria-live", badge.dataset.state === "error" ? "polite" : "off");
   badge.textContent = messages()[badge.dataset.state];
 }
 
