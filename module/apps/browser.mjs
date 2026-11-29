@@ -259,6 +259,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     window: { resizable: true },
     actions: {
       select(event, target) {
+        const keyboard = event?.detail === 0;
         this.selected = target.closest("[data-uuid]")?.dataset.uuid ?? null;
         this.typedSinceSelect = false;
         // The redraw replaces the row: the chosen one takes the focus back, by click or key, so Enter previews it,
@@ -266,7 +267,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         return this.renderResults().then(() => {
           const active = this.element?.ownerDocument?.activeElement;
           const lost = !active || active === active.ownerDocument?.body || !active.isConnected;
-          if (lost || active.closest?.(".browser-list")) focusEntry(this.element, this.selected);
+          if (keyboard || lost || active.closest?.(".browser-list")) focusEntry(this.element, this.selected);
         });
       },
       add: SpycraftBrowser.#onAdd,
