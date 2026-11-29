@@ -1404,13 +1404,17 @@ export async function applyDamage(message, options = {}) {
       },
       // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
       // Said in the dialog, never by the browser's own bubble.
+      // Each reason names the field it is about, which the dialog marks.
       validate: values =>
         !values.targetUuid
-          ? loc`Choose a target.`
+          ? { reason: loc`Choose a target.`, field: "targetUuid" }
           : !Number.isSafeInteger(Number(values.damage)) || Number(values.damage) < 0 || values.damage === ""
-            ? loc`Enter the damage as a whole number of 0 or more.`
+            ? { reason: loc`Enter the damage as a whole number of 0 or more.`, field: "damage" }
             : coverProtected && values.targetUuid === coverProtected && Number(values.damage) > coverDefault
-              ? loc`The cover review leaves at most ${coverDefault} damage for this target.`
+              ? {
+                  reason: loc`The cover review leaves at most ${coverDefault} damage for this target.`,
+                  field: "damage"
+                }
               : "",
       ok: { label: loc`Apply` },
       content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
