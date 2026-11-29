@@ -1,3 +1,4 @@
+import { numberedName } from "./token-numbers.mjs";
 import { attackResolutionNote, opposedNote } from "./damage-application.mjs";
 import { dropFollowUpNote } from "./drop-follow-up.mjs";
 import { opportunistNote } from "./opportunist.mjs";
@@ -61,7 +62,8 @@ export function attackTargetName(check) {
   if (check.attackResolution?.targetName) return check.attackResolution.targetName;
   const uuid = check.attackContext?.targetActorUuid;
   try {
-    return (uuid && globalThis.fromUuidSync?.(uuid)?.name) || "";
+    const actor = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+    return actor?.name ? numberedName(actor.name, actor) : "";
   } catch {
     return "";
   }

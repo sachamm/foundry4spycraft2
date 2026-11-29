@@ -15,6 +15,7 @@ import {
   targetLabel
 } from "./damage-application.mjs";
 import { loc } from "../i18n.mjs";
+import { numberedName } from "./token-labels.mjs";
 import { coverBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
@@ -204,8 +205,8 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   if (!target) return null;
   const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
   const text = attacker?.name
-    ? loc`${attacker.name} is attacking ${target.name}: Check Defense on the card.`
-    : loc`${target.name} is under attack: Check Defense on the card.`;
+    ? loc`${numberedName(attacker.name, attacker)} is attacking ${numberedName(target.name, target)}: Check Defense on the card.`
+    : loc`${numberedName(target.name, target)} is under attack: Check Defense on the card.`;
   globalThis.ui?.notifications?.info(text);
   return text;
 }
