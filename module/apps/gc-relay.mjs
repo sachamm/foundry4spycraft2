@@ -59,7 +59,7 @@ export async function handleRelay({ action, data, userId } = {}) {
       );
       // The GC applied the same damage from the card or the Console while the request waited: nothing is left to do.
       if (asked.allowed === "done") {
-        await recordAnswer(asked.message, loc`The GC applied this damage already.`);
+        await recordAnswer(asked.message, asked.applied || loc`The GC applied this damage already.`);
         return { value: action === "applyDamageMany" ? { done: [], missed: [] } : true };
       }
       if (!asked.allowed)
@@ -104,11 +104,31 @@ function damageSubject(action, data = {}) {
  */
 export function settleAppliedRequests(message) {
   if (!globalThis.game?.user?.isGM || !subjects.size) return;
-  const applied = new Set(appliedDamageEntries(message?.flags?.spycraft2 ?? {}).map(entry => entry?.targetUuid));
+  const entries = appliedDamageEntries(message?.flags?.spycraft2 ?? {}),
+    applied = new Set(entries.map(entry => entry?.targetUuid));
   for (const [id, subject] of subjects) {
-    if (subject.messageId !== message?.id || !subject.targets.every(uuid => applied.has(uuid))) continue;
+    // A request whose card is still being posted is settled once it is up (askInChat checks again then).
+    if (!subject.message || subject.messageId !== message?.id || !subject.targets.every(uuid => applied.has(uuid)))
+      continue;
+    subject.applied = appliedSummary(entries, subject.targets);
     settleAsk(id, "done", subject.message);
   }
+}
+
+/**
+ * What the GC applied to a request's targets, as the request card's last line: the amount can differ from the one
+ * the player asked for, so it is named.
+ */
+export function appliedSummary(entries = [], targets = []) {
+  const parts = targets
+    .map(uuid => entries.findLast?.(entry => entry?.targetUuid === uuid))
+    .filter(entry => entry && Number.isFinite(Number(entry.damage)))
+    .map(entry =>
+      loc`${Number(entry.damage)} ${entry.kind ?? ""} to ${entry.name ?? loc`the target`}`.replace(/ {2,}/g, " ")
+    );
+  return parts.length
+    ? loc`The GC applied this damage already: ${parts.join(", ")}.`
+    : loc`The GC applied this damage already.`;
 }
 /** How long the GC has to answer, in seconds (world setting); the player's client waits a little longer. */
 export const askTimeoutSeconds = () => {
@@ -138,13 +158,21 @@ export async function askInChat(question, user, { concern = false, subject = nul
     by = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const answer = new Promise(resolve => waiting.set(id, resolve));
   pendingChanged();
+  // Registered before the card exists, so damage the GC applies while it is being posted is not missed.
+  const tracked = subject ? { ...subject, message: null } : null;
+  if (tracked) subjects.set(id, tracked);
   const message = await ChatMessage.create({
     whisper: [game.user.id],
     speaker: { alias: loc`${user.name} asks` },
     content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or it is declined. The name is the one the player's client sent.`}</p></div>`,
     flags: { spycraft2: { relayAsk: id, relayConcern: concern, relayState: "waiting" } }
   });
-  if (subject) subjects.set(id, { ...subject, message });
+  if (tracked && subjects.has(id)) {
+    tracked.message = message;
+    // The GC may have applied it in the meantime.
+    const card = globalThis.game?.messages?.get?.(tracked.messageId);
+    if (card) settleAppliedRequests(card);
+  }
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -152,7 +180,7 @@ export async function askInChat(question, user, { concern = false, subject = nul
   }, seconds * 1000);
   const allowed = await answer;
   clearTimeout(timer);
-  return { allowed, message, timedOut };
+  return { allowed, message, timedOut, ...(tracked?.applied ? { applied: tracked.applied } : {}) };
 }
 
 async function recordAnswer(message, note, state = "done") {

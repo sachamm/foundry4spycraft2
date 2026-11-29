@@ -281,8 +281,12 @@ export async function sufferTypedDamage(actor, preset = {}) {
           select = root?.querySelector?.('select[name="type"]');
         if (!select) return;
         const show = () => {
-          for (const label of root.querySelectorAll("[data-for-types]"))
-            label.hidden = !label.dataset.forTypes.split(" ").includes(select.value);
+          // A hidden field is also switched off, so a value left in it can neither block Apply nor be sent.
+          for (const label of root.querySelectorAll("[data-for-types]")) {
+            const off = !label.dataset.forTypes.split(" ").includes(select.value);
+            label.hidden = off;
+            for (const field of label.querySelectorAll("input, select, textarea")) field.disabled = off;
+          }
         };
         select.addEventListener("change", show);
         show();

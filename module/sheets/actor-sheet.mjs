@@ -158,7 +158,7 @@ import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
 import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
-import { nonLethalTotals, resolveQuickAttack } from "../apps/damage-application.mjs";
+import { nonLethalTotals, resolveQuickAttack, waitingHitDamage } from "../apps/damage-application.mjs";
 import { woundState } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
@@ -965,12 +965,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.actor.useIntelTemporaryFeats(target.dataset.resource);
       },
       boostDefense(event, target) {
-        // Unavailable, the button stays reachable so its reason can be read: a press says it.
-        if (target?.getAttribute?.("aria-disabled") === "true") {
-          ui.notifications.info(target.dataset.tooltip || loc`Boost Defense is not available now.`);
+        // Unavailable, the button stays reachable so its reason can be read: a press says it. The fight is read
+        // again here, since the sheet may have drawn before the turn moved on.
+        const combat = this.actor.participatingCombat,
+          state = defenseBoostState(
+            this.actor.system,
+            combat,
+            combat?.combatants?.some(member => member.actor?.uuid === this.actor.uuid) ?? false
+          );
+        const late =
+          state.active && Number(combat?.turn) > 0
+            ? loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`
+            : "";
+        if (!state.available || late) {
+          ui.notifications.info(late || state.reason || loc`Boost Defense is not available now.`);
           return null;
         }
-        return this.actor.boostDefenseWithActionDie();
+        return this.actor.boostDefenseWithActionDie({ roundStart: state.roundStart === true });
       },
       async endTurn() {
         const combat = this.actor.participatingCombat;
@@ -1087,11 +1098,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
   _prepareAimCost() {
-    // The same weapon the Your turn strip names: the sheet's order, first equipped, or the only one carried.
+    // The same weapon the Your turn strip names: the sheet's order, a trained one equipped first, or the only one carried.
     const weapons = this.actor.items.contents
         .filter(i => i.type === "weapon" && !isResourceLock(i))
         .sort((a, b) => (a.sort || 0) - (b.sort || 0)),
-      inHand = weapons.find(w => w.system?.equipped === true) ?? (weapons.length === 1 ? weapons[0] : null);
+      equipped = weapons.filter(w => w.system?.equipped === true),
+      inHand =
+        equipped.find(w => this.actor.weaponAttack(w)?.trained !== false) ??
+        equipped[0] ??
+        (weapons.length === 1 ? weapons[0] : null);
     return inHand && this.actor.weaponAttack(inHand)?.trained === false ? "full" : "half";
   }
 
@@ -1849,16 +1864,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.threatLabel = formatRange("threat", row.attack?.threat);
       row.errorLabel = formatRange("error", row.attack?.error);
     }
-    // The Your turn strip attacks with the weapon in hand: the first one equipped, or the only weapon carried.
+    // The Your turn strip attacks with the weapon in hand: the first one equipped that the character is trained
+    // with, else the first equipped, or the only weapon carried.
+    const equipped = context.weapons.filter(row => row.item.system?.equipped === true);
     const inHand =
-      context.weapons.find(row => row.item.system?.equipped === true) ??
+      equipped.find(row => row.attack?.trained !== false) ??
+      equipped[0] ??
       (context.weapons.length === 1 ? context.weapons[0] : null);
     // Aim, for a ranged weapon in hand: a half action, or a full one untrained (p.352).
     const aimFlag = actor.getFlag?.("spycraft2", "aim");
     context.turnAim =
       inHand && cqbRangedWeapon(inHand.item.system)
         ? {
-            label: inHand.attack?.trained === false ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
+            // The weapon is named, since Aim's time depends on it.
+            label:
+              inHand.attack?.trained === false
+                ? loc`Aim: ${inHand.item.name} (full action, untrained)`
+                : loc`Aim: ${inHand.item.name} (half action)`,
             taken: aimMarked(aimFlag, actor.participatingCombat, [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? ""),
             // Said on the button when Aim cannot be taken now (no fight, another turn, already aiming).
             unavailable: aimUnavailable(actor, actor.participatingCombat, this._prepareAimCost())
@@ -2304,7 +2326,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
   }
   static #onRollDamage(event, target) {
-    return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});
+    const item = this._item(target);
+    // A hit still waiting for its damage takes this roll, so the attack card and End turn see it.
+    let hit = null;
+    try {
+      hit = waitingHitDamage(this.actor, item);
+    } catch {
+      hit = null;
+    }
+    return this.actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...(hit ?? {}) });
   }
   static #onRollInitiative() {
     return this.actor.rollInitiative({ createCombatants: true });

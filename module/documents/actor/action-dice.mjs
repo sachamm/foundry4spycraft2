@@ -506,7 +506,9 @@ export const ActorActionDice = Base =>
 
     async boostDefenseWithActionDie(options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
-      let input = options;
+      // `roundStart` only says the round has just begun, so the dialog starts with that box ticked.
+      const { roundStart = false, ...given } = options;
+      let input = given;
       const expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
       const roundSignature = () => {
           const c = this.participatingCombat;
@@ -517,7 +519,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Boost Defense for rolled rounds` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox" /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
+          content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox"${roundStart ? " checked" : ""} /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
         });
         if (!input) return null;
       }

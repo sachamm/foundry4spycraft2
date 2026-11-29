@@ -223,7 +223,14 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   let target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
   // A player with no GC online cannot apply damage to someone else's character: asking twice over it gains nothing.
   // The turn ends, and the player is told the damage waits for the GC.
-  if (target && ownTurn && !globalThis.game?.user?.isGM && !globalThis.game?.users?.activeGM) {
+  // Damage the player can apply themselves (to a character they own) is still asked about.
+  if (
+    target &&
+    ownTurn &&
+    !globalThis.game?.user?.isGM &&
+    !globalThis.game?.users?.activeGM &&
+    !ownsPendingTarget(acting)
+  ) {
     globalThis.ui?.notifications?.info?.(loc`The damage to ${target} waits for the GC to apply.`);
     target = "";
   }
@@ -300,6 +307,24 @@ function applyStepLabel(combatant) {
   if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
     return loc`Damage the cover first: ${pending.name}`;
   return globalThis.game?.i18n?.format?.("SPYCRAFT.Console.ApplyDamageTo", { target: pending.name }) ?? pending.name;
+}
+
+/** Whether this viewer owns the character the waiting damage card would hurt, and so can apply it without the GC. */
+function ownsPendingTarget(combatant) {
+  try {
+    const check = pendingDamageCard(combatant)?.card?.flags?.spycraft2;
+    const uuid =
+      check?.sourceAttack?.targetUuid ||
+      check?.grappleDamage?.targetUuid ||
+      check?.sneakAttackTarget?.actorUuid ||
+      check?.attackDamageBenefit?.targetUuid;
+    if (uuid) return globalThis.fromUuidSync?.(uuid)?.isOwner === true;
+    // With no named target, the canvas targets stand in, as the card's own button uses them.
+    const targeted = targetedForDamage();
+    return targeted.length > 0 && targeted.every(actor => actor.isOwner);
+  } catch {
+    return false;
+  }
 }
 
 /** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */
@@ -429,6 +454,16 @@ function pendingOn(card) {
     // As on the card: the target the attack was resolved against comes first; map targets only stand in without one.
     const resolved = damageCardTarget(check);
     if (resolved) return applied.some(entry => entry.targetUuid === resolved.uuid) ? "" : resolved.name;
+    // A target this viewer cannot see (a player's view of an NPC) is still the card's target: its damage waits.
+    const namedUuid =
+      check.sourceAttack?.targetUuid ||
+      check.grappleDamage?.targetUuid ||
+      check.sneakAttackTarget?.actorUuid ||
+      check.attackDamageBenefit?.targetUuid;
+    if (namedUuid)
+      return applied.some(entry => entry.targetUuid === namedUuid)
+        ? ""
+        : (globalThis.fromUuidSync?.(namedUuid)?.name ?? check.sourceAttack?.targetName ?? loc`the target`);
     const targeted = !card.author || card.author.id === globalThis.game?.user?.id ? targetedForDamage() : [];
     if (targeted.length > 1) {
       const left = targeted.filter(actor => !applied.some(entry => entry.targetUuid === actor.uuid));

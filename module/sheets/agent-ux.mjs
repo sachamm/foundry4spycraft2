@@ -380,8 +380,14 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
   if (active) return { available: true, active: loc`Defense +${active.bonus} through round ${active.lastRound}` };
   if (!combat?.started || !combatant)
     return { available: false, reason: loc`Not now: a Defense boost is declared at the start of a combat round.` };
+  // Once the round's first turn has passed, the round's start is over (p.62).
+  if (Number(combat.turn) > 0)
+    return {
+      available: false,
+      reason: loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`
+    };
   if ((system.actionDice?.value ?? 0) < 1) return { available: false, reason: loc`Not now: no action dice left.` };
-  return { available: true };
+  return { available: true, roundStart: true };
 }
 
 /** Apply view behavior after each complete or partial sheet render. */

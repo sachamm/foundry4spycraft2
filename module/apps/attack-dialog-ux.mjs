@@ -20,6 +20,10 @@ export function enhanceAttackDialog(_event, dialog) {
   for (const name of [
     "targetActorUuid",
     "attackAction",
+    // Burst, Autofire, Strafe, Cover Fire and Suppressive Fire are a choice of action, made beside the attack's
+    // own action rather than deep in the special circumstances.
+    "fireAction",
+    "fireCount",
     "distanceFeet",
     "targetOpponentConfirmed",
     "reachAdjacency",

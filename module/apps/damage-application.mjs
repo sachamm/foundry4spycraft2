@@ -735,6 +735,37 @@ rollPipeline.register({
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
       }
+      // An action die (or another boost) has lifted a recorded miss past the same Defense: that is now a hit, and
+      // settling it again is the card's next step rather than a quiet correction.
+      const lifted =
+        check.attackResolution &&
+        check.attackResolution.hit === false &&
+        !check.resolved &&
+        Number.isFinite(check.effectiveTotal) &&
+        Number.isSafeInteger(check.attackResolution.defense) &&
+        check.attackResolution.targetUuid &&
+        check.effectiveTotal >= check.attackResolution.defense;
+      if (lifted)
+        controls.push({
+          // A Defense the GC keeps from players is not printed here either.
+          label: check.attackResolution.defenseHidden
+            ? loc`Now ${check.effectiveTotal}: resolve as a hit`
+            : loc`Now ${check.effectiveTotal} vs Defense ${check.attackResolution.defense}: resolve as a hit`,
+          hint: loc`The total has changed since this attack was resolved as a miss: settle it again against the same Defense`,
+          placement: "card",
+          emphasis: "primary",
+          run: () =>
+            // The recorded Defense already holds the cover's bonus: the base and the same cover are passed back, so
+            // the cover is not counted twice.
+            resolveAttack(message, {
+              targetUuid: check.attackResolution.targetUuid,
+              defense: check.attackResolution.defense - (Number(check.attackResolution.cover?.bonus) || 0),
+              cover: Number.isSafeInteger(check.attackResolution.cover?.grade) ? check.attackResolution.cover.grade : 0,
+              ...(Number.isSafeInteger(check.attackResolution.cover?.bonus)
+                ? { coverBonus: check.attackResolution.cover.bonus }
+                : {})
+            })
+        });
       controls.push({
         label: check.attackResolution
           ? loc`Resolve against Defense again`
@@ -777,6 +808,36 @@ rollPipeline.register({
     return controls.length ? controls : null;
   }
 });
+
+/**
+ * The damage-roll options for this weapon's newest attack card when it hit and still waits for damage, else null: a
+ * damage roll from the sheet then answers that hit, as the card's own Roll damage does.
+ */
+export function waitingHitDamage(actor, weapon, messages = globalThis.game?.messages ?? []) {
+  if (!actor || !weapon) return null;
+  const recent = [...messages].slice(-40).reverse();
+  const message = recent.find(
+    m =>
+      m.flags?.spycraft2?.checkKind === "attack" &&
+      m.flags.spycraft2.actorUuid === actor.uuid &&
+      m.flags.spycraft2.weaponUuid === weapon.uuid
+  );
+  const check = message?.flags?.spycraft2,
+    resolution = check?.attackResolution;
+  if (!resolution?.hit || check.successConfirmed !== true || check.superseded || check.attackContext?.pummel)
+    return null;
+  const rolled = damageHitCount(actor, message) ?? damageCardsFor(message, messages);
+  if (rolled >= Math.max(1, resolution.hits || 1)) return null;
+  const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
+  return {
+    ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
+    sourceAttack: {
+      uuid: message.uuid,
+      targetUuid: resolution.targetUuid,
+      ranged: check.attackContext?.ranged === true
+    }
+  };
+}
 
 /** How many damage cards answer an attack card. */
 export function damageCardsFor(message, messages = globalThis.game?.messages ?? []) {
@@ -1105,7 +1166,9 @@ export async function applyDamage(message, options = {}) {
         choices.selected,
       // A target only the GC can damage is not preselected while no GC is connected: Apply would only be refused.
       reachable = uuid => gcHere || game.user?.isGM || ordered.find(a => a.uuid === uuid)?.isOwner === true,
-      selected = named && named !== roller && reachable(named) ? named : "";
+      // A target this card already damaged is not chosen again for "Apply to another target".
+      done = new Set(applied.map(entry => entry?.targetUuid)),
+      selected = named && named !== roller && reachable(named) && !done.has(named) ? named : "";
     // The miss warning follows the chosen target, so it is worked out for each one offered.
     const missNotes = {};
     for (const actor of ordered)
@@ -1127,18 +1190,27 @@ export async function applyDamage(message, options = {}) {
       rejectClose: false,
       render: (event, dialog) => {
         enhanceDamageDialog(event, dialog);
+        const root = dialog?.element,
+          select = root?.querySelector?.('select[name="targetUuid"]'),
+          damage = root?.querySelector?.('input[name="damage"]'),
+          title = root?.querySelector?.(".window-title");
+        // The title names the amount the field now holds, so it never disagrees with it.
+        if (damage && title)
+          damage.addEventListener("input", () => {
+            const value = Math.trunc(Number(damage.value));
+            if (Number.isSafeInteger(value) && value >= 0) title.textContent = loc`Apply ${value} damage`;
+          });
         // The cover limits only the target it protected: another target chosen here (whoever took the shot as
         // cover) starts from the rolled damage, and the protected one from what got through.
         if (!coverProtected) return;
-        const root = dialog?.element,
-          select = root?.querySelector?.('select[name="targetUuid"]'),
-          damage = root?.querySelector?.('input[name="damage"]');
         if (!select || !damage) return;
         let edited = false;
         damage.addEventListener("input", () => (edited = true));
         const follow = () => {
           if (edited) return;
           damage.value = String(select.value === coverProtected ? coverDefault : Math.max(0, Math.trunc(rolled)));
+          damage.dispatchEvent(new Event("input"));
+          edited = false;
         };
         select.addEventListener("change", follow);
         follow();
@@ -1290,6 +1362,8 @@ export async function applyDamage(message, options = {}) {
               type: component,
               amount: damage,
               source: weapon?.name ?? "",
+              // The damage card leaves one Undo for the whole hit, so this step leaves none of its own.
+              undo: false,
               hitContext: {
                 critical,
                 criticalDice,
@@ -1347,6 +1421,7 @@ export async function applyDamage(message, options = {}) {
                     : {}),
                   source: weapon?.name ?? "",
                   review: input.reviewType === true,
+                  undo: false,
                   hitContext
                 });
           if (!result) return null;

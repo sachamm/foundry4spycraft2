@@ -50,6 +50,8 @@ const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiv
 export function attackActionCost(result) {
   const context = result?.flags?.spycraft2?.attackContext ?? {};
   const fire = result?.fireAction ?? context.fireAction?.action ?? context.fireAction;
+  // A feat's once-a-round use can make a full-action fire a half action (Autofire Basics' Cover Fire).
+  if (result?.halfAction === true) return "half";
   if (FULL_ACTION_FIRE.has(fire)) return "full";
   if (context.pummel && !context.pummel.blocked) return "full";
   if (context.disarm?.fullAction === true) return "full";

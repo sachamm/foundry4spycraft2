@@ -573,7 +573,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
           ? loc`Range not measured; this quick roll has no distance modifier.`
           : ""
     ],
-    [480, !trained ? loc`Untrained attack: Initiative Count –4; apply in combat.` : ""],
+    [480, !trained ? loc`Untrained attack: Initiative Count –4 (p.328), queued from the attack card in combat.` : ""],
     [
       490,
       firing.firearm

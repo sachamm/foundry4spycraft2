@@ -5,6 +5,7 @@ import { setConditionStatus } from "../../rules/condition-status.mjs";
 
 export const COUNT_FLAGS = [
   "calledShotCount",
+  "untrainedCount",
   "gunplayCount",
   "diversionCount",
   "duelingSupremacy",

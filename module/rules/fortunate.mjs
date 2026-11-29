@@ -13,9 +13,11 @@ import { loc } from "../i18n.mjs";
 export const FORTUNATE = "Fortunate";
 const epoch = (periods, key) => String(periods?.[key] ?? "initial");
 
-/** Chance feats the character has, counted once each. */
+/** Chance feats the character has, counted once each (the tree is stored as its key, or by older data as its name). */
 export function chanceFeatCount(system) {
-  const names = new Set((system.activeFeatSelections ?? []).filter(f => f?.tree === "Chance").map(f => f.name));
+  const names = new Set(
+    (system.activeFeatSelections ?? []).filter(f => String(f?.tree ?? "").toLowerCase() === "chance").map(f => f.name)
+  );
   return names.size;
 }
 

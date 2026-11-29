@@ -122,6 +122,16 @@ function measuredShotInput(actor, item, needsCQB, input) {
   return Object.fromEntries(Object.entries(read).filter(([name]) => names.has(name) && name in entered));
 }
 
+/**
+ * The once-a-round use that lets this character fire Cover Fire as a half action (Autofire Basics, p.180), when it
+ * is earned and not yet spent this round; otherwise "".
+ */
+function halfActionFireUse(actor, fireAction) {
+  if (fireAction !== "coverFire" || !actor?.system?.activeFeatNames?.includes?.("Autofire Basics")) return "";
+  const status = (actor.limitedUseStatus ?? []).find(spec => spec.id === "autofireBasics");
+  return status && status.remaining > 0 && !status.counterReview ? "autofireBasics" : "";
+}
+
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
@@ -315,7 +325,8 @@ export const ActorAttackRolls = Base =>
                 if (
                   Number.isFinite(options.turnHalfActionsLeft) &&
                   options.turnHalfActionsLeft < 2 &&
-                  attackActionCost({ fireAction: read?.fireAction }) === "full"
+                  attackActionCost({ fireAction: read?.fireAction }) === "full" &&
+                  !(options.turnHalfActionsLeft >= 1 && halfActionFireUse(this, read?.fireAction))
                 )
                   return loc`This fire action takes a full action, and less is left this turn. Choose one attack, end your turn, or ask the GC.`;
                 // A fire action the roll would refuse (no volley count, too few shots) is said here, choices kept.
@@ -369,6 +380,20 @@ export const ActorAttackRolls = Base =>
       // Cover Fire and Suppressive Fire, chosen in the attack dialog, take the action without an attack check.
       if (options.fireAction === "coverFire" || options.fireAction === "suppressiveFire") {
         // Both take a full action: refused before any shots are spent when less is left of the player's own turn.
+        // Autofire Basics makes Cover Fire a half action once a round (p.180): the use is spent with the shots.
+        const halfUse = halfActionFireUse(this, options.fireAction);
+        if (halfUse && options.turnHalfActionsLeft === 1) {
+          const left = weaponShotsLeft(item),
+            fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
+          return this.useLimitedAbility(
+            halfUse,
+            async () => {
+              const result = await coverFire(this, item, fire);
+              return result ? { ...result, halfAction: true } : null;
+            },
+            { workflow: "featFreeAction" }
+          );
+        }
         if (Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
           return refuseStep(
             loc`${options.fireAction === "coverFire" ? loc`Cover Fire` : loc`Suppressive Fire`} takes a full action, and less is left this turn. End your turn, or ask the GC.`
