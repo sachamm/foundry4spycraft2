@@ -3,6 +3,7 @@
  * kept on a short note in chat, whispered to whoever did it, with an Undo button that puts the earlier values back.
  * Only what changed is stored, and Undo warns first when a value has moved again since.
  */
+import { combatantName } from "./token-labels.mjs";
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -615,7 +616,7 @@ async function undoRecord(message, record) {
       }
       if (moved)
         ui.notifications.warn(
-          loc`${combatant.name} changed again in the fight since, so those later changes were kept.`
+          loc`${combatantName(combatant)} changed again in the fight since, so those later changes were kept.`
         );
       if (Object.keys(change).length) await combatant.update(change);
     }

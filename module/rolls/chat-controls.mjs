@@ -50,7 +50,7 @@ rollPipeline.register({
     ];
   }
 });
-import { confirmUnresolvedFinish, runChatAction } from "../apps/chat-action-feedback.mjs";
+import { confirmUnappliedFinish, confirmUnresolvedFinish, runChatAction } from "../apps/chat-action-feedback.mjs";
 import { targetResponseControls } from "../apps/target-response.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 
@@ -359,11 +359,16 @@ core("finishControl", 9180, ctx => {
   if (!open(ctx) || awaitingAttackResolution(ctx.check)) return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
+  // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
+  const unapplied = ctx.check.checkKind === "damage" && !ctx.user?.isGM;
   const [control] = card(
     "Finish",
     async () => {
       if (unresolved) {
         if (!(await confirmUnresolvedFinish())) return null;
+      }
+      if (unapplied && !settledDamage(ctx.check)) {
+        if (!(await confirmUnappliedFinish())) return null;
       }
       return ctx.actor.finishCheck(ctx.message);
     },

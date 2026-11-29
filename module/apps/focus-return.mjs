@@ -10,9 +10,11 @@ const opened = new WeakMap();
 
 const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 
-function describe(element) {
-  const app = element.closest?.(".application");
-  if (!app?.id) return null;
+export function describe(element) {
+  // A window, or a chat card (the sidebar's log is not a window of its own).
+  const card = element.closest?.("[data-message-id]");
+  const app = card ?? element.closest?.(".application");
+  if (!app?.id && !card) return null;
   const keys = [
     "action",
     "itemId",
@@ -35,24 +37,35 @@ function describe(element) {
   const within = row ? `[data-item-id="${CSS.escape(row.dataset.itemId)}"] ` : "";
   return {
     element,
-    appId: app.id,
+    appId: card ? "" : app.id,
+    messageId: card?.dataset?.messageId ?? "",
     exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
     loose: element.dataset?.action ? `[data-action="${CSS.escape(element.dataset.action)}"]` : ""
   };
 }
 
-function restore(record, doc) {
+/** The window or chat card a record names, if it is on the page; a card in the chat log before any other copy. */
+function containerOf(record, doc) {
+  if (record.messageId) {
+    const cards = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(record.messageId)}"]`)];
+    return cards.find(card => card.closest("#chat-log, .chat-log")) ?? cards[0] ?? null;
+  }
+  return doc.getElementById(record.appId);
+}
+
+export function restore(record, doc) {
   if (!record) return;
   const active = doc.activeElement;
   // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
-  if (active && active !== doc.body) return;
+  if (active && active !== doc.body && active.isConnected !== false) return;
   if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
-  const app = doc.getElementById(record.appId);
+  const app = containerOf(record, doc);
   if (!app) return;
   const target =
     (record.exact && app.querySelector(record.exact)) ||
     (record.loose && app.querySelector(record.loose)) ||
-    app.querySelector(".window-content");
+    app.querySelector(".window-content") ||
+    (record.messageId ? app : null);
   if (!target) return;
   if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
   target.focus({ preventScroll: true });
@@ -65,6 +78,21 @@ export function installFocusReturn(doc = globalThis.document) {
     event => {
       const element = event.target;
       if (element && element !== doc.body && !inDialog(element)) lastOutside = describe(element) ?? lastOutside;
+    },
+    true
+  );
+  // A redraw that takes the focused control away (a sheet, card or the GC Console drawn again after a press) hands the
+  // focus to its new copy on the same row, else the same action in that window or card, never the page body.
+  doc.addEventListener(
+    "focusout",
+    event => {
+      const element = event.target;
+      if (event.relatedTarget || !element || element === doc.body || inDialog(element)) return;
+      const record = describe(element);
+      if (!record) return;
+      setTimeout(() => {
+        if (!element.isConnected) restore(record, doc);
+      }, 0);
     },
     true
   );

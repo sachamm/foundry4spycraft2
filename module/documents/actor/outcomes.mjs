@@ -822,13 +822,15 @@ export const ActorOutcomes = Base =>
           window: { title: loc`Activate a confirmed critical result` },
           rejectClose: false,
           render: (event, dialog) => {
-            // Picking a ready-made effect sets its cost, so the GC's agreement to the effect goes with it.
+            // When the GC picks a ready-made effect, its set cost goes with the GC's agreement. A player's box is the
+            // player's own word that the GC agreed, so it is never ticked for them.
             const form = dialog?.element ?? event?.target;
             const preset = form?.querySelector?.('[name="preset"]'),
               agreed = form?.querySelector?.('[name="effectConfirmed"]');
-            preset?.addEventListener("change", () => {
-              if (agreed && preset.value) agreed.checked = true;
-            });
+            if (game.user?.isGM)
+              preset?.addEventListener("change", () => {
+                if (agreed && preset.value) agreed.checked = true;
+              });
             // Choosing who pays is the declaration that they may: both conditions start ticked and can be unticked.
             const payer = form?.querySelector?.('[name="payerId"]');
             payer?.addEventListener("change", () => {
@@ -852,7 +854,7 @@ export const ActorOutcomes = Base =>
         <label>${loc`Or describe the effect`} <textarea name="effect"></textarea></label>
         <label>${loc`Base action-die cost from the applicable effect`} <input type="number" name="baseCost" min="1" value="1" /></label>
           ${check.checkKind === "attack" ? `<label><input type="checkbox" name="criticalInjuryConfirmed" data-sc2-choice /> ${loc`The custom effect inflicts a critical injury`}</label><p class="hint">${loc`Ready-made injury effects apply campaign costs automatically; use this box for a custom injury effect.`}</p>` : ""}
-        <label><input type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
+        <label><input type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
         ${message.flags.spycraft2.checkKind === "attack" ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
         <details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
         <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${others.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>

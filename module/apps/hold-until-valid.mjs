@@ -30,35 +30,66 @@ export function holdUntilValid(root, validate) {
   const recentlyPassed = () => Date.now() - clickedAt < 500;
   /** Show the reason in the dialog, or clear it; true when the entry may go ahead. */
   // Each check is numbered: an older, slower answer never replaces the one for the values chosen now.
-  let latest = 0;
+  let latest = 0,
+    // The field last typed in or picked: the one a refusal is most likely about, marked invalid while it stands.
+    lastField = null,
+    marked = null;
+  const mark = field => {
+    if (marked && marked !== field) marked.removeAttribute?.("aria-invalid");
+    marked = field ?? null;
+    marked?.setAttribute?.("aria-invalid", "true");
+  };
+  /**
+   * The reason line, kept once it has shown: emptied rather than removed when the entry is put right, so the buttons
+   * below it never jump up under the pointer.
+   */
+  const say = reason => {
+    let alert = form.querySelector(".sc2-dialog-refusal");
+    if (!reason) {
+      // An emptied line is no longer an alert: it only holds its place.
+      if (alert) {
+        alert.textContent = "";
+        alert.removeAttribute("role");
+      }
+      mark(null);
+      return;
+    }
+    if (!alert) {
+      alert = document.createElement("p");
+      alert.className = "sc2-dialog-refusal";
+      (form.querySelector(".form-footer, footer") ?? form.lastElementChild)?.before(alert);
+    }
+    alert.setAttribute("role", "alert");
+    alert.textContent = String(reason);
+    keepOnScreen(form);
+  };
+  const showing = () => !!form.querySelector(".sc2-dialog-refusal")?.textContent;
   const check = () => {
     const mine = ++latest;
     return Promise.resolve()
       .then(() => validate(formValues(form)))
       .then(reason => {
         if (mine !== latest) return false;
-        let alert = form.querySelector(".sc2-dialog-refusal");
+        say(reason);
         if (reason) {
-          if (!alert) {
-            alert = document.createElement("p");
-            alert.className = "sc2-dialog-refusal";
-            alert.setAttribute("role", "alert");
-            (form.querySelector(".form-footer, footer") ?? form.lastElementChild)?.before(alert);
-          }
-          alert.textContent = String(reason);
-          keepOnScreen(form);
+          mark(lastField);
           return false;
         }
-        alert?.remove();
         return true;
       });
   };
-  // A reason on show is checked again when a choice changes, so it never names a target or value no longer chosen.
-  // Only a pick (a select, a box): a typed field's change fires on the way to the button, and moving the footer
-  // then would make that press miss.
+  form.addEventListener("input", event => {
+    if (event.target?.name) lastField = event.target;
+  });
+  // A reason on show is checked again as the entry changes, so it never names a target or value no longer chosen and
+  // clears as soon as the entry is put right; its line keeps its place, so nothing moves under the pointer.
   form.addEventListener("change", event => {
-    if (!event.target?.matches?.('select, input[type="checkbox"], input[type="radio"]')) return;
-    if (form.querySelector(".sc2-dialog-refusal") && !checking) check().catch(() => null);
+    if (event.target?.name) lastField = event.target;
+    if (showing() && !checking) check().catch(() => null);
+  });
+  form.addEventListener("input", event => {
+    if (!event.target?.matches?.('input:not([type="checkbox"]):not([type="radio"]), textarea')) return;
+    if (showing() && !checking) check().catch(() => null);
   });
   const isCancel = button => ["cancel", "close", "no"].includes(button?.dataset?.action);
   // Foundry runs a dialog button's press from its click, without a submit event: the press is checked first too,
@@ -77,8 +108,12 @@ export function holdUntilValid(root, validate) {
       event.stopImmediatePropagation();
       // One check at a time: a second press while one runs is dropped, so the handler cannot run twice.
       if (checking) return;
-      if (!form.checkValidity()) {
-        form.reportValidity();
+      // A field's own limit (required, min, max) is said in the dialog's reason line too, not a browser bubble.
+      const invalid = [...(form.elements ?? [])].find(control => control.willValidate && !control.checkValidity());
+      if (invalid) {
+        say(invalid.validationMessage || " ");
+        mark(invalid);
+        invalid.focus?.();
         return;
       }
       checking = true;

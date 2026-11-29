@@ -191,7 +191,7 @@ export async function coverFire(actor, item, input = {}) {
   if (!chosen) return null;
   const target = chosen.targetUuid ? await fromUuid(chosen.targetUuid) : null;
   await post(actor, [
-    loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.355).`
+    loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
   ]);
   await spendWeaponShots(item, COVER_FIRE.shots);
   // The result names the fire action, so the sheet records a full action for it.

@@ -205,7 +205,10 @@ test("standing still needs no GC route confirmation; moving still does", () => {
   };
   const still = combatMovementPlan(system, { action: "totalDefense", distanceFeet: 0 });
   assert.equal(still.distanceFeet, 0);
-  assert.throws(() => combatMovementPlan(system, { action: "totalDefense", distanceFeet: 10 }), /GC must confirm/);
+  assert.throws(
+    () => combatMovementPlan(system, { action: "totalDefense", distanceFeet: 10 }),
+    /agreeing it with the GC/
+  );
 });
 
 test("a quick attack rolls at once only with one target that is not the attacker", () => {

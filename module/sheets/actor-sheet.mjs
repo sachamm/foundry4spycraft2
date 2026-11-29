@@ -1,4 +1,5 @@
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
+import { combatantName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
@@ -1928,7 +1929,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.turnHeading = context.ownTurn
       ? loc`Your turn`
       : acting
-        ? loc`Now acting: ${acting.token?.name ?? acting.name}`
+        ? loc`Now acting: ${combatantName(acting)}`
         : loc`Actions`;
     context.playLabels = playLabels();
     // End turn names its key, so a player learns it where they use it.

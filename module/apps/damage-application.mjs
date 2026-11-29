@@ -216,8 +216,12 @@ export function targetLabel(actor) {
 }
 
 /** The name a target goes by on the map: its token's name, or the actor's when it has no token here. */
-export const tokenName = actor =>
-  actor?.token?.name || actor?.getActiveTokens?.()?.[0]?.document?.name || actor?.name || "";
+export const tokenName = actor => {
+  const token = actor?.token ?? actor?.getActiveTokens?.()?.[0]?.document ?? null;
+  const name = token?.name || actor?.name || "";
+  // Same-named tokens carry their number here too, as in every list and card.
+  return token ? numberedName(name, token) : name;
+};
 
 /** Number repeated labels ("Thug 1", "Thug 2") so identical tokens can be told apart in a picker. */
 export function distinctLabels(labels) {
@@ -796,23 +800,26 @@ rollPipeline.register({
                 : {})
             })
         });
-      controls.push({
-        label: check.attackResolution
-          ? loc`Correct the result…`
-          : known
-            ? loc`Cover, other target or Defense…`
-            : loc`Resolve against Defense`,
-        ...(check.attackResolution
-          ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
-          : known
-            ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-            : {}),
-        placement: "card",
-        // Resolving again is a correction, not the next step: it stays available but quiet.
-        ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),
-        // With no target on the card, the first press settles against the one targeted token, if there is one.
-        run: () => resolveAttack(message, check.attackResolution || known ? { ask: true } : {})
-      });
+      // Once an attack is settled, only the GC corrects it: a player re-resolving against a Defense of their own choosing
+      // would overrule the GC's call.
+      if (!check.attackResolution || game.user?.isGM)
+        controls.push({
+          label: check.attackResolution
+            ? loc`Correct the result…`
+            : known
+              ? loc`Cover, other target or Defense…`
+              : loc`Resolve against Defense`,
+          ...(check.attackResolution
+            ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
+            : known
+              ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
+              : {}),
+          placement: "card",
+          // Resolving again is a correction, not the next step: it stays available but quiet.
+          ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),
+          // With no target on the card, the first press settles against the one targeted token, if there is one.
+          run: () => resolveAttack(message, check.attackResolution || known ? { ask: true } : {})
+        });
     }
     const resolution = check.attackResolution,
       weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
@@ -1452,7 +1459,13 @@ export async function applyDamage(message, options = {}) {
     const { reviewType: _review, ...fields } = input;
     try {
       // With no GC online the request cannot go anywhere: only the refusal is shown, not a "sent" notice beside it.
-      if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${target.name}.`);
+      if (gcAvailable())
+        // A target this player cannot see is not named, even here.
+        ui.notifications.info(
+          canSee(target)
+            ? loc`Sent to the GC: damage to ${target.name}.`
+            : loc`Sent to the GC: damage to the attack's target.`
+        );
       return await askGC("applyDamage", { messageId: message.id, input: fields });
     } catch (error) {
       return refuse(error.message);
@@ -2248,7 +2261,8 @@ rollPipeline.register({
         // The card keeps the rolled amount when the review cannot be read.
       }
     // The cover took the whole shot: nothing reaches the target, so there is nothing to apply.
-    if (attack?.coverAwaiting && amount === 0 && !applied.length) {
+    // That stays true once the GC has applied the shot to the cover: the protected target is never offered Apply 0.
+    if (attack?.coverAwaiting && amount === 0) {
       const target = damageCardTarget(check);
       controls.push({
         label: target ? loc`Cover held: nothing reaches ${targetLabel(target)}` : loc`Cover held: nothing gets through`,
@@ -2258,7 +2272,7 @@ rollPipeline.register({
       // The GC can still apply the shot to whatever took it, such as a character standing in as cover.
       if (game.user?.isGM)
         controls.push({
-          label: loc`Apply damage to a target…`,
+          label: applied.length ? loc`Apply to another target…` : loc`Apply damage to a target…`,
           hint: loc`Choose a target, such as the character who took the shot as cover, and apply this damage to it`,
           run: () => applyDamage(message)
         });

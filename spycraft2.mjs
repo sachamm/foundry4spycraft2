@@ -1,5 +1,6 @@
 import { installUndo } from "./module/apps/undo.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
+import { installTokenNumbers } from "./module/apps/token-labels.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
 import { renderOpenSheet } from "./module/services/refresh.mjs";
@@ -271,6 +272,7 @@ Hooks.once("init", () => {
   installRoundReminders();
   installInitiativeBoost();
   installIdentitySpeaker();
+  installTokenNumbers();
   installNpcImport();
   installCheckRequests();
   installTargetNotices();

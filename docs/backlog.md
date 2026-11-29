@@ -83,6 +83,11 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-310 | An NPC with Autofire Basics pays a full action for Cover Fire from the Console, with no half-action question | XG16-01 | S | live |
 | B-312 | A player's hit with no GC online leaves an NPC flat-footed, with nothing queued for when a GC joins | XP18-01 | S | live |
 | B-313 | The Cover Fire card gives the GC no button for the opponent's Will save, and the Console shows no pending save | XP18-03 | S | live |
+| B-314 | Cover Fire checks range against the attack's first target, offers the shooter's allies, and keeps opponents already in melee | E19-01, XG19-04, XP19-03 | M | live |
+| B-315 | The Console's next-step line says no card waits while the newest card's main step is Activate critical miss | FV19-04 | S | live |
+| B-316 | Map nameplates carry no token number, so "Guard #2" in a list cannot be matched to a token on the map | UX19-04 | S | live |
+| B-317 | The critical-miss dialog preselects the GC as payer and shows the critical-hit damage box on a miss | FV18-06, XG18-04 | S | live |
+| B-318 | A player's damage card offers no one-press Apply when the attack's target is out of their sight, even with a GC online; the damage report would also need to stop naming that target | XG19-06 | M | live |
 | B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |
 | B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 

@@ -139,3 +139,14 @@ export function confirmUnresolvedFinish() {
     rejectClose: false
   });
 }
+
+/** Ask before a damage card nobody has applied yet is closed: closing it ends its hand-off to the GC. */
+export function confirmUnappliedFinish() {
+  return systemDialog.confirm({
+    window: { title: loc`Finish without applying?` },
+    content: `<p>${loc`No damage from this card has been applied yet. Finishing closes the card, so the GC no longer sees it waiting.`}</p>`,
+    yes: { label: loc`Finish the card` },
+    no: { label: loc`Keep it open` },
+    rejectClose: false
+  });
+}
