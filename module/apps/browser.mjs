@@ -723,21 +723,21 @@ export async function confirmFeatAdd(actor, doc, acquisitionSource = "") {
   } catch {
     check = { ok: true, unmet: [] };
   }
+  const reasons = [];
   if (!check.ok) {
     const unmet = (check.unmet ?? []).join("; ");
-    const go = await ask(loc`Prerequisites not met`, [
-      unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`,
-      loc`Add it anyway? The sheet will flag it until they are met or the GC allows it.`
-    ]);
-    if (!go) return false;
+    reasons.push(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`);
   }
   const feats = actor.system.feats,
     tree = feats?.trees?.[doc.system.tree];
   const counts = !doc.system.granted && !["temporary", "virtual"].includes(doc.system.featKind);
   if (counts && feats?.any && !(tree && tree.slots > tree.spent) && feats.any.remaining <= 0)
-    return ask(loc`No feat pick left`, [
-      loc`${actor.name} has no feat pick left for ${doc.name}.`,
-      loc`Add it anyway? The sheet will flag the extra feat until a pick is free or the GC allows it.`
-    ]);
+    reasons.push(loc`${actor.name} has no feat pick left for ${doc.name}.`);
+  // One question names every reason, rather than one dialog after another.
+  if (reasons.length)
+    return ask(
+      reasons.length > 1 ? loc`Feat not available yet` : check.ok ? loc`No feat pick left` : loc`Prerequisites not met`,
+      [...reasons, loc`Add it anyway? The sheet will flag it until this is put right or the GC allows it.`]
+    );
   return true;
 }
