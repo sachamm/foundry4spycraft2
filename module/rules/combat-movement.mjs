@@ -55,11 +55,6 @@ export function combatMovementPlan(
     );
   if ([adjacentThreateningOpponent, passesThreateningAdjacency, routeConfirmed].some(v => typeof v !== "boolean"))
     throw new Error(loc`Confirm each movement circumstance.`);
-  // Standing still has no route to confirm (Total Defense in place, for one).
-  if (routeConfirmed !== true && !(Number(distanceFeet) === 0))
-    throw new Error(
-      loc`The GC must confirm the route, counted distance, terrain and threatening-opponent circumstances.`
-    );
   const block = restraintActionBlock(system) || attributeActionBlock(system, { kind: "skill", ability: "dex" });
   if (block || system.wounds?.value < 0) throw new Error(block || loc`This character cannot take a movement action.`);
   const rules = combatMovementRules(system);
@@ -105,6 +100,12 @@ export function combatMovementPlan(
         loc` direction change(s), each at most ` +
         rules.maximumRunTurnDegrees +
         " degrees."
+    );
+  // The numbers are checked first, so a route that cannot work says why before anyone is asked to agree it.
+  // Standing still has no route to agree (Total Defense in place, for one).
+  if (routeConfirmed !== true && !(Number(distanceFeet) === 0))
+    throw new Error(
+      loc`The route fits this action. Tick the box agreeing it with the GC (route, distance, terrain, threatening opponents) to finish the check.`
     );
   return {
     ...rules,

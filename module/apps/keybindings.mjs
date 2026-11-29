@@ -385,7 +385,7 @@ function endMyTurn() {
     return true;
   }
   const acting = game.combat?.started ? game.combat.combatant : null;
-  ui.notifications.info(acting ? loc`It is ${acting.name}'s turn, not yours.` : loc`No fight is running.`);
+  ui.notifications.info(acting ? loc`It is ${combatantName(acting)}'s turn, not yours.` : loc`No fight is running.`);
   return true;
 }
 

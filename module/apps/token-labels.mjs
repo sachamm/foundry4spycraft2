@@ -1,8 +1,12 @@
 /**
- * One number per token for characters that share a name, the same in every list, card and request: it follows the
- * tokens of that name on their scene in the order they were placed (ids break ties), so a token added later takes the
- * next number and never renumbers the ones already on the map.
+ * One number per token for characters that share a name, the same in every list, card and request. A token keeps its
+ * number for as long as it is on the scene: the GC's client writes it onto each token once a name is shared, so a
+ * token added or removed later never renumbers the others. Until that is written, the number is worked out the same
+ * way the GC's client will write it: the numbers after the highest one kept, in the order the tokens were placed.
  */
+
+const SCOPE = "spycraft2";
+const KEY = "tokenNumber";
 
 /** The token document behind an actor, a combatant or a token, or null. */
 function tokenOf(thing) {
@@ -14,17 +18,43 @@ function tokenOf(thing) {
   return null;
 }
 
-/** "#2" for the second token of its name on its scene, or "" when the name is not shared there. */
+const stored = token => {
+  const n = Number(token?.flags?.[SCOPE]?.[KEY]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+const placed = token => Number(token?._stats?.createdTime) || 0;
+
+/** Every token of one name on a scene with its number: stored ones kept, the rest numbered on from the highest. */
+export function tokenNumbers(tokens) {
+  const numbers = new Map(),
+    used = new Set();
+  for (const token of tokens) {
+    const n = stored(token);
+    if (n && !used.has(n)) {
+      numbers.set(token.id, n);
+      used.add(n);
+    }
+  }
+  const rest = tokens
+    .filter(token => !numbers.has(token.id))
+    .sort((a, b) => placed(a) - placed(b) || String(a.id).localeCompare(String(b.id)));
+  // A number once used is not handed out again while a higher one stands, so "Guard #1" taken off the map is not
+  // mistaken for a Guard placed later.
+  let next = used.size ? Math.max(...used) + 1 : 1;
+  for (const token of rest) numbers.set(token.id, next++);
+  return numbers;
+}
+
+const sameName = token => [...(token?.parent?.tokens ?? [])].filter(other => (other.name ?? "") === (token.name ?? ""));
+
+/** "#2" for the token numbered 2 among those of its name on its scene, or "" when the name is not shared there. */
 export function tokenNumber(thing) {
-  const token = tokenOf(thing),
-    scene = token?.parent;
-  const name = token?.name ?? "";
-  if (!token || !scene?.tokens) return "";
-  const same = [...scene.tokens].filter(other => (other.name ?? "") === name);
+  const token = tokenOf(thing);
+  if (!token || !token.parent?.tokens) return "";
+  const same = sameName(token);
   if (same.length < 2) return "";
-  const placed = other => Number(other._stats?.createdTime) || 0;
-  same.sort((a, b) => placed(a) - placed(b) || String(a.id).localeCompare(String(b.id)));
-  return `#${same.findIndex(other => other.id === token.id) + 1}`;
+  const n = tokenNumbers(same).get(token.id);
+  return n ? `#${n}` : "";
 }
 
 /** A name with its token number when the name is shared on the scene. */
@@ -36,4 +66,27 @@ export function numberedName(name, thing) {
 /** A combatant's name as the table sees it in every list and card: with its token number when the name is shared. */
 export function combatantName(combatant) {
   return numberedName(combatant?.name ?? "", combatant?.token ?? combatant);
+}
+
+/** The updates that write each shared-name token's number onto it, for the tokens that do not hold it yet. */
+export function tokenNumberUpdates(token) {
+  const same = sameName(token);
+  if (same.length < 2) return [];
+  const numbers = tokenNumbers(same);
+  return same
+    .filter(other => stored(other) !== numbers.get(other.id))
+    .map(other => ({ _id: other.id, [`flags.${SCOPE}.${KEY}`]: numbers.get(other.id) }));
+}
+
+/** On the active GC's client, a token placed or renamed into a shared name fixes the numbers of its name. */
+export function installTokenNumbers() {
+  const fix = token => {
+    if (globalThis.game?.users?.activeGM?.isSelf !== true) return;
+    const updates = tokenNumberUpdates(token);
+    if (updates.length) token.parent?.updateEmbeddedDocuments?.("Token", updates).catch(() => {});
+  };
+  globalThis.Hooks?.on?.("createToken", fix);
+  globalThis.Hooks?.on?.("updateToken", (token, changed) => {
+    if (Object.hasOwn(changed ?? {}, "name")) fix(token);
+  });
 }

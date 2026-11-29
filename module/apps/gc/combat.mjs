@@ -412,13 +412,14 @@ export function combatantLabels(combat) {
   for (const combatant of turns) totals.set(combatant.name, (totals.get(combatant.name) ?? 0) + 1);
   return new Map(
     turns.map(combatant => {
-      if (totals.get(combatant.name) < 2) return [combatant.id, combatant.name];
-      // The token's own number, the same one every picker and card shows; turn order only when there is no token.
+      // The token's own number, the same one every picker and card shows, even when only one of its name fights;
+      // turn order only when there is no token.
       const own = tokenNumber(combatant.token ?? combatant);
-      if (own) return [combatant.id, `${combatantName(combatant)} ${own}`];
+      if (own) return [combatant.id, `${combatant.name} ${own}`];
+      if (totals.get(combatant.name) < 2) return [combatant.id, combatant.name];
       const number = (seen.get(combatant.name) ?? 0) + 1;
       seen.set(combatant.name, number);
-      return [combatant.id, `${combatantName(combatant)} #${number}`];
+      return [combatant.id, `${combatant.name} #${number}`];
     })
   );
 }
@@ -1493,7 +1494,7 @@ export async function delayCombatant(combatant, counts = null) {
           `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
             // Only those a Delay can still fall behind: one below the floor is out of reach.
             reachable.length
-              ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
+              ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""
           }`
         )
