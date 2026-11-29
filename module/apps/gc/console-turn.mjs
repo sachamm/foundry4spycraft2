@@ -66,7 +66,13 @@ export function healthLine(actor) {
     if (save.track.state && save.track.state !== "active") return loc`Out of the fight (${save.track.state})`;
     return loc`Damage save ${signed(save.bonus)}, DC ${save.nextDC} before a new hit`;
   }
-  return loc`Vitality ${system.vitality?.value ?? 0}/${system.vitality?.max ?? 0}, wounds ${system.wounds?.value ?? 0}/${system.wounds?.max ?? 0}`;
+  const base = loc`Vitality ${system.vitality?.value ?? 0}/${system.vitality?.max ?? 0}, wounds ${system.wounds?.value ?? 0}/${system.wounds?.max ?? 0}`;
+  // Stress and subdual totals sit beside vitality and wounds (an agent's ledger, a special NPC's running totals).
+  const totals = actor.type === "npc" ? actor.flags?.spycraft2?.nonLethal : system.accumulatedDamage;
+  const stress = Math.max(0, Math.trunc(Number(totals?.stress) || 0)),
+    subdual = Math.max(0, Math.trunc(Number(totals?.subdual) || 0));
+  const extra = [stress ? loc`stress ${stress}` : "", subdual ? loc`subdual ${subdual}` : ""].filter(Boolean);
+  return extra.length ? `${base}, ${extra.join(", ")}` : base;
 }
 
 const OUTCOME_KEY = "SPYCRAFT.Template.ActorAgentMain.";
