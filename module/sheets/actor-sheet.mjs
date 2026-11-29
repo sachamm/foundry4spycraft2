@@ -342,8 +342,18 @@ const TURN_COSTS = [
     '[data-action="setMovementCondition"][data-condition="prone"]',
     1,
     () => loc`No half actions left this turn to drop prone or stand up.`
-  ]
+  ],
+  ['[data-action="reloadWeapon"]', 1, () => loc`No half actions left this turn to reload.`]
 ];
+/** Why a player cannot take Total Defense now, or "": a full action on their own turn. */
+export function totalDefenseReason(actor) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started) return "";
+  if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Total Defense is taken on your own turn.`;
+  return halfActionsLeft(combat.combatant) < 2
+    ? loc`Total Defense takes a full action, and less is left this turn.`
+    : "";
+}
 export function turnCostReason(actor, need) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
@@ -359,7 +369,13 @@ export function postureReason(actor) {
 }
 function markTurnCosts(root, actor) {
   for (const [selector, need, reason] of TURN_COSTS) {
-    const short = selector.includes("prone") ? postureReason(actor) : turnCostReason(actor, need) ? reason() : "";
+    const short = selector.includes("prone")
+      ? postureReason(actor)
+      : selector.includes("takeTotalDefense")
+        ? totalDefenseReason(actor)
+        : turnCostReason(actor, need)
+          ? reason()
+          : "";
     for (const button of root?.querySelectorAll?.(selector) ?? []) {
       if (!short || button.getAttribute("aria-disabled") === "true") continue;
       button.setAttribute("aria-disabled", "true");
@@ -996,6 +1012,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       reloadWeapon: costsAction(
         "half",
         function (event, target) {
+          // A turn without the time is refused before the weapon is reloaded, not warned about after.
+          if (turnCostReason(this.actor, 1)) {
+            ui.notifications.info(loc`No half actions left this turn to reload.`);
+            return null;
+          }
           return reloadWeapon(this._item(target));
         },
         () => loc`Reload`
