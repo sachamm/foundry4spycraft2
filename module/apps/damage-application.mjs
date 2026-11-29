@@ -1127,7 +1127,9 @@ export async function applyDamage(message, options = {}) {
         choices.selected,
       // A target only the GC can damage is not preselected while no GC is connected: Apply would only be refused.
       reachable = uuid => gcHere || game.user?.isGM || ordered.find(a => a.uuid === uuid)?.isOwner === true,
-      selected = named && named !== roller && reachable(named) ? named : "";
+      // A target this card already damaged is not chosen again for "Apply to another target".
+      done = new Set(applied.map(entry => entry?.targetUuid)),
+      selected = named && named !== roller && reachable(named) && !done.has(named) ? named : "";
     // The miss warning follows the chosen target, so it is worked out for each one offered.
     const missNotes = {};
     for (const actor of ordered)
@@ -1149,18 +1151,27 @@ export async function applyDamage(message, options = {}) {
       rejectClose: false,
       render: (event, dialog) => {
         enhanceDamageDialog(event, dialog);
+        const root = dialog?.element,
+          select = root?.querySelector?.('select[name="targetUuid"]'),
+          damage = root?.querySelector?.('input[name="damage"]'),
+          title = root?.querySelector?.(".window-title");
+        // The title names the amount the field now holds, so it never disagrees with it.
+        if (damage && title)
+          damage.addEventListener("input", () => {
+            const value = Math.trunc(Number(damage.value));
+            if (Number.isSafeInteger(value) && value >= 0) title.textContent = loc`Apply ${value} damage`;
+          });
         // The cover limits only the target it protected: another target chosen here (whoever took the shot as
         // cover) starts from the rolled damage, and the protected one from what got through.
         if (!coverProtected) return;
-        const root = dialog?.element,
-          select = root?.querySelector?.('select[name="targetUuid"]'),
-          damage = root?.querySelector?.('input[name="damage"]');
         if (!select || !damage) return;
         let edited = false;
         damage.addEventListener("input", () => (edited = true));
         const follow = () => {
           if (edited) return;
           damage.value = String(select.value === coverProtected ? coverDefault : Math.max(0, Math.trunc(rolled)));
+          damage.dispatchEvent(new Event("input"));
+          edited = false;
         };
         select.addEventListener("change", follow);
         follow();
