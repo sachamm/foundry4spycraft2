@@ -142,7 +142,13 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
           : [modes.EXACT, modes.APPROXIMATE].includes(rule)
             ? "exact"
             : "equal";
-    const distance = distanceFeet(box(aim.targetAt), box(token), { square: feet, diagonal });
+    // Where the token is going, not where an animated move still draws it.
+    const to = {
+      x: changed.x ?? token._source?.x ?? token.x,
+      y: changed.y ?? token._source?.y ?? token.y,
+      elevation: changed.elevation ?? token._source?.elevation ?? token.elevation
+    };
+    const distance = distanceFeet(box(aim.targetAt), box(to), { square: feet, diagonal });
     if (distance <= 5) continue;
     actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
