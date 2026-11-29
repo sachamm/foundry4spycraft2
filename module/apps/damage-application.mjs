@@ -1312,6 +1312,8 @@ export async function applyDamage(message, options = {}) {
               type: component,
               amount: damage,
               source: weapon?.name ?? "",
+              // The damage card leaves one Undo for the whole hit, so this step leaves none of its own.
+              undo: false,
               hitContext: {
                 critical,
                 criticalDice,
@@ -1369,6 +1371,7 @@ export async function applyDamage(message, options = {}) {
                     : {}),
                   source: weapon?.name ?? "",
                   review: input.reviewType === true,
+                  undo: false,
                   hitContext
                 });
           if (!result) return null;
