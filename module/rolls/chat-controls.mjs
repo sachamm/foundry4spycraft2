@@ -285,6 +285,8 @@ const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 const spendsActionDice = ({ actor, check }) =>
   actor?.type === "agent" &&
   check.actionDiceAllowed !== false &&
+  // One action die per damage result (p.61): once it is spent, the card offers no more.
+  !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
   !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type));
 
 core("quickBoostControl", 9135, ctx => {
