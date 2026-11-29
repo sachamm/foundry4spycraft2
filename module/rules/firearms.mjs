@@ -398,7 +398,7 @@ export function aimBraceContext(
     notes.push(loc`Untrained Aim takes a full action (Proficiency tag, p.352); its time cannot be reduced.`);
   if (aimed)
     notes.push(
-      loc`Aim remains valid for this target (no movement over 5 ft.): attack +${aimBonus}; Initiative Count +1 when Aim was taken.`
+      loc`Aim remains valid for this target (no movement over 5 ft.): attack +${aimBonus}. The Aim card shows whether its Initiative Count +1 was added.`
     );
   if (braced)
     notes.push(

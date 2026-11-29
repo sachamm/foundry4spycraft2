@@ -287,6 +287,36 @@ const actorWorkflows = workflows =>
     ])
   );
 
+/**
+ * Aim's state on an open sheet follows the map's target: choosing or dropping one updates the button in place, without
+ * a redraw that would take the focus from a field.
+ */
+let aimRefreshInstalled = false;
+function installAimRefresh() {
+  if (aimRefreshInstalled || !globalThis.Hooks?.on) return;
+  aimRefreshInstalled = true;
+  Hooks.on("targetToken", user => {
+    if (!user?.isSelf) return;
+    for (const app of foundry.applications.instances.values()) {
+      const button = app.rendered && app.actor ? app.element?.querySelector('[data-action="takeAim"]') : null;
+      if (!button) continue;
+      const combat = app.actor.participatingCombat;
+      const why = aimUnavailable(app.actor, combat, app._prepareAimCost?.() ?? "half");
+      const targeted = [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+      button.setAttribute("aria-pressed", String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted)));
+      if (why) {
+        button.setAttribute("aria-disabled", "true");
+        button.dataset.tooltip = why;
+        delete button.dataset.tooltipHtml;
+      } else {
+        button.removeAttribute("aria-disabled");
+        delete button.dataset.tooltip;
+        delete button.dataset.tooltipHtml;
+      }
+    }
+  });
+}
+
 /** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
 function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
@@ -301,7 +331,8 @@ function aimUnavailable(actor, combat, cost = "half") {
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
   // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
-  if (!targeted) return loc`Target the token to aim at first.`;
+  if (!targeted)
+    return loc`Choose whom to aim at first: hover their token on the map and press T, or click it while holding T.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";
@@ -1874,6 +1905,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
+    installAimRefresh();
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });

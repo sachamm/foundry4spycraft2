@@ -1084,7 +1084,9 @@ export async function applyDamage(message, options = {}) {
         check.sneakAttackTarget?.actorUuid ||
         check.attackDamageBenefit?.targetUuid ||
         choices.selected,
-      selected = named && named !== roller ? named : "";
+      // A target only the GC can damage is not preselected while no GC is connected: Apply would only be refused.
+      reachable = uuid => gcHere || game.user?.isGM || ordered.find(a => a.uuid === uuid)?.isOwner === true,
+      selected = named && named !== roller && reachable(named) ? named : "";
     // The miss warning follows the chosen target, so it is worked out for each one offered.
     const missNotes = {};
     for (const actor of ordered)
