@@ -191,7 +191,8 @@ function nextUp(combat) {
 }
 
 /** The target named on this combatant's newest card when that card is damage nobody has applied yet; else "". */
-const SKIP_CONFIRM_MS = 3000;
+// Long enough to read the warning before pressing again.
+const SKIP_CONFIRM_MS = 6000;
 let skipArmed = null;
 /**
  * Next turn while the acting combatant's newest card still has damage nobody applied: the first press says so and
@@ -219,8 +220,8 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   skipArmed = { key, at: Date.now() };
   ui.notifications.warn(
     target
-      ? loc`Damage to ${target} is not applied yet. Press again within 3 seconds to move on anyway.`
-      : loc`${acting.name} has not acted this turn. Press again within 3 seconds to end the turn anyway.`
+      ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
+      : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
   );
   return false;
 }

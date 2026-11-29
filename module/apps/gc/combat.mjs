@@ -712,6 +712,14 @@ export function applyEndOfRound(combat, endedRound) {
 }
 async function endOfRoundWork(combat, endedRound) {
   const lines = [];
+  // A readied action lasts for the round it was readied in: one not set off by its end lapses, and the GC is told.
+  for (const candidate of [...combat.combatants]) {
+    const readied = candidate.flags?.spycraft2?.readied;
+    if (!readied || readied.round !== endedRound) continue;
+    await candidate.update({ "flags.spycraft2.readied": null });
+    // The trigger itself is not repeated: this note may be read by the whole table.
+    lines.push(loc`${esc(candidate.name)}'s readied action lapsed unused.`);
+  }
   for (const candidate of [...combat.combatants]) {
     await queueResources(
       [candidate.actor],
@@ -1405,7 +1413,10 @@ export async function readyCombatant(combatant) {
     fields: [
       raw(`<label>${loc`Trigger and action`} <input type="text" name="trigger" placeholder="${esc(loc`e.g. fire at the first guard through the door`)}" /></label>
       <label><input type="checkbox" name="endTurn" checked /> ${loc`Then end the turn`}</label>`)
-    ]
+    ],
+    // The trigger is what makes it a readied action: without one there is nothing to watch for.
+    validate: values =>
+      String(values.trigger ?? "").trim() ? null : loc`Write what sets the action off and what it does.`
   });
   if (!input) return null;
   // The dialog may have stayed open while the turn moved on or a half action was spent elsewhere: check again, and

@@ -4,7 +4,7 @@ import { refuse } from "../../error-notices.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { enhanceAttackDialog, holdUntilValid } from "../../apps/attack-dialog-ux.mjs";
+import { enhanceAttackDialog, holdUntilValid, keepOnScreen } from "../../apps/attack-dialog-ux.mjs";
 import { calledShotPlan } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
@@ -35,6 +35,7 @@ import { specialistApplies } from "../../rules/weapon-specialist.mjs";
 import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
+import { aimMarked } from "../../rules/combat-actions.mjs";
 import { choiceKey, rememberChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
 import { measureInto, meleeReach } from "../../apps/map.mjs";
 import { esc } from "../../html.mjs";
@@ -69,8 +70,11 @@ async function whisperTargetRole(role, threat) {
 
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
 function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
+  return game.user?.isGM ? reachProblem(actor, item, options, targetActorUuid) : "";
+}
+/** The same Reach check for anyone: why the chosen (or map) target is beyond Reach, or "". */
+function reachProblem(actor, item, options, targetActorUuid = "") {
   if (
-    !game.user?.isGM ||
     options.freeFinalAttack ||
     options.reachConfirmed === true ||
     !item.system?.isMelee ||
@@ -83,7 +87,8 @@ function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
   } catch {
     /* a Reach quality that needs review adds nothing here */
   }
-  const reach = meleeReach(actor, 5 + extra, targetActorUuid);
+  // Dueling Basics' declared extra Reach counts here as it does at the final check.
+  const reach = meleeReach(actor, 5 + extra + (options.duelingReach === true ? 5 : 0), targetActorUuid);
   return reach && !reach.within
     ? loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`
     : "";
@@ -201,6 +206,24 @@ export const ActorAttackRolls = Base =>
             // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
             // so the choices made are not lost.
             const root = dialog?.element ?? event?.target;
+            // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
+            // so its bonus never reaches a target it was not taken at (p.352).
+            const aimBox = root?.querySelector?.('input[name="aimed"]'),
+              aimFlag = this.getFlag?.("spycraft2", "aim"),
+              aimFromFlag = !!aimBox?.checked && !!aimFlag;
+            const stillAimed = uuid => aimMarked(aimFlag, game.combat, uuid ?? "");
+            root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
+              if (aimFromFlag && aimBox && !stillAimed(changed.target.value)) aimBox.checked = false;
+              // The Reach line follows the target chosen, at once rather than at the next Roll.
+              const confirm = root.querySelector("[data-beyond-reach]");
+              if (!confirm) return;
+              const now = changed.target.value ? beyondReachAtOpen(this, item, options, changed.target.value) : beyond;
+              const wasHidden = confirm.hidden;
+              confirm.hidden = !now;
+              const text = confirm.querySelector("[data-beyond-text]");
+              if (text && now) text.textContent = now;
+              if (wasHidden && now) keepOnScreen(root.querySelector("form") ?? root);
+            });
             holdUntilValid(root, raw => {
               // Number fields are read as numbers, as the dialog itself hands them back.
               const values = { ...raw };
@@ -209,19 +232,34 @@ export const ActorAttackRolls = Base =>
                   values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
               // Out of reach and not confirmed: the dialog says so rather than closing on nothing. The target chosen
               // in the dialog is the one measured, so picking another one there is checked too.
-              const chosenBeyond = values.targetActorUuid
-                ? beyondReachAtOpen(this, item, options, values.targetActorUuid)
-                : beyond;
+              const declared = {
+                ...options,
+                duelingReach:
+                  options.duelingReach === true || values.duelingReach === true || values.duelingReach === "on"
+              };
+              const chosenBeyond =
+                values.targetActorUuid || declared.duelingReach
+                  ? beyondReachAtOpen(this, item, declared, values.targetActorUuid ?? "")
+                  : beyond;
               const confirm = root?.querySelector?.("[data-beyond-reach]");
               if (confirm) {
+                const wasHidden = confirm.hidden;
                 confirm.hidden = !chosenBeyond;
+                if (wasHidden && !confirm.hidden) keepOnScreen(root?.querySelector?.("form") ?? root);
                 const text = confirm.querySelector("[data-beyond-text]");
                 if (text && chosenBeyond) text.textContent = chosenBeyond;
               }
               if (chosenBeyond && values.beyondReach !== true && values.beyondReach !== "on")
                 return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
-              // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
+              // A player is told in the dialog too, with what they chose kept; only the GC can go ahead anyway.
+              if (!game.user?.isGM) {
+                const far = reachProblem(this, item, declared, values.targetActorUuid ?? "");
+                if (far) return loc`${far} Move closer first, or ask the GC.`;
+              }
               const on = value => value === true || value === "on";
+              if (aimFromFlag && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
+                return loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;
+              // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
               const called = calledShotPlan(this.system, {
                 calledShot: values.calledShot ?? "",
                 calledShotHelmet: on(values.calledShotHelmet),
@@ -349,7 +387,12 @@ export const ActorAttackRolls = Base =>
         } catch {
           /* a Reach quality that needs review adds nothing here */
         }
-        const reach = meleeReach(this, 5 + extraReach + (options.duelingReach === true ? 5 : 0));
+        // The target chosen in the dialog is the one measured; the map's target stands in without one.
+        const reach = meleeReach(
+          this,
+          5 + extraReach + (options.duelingReach === true ? 5 : 0),
+          options.characterTarget?.actorUuid || options.targetActorUuid || ""
+        );
         if (reach && !reach.within) {
           const text = loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`;
           if (!game.user?.isGM) return refuse(loc`${text} Move closer first, or ask the GC.`);

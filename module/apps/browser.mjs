@@ -556,6 +556,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     search.addEventListener("keydown", async ev => {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
+      // Words typed and not yet searched are a new search too, even when Enter beats the pause.
+      if (this.filters.search !== ev.target.value) this.typedSinceSelect = true;
       await applySearch(ev.target);
       const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
       const row = (this.typedSinceSelect ? null : rows.find(r => r.dataset.uuid === this.selected)) ?? rows[0] ?? null;

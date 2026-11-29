@@ -57,12 +57,38 @@ export function themeSystemDialog(dialog) {
   if (!element || (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options")))
     return;
   element.classList.add("spycraft2", "sc2-dialog");
+  // A dialog opened with Foundry's stock 400px takes the style guide's 560px, as one opened through systemDialog does.
+  if (dialog.position?.width === 400 && !dialog._sc2Widened) {
+    dialog._sc2Widened = true;
+    dialog.setPosition?.({ width: 560 });
+  }
   nameMainButton(element);
+  enterFromSelect(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
+}
+
+/**
+ * Enter on a closed select rolls, as Enter in a field does: a keyboard user picking a target need not reach for Roll.
+ * An Enter that picks an option in an open list changes the value, and that one is left alone.
+ */
+export function enterFromSelect(element) {
+  if (!element?.addEventListener || element.dataset.sc2EnterSelect) return;
+  element.dataset.sc2EnterSelect = "true";
+  let changedAt = 0;
+  element.addEventListener("change", event => event.target?.tagName === "SELECT" && (changedAt = Date.now()), true);
+  element.addEventListener("keydown", event => {
+    const select = event.target;
+    if (event.key !== "Enter" || select?.tagName !== "SELECT" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const pressedAt = Date.now();
+    setTimeout(() => {
+      if (changedAt >= pressedAt - 50) return;
+      element.querySelector('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')?.click();
+    }, 50);
+  });
 }
 
 /**

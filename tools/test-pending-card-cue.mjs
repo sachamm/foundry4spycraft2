@@ -30,9 +30,20 @@ test("no notice for the GC, another's card, an old card, a log in view, or a car
 });
 
 test("the chat log counts as shown when its sidebar tab is visible or it has its own window", () => {
-  const doc = visible => ({ querySelector: () => ({ checkVisibility: () => visible }) });
+  const doc = (visible, { collapsed = false, left = 1000 } = {}) => ({
+    defaultView: { innerWidth: 1366 },
+    querySelector: selector =>
+      selector === "#chat"
+        ? { checkVisibility: () => visible, getBoundingClientRect: () => ({ left, right: left + 300, width: 300 }) }
+        : selector === "#sidebar.collapsed" && collapsed
+          ? {}
+          : null
+  });
   assert.equal(chatLogShown(doc(true)), true);
   assert.equal(chatLogShown(doc(false)), false);
+  // A collapsed sidebar, or a log slid off the screen, is not in view although the browser calls it visible.
+  assert.equal(chatLogShown(doc(true, { collapsed: true })), false);
+  assert.equal(chatLogShown(doc(true, { left: 1366 })), false);
   globalThis.ui = { chat: { popout: { rendered: true } } };
   assert.equal(chatLogShown(doc(false)), true);
   delete globalThis.ui;

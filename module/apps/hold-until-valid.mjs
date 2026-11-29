@@ -42,6 +42,7 @@ export function holdUntilValid(root, validate) {
             (form.querySelector(".form-footer, footer") ?? form.lastElementChild)?.before(alert);
           }
           alert.textContent = String(reason);
+          keepOnScreen(form);
           return false;
         }
         alert?.remove();
@@ -105,4 +106,15 @@ export function holdUntilValid(root, validate) {
     },
     { capture: true }
   );
+}
+
+/** A dialog that grew with a refusal (or a row it uncovered) is moved up so its buttons stay on the screen. */
+export function keepOnScreen(form) {
+  const app = form?.closest?.(".application"),
+    view = form?.ownerDocument?.defaultView;
+  if (!app || !view) return;
+  const box = app.getBoundingClientRect(),
+    room = view.innerHeight;
+  if (box.bottom <= room) return;
+  app.style.top = `${Math.max(0, room - box.height - 8)}px`;
 }

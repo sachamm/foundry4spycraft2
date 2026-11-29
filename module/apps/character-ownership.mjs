@@ -298,7 +298,7 @@ export function actorDirectoryHelp(html, user = game.user, actors = game.actors)
     button.textContent = loc`New agent for a player`;
     button.addEventListener("click", () => newAgentForPlayer());
     holder.append(button);
-  } else if (![...(actors ?? [])].some(actor => actor.isOwner)) {
+  } else if (![...(actors ?? [])].some(actor => actor.isOwner && actor.type === "agent")) {
     const note = document.createElement("p");
     // A player who may create actors is told how, rather than to wait for the GC.
     note.textContent = user?.can?.("ACTOR_CREATE")

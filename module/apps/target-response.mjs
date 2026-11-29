@@ -141,6 +141,8 @@ export function targetResponseControls({ message, check, user }) {
     const target = respondent(damageCardTarget(check)?.uuid, check, user);
     const applied = appliedDamageEntries(check);
     if (!target || applied.some(entry => entry.targetUuid === target.uuid)) return ouch;
+    // A card its roller Finished without applying is settled: the defender is not offered it as a next step.
+    if (check.resolved && !applied.length) return ouch;
     // The press applies what reaches this target (after any cover review), so its label names that amount.
     let input;
     try {

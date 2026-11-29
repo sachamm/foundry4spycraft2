@@ -4,7 +4,7 @@
  *  - `rememberChoices(key, input)` keeps a dialog's entered values for this session on this client.
  *  - `restoreChoices(key, root)` puts them back into the next dialog with the same key and says how many were
  *    carried over, with a button to clear them. Targets, distances and anything the GC confirms are never carried
- *    over, nor Aim, Brace and a Called Shot, which are declared for one attack: they belong to one roll.
+ *    over, nor Aim, Brace, a Called Shot, firing into or out of melee, a Cheap Shot or a charge, which describe one attack only.
  *  - `skipDialog(event)` is true for a Shift-click, or for a plain click when the player's setting swaps the two.
  *
  * Nothing here is stored on the actor: a remembered choice is a convenience for the person rolling.
@@ -19,7 +19,7 @@ const memory = new Map();
 
 /** Fields that describe one particular roll and are never carried over to the next. */
 export const NEVER_REMEMBERED =
-  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|fireAction|fireCount|shotsRemaining)$|^target|^calledShot|Confirmed$|Uuid$|Name$/;
+  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted)$|^target|^calledShot|Confirmed$|Uuid$|Name$/;
 
 /** The key a weapon's or skill's choices are kept under. */
 export const choiceKey = (kind, actor, id) => `${kind}:${actor?.uuid ?? ""}:${id ?? ""}`;
