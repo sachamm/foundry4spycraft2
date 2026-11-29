@@ -259,12 +259,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     window: { resizable: true },
     actions: {
       select(event, target) {
-        const keyboard = event.detail === 0;
         this.selected = target.closest("[data-uuid]")?.dataset.uuid ?? null;
         this.typedSinceSelect = false;
-        return this.renderResults().then(() => {
-          if (keyboard) focusEntry(this.element, this.selected);
-        });
+        // The redraw replaces the row: the chosen one takes the focus back, by click or key, so Enter previews it.
+        return this.renderResults().then(() => focusEntry(this.element, this.selected));
       },
       add: SpycraftBrowser.#onAdd,
       open: SpycraftBrowser.#onOpen
