@@ -1019,7 +1019,21 @@ export const ActorAttackRolls = Base =>
       }
       const cqbPreview = cqbRangePlan(this.system, item.system, options, "damage");
       if (cqbPreview.active && cqbPreview.basics && !cqbPreview.known) {
-        const input = await askFollowUp(systemDialog, "cqbDamageDistance", { actor: this, item, options });
+        // Damage rolled from the weapon row has no attack card behind it: the newest attack with this weapon offers
+        // its distance as the starting value, for the player to keep or change.
+        const newest = [...(game.messages ?? [])]
+          .reverse()
+          .find(
+            m =>
+              m.flags?.spycraft2?.checkKind === "attack" &&
+              m.flags.spycraft2.actorUuid === this.uuid &&
+              m.flags.spycraft2.weaponUuid === item.uuid
+          );
+        const input = await askFollowUp(systemDialog, "cqbDamageDistance", {
+          actor: this,
+          item,
+          options: { ...options, knownDistanceFeet: newest ? recordedAttackDistance(newest.flags.spycraft2) : null }
+        });
         if (!input) return null;
         const n = input.distanceFeet;
         if (!Number.isFinite(n) || n < 0)

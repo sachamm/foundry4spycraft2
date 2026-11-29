@@ -62,6 +62,11 @@ export const FOLLOW_UP_DIALOGS = {
   },
   cqbDamageDistance: {
     title: () => loc`CQB damage target distance`,
+    // An empty distance keeps the dialog open on its field, not closed with nothing rolled.
+    validate: values =>
+      values.distanceFeet === "" || !(Number(values.distanceFeet) >= 0)
+        ? { reason: loc`Enter the target's distance in feet.`, field: "distanceFeet" }
+        : null,
     parts: [
       [
         10,
@@ -70,8 +75,8 @@ export const FOLLOW_UP_DIALOGS = {
       ],
       [
         20,
-        () =>
-          `<label>${loc`Target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required /></label>`
+        ({ options }) =>
+          `<label>${loc`Target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required autofocus value="${Number.isFinite(Number(options?.knownDistanceFeet)) && options?.knownDistanceFeet !== null && options?.knownDistanceFeet !== undefined ? Number(options.knownDistanceFeet) : ""}" /></label>`
       ],
       [90, () => "</div>"]
     ]
@@ -114,6 +119,7 @@ export async function askFollowUp(dialogs, id, context = {}) {
   const input = await dialogs.input({
     window: { title: spec.title(context) },
     rejectClose: false,
+    ...(spec.validate ? { validate: spec.validate } : {}),
     content: rollPipeline.dialog({ dialog: id, ...context })
   });
   return input ? rollPipeline.read({ dialog: id, ...context }, input) : null;

@@ -3485,6 +3485,7 @@
    "EnterTheTargetSDefense0_115i3cp": "Enter the target's Defense, 0 or more.",
    "EnterTheTargetSDefenseAgainst_0pf1e36": "Enter the target’s Defense against the Impale attack to roll its damage.",
    "EnterTheTargetSDistanceAnd_184uk9n": "Enter the target's distance and a positive range increment before rolling laser damage.",
+   "EnterTheTargetSDistanceIn_0z9ewg5": "Enter the target's distance in feet.",
    "EnterTheTargetSWholeNumber_188zcb2": "Enter the target’s whole-number Defense against the Impale attack.",
    "EnterTheTemperatureInF_0jpa16r": "Enter the temperature in °F.",
    "EnterTheWholeNumberOfDamage_0lgvpof": "Enter the whole number of damage points.",
