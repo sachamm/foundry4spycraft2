@@ -99,6 +99,14 @@ export function installTokenNumbers() {
     if (updates.length) token.parent?.updateEmbeddedDocuments?.("Token", updates).catch(() => {});
   };
   globalThis.Hooks?.on?.("createToken", fix);
+  // The map's nameplate carries the number too, so "Guard #2" in a list can be found on the map.
+  globalThis.Hooks?.on?.("refreshToken", token => {
+    const plate = token?.nameplate,
+      document = token?.document;
+    if (!plate || !document) return;
+    const text = numberedName(document.name ?? "", document);
+    if (plate.text !== text) plate.text = text;
+  });
   globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     if (Object.hasOwn(changed ?? {}, "name")) fix(token);
   });

@@ -378,7 +378,8 @@ export async function resolveAttack(message, options = {}) {
   }
   const resolution = {
     targetUuid: target?.uuid ?? "",
-    targetName: target?.name ?? "",
+    // As the map and every list name it: with the token's number when the name is shared.
+    targetName: target ? tokenName(target) : "",
     defense,
     specialistDodge:
       entered && target?.type !== "vehicle" && !target?.system?.defense?.vulnerable && !laser
@@ -919,7 +920,7 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
     const protectedTarget = basis.targetUuid ? fromUuidSync(basis.targetUuid) : null;
     return {
       sourceAttack: { uuid: message.uuid, targetUuid: basis.targetUuid, ranged: check.attackContext?.ranged === true },
-      targetName: protectedTarget?.name || resolution.targetName || "",
+      targetName: (protectedTarget && tokenName(protectedTarget)) || resolution.targetName || "",
       cover: true,
       openThreat: threatStillOpen(check, actor, damageHitCount(actor, message) ?? damageCardsFor(message, list))
     };
@@ -932,7 +933,7 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
       targetUuid: resolution.targetUuid,
       ranged: check.attackContext?.ranged === true
     },
-    targetName: resolution.targetName || target?.name || "",
+    targetName: resolution.targetName || (target && tokenName(target)) || "",
     openThreat: threatStillOpen(check, actor, damageHitCount(actor, message) ?? damageCardsFor(message, list))
   };
 }
