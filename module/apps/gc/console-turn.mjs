@@ -538,7 +538,8 @@ export function combatRows(combat) {
           ? loc`Count ${acting} (joint action; own ${combatant.initiative})`
           : loc`Count ${acting}`
         : combatant.isDefeated
-          ? loc`defeated`
+          ? // The row's tag already says defeated: the Count only says no roll is owed.
+            loc`no roll needed`
           : loc`not rolled`,
       // The number alone, for the list's Count column; "—" until rolled.
       countValue: Number.isFinite(acting) ? String(acting) : "—",
