@@ -3,6 +3,7 @@
  * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
  * character sheet and the next step on a card.
  */
+import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { fluidRoundSettled, halfActionsLeft, stepBackTurn } from "./gc/combat.mjs";
 
@@ -186,14 +187,16 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
       const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
       if (!button) continue;
       const { label } = describePress(button);
-      ui.notifications.info(loc`Pressed “${label}” on ${combatant.name}’s card.`);
+      ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
       showPressed(button);
       button.click();
       return true;
     }
   }
   if (quiet) return false;
-  ui.notifications.info(loc`No card of ${combatant?.name ?? loc`this combatant`} is waiting for a next step.`);
+  ui.notifications.info(
+    loc`No card of ${combatant ? combatantName(combatant) : loc`this combatant`} is waiting for a next step.`
+  );
   return false;
 }
 
@@ -314,7 +317,7 @@ function actingWeapon(index) {
   // The keys stand for the console's attack buttons, which only a standing NPC has: an agent attacks from its sheet.
   if (actor.type !== "npc" || combatant.isDefeated) {
     ui.notifications.info(
-      loc`${combatant.name} is not a standing NPC: Alt+${index + 1} attacks only on an NPC's turn.`
+      loc`${combatantName(combatant)} is not a standing NPC: Alt+${index + 1} attacks only on an NPC's turn.`
     );
     return true;
   }
@@ -323,7 +326,7 @@ function actingWeapon(index) {
     .filter(item => item.type === "weapon")
     .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))[index];
   if (!weapon) {
-    ui.notifications.info(loc`${combatant.name} has no weapon ${index + 1} on its sheet.`);
+    ui.notifications.info(loc`${combatantName(combatant)} has no weapon ${index + 1} on its sheet.`);
     return true;
   }
   import("./gc/console-turn.mjs")
@@ -374,7 +377,7 @@ function endMyTurn() {
         if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
         const result = await fight.nextTurn();
         // The keyboard user hears that the turn ended and who acts now.
-        const next = fight.combatant?.name;
+        const next = fight.combatant ? combatantName(fight.combatant) : "";
         ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
         return result;
       })
@@ -550,7 +553,7 @@ const bindings = ({ openConsole }) => [
         .then(module => {
           const group = module.mobGroups(fight).find(entry => entry.members.some(m => m.id === fight.combatant.id));
           if (!group) {
-            ui.notifications.info(loc`${fight.combatant.name} is not part of a mob in this fight.`);
+            ui.notifications.info(loc`${combatantName(fight.combatant)} is not part of a mob in this fight.`);
             return null;
           }
           return module.mobAttackDialog(fight, group.key);

@@ -3,6 +3,7 @@ import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
 import { enterIdentityPlan, identityLimit, IDENTITY_POWER_RATING } from "../rules/flawless-identity.mjs";
 import { loc } from "../i18n.mjs";
+import { tokenNumber } from "./token-labels.mjs";
 
 /** Add or edit an identity. */
 export async function editIdentity(actor, id = "") {
@@ -68,11 +69,25 @@ export function identitySpeakerAlias(alias, actor) {
   return String(base).includes(cover) ? null : loc`${base} (as ${cover})`;
 }
 
-/** Cards the agent posts while in character say so in their header, so the table sees whose face is on show. */
+/** A token speaker's name with its number when other tokens on the scene share it ("Guard #2"), else null. */
+export function numberedSpeakerAlias(alias, token) {
+  const number = token ? tokenNumber(token) : "";
+  if (!number || !alias || alias !== token.name) return null;
+  return `${alias} ${number}`;
+}
+
+/**
+ * Cards the agent posts while in character say so in their header, so the table sees whose face is on show; a card from
+ * one of several same-named tokens carries that token's number, so the table can tell which guard rolled.
+ */
 export function installIdentitySpeaker() {
   Hooks.on("preCreateChatMessage", message => {
-    const actor = message.speaker?.actor ? globalThis.game?.actors?.get(message.speaker.actor) : null;
-    const alias = identitySpeakerAlias(message.speaker?.alias, actor);
+    const speaker = message.speaker ?? {};
+    const scene = speaker.scene ? globalThis.game?.scenes?.get(speaker.scene) : null;
+    const token = speaker.token ? scene?.tokens?.get(speaker.token) : null;
+    const actor = speaker.actor ? globalThis.game?.actors?.get(speaker.actor) : null;
+    const numbered = numberedSpeakerAlias(speaker.alias, token) ?? speaker.alias;
+    const alias = identitySpeakerAlias(numbered, actor) ?? (numbered !== speaker.alias ? numbered : null);
     if (alias) message.updateSource({ "speaker.alias": alias });
   });
 }

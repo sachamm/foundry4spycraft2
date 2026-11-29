@@ -545,6 +545,12 @@ export function dismissTooltipOnPress(root = globalThis.document) {
 /** The control last pressed, which holds no help until the pointer leaves it. */
 let pressedControl = null;
 
+/**
+ * Whether help raised for a control may stand: the pointer is over it or a keyboard user's focus is on it, and no other
+ * window covers it. Set once stale help is watched; until then every help may stand.
+ */
+let helpStands = () => true;
+
 /** Whether help raised for this control waits: it was just pressed and the pointer has not left it. */
 export function suppressedAfterPress(anchor) {
   if (!pressedControl || !anchor) return false;
@@ -603,6 +609,7 @@ export function dismissStaleTooltips(doc = globalThis.document) {
     if (doc.visibilityState === "hidden") tooltip()?.deactivate?.();
   });
   globalThis.window?.addEventListener?.("blur", () => tooltip()?.deactivate?.());
+  helpStands = held;
   return setInterval(() => {
     const anchor = tooltip()?.element;
     if (!anchor) return;
@@ -630,6 +637,10 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   if (typeof activate !== "function" || typeof deactivate !== "function") return false;
   manager.activate = function (...args) {
     if (suppressedAfterPress(args[0])) return undefined;
+    // Help whose raise was queued before a window opened over its control, or that focus moved by a script raised,
+    // never appears: nothing is pointing at that control any more.
+    if (args[0]?.isConnected === false) return undefined;
+    if (typeof args[0]?.matches === "function" && !helpStands(args[0])) return undefined;
     const result = activate.apply(this, args);
     // The help as it was raised: a control whose help text changes under it (a fixed warning) drops the old one.
     const anchor = args[0];

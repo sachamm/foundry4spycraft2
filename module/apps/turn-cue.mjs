@@ -2,6 +2,7 @@
  * Tell a player when the combat reaches a character they control, so nobody has to watch the tracker.
  * A client setting turns it off.
  */
+import { combatantName } from "./token-labels.mjs";
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 
@@ -17,7 +18,7 @@ export function announceTurn(combat, changed) {
   if (!("turn" in (changed ?? {})) && !("round" in (changed ?? {}))) return false;
   const enabled = readSetting("turnNotice", true) !== false;
   if (!enabled || !isMyTurn(combat)) return false;
-  ui.notifications.info(loc`Your turn: ${combat.combatant.name}.`);
+  ui.notifications.info(loc`Your turn: ${combatantName(combat.combatant)}.`);
   combat.combatant.actor?.sheet?.element?.querySelector?.(".round-tracker")?.classList.add("sc2-your-turn");
   return true;
 }

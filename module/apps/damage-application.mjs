@@ -2248,7 +2248,8 @@ rollPipeline.register({
         // The card keeps the rolled amount when the review cannot be read.
       }
     // The cover took the whole shot: nothing reaches the target, so there is nothing to apply.
-    if (attack?.coverAwaiting && amount === 0 && !applied.length) {
+    // That stays true once the GC has applied the shot to the cover: the protected target is never offered Apply 0.
+    if (attack?.coverAwaiting && amount === 0) {
       const target = damageCardTarget(check);
       controls.push({
         label: target ? loc`Cover held: nothing reaches ${targetLabel(target)}` : loc`Cover held: nothing gets through`,
@@ -2258,7 +2259,7 @@ rollPipeline.register({
       // The GC can still apply the shot to whatever took it, such as a character standing in as cover.
       if (game.user?.isGM)
         controls.push({
-          label: loc`Apply damage to a target…`,
+          label: applied.length ? loc`Apply to another target…` : loc`Apply damage to a target…`,
           hint: loc`Choose a target, such as the character who took the shot as cover, and apply this damage to it`,
           run: () => applyDamage(message)
         });
