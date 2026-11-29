@@ -735,6 +735,28 @@ rollPipeline.register({
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
       }
+      // An action die (or another boost) has lifted a recorded miss past the same Defense: that is now a hit, and
+      // settling it again is the card's next step rather than a quiet correction.
+      const lifted =
+        check.attackResolution &&
+        check.attackResolution.hit === false &&
+        !check.resolved &&
+        Number.isFinite(check.effectiveTotal) &&
+        Number.isSafeInteger(check.attackResolution.defense) &&
+        check.attackResolution.targetUuid &&
+        check.effectiveTotal >= check.attackResolution.defense;
+      if (lifted)
+        controls.push({
+          label: loc`Now ${check.effectiveTotal} vs Defense ${check.attackResolution.defense}: resolve as a hit`,
+          hint: loc`The total has changed since this attack was resolved as a miss: settle it again against the same Defense`,
+          placement: "card",
+          emphasis: "primary",
+          run: () =>
+            resolveAttack(message, {
+              targetUuid: check.attackResolution.targetUuid,
+              defense: check.attackResolution.defense
+            })
+        });
       controls.push({
         label: check.attackResolution
           ? loc`Resolve against Defense again`
