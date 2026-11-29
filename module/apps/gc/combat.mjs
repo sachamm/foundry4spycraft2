@@ -1641,7 +1641,8 @@ export async function triggerReadied(combatant) {
   }
   if (interrupted && combat.combatant?.id !== interrupted) {
     const back = [...(combat.turns ?? [])].findIndex(row => row.id === interrupted);
-    if (back >= 0) await combat.update({ turn: back });
+    // The interrupted turn resumes: it does not start again.
+    if (back >= 0) await combat.update({ turn: back }, KEEP_TURN);
   }
   // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
   // (a readied Reload, say) without the sheet refusing it as off-turn.

@@ -2655,6 +2655,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       app => app instanceof SpycraftBrowser && app.actor === this.actor && app.itemType === target.dataset.type
     );
     if (open) {
+      // Asked for another kind of origin (a Specialty while the Talents are open): the open browser shows that kind.
+      const group = target.dataset.originType ?? "";
+      if (group && open.filters && open.filters.group !== group) {
+        open.filters.group = group;
+        open.render?.();
+      }
       open.bringToFront?.();
       return open;
     }
