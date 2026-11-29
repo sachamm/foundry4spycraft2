@@ -240,7 +240,13 @@ core("criticalControl", 9130, ctx => {
     : check.checkKind === "attack"
       ? loc`Activate critical miss… (an opponent pays)`
       : loc`Activate critical failure… (an opponent pays)`;
-  const controls = card(label, () => actor.activateCritical(message));
+  // An attack's threat comes before its damage: activating it is the card's next step, since rolling damage first
+  // gives it up.
+  const controls = card(
+    label,
+    () => actor.activateCritical(message),
+    check.threatConfirmed && check.checkKind === "attack" ? "primary" : undefined
+  );
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))
     controls.push({

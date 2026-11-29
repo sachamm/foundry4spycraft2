@@ -789,12 +789,30 @@ rollPipeline.register({
       // Once every hit has its damage card, rolling damage is no longer the card's next step.
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
       if (rolled >= Math.max(1, resolution.hits || 1)) return controls.length ? controls : null;
+      // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
+      // the critical up.
+      const threatOpen =
+        check.threatConfirmed === true &&
+        !check.criticalSuccess &&
+        !check.criticalDeclined &&
+        actor.type === "agent" &&
+        rolled === 0;
       controls.push({
         label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
-        ...(rolled < Math.max(1, resolution.hits || 1) ? { emphasis: "primary" } : {}),
-        run: () =>
-          actor.rollDamage(weapon, {
+        ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
+        run: async () => {
+          if (threatOpen) {
+            const go = await systemDialog.confirm({
+              window: { title: loc`Roll damage` },
+              content: `<p>${loc`This attack threatened a critical hit. Rolling damage now gives the critical up. Roll damage anyway?`}</p>`,
+              yes: { label: loc`Roll damage` },
+              no: { label: loc`Back to the card`, default: true },
+              rejectClose: false
+            });
+            if (!go) return null;
+          }
+          return actor.rollDamage(weapon, {
             // Vehicles are not character targets of a damage roll; they are picked again when the damage is applied.
             ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
             sourceAttack: {
@@ -802,7 +820,8 @@ rollPipeline.register({
               targetUuid: resolution.targetUuid,
               ranged: check.attackContext?.ranged === true
             }
-          })
+          });
+        }
       });
     }
     return controls.length ? controls : null;
