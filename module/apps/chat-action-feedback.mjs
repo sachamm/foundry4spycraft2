@@ -80,6 +80,9 @@ export async function runChatAction(button, run) {
     if (refusalCount() > refusedBefore) say(loc`Not done: ${lastRefusalMessage()}`);
     else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
+    // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
+    else if (typeof result?.cardStatus === "string" && result.cardStatus)
+      say(result.cardStatus, { notice: result.cardStatusBad === true });
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
       say(loc`Done. The next step is on the new card below.`);

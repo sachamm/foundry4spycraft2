@@ -69,7 +69,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-290 | Aim always uses the first equipped weapon; Aim per weapon row, and the attack dialog should preselect the aimed target | XP8-04, XP7-09 | M | live |
 | B-291 | Spending an action die after Resolve turns the card back to unresolved instead of resolving it again | NP8-05 | S | live |
 | B-292 | The rail's DR summary leaves out ranged and hurled DR; Players present has no tooltip | XG8-05, XG8-09 | XS | live |
-| B-293 | After the GC applies a player's damage another way, the player's Allow card stays live and a late Allow reports a failure | XG9-05, XG7-06 | S | live |
 | B-294 | A burst at a target behind cover: the shot label stays at shot 1, Count the shots asks for Defense again, and Damage the cover first refuses until every shot is rolled | XG9-06, XP9-03 | M | live |
 | B-295 | When a readied action goes off, the Console stays on the acting combatant instead of the readied one | XG9-07 | S | live |
 | B-296 | A feat taken before its prerequisite keeps its blocking error after the skill reaches the rank | XP9-05 | S | code |

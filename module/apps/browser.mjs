@@ -187,7 +187,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     /** Plain-text descriptions by uuid: parsing each one is the costly part of building the list. */
     this.summaries = new Map();
     /** The control that opened the browser, which gets the focus back when it closes. */
-    this.opener = globalThis.document?.activeElement ?? null;
+    // The page itself (nothing focused) is no opener: closing then finds the step or the button that opened it.
+    const active = globalThis.document?.activeElement ?? null;
+    this.opener =
+      active && active !== globalThis.document?.body && active !== globalThis.document?.documentElement ? active : null;
     // A sheet that re-renders after an add replaces that control: its window and a selector for it find the new one.
     const opener = this.opener;
     this.openerWindow = opener?.closest?.(".application")?.id ?? "";
@@ -206,7 +209,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       return false;
     };
-    if (focus(this.opener) || !this.openerWindow) return;
+    // A sheet redraw can replace the opener with a copy: the copy is found by its selector in the same window.
+    if (focus(this.opener)) return;
+    if (!this.openerWindow && this.openerSelector && focus(globalThis.document?.querySelector(this.openerSelector)))
+      return;
+    if (!this.openerWindow) return;
     // The sheet is still redrawing from the add: the focus lands once it has drawn (or after a second at most).
     const windowId = this.openerWindow,
       selector = this.openerSelector;
