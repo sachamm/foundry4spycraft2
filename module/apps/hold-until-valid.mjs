@@ -48,6 +48,10 @@ export function holdUntilValid(root, validate) {
         alert?.remove();
         return true;
       });
+  // A reason on show is checked again when a choice changes, so it never names a target or value no longer chosen.
+  form.addEventListener("change", () => {
+    if (form.querySelector(".sc2-dialog-refusal") && !checking) check().catch(() => null);
+  });
   const isCancel = button => ["cancel", "close", "no"].includes(button?.dataset?.action);
   // Foundry runs a dialog button's press from its click, without a submit event: the press is checked first too,
   // with the fields' own limits (required, min, max), before the dialog's handler sees it.
