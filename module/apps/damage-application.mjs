@@ -747,14 +747,23 @@ rollPipeline.register({
         check.effectiveTotal >= check.attackResolution.defense;
       if (lifted)
         controls.push({
-          label: loc`Now ${check.effectiveTotal} vs Defense ${check.attackResolution.defense}: resolve as a hit`,
+          // A Defense the GC keeps from players is not printed here either.
+          label: check.attackResolution.defenseHidden
+            ? loc`Now ${check.effectiveTotal}: resolve as a hit`
+            : loc`Now ${check.effectiveTotal} vs Defense ${check.attackResolution.defense}: resolve as a hit`,
           hint: loc`The total has changed since this attack was resolved as a miss: settle it again against the same Defense`,
           placement: "card",
           emphasis: "primary",
           run: () =>
+            // The recorded Defense already holds the cover's bonus: the base and the same cover are passed back, so
+            // the cover is not counted twice.
             resolveAttack(message, {
               targetUuid: check.attackResolution.targetUuid,
-              defense: check.attackResolution.defense
+              defense: check.attackResolution.defense - (Number(check.attackResolution.cover?.bonus) || 0),
+              cover: Number.isSafeInteger(check.attackResolution.cover?.grade) ? check.attackResolution.cover.grade : 0,
+              ...(Number.isSafeInteger(check.attackResolution.cover?.bonus)
+                ? { coverBonus: check.attackResolution.cover.bonus }
+                : {})
             })
         });
       controls.push({

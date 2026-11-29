@@ -248,7 +248,9 @@ globalThis.Hooks?.on?.("userConnected", user => {
     const card = message?.flags?.spycraft2;
     if (
       (card?.calledShotCount === undefined && card?.attackContext?.calledShot) ||
-      (card?.aimCountPending && !card.aimCount)
+      (card?.aimCountPending && !card.aimCount) ||
+      // An untrained attack's Count −4 waits for a GC too: its button comes alive now.
+      (card?.attackContext?.trained === false && !card.untrainedCount)
     )
       globalThis.ui?.chat?.updateMessage?.(message);
   }

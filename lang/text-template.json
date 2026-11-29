@@ -5966,6 +5966,7 @@
    "NowHasDispositionDegreeCheckModifier_030fep5": "{0}: {1} {2}; {3} now has disposition degree {4}, check modifier {5}, time ×{6}",
    "NowHoldsSmashPoint_16mx9u0": "now holds {0} Smash point{1}",
    "NowOwnsAndCanEditThe_1kdzxg0": "{0} now owns {1} and can edit the sheet.",
+   "NowResolveAsAHit_0zwizut": "Now {0}: resolve as a hit",
    "NowVsDefenseResolveAsA_0fbvwjv": "Now {0} vs Defense {1}: resolve as a hit",
    "Now_05usp8w": " (now {0})",
    "Now_0bah8fr": "now",
