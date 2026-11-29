@@ -225,6 +225,23 @@ export const ActorAttackRolls = Base =>
             // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
             // so the choices made are not lost.
             const root = dialog?.element ?? event?.target;
+            // The main button names what it does: Cover and Suppressive Fire make no attack check.
+            const fireSelect = root?.querySelector?.('select[name="fireAction"]'),
+              okButton = root?.querySelector?.('button[data-action="ok"]');
+            const okText =
+              okButton?.querySelector?.(".sc2-button-content") ?? okButton?.querySelector?.("span") ?? okButton;
+            const relabel = () => {
+              if (!okText) return;
+              const action = fireSelect?.value;
+              okText.textContent =
+                action === "coverFire"
+                  ? loc`Lay Cover Fire with ${item.name}`
+                  : action === "suppressiveFire"
+                    ? loc`Lay Suppressive Fire with ${item.name}`
+                    : loc`Roll ${item.name} attack`;
+            };
+            fireSelect?.addEventListener?.("change", relabel);
+            relabel();
             // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
             // so its bonus never reaches a target it was not taken at (p.352).
             const aimBox = root?.querySelector?.('input[name="aimed"]'),
@@ -400,7 +417,7 @@ export const ActorAttackRolls = Base =>
         }
         if (useHalf) {
           const left = weaponShotsLeft(item),
-            fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
+            fire = { ...options, halfAction: true, ...(left !== null ? { shotsRemaining: left } : {}) };
           return this.useLimitedAbility(
             halfUse,
             async () => {
