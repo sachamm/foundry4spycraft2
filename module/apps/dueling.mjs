@@ -68,10 +68,17 @@ export async function shiftCount(message, actor, amount, flag, label) {
   });
 }
 
-const aimsOwnCount = data =>
-  data.flag === "aimCount" &&
-  data.amount === 1 &&
-  globalThis.game?.messages?.get?.(data.messageId)?.flags?.spycraft2?.aimReceipt === true;
+// Only a +1 for the very character the Aim card is about, which describe() has checked the requester owns.
+const aimsOwnCount = data => {
+  const card = globalThis.game?.messages?.get?.(data.messageId)?.flags?.spycraft2;
+  return (
+    data.flag === "aimCount" &&
+    data.amount === 1 &&
+    card?.aimReceipt === true &&
+    typeof card.actorUuid === "string" &&
+    data.actorUuid === card.actorUuid
+  );
+};
 
 registerRelay("recordCountShift", {
   // Aim's own +1 from its receipt card is recorded without an Allow card; the GC can still review it there.
@@ -85,13 +92,16 @@ registerRelay("recordCountShift", {
     const actor = source?.actorUuid ? await fromUuid(source.actorUuid) : null;
     if (
       !actor?.testUserPermission(user, "OWNER") ||
+      // The character changed is the one the card is about, never another named in the request.
+      data.actorUuid !== source.actorUuid ||
       !COUNT_FLAGS.includes(data.flag) ||
       data.flag === "duelingMastery" ||
       !Number.isSafeInteger(data.amount) ||
       !data.amount
     )
       throw Error(loc`Only the triggering character's player may request this reviewed Count modifier.`);
-    if (aimsOwnCount(data)) return null;
+    // The player's own Aim card: posted by the requester, about their character.
+    if (aimsOwnCount(data) && (message.author?.id ?? message.user?.id) === user.id) return null;
     return loc`${esc(user.name)} requests ${esc(data.label)}: Count ${Number(data.amount)}. Verify this trigger and record it for the end of its round?`;
   },
   async run(data) {
