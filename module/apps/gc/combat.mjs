@@ -1629,6 +1629,9 @@ export async function triggerReadied(combatant) {
     await combatant.update({ "flags.spycraft2.readied": readied });
     return result;
   }
+  // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
+  // (a readied Reload, say) without the sheet refusing it as off-turn.
+  await combatant.update({ "flags.spycraft2.readiedTriggered": { round: combat.round, turn: combat.turn } });
   // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
   // again, its turn is marked as used up so the tracker and console show nothing left to do.
   const again = acted && !hasActed(combatant) && combat.combatant?.id !== combatant.id;

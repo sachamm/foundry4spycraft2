@@ -378,6 +378,9 @@ export function offTurnReloadReason(actor) {
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return "";
   const own = combat.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
   if (own?.flags?.spycraft2?.readied) return "";
+  // A readied action the GC has just triggered is taken during this turn.
+  const triggered = own?.flags?.spycraft2?.readiedTriggered;
+  if (triggered && triggered.round === combat.round && triggered.turn === combat.turn) return "";
   return loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
 }
 /** Off the player's own turn an attack is a readied action or the GC's call: the button says so. */
