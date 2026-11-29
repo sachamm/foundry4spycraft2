@@ -1379,6 +1379,8 @@ export async function delayCombatant(combatant, counts = null) {
         )
       ],
       validate: values => {
+        if (values.count === null || values.count === undefined || String(values.count).trim() === "")
+          return loc`Enter the Count to act on, from ${floor} to ${now - 1}.`;
         const steps = stepsFor(values);
         if (!Number.isSafeInteger(steps) || steps < 1) return loc`Choose a Count below ${now}.`;
         return fluidEventRefusal(combatant, "delay", { times: steps });

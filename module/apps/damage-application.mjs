@@ -197,7 +197,11 @@ export function defenseVisibleToPlayers() {
 export function targetLabel(actor) {
   const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
   const name = token?.name || actor.name;
-  const onScene = !!actor.token || (actor.getActiveTokens?.().length ?? 0) > 0;
+  // The scene's token records count too: a card drawn before the canvas is ready (a reload) has no live tokens yet.
+  const onScene =
+    !!actor.token ||
+    (actor.getActiveTokens?.().length ?? 0) > 0 ||
+    !!globalThis.game?.scenes?.viewed?.tokens?.some?.(token => token.actorId === actor.id);
   return onScene || actor.type === "vehicle" ? name : loc`${name} (not on the scene)`;
 }
 
