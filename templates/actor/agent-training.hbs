@@ -59,7 +59,7 @@
         <thead><tr><th></th><th>{{localize "SPYCRAFT.Proficient"}}</th><th>{{localize "SPYCRAFT.Forte"}}</th></tr></thead>
         <tbody>
         {{#each proficiencies}}
-          <tr><th>{{label}}{{#if hint}} <span class="tag" data-tooltip="{{localize 'SPYCRAFT.ProficiencyHint'}}">x</span>{{/if}}{{#if unpaid}} <span class="sc2-uses track-over" data-tooltip="{{unpaidTip}}">{{unpaidLabel}}</span>{{/if}}</th>
+          <tr><th>{{label}}{{#if hint}} <span class="tag" data-tooltip="{{localize 'SPYCRAFT.ProficiencyHint'}}">{{localize "SPYCRAFT.ProficiencyGranted"}}</span>{{/if}}{{#if unpaid}} <span class="sc2-uses track-over" data-tooltip="{{unpaidTip}}">{{unpaidLabel}}</span>{{/if}}</th>
             <td><input type="checkbox" name="system.proficiencies.{{key}}.proficient" {{checked shownProficient}} {{#if granted}}disabled{{/if}}{{#if unpaidProficiency}} aria-invalid="true" aria-description="{{unpaidTip}}"{{/if}} /></td>
             <td><input type="checkbox" name="system.proficiencies.{{key}}.forte" {{checked shownForte}} {{#if forteGranted}}disabled{{/if}}{{#if unpaidForte}} aria-invalid="true" aria-description="{{unpaidTip}}"{{/if}} /></td></tr>
         {{/each}}

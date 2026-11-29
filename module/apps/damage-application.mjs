@@ -644,20 +644,24 @@ rollPipeline.register({
         });
       }
       const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-      if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits)
+      if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits) {
+        const threatOpen = threatStillOpen(check, actor, rolled);
         controls.push({
           label: loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`,
           placement: "card",
-          emphasis: "primary",
-          run: () =>
-            actor.rollDamage(weapon, {
+          ...(threatOpen ? {} : { emphasis: "primary" }),
+          run: async () => {
+            if (threatOpen && !(await confirmGiveUpThreat())) return null;
+            return actor.rollDamage(weapon, {
               sourceAttack: {
                 uuid: message.uuid,
                 targetUuid: pending.basis.targetUuid,
                 ranged: check.attackContext?.ranged === true
               }
-            })
+            });
+          }
         });
+      }
       return controls.length ? controls : null;
     }
     if (user?.isGM && check.attackResolution?.hit)
@@ -789,12 +793,16 @@ rollPipeline.register({
       // Once every hit has its damage card, rolling damage is no longer the card's next step.
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
       if (rolled >= Math.max(1, resolution.hits || 1)) return controls.length ? controls : null;
+      // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
+      // the critical up.
+      const threatOpen = threatStillOpen(check, actor, rolled);
       controls.push({
         label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
-        ...(rolled < Math.max(1, resolution.hits || 1) ? { emphasis: "primary" } : {}),
-        run: () =>
-          actor.rollDamage(weapon, {
+        ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
+        run: async () => {
+          if (threatOpen && !(await confirmGiveUpThreat())) return null;
+          return actor.rollDamage(weapon, {
             // Vehicles are not character targets of a damage roll; they are picked again when the damage is applied.
             ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
             sourceAttack: {
@@ -802,32 +810,68 @@ rollPipeline.register({
               targetUuid: resolution.targetUuid,
               ranged: check.attackContext?.ranged === true
             }
-          })
+          });
+        }
       });
     }
     return controls.length ? controls : null;
   }
 });
 
+/** An agent's confirmed threat not yet activated or declined, with no damage rolled for the attack yet. */
+function threatStillOpen(check, actor, rolled) {
+  return (
+    check.threatConfirmed === true &&
+    !check.criticalSuccess &&
+    !check.criticalDeclined &&
+    actor.type === "agent" &&
+    rolled === 0
+  );
+}
+
+/** Asks before a damage roll gives up an open threat; true goes ahead. */
+async function confirmGiveUpThreat() {
+  return !!(await systemDialog.confirm({
+    window: { title: loc`Roll damage` },
+    content: `<p>${loc`This attack threatened a critical hit. Rolling damage now gives the critical up. Roll damage anyway?`}</p>`,
+    yes: { label: loc`Roll damage` },
+    no: { label: loc`Back to the card`, default: true },
+    rejectClose: false
+  }));
+}
+
 /**
- * The damage-roll options for this weapon's newest attack card when it hit and still waits for damage, else null: a
- * damage roll from the sheet then answers that hit, as the card's own Roll damage does.
+ * The damage-roll options for this weapon's one hit in the character's current fight that still waits for damage,
+ * else null: a damage roll from the sheet then answers that hit, as the card's own Roll damage does. Only an unsettled
+ * hit from the fight now running counts; with none, or with several to choose between, the roll stands alone.
  */
 export function waitingHitDamage(actor, weapon, messages = globalThis.game?.messages ?? []) {
   if (!actor || !weapon) return null;
-  const recent = [...messages].slice(-40).reverse();
-  const message = recent.find(
-    m =>
-      m.flags?.spycraft2?.checkKind === "attack" &&
-      m.flags.spycraft2.actorUuid === actor.uuid &&
-      m.flags.spycraft2.weaponUuid === weapon.uuid
-  );
-  const check = message?.flags?.spycraft2,
-    resolution = check?.attackResolution;
-  if (!resolution?.hit || check.successConfirmed !== true || check.superseded || check.attackContext?.pummel)
-    return null;
-  const rolled = damageHitCount(actor, message) ?? damageCardsFor(message, messages);
-  if (rolled >= Math.max(1, resolution.hits || 1)) return null;
+  const fight = countContextFor(actor);
+  if (!fight) return null;
+  const list = [...messages];
+  const waiting = list.filter(m => {
+    const check = m.flags?.spycraft2,
+      resolution = check?.attackResolution;
+    if (
+      check?.checkKind !== "attack" ||
+      check.actorUuid !== actor.uuid ||
+      check.weaponUuid !== weapon.uuid ||
+      check.countContext?.combatUuid !== fight.combatUuid ||
+      !resolution?.hit ||
+      check.successConfirmed !== true ||
+      check.superseded ||
+      check.resolved ||
+      check.attackContext?.pummel
+    )
+      return false;
+    const rolled = damageHitCount(actor, m) ?? damageCardsFor(m, list);
+    return rolled < Math.max(1, resolution.hits || 1);
+  });
+  if (waiting.length !== 1) return null;
+  const message = waiting[0],
+    check = message.flags.spycraft2,
+    resolution = check.attackResolution;
   const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
   return {
     ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
@@ -835,7 +879,8 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
       uuid: message.uuid,
       targetUuid: resolution.targetUuid,
       ranged: check.attackContext?.ranged === true
-    }
+    },
+    targetName: resolution.targetName || target?.name || ""
   };
 }
 
@@ -1168,7 +1213,26 @@ export async function applyDamage(message, options = {}) {
       reachable = uuid => gcHere || game.user?.isGM || ordered.find(a => a.uuid === uuid)?.isOwner === true,
       // A target this card already damaged is not chosen again for "Apply to another target".
       done = new Set(applied.map(entry => entry?.targetUuid)),
-      selected = named && named !== roller && reachable(named) && !done.has(named) ? named : "";
+      // After a cover review only the protected target and the character recorded as cover can take this card's
+      // damage: the others are listed but switched off, rather than refused once the dialog has closed.
+      coverRefusal = uuid => {
+        if (!attack?.coverAwaiting) return "";
+        try {
+          coverDamageDelivery(attack, message.uuid, rolled, uuid);
+          return "";
+        } catch (error) {
+          return error.message || loc`Not a target of this cover review`;
+        }
+      },
+      coverAllowed = uuid => !coverRefusal(uuid),
+      // The character recorded as cover is the likelier next target once the protected one has had its share.
+      coverContact = attack?.coverAwaiting?.criticalActorUuid ?? "",
+      preferred =
+        coverProtected && done.has(coverProtected) && coverContact && !done.has(coverContact) ? coverContact : named,
+      selected =
+        preferred && preferred !== roller && reachable(preferred) && !done.has(preferred) && coverAllowed(preferred)
+          ? preferred
+          : "";
     // The miss warning follows the chosen target, so it is worked out for each one offered.
     const missNotes = {};
     for (const actor of ordered)
@@ -1216,19 +1280,28 @@ export async function applyDamage(message, options = {}) {
         follow();
       },
       // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
-      validate: values => (values.targetUuid ? "" : loc`Choose a target.`),
+      // Said in the dialog, never by the browser's own bubble.
+      validate: values =>
+        !values.targetUuid
+          ? loc`Choose a target.`
+          : !Number.isSafeInteger(Number(values.damage)) || Number(values.damage) < 0 || values.damage === ""
+            ? loc`Enter the damage as a whole number of 0 or more.`
+            : "",
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,
         selected,
         actor =>
-          actor.isOwner
-            ? targetLabel(actor)
-            : gcHere
-              ? loc`${targetLabel(actor)} (sent to the GC)`
-              : loc`${targetLabel(actor)} (needs the GC online)`,
-        actor => !actor.isOwner && !gcHere
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" required /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+          attack?.coverAwaiting && !coverAllowed(actor.uuid)
+            ? loc`${targetLabel(actor)} (not part of this cover review)`
+            : actor.isOwner || game.user?.isGM
+              ? targetLabel(actor)
+              : gcHere
+                ? loc`${targetLabel(actor)} (sent to the GC)`
+                : loc`${targetLabel(actor)} (needs the GC online)`,
+        actor =>
+          (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };

@@ -60,9 +60,10 @@ const canReadSource = actor =>
  */
 export async function checkIncomingDefense(actor, known = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
-  known = { ...known, laserAttack: known.damageType === "laser" };
+  known = { ...known, laserAttack: known.damageType === "laser" || known.laser === true };
+  // One box for laser damage: the plan reads it both as the damage type and as the dodge rule.
   const fields = {
-    laserAttack: loc`This attack inflicts laser damage`,
+    laserAttack: loc`This attack deals laser damage (dodge bonuses do not count)`,
     coupDeGraceException: loc`The GC confirms a character option permits Coup de Grace without helplessness`,
     ranged: loc`This is a ranged attack`,
     flatFooted: loc`The character is flat-footed against this attack`,
@@ -70,8 +71,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     flanked: loc`The attackers otherwise meet the flanking requirements`,
     securityDevice: loc`The attack is made by a security device`,
     adjacent: loc`The attacker is adjacent`,
-    withinMeleeRange: loc`The attacker is within Melee Range`,
-    laser: loc`The attack deals laser damage, which ignores dodge bonuses`
+    withinMeleeRange: loc`The attacker is within Melee Range`
   };
   const esc = foundry.utils.escapeHTML,
     sources = new Map(),
@@ -264,6 +264,7 @@ export async function checkIncomingDefense(actor, known = {}) {
       attackerProficiency:
         source?.weapon?.system?.proficiency || input.attackerProficiency || known.attackerProficiency || "",
       ...Object.fromEntries(Object.keys(fields).map(k => [k, input[k] === true])),
+      laser: input.laserAttack === true,
       invisibleAttacker: input.invisibleAttacker === true || ghostCover?.invisible === true,
       coupDeGraceExceptionSource: input.coupDeGraceExceptionSource ?? ""
     });

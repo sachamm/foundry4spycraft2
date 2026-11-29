@@ -95,6 +95,20 @@ export function rememberSheetPlacement(kind, position, storage = globalThis.loca
   }
 }
 
+/**
+ * A sheet that is not minimised but measures no more than its header (a restore that lost its size) is given a usable
+ * height again: the one this user last kept, or the default.
+ */
+export function repairCollapsedSheet(app, kind, storage = globalThis.localStorage) {
+  const height = Number(app?.position?.height);
+  if (!app || app.minimized || !Number.isFinite(height) || height >= 200) return false;
+  const kept = keptPlacement(kind, storage);
+  const want = Number.isFinite(kept?.height) && kept.height >= MIN_KEPT_HEIGHT ? kept.height : 760;
+  const room = globalThis.window?.innerHeight ?? want;
+  app.setPosition?.({ height: Math.max(360, Math.min(want, room - GAP * 2)) });
+  return true;
+}
+
 function keptPlacement(kind, storage = globalThis.localStorage) {
   try {
     return JSON.parse(storage?.getItem(STORE(kind)) ?? "null");

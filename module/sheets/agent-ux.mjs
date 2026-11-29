@@ -380,8 +380,13 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
   if (active) return { available: true, active: loc`Defense +${active.bonus} through round ${active.lastRound}` };
   if (!combat?.started || !combatant)
     return { available: false, reason: loc`Not now: a Defense boost is declared at the start of a combat round.` };
-  // Once the round's first turn has passed, the round's start is over (p.62).
-  if (Number(combat.turn) > 0)
+  // Once the round's first turn has passed, or the first combatant has spent an action, the round's start is over
+  // (p.62).
+  const first = combat.turn === 0 ? combat.combatant : null,
+    // The same reading as the turn's action budget: a record from another round counts as nothing spent.
+    record = first?.flags?.spycraft2?.actions,
+    spent = !!record && record.round === combat.round && Number(record.used) > 0;
+  if (Number(combat.turn) > 0 || spent)
     return {
       available: false,
       reason: loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`

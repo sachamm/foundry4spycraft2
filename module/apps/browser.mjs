@@ -439,7 +439,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
               addLabel:
                 this.itemType === "class"
                   ? game.i18n.format("SPYCRAFT.Browser.AddLevelIn", { name: e.name })
-                  : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
+                  : // Something that cannot be taken twice says it is already on the agent.
+                    UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)
+                    ? loc`Already on ${this.actor?.name ?? loc`this agent`}`
+                    : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
             }
           : {}),
         qualified: check.ok,
@@ -636,6 +639,23 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       this.actor.items.some(i => i.type === doc.type && i.name.toLowerCase() === doc.name.toLowerCase())
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
+    }
+    // A feat whose prerequisites are not met is asked about before it goes on the sheet, not flagged afterwards.
+    if (doc.type === "feat") {
+      const row = this.element?.querySelector?.(`.browser-list [data-uuid="${CSS.escape(doc.uuid)}"]`);
+      if (row?.classList.contains("unqualified")) {
+        const unmet = row.querySelector(".prereq")?.dataset.tooltip ?? "";
+        // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
+        const { systemDialog } = await import("./dialog-theme.mjs");
+        const go = await systemDialog.confirm({
+          window: { title: loc`Prerequisites not met` },
+          content: `<p>${foundry.utils.escapeHTML(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`)}</p><p>${loc`Add it anyway? The sheet will flag it until they are met or the GC allows it.`}</p>`,
+          yes: { label: loc`Add anyway` },
+          no: { label: loc`Cancel`, default: true },
+          rejectClose: false
+        });
+        if (!go) return null;
+      }
     }
     if (doc.type === "class") {
       const added = await this.actor.addClassLevel(doc);

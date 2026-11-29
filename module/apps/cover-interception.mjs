@@ -255,8 +255,28 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
       window: { title: loc`Cover saves and penetrating damage` },
       position: { width: 560 },
       rejectClose: false,
-      render: (event, dialog) =>
-        holdUntilValid(dialog?.element ?? event?.target, values => {
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        // A shot the cover stopped has nothing left: its amount is 0 and locked, and an amount typed for a
+        // penetrating shot comes back if the outcome is switched back.
+        for (const select of root?.querySelectorAll?.('select[name^="result"]') ?? []) {
+          const amount = root.querySelector(`input[name="remaining${select.name.slice(6)}"]`);
+          if (!amount) continue;
+          let draft = amount.value;
+          const follow = () => {
+            if (select.value === "held") {
+              if (!amount.readOnly) draft = amount.value;
+              amount.value = "0";
+              amount.readOnly = true;
+            } else if (amount.readOnly) {
+              amount.readOnly = false;
+              amount.value = draft === "0" ? "" : draft;
+            }
+          };
+          select.addEventListener("change", follow);
+          follow();
+        }
+        return holdUntilValid(root, values => {
           // A shot through the cover needs the damage left typed in: 0 is never assumed for it.
           for (const row of originals)
             if (
@@ -277,13 +297,14 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
           } catch (error) {
             return error.message;
           }
-        }),
+        });
+      },
       ok: { label: loc`Record cover results` },
       content: `<div class="spycraft2-roll-options"><p>${loc`Use the original damage shown for each shot. Record cover contacts in physical order, Damage save results, penetration and damage remaining. Special-character cover uses its Constitution score for its Damage save (p.345); scenery and items use p.224. Record damage to the cover separately, or apply the original card to its recorded first contact after this review.`}</p>${originals
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
-          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
+          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item or scenery cover: Damage save DC ${damageSaveDC(row.originalDamage)} before DR, adjusted for AP, Strength, blast and criticals (p.224). A special character uses Constitution (p.345).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
         })
         .join(
           ""
