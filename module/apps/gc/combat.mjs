@@ -1419,6 +1419,23 @@ async function quickFluidEvent(combatant, id, input, label) {
   }
 }
 
+/** Why this combatant cannot Delay at all right now, or "": shown on the Console's Delay button before a press. */
+export function delayUnavailable(combatant) {
+  if (!combatant) return "";
+  try {
+    if (hasActed(combatant))
+      return loc`${combatant.name} has already acted this round. To move its Count anyway, use Fluid initiative event.`;
+    const now = combatant.initiative ?? 0;
+    for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
+      if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return "";
+    return (
+      fluidEventRefusal(combatant, "delay", { times: 1 }) || loc`${combatant.name} cannot Delay any lower this round.`
+    );
+  } catch {
+    return "";
+  }
+}
+
 /** Delay by a number of Counts; with no number, ask for one. */
 export async function delayCombatant(combatant, counts = null) {
   if (!combatant) return null;

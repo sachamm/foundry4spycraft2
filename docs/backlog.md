@@ -82,7 +82,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-308 | Duplicate NPCs share one name in the tracker, cards and pickers; give each a stable label | XG16-02 | S | live |
 | B-309 | The Console's per-card Apply button gives no amount or toast, and moves the fixed buttons down a row | DS17-02, DS17-07 | S | live |
 | B-310 | An NPC with Autofire Basics pays a full action for Cover Fire from the Console, with no half-action question | XG16-01 | S | live |
-| B-311 | The Console's Delay stays enabled at the lowest Count and refuses only by toast | XP17-09 | XS | live |
 | B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |
 | B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 

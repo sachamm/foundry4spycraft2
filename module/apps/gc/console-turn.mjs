@@ -19,6 +19,7 @@ import { appliedDamageEntries } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
   combatantLabels,
+  delayUnavailable,
   halfActionsLeft,
   halfActionsSpent,
   jointCount,
@@ -170,6 +171,8 @@ export function actingBlock(combat) {
     conditions: conditionNames(actor).join(", "),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
+    // Delay is off, with its reason, when no lower Count is left to reach this round.
+    delayOut: defeated ? "" : delayUnavailable(combatant),
     halfActions: defeated
       ? loc`Defeated: pass the turn`
       : left === 1
