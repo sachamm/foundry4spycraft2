@@ -222,6 +222,17 @@ export async function originalCoverDamage(message, attacker) {
 }
 
 /** GC records actual saves and remaining damage; the saved original dice are never evaluated again. */
+/** The note a cover row records: the GC's own words, or, left empty, what the GC chose. */
+function coverRowNote(values, index) {
+  const typed = String(values[`note${index}`] ?? "").trim();
+  if (typed) return typed;
+  const result = values[`result${index}`];
+  if (result === "held") return loc`Cover stopped the shot (no further record).`;
+  if (result === "penetrated")
+    return loc`Shot penetrated the cover, ${Number(values[`remaining${index}`]) || 0} damage left (no further record).`;
+  return "";
+}
+
 export async function reviewCoverSaves(message, attacker, { input } = {}) {
   requireGC();
   const pending = structuredClone(checkOf(message).coverAwaiting),
@@ -238,7 +249,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
           row.index <= pending.basis.directHits
             ? Math.max(0, row.originalDamage)
             : Number(values[`remaining${row.index}`]),
-        note: row.index <= pending.basis.directHits ? "" : values[`note${row.index}`]
+        note: row.index <= pending.basis.directHits ? "" : coverRowNote(values, row.index)
       }));
     input = await systemDialog.input({
       window: { title: loc`Cover saves and penetrating damage` },
@@ -276,15 +287,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
     remainingDamage:
       row.index <= pending.basis.directHits ? Math.max(0, row.originalDamage) : Number(input[`remaining${row.index}`]),
     // The record is optional for the GC: left empty, it says what the GC chose.
-    note:
-      row.index <= pending.basis.directHits
-        ? ""
-        : String(input[`note${row.index}`] ?? "").trim() ||
-          (input[`result${row.index}`] === "held"
-            ? loc`Cover stopped the shot (no further record).`
-            : input[`result${row.index}`] === "penetrated"
-              ? loc`Shot penetrated the cover, ${Number(input[`remaining${row.index}`]) || 0} damage left (no further record).`
-              : "")
+    note: row.index <= pending.basis.directHits ? "" : coverRowNote(input, row.index)
   }));
   const record = coverInterceptionPlan(pending.basis, rows, { id: pending.id, confirmed: input.confirmed === true });
   if (coveredAttackOutcome(record).needsCoverReview.length)
