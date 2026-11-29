@@ -8,6 +8,7 @@ import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
 import { clockYear } from "./game-clock.mjs";
 import { enhanceTooltips } from "./ui-tooltips.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -639,6 +640,21 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       this.actor.items.some(i => i.type === doc.type && i.name.toLowerCase() === doc.name.toLowerCase())
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
+    }
+    // A feat whose prerequisites are not met is asked about before it goes on the sheet, not flagged afterwards.
+    if (doc.type === "feat") {
+      const row = this.element?.querySelector?.(`.browser-list [data-uuid="${CSS.escape(doc.uuid)}"]`);
+      if (row?.classList.contains("unqualified")) {
+        const unmet = row.querySelector(".prereq")?.dataset.tooltip ?? "";
+        const go = await systemDialog.confirm({
+          window: { title: loc`Prerequisites not met` },
+          content: `<p>${foundry.utils.escapeHTML(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`)}</p><p>${loc`Add it anyway? The sheet will flag it until they are met or the GC allows it.`}</p>`,
+          yes: { label: loc`Add anyway` },
+          no: { label: loc`Cancel`, default: true },
+          rejectClose: false
+        });
+        if (!go) return null;
+      }
     }
     if (doc.type === "class") {
       const added = await this.actor.addClassLevel(doc);
