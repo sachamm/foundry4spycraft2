@@ -68,6 +68,15 @@ async function whisperTargetRole(role, threat) {
   }
 }
 
+// A player's attack at a villain: the active GC's client tells the GC alone what the role does to it.
+globalThis.Hooks?.on?.("createChatMessage", message => {
+  const check = message?.flags?.spycraft2;
+  const role = check?.checkKind === "attack" ? check.attackContext?.targetRole : null;
+  if (!role || !globalThis.game?.user?.isGM || game.users?.activeGM?.id !== game.user.id) return;
+  if (!message.author || message.author.isGM) return;
+  whisperTargetRole(role, check.threat ?? check.attackContext?.threat);
+});
+
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
 function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
   return game.user?.isGM ? reachProblem(actor, item, options, targetActorUuid) : "";
@@ -700,7 +709,8 @@ export const ActorAttackRolls = Base =>
         }
       );
       // A villain role is the GC's knowledge: the note goes to the GC alone (pp.447–448).
-      if (message && targetRole) await whisperTargetRole(targetRole, atk.threat);
+      // A player's own client would see the whisper it writes: the GC's client posts it for a player's attack.
+      if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
       if (message && shotsFired) await spendWeaponShots(item, shotsFired);
       return message;
     }

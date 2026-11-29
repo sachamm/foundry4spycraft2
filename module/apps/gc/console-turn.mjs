@@ -334,7 +334,14 @@ export function pendingAttackOf(combatant) {
     // Only a weapon hit has damage to roll from its card (a pummel does not).
     const check = card.flags.spycraft2;
     // A card Finished by hand, or whose weapon is gone (it offers no Roll damage), has nothing left to roll here.
-    if (resolution?.hit !== true || check.resolved || !check.weaponUuid || check.attackContext?.pummel) return false;
+    // A shot that struck the cover still rolls its damage against the cover.
+    if (
+      (resolution?.hit !== true && resolution?.hitsCover !== true) ||
+      check.resolved ||
+      !check.weaponUuid ||
+      check.attackContext?.pummel
+    )
+      return false;
     if (!globalThis.fromUuidSync?.(check.weaponUuid)) return false;
     const actor = globalThis.fromUuidSync?.(card.flags.spycraft2.actorUuid ?? "") ?? combatant?.actor;
     let rolled = null;

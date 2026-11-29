@@ -526,15 +526,20 @@ export function coverOnResolution(value) {
 }
 
 /** ": hit" or ": miss" for an attack card's total against a Defense, or "" when it cannot be told yet. */
-export function standingAgainst(check, defense, attacker) {
+export function standingAgainst(check, defense, attacker, uncovered = null) {
   try {
-    const outcome = attackOutcome({
-      total: check.effectiveTotal,
-      defense,
-      fireAction: check.attackContext?.fireAction ?? null,
-      feats: attacker?.system?.activeFeatNames ?? []
-    });
-    return outcome.hit ? loc`: hit` : loc`: miss`;
+    const against = value =>
+      attackOutcome({
+        total: check.effectiveTotal,
+        defense: value,
+        fireAction: check.attackContext?.fireAction ?? null,
+        feats: attacker?.system?.activeFeatNames ?? []
+      });
+    const outcome = against(defense);
+    if (outcome.hit) return loc`: hit`;
+    // Short of the cover's bonus but past the Defense itself: the shot strikes the cover.
+    if (Number.isFinite(uncovered) && uncovered < defense && against(uncovered).hit) return loc`: hits the cover`;
+    return loc`: miss`;
   } catch {
     return "";
   }
@@ -709,7 +714,7 @@ rollPipeline.register({
             grade >= 4
               ? loc`Resolve vs Defense ${known.defense} + total cover`
               : bonus
-                ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
                 : loc`Resolve vs Defense ${known.defense}${standingAgainst(check, against, actor)}`;
         controls.push({
           // The viewer can already read this Defense, so the button says how the roll stands against it.
@@ -718,7 +723,7 @@ rollPipeline.register({
             grade >= 4
               ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
               : bonus
-                ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
                 : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
           emphasis: "primary",
