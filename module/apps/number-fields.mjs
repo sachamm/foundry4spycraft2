@@ -1,7 +1,7 @@
 /**
  * Number boxes on the system's sheets and dialogs.
  *
- * A click into a number box selects its value, so typing replaces it ("4", not "40" after the caret lands before
+ * A click into a number box, or a dialog opening on one, selects its value, so typing replaces it ("4", not "40" after the caret lands before
  * the 0). A mouse wheel over a focused box scrolls the window instead of nudging the number by one.
  */
 const SCOPE = ".spycraft2, .sc2-card";
@@ -32,8 +32,15 @@ export function installNumberFieldHooks(doc = globalThis.document) {
   doc.addEventListener(
     "focusin",
     event => {
+      // Clicked, or first focused in a dialog (which opens on its field): typing replaces the value. A sheet's redraw
+      // that hands the focus back to the box being typed in is left alone.
       const box = numberBox(event.target);
-      if (box && box === clicked) box.select?.();
+      if (!box) return;
+      const firstInDialog = !!box.closest(".sc2-dialog, dialog") && !box.dataset.sc2Selected;
+      if (box === clicked || firstInDialog) {
+        box.dataset.sc2Selected = "true";
+        box.select?.();
+      }
     },
     true
   );
