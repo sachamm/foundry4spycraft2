@@ -115,11 +115,18 @@ export async function actingOutcome(actor, step) {
   return settle(actor);
 }
 
+// A readied mark from an earlier round has lapsed (an Undo can restore one), so it is not offered or shown.
+const liveReadied = (readied, combat) =>
+  !!readied && (!Number.isFinite(readied.round) || !Number.isFinite(combat?.round) || readied.round === combat.round);
+
 /** Combatants holding a readied action, with what sets it off, for the console's "triggered" buttons. */
 export function readiedRows(combat) {
   const labels = combatantLabels(combat);
   return [...(combat?.turns ?? [])]
-    .filter(combatant => combatant.flags?.spycraft2?.readied && !combatant.isDefeated && combatant.isOwner !== false)
+    .filter(
+      combatant =>
+        liveReadied(combatant.flags?.spycraft2?.readied, combat) && !combatant.isDefeated && combatant.isOwner !== false
+    )
     .map(combatant => {
       const name = labels.get(combatant.id) ?? combatant.name,
         trigger = combatant.flags.spycraft2.readied.trigger ?? "";
@@ -337,7 +344,7 @@ export function combatRows(combat) {
       said.add(text.toLocaleLowerCase());
       tags.push({ text, tone: "warn" });
     }
-    const readied = combatant.flags?.spycraft2?.readied;
+    const readied = liveReadied(combatant.flags?.spycraft2?.readied, combat) ? combatant.flags.spycraft2.readied : null;
     // The tag stays short; the trigger itself is its tooltip, so a long one never squeezes the name.
     if (readied) tags.push({ text: loc`readied`, tone: "muted", ...(readied.trigger ? { tip: readied.trigger } : {}) });
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });

@@ -710,16 +710,26 @@ export function applyEndOfRound(combat, endedRound) {
   // Queued with the dramatic-scene doubling, so each reads the Count the other wrote.
   return queueInitiative(() => endOfRoundWork(combat, endedRound));
 }
-async function endOfRoundWork(combat, endedRound) {
-  const lines = [];
-  // A readied action lasts for the round it was readied in: one not set off by its end lapses, and the GC is told.
-  for (const candidate of [...combat.combatants]) {
+/**
+ * A readied action lasts for the round it was readied in, whatever the initiative mode: one not set off by the end
+ * of its round lapses, and the table is told. A hidden combatant's lapse goes to the GC only.
+ */
+export async function lapseReadied(combat, endedRound) {
+  const shown = [],
+    hidden = [];
+  for (const candidate of [...(combat?.combatants ?? [])]) {
     const readied = candidate.flags?.spycraft2?.readied;
-    if (!readied || readied.round !== endedRound) continue;
+    if (!readied || readied.round > endedRound) continue;
     await candidate.update({ "flags.spycraft2.readied": null });
     // The trigger itself is not repeated: this note may be read by the whole table.
-    lines.push(loc`${esc(candidate.name)}'s readied action lapsed unused.`);
+    (candidate.hidden ? hidden : shown).push(loc`${esc(candidate.name)}'s readied action lapsed unused.`);
   }
+  if (shown.length) await say(shown.join("<br>"));
+  if (hidden.length) await say(hidden.join("<br>"), { whisper: true });
+  return [...shown, ...hidden];
+}
+async function endOfRoundWork(combat, endedRound) {
+  const lines = [];
   for (const candidate of [...combat.combatants]) {
     await queueResources(
       [candidate.actor],
@@ -1216,6 +1226,13 @@ export function installFluidInitiativeHooks() {
     }
     return turnStart(combat, captured);
   });
+  // Readied actions lapse at every round's end, with or without Fluid initiative.
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (!isLeadGM() || !Object.hasOwn(changed, "round")) return;
+    const previous = combat.previous?.round ?? changed.round - 1;
+    if (!(options?.direction > 0 || changed.round > previous) || previous < 1) return;
+    return lapseReadied(combat, previous);
+  });
   Hooks.on("updateCombat", async (combat, changed, options) => {
     if (!isLeadGM() || !Object.hasOwn(changed, "round") || !setting("fluidInitiative")) return;
     const previous = combat.previous?.round ?? changed.round - 1;
@@ -1450,6 +1467,11 @@ export async function triggerReadied(combatant) {
     at = combat?.combatant?.initiative ?? combatant.initiative;
   const acted = hasActed(combatant),
     readied = combatant.flags?.spycraft2?.readied ?? null;
+  // A readied action from an earlier round has lapsed, even if its mark was restored (Undo) or never cleared.
+  if (readied && Number.isFinite(readied.round) && readied.round !== combat?.round) {
+    await combatant.update({ "flags.spycraft2.readied": null });
+    return refuse(loc`${combatant.name}'s readied action was from round ${readied.round} and has lapsed.`);
+  }
   // The marker comes off before the Count moves and the card posts, so nobody sees a readied action that went off.
   await combatant.update({ "flags.spycraft2.readied": null });
   let result;

@@ -7869,6 +7869,7 @@
    "SRageEndsAfterRoundsExhausted_14etgo5": "{0}’s rage ends after {1} rounds: exhausted for {2} minutes.",
    "SRageEndsAfterRoundsFatigued_04m6sym": "{0}’s rage ends after {1} rounds: fatigued for {2} minutes (Berserker Supremacy).",
    "SReadiedActionLapsedUnused_0gpudq8": "{0}'s readied action lapsed unused.",
+   "SReadiedActionWasFromRound_0ykxwwl": "{0}'s readied action was from round {1} and has lapsed.",
    "SSpecialist_1w91g08": "{0}'s specialist",
    "SToolsReachCaliberSoNo_0pqot5g": "{0}: {1}'s Tools reach Caliber {2}, so no pick may be higher (p.394).",
    "SToolsWeaponsUpToCaliber_0eeg881": "{0}'s Tools: weapons up to Caliber {1}, gear up to {2}, vehicles up to {3}.",
