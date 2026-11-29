@@ -114,6 +114,7 @@ import { useGunslingersEye } from "../apps/gunslinger.mjs";
 import { takeFireTeamSupremacy } from "../apps/team-final-attack.mjs";
 import { declareDuelingBasics } from "../apps/dueling-basics.mjs";
 import { shiftCount } from "../apps/dueling.mjs";
+import { gcAvailable } from "../apps/gc-relay.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { declareFightDefensively, declareIntenseStance } from "../apps/fight-defensively.mjs";
 import { declareSnakeStrike } from "../apps/snake-strike.mjs";
@@ -631,14 +632,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             return null;
           }
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const targetActor = [...(game.user?.targets ?? [])][0]?.actor;
+          const targetToken = [...(game.user?.targets ?? [])][0];
+          const targetActor = targetToken?.actor;
           const targetUuid = targetActor?.uuid;
           const targetName = targetActor?.name ?? "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
-            targetUuid: targetUuid || null
+            targetUuid: targetUuid || null,
+            // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.356).
+            targetAt: targetToken?.document
+              ? {
+                  uuid: targetToken.document.uuid,
+                  x: targetToken.document.x,
+                  y: targetToken.document.y,
+                  elevation: Number(targetToken.document.elevation) || 0
+                }
+              : null
           });
           ui.notifications.info(
             targetName
@@ -649,12 +660,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const context = countContextFor(this.actor);
           if (context) {
             const actor = this.actor;
+            // A player's Count change is set by the GC's client: with none connected, the card keeps a button for it.
+            const away = !game.user?.isGM && !gcAvailable();
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               content: foundry.utils.escapeHTML(
-                targetName
-                  ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
-                  : loc`${actor.name} aims: Initiative Count +1 (p.356).`
+                away
+                  ? targetName
+                    ? loc`${actor.name} aims at ${targetName}. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
+                    : loc`${actor.name} aims. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
+                  : targetName
+                    ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
+                    : loc`${actor.name} aims: Initiative Count +1 (p.356).`
               ),
               flags: {
                 spycraft2: {
@@ -663,11 +680,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   checkKind: "note",
                   actionDiceAllowed: false,
                   countContext: context,
-                  aimReceipt: true
+                  aimReceipt: true,
+                  aimTargetName: targetName,
+                  ...(away ? { aimCountPending: true } : {})
                 }
               }
             })
               .then(async card => {
+                if (away) return;
                 try {
                   await shiftCount(card, actor, 1, "aimCount", loc`Aim`);
                 } catch (error) {
@@ -678,7 +698,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                         targetName
                           ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
                           : loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
-                      )
+                      ),
+                      // The card's button offers it again.
+                      "flags.spycraft2.aimCountPending": true
                     })
                     .catch(() => null);
                   throw error;
@@ -1117,11 +1139,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // A new or unfinished character opens ready for building: Career Level 0, or setup reminders still open before
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
     // An agent in a started fight is being played, whatever reminders are open.
+    const fighting = !!actor.participatingCombat?.started;
     const played =
-      !!actor.flags?.spycraft2?.sessionDiceReset ||
-      !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
-      !!actor.participatingCombat?.started;
-    this._editMode ??= this.isEditable && (sys.level === 0 || (!played && buildSetupGuide(sys.todo).count > 0));
+      !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed || fighting;
+    // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
+    this._editMode ??=
+      this.isEditable && !fighting && (sys.level === 0 || (!played && buildSetupGuide(sys.todo).count > 0));
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
     Object.assign(context, {
@@ -2014,7 +2037,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
           // The redraw can shift the button a little: where it was pressed counts as well as where it is now.
           if (replacement && (inside(replacement.getBoundingClientRect?.(), up) || inside(pressedBox, up)))
-            requestAnimationFrame(() => replacement.isConnected && replacement.click());
+            setTimeout(() => replacement.isConnected && replacement.click(), 0);
         };
         doc.addEventListener("pointerup", release, true);
         doc.addEventListener("pointercancel", cancel, true);
@@ -2245,10 +2268,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return null;
       }
     }
-    return this.actor.rollAttack(
-      item,
-      quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }
-    );
+    // What is left of the player's own turn: a full-action attack (untrained, Autofire) is checked against it once
+    // its dialog has settled the firing mode.
+    const turn =
+      !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
+        ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
+        : {};
+    return this.actor.rollAttack(item, {
+      ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
+      ...turn
+    });
   }
   static #onRollDamage(event, target) {
     return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});
@@ -2282,12 +2311,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (!this.isEditable) return;
     // Pressed while the field just typed in is still saving: the save may finish this step and redraw the sheet. The
     // press then goes to what the button shows after the save, not to the step it showed before.
-    if (this._saving?.size) {
+    // A field typed in but not yet saved counts too: its save can start a moment after the press.
+    const unsaved = () =>
+      (this._editRevision ?? 0) > (this._savedRevision ?? 0) &&
+      (this._failedRevision ?? -1) < (this._editRevision ?? 0);
+    if (this._saving?.size || unsaved()) {
       const primary = target.classList.contains("sc2-primary-action"),
         { tab, order, field } = target.dataset;
+      // Timers rather than animation frames: a sheet in a hidden window gets no frames and would wait for ever.
+      const tick = (ms = 16) => new Promise(resolve => setTimeout(resolve, ms));
+      for (let waited = 0; !this._saving?.size && unsaved() && waited < 600; waited += 25) await tick(25);
       await this.whenSaved();
-      const frame = () => new Promise(resolve => (globalThis.requestAnimationFrame ?? setTimeout)(resolve));
-      for (let tries = 0; tries < 10 && target.isConnected; tries++) await frame();
+      for (let tries = 0; tries < 10 && target.isConnected; tries++) await tick();
       if (!target.isConnected) {
         const same = primary
           ? ".sc2-primary-action"
@@ -2307,6 +2342,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // A step that opens a browser leaves the focus to the browser's search box.
     await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
     if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);
+    // The save's own redraw can land after this step's: if it drops the focus, the step's field gets it back.
+    const doc = this.element?.ownerDocument,
+      wanted = { ...target.dataset };
+    const refocus = () => {
+      if (doc && (!doc.activeElement || doc.activeElement === doc.body) && this.element?.isConnected)
+        focusSetupTask(this.element, wanted);
+    };
+    setTimeout(refocus, 150);
+    setTimeout(refocus, 450);
   }
   static #onSpendActionDie() {
     return this.actor.rollActionDie();

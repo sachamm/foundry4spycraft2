@@ -77,14 +77,8 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-298 | Stepper tiles change height as badges come and go, moving the tabs under the pointer | DS9-04 | XS | live |
 | B-299 | A batch damage apply relayed to the GC reports one outcome; partial and failed targets need their own | G9-02 | M | code |
 | B-300 | The level-up class browser focuses search and no longer lists the owned class first | XG6-16 | S | live |
-| B-301 | A player's Roll damage can show Foundry's raw lock-clash error toast while the roll still goes through | XP10-06 | S | live |
-| B-302 | System cards drawn before the canvas is ready say "not on the scene" and show repair buttons absent live | FV6-02, FV10-03 | S | live |
-| B-303 | Checked Defense reaches the attack card only when its result dialog is closed | FV8-05, N1-09 | M | live |
 | B-304 | Electrical and other typed damage on a standard NPC rolls no Damage save | XG10-06 | M | live |
 | B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
-| B-308 | With no GC, Aim's Count +1 is dropped and never offered again; give it a card button like Called Shot, and list pending Count changes in the Console | XP11-13 | S | live |
-| B-309 | The no-GC Check Defense result is a dozen lines, mostly zeros; show the headline and the non-zero factors (keep the cover and Size lines in view) | DS11-05 | S | live |
-| B-310 | A triggered readied action leaves the Console on the current NPC; it should turn to the readied character | XG9-07, XG11-13 | S | live |
 | B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |
 | B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 

@@ -46,6 +46,8 @@ test("continuing setup enters Edit at the requested skill level and focuses the 
   sheet.changeTab = (tab, group) => visits.push([tab, group]);
   sheet.element = {
     querySelector: selector => {
+      // The skill search and trained filter are checked so a leftover filter cannot hide the field.
+      if ([".skill-search", ".trained-filter"].includes(selector)) return null;
       // A build step is looked up by its pane, which several steps may share a tab with.
       assert.equal(selector, '[data-pane="skills"]');
       return {

@@ -25,7 +25,8 @@ const chatRoots = () => {
 function describePress(button) {
   const id = button.closest?.("[data-message-id]")?.dataset.messageId,
     message = globalThis.game?.messages?.get?.(id),
-    who = message?.speaker?.alias ?? message?.alias ?? loc`the newest card`;
+    alias = message?.speaker?.alias ?? message?.alias,
+    who = alias ? loc`${alias}’s card` : loc`the newest card`;
   return { label: button.textContent?.trim() || loc`its next step`, who };
 }
 
@@ -48,7 +49,7 @@ export function pressNewestCard(selector, { notify = false, mineOnly = false } =
   }
   if (notify) {
     const { label, who } = describePress(button);
-    ui.notifications.info(loc`${label}: ${who}.`);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
   }
   showPressed(button);
   button.click();
@@ -185,7 +186,7 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
       const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
       if (!button) continue;
       const { label } = describePress(button);
-      ui.notifications.info(loc`${label}: ${combatant.name}.`);
+      ui.notifications.info(loc`Pressed “${label}” on ${combatant.name}’s card.`);
       showPressed(button);
       button.click();
       return true;

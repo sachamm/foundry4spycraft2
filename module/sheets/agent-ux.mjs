@@ -201,6 +201,16 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   // A pane is the part of a tab that one build step works in; a tab without panes is its own pane.
   const section = element.querySelector(`[data-pane="${tab}"]`) ?? element.querySelector(`section[data-tab="${tab}"]`);
   if (!section) return;
+  // A skill search left from before would hide the skill this step goes to: the list is shown whole again.
+  if (tab === "skills") {
+    const search = element.querySelector(".skill-search"),
+      trained = element.querySelector(".trained-filter");
+    if (search?.value || trained?.checked) {
+      if (search) search.value = "";
+      if (trained) trained.checked = false;
+      search?.dispatchEvent?.(new Event("input", { bubbles: true }));
+    }
+  }
   const selectors = {
     main: [4, 51].includes(Number(order))
       ? '[name^="originChoice."]'

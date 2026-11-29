@@ -489,7 +489,7 @@ test("the console's next step presses only the acting combatant's newest card an
     cards.pop();
     assert.equal(pressActorCard(guard, "button"), true);
     assert.deepEqual(pressed, ["Roll damage"], "the agent's newer card is passed over");
-    assert.deepEqual(notes, ["Roll damage: Guard (Rook)."]);
+    assert.deepEqual(notes, ["Pressed “Roll damage” on Guard (Rook)’s card."]);
     assert.equal(pressActorCard({ name: "Driver", tokenId: "t5", actor: { id: "driver" } }, "button"), false);
     assert.equal(notes.at(-1), "No card of Driver is waiting for a next step.");
   } finally {

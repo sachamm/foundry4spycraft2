@@ -1115,10 +1115,51 @@ export async function turnStart(combat, combatant) {
   }
 }
 
+/**
+ * Turns that went by while no GC was connected ran no turn start, so flat-footedness that should have ended is still
+ * marked. When the lead GC's client loads, each started fight catches up: in round 1 everyone whose turn has come, and
+ * the acting combatant in any round.
+ */
+export async function catchUpFlatFooted(combat) {
+  if (!combat?.started) return;
+  const turns = combat.turns ?? [];
+  const due = combat.round === 1 ? turns.slice(0, Math.max(0, combat.turn) + 1) : [combat.combatant].filter(Boolean);
+  const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
+  for (const combatant of due) {
+    const actor = combatant?.actor;
+    if (!actor?.statuses?.has?.("flat-footed")) continue;
+    // A turn lost to reeling is not acted, so its flat-footedness stays (see turnStart).
+    const sources = actionsOf(combatant).sources ?? [];
+    if (sources.includes(loc`Reeling`)) continue;
+    // The acting combatant counts only once it has acted: until then a flat-footed mark may be newer than its turn.
+    if (combatant === combat.combatant && !sources.length) continue;
+    if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) continue;
+    try {
+      await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+    } catch {
+      /* supplied by another source: left for the GC */
+    }
+  }
+}
+
 /** Fights whose start has already made everyone flat-footed: the pass runs once per fight. */
 const flatFootedFights = new Set();
 
 export function installFluidInitiativeHooks() {
+  const catchUp = () => {
+    if (!isLeadGM()) return;
+    for (const combat of game.combats ?? []) catchUpFlatFooted(combat).catch(() => null);
+  };
+  if (game.ready) catchUp();
+  else Hooks.once("ready", catchUp);
+  // Becoming fatigued or exhausted in a fight changes the Count at the end of the round (Table 5.2, p.324), recorded
+  // for the round as wound loss is, once the application has gone through. The client that applied it records it.
+  Hooks.on("spycraft2.fatigueApplied", (actor, kind) => {
+    if (!["exhausted", "fatigued"].includes(kind)) return;
+    recordAutomaticFluidEvent(actor, kind)
+      .then(line => line && ui.notifications?.info?.(line))
+      .catch(() => null);
+  });
   // Everyone starts a fight flat-footed unless he joins it deliberately after it begins (p.323).
   // The start is read from the combat's own update, which every client sees: the lead GM marks the fight whoever
   // pressed Begin combat.

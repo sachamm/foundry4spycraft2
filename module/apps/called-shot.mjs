@@ -4,6 +4,7 @@ import { countClaims } from "../documents/actor/count-shifts.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { gcAvailable } from "./gc-relay.mjs";
+import { distanceFeet } from "../rules/map.mjs";
 
 /** Attack cards whose Called Shot Count cost this client has already sent. */
 const sentCalledShots = new Set();
@@ -94,7 +95,60 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   const aim = actor?.getFlag?.("spycraft2", "aim"),
     target = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
   if (!aim || !actor.isOwner || !target || aim.targetUuid) return;
-  await actor.setFlag("spycraft2", "aim", { ...aim, targetUuid: target }).catch(() => null);
+  const token = globalThis.fromUuidSync?.(target)?.getActiveTokens?.()?.[0]?.document;
+  await actor
+    .setFlag("spycraft2", "aim", {
+      ...aim,
+      targetUuid: target,
+      targetAt: token ? { uuid: token.uuid, x: token.x, y: token.y, elevation: Number(token.elevation) || 0 } : null
+    })
+    .catch(() => null);
+});
+// The target moving more than 5 ft. from where it stood ends the Aim (p.356).
+globalThis.Hooks?.on?.("updateToken", (token, changed) => {
+  const moved = token.actor?.uuid;
+  if (!moved || !["x", "y", "elevation"].some(key => key in (changed ?? {}))) return;
+  const grid = token.parent?.grid ?? globalThis.canvas?.grid;
+  const size = grid?.size || 100,
+    feet = grid?.distance || 5;
+  // World actors and the scene's unlinked token actors, whose Aim is kept on the token's own actor.
+  const actors = new Map(
+    [...(globalThis.game?.actors ?? []), ...[...(token.parent?.tokens ?? [])].map(t => t.actor)]
+      .filter(Boolean)
+      .map(a => [a.uuid, a])
+  );
+  for (const actor of actors.values()) {
+    const aim = actor.isOwner ? actor.getFlag?.("spycraft2", "aim") : null;
+    if (!aim?.targetAt || aim.targetUuid !== moved) continue;
+    // The aimed token itself: another token of the same linked actor moving leaves the Aim alone.
+    if (aim.targetAt.uuid && aim.targetAt.uuid !== token.uuid) continue;
+    // One client writes: a player who owns the aimer, or the GC when none is connected.
+    if (globalThis.game.user.isGM && actor.hasPlayerOwner && actor.activeOwner && !actor.activeOwner.isGM) continue;
+    // Counted in squares as the scene counts a diagonal step, as the map's other measurements are.
+    const box = at => ({
+      x: (at.x / size) * feet,
+      y: (at.y / size) * feet,
+      width: feet,
+      height: feet,
+      elevation: Number(at.elevation) || 0
+    });
+    const rule = grid?.diagonals,
+      modes = globalThis.CONST?.GRID_DIAGONALS ?? {};
+    const diagonal =
+      rule === undefined
+        ? "equal"
+        : [modes.ALTERNATING_1, modes.ALTERNATING_2].includes(rule)
+          ? "alternating"
+          : [modes.EXACT, modes.APPROXIMATE].includes(rule)
+            ? "exact"
+            : "equal";
+    const distance = distanceFeet(box(aim.targetAt), box(token), { square: feet, diagonal });
+    if (distance <= 5) continue;
+    actor.unsetFlag("spycraft2", "aim").catch(() => null);
+    globalThis.ui?.notifications?.info?.(
+      loc`${actor.name}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
+    );
+  }
 });
 globalThis.Hooks?.on?.("updateToken", (token, changed, _options, userId) => {
   if (userId !== globalThis.game?.user?.id || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;
@@ -113,9 +167,10 @@ globalThis.Hooks?.on?.("userConnected", user => {
   );
   for (const id of drawn) {
     const message = globalThis.game?.messages?.get?.(id);
+    const card = message?.flags?.spycraft2;
     if (
-      message?.flags?.spycraft2?.calledShotCount === undefined &&
-      message?.flags?.spycraft2?.attackContext?.calledShot
+      (card?.calledShotCount === undefined && card?.attackContext?.calledShot) ||
+      (card?.aimCountPending && !card.aimCount)
     )
       globalThis.ui?.chat?.updateMessage?.(message);
   }

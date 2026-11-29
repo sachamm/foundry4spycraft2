@@ -202,7 +202,11 @@ export function targetLabel(actor) {
   const onScene =
     !!actor.token ||
     (actor.getActiveTokens?.().length ?? 0) > 0 ||
-    !!globalThis.game?.scenes?.viewed?.tokens?.some?.(token => token.actorId === actor.id);
+    [
+      globalThis.game?.scenes?.viewed,
+      globalThis.game?.scenes?.get?.(globalThis.game?.user?.viewedScene),
+      globalThis.game?.scenes?.active
+    ].some(scene => !!scene?.tokens?.some?.(token => token.actorId === actor.id));
   return onScene || actor.type === "vehicle" ? name : loc`${name} (not on the scene)`;
 }
 
@@ -686,7 +690,7 @@ rollPipeline.register({
         const label =
           reported.cover >= 4
             ? loc`Resolve vs checked Defense ${reported.total} (total cover)`
-            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor)}`;
+            : loc`Resolve vs checked Defense ${reported.total}${standingAgainst(check, reported.total, actor, coverBonus ? reported.total - coverBonus : null)}`;
         controls.push({
           label,
           hint: loc`${tokenName(known.actor)}'s player checked Defense ${reported.total} against this attack, cover included`,
@@ -2077,3 +2081,22 @@ export function installCoverLabelRefresh() {
     }
   });
 }
+
+// A card drawn before the canvas was ready (a reload) read the scene without its tokens: once it is, the system's
+// cards in the log are drawn again, so their target lists and repair buttons match the map.
+globalThis.Hooks?.once?.("canvasReady", () => {
+  for (const node of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) {
+    const message = globalThis.game?.messages?.get?.(node.dataset.messageId);
+    if (message?.flags?.spycraft2) globalThis.ui?.chat?.updateMessage?.(message);
+  }
+});
+
+// A damage card counts against its attack card's hits: the attack card is drawn again, so its button moves on to the
+// next hit (or goes) as soon as the damage card posts.
+globalThis.Hooks?.on?.("createChatMessage", message => {
+  const source = message?.flags?.spycraft2?.checkKind === "damage" && message.flags.spycraft2.sourceAttack?.uuid;
+  if (!source) return;
+  const id = String(source).split(".").pop();
+  const attack = globalThis.game?.messages?.get?.(id);
+  if (attack) globalThis.ui?.chat?.updateMessage?.(attack);
+});
