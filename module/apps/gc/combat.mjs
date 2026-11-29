@@ -1128,6 +1128,11 @@ export async function catchUpFlatFooted(combat) {
   for (const combatant of due) {
     const actor = combatant?.actor;
     if (!actor?.statuses?.has?.("flat-footed")) continue;
+    // A turn lost to reeling is not acted, so its flat-footedness stays (see turnStart).
+    const sources = actionsOf(combatant).sources ?? [];
+    if (sources.includes(loc`Reeling`)) continue;
+    // The acting combatant counts only once it has acted: until then a flat-footed mark may be newer than its turn.
+    if (combatant === combat.combatant && !sources.length) continue;
     if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) continue;
     try {
       await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
@@ -1148,13 +1153,9 @@ export function installFluidInitiativeHooks() {
   if (game.ready) catchUp();
   else Hooks.once("ready", catchUp);
   // Becoming fatigued or exhausted in a fight changes the Count at the end of the round (Table 5.2, p.324), recorded
-  // for the round as wound loss is. The client that set the condition records it.
-  Hooks.on("createActiveEffect", (effect, _options, userId) => {
-    if (userId !== game.user?.id) return;
-    const actor = effect.parent;
-    if (!(actor instanceof Actor)) return;
-    const kind = ["exhausted", "fatigued"].find(id => effect.statuses?.has?.(id));
-    if (!kind) return;
+  // for the round as wound loss is, once the application has gone through. The client that applied it records it.
+  Hooks.on("spycraft2.fatigueApplied", (actor, kind) => {
+    if (!["exhausted", "fatigued"].includes(kind)) return;
     recordAutomaticFluidEvent(actor, kind)
       .then(line => line && ui.notifications?.info?.(line))
       .catch(() => null);

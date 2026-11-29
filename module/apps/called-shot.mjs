@@ -106,7 +106,13 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
   const grid = token.parent?.grid ?? globalThis.canvas?.grid;
   const size = grid?.size || 100,
     feet = grid?.distance || 5;
-  for (const actor of globalThis.game?.actors ?? []) {
+  // World actors and the scene's unlinked token actors, whose Aim is kept on the token's own actor.
+  const actors = new Map(
+    [...(globalThis.game?.actors ?? []), ...[...(token.parent?.tokens ?? [])].map(t => t.actor)]
+      .filter(Boolean)
+      .map(a => [a.uuid, a])
+  );
+  for (const actor of actors.values()) {
     const aim = actor.isOwner ? actor.getFlag?.("spycraft2", "aim") : null;
     if (!aim?.targetAt || aim.targetUuid !== moved) continue;
     // One client writes: a player who owns the aimer, or the GC when none is connected.

@@ -730,8 +730,9 @@ export const ActorConditions = Base =>
       }
       const id = input.id ?? foundry.utils.randomID(),
         request = { ...input, id, expectedState: input.expectedState ?? expectedState };
+      let applied = null;
       try {
-        return await queueResources([this], async () => {
+        const result = await queueResources([this], async () => {
           const plan = fatigueApplicationPlan({ ...this.system, ...this.attributeRuleContext }, request);
           if (plan.duplicate) return plan.record;
           const history = foundry.utils.deepClone(this.system.fatigueApplications ?? []),
@@ -759,6 +760,7 @@ export const ActorConditions = Base =>
               "system.fatigueApplications": nextHistory,
               ...(plan.event ? { "system.mentalLeapFatigueEvents": nextEvents } : {})
             });
+            applied = plan.applyStatus;
             return plan.record;
           } catch (error) {
             const failures = [];
@@ -838,6 +840,9 @@ export const ActorConditions = Base =>
             throw error;
           }
         });
+        // Only an application that went through counts toward the round-end Count (Table 5.2).
+        if (applied) globalThis.Hooks?.callAll?.("spycraft2.fatigueApplied", this, applied);
+        return result;
       } catch (error) {
         ui.notifications.warn(error.message);
         throw error;
