@@ -102,7 +102,16 @@ export function targetResponseControls({ message, check, user }) {
       return [
         {
           id: "targetResolved",
-          label: loc`Attack on ${target.name}: resolved`,
+          // The label itself says how it went, since a disabled button's help is easy to miss.
+          label: !check.attackResolution
+            ? loc`Attack on ${target.name}: resolved`
+            : check.attackResolution.hit
+              ? check.attackResolution.hits > 1
+                ? loc`Attack on ${target.name}: hit (${check.attackResolution.hits} shots)`
+                : loc`Attack on ${target.name}: hit`
+              : check.attackResolution.hitsCover
+                ? loc`Attack on ${target.name}: the cover took it`
+                : loc`Attack on ${target.name}: missed`,
           disabled: attackResolutionNote(check) || loc`The attacker has settled this attack.`,
           run: () => null
         }
