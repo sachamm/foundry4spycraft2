@@ -80,16 +80,27 @@ const announcedCard = (within = 60000) =>
 function openDialog() {
   const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
   if (!DialogV2) return null;
-  for (const app of globalThis.foundry.applications.instances?.values?.() ?? [])
-    if (app instanceof DialogV2 && app.rendered) return app;
-  return null;
+  const open = [...(globalThis.foundry.applications.instances?.values?.() ?? [])].filter(
+    app => app instanceof DialogV2 && app.rendered
+  );
+  // The dialog being worked in, else the one on top.
+  const active = globalThis.document?.activeElement;
+  return (
+    open.find(app => app.element?.contains?.(active)) ??
+    open.sort((a, b) => (Number(b.position?.zIndex) || 0) - (Number(a.position?.zIndex) || 0))[0] ??
+    null
+  );
 }
 
 export function pressNextStep(selector) {
   const waiting = openDialog();
   if (waiting) {
     waiting.bringToFront?.();
-    waiting.element?.querySelector?.("input, select, textarea, button")?.focus?.();
+    // Focus already in the dialog stays where it is; otherwise its first field takes it.
+    if (!waiting.element?.contains?.(globalThis.document?.activeElement))
+      waiting.element
+        ?.querySelector?.("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
+        ?.focus?.();
     ui.notifications.info(loc`Finish or close the open dialog first.`);
     return true;
   }

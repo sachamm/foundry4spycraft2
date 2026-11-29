@@ -699,6 +699,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         function () {
           // Total Defense is a full action (p.355): a player with less left this turn is told before the dialog opens.
           const combat = this.actor.participatingCombat;
+          if (!game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid !== this.actor.uuid) {
+            ui.notifications.info(loc`Total Defense is taken on your own turn.`);
+            return null;
+          }
           if (
             !game.user?.isGM &&
             combat?.started &&
@@ -1979,7 +1983,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const primary = button.classList.contains("sc2-primary-action");
         const same = primary
           ? ".sc2-primary-action"
-          : ["tab", "order"]
+          : ["tab", "order", "field"]
               .filter(key => button.dataset[key] !== undefined)
               .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
               .join("");
@@ -2267,8 +2271,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // press then goes to what the button shows after the save, not to the step it showed before.
     if (this._saving?.size) {
       const primary = target.classList.contains("sc2-primary-action"),
-        tab = target.dataset.tab,
-        order = target.dataset.order;
+        { tab, order, field } = target.dataset;
       await this.whenSaved();
       const frame = () => new Promise(resolve => (globalThis.requestAnimationFrame ?? setTimeout)(resolve));
       for (let tries = 0; tries < 10 && target.isConnected; tries++) await frame();
@@ -2277,7 +2280,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           ? ".sc2-primary-action"
           : [
               tab !== undefined ? `[data-tab="${CSS.escape(tab)}"]` : "",
-              order !== undefined ? `[data-order="${CSS.escape(order)}"]` : ""
+              order !== undefined ? `[data-order="${CSS.escape(order)}"]` : "",
+              // One entry of a step (Fix Dexterity) is told from its siblings (Fix Strength) by its field.
+              field !== undefined ? `[data-field="${CSS.escape(field)}"]` : ""
             ].join("");
         const replacement =
           (primary && this.element?.querySelector('.sheet-rail [data-action="setupTask"].sc2-primary-action')) ||

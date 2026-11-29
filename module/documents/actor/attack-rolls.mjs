@@ -212,9 +212,13 @@ export const ActorAttackRolls = Base =>
               aimFlag = this.getFlag?.("spycraft2", "aim"),
               aimFromFlag = !!aimBox && !!aimFlag && aimMarked(aimFlag, game.combat, "");
             const stillAimed = uuid => aimMarked(aimFlag, game.combat, uuid ?? "");
+            let aimOptedOut = false;
+            aimBox?.addEventListener("change", () => {
+              aimOptedOut = !aimBox.checked;
+            });
             root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
-              // Back on the target it was taken at, Aim is ticked again.
-              if (aimFromFlag && aimBox) aimBox.checked = stillAimed(changed.target.value);
+              // Back on the target it was taken at, Aim is ticked again, unless the player unticked it themselves.
+              if (aimFromFlag && aimBox) aimBox.checked = aimOptedOut ? false : stillAimed(changed.target.value);
               // The Reach line follows the target chosen, at once rather than at the next Roll.
               const confirm = root.querySelector("[data-beyond-reach]");
               if (!confirm) return;

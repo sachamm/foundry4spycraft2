@@ -318,7 +318,12 @@ export function pendingAttackOf(combatant) {
   };
   if (
     cards.some(
-      card => live(card) && !card.flags.spycraft2.resolved && card.flags.spycraft2.attackResolution === undefined
+      card =>
+        live(card) &&
+        !card.flags.spycraft2.resolved &&
+        card.flags.spycraft2.attackResolution === undefined &&
+        // A miss confirmed by hand is an outcome too.
+        card.flags.spycraft2.successConfirmed !== false
     )
   )
     return "resolve";
@@ -328,7 +333,9 @@ export function pendingAttackOf(combatant) {
     const resolution = card.flags.spycraft2.attackResolution;
     // Only a weapon hit has damage to roll from its card (a pummel does not).
     const check = card.flags.spycraft2;
-    if (resolution?.hit !== true || !check.weaponUuid || check.attackContext?.pummel) return false;
+    // A card Finished by hand, or whose weapon is gone (it offers no Roll damage), has nothing left to roll here.
+    if (resolution?.hit !== true || check.resolved || !check.weaponUuid || check.attackContext?.pummel) return false;
+    if (!globalThis.fromUuidSync?.(check.weaponUuid)) return false;
     const actor = globalThis.fromUuidSync?.(card.flags.spycraft2.actorUuid ?? "") ?? combatant?.actor;
     let rolled = null;
     try {

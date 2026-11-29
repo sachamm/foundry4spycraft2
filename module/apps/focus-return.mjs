@@ -13,7 +13,20 @@ const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 function describe(element) {
   const app = element.closest?.(".application");
   if (!app?.id) return null;
-  const keys = ["action", "itemId", "key", "tab", "order"].filter(key => element.dataset?.[key] !== undefined);
+  const keys = [
+    "action",
+    "itemId",
+    "key",
+    "skill",
+    "save",
+    "ability",
+    "condition",
+    "field",
+    "list",
+    "type",
+    "tab",
+    "order"
+  ].filter(key => element.dataset?.[key] !== undefined);
   const attribute = key => `data-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
   const exact = keys.map(key => `[${attribute(key)}="${CSS.escape(element.dataset[key])}"]`).join("");
   const name = element.getAttribute?.("name");
