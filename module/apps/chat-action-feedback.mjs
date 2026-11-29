@@ -19,6 +19,11 @@ export async function runChatAction(button, run) {
     status.textContent = loc`Working…`;
     button.after(status);
   }
+  // While a player's step waits on the GC's client, say so rather than "Working…".
+  const relayed = () => {
+    if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
+  };
+  const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
   try {
     const refusedBefore = refusalCount();
     const result = await run();
@@ -42,6 +47,7 @@ export async function runChatAction(button, run) {
       : loc`Action failed: ${plainErrorMessage(error)}. Review the settings and try again.`;
     if (!isRefusal(error)) console.error(error);
   } finally {
+    if (relayHook !== null) Hooks.off("spycraft2.relaySent", relayHook);
     button.disabled = false;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.

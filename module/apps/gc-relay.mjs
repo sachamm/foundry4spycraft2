@@ -211,6 +211,8 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
       loc`Your user role cannot send requests to the GC. The GC can allow "Query users" for players in Foundry's permission settings.`
     );
   let answer;
+  // A chat button's status line says the request is now with the GC (chat-action-feedback.mjs).
+  globalThis.Hooks?.callAll?.("spycraft2.relaySent", action);
   try {
     answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
   } catch (error) {
