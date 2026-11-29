@@ -19,7 +19,9 @@ rollPipeline.register({
     const away = !gcAvailable();
     // Once sent (by the attack card itself or a press), a second press would ask the GC twice.
     const key = `${check.countContext?.triggerId}-calledShotCount`;
-    if (sentCalledShots.has(message.id) || countClaims(actor)[key])
+    // A claim only reserved has not reached the Count yet (a write failed part way): the button stays to finish it.
+    const claim = countClaims(actor)[key];
+    if (sentCalledShots.has(message.id) || (claim && claim.state !== "reserved"))
       return [
         {
           label: loc`Called Shot: Initiative Count −${called.countCost}`,

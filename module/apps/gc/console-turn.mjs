@@ -7,7 +7,14 @@ import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembered-choices.mjs";
-import { coverOutcomeOf, damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
+import {
+  coverOutcomeOf,
+  damageCardsFor,
+  damageCardTarget,
+  resolveQuickAttack,
+  targetedForDamage
+} from "../damage-application.mjs";
+import { damageHitCount } from "../../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
@@ -310,15 +317,23 @@ export function pendingAttackOf(combatant) {
     )
   )
     return "resolve";
-  // A hit settled against its Defense still has its damage to roll: the turn is not over with that left undone.
-  const damaged = new Set(
-    [...(globalThis.game?.messages ?? [])]
-      .filter(m => m.flags?.spycraft2?.checkKind === "damage")
-      .map(m => m.flags.spycraft2.sourceAttack?.uuid)
-      .filter(Boolean)
-  );
-  if (cards.some(card => live(card) && card.flags.spycraft2.attackResolution?.hit === true && !damaged.has(card.uuid)))
-    return "damage";
+  // A hit settled against its Defense still has its damage to roll, one card per hit: the turn is not over with any
+  // of them left undone.
+  const unrolled = card => {
+    const resolution = card.flags.spycraft2.attackResolution;
+    // Only a weapon hit has damage to roll from its card (a pummel does not).
+    const check = card.flags.spycraft2;
+    if (resolution?.hit !== true || !check.weaponUuid || check.attackContext?.pummel) return false;
+    const actor = globalThis.fromUuidSync?.(card.flags.spycraft2.actorUuid ?? "") ?? combatant?.actor;
+    let rolled = null;
+    try {
+      rolled = damageHitCount(actor, card);
+    } catch {
+      rolled = null;
+    }
+    return (rolled ?? damageCardsFor(card)) < Math.max(1, resolution.hits || 1);
+  };
+  if (cards.some(card => live(card) && unrolled(card))) return "damage";
   return false;
 }
 

@@ -17,10 +17,13 @@ function describe(element) {
   const attribute = key => `data-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
   const exact = keys.map(key => `[${attribute(key)}="${CSS.escape(element.dataset[key])}"]`).join("");
   const name = element.getAttribute?.("name");
+  // A button on a row (a weapon, a contact) is told apart from its neighbours by the row it sits in.
+  const row = element.dataset?.itemId === undefined ? element.parentElement?.closest?.("[data-item-id]") : null;
+  const within = row ? `[data-item-id="${CSS.escape(row.dataset.itemId)}"] ` : "";
   return {
     element,
     appId: app.id,
-    exact: name ? `[name="${CSS.escape(name)}"]` : exact,
+    exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
     loose: element.dataset?.action ? `[data-action="${CSS.escape(element.dataset.action)}"]` : ""
   };
 }
