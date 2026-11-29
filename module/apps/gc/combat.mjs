@@ -3,7 +3,7 @@
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
-import { laterUnlessMoved } from "../focus-return.mjs";
+import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -704,6 +704,8 @@ export async function markActionSpent(actor, kind, { label = "", warned = false 
  */
 export const costsAction = (kind, handler, label = "") =>
   async function (event, target) {
+    // Where the pressed control sits (its row, its window), read before the action can redraw it away.
+    const place = target?.isConnected ? describe(target) : null;
     // A fixed cost is known before the action; one read from the result takes a half action at least. `label`
     // names the action on the pip it marks; an action that may cost nothing (no label) is not warned about.
     const result = await handler.call(this, event, target);
@@ -713,17 +715,9 @@ export const costsAction = (kind, handler, label = "") =>
     const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
     // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
-    const doc = target?.ownerDocument,
-      action = target?.dataset?.action,
-      itemId = target?.dataset?.itemId;
-    if (doc && action && this.element) {
-      const refocus = () => {
-        if (doc.activeElement && doc.activeElement !== doc.body) return;
-        const selector = `[data-action="${CSS.escape(action)}"]${itemId ? `[data-item-id="${CSS.escape(itemId)}"]` : ""}`;
-        this.element?.querySelector?.(selector)?.focus?.({ preventScroll: true });
-      };
-      laterUnlessMoved(doc, refocus, [60, 400]);
-    }
+    // The copy on the same row, as focus-return finds it: never the first control of that kind on another row.
+    const doc = target?.ownerDocument;
+    if (doc && place && this.element) laterUnlessMoved(doc, () => restore(place, doc), [60, 400]);
     return result;
   };
 
