@@ -273,7 +273,8 @@ test("the chat hook lays buttons out by placement and runs them once per click",
     ["boostControl", "generousControl", "opposedCheckControl", "finishControl"]
   );
   const finish = row.children[3];
-  assert.equal(finish.attributes?.["aria-label"], undefined);
+  // Its accessible name starts with the visible label, then says what Finish does.
+  assert.match(finish.attributes?.["aria-label"] ?? "", /^Finish: Close this card/);
   assert.equal(finish.textContent, "Finish");
   await finish.listeners.click();
   assert.deepEqual(actor.calls, [["finishCheck", msg]]);

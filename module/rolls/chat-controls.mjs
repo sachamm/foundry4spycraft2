@@ -359,7 +359,7 @@ core("finishControl", 9180, ctx => {
   if (!open(ctx) || awaitingAttackResolution(ctx.check)) return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
-  return card(
+  const [control] = card(
     "Finish",
     async () => {
       if (unresolved) {
@@ -369,6 +369,8 @@ core("finishControl", 9180, ctx => {
     },
     "quiet"
   );
+  // Its help says what Finish does, rather than a generic word for the button's icon.
+  return [{ ...control, hint: loc`Close this card: its result stands and no further step is offered` }];
 });
 
 /* ---- The chat hook ---- */
