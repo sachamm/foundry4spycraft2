@@ -1098,9 +1098,11 @@ export function consoleContext() {
             ? turn
                 .mobGroups(combatNow)
                 .filter(group => group.members.some(member => member.id === combatNow.combatant?.id))
-                .map(group => {
+                .map(group => ({ group, count: turn.mobAttackers(combatNow, group).length }))
+                // One member acting on this Count is an ordinary attack, not a mob: no mob button for it.
+                .filter(({ count }) => count > 1)
+                .map(({ group, count }) => {
                   // The button counts the members who attack now, and says why when it cannot run.
-                  const count = turn.mobAttackers(combatNow, group).length;
                   return {
                     key: group.key,
                     label: loc`Mob attack: ${group.name} ×${count}`,

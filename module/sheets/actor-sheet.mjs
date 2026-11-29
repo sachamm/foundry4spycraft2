@@ -1,5 +1,5 @@
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
-import { combatantName } from "../apps/token-labels.mjs";
+import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
@@ -651,7 +651,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const targetToken = [...(game.user?.targets ?? [])][0];
           const targetActor = targetToken?.actor;
           const targetUuid = targetActor?.uuid;
-          const targetName = targetActor?.name ?? "";
+          const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,

@@ -487,7 +487,7 @@ export async function settleAttackResolution(
   if (outcome.hit && target?.statuses?.has("flat-footed"))
     try {
       if (target.isOwner)
-        await withUndo([target], loc`Hit ends ${target.name}'s flat-footedness`, () =>
+        await withUndo([target], loc`Hit ends ${tokenName(target)}'s flat-footedness`, () =>
           setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
         );
       else if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
@@ -1347,12 +1347,16 @@ export async function applyDamage(message, options = {}) {
         // No warning for a target whose history cannot be read.
       }
     const missNote = missNotes[selected || check.attackContext?.targetActorUuid || ""] ?? null;
+    // The amount the dialog opens on: what got through for the target the cover protected, the rolled damage for
+    // anyone else (such as whoever took the shot as cover). The title says the same from the first frame.
+    const rolledWhole = Math.max(0, Math.trunc(rolled)),
+      startAmount = coverProtected && selected && selected !== coverProtected ? rolledWhole : coverDefault;
     input = await systemDialog.input({
       window: {
         title:
-          coverDefault !== Math.max(0, Math.trunc(rolled))
-            ? loc`Apply ${coverDefault} damage (${Math.max(0, Math.trunc(rolled))} before cover)`
-            : loc`Apply ${coverDefault} damage`
+          startAmount !== rolledWhole
+            ? loc`Apply ${startAmount} damage (${rolledWhole} before cover)`
+            : loc`Apply ${startAmount} damage`
       },
       position: { width: 560 },
       rejectClose: false,
@@ -1421,7 +1425,7 @@ export async function applyDamage(message, options = {}) {
                 : loc`${targetLabel(actor)} (needs the GC online)`,
         actor =>
           (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
@@ -1463,7 +1467,7 @@ export async function applyDamage(message, options = {}) {
         // A target this player cannot see is not named, even here.
         ui.notifications.info(
           canSee(target)
-            ? loc`Sent to the GC: damage to ${target.name}.`
+            ? loc`Sent to the GC: damage to ${tokenName(target)}.`
             : loc`Sent to the GC: damage to the attack's target.`
         );
       return await askGC("applyDamage", { messageId: message.id, input: fields });
@@ -1640,15 +1644,15 @@ export async function applyDamage(message, options = {}) {
           });
           if (!result) return null;
           lines.push(
-            loc`${esc(target.name)}: DR stops the original hit; one subdual bruising point is resolved with resistance.`
+            loc`${esc(tokenName(target))}: DR stops the original hit; one subdual bruising point is resolved with resistance.`
           );
           landed = 1;
         } else if (reduced.net < 1) {
-          lines.push(loc`${esc(target.name)} takes no damage.`);
+          lines.push(loc`${esc(tokenName(target))} takes no damage.`);
           landed = 0;
         } else {
           landed = reduced.net;
-          if (reduced.dr) lines.push(loc`${esc(target.name)}: ${damage} less damage reduction ${reduced.dr}.`);
+          if (reduced.dr) lines.push(loc`${esc(tokenName(target))}: ${damage} less damage reduction ${reduced.dr}.`);
           result = await npcDamageSave(target, {
             damage: reduced.net,
             kind,
@@ -1685,7 +1689,9 @@ export async function applyDamage(message, options = {}) {
           pendingSave ??= subdual.pendingSave;
         }
         if (type)
-          lines.push(loc`${typeLabel(type)} damage: its other effects on ${esc(target.name)} are worked out by hand.`);
+          lines.push(
+            loc`${typeLabel(type)} damage: its other effects on ${esc(tokenName(target))} are worked out by hand.`
+          );
       } else if (damage > 0) {
         ({
           lines,
@@ -1701,7 +1707,7 @@ export async function applyDamage(message, options = {}) {
           critical,
           campaignStressAdjusted: hit.campaignStressAdjusted
         }));
-      } else lines.push(loc`${esc(target.name)} takes no damage.`);
+      } else lines.push(loc`${esc(tokenName(target))} takes no damage.`);
     } catch (error) {
       return refuse(error.message);
     }
@@ -1712,8 +1718,8 @@ export async function applyDamage(message, options = {}) {
       rolls = [];
     // The Called Shot's own effect is said, not left to be guessed from the numbers.
     if (calledShot && baseDR < armorDR)
-      lines.unshift(loc`Called Shot: ${esc(target.name)}’s armor DR ${armorDR - baseDR} is ignored (p.355).`);
-    if (ouch) lines.push(loc`Table of Ouch critical: roll ${esc(target.name)}’s injury from the damage card.`);
+      lines.unshift(loc`Called Shot: ${esc(tokenName(target))}’s armor DR ${armorDR - baseDR} is ignored (p.355).`);
+    if (ouch) lines.push(loc`Table of Ouch critical: roll ${esc(tokenName(target))}’s injury from the damage card.`);
     else if (ouchHit) {
       const plan = criticalInjuryRollPlan(target.system, {
           id: `ouch-${message.id}-${target.id}`,
@@ -1726,8 +1732,8 @@ export async function applyDamage(message, options = {}) {
       rolls.push(roll);
       lines.push(
         injury.listed
-          ? loc`Table of Ouch critical on ${esc(target.name)} (${injury.total}): ${esc(injury.name)}. Surgery DC ${injury.surgeryDC}.`
-          : loc`Table of Ouch critical on ${esc(target.name)} (${injury.total}): ${esc(injury.name)}.`
+          ? loc`Table of Ouch critical on ${esc(tokenName(target))} (${injury.total}): ${esc(injury.name)}. Surgery DC ${injury.surgeryDC}.`
+          : loc`Table of Ouch critical on ${esc(tokenName(target))} (${injury.total}): ${esc(injury.name)}.`
       );
     }
     if (specialistDR && kind !== "stress" && target.type !== "vehicle")
@@ -1780,11 +1786,11 @@ export async function applyDamage(message, options = {}) {
           : 1,
       appliedLabel = bruised
         ? bruise > 0
-          ? loc`${damage} ${kind} damage stopped by DR (${bruise} subdual bruise) applied to ${target.name}`
-          : loc`${damage} ${kind} damage stopped by DR, and no subdual got through, for ${target.name}`
+          ? loc`${damage} ${kind} damage stopped by DR (${bruise} subdual bruise) applied to ${tokenName(target)}`
+          : loc`${damage} ${kind} damage stopped by DR, and no subdual got through, for ${tokenName(target)}`
         : net === null
-          ? loc`${damage} ${kind} damage applied to ${target.name}`
-          : loc`${damage} ${kind} damage (${net} after DR) applied to ${target.name}`;
+          ? loc`${damage} ${kind} damage applied to ${tokenName(target)}`
+          : loc`${damage} ${kind} damage (${net} after DR) applied to ${tokenName(target)}`;
     if (!failed) {
       await finishDamageApplication(application, true, {
         undoEntry: entry,
@@ -1813,7 +1819,7 @@ export async function applyDamage(message, options = {}) {
     if (!completed)
       await finishDamageApplication(application, false, {
         undoEntry: undoEntry(target, beforeDamage, snapshot(target)),
-        label: loc`Interrupted ${kind} damage to ${target.name}`
+        label: loc`Interrupted ${kind} damage to ${tokenName(target)}`
       });
   }
 }
@@ -1896,7 +1902,7 @@ registerRelay("applyDamage", {
     const message = game.messages.get(messageId),
       target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
     if (!message || !target) throw new Error(loc`The damage card or its target is no longer there.`);
-    return loc`${esc(user.name)} applies ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")} damage to ${esc(target.name)}${input.critical === true ? loc` (a critical hit)` : ""}. Allow it?`;
+    return loc`${esc(user.name)} applies ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")} damage to ${esc(tokenName(target))}${input.critical === true ? loc` (a critical hit)` : ""}. Allow it?`;
   },
   async run({ messageId, input = {} }) {
     const message = game.messages.get(messageId);
@@ -1920,7 +1926,7 @@ registerRelay("applyDamageMany", {
       const target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
       if (!target) throw new Error(loc`A target of this damage is no longer there.`);
       rows.push(
-        `${esc(target.name)}: ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")}${input.critical === true ? loc` (a critical hit)` : ""}`
+        `${esc(tokenName(target))}: ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")}${input.critical === true ? loc` (a critical hit)` : ""}`
       );
     }
     return `${loc`${esc(user.name)} applies damage to ${inputs.length} targets. Allow it?`}<br>${rows.join("<br>")}`;
