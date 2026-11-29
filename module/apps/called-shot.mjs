@@ -113,9 +113,10 @@ globalThis.Hooks?.on?.("userConnected", user => {
   );
   for (const id of drawn) {
     const message = globalThis.game?.messages?.get?.(id);
+    const card = message?.flags?.spycraft2;
     if (
-      message?.flags?.spycraft2?.calledShotCount === undefined &&
-      message?.flags?.spycraft2?.attackContext?.calledShot
+      (card?.calledShotCount === undefined && card?.attackContext?.calledShot) ||
+      (card?.aimCountPending && !card.aimCount)
     )
       globalThis.ui?.chat?.updateMessage?.(message);
   }

@@ -248,13 +248,41 @@ export async function checkIncomingDefense(actor, known = {}) {
   }
   // A player's Defense reaches the attacker's card through the GC; with none connected the result says so up front.
   const noGC = !game.user?.isGM && !game.users?.activeGM;
-  await foundry.applications.api.DialogV2.input({
+  // Only what changes this Defense is listed: a factor at 0 or "no" says nothing the player needs.
+  const signed = n => `${n >= 0 ? "+" : ""}${n}`,
+    dodgeLost = plan.dodgeLost + plan.circling.dodgeReduction;
+  const factors = [
+    loc`DEX ${signed(plan.dexterity)}`,
+    dodgeLost ? loc`dodge bonuses removed ${dodgeLost}` : "",
+    plan.securityBonus ? loc`security-device bonus +${plan.securityBonus}` : "",
+    plan.eyeOfStorm ? loc`adjacent Eye of the Storm bonus +${plan.eyeOfStorm}` : "",
+    plan.uncanny.grade ? loc`Uncanny Dodge grade ${plan.uncanny.grade}` : "",
+    plan.vulnerable ? loc`vulnerable` : "",
+    plan.flatFooted ? loc`flat-footed` : "",
+    plan.flanked ? loc`flanked` : "",
+    plan.helpless ? loc`helpless` : ""
+  ].filter(Boolean);
+  const attackerParts = [
+    plan.pinnedAttackerBonus ? loc`pinned target +${plan.pinnedAttackerBonus}` : "",
+    plan.proneAttackerPenalty ? loc`prone target ${plan.proneAttackerPenalty}` : "",
+    plan.crouchedAttackerPenalty ? loc`crouched target ${plan.crouchedAttackerPenalty}` : "",
+    plan.blindedAttackerBonus ? loc`blinded target +${plan.blindedAttackerBonus}` : "",
+    plan.helplessAttackerBonus ? loc`helpless target within Melee Range +${plan.helplessAttackerBonus}` : ""
+  ].filter(Boolean);
+  const factorLines = `<p>${factors.join("; ")}.</p>${
+    plan.attackerBonus || attackerParts.length
+      ? `<p>${loc`Attacker modifier ${signed(plan.attackerBonus)}`}${attackerParts.length ? ` (${attackerParts.join("; ")})` : ""}.</p>`
+      : ""
+  }${plan.coupDeGraceEligible ? `<p>${loc`Coup de Grace target eligible, subject to normal action requirements.`}</p>` : ""}${plan.sneakAttackImmune ? `<p>${loc`Known sneak attack immunity.`}</p>` : ""}${plan.armorMasteryRequiresHelpless ? `<p>${loc`Armor Mastery requires helplessness even when another option permits Coup de Grace.`}</p>` : ""}`;
+  // The result stays on screen to read, but the Defense goes on to the attack card now, not when this is closed.
+  const shown = foundry.applications.api.DialogV2.input({
     window: { title: loc`Incoming attack — result` },
     position: { width: 560 },
     ok: { label: loc`Close` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p><b>${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${plan.cover?.requiresPenetration ? loc`total cover: the attack must get through it first` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`This Defense goes to the attack card for the attacker to resolve.`}</p>` : ""}<div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}<p>${loc`DEX ${plan.dexterity}; dodge bonuses removed ${plan.dodgeLost + plan.circling.dodgeReduction}; security-device bonus +${plan.securityBonus}; adjacent Eye of the Storm bonus +${plan.eyeOfStorm}.`}</p><p>${loc`Uncanny Dodge grade ${plan.uncanny.grade}; vulnerable ${plan.vulnerable ? "yes" : "no"}; flat-footed ${plan.flatFooted ? "yes" : "no"}; flanked ${plan.flanked ? "yes" : "no"}; helpless ${plan.helpless ? "yes" : "no"}.`}</p><p>${loc`Attacker modifier ${plan.attackerBonus >= 0 ? "+" : ""}${plan.attackerBonus} (pinned target, adjacent melee/unarmed +${plan.pinnedAttackerBonus}; prone target ${plan.proneAttackerPenalty}; crouched target ${plan.crouchedAttackerPenalty}; blinded target +${plan.blindedAttackerBonus}; helpless target within Melee Range +${plan.helplessAttackerBonus}). Coup de Grace target eligible: ${plan.coupDeGraceEligible ? loc`yes, subject to normal action requirements` : "no"}.`}</p><p>${loc`Known sneak attack immunity: ${plan.sneakAttackImmune ? "yes" : "no"}. ${plan.armorMasteryRequiresHelpless ? loc`Armor Mastery requires helplessness even when another option permits Coup de Grace.` : ""}`}</p>${plan.listedDR ? `<p>${loc`Listed DR before armor piercing/type exceptions: melee weapons ${plan.listedDR.meleeWeapon}, unarmed ${plan.listedDR.unarmed}, non-grenade hurled weapons ${plan.listedDR.hurledWeapon}, other ranged weapons ${plan.listedDR.rangedWeapon}, other ${plan.listedDR.other}.`}</p>` : ""}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${plan.stickyFingersDR ? `<p>${loc`Sticky Fingers: the listed DR includes DR 5 against this adjacent opponent during Total Defense (p.187).`}</p>` : ""}${plan.coupDeGraceException ? `<p>${loc`Declared exception: ${esc(plan.coupDeGraceExceptionSource)}.`}</p>` : ""}${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div></div>`
+    content: `<div class="spycraft2-roll-options"><p><b>${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${plan.cover?.requiresPenetration ? loc`total cover: the attack must get through it first` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`This Defense has gone to the attack card for the attacker to resolve.`}</p>` : ""}<div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.listedDR ? `<p>${loc`Listed DR before armor piercing/type exceptions: melee weapons ${plan.listedDR.meleeWeapon}, unarmed ${plan.listedDR.unarmed}, non-grenade hurled weapons ${plan.listedDR.hurledWeapon}, other ranged weapons ${plan.listedDR.rangedWeapon}, other ${plan.listedDR.other}.`}</p>` : ""}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${plan.stickyFingersDR ? `<p>${loc`Sticky Fingers: the listed DR includes DR 5 against this adjacent opponent during Total Defense (p.187).`}</p>` : ""}${plan.coupDeGraceException ? `<p>${loc`Declared exception: ${esc(plan.coupDeGraceExceptionSource)}.`}</p>` : ""}${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div></div>`
   });
+  Promise.resolve(shown).catch(error => console.error(error));
   try {
     if (
       rangedSource &&

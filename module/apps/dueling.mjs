@@ -18,7 +18,7 @@ import {
   reviewCountShift,
   COUNT_FLAGS
 } from "../documents/actor/count-shifts.mjs";
-import { askGC, registerRelay } from "./gc-relay.mjs";
+import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { esc } from "../html.mjs";
 
@@ -121,6 +121,22 @@ rollPipeline.register({
     const controls = [];
     if (user?.isGM && countRowsFor(message).length)
       controls.push({ label: loc`GC: review Count modifier`, run: () => reviewCountDialog(message) });
+    // Aim's Count +1 (p.356) that could not be set when Aim was taken (no GC connected): the card offers it again.
+    const aimKey = `${check.countContext?.triggerId}-aimCount`;
+    if (
+      check.aimReceipt === true &&
+      check.aimCountPending === true &&
+      !check.aimCount &&
+      actor?.isOwner &&
+      (!countClaims(actor)[aimKey] || countClaims(actor)[aimKey].state === "reserved")
+    ) {
+      const away = !user?.isGM && !gcAvailable();
+      controls.push({
+        label: loc`Aim: Initiative Count +1`,
+        ...(away ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` } : {}),
+        run: () => shiftCount(message, actor, 1, "aimCount", loc`Aim`)
+      });
+    }
     if (check.checkKind !== "attack" || check.resolved !== true || check.superseded)
       return controls.length ? controls : null;
     if (

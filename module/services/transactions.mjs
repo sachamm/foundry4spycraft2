@@ -9,7 +9,7 @@ import {
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID
 } from "../rules/resource-locks.mjs";
-import { Refusal, decline, refuseStep } from "../error-notices.mjs";
+import { Refusal, decline, refuseStep, withoutServerToast } from "../error-notices.mjs";
 export { GC_RESOURCE_LOCK_ID, isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID };
 /** v14 native embedded-document uniqueness serializes resource transactions across clients.
  * Uses the authenticated document API and existing ownership, without a privileged socket relay.
@@ -252,7 +252,9 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   // transaction to end and asks once more, so a GC with a second GM connected is not stopped half way.
   for (let attempt = 0; ; attempt++)
     try {
-      docs = await actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false });
+      docs = await withoutServerToast(new RegExp(`_id \\[${scope}\\] already exists`), () =>
+        actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false })
+      );
       break;
     } catch (error) {
       if (!/already exists/.test(String(error?.message ?? error))) throw error;

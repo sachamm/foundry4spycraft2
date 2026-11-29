@@ -350,12 +350,18 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       fightEnd: guard(() => combat.endFight()),
       combatReference: guard(() => combat.combatReferenceDialog()),
       // A readied action goes off on somebody else's turn, so its button sits with the order, not the acting block.
-      triggerReadied: guard((event, target) => {
+      triggerReadied: guard(async function (event, target) {
         const readied = game.combat?.combatants?.get(target.dataset.id);
         if (!readied?.flags?.spycraft2?.readied) return null;
-        return withUndo([readied.actor], loc`Readied action triggered: ${readied.name}`, () =>
+        const result = await withUndo([readied.actor], loc`Readied action triggered: ${readied.name}`, () =>
           combat.triggerReadied(readied)
         );
+        // The readied character acts now: the map, the Console and (for the GC's own characters) the sheet turn to it.
+        if (result) {
+          await turn.openCombatant(game.combat, readied.id, { sheet: !readied.actor?.hasPlayerOwner });
+          if (this) this._focusRow = readied.id;
+        }
+        return result;
       }),
       openCombatant: guard((event, target) =>
         turn.openCombatant(game.combat, target.dataset.id, { sheet: target.dataset.sheet === "true" || event.shiftKey })
@@ -542,6 +548,15 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
     installResolutionGuide(this.element.querySelector(".gc-console-body"), "gc", { append: !!context.combat });
     restoreConsoleState(this.element, this._kept);
     this._kept = null;
+    // A readied action that went off: the Console shows that character's row, with the focus on it.
+    if (this._focusRow) {
+      const row = this.element.querySelector(
+        `.gc-combat-rows [data-action="openCombatant"][data-id="${CSS.escape(this._focusRow)}"]`
+      );
+      this._focusRow = null;
+      row?.focus?.({ preventScroll: true });
+      row?.scrollIntoView?.({ block: "nearest" });
+    }
   }
 
   _clearHover() {

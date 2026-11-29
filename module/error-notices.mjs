@@ -75,6 +75,33 @@ export function plainErrorMessage(reason) {
   return text;
 }
 
+/**
+ * While `work` runs, Foundry's own red toast for a server message matching `pattern` is not shown. A request that
+ * expects the server may say no (two clients asking for the same lock id) catches that answer itself, but Foundry has
+ * already put the raw server text on screen by then.
+ */
+const mutedToasts = new Set();
+export async function withoutServerToast(pattern, work) {
+  const notes = globalThis.ui?.notifications;
+  if (!notes?.error) return work();
+  if (!notes.error.sc2Filtered) {
+    const original = notes.error;
+    const filtered = function (message, ...rest) {
+      const text = String(message?.message ?? message ?? "");
+      if ([...mutedToasts].some(muted => muted.test(text))) return null;
+      return original.call(this, message, ...rest);
+    };
+    filtered.sc2Filtered = true;
+    notes.error = filtered;
+  }
+  mutedToasts.add(pattern);
+  try {
+    return await work();
+  } finally {
+    mutedToasts.delete(pattern);
+  }
+}
+
 /** The message to show for a rejection, or null when it did not come from this system's code. */
 export function systemErrorNotice(reason) {
   if (!(reason instanceof Error) || !reason.message) return null;

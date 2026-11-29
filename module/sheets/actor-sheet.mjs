@@ -114,6 +114,7 @@ import { useGunslingersEye } from "../apps/gunslinger.mjs";
 import { takeFireTeamSupremacy } from "../apps/team-final-attack.mjs";
 import { declareDuelingBasics } from "../apps/dueling-basics.mjs";
 import { shiftCount } from "../apps/dueling.mjs";
+import { gcAvailable } from "../apps/gc-relay.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { declareFightDefensively, declareIntenseStance } from "../apps/fight-defensively.mjs";
 import { declareSnakeStrike } from "../apps/snake-strike.mjs";
@@ -649,12 +650,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const context = countContextFor(this.actor);
           if (context) {
             const actor = this.actor;
+            // A player's Count change is set by the GC's client: with none connected, the card keeps a button for it.
+            const away = !game.user?.isGM && !gcAvailable();
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               content: foundry.utils.escapeHTML(
-                targetName
-                  ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
-                  : loc`${actor.name} aims: Initiative Count +1 (p.356).`
+                away
+                  ? targetName
+                    ? loc`${actor.name} aims at ${targetName}. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
+                    : loc`${actor.name} aims. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
+                  : targetName
+                    ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
+                    : loc`${actor.name} aims: Initiative Count +1 (p.356).`
               ),
               flags: {
                 spycraft2: {
@@ -663,11 +670,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   checkKind: "note",
                   actionDiceAllowed: false,
                   countContext: context,
-                  aimReceipt: true
+                  aimReceipt: true,
+                  ...(away ? { aimCountPending: true } : {})
                 }
               }
             })
               .then(async card => {
+                if (away) return;
                 try {
                   await shiftCount(card, actor, 1, "aimCount", loc`Aim`);
                 } catch (error) {
@@ -678,7 +687,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                         targetName
                           ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
                           : loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
-                      )
+                      ),
+                      // The card's button offers it again.
+                      "flags.spycraft2.aimCountPending": true
                     })
                     .catch(() => null);
                   throw error;
