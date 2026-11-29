@@ -1912,10 +1912,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const button = event.target?.closest?.('[data-action="setupTask"]');
         const typing = doc.activeElement?.matches?.("input, textarea, select");
         if (!button || !typing || event.button !== 0) return;
-        const same = ["tab", "order", "field"]
-          .filter(key => button.dataset[key] !== undefined)
-          .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
-          .join("");
+        // The save may have finished the step pressed: the Next setup step button then names the new next step, and
+        // that is the one pressed. Another step is matched by its tab and order, not by the field it pointed at.
+        const primary = button.classList.contains("sc2-primary-action");
+        const same = primary
+          ? ".sc2-primary-action"
+          : ["tab", "order"]
+              .filter(key => button.dataset[key] !== undefined)
+              .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
+              .join("");
         doc.addEventListener(
           "pointerup",
           () => {
