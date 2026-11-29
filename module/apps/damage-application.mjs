@@ -2320,7 +2320,12 @@ rollPipeline.register({
     const assumes = called
       ? loc`Applies the rolled damage as the card shows it: a Called Shot ignores the target's armor DR (p.355), other DR still counts, and no further boost. To change any of that, use Apply damage to a target.`
       : loc`Applies the rolled damage as the card shows it, with the target's armor and no further boost. To change any of that, use Apply damage to a target.`;
-    if (targeted.length > 1) {
+    if (
+      targeted.length > 1 &&
+      // A card for a miss is reviewed in the dialog, never applied to every target in one press.
+      attack?.attackResolution?.hit !== false &&
+      !targeted.some(target => missConcern(message, target.uuid))
+    ) {
       // The recipients are fixed when the card is drawn and named on it: a target changed since does not join.
       const recipients = [...targeted];
       controls.push({
