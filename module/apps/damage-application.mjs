@@ -1315,7 +1315,9 @@ export async function applyDamage(message, options = {}) {
       // The character recorded as cover is the likelier next target once the protected one has had its share.
       coverContact = attack?.coverAwaiting?.criticalActorUuid ?? "",
       preferred =
-        coverProtected && done.has(coverProtected) && coverContact && !done.has(coverContact) ? coverContact : named,
+        coverProtected && (done.has(coverProtected) || coverDefault === 0) && coverContact && !done.has(coverContact)
+          ? coverContact
+          : named,
       selected =
         preferred && preferred !== roller && reachable(preferred) && !done.has(preferred) && coverAllowed(preferred)
           ? preferred
