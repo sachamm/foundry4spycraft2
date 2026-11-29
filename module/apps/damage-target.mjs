@@ -5,7 +5,9 @@ const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.i
 export function damageTargetChoices({ declared = "" } = {}) {
   const targets = values(game.user?.targets),
     actors = new Map();
-  const listed = actor => ["agent", "npc"].includes(actor?.type) && (actor.visible || actor.isOwner || game.user.isGM);
+  // A character the player can see in the fight or on the scene is listed even when its sheet is closed to them: the
+  // one just hit is usually an NPC the player has no rights to.
+  const listed = actor => ["agent", "npc"].includes(actor?.type);
   for (const token of targets)
     if (token.actor?.uuid)
       actors.set(token.actor.uuid, { uuid: token.actor.uuid, name: token.name ?? token.actor.name });
