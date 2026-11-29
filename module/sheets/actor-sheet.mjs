@@ -1854,6 +1854,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
+    this.#keepSetupPress();
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
@@ -1875,6 +1876,39 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       );
       fields[fields.length - 1]?.focus();
     }
+  }
+
+  /**
+   * A press on a setup step straight after typing: leaving the field saves, the redraw replaces the button under the
+   * pointer, and the browser drops the click. When the button is gone by the time the pointer lifts, its new copy
+   * is pressed instead.
+   */
+  #keepSetupPress() {
+    if (this._setupPressWatched || !this.element) return;
+    this._setupPressWatched = true;
+    const doc = this.element.ownerDocument;
+    this.element.addEventListener(
+      "pointerdown",
+      event => {
+        const button = event.target?.closest?.('[data-action="setupTask"]');
+        const typing = doc.activeElement?.matches?.("input, textarea, select");
+        if (!button || !typing || event.button !== 0) return;
+        const same = ["tab", "order", "field"]
+          .filter(key => button.dataset[key] !== undefined)
+          .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
+          .join("");
+        doc.addEventListener(
+          "pointerup",
+          () => {
+            if (button.isConnected) return;
+            const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
+            if (replacement) requestAnimationFrame(() => replacement.click());
+          },
+          { once: true, capture: true }
+        );
+      },
+      true
+    );
   }
 
   async _preparePartContext(partId, context, options) {
