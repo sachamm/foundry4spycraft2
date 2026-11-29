@@ -536,6 +536,7 @@
    "AimWasAlreadyTakenSeparatelyAnd_0k2oxpw": "Aim was already taken separately and remains valid for this target; the target has not moved more than 5 ft.",
    "AimWasTakenAtAnotherTarget_02ltcim": "Aim was taken at another target: untick Aim, or choose the target it was taken at.",
    "AimWasTakenAtUntickAim_1y9i2js": "Aim was taken at {0}: untick Aim, or choose that target.",
+   "AimWithAnUntrainedWeaponTakes_1favrar": "Aim with an untrained weapon takes a full action, and less is left this turn.",
    "Aim_16xmtue": "Aim",
    "AimsInitiativeCount1AskedFor_03lvjwc": "{0} aims: Initiative Count +1 asked for (p.356).",
    "AimsTheInitiativeCount1P_0uww08a": "{0} aims. The Initiative Count +1 (p.356) was not added: {1} The GC can add it by hand.",

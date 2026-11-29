@@ -618,7 +618,7 @@
   "Increase": "Level",
   "Misc": "Misc",
   "MiscGranted": "GC granted",
-  "MiscGrantedHint": "The GC ticks this to keep a Misc modifier they granted. Only the GC can change it.",
+  "MiscGrantedHint": "The GC ticks this to keep a Misc modifier they granted, at this value. A changed value needs the GC again.",
   "Score": "Score",
   "Mod": "Mod",
   "AttributeIncreases": "Attribute increases at level",

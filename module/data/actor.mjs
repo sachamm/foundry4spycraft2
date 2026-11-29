@@ -566,8 +566,9 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       abilities[key] = new SchemaField({
         base: int(8, { min: 1, max: 30 }),
         misc: int(0),
-        // The GC's mark that a Misc modifier on a new agent was granted, so it no longer holds the Attributes step.
-        miscGranted: new BooleanField()
+        // The Misc value the GC granted on a new agent, so it no longer holds the Attributes step. A grant is for that
+        // value: a changed Misc needs the GC again.
+        miscGrantedValue: new NumberField({ required: false, nullable: true, integer: true, initial: null })
       });
 
     const skills = {};
