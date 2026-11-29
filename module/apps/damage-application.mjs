@@ -202,7 +202,11 @@ export function targetLabel(actor) {
   const onScene =
     !!actor.token ||
     (actor.getActiveTokens?.().length ?? 0) > 0 ||
-    !!globalThis.game?.scenes?.viewed?.tokens?.some?.(token => token.actorId === actor.id);
+    [
+      globalThis.game?.scenes?.viewed,
+      globalThis.game?.scenes?.get?.(globalThis.game?.user?.viewedScene),
+      globalThis.game?.scenes?.active
+    ].some(scene => !!scene?.tokens?.some?.(token => token.actorId === actor.id));
   return onScene || actor.type === "vehicle" ? name : loc`${name} (not on the scene)`;
 }
 
@@ -2077,3 +2081,12 @@ export function installCoverLabelRefresh() {
     }
   });
 }
+
+// A card drawn before the canvas was ready (a reload) read the scene without its tokens: once it is, the system's
+// cards in the log are drawn again, so their target lists and repair buttons match the map.
+globalThis.Hooks?.once?.("canvasReady", () => {
+  for (const node of globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? []) {
+    const message = globalThis.game?.messages?.get?.(node.dataset.messageId);
+    if (message?.flags?.spycraft2) globalThis.ui?.chat?.updateMessage?.(message);
+  }
+});

@@ -77,7 +77,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-298 | Stepper tiles change height as badges come and go, moving the tabs under the pointer | DS9-04 | XS | live |
 | B-299 | A batch damage apply relayed to the GC reports one outcome; partial and failed targets need their own | G9-02 | M | code |
 | B-300 | The level-up class browser focuses search and no longer lists the owned class first | XG6-16 | S | live |
-| B-302 | System cards drawn before the canvas is ready say "not on the scene" and show repair buttons absent live | FV6-02, FV10-03 | S | live |
 | B-304 | Electrical and other typed damage on a standard NPC rolls no Damage save | XG10-06 | M | live |
 | B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
 | B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |

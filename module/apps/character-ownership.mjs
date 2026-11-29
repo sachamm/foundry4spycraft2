@@ -237,6 +237,14 @@ export function installCharacterOwnership() {
   game.settings.register(SYSTEM, DISMISSED_SETTING, { scope: "world", config: false, type: Object, default: {} });
   Hooks.on("preCreateActor", applyDefaultOwnership);
   Hooks.on("createActor", actor => queueOwnershipReview([actor]));
+  // A player's first agent becomes their character, so the sheet keys and the token tools find it without a trip to
+  // User Configuration.
+  Hooks.on("createActor", (actor, _options, userId) => {
+    const user = game.user;
+    if (userId !== user?.id || user.isGM || user.character || actor.type !== "agent" || actor.pack) return;
+    if (!actor.isOwner) return;
+    user.update({ character: actor.id }).catch(error => console.debug(error));
+  });
   Hooks.on("updateActor", announceNewOwnership);
   Hooks.on("updateActor", (actor, changed) => {
     // A GC lowering ownership by hand is not second-guessed; only a new name can identify a new player.

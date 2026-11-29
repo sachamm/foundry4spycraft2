@@ -59,6 +59,16 @@ export async function shiftCount(message, actor, amount, flag, label) {
     await message.update({ "flags.spycraft2.countContext": context });
   }
   const { row, key } = await recordCountShift(message, actor, amount, flag, label);
+  // Aim's own +1 is said on the Aim card itself: one card for one press.
+  if (flag === "aimCount" && message.flags?.spycraft2?.aimReceipt && row.state === "recorded")
+    return message.update({
+      content: foundry.utils.escapeHTML(
+        message.flags.spycraft2.aimTargetName
+          ? loc`${actor.name} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+          : loc`${actor.name} aims: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+      ),
+      "flags.spycraft2.aimCountPending": false
+    });
   return ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     content: foundry.utils.escapeHTML(
@@ -119,7 +129,9 @@ rollPipeline.register({
   order: 9760,
   chatControls({ message, check, actor, user }) {
     const controls = [];
-    if (user?.isGM && countRowsFor(message).length)
+    // An Aim card whose +1 went through as recorded needs no review; one that went wrong keeps the control.
+    const quietAim = check.aimReceipt && countRowsFor(message).every(({ row }) => row.state === "recorded");
+    if (user?.isGM && !quietAim && countRowsFor(message).length)
       controls.push({ label: loc`GC: review Count modifier`, run: () => reviewCountDialog(message) });
     // Aim's Count +1 (p.356) that could not be set when Aim was taken (no GC connected): the card offers it again.
     const aimKey = `${check.countContext?.triggerId}-aimCount`;

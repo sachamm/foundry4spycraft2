@@ -671,6 +671,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   actionDiceAllowed: false,
                   countContext: context,
                   aimReceipt: true,
+                  aimTargetName: targetName,
                   ...(away ? { aimCountPending: true } : {})
                 }
               }
