@@ -493,6 +493,7 @@
    "AfterAWonSeductionConflictInflict_0bxaiq4": "After a won seduction Conflict, inflict one temporary Wisdom damage on its opponent, never reducing Wisdom below 6 (p.205). Reuse the same Conflict ID on retries. This does not resolve the Conflict itself.",
    "AfterApplyUsesTheSelectedTarget_0o738oc": "After Apply, uses the selected target's damage reduction and supported damage rules, updates owned targets and records a receipt.",
    "AfterConfirmationRecordsFuelUseAnd_0yfcles": "After confirmation, records fuel use and runs the selected supported vehicle check or damage action.",
+   "AfterCover_16pg0lw": " → {0} after cover",
    "AfterDamageHalveAtRoundEnd_14wzak0": "After damage: halve at round end",
    "AfterHalvingApplyNextRound_0q2gsqt": "After halving: apply next round",
    "AfterTheCharismaLossMorePicks_0dmwrqh": "After the Charisma loss, more {0} picks are spent than remain. Return one {1} item.",
