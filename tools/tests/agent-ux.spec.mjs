@@ -44,7 +44,8 @@ const inline = source =>
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
-    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")));
+    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
+    .replace('"./focus-keeper.mjs"', JSON.stringify(uiModuleUrl("module/apps/focus-keeper.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });
@@ -368,4 +369,27 @@ test("the creation track counts reminders per step and marks only the first wait
   // A step with nothing waiting still lands on its own pane.
   expect([by.class.tab, by.describe.tab, by.gear.tab]).toEqual(["classes", "bio", "gear"]);
   expect(track.waiting).toBe(5);
+});
+
+test("focus a redraw takes away lands on the same control in the new drawing, never on the page body", async ({
+  page
+}) => {
+  await page.setContent(`<div class="application" id="console"><div class="window-content"><button data-action="nextTurn">Next turn</button><button data-action="other">Other</button></div></div>
+  <div class="application" id="gone"><div class="window-content"><button data-action="solo">Solo</button></div></div>`);
+  const keeper = readFileSync(new URL("../../module/apps/focus-keeper.mjs", import.meta.url), "utf8");
+  await load(page, keeper.replace(/^export /gm, ""), "installFocusKeeper");
+  await page.evaluate(() => window.installFocusKeeper());
+  await page.getByRole("button", { name: "Next turn" }).focus();
+  // The press redraws the window: the focused button is replaced by a new one.
+  await page.evaluate(() => {
+    const content = document.querySelector("#console .window-content");
+    content.innerHTML = `<p>Round 2</p><button data-action="other">Other</button><button data-action="nextTurn">Next turn</button>`;
+  });
+  await expect(page.locator('#console [data-action="nextTurn"]')).toBeFocused();
+  // A control whose drawing has no match hands focus to the first control of its window.
+  await page.getByRole("button", { name: "Solo" }).focus();
+  await page.evaluate(() => {
+    document.querySelector("#gone .window-content").innerHTML = `<button data-action="fresh">Fresh</button>`;
+  });
+  await expect(page.locator('#gone [data-action="fresh"]')).toBeFocused();
 });
