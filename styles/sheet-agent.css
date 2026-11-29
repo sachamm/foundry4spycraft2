@@ -698,3 +698,7 @@
   opacity: 0.55;
   cursor: help;
 }
+/* Off the player's own turn an attack or reload still works (a readied action, the GC's call) but reads as quieter. */
+.spycraft2.sheet.agent button.sc2-off-turn {
+  opacity: 0.75;
+}

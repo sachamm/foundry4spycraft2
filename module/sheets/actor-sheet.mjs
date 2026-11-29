@@ -367,7 +367,21 @@ export function postureReason(actor) {
     return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
   return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
 }
+/** Off the player's own turn an attack or a reload is a readied action or the GC's call: the button says so. */
+function markOffTurn(root, actor) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return;
+  const note = loc`Not your turn: use this for a readied action, or when the GC allows it.`;
+  for (const button of root?.querySelectorAll?.('[data-action="rollAttack"], [data-action="reloadWeapon"]') ?? []) {
+    if (button.getAttribute("aria-disabled") === "true") continue;
+    button.classList.add("sc2-off-turn");
+    button.setAttribute("aria-description", note);
+    button.dataset.tooltip = note;
+    delete button.dataset.tooltipHtml;
+  }
+}
 function markTurnCosts(root, actor) {
+  markOffTurn(root, actor);
   for (const [selector, need, reason] of TURN_COSTS) {
     const short = selector.includes("prone")
       ? postureReason(actor)
