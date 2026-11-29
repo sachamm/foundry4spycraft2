@@ -47,6 +47,12 @@ export async function runChatAction(button, run) {
   };
   const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
   const answerHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relayAnswered", answered) : null;
+  // The card can be redrawn while the step runs, taking the status line with it (a pop-out copy, say): a result that
+  // is not done is then given as a notice, so it is never lost.
+  const say = (text, { notice = false } = {}) => {
+    if (status?.isConnected) status.textContent = text;
+    else if (notice) globalThis.ui?.notifications?.warn?.(text);
+  };
   inFlight += 1;
   try {
     const refusedBefore = refusalCount();
@@ -54,32 +60,34 @@ export async function runChatAction(button, run) {
     // Three endings. A refusal is already on screen as a notice (see refuse()): the handler returned false, or a
     // nested step refused and its value was lost on the way up. null is a dialog the user closed, which needs no
     // status line. Anything else ran to the end.
-    if (!status?.isConnected) return;
-    if (refusalCount() > refusedBefore) status.textContent = loc`Not done: ${lastRefusalMessage()}`;
-    else if (result === false) status.textContent = loc`Not done.`;
-    else if (result === null) status.remove();
+    if (refusalCount() > refusedBefore) say(loc`Not done: ${lastRefusalMessage()}`);
+    else if (result === false) say(loc`Not done.`);
+    else if (result === null) status?.remove();
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
-      status.textContent = loc`Done. The next step is on the new card below.`;
+      say(loc`Done. The next step is on the new card below.`);
     // A request the GC declined, or that could not reach the GC, is not done, even when the step went on without it.
-    else if (shared) status.textContent = loc`Done.`;
+    else if (shared) say(loc`Done.`);
     else if (gcRefused)
-      status.textContent = gcReason
-        ? loc`Not done: ${gcReason}`
-        : loc`Not done: the GC's client did not carry out the request.`;
+      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
+        notice: true
+      });
     else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.
-      status.textContent = loc`Done by the GC.`;
+      say(loc`Done by the GC.`);
       finished = true;
-    } else status.textContent = loc`Done.`;
+    } else say(loc`Done.`);
   } catch (error) {
     if (!status) throw error;
     status.setAttribute("role", "alert");
     // A thrown refusal is a rule saying no; anything else is a fault in the code.
-    status.textContent = isRefusal(error)
-      ? loc`Not done: ${plainErrorMessage(error)}`
-      : loc`Action failed: ${plainErrorMessage(error)}. Review the settings and try again.`;
+    say(
+      isRefusal(error)
+        ? loc`Not done: ${plainErrorMessage(error)}`
+        : loc`Action failed: ${plainErrorMessage(error)}. Review the settings and try again.`,
+      { notice: true }
+    );
     if (!isRefusal(error)) console.error(error);
   } finally {
     inFlight -= 1;

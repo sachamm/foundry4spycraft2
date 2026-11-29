@@ -1,7 +1,7 @@
 /**
  * Number boxes on the system's sheets and dialogs.
  *
- * A click into a number box, or a dialog opening on one, selects its value, so typing replaces it ("4", not "40" after the caret lands before
+ * Each click into a number box, or a dialog opening on one, selects its value, so typing replaces it ("4", not "40" after the caret lands before
  * the 0). A mouse wheel over a focused box scrolls the window instead of nudging the number by one.
  */
 const SCOPE = ".spycraft2, .sc2-card";
@@ -30,7 +30,8 @@ export function installNumberFieldHooks(doc = globalThis.document) {
     "pointerdown",
     event => {
       const box = numberBox(event.target);
-      clicked = box && doc.activeElement !== box ? box : null;
+      // A click selects the value each time, even in the box that already has the focus.
+      clicked = box;
     },
     true
   );
@@ -53,7 +54,10 @@ export function installNumberFieldHooks(doc = globalThis.document) {
   doc.addEventListener(
     "mouseup",
     event => {
-      if (clicked && event.target === clicked) event.preventDefault();
+      if (clicked && event.target === clicked) {
+        event.preventDefault();
+        if (doc.activeElement === clicked) clicked.select?.();
+      }
       clicked = null;
     },
     true

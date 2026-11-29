@@ -7,7 +7,14 @@ import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembered-choices.mjs";
-import { coverOutcomeOf, damageCardTarget, resolveQuickAttack, targetedForDamage } from "../damage-application.mjs";
+import {
+  coverOutcomeOf,
+  damageCardsFor,
+  damageCardTarget,
+  resolveQuickAttack,
+  targetedForDamage
+} from "../damage-application.mjs";
+import { damageHitCount } from "../../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
@@ -15,6 +22,7 @@ import {
   halfActionsLeft,
   jointCount,
   markActionSpent,
+  readiedLapsed,
   spendTurnAction,
   trackerRowStates
 } from "./combat.mjs";
@@ -117,9 +125,7 @@ export async function actingOutcome(actor, step) {
 
 // A readied action lasts into the next round until its owner's Count (p.355); an older mark has lapsed (an Undo can
 // restore one), so it is not offered or shown.
-const liveReadied = (readied, combat) =>
-  !!readied &&
-  (!Number.isFinite(readied.round) || !Number.isFinite(combat?.round) || readied.round >= combat.round - 1);
+const liveReadied = (readied, combat, combatant) => !!readied && !readiedLapsed(readied, combat, combatant);
 
 /** Combatants holding a readied action, with what sets it off, for the console's "triggered" buttons. */
 export function readiedRows(combat) {
@@ -127,7 +133,9 @@ export function readiedRows(combat) {
   return [...(combat?.turns ?? [])]
     .filter(
       combatant =>
-        liveReadied(combatant.flags?.spycraft2?.readied, combat) && !combatant.isDefeated && combatant.isOwner !== false
+        liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant) &&
+        !combatant.isDefeated &&
+        combatant.isOwner !== false
     )
     .map(combatant => {
       const name = labels.get(combatant.id) ?? combatant.name,
@@ -226,18 +234,32 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   }
   const key = `${combat.id}:${acting.id}:${combat.round}`;
   if (skipArmed?.key === key && Date.now() - skipArmed.at < SKIP_CONFIRM_MS) {
+    // The second press is the answer: its "press again" notice goes.
+    dismissNotice(skipArmed.notice);
     skipArmed = null;
     return true;
   }
+  dismissNotice(skipArmed?.notice);
   skipArmed = { key, at: Date.now() };
-  ui.notifications.warn(
+  skipArmed.notice = ui.notifications.warn(
     target
       ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
-      : attack
-        ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
-        : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
+      : attack === "damage"
+        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within 6 seconds to move on anyway.`
+        : attack
+          ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
+          : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
   );
   return false;
+}
+
+/** Takes a notice off the screen, when Foundry handed one back. */
+function dismissNotice(notice) {
+  try {
+    if (notice) ui.notifications?.remove?.(notice);
+  } catch {
+    // An older notice already gone.
+  }
 }
 
 /** When this client saw each fight's current turn begin: the cards of that turn are the ones after it. */
@@ -285,16 +307,34 @@ export function pendingAttackOf(combatant) {
   const cards = Number.isFinite(since)
     ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
     : sinceOthersActed(newestFirst, about, combatant);
-  return cards.some(card => {
+  const live = card => {
     const check = card?.flags?.spycraft2;
-    return (
-      check?.checkKind === "attack" &&
-      !check.superseded &&
-      !check.resolved &&
-      !check.criticalFailure &&
-      check.attackResolution === undefined
-    );
-  });
+    return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure;
+  };
+  if (
+    cards.some(
+      card => live(card) && !card.flags.spycraft2.resolved && card.flags.spycraft2.attackResolution === undefined
+    )
+  )
+    return "resolve";
+  // A hit settled against its Defense still has its damage to roll, one card per hit: the turn is not over with any
+  // of them left undone.
+  const unrolled = card => {
+    const resolution = card.flags.spycraft2.attackResolution;
+    // Only a weapon hit has damage to roll from its card (a pummel does not).
+    const check = card.flags.spycraft2;
+    if (resolution?.hit !== true || !check.weaponUuid || check.attackContext?.pummel) return false;
+    const actor = globalThis.fromUuidSync?.(card.flags.spycraft2.actorUuid ?? "") ?? combatant?.actor;
+    let rolled = null;
+    try {
+      rolled = damageHitCount(actor, card);
+    } catch {
+      rolled = null;
+    }
+    return (rolled ?? damageCardsFor(card)) < Math.max(1, resolution.hits || 1);
+  };
+  if (cards.some(card => live(card) && unrolled(card))) return "damage";
+  return false;
 }
 
 /**
@@ -376,7 +416,9 @@ export function combatRows(combat) {
       said.add(text.toLocaleLowerCase());
       tags.push({ text, tone: "warn" });
     }
-    const readied = liveReadied(combatant.flags?.spycraft2?.readied, combat) ? combatant.flags.spycraft2.readied : null;
+    const readied = liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant)
+      ? combatant.flags.spycraft2.readied
+      : null;
     // The tag stays short; the trigger itself is its tooltip, so a long one never squeezes the name.
     if (readied) tags.push({ text: loc`readied`, tone: "muted", ...(readied.trigger ? { tip: readied.trigger } : {}) });
     if (pending) tags.push({ text: loc`${signed(pending)} at round end`, tone: "muted" });

@@ -253,7 +253,12 @@ core("criticalControl", 9130, ctx => {
 });
 
 /** Only agents carry action dice: an NPC's card has no boost of its own (the GC's dice are spent from the GC tools). */
-const spendsActionDice = ({ actor, check }) => actor?.type === "agent" && check.actionDiceAllowed !== false;
+// Electrical and explosive damage cannot be boosted (p.338).
+const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
+const spendsActionDice = ({ actor, check }) =>
+  actor?.type === "agent" &&
+  check.actionDiceAllowed !== false &&
+  !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type));
 
 core("quickBoostControl", 9135, ctx => {
   const { message, check, actor } = ctx;

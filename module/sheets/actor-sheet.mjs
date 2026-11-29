@@ -287,6 +287,36 @@ const actorWorkflows = workflows =>
     ])
   );
 
+/**
+ * Aim's state on an open sheet follows the map's target: choosing or dropping one updates the button in place, without
+ * a redraw that would take the focus from a field.
+ */
+let aimRefreshInstalled = false;
+function installAimRefresh() {
+  if (aimRefreshInstalled || !globalThis.Hooks?.on) return;
+  aimRefreshInstalled = true;
+  Hooks.on("targetToken", user => {
+    if (!user?.isSelf) return;
+    for (const app of foundry.applications.instances.values()) {
+      const button = app.rendered && app.actor ? app.element?.querySelector('[data-action="takeAim"]') : null;
+      if (!button) continue;
+      const combat = app.actor.participatingCombat;
+      const why = aimUnavailable(app.actor, combat, app._prepareAimCost?.() ?? "half");
+      const targeted = [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+      button.setAttribute("aria-pressed", String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted)));
+      if (why) {
+        button.setAttribute("aria-disabled", "true");
+        button.dataset.tooltip = why;
+        delete button.dataset.tooltipHtml;
+      } else {
+        button.removeAttribute("aria-disabled");
+        delete button.dataset.tooltip;
+        delete button.dataset.tooltipHtml;
+      }
+    }
+  });
+}
+
 /** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
 function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
@@ -301,7 +331,10 @@ function aimUnavailable(actor, combat, cost = "half") {
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
   // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
-  if (!targeted) return loc`Target the token to aim at first.`;
+  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
+  // Several tokens targeted would leave the one aimed at to chance.
+  if ((globalThis.game?.user?.targets?.size ?? 0) > 1)
+    return loc`Aim is taken at one target: keep only one token targeted.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";
@@ -504,6 +537,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       toggleEditMode() {
         if (!this.isEditable) return;
         this._editMode = !this._editMode;
+        // Done returns to the play view, as its hint says, from whichever tab the build ended on.
+        if (!this._editMode && this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
         return this.render();
       },
       toggleAllTools(event, target) {
@@ -596,21 +631,31 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             return null;
           }
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const targetUuid = [...(game.user?.targets ?? [])][0]?.actor?.uuid;
+          const targetActor = [...(game.user?.targets ?? [])][0]?.actor;
+          const targetUuid = targetActor?.uuid;
+          const targetName = targetActor?.name ?? "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
             targetUuid: targetUuid || null
           });
-          ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
+          ui.notifications.info(
+            targetName
+              ? loc`${this.actor.name} aims at ${targetName}. The next attack's dialog has Aim ticked.`
+              : loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`
+          );
           // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
           const context = countContextFor(this.actor);
           if (context) {
             const actor = this.actor;
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
-              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 asked for (p.356).`),
+              content: foundry.utils.escapeHTML(
+                targetName
+                  ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
+                  : loc`${actor.name} aims: Initiative Count +1 (p.356).`
+              ),
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,
@@ -650,6 +695,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       takeTotalDefense: costsAction(
         "full",
         function () {
+          // Total Defense is a full action (p.355): a player with less left this turn is told before the dialog opens.
+          const combat = this.actor.participatingCombat;
+          if (
+            !game.user?.isGM &&
+            combat?.started &&
+            combat.combatant?.actor?.uuid === this.actor.uuid &&
+            halfActionsLeft(combat.combatant) < 2
+          ) {
+            ui.notifications.info(loc`Total Defense takes a full action, and less is left this turn.`);
+            return null;
+          }
           return takeTotalDefense(this.actor);
         },
         () => loc`Total Defense`
@@ -1002,7 +1058,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
   _prepareAimCost() {
-    const weapons = this.actor.items.filter(i => i.type === "weapon"),
+    // The same weapon the Your turn strip names: the sheet's order, first equipped, or the only one carried.
+    const weapons = this.actor.items.contents
+        .filter(i => i.type === "weapon" && !isResourceLock(i))
+        .sort((a, b) => (a.sort || 0) - (b.sort || 0)),
       inHand = weapons.find(w => w.system?.equipped === true) ?? (weapons.length === 1 ? weapons[0] : null);
     return inHand && this.actor.weaponAttack(inHand)?.trained === false ? "full" : "half";
   }
@@ -1874,6 +1933,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
+    installAimRefresh();
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
@@ -1912,19 +1972,43 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const button = event.target?.closest?.('[data-action="setupTask"]');
         const typing = doc.activeElement?.matches?.("input, textarea, select");
         if (!button || !typing || event.button !== 0) return;
-        const same = ["tab", "order", "field"]
-          .filter(key => button.dataset[key] !== undefined)
-          .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
-          .join("");
-        doc.addEventListener(
-          "pointerup",
-          () => {
-            if (button.isConnected) return;
-            const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
-            if (replacement) requestAnimationFrame(() => replacement.click());
-          },
-          { once: true, capture: true }
-        );
+        // The save may have finished the step pressed: the Next setup step button then names the new next step, and
+        // that is the one pressed. Another step is matched by its tab and order, not by the field it pointed at.
+        const primary = button.classList.contains("sc2-primary-action");
+        const same = primary
+          ? ".sc2-primary-action"
+          : ["tab", "order"]
+              .filter(key => button.dataset[key] !== undefined)
+              .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
+              .join("");
+        // Only the same pointer, let go over the button that replaced it, presses it: releasing elsewhere cancels, as
+        // it would on the original button, and so does a cancelled pointer.
+        const pointerId = event.pointerId,
+          pressedBox = button.getBoundingClientRect?.();
+        const inside = (box, at) =>
+          !!box &&
+          at.clientX >= box.left &&
+          at.clientX <= box.right &&
+          at.clientY >= box.top &&
+          at.clientY <= box.bottom;
+        const disarm = () => {
+          doc.removeEventListener("pointerup", release, true);
+          doc.removeEventListener("pointercancel", cancel, true);
+        };
+        const cancel = cancelled => {
+          if (cancelled.pointerId === pointerId) disarm();
+        };
+        const release = up => {
+          if (up.pointerId !== pointerId) return;
+          disarm();
+          if (button.isConnected) return;
+          const replacement = this.element?.querySelector(`[data-action="setupTask"]${same}`);
+          // The redraw can shift the button a little: where it was pressed counts as well as where it is now.
+          if (replacement && (inside(replacement.getBoundingClientRect?.(), up) || inside(pressedBox, up)))
+            requestAnimationFrame(() => replacement.isConnected && replacement.click());
+        };
+        doc.addEventListener("pointerup", release, true);
+        doc.addEventListener("pointercancel", cancel, true);
       },
       true
     );

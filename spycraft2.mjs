@@ -5,6 +5,7 @@ import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
 import { renderOpenSheet } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
 import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
+import { installFocusReturn } from "./module/apps/focus-return.mjs";
 import { installSampleAgentHooks } from "./module/sample-agents.mjs";
 import { registerGCTableSetup, setupGCTables, inputRollTableClass } from "./module/gc-table-setup.mjs";
 import { registerSoundtrackSetup, setupSoundtrack } from "./module/soundtrack.mjs";
@@ -155,6 +156,7 @@ Hooks.once("init", () => {
   installDialogThemeHooks();
   installUITooltipHooks();
   installNumberFieldHooks();
+  installFocusReturn();
   CONFIG.SPYCRAFT = SPYCRAFT;
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them

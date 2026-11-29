@@ -1,8 +1,12 @@
 /** The Called Shot's Initiative Count cost on the attack card (see module/rules/called-shot.mjs). */
 import { shiftCount } from "./dueling.mjs";
+import { countClaims } from "../documents/actor/count-shifts.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { gcAvailable } from "./gc-relay.mjs";
+
+/** Attack cards whose Called Shot Count cost this client has already sent. */
+const sentCalledShots = new Set();
 
 rollPipeline.register({
   id: "calledShotControl",
@@ -13,11 +17,29 @@ rollPipeline.register({
     if (!called || check.superseded || check.calledShotCount || !actor?.isOwner) return null;
     // A player's Count change is recorded by the GC: with none connected, the button says so rather than do nothing.
     const away = !gcAvailable();
+    // Once sent (by the attack card itself or a press), a second press would ask the GC twice.
+    const key = `${check.countContext?.triggerId}-calledShotCount`;
+    // A claim only reserved has not reached the Count yet (a write failed part way): the button stays to finish it.
+    const claim = countClaims(actor)[key];
+    if (sentCalledShots.has(message.id) || (claim && claim.state !== "reserved"))
+      return [
+        {
+          label: loc`Called Shot: Initiative Count −${called.countCost}`,
+          disabled: loc`Already sent to the GC.`,
+          run: () => null
+        }
+      ];
     return [
       {
         label: loc`Called Shot: Initiative Count −${called.countCost}`,
         ...(away ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` } : {}),
-        run: () => shiftCount(message, actor, -called.countCost, "calledShotCount", "Called Shot")
+        run: () => {
+          sentCalledShots.add(message.id);
+          return shiftCount(message, actor, -called.countCost, "calledShotCount", "Called Shot").catch(error => {
+            sentCalledShots.delete(message.id);
+            throw error;
+          });
+        }
       }
     ];
   }
@@ -39,10 +61,15 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
     );
     return;
   }
+  sentCalledShots.add(message.id);
+  globalThis.ui?.chat?.updateMessage?.(message);
   try {
     await shiftCount(message, actor, -called.countCost, "calledShotCount", loc`Called Shot`);
   } catch (error) {
     console.warn("spycraft2 | Called Shot Count cost not recorded", error);
+    // Not sent after all: the button is offered again.
+    sentCalledShots.delete(message.id);
+    globalThis.ui?.chat?.updateMessage?.(message);
   }
 });
 

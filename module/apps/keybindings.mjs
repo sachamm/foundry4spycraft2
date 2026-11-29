@@ -4,7 +4,7 @@
  * character sheet and the next step on a card.
  */
 import { loc, locKey } from "../i18n.mjs";
-import { fluidRoundSettled, stepBackTurn } from "./gc/combat.mjs";
+import { fluidRoundSettled, halfActionsLeft, stepBackTurn } from "./gc/combat.mjs";
 
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
 export function newestCardButton(root, selector, keep = () => true) {
@@ -76,7 +76,23 @@ export function noteAnnouncedCard(id) {
 const announcedCard = (within = 60000) =>
   lastAnnounced && Date.now() - lastAnnounced.at < within ? lastAnnounced.id : null;
 
+/** An open dialog this user still has to answer: a next step is not pressed under it, which would open a second copy. */
+function openDialog() {
+  const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
+  if (!DialogV2) return null;
+  for (const app of globalThis.foundry.applications.instances?.values?.() ?? [])
+    if (app instanceof DialogV2 && app.rendered) return app;
+  return null;
+}
+
 export function pressNextStep(selector) {
+  const waiting = openDialog();
+  if (waiting) {
+    waiting.bringToFront?.();
+    waiting.element?.querySelector?.("input, select, textarea, button")?.focus?.();
+    ui.notifications.info(loc`Finish or close the open dialog first.`);
+    return true;
+  }
   // A player just told "Your card is waiting" gets that card pressed.
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   if (announced) {
@@ -108,10 +124,15 @@ export function pressNextStep(selector) {
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };
-    ui.notifications.info(
+    fallbackArmed.notice = ui.notifications.info(
       loc`No card of ${acting.name} is waiting for a next step. Press again within 3 seconds for your own newest card.`
     );
     return true;
+  }
+  try {
+    if (fallbackArmed.notice) ui.notifications?.remove?.(fallbackArmed.notice);
+  } catch {
+    // Already gone.
   }
   fallbackArmed = null;
   return pressNewestCard(selector, { notify: true, mineOnly: true });
@@ -352,7 +373,8 @@ export function myCharacter(user, actors = []) {
 }
 
 function openMySheet() {
-  const sheet = myCharacter(game.user, [...(game.actors ?? [])])?.sheet;
+  const actor = myCharacter(game.user, [...(game.actors ?? [])]);
+  const sheet = actor?.sheet;
   if (!sheet) {
     ui.notifications.info(loc`No character is assigned to you. Choose one in your User Configuration.`);
     return true;
@@ -365,8 +387,23 @@ function openMySheet() {
       // Only a control that is drawn counts: End turn on a Play tab that is not open has no place on screen.
       const shown = selector =>
         [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
+      // In a fight: Initiative while it is not rolled; on this character's turn, its first action until one is
+      // spent, then End turn. While the agent is being built: the creation step to do, or Review warnings.
+      const combat = game.combat?.started ? game.combat : null;
+      const mine = combat ? [...combat.combatants].find(row => row.actor?.uuid === actor.uuid) : null;
+      const ownTurn = !!mine && combat.combatant?.id === mine.id;
+      let fresh = false;
+      try {
+        fresh = ownTurn && halfActionsLeft(mine) >= 2;
+      } catch {
+        fresh = false;
+      }
       const target =
+        (mine && !Number.isFinite(mine.initiative) ? shown('[data-action="rollInitiative"]') : null) ??
+        (fresh ? shown('.quick-actions [data-action="rollAttack"]') : null) ??
         shown('[data-action="endTurn"]:not([disabled])') ??
+        shown('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
+        shown('[data-action="reviewWarnings"]') ??
         shown('[aria-current="step"]') ??
         shown(".window-content .tab.active button:not([disabled]), .window-content nav [aria-selected='true']") ??
         shown(".window-content button:not([disabled]), .window-content [tabindex='0']");
