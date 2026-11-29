@@ -115,9 +115,11 @@ export async function actingOutcome(actor, step) {
   return settle(actor);
 }
 
-// A readied mark from an earlier round has lapsed (an Undo can restore one), so it is not offered or shown.
+// A readied action lasts into the next round until its owner's Count (p.355); an older mark has lapsed (an Undo can
+// restore one), so it is not offered or shown.
 const liveReadied = (readied, combat) =>
-  !!readied && (!Number.isFinite(readied.round) || !Number.isFinite(combat?.round) || readied.round === combat.round);
+  !!readied &&
+  (!Number.isFinite(readied.round) || !Number.isFinite(combat?.round) || readied.round >= combat.round - 1);
 
 /** Combatants holding a readied action, with what sets it off, for the console's "triggered" buttons. */
 export function readiedRows(combat) {

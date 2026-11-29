@@ -711,22 +711,16 @@ export function applyEndOfRound(combat, endedRound) {
   return queueInitiative(() => endOfRoundWork(combat, endedRound));
 }
 /**
- * A readied action lasts for the round it was readied in, whatever the initiative mode: one not set off by the end
- * of its round lapses, and the table is told. A hidden combatant's lapse goes to the GC only.
+ * An untriggered readied action stays active into the next round, until its owner's Initiative Count comes round
+ * again (p.355); it lapses then. The note goes where the Ready note went: to the GC only for a GC character.
  */
-export async function lapseReadied(combat, endedRound) {
-  const shown = [],
-    hidden = [];
-  for (const candidate of [...(combat?.combatants ?? [])]) {
-    const readied = candidate.flags?.spycraft2?.readied;
-    if (!readied || readied.round > endedRound) continue;
-    await candidate.update({ "flags.spycraft2.readied": null });
-    // The trigger itself is not repeated: this note may be read by the whole table.
-    (candidate.hidden ? hidden : shown).push(loc`${esc(candidate.name)}'s readied action lapsed unused.`);
-  }
-  if (shown.length) await say(shown.join("<br>"));
-  if (hidden.length) await say(hidden.join("<br>"), { whisper: true });
-  return [...shown, ...hidden];
+export async function lapseReadied(combat, combatant) {
+  const readied = combatant?.flags?.spycraft2?.readied;
+  if (!readied || !Number.isFinite(readied.round) || readied.round >= combat.round) return false;
+  await combatant.update({ "flags.spycraft2.readied": null });
+  // The trigger itself is not repeated: this note may be read by the whole table.
+  await say(loc`${esc(combatant.name)}'s readied action lapsed unused.`, gcOnly(combatant));
+  return true;
 }
 async function endOfRoundWork(combat, endedRound) {
   const lines = [];
@@ -1092,13 +1086,12 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
 
 /**
  * What happens as a combatant's turn begins, whichever way the turn reached it (Next turn, a Delay handing it on): a
- * readied action left from an earlier round lapses, and flat-footedness ends (p.342).
+ * readied action left from an earlier round lapses (p.355), and flat-footedness ends (p.342).
  */
 export async function turnStart(combat, combatant) {
   const actor = combatant?.actor;
   if (!combat?.started || !combatant) return;
-  const readied = combatant.flags?.spycraft2?.readied;
-  if (readied && readied.round !== combat.round) await combatant.update({ "flags.spycraft2.readied": null });
+  await lapseReadied(combat, combatant);
   // A reeling character loses its next 2 half actions (p.344): this turn's are marked spent and the condition ends.
   // It has not acted, so flat-footedness stays.
   if (actor?.statuses?.has?.("reeling")) {
@@ -1225,13 +1218,6 @@ export function installFluidInitiativeHooks() {
       return turnStart(combat, combat.combatant);
     }
     return turnStart(combat, captured);
-  });
-  // Readied actions lapse at every round's end, with or without Fluid initiative.
-  Hooks.on("updateCombat", (combat, changed, options) => {
-    if (!isLeadGM() || !Object.hasOwn(changed, "round")) return;
-    const previous = combat.previous?.round ?? changed.round - 1;
-    if (!(options?.direction > 0 || changed.round > previous) || previous < 1) return;
-    return lapseReadied(combat, previous);
   });
   Hooks.on("updateCombat", async (combat, changed, options) => {
     if (!isLeadGM() || !Object.hasOwn(changed, "round") || !setting("fluidInitiative")) return;
@@ -1414,7 +1400,7 @@ export function stepBackTurn(combat) {
   return combat.previousTurn();
 }
 
-/** Mark a combatant as holding a readied action: a half action now, and a note on its tracker row. */
+/** Mark a combatant as holding a readied action: a full action now (p.355), and a note on its tracker row. */
 export async function readyCombatant(combatant) {
   if (!combatant) return null;
   const combat = combatant.parent;
@@ -1423,8 +1409,8 @@ export async function readyCombatant(combatant) {
   // Readying is a half action taken on the character's own turn; only its trigger comes at another time.
   if (combat.combatant?.id !== combatant.id)
     return refuse(loc`${combatant.name} can ready an action only on its own turn.`);
-  const spend = spendAction(actionsOf(combatant), "half", { extra: extraHalfActions(combatant) });
-  if (!spend.ok) return refuse(loc`${combatant.name} has no half action left this turn to ready with.`);
+  const spend = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant) });
+  if (!spend.ok) return refuse(loc`${combatant.name} needs a full action left this turn to ready one (p.355).`);
   // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
   const input = await formDialog({
     title: loc`Ready an action: ${combatant.name}`,
@@ -1439,15 +1425,15 @@ export async function readyCombatant(combatant) {
   });
   if (!input) return null;
   // The dialog may have stayed open while the turn moved on or a half action was spent elsewhere: check again, and
-  // take the half action from the budget as it stands now.
+  // take the full action from the budget as it stands now.
   if (combat.combatant?.id !== combatant.id || combatant.flags?.spycraft2?.readied)
     return refuse(loc`${combatant.name}'s turn changed while the dialog was open. Nothing was readied.`);
-  const now = spendAction(actionsOf(combatant), "half", { extra: extraHalfActions(combatant) });
-  if (!now.ok) return refuse(loc`${combatant.name} has no half action left this turn to ready with.`);
+  const now = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant) });
+  if (!now.ok) return refuse(loc`${combatant.name} needs a full action left this turn to ready one (p.355).`);
   const trigger = String(input.trigger ?? "")
     .trim()
     .slice(0, 200);
-  // One write for the half action and the readied mark, so a second press finds the mark already there.
+  // One write for the full action and the readied mark, so a second press finds the mark already there.
   await combatant.update({
     "flags.spycraft2.actions": now.state,
     "flags.spycraft2.readied": { round: combat.round, ...(trigger ? { trigger } : {}) }
@@ -1469,8 +1455,9 @@ export async function triggerReadied(combatant) {
     at = combat?.combatant?.initiative ?? combatant.initiative;
   const acted = hasActed(combatant),
     readied = combatant.flags?.spycraft2?.readied ?? null;
-  // A readied action from an earlier round has lapsed, even if its mark was restored (Undo) or never cleared.
-  if (readied && Number.isFinite(readied.round) && readied.round !== combat?.round) {
+  // A readied action lasts into the next round until its owner's Count (p.355); one older than that has lapsed, even
+  // if its mark was restored (Undo) or never cleared.
+  if (readied && Number.isFinite(readied.round) && readied.round < (combat?.round ?? 0) - 1) {
     await combatant.update({ "flags.spycraft2.readied": null });
     return refuse(loc`${combatant.name}'s readied action was from round ${readied.round} and has lapsed.`);
   }

@@ -1443,7 +1443,13 @@ export async function applyDamage(message, options = {}) {
     const through = Number.isFinite(result?.net) ? result.net : landed,
       net = Number.isFinite(through) && through !== damage ? through : null,
       // DR that stopped the hit leaves only a subdual bruise, which is not lethal damage after DR.
-      bruised = kind === "lethal" && (result?.stopped === true || result?.bruise > 0),
+      bruised =
+        kind === "lethal" &&
+        damage > 0 &&
+        (result?.stopped === true ||
+          result?.bruise > 0 ||
+          // A standard NPC's path reports no plan: DR that covers the whole hit stops it the same way.
+          (!armorPiercingAll && Number.isFinite(hit?.dr) && damage <= Math.max(0, hit.dr - (armorPiercing || 0)))),
       appliedLabel = bruised
         ? loc`${damage} ${kind} damage stopped by DR (1 subdual bruise) applied to ${target.name}`
         : net === null
