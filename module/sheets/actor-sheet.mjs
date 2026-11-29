@@ -327,6 +327,40 @@ function installAimRefresh() {
   });
 }
 
+/**
+ * On a player's own turn, the sheet's costed buttons look the way the GC Console's do: one the turn's time cannot pay
+ * for is shown unavailable, with the reason on it, before it is pressed. The press is still refused with that reason.
+ */
+const TURN_COSTS = [
+  [
+    '[data-action="rollAttack"]',
+    1,
+    () => loc`No half actions left this turn for an attack. End your turn, or ask the GC.`
+  ],
+  ['[data-action="takeTotalDefense"]', 2, () => loc`Total Defense takes a full action, and less is left this turn.`],
+  [
+    '[data-action="setMovementCondition"][data-condition="prone"]',
+    1,
+    () => loc`No half actions left this turn to drop prone or stand up.`
+  ]
+];
+export function turnCostReason(actor, need) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
+  return halfActionsLeft(combat.combatant) < need ? (TURN_COSTS.find(([, n]) => n === need)?.[2]() ?? "") : "";
+}
+function markTurnCosts(root, actor) {
+  for (const [selector, need, reason] of TURN_COSTS) {
+    const short = turnCostReason(actor, need) ? reason() : "";
+    for (const button of root?.querySelectorAll?.(selector) ?? []) {
+      if (!short || button.getAttribute("aria-disabled") === "true") continue;
+      button.setAttribute("aria-disabled", "true");
+      button.dataset.tooltip = short;
+      delete button.dataset.tooltipHtml;
+    }
+  }
+}
+
 /** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
 function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
@@ -630,6 +664,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         async function (event, target) {
           const condition = target.dataset.condition;
           if (condition !== "prone") return this.actor.setReviewedCondition(condition);
+          // A turn without the time is refused before the condition changes, not warned about after.
+          const short = turnCostReason(this.actor, 1);
+          if (short) {
+            ui.notifications.info(short);
+            return null;
+          }
           const prone = !!this.actor.system.postureMovement?.prone;
           const done = await this.actor.setReviewedCondition("prone", { confirmed: true, active: !prone });
           return done === null ? null : { posture: "half" };
@@ -2020,6 +2060,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
     installAimRefresh();
+    markTurnCosts(this.element, this.actor);
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
