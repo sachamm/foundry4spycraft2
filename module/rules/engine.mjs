@@ -3041,7 +3041,9 @@ export function prerequisiteContext(
       bab: (sys.base?.bab ?? 0) + (featTree === "rangedCombat" ? sniperMagicTouchBonus(sys) : 0) + mark,
       defense: sys.base?.defense ?? 0
     },
-    abilities: Object.fromEntries(ABILITIES.map(k => [k, sys.abilities[k].value])),
+    // Attribute damage (fatigue, a critical) lowers the score for rolls, not the build: a feat taken legally does not
+    // turn into a setup error while the damage lasts.
+    abilities: Object.fromEntries(ABILITIES.map(k => [k, sys.abilities[k].undamagedValue ?? sys.abilities[k].value])),
     skills: skillRanks,
     featTrees,
     hasFeat: n => featNames.has(norm(n)),
