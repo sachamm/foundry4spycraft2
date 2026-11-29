@@ -537,6 +537,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       toggleEditMode() {
         if (!this.isEditable) return;
         this._editMode = !this._editMode;
+        // Done returns to the play view, as its hint says, from whichever tab the build ended on.
+        if (!this._editMode && this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
         return this.render();
       },
       toggleAllTools(event, target) {

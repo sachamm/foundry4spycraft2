@@ -124,10 +124,15 @@ export function pressNextStep(selector) {
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };
-    ui.notifications.info(
+    fallbackArmed.notice = ui.notifications.info(
       loc`No card of ${acting.name} is waiting for a next step. Press again within 3 seconds for your own newest card.`
     );
     return true;
+  }
+  try {
+    if (fallbackArmed.notice) ui.notifications?.remove?.(fallbackArmed.notice);
+  } catch {
+    // Already gone.
   }
   fallbackArmed = null;
   return pressNewestCard(selector, { notify: true, mineOnly: true });

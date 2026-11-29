@@ -227,11 +227,14 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   }
   const key = `${combat.id}:${acting.id}:${combat.round}`;
   if (skipArmed?.key === key && Date.now() - skipArmed.at < SKIP_CONFIRM_MS) {
+    // The second press is the answer: its "press again" notice goes.
+    dismissNotice(skipArmed.notice);
     skipArmed = null;
     return true;
   }
+  dismissNotice(skipArmed?.notice);
   skipArmed = { key, at: Date.now() };
-  ui.notifications.warn(
+  skipArmed.notice = ui.notifications.warn(
     target
       ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
       : attack === "damage"
@@ -241,6 +244,15 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
           : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
   );
   return false;
+}
+
+/** Takes a notice off the screen, when Foundry handed one back. */
+function dismissNotice(notice) {
+  try {
+    if (notice) ui.notifications?.remove?.(notice);
+  } catch {
+    // An older notice already gone.
+  }
 }
 
 /** When this client saw each fight's current turn begin: the cards of that turn are the ones after it. */
