@@ -5569,7 +5569,8 @@
   },
   {
    "num": 292,
-   "name": "Benelli M1 Practical 12 guage shot",
+   "name": "Benelli M1 Practical 12 gauge shot",
+   "legacyName": "Benelli M1 Practical 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -5588,7 +5589,8 @@
   },
   {
    "num": 293,
-   "name": "Benelli M1 Practical 12 guage slug",
+   "name": "Benelli M1 Practical 12 gauge slug",
+   "legacyName": "Benelli M1 Practical 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -5607,7 +5609,8 @@
   },
   {
    "num": 294,
-   "name": "Benelli M1 Tactical 12 guage shot",
+   "name": "Benelli M1 Tactical 12 gauge shot",
+   "legacyName": "Benelli M1 Tactical 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -5626,7 +5629,8 @@
   },
   {
    "num": 295,
-   "name": "Benelli M1 Tactical 12 guage slug",
+   "name": "Benelli M1 Tactical 12 gauge slug",
+   "legacyName": "Benelli M1 Tactical 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -5645,7 +5649,8 @@
   },
   {
    "num": 296,
-   "name": "Benelli M4 Super 90 12 guage shot",
+   "name": "Benelli M4 Super 90 12 gauge shot",
+   "legacyName": "Benelli M4 Super 90 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -5664,7 +5669,8 @@
   },
   {
    "num": 297,
-   "name": "Benelli M4 Super 90 12 guage slug",
+   "name": "Benelli M4 Super 90 12 gauge slug",
+   "legacyName": "Benelli M4 Super 90 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -5683,7 +5689,8 @@
   },
   {
    "num": 298,
-   "name": "Browning Auto-5 12 guage shot",
+   "name": "Browning Auto-5 12 gauge shot",
+   "legacyName": "Browning Auto-5 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -5702,7 +5709,8 @@
   },
   {
    "num": 299,
-   "name": "Browning Auto-5 12 guage slug",
+   "name": "Browning Auto-5 12 gauge slug",
+   "legacyName": "Browning Auto-5 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -5721,7 +5729,8 @@
   },
   {
    "num": 300,
-   "name": "Browning Auto-5 16 guage shot",
+   "name": "Browning Auto-5 16 gauge shot",
+   "legacyName": "Browning Auto-5 16 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "4d4+2",
@@ -5740,7 +5749,8 @@
   },
   {
    "num": 301,
-   "name": "Browning Auto-5 16 guage slug",
+   "name": "Browning Auto-5 16 gauge slug",
+   "legacyName": "Browning Auto-5 16 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d10+1",
@@ -5759,7 +5769,8 @@
   },
   {
    "num": 302,
-   "name": "Browning Auto-5 20 guage shot",
+   "name": "Browning Auto-5 20 gauge shot",
+   "legacyName": "Browning Auto-5 20 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "4d4+1",
@@ -5778,7 +5789,8 @@
   },
   {
    "num": 303,
-   "name": "Browning Auto-5 20 guage slug",
+   "name": "Browning Auto-5 20 gauge slug",
+   "legacyName": "Browning Auto-5 20 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "4d4+2",
@@ -5797,7 +5809,8 @@
   },
   {
    "num": 304,
-   "name": "Browning BPS Stalker 10 guage shot",
+   "name": "Browning BPS Stalker 10 gauge shot",
+   "legacyName": "Browning BPS Stalker 10 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4+2",
@@ -5816,7 +5829,8 @@
   },
   {
    "num": 305,
-   "name": "Browning BPS Stalker 10 guage slug",
+   "name": "Browning BPS Stalker 10 gauge slug",
+   "legacyName": "Browning BPS Stalker 10 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "3d8+1",
@@ -5835,7 +5849,8 @@
   },
   {
    "num": 306,
-   "name": "Browning BPS Stalker 12 guage shot",
+   "name": "Browning BPS Stalker 12 gauge shot",
+   "legacyName": "Browning BPS Stalker 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -5854,7 +5869,8 @@
   },
   {
    "num": 307,
-   "name": "Browning BPS Stalker 12 guage slug",
+   "name": "Browning BPS Stalker 12 gauge slug",
+   "legacyName": "Browning BPS Stalker 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -5911,7 +5927,8 @@
   },
   {
    "num": 310,
-   "name": "Browning Superposed 12 guage shot",
+   "name": "Browning Superposed 12 gauge shot",
+   "legacyName": "Browning Superposed 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -5930,7 +5947,8 @@
   },
   {
    "num": 311,
-   "name": "Browning Superposed 12 guage slug",
+   "name": "Browning Superposed 12 gauge slug",
+   "legacyName": "Browning Superposed 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -5949,7 +5967,8 @@
   },
   {
    "num": 312,
-   "name": "Browning Superposed 20 guage shot",
+   "name": "Browning Superposed 20 gauge shot",
+   "legacyName": "Browning Superposed 20 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+1",
@@ -5968,7 +5987,8 @@
   },
   {
    "num": 313,
-   "name": "Browning Superposed 20 guage slug",
+   "name": "Browning Superposed 20 gauge slug",
+   "legacyName": "Browning Superposed 20 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",
@@ -6025,7 +6045,8 @@
   },
   {
    "num": 316,
-   "name": "Charles Daily Field II Hunter 10 guage Shot",
+   "name": "Charles Daily Field II Hunter 10 gauge Shot",
+   "legacyName": "Charles Daily Field II Hunter 10 guage Shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4+2",
@@ -6044,7 +6065,8 @@
   },
   {
    "num": 317,
-   "name": "Charles Daily Field II Hunter 10 guage Slug",
+   "name": "Charles Daily Field II Hunter 10 gauge Slug",
+   "legacyName": "Charles Daily Field II Hunter 10 guage Slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "3d8+1",
@@ -6063,7 +6085,8 @@
   },
   {
    "num": 318,
-   "name": "Charles Daily Field II Hunter 12 guage Shot",
+   "name": "Charles Daily Field II Hunter 12 gauge Shot",
+   "legacyName": "Charles Daily Field II Hunter 12 guage Shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "5d4",
@@ -6082,7 +6105,8 @@
   },
   {
    "num": 319,
-   "name": "Charles Daily Field II Hunter 12 guage Slug",
+   "name": "Charles Daily Field II Hunter 12 gauge Slug",
+   "legacyName": "Charles Daily Field II Hunter 12 guage Slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "2d12",
@@ -6101,7 +6125,8 @@
   },
   {
    "num": 320,
-   "name": "Charles Daily Field II Hunter 16 guage Shot",
+   "name": "Charles Daily Field II Hunter 16 gauge Shot",
+   "legacyName": "Charles Daily Field II Hunter 16 guage Shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",
@@ -6120,7 +6145,8 @@
   },
   {
    "num": 321,
-   "name": "Charles Daily Field II Hunter 16 guage Slug",
+   "name": "Charles Daily Field II Hunter 16 gauge Slug",
+   "legacyName": "Charles Daily Field II Hunter 16 guage Slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "2d10+1",
@@ -6139,7 +6165,8 @@
   },
   {
    "num": 322,
-   "name": "Charles Daily Field II Hunter 20 guage Shot",
+   "name": "Charles Daily Field II Hunter 20 gauge Shot",
+   "legacyName": "Charles Daily Field II Hunter 20 guage Shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+1",
@@ -6158,7 +6185,8 @@
   },
   {
    "num": 323,
-   "name": "Charles Daily Field II Hunter 20 guage Slug",
+   "name": "Charles Daily Field II Hunter 20 gauge Slug",
+   "legacyName": "Charles Daily Field II Hunter 20 guage Slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",
@@ -6177,7 +6205,8 @@
   },
   {
    "num": 324,
-   "name": "Daewoo USAS-12 12 guage shot",
+   "name": "Daewoo USAS-12 12 gauge shot",
+   "legacyName": "Daewoo USAS-12 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6196,7 +6225,8 @@
   },
   {
    "num": 325,
-   "name": "Daewoo USAS-12 12 guage slug",
+   "name": "Daewoo USAS-12 12 gauge slug",
+   "legacyName": "Daewoo USAS-12 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6215,7 +6245,8 @@
   },
   {
    "num": 326,
-   "name": "Franchi SPAS-12 12 guage shot",
+   "name": "Franchi SPAS-12 12 gauge shot",
+   "legacyName": "Franchi SPAS-12 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6234,7 +6265,8 @@
   },
   {
    "num": 327,
-   "name": "Franchi SPAS-12 12 guage slug",
+   "name": "Franchi SPAS-12 12 gauge slug",
+   "legacyName": "Franchi SPAS-12 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6253,7 +6285,8 @@
   },
   {
    "num": 328,
-   "name": "Franchi SPAS-15 12 guage shot",
+   "name": "Franchi SPAS-15 12 gauge shot",
+   "legacyName": "Franchi SPAS-15 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6272,7 +6305,8 @@
   },
   {
    "num": 329,
-   "name": "Franchi SPAS-15 12 guage slug",
+   "name": "Franchi SPAS-15 12 gauge slug",
+   "legacyName": "Franchi SPAS-15 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6291,7 +6325,8 @@
   },
   {
    "num": 330,
-   "name": "KAC Masterkey 12 guage shot",
+   "name": "KAC Masterkey 12 gauge shot",
+   "legacyName": "KAC Masterkey 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "5d4",
@@ -6310,7 +6345,8 @@
   },
   {
    "num": 331,
-   "name": "KAC Masterkey 12 guage slug",
+   "name": "KAC Masterkey 12 gauge slug",
+   "legacyName": "KAC Masterkey 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "2d12",
@@ -6329,7 +6365,8 @@
   },
   {
    "num": 332,
-   "name": "Remington Model 870 12 guage shot",
+   "name": "Remington Model 870 12 gauge shot",
+   "legacyName": "Remington Model 870 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6348,7 +6385,8 @@
   },
   {
    "num": 333,
-   "name": "Remington Model 870 12 guage slug",
+   "name": "Remington Model 870 12 gauge slug",
+   "legacyName": "Remington Model 870 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6367,7 +6405,8 @@
   },
   {
    "num": 334,
-   "name": "Remington Model 870 16 guage shot",
+   "name": "Remington Model 870 16 gauge shot",
+   "legacyName": "Remington Model 870 16 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "4d4+2",
@@ -6386,7 +6425,8 @@
   },
   {
    "num": 335,
-   "name": "Remington Model 870 16 guage slug",
+   "name": "Remington Model 870 16 gauge slug",
+   "legacyName": "Remington Model 870 16 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d10+1",
@@ -6405,7 +6445,8 @@
   },
   {
    "num": 336,
-   "name": "Remington Model 870 20 guage shot",
+   "name": "Remington Model 870 20 gauge shot",
+   "legacyName": "Remington Model 870 20 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "4d4+1",
@@ -6424,7 +6465,8 @@
   },
   {
    "num": 337,
-   "name": "Remington Model 870 20 guage slug",
+   "name": "Remington Model 870 20 gauge slug",
+   "legacyName": "Remington Model 870 20 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "4d4+2",
@@ -6443,7 +6485,8 @@
   },
   {
    "num": 338,
-   "name": "Remington Model 870P 12 guage shot",
+   "name": "Remington Model 870P 12 gauge shot",
+   "legacyName": "Remington Model 870P 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6462,7 +6505,8 @@
   },
   {
    "num": 339,
-   "name": "Remington Model 870P 12 guage slug",
+   "name": "Remington Model 870P 12 gauge slug",
+   "legacyName": "Remington Model 870P 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6481,7 +6525,8 @@
   },
   {
    "num": 340,
-   "name": "Reutech Striker 12 guage hot",
+   "name": "Reutech Striker 12 gauge hot",
+   "legacyName": "Reutech Striker 12 guage hot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6500,7 +6545,8 @@
   },
   {
    "num": 341,
-   "name": "Reutech Striker 12 guage slug",
+   "name": "Reutech Striker 12 gauge slug",
+   "legacyName": "Reutech Striker 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6557,7 +6603,8 @@
   },
   {
    "num": 344,
-   "name": "Saiga 12K 12 guage shot",
+   "name": "Saiga 12K 12 gauge shot",
+   "legacyName": "Saiga 12K 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6576,7 +6623,8 @@
   },
   {
    "num": 345,
-   "name": "Saiga 12K 12 guage slug",
+   "name": "Saiga 12K 12 gauge slug",
+   "legacyName": "Saiga 12K 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6595,7 +6643,8 @@
   },
   {
    "num": 346,
-   "name": "Saiga 12K 20 guage shot",
+   "name": "Saiga 12K 20 gauge shot",
+   "legacyName": "Saiga 12K 20 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+1",
@@ -6614,7 +6663,8 @@
   },
   {
    "num": 347,
-   "name": "Saiga 12K 20 guage slug",
+   "name": "Saiga 12K 20 gauge slug",
+   "legacyName": "Saiga 12K 20 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",
@@ -6747,7 +6797,8 @@
   },
   {
    "num": 354,
-   "name": "Savage Arms Model 24 Shotgun 12 guage shot",
+   "name": "Savage Arms Model 24 Shotgun 12 gauge shot",
+   "legacyName": "Savage Arms Model 24 Shotgun 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "5d4",
@@ -6766,7 +6817,8 @@
   },
   {
    "num": 355,
-   "name": "Savage Arms Model 24 Shotgun 12 guage slug",
+   "name": "Savage Arms Model 24 Shotgun 12 gauge slug",
+   "legacyName": "Savage Arms Model 24 Shotgun 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "2d12",
@@ -6785,7 +6837,8 @@
   },
   {
    "num": 356,
-   "name": "Savage Arms Model 24 Shotgun 20 guage shot",
+   "name": "Savage Arms Model 24 Shotgun 20 gauge shot",
+   "legacyName": "Savage Arms Model 24 Shotgun 20 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+1",
@@ -6804,7 +6857,8 @@
   },
   {
    "num": 357,
-   "name": "Savage Arms Model 24 Shotgun 20 guage slug",
+   "name": "Savage Arms Model 24 Shotgun 20 gauge slug",
+   "legacyName": "Savage Arms Model 24 Shotgun 20 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",
@@ -6823,7 +6877,8 @@
   },
   {
    "num": 358,
-   "name": "Truvelo Neostead 12 guage shot",
+   "name": "Truvelo Neostead 12 gauge shot",
+   "legacyName": "Truvelo Neostead 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6842,7 +6897,8 @@
   },
   {
    "num": 359,
-   "name": "Truvelo Neostead 12 guage slug",
+   "name": "Truvelo Neostead 12 gauge slug",
+   "legacyName": "Truvelo Neostead 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6861,7 +6917,8 @@
   },
   {
    "num": 360,
-   "name": "Winchester Model 1897 12 guage shot",
+   "name": "Winchester Model 1897 12 gauge shot",
+   "legacyName": "Winchester Model 1897 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6880,7 +6937,8 @@
   },
   {
    "num": 361,
-   "name": "Winchester Model 1897 12 guage slug",
+   "name": "Winchester Model 1897 12 gauge slug",
+   "legacyName": "Winchester Model 1897 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6899,7 +6957,8 @@
   },
   {
    "num": 362,
-   "name": "Winchester Model 21 12 guage shot",
+   "name": "Winchester Model 21 12 gauge shot",
+   "legacyName": "Winchester Model 21 12 guage shot",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "5d4",
@@ -6918,7 +6977,8 @@
   },
   {
    "num": 363,
-   "name": "Winchester Model 21 12 guage slug",
+   "name": "Winchester Model 21 12 gauge slug",
+   "legacyName": "Winchester Model 21 12 guage slug",
    "proficiency": "Shotgun",
    "caliber": "III",
    "damage": "2d12",
@@ -6937,7 +6997,8 @@
   },
   {
    "num": 364,
-   "name": "Winchester Model 21 16 guage shot",
+   "name": "Winchester Model 21 16 gauge shot",
+   "legacyName": "Winchester Model 21 16 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",
@@ -6956,7 +7017,8 @@
   },
   {
    "num": 365,
-   "name": "Winchester Model 21 16 guage slug",
+   "name": "Winchester Model 21 16 gauge slug",
+   "legacyName": "Winchester Model 21 16 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "2d10+1",
@@ -6975,7 +7037,8 @@
   },
   {
    "num": 366,
-   "name": "Winchester Model 21 20 guage shot",
+   "name": "Winchester Model 21 20 gauge shot",
+   "legacyName": "Winchester Model 21 20 guage shot",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+1",
@@ -6994,7 +7057,8 @@
   },
   {
    "num": 367,
-   "name": "Winchester Model 21 20 guage slug",
+   "name": "Winchester Model 21 20 gauge slug",
+   "legacyName": "Winchester Model 21 20 guage slug",
    "proficiency": "Shotgun",
    "caliber": "II",
    "damage": "4d4+2",

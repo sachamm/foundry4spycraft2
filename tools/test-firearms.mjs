@@ -60,7 +60,7 @@ test("printed nonstandard fire modes override base categories, including Burst-o
     ["Beretta 93R 9mm", ["single", "burst"]],
     ["Glock 18 9mm", ["single", "burst", "auto"]],
     ["MAC M10 9mm", ["burst", "auto"]],
-    ["Reutech Striker 12 guage slug", ["single", "burst", "auto"]]
+    ["Reutech Striker 12 gauge slug", ["single", "burst", "auto"]]
   ]) {
     const item = equipment.weapons.find(w => w.name === name);
     assert.ok(item, name);
