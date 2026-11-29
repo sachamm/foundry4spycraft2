@@ -223,6 +223,12 @@ core("requiredBonusControl", 9120, ctx => {
   );
 });
 
+/** Whether any damage card answers this attack yet: a critical can no longer be activated once one does. */
+const damageStarted = message =>
+  [...(globalThis.game?.messages ?? [])].some(
+    m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
+  ) || message?.flags?.spycraft2?.damageApplicationStarted === true;
+
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
@@ -245,7 +251,7 @@ core("criticalControl", 9130, ctx => {
   const controls = card(
     label,
     () => actor.activateCritical(message),
-    check.threatConfirmed && check.checkKind === "attack" ? "primary" : undefined
+    check.threatConfirmed && check.checkKind === "attack" && !damageStarted(message) ? "primary" : undefined
   );
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))
