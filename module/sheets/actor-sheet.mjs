@@ -2219,7 +2219,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       if (!Object.hasOwn(flat, field.name) || !(field.validity?.rangeUnderflow || field.validity?.rangeOverflow))
         continue;
       delete flat[field.name];
+      const typed = field.value;
       field.value = field.defaultValue;
+      // A change and the submit after it both pass through here: the same entry is said once.
+      const key = `${field.name}=${typed}`;
+      if (this._rangeWarned === key) continue;
+      this._rangeWarned = key;
+      setTimeout(() => this._rangeWarned === key && (this._rangeWarned = null), 1500);
       const what = field.getAttribute("aria-label") || field.name;
       ui.notifications.warn(loc`${what}: enter a number from ${field.min || "…"} to ${field.max || "…"}.`);
     }

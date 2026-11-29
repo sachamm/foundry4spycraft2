@@ -817,7 +817,9 @@ export const ActorOutcomes = Base =>
           )
           .join("");
         const errorOnly = check.errorConfirmed && !check.threatConfirmed,
-          defaultGC = errorOnly && game.user?.isGM;
+          // The GC's dice pay for an error as an agent's opponent; an NPC's own error is paid by its opponents, the agents.
+          gcCanPay = game.user?.isGM && this.type !== "npc",
+          defaultGC = errorOnly && gcCanPay;
         // The choices are checked inside the dialog, so a refusal names what to change and nothing is lost.
         let criticalForm = null;
         const splitFrom = values =>
@@ -855,6 +857,11 @@ export const ActorOutcomes = Base =>
               gcPays = (applied.kind === "failure" || npcHit) && applied.payerId === "gc";
             if (gcPays && !game.user?.isGM)
               return { reason: loc`Only the GC can spend GC action dice.`, field: "payerId" };
+            if (gcPays && applied.kind === "failure" && this.type === "npc")
+              return {
+                reason: loc`An NPC's error is paid by one of its opponents: choose the agent who pays.`,
+                field: "payerId"
+              };
             const chosen = gcPays ? null : applied.kind === "failure" ? game.actors?.get(applied.payerId) : this;
             if (applied.kind === "failure" && !gcPays && !chosen)
               return { reason: loc`Choose the opponent who pays.`, field: "payerId" };

@@ -704,6 +704,7 @@
    "AnInterruptedStanceComponentAwaitsGC_1su118i": "An interrupted stance component awaits GC review.",
    "AnInvitationSecurityPick_1fejyvv": "an invitation (Security pick)",
    "AnItemCannotCombineMissionCaliber_0jhgb2a": "An item cannot combine mission-Caliber exceptions.",
+   "AnNPCSErrorIsPaid_0dcwwt3": "An NPC's error is paid by one of its opponents: choose the agent who pays.",
    "AnNPCUsesTheHigherOf_0nibfb1": "An NPC uses the higher of Competence and its skilled bonus, which also sets the result cap (p.452). The key attribute modifier is added.",
    "AnObserverWhoKnowsYourLocation_0xkqkj1": "An observer who knows your location must have a distraction opportunity before you can escape detection with Hide (p.161), including with Ghost Supremacy.",
    "AnOfficerLostOfVitalityMore_130sabj": "An officer lost {0} of {1} vitality (more than {2}).",
