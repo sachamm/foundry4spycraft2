@@ -85,6 +85,82 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   }
 });
 
+/*
+ * An untrained attack drops the attacker's Initiative Count by 4 (p.328). It is queued as the Called Shot's cost is:
+ * when the card posts if a GC is connected, else from a button on the card once one joins.
+ */
+const UNTRAINED_COUNT = 4;
+const sentUntrained = new Set();
+const untrainedDue = (check, actor) =>
+  check?.checkKind === "attack" &&
+  check.attackContext?.trained === false &&
+  !check.superseded &&
+  !check.untrainedCount &&
+  !!actor?.isOwner &&
+  !!actor.participatingCombat?.started;
+
+rollPipeline.register({
+  id: "untrainedCountControl",
+  kinds: ["attack"],
+  order: 9768,
+  chatControls({ message, check, actor }) {
+    if (!untrainedDue(check, actor)) return null;
+    const key = `${check.countContext?.triggerId}-untrainedCount`;
+    const claim = countClaims(actor)[key];
+    const label = loc`Untrained: Initiative Count −${UNTRAINED_COUNT}`;
+    if (sentUntrained.has(message.id) || (claim && claim.state !== "reserved"))
+      return [{ label, disabled: loc`Already sent to the GC.`, run: () => null }];
+    return [
+      {
+        label,
+        ...(gcAvailable()
+          ? {}
+          : { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` }),
+        run: () => {
+          sentUntrained.add(message.id);
+          const reopen = () => {
+            sentUntrained.delete(message.id);
+            globalThis.ui?.chat?.updateMessage?.(message);
+          };
+          return shiftCount(message, actor, -UNTRAINED_COUNT, "untrainedCount", loc`Untrained attack`).then(
+            result => {
+              if (!result) reopen();
+              return result;
+            },
+            error => {
+              reopen();
+              throw error;
+            }
+          );
+        }
+      }
+    ];
+  }
+});
+
+globalThis.Hooks?.on?.("createChatMessage", async message => {
+  const check = message?.flags?.spycraft2;
+  if (check?.checkKind !== "attack" || check.attackContext?.trained !== false || !check.countContext?.triggerId) return;
+  if (message.author && message.author.id !== globalThis.game?.user?.id) return;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid ?? "");
+  if (!untrainedDue(check, actor)) return;
+  if (!gcAvailable()) {
+    globalThis.ui?.notifications?.info?.(
+      loc`No GC is connected, so the untrained attack’s Count −${UNTRAINED_COUNT} has not been set yet. Press its button on the card once the GC joins.`
+    );
+    return;
+  }
+  sentUntrained.add(message.id);
+  globalThis.ui?.chat?.updateMessage?.(message);
+  try {
+    await shiftCount(message, actor, -UNTRAINED_COUNT, "untrainedCount", loc`Untrained attack`);
+  } catch (error) {
+    console.warn("spycraft2 | Untrained attack Count cost not recorded", error);
+    sentUntrained.delete(message.id);
+    globalThis.ui?.chat?.updateMessage?.(message);
+  }
+});
+
 // Aim taken from the Your turn strip lasts while its target moves no more than 5 ft. (p.356): the first
 // aimed attack names the target.
 globalThis.Hooks?.on?.("createChatMessage", async message => {
