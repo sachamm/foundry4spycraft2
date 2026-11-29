@@ -2235,6 +2235,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static #onRollAttack(event, target) {
     const item = this._item(target);
+    // On a player's own turn an attack needs the time for it: refused before any dialog, with the GC free to allow it.
+    const combat = this.actor.participatingCombat;
+    if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid) {
+      const left = halfActionsLeft(combat.combatant);
+      const untrained = this.actor.weaponAttack?.(item)?.trained === false;
+      if (left < 1) {
+        ui.notifications.info(loc`No half actions left this turn for an attack. End your turn, or ask the GC.`);
+        return null;
+      }
+      if (untrained && left < 2) {
+        ui.notifications.info(loc`An untrained attack takes a full action (p.352), and less is left this turn.`);
+        return null;
+      }
+    }
     return this.actor.rollAttack(
       item,
       quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }
