@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { loc } from "../i18n.mjs";
-import { actionBudget } from "../rules/action-budget.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -384,7 +383,9 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
   // Once the round's first turn has passed, or the first combatant has spent an action, the round's start is over
   // (p.62).
   const first = combat.turn === 0 ? combat.combatant : null,
-    spent = first ? actionBudget(first.flags?.spycraft2?.actions, { round: combat.round }).used > 0 : false;
+    // The same reading as the turn's action budget: a record from another round counts as nothing spent.
+    record = first?.flags?.spycraft2?.actions,
+    spent = !!record && record.round === combat.round && Number(record.used) > 0;
   if (Number(combat.turn) > 0 || spent)
     return {
       available: false,

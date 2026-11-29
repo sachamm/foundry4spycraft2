@@ -8,7 +8,6 @@ import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
 import { clockYear } from "./game-clock.mjs";
 import { enhanceTooltips } from "./ui-tooltips.mjs";
-import { systemDialog } from "./dialog-theme.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -646,6 +645,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const row = this.element?.querySelector?.(`.browser-list [data-uuid="${CSS.escape(doc.uuid)}"]`);
       if (row?.classList.contains("unqualified")) {
         const unmet = row.querySelector(".prereq")?.dataset.tooltip ?? "";
+        // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
+        const { systemDialog } = await import("./dialog-theme.mjs");
         const go = await systemDialog.confirm({
           window: { title: loc`Prerequisites not met` },
           content: `<p>${foundry.utils.escapeHTML(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`)}</p><p>${loc`Add it anyway? The sheet will flag it until they are met or the GC allows it.`}</p>`,
