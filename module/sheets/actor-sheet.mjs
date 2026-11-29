@@ -377,11 +377,20 @@ export function offTurnReloadReason(actor) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return "";
   const own = combat.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
-  if (own?.flags?.spycraft2?.readied) return "";
-  // A readied action the GC has just triggered is taken during this turn.
+  // A readied action the GC has just triggered is taken during this turn, once; one still waiting is not yet due.
   const triggered = own?.flags?.spycraft2?.readiedTriggered;
-  if (triggered && triggered.round === combat.round && triggered.turn === combat.turn) return "";
-  return loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
+  if (triggered && !triggered.used && triggered.round === combat.round && triggered.turn === combat.turn) return "";
+  return own?.flags?.spycraft2?.readied
+    ? loc`Your readied action has not been triggered yet: the GC triggers it, then Reload is open.`
+    : loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
+}
+/** A triggered readied action spent on a Reload is used up: a second Reload that turn is off-turn again. */
+async function useTriggeredReady(actor) {
+  const combat = actor?.participatingCombat;
+  const own = combat?.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
+  const triggered = own?.flags?.spycraft2?.readiedTriggered;
+  if (!triggered || triggered.used || combat.combatant?.actor?.uuid === actor.uuid) return;
+  await own.update({ "flags.spycraft2.readiedTriggered.used": true });
 }
 /** Off the player's own turn an attack is a readied action or the GC's call: the button says so. */
 function markOffTurn(root, actor) {
@@ -399,9 +408,27 @@ function markOffTurn(root, actor) {
   for (const button of root?.querySelectorAll?.('[data-action="rollAttack"]') ?? []) {
     if (button.getAttribute("aria-disabled") === "true") continue;
     button.classList.add("sc2-off-turn");
-    button.setAttribute("aria-description", note);
-    button.dataset.tooltip = note;
-    delete button.dataset.tooltipHtml;
+    // The turn note comes after the attack's own breakdown, which stays.
+    const own = button.getAttribute("aria-description");
+    button.setAttribute("aria-description", own ? `${own} ${note}` : note);
+    if (button.dataset.tooltipHtml)
+      button.dataset.tooltipHtml = `${button.dataset.tooltipHtml}<p>${foundry.utils.escapeHTML(note)}</p>`;
+    else button.dataset.tooltip = button.dataset.tooltip ? `${button.dataset.tooltip} ${note}` : note;
+  }
+}
+/** A row's label for its Remove button: the first named field's text, so each Remove says which row it takes. */
+function rowLabel(button) {
+  const row = button.closest("li, tr, fieldset");
+  const field = row?.querySelector?.('input[type="text"][name], select[name]');
+  if (!field) return "";
+  return (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "";
+}
+function nameRemoveButtons(root) {
+  for (const button of root?.querySelectorAll?.('[data-action="removeRow"]') ?? []) {
+    const base = button.dataset.baseLabel ?? button.getAttribute("aria-label") ?? "";
+    button.dataset.baseLabel = base;
+    const label = rowLabel(button);
+    button.setAttribute("aria-label", label ? `${base}: ${label}` : base);
   }
 }
 function markTurnCosts(root, actor) {
@@ -1051,7 +1078,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       reloadWeapon: costsAction(
         "half",
-        function (event, target) {
+        async function (event, target) {
           // Off the player's own turn, and a turn without the time, are refused before the weapon is reloaded.
           const offTurn = offTurnReloadReason(this.actor);
           if (offTurn) {
@@ -1062,7 +1089,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             ui.notifications.info(loc`No half actions left this turn to reload.`);
             return null;
           }
-          return reloadWeapon(this._item(target));
+          const done = await reloadWeapon(this._item(target));
+          if (done) await useTriggeredReady(this.actor);
+          return done;
         },
         () => loc`Reload`
       ),
@@ -2135,6 +2164,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this.#keepSetupPress();
     installAimRefresh();
     markTurnCosts(this.element, this.actor);
+    nameRemoveButtons(this.element);
     // The guide is reading for a quiet moment: it closes the Play tab, after the tools, not ahead of Your turn.
     const playTab = this.element.querySelector('section.tab[data-tab="play"]');
     installResolutionGuide(playTab, "play", { append: true });
@@ -2560,9 +2590,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         target = replacement;
       }
     }
-    // A step that opens a browser leaves the focus to the browser's search box.
-    await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
-    if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);
+    // A step that opens a browser opens it first, so keys typed straight after the press reach its search box rather
+    // than the step button while the sheet redraws; a second press meanwhile does not stack a second browser.
+    if (target.dataset.type) {
+      if (this._openingBrowser) return;
+      this._openingBrowser = true;
+      try {
+        const opened = SpycraftAgentSheet.#onBrowse.call(this, event, target);
+        await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: false });
+        return await opened;
+      } finally {
+        this._openingBrowser = false;
+      }
+    }
+    await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: true });
     // The save's own redraw can land after this step's: if it drops the focus, the step's field gets it back.
     const doc = this.element?.ownerDocument,
       wanted = { ...target.dataset };
@@ -2684,10 +2725,26 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #onRemoveRow(event, target) {
     const key = target.dataset.list;
+    const label = rowLabel(target);
     await this.whenSaved();
     const rows = this.actor.system[key].map(r => ({ ...r }));
-    rows.splice(Number(target.dataset.index), 1);
-    return this.actor.update({ [`system.${key}`]: rows });
+    const index = Number(target.dataset.index);
+    rows.splice(index, 1);
+    await this.actor.update({ [`system.${key}`]: rows });
+    ui.notifications.info(label ? loc`Removed ${label}.` : loc`Row removed.`);
+    // The focus goes to the first field of the row now in that place (or the list's Add button), never to the next
+    // row's Remove, where a second Enter would take that row too.
+    const doc = this.element?.ownerDocument;
+    if (!doc) return;
+    laterUnlessMoved(doc, () => {
+      const active = doc.activeElement;
+      if (active && active !== doc.body && !active.matches?.('[data-action="removeRow"]')) return;
+      const fields = [...(this.element?.querySelectorAll?.(`[name^="${key}."]`) ?? [])].filter(field =>
+        field.name.startsWith(`${key}.${Math.min(index, rows.length - 1)}.`)
+      );
+      const next = fields[0] ?? this.element?.querySelector?.(`[data-action="addRow"][data-list="${key}"]`);
+      next?.focus();
+    }, [60, 400]);
   }
   static #onSkillLevel(event, target) {
     this._skillLevel = Number(target.dataset.level);
@@ -2884,13 +2941,15 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       rollSave: SpycraftNpcSheet.#onRollSave,
       reloadWeapon: costsAction(
         "half",
-        function (event, target) {
+        async function (event, target) {
           const offTurn = offTurnReloadReason(this.actor);
           if (offTurn) {
             ui.notifications.info(offTurn);
             return null;
           }
-          return reloadWeapon(this._item(target));
+          const done = await reloadWeapon(this._item(target));
+          if (done) await useTriggeredReady(this.actor);
+          return done;
         },
         () => loc`Reload`
       ),

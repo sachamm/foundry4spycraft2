@@ -16,6 +16,7 @@ import {
 } from "./damage-application.mjs";
 import { loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
+import { tokenName } from "./damage-application.mjs";
 import { coverBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
@@ -98,6 +99,8 @@ export function targetResponseControls({ message, check, user }) {
   if (check.checkKind === "attack") {
     const target = respondent(check.attackContext?.targetActorUuid, check, user);
     if (!target) return [];
+    // The name the target goes by on the map, as the card heading names it.
+    const shown = tokenName(target);
     // Once settled, the target's row stays and says how it went, rather than vanishing from the card.
     if (check.resolved || check.attackResolution)
       return [
@@ -105,14 +108,14 @@ export function targetResponseControls({ message, check, user }) {
           id: "targetResolved",
           // The label itself says how it went, since a disabled button's help is easy to miss.
           label: !check.attackResolution
-            ? loc`Attack on ${target.name}: resolved`
+            ? loc`Attack on ${shown}: resolved`
             : check.attackResolution.hit
               ? check.attackResolution.hits > 1
-                ? loc`Attack on ${target.name}: hit (${check.attackResolution.hits} shots)`
-                : loc`Attack on ${target.name}: hit`
+                ? loc`Attack on ${shown}: hit (${check.attackResolution.hits} shots)`
+                : loc`Attack on ${shown}: hit`
               : check.attackResolution.hitsCover
-                ? loc`Attack on ${target.name}: the cover took it`
-                : loc`Attack on ${target.name}: missed`,
+                ? loc`Attack on ${shown}: the cover took it`
+                : loc`Attack on ${shown}: missed`,
           disabled: attackResolutionNote(check) || loc`The attacker has settled this attack.`,
           run: () => null
         }
@@ -133,11 +136,11 @@ export function targetResponseControls({ message, check, user }) {
         ...(sent
           ? {
               label: loc`Defense ${sent.total} sent · Check again`,
-              hint: loc`${target.name}'s Defense ${sent.total} is on this card for the attacker to resolve`
+              hint: loc`${shown}'s Defense ${sent.total} is on this card for the attacker to resolve`
             }
           : {
-              label: loc`Check Defense for ${target.name}`,
-              hint: loc`${target.name} is the target: work out Defense against this attack`,
+              label: loc`Check Defense for ${shown}`,
+              hint: loc`${shown} is the target: work out Defense against this attack`,
               ...(ownsAttacker ? {} : { emphasis: "primary" })
             }),
         run: () => {

@@ -80,7 +80,7 @@ test("read-only sheets cannot enter character setup through a reminder", async (
   assert.ok(!sheet._editMode);
 });
 
-test("an origin reminder opens its filtered choice browser after entering the destination in Edit", async () => {
+test("an origin reminder opens its filtered choice browser first, then enters the destination in Edit", async () => {
   const sheet = new SpycraftAgentSheet({}),
     visits = [],
     original = SpycraftBrowser.prototype.render;
@@ -101,7 +101,8 @@ test("an origin reminder opens its filtered choice browser after entering the de
     await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.setupTask.call(sheet, null, {
       dataset: { tab: "main", order: "1", type: "origin", originType: "talent" }
     });
-    assert.deepEqual(visits, [["play", "primary"], "sheet", ["origin", "talent"]]);
+    // The browser opens before the sheet redraws, so keys typed straight away reach its search box.
+    assert.deepEqual(visits, [["origin", "talent"], ["play", "primary"], "sheet"]);
   } finally {
     if (original) SpycraftBrowser.prototype.render = original;
     else delete SpycraftBrowser.prototype.render;

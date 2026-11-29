@@ -66,7 +66,7 @@ function criticalPresetContent(check) {
   const esc = foundry.utils.escapeHTML,
     group = (label, choices) =>
       choices.length
-        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${c.cost === 1 ? loc`Base 1 die` : loc`Base ${c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
+        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${(c.baseCost ?? c.cost) === 1 ? loc`Base 1 die` : loc`Base ${c.baseCost ?? c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
         : "";
   const hits = check.threatConfirmed ? criticalHitChoices(check) : [],
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
@@ -793,6 +793,17 @@ export const ActorOutcomes = Base =>
         const check = message.flags.spycraft2,
           others = present.length ? present : owned,
           esc = foundry.utils.escapeHTML;
+        // Only an opponent pays for a failure: a character on the same side as the acting one (by token disposition)
+        // is left off the payer list. One whose side is unknown stays, so agents set against each other still can.
+        const side = a =>
+          (
+            a.token ??
+            a.getActiveTokens?.()?.[0]?.document ??
+            globalThis.canvas?.scene?.tokens?.find?.(t => t.actorId === a.id) ??
+            a.prototypeToken
+          )?.disposition;
+        const ownSide = side(this),
+          payers = others.filter(a => ownSide === undefined || side(a) === undefined || side(a) !== ownSide);
         // A critical hit bought before damage is the usual case; tick it while no damage card answers this attack.
         const damageRolled = [...(game.messages ?? [])].some(
           m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message.uuid
@@ -920,10 +931,16 @@ export const ActorOutcomes = Base =>
               });
             // The base cost shown is the chosen effect's own, so the cost the dialog checks is the one on screen.
             const cost = form?.querySelector?.('[name="baseCost"]');
+            const typed = { value: cost?.value ?? "" };
             const showCost = () => {
               const set = preset?.selectedOptions?.[0]?.dataset?.cost;
-              if (cost && set) cost.value = set;
-              if (cost) cost.readOnly = !!set;
+              if (!cost) return;
+              // A custom effect gets back the cost typed for it (or the starting one), not the last preset's.
+              if (set) {
+                if (!cost.readOnly) typed.value = cost.value;
+                cost.value = set;
+              } else if (cost.readOnly) cost.value = typed.value;
+              cost.readOnly = !!set;
             };
             preset?.addEventListener("change", showCost);
             showCost();
@@ -953,7 +970,7 @@ export const ActorOutcomes = Base =>
         <label><input type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
         ${message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
         <details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
-        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && this.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${others.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
+        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && this.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${payers.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
         <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
         <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
         <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>

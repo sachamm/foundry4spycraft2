@@ -66,7 +66,13 @@ export function healthLine(actor) {
     if (save.track.state && save.track.state !== "active") return loc`Out of the fight (${save.track.state})`;
     return loc`Damage save ${signed(save.bonus)}, DC ${save.nextDC} before a new hit`;
   }
-  return loc`Vitality ${system.vitality?.value ?? 0}/${system.vitality?.max ?? 0}, wounds ${system.wounds?.value ?? 0}/${system.wounds?.max ?? 0}`;
+  const base = loc`Vitality ${system.vitality?.value ?? 0}/${system.vitality?.max ?? 0}, wounds ${system.wounds?.value ?? 0}/${system.wounds?.max ?? 0}`;
+  // Stress and subdual totals sit beside vitality and wounds (an agent's ledger, a special NPC's running totals).
+  const totals = actor.type === "npc" ? actor.flags?.spycraft2?.nonLethal : system.accumulatedDamage;
+  const stress = Math.max(0, Math.trunc(Number(totals?.stress) || 0)),
+    subdual = Math.max(0, Math.trunc(Number(totals?.subdual) || 0));
+  const extra = [stress ? loc`stress ${stress}` : "", subdual ? loc`subdual ${subdual}` : ""].filter(Boolean);
+  return extra.length ? `${base}, ${extra.join(", ")}` : base;
 }
 
 const OUTCOME_KEY = "SPYCRAFT.Template.ActorAgentMain.";
@@ -268,12 +274,12 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   skipArmed = { key, at: Date.now() };
   skipArmed.notice = ui.notifications.warn(
     target
-      ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
+      ? loc`Damage to ${target} is not applied yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
       : attack === "damage"
-        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within 6 seconds to move on anyway.`
+        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
         : attack
-          ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
-          : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
+          ? loc`${acting.name}'s attack is not resolved yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+          : loc`${acting.name} has not acted this turn. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to end the turn anyway.`
   );
   return false;
 }

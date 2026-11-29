@@ -292,8 +292,12 @@ export function checkFlavor(check) {
   const contributed = [...(check.planModifiers ?? []), ...(check.pipelineModifiers ?? [])];
   if (contributed.length) notes.push(`${esc(describeModifiers(contributed))}.`);
   // An attack's first line names its target, so the log reads as who attacked whom without opening the card.
+  // A ranged attack's flavor carries its range on a second line: the target goes on the first, before that break.
   const target = attackTargetName(check),
-    heading = `${check.baseFlavor ?? loc`Check`}${target ? ` · ${esc(loc`at ${target}`)}` : ""}`;
+    base = check.baseFlavor ?? loc`Check`,
+    at = target ? ` · ${esc(loc`at ${target}`)}` : "",
+    cut = base.indexOf("<br"),
+    heading = cut >= 0 ? `${base.slice(0, cut)}${at}${base.slice(cut)}` : `${base}${at}`;
   return `${heading}${notes.length ? `<br>${notes.join(" ")}` : ""}`;
 }
 
