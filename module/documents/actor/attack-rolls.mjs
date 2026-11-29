@@ -217,7 +217,19 @@ export const ActorAttackRolls = Base =>
               // The Reach line follows the target chosen, at once rather than at the next Roll.
               const confirm = root.querySelector("[data-beyond-reach]");
               if (!confirm) return;
-              const now = changed.target.value ? beyondReachAtOpen(this, item, options, changed.target.value) : beyond;
+              const dueling = !!root.querySelector('input[name="duelingReach"]')?.checked;
+              const now =
+                changed.target.value || dueling
+                  ? beyondReachAtOpen(
+                      this,
+                      item,
+                      { ...options, duelingReach: options.duelingReach === true || dueling },
+                      changed.target.value
+                    )
+                  : beyond;
+              // Attack anyway was a yes for one distant target; another target needs its own.
+              const anyway = confirm.querySelector('input[name="beyondReach"]');
+              if (anyway) anyway.checked = false;
               const wasHidden = confirm.hidden;
               confirm.hidden = !now;
               const text = confirm.querySelector("[data-beyond-text]");

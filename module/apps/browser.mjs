@@ -443,7 +443,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         gadget
       });
     }
-    rows.sort((a, b) => a.groupLabel.localeCompare(b.groupLabel) || a.name.localeCompare(b.name));
+    // While searching, an item whose name holds the words comes before one that only mentions them in its summary.
+    const term = search?.trim().toLowerCase() ?? "";
+    const named = row => (term && !row.name.toLowerCase().includes(term) ? 1 : 0);
+    rows.sort(
+      (a, b) => named(a) - named(b) || a.groupLabel.localeCompare(b.groupLabel) || a.name.localeCompare(b.name)
+    );
     const chosen = rows.find(row => row.uuid === this.selected) ?? null;
     for (const row of rows) row.selected = row === chosen;
     let preview = null;

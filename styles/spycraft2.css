@@ -224,6 +224,13 @@
   font-weight: bold;
   font-size: 1.1em;
 }
+.spycraft2 .abilities .sc2-misc-granted {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  font-size: 0.85em;
+}
 .spycraft2 .increases {
   display: flex;
   flex-wrap: wrap;

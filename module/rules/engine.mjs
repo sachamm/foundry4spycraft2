@@ -930,10 +930,16 @@ function deriveAttributes(state) {
     }
     // Misc is for a bonus the GC grants. While a level-1 agent is built, one not cleared holds the Attributes step,
     // so a stray number cannot quietly lift a score past what the point buy allows.
-    if (level <= 1 && Number(a.misc)) {
-      const text = loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Keep it only if your GC granted it.`;
+    if (level <= 1 && Number(a.misc) && !a.miscGranted) {
+      const text = loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Clear it, or ask your GC to tick GC granted beside it.`;
       warnings.push(text);
       todo.push({ order: 9, always: true, tab: "main", field: `system.abilities.${k}.misc`, text });
+    }
+    // The box allows −20 to +20; a value past that is a slip at any level (a Tab into Misc while typing scores).
+    if (Math.abs(Number(a.misc) || 0) > 20) {
+      const text = loc`${k.toUpperCase()} Misc ${a.misc} is outside −20 to +20. Correct it.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.misc`, text });
     }
     pointCost += a.cost;
   }
@@ -2125,6 +2131,7 @@ function deriveSkillTotals(state) {
         error: true,
         // Ranks past a maximum are a pick to fix, not points spent: they are not added to the overspend.
         tab: "skills",
+        field: `skillpts.${sd.key}`,
         text: loc`${sd.name} is over its rank maximum (${ranks} / ${skillMaxRanks}): remove ${ranks - skillMaxRanks}.`
       });
     }

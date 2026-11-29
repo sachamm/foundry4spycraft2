@@ -129,8 +129,9 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
     tokenId = combatant?.tokenId ?? combatant?.token?.id;
   const about = card => {
     const message = globalThis.game?.messages?.get?.(card.dataset?.messageId);
-    // A Count-modifier receipt posted after an attack is a record, not a step: the attack card stays the newest.
-    if (message?.flags?.spycraft2?.countShiftReceipt) return false;
+    // A Count-modifier or action-die receipt posted after an attack is a record, not a step: the attack card stays
+    // the newest.
+    if (["countShiftReceipt", "boostReceipt", "aimReceipt"].some(key => message?.flags?.spycraft2?.[key])) return false;
     const speaker = message?.speaker ?? {};
     return (tokenId && speaker.token === tokenId) || (!speaker.token && actorId && speaker.actor === actorId);
   };

@@ -140,7 +140,9 @@
   class="sc2-chip setup-chip play-only"
   data-action="toggleEditMode"
   data-tooltip="{{localize 'SPYCRAFT.Rail.WarningsHint'}}">{{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}</button>
-<details class="warnings edit-only" data-key="warnings" {{#if open.warnings}}open{{else unless setupGuide.next}}open{{/if}}>
+{{!-- With no step left, the warnings are what remains, so they open under their own key and a list closed while
+steps were waiting does not keep them shut. --}}
+<details class="warnings edit-only" data-key="{{#if setupGuide.next}}warnings{{else}}warnings-only{{/if}}" {{#if setupGuide.next}}{{#if open.warnings}}open{{/if}}{{else}}open{{/if}}>
   <summary><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{localize "SPYCRAFT.Warnings" count=warnings.length}} ({{warnings.length}})</summary>
   <ul>{{#each warnings}}<li>{{this}}</li>{{/each}}</ul>
 </details>

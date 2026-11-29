@@ -152,7 +152,14 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
   });
   const waitingCount = steps.reduce((sum, step) => sum + step.count, 0);
   // An open build warning still needs a look, so Ready waits for it as well.
-  return { steps, waiting: waitingCount, warnings, ready: waitingCount === 0 && !warnings };
+  // With every step done and only warnings left, Ready becomes a press that opens them.
+  return {
+    steps,
+    waiting: waitingCount,
+    warnings,
+    ready: waitingCount === 0 && !warnings,
+    reviewWarnings: waitingCount === 0 && !!warnings
+  };
 }
 
 /** These flags choose shortcuts only. The action controllers still decide legality. */
@@ -225,7 +232,8 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
   const exact = focusGroup
     ? focusGroup === "generic"
-      ? section.querySelector('[name="professionText"]:not([disabled]), [name="fortesText"]:not([disabled])')
+      ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
+        section.querySelector('[name="professionText"]:not([disabled])'))
       : section.querySelector(
           `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
         )

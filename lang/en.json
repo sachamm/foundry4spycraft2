@@ -117,7 +117,9 @@
    "DoneHint": "Nothing waits in this step. Click to look it over.",
    "Ready": "Ready to play",
    "ReadyHint": "Every step is done. Press Done to see the play view.",
-   "NotReadyHint": "Lights up once no step waits on anything."
+   "NotReadyHint": "Lights up once no step waits on anything.",
+   "ReviewWarnings": "Review warnings",
+   "ReviewWarningsHint": "Every step is done, but {count} build warning(s) are left. Press to read them on the rail."
   },
   "VehicleSheet": {
    "Thresholds": "(broken at {broken}, destroyed at {destroyed})"
@@ -615,6 +617,8 @@
   "Cost": "Cost",
   "Increase": "Level",
   "Misc": "Misc",
+  "MiscGranted": "GC granted",
+  "MiscGrantedHint": "The GC ticks this to keep a Misc modifier they granted. Only the GC can change it.",
   "Score": "Score",
   "Mod": "Mod",
   "AttributeIncreases": "Attribute increases at level",

@@ -283,8 +283,8 @@ globalThis.Roll = class {
   }
   async toMessage(data, options) {
     if (options?.create === false) return { ...data, rolls: [this], blind: options.rollMode === "blindroll" };
-    if (data.flags && failOriginalPost) throw Error("original post failed");
-    if (!data.flags && failSupplement) throw Error("supplement failed");
+    if (data.flags && !data.flags.spycraft2?.boostReceipt && failOriginalPost) throw Error("original post failed");
+    if ((!data.flags || data.flags.spycraft2?.boostReceipt) && failSupplement) throw Error("supplement failed");
     const m = new Message(data, options);
     messages.push(m);
     return m;

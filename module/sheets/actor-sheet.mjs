@@ -113,6 +113,8 @@ import { enterBerserkerRage, endBerserkerRage } from "../apps/berserker.mjs";
 import { useGunslingersEye } from "../apps/gunslinger.mjs";
 import { takeFireTeamSupremacy } from "../apps/team-final-attack.mjs";
 import { declareDuelingBasics } from "../apps/dueling-basics.mjs";
+import { shiftCount } from "../apps/dueling.mjs";
+import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { declareFightDefensively, declareIntenseStance } from "../apps/fight-defensively.mjs";
 import { declareSnakeStrike } from "../apps/snake-strike.mjs";
 import {
@@ -185,7 +187,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { costsAction } from "../apps/gc/combat.mjs";
+import { costsAction, halfActionsLeft } from "../apps/gc/combat.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -289,6 +291,9 @@ const actorWorkflows = workflows =>
 function aimUnavailable(actor, combat) {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
+  // Aim is a half action; with none left a player cannot take it (the GC may still record one).
+  if (!globalThis.game?.user?.isGM && halfActionsLeft(combat.combatant) < 1)
+    return loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
@@ -521,6 +526,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
+      // Every step is done but build warnings are left: open the list on the rail and put focus on it.
+      reviewWarnings() {
+        const list = this.element.querySelector("details.warnings");
+        if (!list) return;
+        list.open = true;
+        list.scrollIntoView?.({ block: "nearest" });
+        list.querySelector("summary")?.focus();
+      },
       editShakenSource(event, target) {
         return this.actor.editShakenSource(target.dataset.sourceUuid);
       },
@@ -573,6 +586,31 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             targetUuid: targetUuid || null
           });
           ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
+          // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
+          const context = countContextFor(this.actor);
+          if (context) {
+            const actor = this.actor;
+            ChatMessage.create({
+              speaker: ChatMessage.getSpeaker({ actor }),
+              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 (p.356).`),
+              flags: {
+                spycraft2: {
+                  actorUuid: actor.uuid,
+                  // A note card, so the GC's Count review control shows on it.
+                  checkKind: "note",
+                  actionDiceAllowed: false,
+                  countContext: context,
+                  aimReceipt: true
+                }
+              }
+            })
+              .then(card => shiftCount(card, actor, 1, "aimCount", loc`Aim`))
+              .catch(error =>
+                ui.notifications.warn(
+                  loc`Aim's Count +1 did not go through: ${error.message} The GC can add it by hand.`
+                )
+              );
+          }
           return { cost };
         },
         () => loc`Aim`
@@ -2144,8 +2182,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
     ]);
   }
-  static #onToggleFocus(event, target) {
+  static async #onToggleFocus(event, target) {
     const { skill, value } = target.dataset;
+    // Two quick ticks: build on the first tick's saved list, or the second save drops it.
+    await this.whenSaved();
+    await this._focusToggle;
     const aliases = CONFIG.SPYCRAFT.tables.focusAliases ?? {};
     const list = new Set(this.actor.system.focuses[skill].map(value => aliases[value] ?? value));
     if (list.has(value)) list.delete(value);
@@ -2157,7 +2198,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
       list.add(value);
     }
-    return this.actor.update({ [`system.focuses.${skill}`]: [...list] });
+    this._focusToggle = this.actor.update({ [`system.focuses.${skill}`]: [...list] }).catch(() => null);
+    return this._focusToggle;
   }
   static async #onAddRow(event, target) {
     const key = target.dataset.list;

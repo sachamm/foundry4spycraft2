@@ -609,9 +609,9 @@ rollPipeline.register({
         rolled = counted ?? 0;
       if (user?.isGM && !complete) {
         // Reviewing a recorded damage roll only means something once one is recorded; until then the damage card's
-        // own cover step is the way on. An older attack with no damage record at all still needs the review, which
+        // own cover step is the way on. An older attack (made before damage records) with none still needs the review, which
         // sets that record up before any damage can be rolled.
-        if (rolled > 0 || counted === null)
+        if (rolled > 0 || (counted === null && check.damageHitsVersion !== 1))
           controls.push({
             label: loc`GC: review the cover damage rolled`,
             placement: "card",
@@ -1438,8 +1438,11 @@ export async function applyDamage(message, options = {}) {
     // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
     const through = Number.isFinite(result?.net) ? result.net : landed,
       net = Number.isFinite(through) && through !== damage ? through : null,
-      appliedLabel =
-        net === null
+      // DR that stopped the hit leaves only a subdual bruise, which is not lethal damage after DR.
+      bruised = kind === "lethal" && (result?.stopped === true || result?.bruise > 0),
+      appliedLabel = bruised
+        ? loc`${damage} ${kind} damage stopped by DR (1 subdual bruise) applied to ${target.name}`
+        : net === null
           ? loc`${damage} ${kind} damage applied to ${target.name}`
           : loc`${damage} ${kind} damage (${net} after DR) applied to ${target.name}`;
     if (!failed) {
