@@ -2,7 +2,7 @@ import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
-import { placeSheet, rememberSheetPlacement } from "./sheet-placement.mjs";
+import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
 import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
@@ -367,6 +367,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   _onClose(options) {
     super._onClose(options);
     rememberSheetPlacement("agent", this.position, undefined, { minimized: this.minimized === true });
+  }
+
+  /** A restore that came back as a bare header gets its height again. */
+  async maximize() {
+    const result = await super.maximize();
+    repairCollapsedSheet(this, "agent");
+    return result;
   }
 
   static DEFAULT_OPTIONS = {
@@ -1989,6 +1996,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** Remember which header panels the player has opened or closed. */
   _onRender(context, options) {
     super._onRender(context, options);
+    // A sheet reopened after a collapsed restore draws at a usable height.
+    repairCollapsedSheet(this, "agent");
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
@@ -2592,6 +2601,13 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     rememberSheetPlacement("npc", this.position, undefined, { minimized: this.minimized === true });
   }
 
+  /** A restore that came back as a bare header gets its height again. */
+  async maximize() {
+    const result = await super.maximize();
+    repairCollapsedSheet(this, "npc");
+    return result;
+  }
+
   static DEFAULT_OPTIONS = {
     classes: ["spycraft2", "sheet", "actor", "npc"],
     position: { width: 480, height: 640 },
@@ -2901,6 +2917,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
 
   _onRender(context, options) {
     super._onRender(context, options);
+    repairCollapsedSheet(this, "npc");
     this.element.classList.toggle("play-mode", !context.editMode);
     this.element.classList.toggle("edit-mode", !!context.editMode);
     // Disclosures keep their state across redraws, per view: Items and notes opens in Edit, and stays as the GC left it.
