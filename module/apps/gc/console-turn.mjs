@@ -274,6 +274,11 @@ globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
 });
 
 export function pendingDamageTarget(combatant) {
+  return pendingDamageCard(combatant)?.name ?? "";
+}
+
+/** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */
+export function pendingDamageCard(combatant) {
   const tokenId = combatant?.tokenId ?? combatant?.token?.id,
     actorId = combatant?.actor?.id;
   const about = message =>
@@ -289,9 +294,9 @@ export function pendingDamageTarget(combatant) {
     : sinceOthersActed(newestFirst, about, combatant);
   for (const card of cards) {
     const name = pendingOn(card);
-    if (name) return name;
+    if (name) return { card, name };
   }
-  return "";
+  return null;
 }
 
 /** True while one of this turn's attack cards still waits for its hit or miss (Resolve not pressed, not Finished). */

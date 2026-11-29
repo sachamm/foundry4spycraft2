@@ -45,7 +45,7 @@ const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiv
 
 /**
  * The time an attack took, read from what it produced: a full action for Autofire, Strafe, Cover Fire, Suppressive
- * Fire, Pummel and an untrained Disarm, otherwise a half action.
+ * Fire, Pummel, an untrained Disarm and any untrained attack, otherwise a half action.
  */
 export function attackActionCost(result) {
   const context = result?.flags?.spycraft2?.attackContext ?? {};
@@ -53,6 +53,8 @@ export function attackActionCost(result) {
   if (FULL_ACTION_FIRE.has(fire)) return "full";
   if (context.pummel && !context.pummel.blocked) return "full";
   if (context.disarm?.fullAction === true) return "full";
+  // Without the weapon's proficiency the time is doubled (Proficiency tag, p.352): a half-action attack takes a full one.
+  if (context.trained === false) return "full";
   return "half";
 }
 

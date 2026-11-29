@@ -157,6 +157,9 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     targetActorUuid: target.actor?.uuid ?? "",
     distanceFeet: distance,
     adjacent: isAdjacent,
+    // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
+    targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
+    targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
     // A melee attacker flanks only from within Reach; a ranged one from within CQB Range (p.341).
     flanked: (melee ? withinReach(a, t, reachFeet) : distance <= cqb) && partners.length > 0,
     flankers: partners.map(token => token.name),
@@ -231,6 +234,16 @@ export function applyMeasurement(element, m) {
   }
   const flanked = field("targetFlanked");
   if (flanked) flanked.checked = m.flanked;
+  // A posture box the map ticked follows the target; one ticked by hand stays.
+  for (const [name, on] of [
+    ["targetProneNonAdjacent", m.targetProne === true && !m.adjacent],
+    ["targetCrouchedNonAdjacent", m.targetCrouched === true && !m.adjacent]
+  ]) {
+    const box = field(name);
+    if (!box || (box.checked && box.dataset?.sc2Measured !== "true")) continue;
+    box.checked = on;
+    if (box.dataset) box.dataset.sc2Measured = on ? "true" : "";
+  }
   const reach = field("reachAdjacency");
   // Like the distance, an adjacency the map filled in follows the target; one chosen by hand stays.
   if (reach && (!reach.value || reach.dataset?.sc2Measured === reach.value)) {

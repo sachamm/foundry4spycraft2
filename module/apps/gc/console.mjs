@@ -402,6 +402,19 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       cardNextStep: guard((event, target) => {
         const acting = actingCombatant(target);
         if (!acting) return null;
+        // The button names a damage card waiting to be applied: that card is pressed, even when a later card of the
+        // same turn (a burst's next hit) is the newest.
+        const waiting = turn.pendingDamageCard?.(acting)?.card;
+        if (waiting) {
+          const button = [...document.querySelectorAll(`[data-message-id="${CSS.escape(waiting.id)}"]`)]
+            .flatMap(node => [...node.querySelectorAll("button.sc2-primary-action[data-roll-control]")])
+            .find(candidate => !candidate.disabled);
+          if (button) {
+            button.closest("[data-message-id]")?.scrollIntoView?.({ block: "nearest" });
+            button.click();
+            return true;
+          }
+        }
         return pressActorCard(acting, "button.sc2-primary-action[data-roll-control]");
       }),
       mobAttack: guard((event, target) => turn.mobAttackDialog(game.combat, target.dataset.key)),
