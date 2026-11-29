@@ -22,7 +22,8 @@ import {
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { loc } from "../i18n.mjs";
-import { readiedMeleeWeapons, readiedRangedWeapons } from "../rules/readied-weapons.mjs";
+import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
 
 const SETTING = "mapMeasure";
 
@@ -198,15 +199,21 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
  */
 function flanksFrom(actor, isAdjacent) {
   const items = [...(actor?.items ?? [])];
-  let ranged = [],
-    melee = [];
+  let ranged = [];
   try {
     ranged = readiedRangedWeapons(actor?.system, items);
-    melee = readiedMeleeWeapons(actor?.system, items);
   } catch {
     return true;
   }
-  return isAdjacent ? melee.length > 0 || ranged.length === 0 : ranged.length > 0;
+  // Any melee weapon in hand counts, whether or not a feat recognises its family.
+  const melee = items.some(
+    item =>
+      item.type === "weapon" &&
+      item.system?.equipped === true &&
+      item.system?.carried !== false &&
+      !cqbRangedWeapon(item.system ?? {})
+  );
+  return isAdjacent ? melee || ranged.length === 0 : ranged.length > 0;
 }
 
 /**

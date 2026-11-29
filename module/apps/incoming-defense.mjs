@@ -19,6 +19,31 @@ import { hordeCoverFloor } from "../rules/team-feats.mjs";
 import { activeAnticipations } from "./combat-options.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
+
+/** What came of each result window's Defense delivery, kept until the window has drawn its line. */
+const deliveries = new Map();
+
+/**
+ * Say in the result window what came of its Defense delivery. The window may still be drawing: the outcome is kept
+ * and shown when it renders.
+ * @param {string} id      the result window's delivery id (plan.deliveryId)
+ * @param {string} text
+ * @param {boolean} [bad]  a failure, shown as one
+ */
+export function showDelivery(id, text, bad = false) {
+  if (!id) return false;
+  deliveries.set(id, { text, bad });
+  return paintDelivery(id);
+}
+
+function paintDelivery(id, root = globalThis.document) {
+  const outcome = deliveries.get(id),
+    line = root?.querySelector?.(`.sc2-defense-delivery[data-delivery="${id}"]`);
+  if (!outcome || !line) return false;
+  line.textContent = outcome.text;
+  line.classList.toggle("bad", outcome.bad);
+  return true;
+}
 const rangedSourceFacts = ({ attacker, weapon }) =>
   JSON.stringify({
     feats: attacker.system.activeFeatNames ?? [],
@@ -288,6 +313,11 @@ export async function checkIncomingDefense(actor, known = {}) {
     position: { width: 560 },
     ok: { label: loc`Close` },
     rejectClose: false,
+    // An outcome that arrived before the window drew is shown now.
+    render: (_event, dialog) => {
+      if (deliveryId) paintDelivery(deliveryId, dialog?.element ?? globalThis.document);
+    },
+    close: () => deliveryId && deliveries.delete(deliveryId),
     content: `<div class="spycraft2-roll-options"><p><b>${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${plan.cover?.requiresPenetration ? loc`total cover: the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(actor.name)}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></div>`
   });
   Promise.resolve(shown).catch(error => console.error(error));
@@ -317,11 +347,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     validateGhostCoverPreview(actor, input, ghostCover);
   } catch (error) {
     // The result window is already open: its delivery line says the Defense did not go.
-    const line = deliveryId ? document.querySelector(`.sc2-defense-delivery[data-delivery="${deliveryId}"]`) : null;
-    if (line) {
-      line.classList.add("bad");
-      line.textContent = loc`Not sent: ${error.message}`;
-    }
+    if (deliveryId) showDelivery(deliveryId, loc`Not sent: ${error.message}`, true);
     return refuse(error.message);
   }
   return plan;

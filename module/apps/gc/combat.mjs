@@ -608,6 +608,9 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
 const actionsOf = combatant =>
   actionBudget(combatant.flags?.spycraft2?.actions, { round: combatant.parent?.round ?? 0 });
 
+/** Half actions a combatant has spent this turn, whatever a Press added to its budget. */
+export const halfActionsSpent = combatant => actionsOf(combatant).used;
+
 /** A Press this round buys one more half action. */
 const extraHalfActions = combatant => (fluidForRound(combatant, combatant.parent?.round).pressed ? 1 : 0);
 

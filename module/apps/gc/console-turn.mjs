@@ -20,6 +20,7 @@ import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
   combatantLabels,
   halfActionsLeft,
+  halfActionsSpent,
   jointCount,
   markActionSpent,
   readiedLapsed,
@@ -381,12 +382,12 @@ export function pendingAttackOf(combatant) {
  * another combatant in the fight, which marks a turn before this one. Reactions such as Defense rolls do not count.
  */
 /**
- * Without a recorded start (the page was reloaded mid-turn), a turn with all its time left has made no attack: a card
+ * Without a recorded start (the page was reloaded mid-turn), a turn that has spent nothing has made no attack: a card
  * still waiting is from an earlier round and belongs to that turn, not this one.
  */
 function freshTurn(combatant) {
   try {
-    return halfActionsLeft(combatant) >= 2;
+    return halfActionsSpent(combatant) === 0;
   } catch {
     return false;
   }
