@@ -1663,7 +1663,8 @@ export function trackerMenuEntries() {
     // A step the row's turn cannot take is left off the menu, as the Console turns its button off, not refused after.
     acting = li =>
       rowCombatant(li)?.parent?.started === true && rowCombatant(li)?.parent?.combatant?.id === rowCombatant(li)?.id,
-    canPay = need => li => mine(li) && (!acting(li) || halfActionsLeft(rowCombatant(li)) >= need),
+    canPay = need => li =>
+      mine(li) && (acting(li) ? halfActionsLeft(rowCombatant(li)) >= need : !hasActed(rowCombatant(li))),
     canDelay = li => started(li) && !delayUnavailable(rowCombatant(li));
   const entry = (label, icon, visible, run) => ({
     label,
