@@ -46,16 +46,20 @@ export function holdUntilValid(root, validate) {
   const say = reason => {
     let alert = form.querySelector(".sc2-dialog-refusal");
     if (!reason) {
-      if (alert) alert.textContent = "";
+      // An emptied line is no longer an alert: it only holds its place.
+      if (alert) {
+        alert.textContent = "";
+        alert.removeAttribute("role");
+      }
       mark(null);
       return;
     }
     if (!alert) {
       alert = document.createElement("p");
       alert.className = "sc2-dialog-refusal";
-      alert.setAttribute("role", "alert");
       (form.querySelector(".form-footer, footer") ?? form.lastElementChild)?.before(alert);
     }
+    alert.setAttribute("role", "alert");
     alert.textContent = String(reason);
     keepOnScreen(form);
   };
