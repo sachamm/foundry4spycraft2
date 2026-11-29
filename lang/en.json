@@ -222,7 +222,7 @@
    "AbilitiesInPlay": "Abilities in play",
    "DropProne": "Drop prone",
    "StandUp": "Stand up",
-   "ProneHint": "Opens the Prone condition, to set or end it",
+   "ProneHint": "Drop prone or stand up: a half action on your turn",
    "StressThresholdHint": "Stress damage adds up on its own. Once the total passes this number, each new amount calls for a Will save; higher bands raise the DC.",
    "SubdualThresholdHint": "Subdual damage adds up on its own. Once the total passes this number, each new amount calls for a Fortitude save; higher bands raise the DC.",
    "FeatActions": "Feat actions",

@@ -29,7 +29,7 @@ const stored = token => {
 const placed = token => Number(token?._stats?.createdTime) || 0;
 
 /** Every token of one name on a scene with its number: stored ones kept, the rest numbered on from the highest. */
-export function tokenNumbers(tokens) {
+export function tokenNumbers(tokens, newestId = "") {
   const numbers = new Map(),
     used = new Set();
   for (const token of tokens) {
@@ -41,7 +41,12 @@ export function tokenNumbers(tokens) {
   }
   const rest = tokens
     .filter(token => !numbers.has(token.id))
-    .sort((a, b) => placed(a) - placed(b) || String(a.id).localeCompare(String(b.id)));
+    // The token just placed goes last: tokens carry no placing time in every Foundry version, so ids alone would let a
+    // copy placed later take #1 from the original.
+    .sort(
+      (a, b) =>
+        (a.id === newestId) - (b.id === newestId) || placed(a) - placed(b) || String(a.id).localeCompare(String(b.id))
+    );
   // A number once used is not handed out again while a higher one stands, so "Guard #1" taken off the map is not
   // mistaken for a Guard placed later.
   let next = used.size ? Math.max(...used) + 1 : 1;
@@ -76,7 +81,7 @@ export function combatantName(combatant) {
 export function tokenNumberUpdates(token) {
   const same = sameName(token);
   if (same.length < 2) return [];
-  const numbers = tokenNumbers(same);
+  const numbers = tokenNumbers(same, token.id);
   return same
     .filter(other => stored(other) !== numbers.get(other.id) || other.flags?.[SCOPE]?.[NAME_KEY] !== (other.name ?? ""))
     .map(other => ({
@@ -94,6 +99,14 @@ export function installTokenNumbers() {
     if (updates.length) token.parent?.updateEmbeddedDocuments?.("Token", updates).catch(() => {});
   };
   globalThis.Hooks?.on?.("createToken", fix);
+  // The map's nameplate carries the number too, so "Guard #2" in a list can be found on the map.
+  globalThis.Hooks?.on?.("refreshToken", token => {
+    const plate = token?.nameplate,
+      document = token?.document;
+    if (!plate || !document) return;
+    const text = numberedName(document.name ?? "", document);
+    if (plate.text !== text) plate.text = text;
+  });
   globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     if (Object.hasOwn(changed ?? {}, "name")) fix(token);
   });

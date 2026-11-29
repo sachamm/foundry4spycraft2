@@ -818,10 +818,41 @@ export const ActorOutcomes = Base =>
           .join("");
         const errorOnly = check.errorConfirmed && !check.threatConfirmed,
           defaultGC = errorOnly && game.user?.isGM;
+        // The choices are checked inside the dialog, so a refusal names what to change and nothing is lost.
+        let criticalForm = null;
+        const splitFrom = values =>
+          fundingActors
+            .flatMap(a => [
+              { actorUuid: a.uuid, bonusPoolId: "", count: Number(values["criticalFund_" + a.id] ?? 0) },
+              ...availableThreatBonusPools(a.actionDiceFundingSystem, message, a.usagePeriods)
+                .filter(p => p.available)
+                .map(p => ({
+                  actorUuid: a.uuid,
+                  bonusPoolId: p.id,
+                  count: Number(values["criticalPool_" + a.id + "_" + p.id] ?? 0)
+                }))
+            ])
+            .filter(p => p.count);
         input = await systemDialog.input({
           window: { title: loc`Activate a confirmed critical result` },
           rejectClose: false,
+          validate: values => {
+            // Number fields read as numbers, as the dialog will return them.
+            const typed = Object.fromEntries(
+              Object.entries(values).map(([key, value]) => [
+                key,
+                criticalForm?.elements?.[key]?.type === "number" && value !== "" ? Number(value) : value
+              ])
+            );
+            try {
+              applyCriticalChoice(message.flags.spycraft2, { ...typed, splitFunding: splitFrom(typed) });
+              return "";
+            } catch (error) {
+              return error.message;
+            }
+          },
           render: (event, dialog) => {
+            criticalForm = (dialog?.element ?? event?.target)?.querySelector?.("form") ?? null;
             // When the GC picks a ready-made effect, its set cost goes with the GC's agreement. A player's box is the
             // player's own word that the GC agreed, so it is never ticked for them.
             const form = dialog?.element ?? event?.target;
@@ -884,18 +915,7 @@ export const ActorOutcomes = Base =>
         <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and class abilities that change a critical's cost are applied automatically. Jinx lowers the paying opponent's cost by 1 (minimum 0) and uses their own session allowance. A Shaken payer adds the surcharge after that, even if the cost reaches 0; surcharge dice are not rolled. The GC can pay from other players' characters or from the GC action dice. Apply the recorded effect at the table.`}</p></details></div>`
         });
         if (!input) return null;
-        input.splitFunding = fundingActors
-          .flatMap(a => [
-            { actorUuid: a.uuid, bonusPoolId: "", count: Number(input["criticalFund_" + a.id] ?? 0) },
-            ...availableThreatBonusPools(a.actionDiceFundingSystem, message, a.usagePeriods)
-              .filter(p => p.available)
-              .map(p => ({
-                actorUuid: a.uuid,
-                bonusPoolId: p.id,
-                count: Number(input["criticalPool_" + a.id + "_" + p.id] ?? 0)
-              }))
-          ])
-          .filter(p => p.count);
+        input.splitFunding = splitFrom(input);
       }
       try {
         input = applyCriticalChoice(message.flags.spycraft2, input);

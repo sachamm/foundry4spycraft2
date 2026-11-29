@@ -154,8 +154,10 @@ export function observedAttackTargetChoices(actor) {
     seen = new Map();
   for (const row of rows.values()) totals.set(row.name, (totals.get(row.name) ?? 0) + 1);
   return [...rows.values()].map(({ number, ...row }) => {
+    // The token's own number, as the tracker and Console show it, even when only one of its name is in this list;
+    // list order only when there is no token.
+    if (number && !row.name.endsWith(` ${number}`)) return { ...row, name: `${row.name} ${number}` };
     if (totals.get(row.name) < 2) return row;
-    // The token's own number, as the tracker and Console show it; list order only when there is no token.
     if (number) return { ...row, name: `${row.name} ${number}` };
     const n = (seen.get(row.name) ?? 0) + 1;
     seen.set(row.name, n);

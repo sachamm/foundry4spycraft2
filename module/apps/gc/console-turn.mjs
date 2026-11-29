@@ -174,6 +174,9 @@ export function actingBlock(combat) {
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
     // Delay is off, with its reason, when no lower Count is left to reach this round.
     delayOut: defeated ? "" : delayUnavailable(combatant),
+    // Readying takes a full action (p.355): with less left, the button is off and says so.
+    readyOut:
+      !defeated && left < 2 ? loc`Readying an action takes a full action; less than that is left this turn.` : "",
     halfActions: defeated
       ? loc`Defeated: pass the turn`
       : left === 1
@@ -716,10 +719,11 @@ export async function mobAttackDialog(combat, key = null) {
   // The GC's own targets come first; otherwise the standing agents.
   const targeted = new Set([...(game.user?.targets ?? [])].map(token => token.id));
   const gcPicks = foes.filter(combatant => targeted.has(combatant.token?.id ?? combatant.tokenId));
-  // Never more starting ticks than there are attackers: the form would refuse its own defaults.
+  // Never more starting ticks than the members armed with the first weapon: the form would refuse its own defaults.
+  const firstArmed = attackers.filter(member => weapons[0]?.items?.has(member.id)).length || attackers.length;
   const likely = (
     gcPicks.length ? gcPicks : foes.filter(combatant => combatant.actor.type === "agent" && !down(combatant))
-  ).slice(0, attackers.length);
+  ).slice(0, firstArmed);
   const weaponLabel = weapon =>
     weapon.without.length
       ? loc`${weapon.name} (${weapon.items.size} of ${attackers.length}; not ${weapon.without.map(member => member.name).join(", ")})`
@@ -758,8 +762,11 @@ export async function mobAttackDialog(combat, key = null) {
     validate: values => {
       const picked = foes.filter(combatant => values[`target-${combatant.id}`]).length;
       if (!picked) return loc`Tick at least one target.`;
-      if (picked > attackers.length)
-        return loc`${picked} targets are ticked for ${attackers.length} attackers. Untick ${picked - attackers.length}.`;
+      // Only the members carrying the chosen weapon attack with it, so they set how many targets can be paired.
+      const weapon = weapons.find(entry => entry.id === values.weapon) ?? weapons[0],
+        armed = attackers.filter(member => weapon.items.has(member.id)).length;
+      if (picked > armed)
+        return loc`${picked} targets are ticked for ${armed} attackers with ${weapon.name}. Untick ${picked - armed}.`;
       return "";
     },
     dialog: {
@@ -793,7 +800,7 @@ export async function mobAttackDialog(combat, key = null) {
         item = weapon.items.get(attacker.id);
       // A member or target removed while the dialog was open is passed over and counts as not rolled.
       if (!item || !target.token || !target.actor) {
-        leftOut.push(loc`${attacker.name} (gone)`);
+        leftOut.push(loc`${combatantName(attacker)} (gone)`);
         continue;
       }
       // The quick attack reads the one targeted token and measures from the attacker's controlled token, so both
@@ -810,7 +817,7 @@ export async function mobAttackDialog(combat, key = null) {
         }
         const reach = meleeReach(actor, 5 + extra);
         if (reach && !reach.within) {
-          leftOut.push(loc`${attacker.name} (beyond Reach of ${target.name})`);
+          leftOut.push(loc`${combatantName(attacker)} (beyond Reach of ${combatantName(target)})`);
           continue;
         }
       }
@@ -819,7 +826,7 @@ export async function mobAttackDialog(combat, key = null) {
         : { targetActorUuid: target.actor.uuid };
       const message = await actor.rollAttack(item, { ...options, reachConfirmed: true });
       if (!message) {
-        leftOut.push(loc`${attacker.name} (not rolled)`);
+        leftOut.push(loc`${combatantName(attacker)} (not rolled)`);
         continue;
       }
       // Each member that attacked spends the time on its own turn record, the acting one as from the sheet.
@@ -827,7 +834,7 @@ export async function mobAttackDialog(combat, key = null) {
         await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
       else await spendTurnAction(attacker, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
       await resolveQuickAttack(message);
-      attacked.push(loc`${attacker.name} → ${target.name}`);
+      attacked.push(loc`${combatantName(attacker)} → ${combatantName(target)}`);
     }
   } finally {
     // Leave the GC's own targets as they were.

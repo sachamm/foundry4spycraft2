@@ -22,6 +22,7 @@ import {
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { loc } from "../i18n.mjs";
+import { numberedName } from "./token-labels.mjs";
 import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 
@@ -158,8 +159,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
           .map(token => ({ id: token.id, name: token.name, box: boxOf(token) }))
       );
   return {
-    attackerName: attacker.name,
-    targetName: target.name,
+    attackerName: numberedName(attacker.name, attacker.document),
+    targetName: numberedName(target.name, target.document),
     targetActorUuid: target.actor?.uuid ?? "",
     distanceFeet: distance,
     adjacent: isAdjacent,
@@ -190,7 +191,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     // A melee attacker flanks only from within Reach; a ranged one from within CQB Range (p.341).
     // A ranged attacker flanks only from beyond adjacency (p.341).
     flanked: (melee ? withinReach(a, t, reachFeet) : distance <= cqb && !isAdjacent) && partners.length > 0,
-    flankers: partners.map(token => token.name),
+    flankers: partners.map(token => numberedName(token.name, token.document)),
     cover,
     coverId: COVER[cover].id,
     inLine: between.map(row => row.name)
@@ -242,7 +243,7 @@ export function meleeReach(actor, reachFeet = 5, targetActorUuid = "") {
   const a = boxOf(attacker),
     t = boxOf(target);
   return {
-    targetName: target.name,
+    targetName: numberedName(target.name, target.document),
     distanceFeet: distanceFeet(a, t, { square: gridFacts().distance, diagonal: diagonalRule() }),
     reachFeet,
     within: withinReach(a, t, reachFeet)

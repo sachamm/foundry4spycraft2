@@ -50,7 +50,12 @@ rollPipeline.register({
     ];
   }
 });
-import { confirmUnappliedFinish, confirmUnresolvedFinish, runChatAction } from "../apps/chat-action-feedback.mjs";
+import {
+  confirmOpenHitFinish,
+  confirmUnappliedFinish,
+  confirmUnresolvedFinish,
+  runChatAction
+} from "../apps/chat-action-feedback.mjs";
 import { targetResponseControls } from "../apps/target-response.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 
@@ -234,6 +239,8 @@ core("criticalControl", 9130, ctx => {
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
   if (check.criticalDeclined && !check.errorConfirmed) return null;
+  // Opponents who declined to make the error a critical have answered: it is not offered again.
+  if (check.errorConfirmed && !check.threatConfirmed && check.errorActivationDeclined) return null;
   // An NPC's own threat is paid from the GC pool by its own button (module/apps/gc/npc-card-dice.mjs).
   if (actor.type === "npc" && !check.errorConfirmed) return null;
   // An agent's error is activated by the GC, who pays for it: the player who rolled has nothing to spend here.
@@ -361,12 +368,19 @@ core("finishControl", 9180, ctx => {
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
   const unapplied = ctx.check.checkKind === "damage" && !ctx.user?.isGM;
+  // A hit with no damage rolled yet, or a critical still to decide, would lose that step: Finish asks first.
+  const check = ctx.check,
+    hitWaiting =
+      check.checkKind === "attack" &&
+      check.attackResolution?.hit === true &&
+      (!damageStarted(ctx.message) || (check.threatConfirmed && !check.criticalSuccess && !check.criticalDeclined));
   const [control] = card(
     "Finish",
     async () => {
       if (unresolved) {
         if (!(await confirmUnresolvedFinish())) return null;
       }
+      if (hitWaiting && !(await confirmOpenHitFinish())) return null;
       if (unapplied && !settledDamage(ctx.check)) {
         if (!(await confirmUnappliedFinish())) return null;
       }

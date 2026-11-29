@@ -31,7 +31,7 @@
         {{#if conditions}}<div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Conditions"}}</dt><dd>{{conditions}}</dd></div>{{/if}}
       </dl>
       {{#if weapons.length}}<p class="controls gc-weapons">{{#each weapons}}
-        <button type="button" data-action="actingAttack" data-id="{{id}}" data-combatant="{{../id}}" data-tooltip="{{tip}}"{{#if key}}
+        <button type="button" data-action="actingAttack" data-id="{{id}}" data-combatant="{{../id}}"{{#if ../spentOut}} disabled data-tooltip="{{../spentOut}}"{{else}} data-tooltip="{{tip}}"{{/if}}{{#if key}}
           aria-keyshortcuts="{{key}}"{{/if}}>{{localize "SPYCRAFT.Console.AttackWith" weapon=name}}{{#if facts}} <span
           class="gc-note">{{facts}}</span>{{/if}}</button>{{/each}}
         </p>{{/if}}
@@ -45,7 +45,7 @@
           type="button" data-action="cardNextStep" data-combatant="{{id}}" data-tooltip="{{@root.tips.cardNextStep}}"{{#if @root.shortcuts.cardPrimary}}
           aria-keyshortcuts="{{@root.shortcuts.cardPrimary}}"{{/if}}>{{localize "SPYCRAFT.Console.CardNextStep"}}</button>{{/unless}}{{#unless defeated}}
         <button type="button" data-action="actingDelay" data-combatant="{{id}}" {{#if delayOut}}disabled data-tooltip="{{delayOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.DelayHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.Delay"}}</button>
-        <button type="button" data-action="actingReady" data-combatant="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Console.ReadyHint'}}">{{localize "SPYCRAFT.Console.Ready"}}</button>{{/unless}}</p>
+        <button type="button" data-action="actingReady" data-combatant="{{id}}" {{#if readyOut}}disabled data-tooltip="{{readyOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.ReadyHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.Ready"}}</button>{{/unless}}</p>
       {{#unless defeated}}<details class="gc-more">
         <summary>{{localize "SPYCRAFT.Console.TurnActions"}}</summary>
         <p class="controls"><button type="button" data-action="actingSpend" data-kind="half" data-combatant="{{id}}"

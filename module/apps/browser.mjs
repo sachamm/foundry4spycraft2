@@ -193,6 +193,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       active && active !== globalThis.document?.body && active !== globalThis.document?.documentElement ? active : null;
     // A sheet that re-renders after an add replaces that control: its window and a selector for it find the new one.
     const opener = this.opener;
+    // A typing field left focused while the browser loads would take the keys meant for its search box and save
+    // them over the field's value: it lets go of the focus now (its change, if any, saves as it would on Tab).
+    if (opener?.matches?.('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"])'))
+      opener.blur?.();
     this.openerWindow = opener?.closest?.(".application")?.id ?? "";
     this.openerSelector = ["action", "type", "originType"]
       .filter(key => opener?.dataset?.[key])
@@ -204,6 +208,9 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     super._onClose(options);
     const focus = element => {
       if (element?.isConnected && typeof element.focus === "function") {
+        // A plain container (the window's content) takes focus only with a tab index; without one focus would stay
+        // on the page body.
+        if (!element.matches?.("button, input, select, textarea, a[href], [tabindex]")) element.tabIndex = -1;
         element.focus({ preventScroll: true });
         return true;
       }

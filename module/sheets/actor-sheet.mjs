@@ -1,5 +1,5 @@
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
-import { combatantName } from "../apps/token-labels.mjs";
+import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
@@ -623,9 +623,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       escapeRestraint() {
         return this.actor.rollSkill("athletics", "str", { initialCheck: "restraint-escape" });
       },
-      setMovementCondition(event, target) {
-        return this.actor.setReviewedCondition(target.dataset.condition);
-      },
+      // Dropping prone or standing up is the character's own half action (pp.356, 358): the dashboard button does it
+      // in one press and marks the time; other conditions open their review.
+      setMovementCondition: costsAction(
+        result => result?.posture ?? null,
+        async function (event, target) {
+          const condition = target.dataset.condition;
+          if (condition !== "prone") return this.actor.setReviewedCondition(condition);
+          const prone = !!this.actor.system.postureMovement?.prone;
+          const done = await this.actor.setReviewedCondition("prone", { confirmed: true, active: !prone });
+          return done === null ? null : { posture: "half" };
+        },
+        loc`Drop prone or stand up`
+      ),
       reviewCriticalInjury(event, target) {
         return this.actor.reviewCriticalInjury(target.dataset.injury);
       },
@@ -651,7 +661,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const targetToken = [...(game.user?.targets ?? [])][0];
           const targetActor = targetToken?.actor;
           const targetUuid = targetActor?.uuid;
-          const targetName = targetActor?.name ?? "";
+          const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,

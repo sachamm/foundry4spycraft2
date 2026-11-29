@@ -31,23 +31,33 @@ export function holdUntilValid(root, validate) {
   /** Show the reason in the dialog, or clear it; true when the entry may go ahead. */
   // Each check is numbered: an older, slower answer never replaces the one for the values chosen now.
   let latest = 0,
-    // The field last typed in or picked: the one a refusal is most likely about, marked invalid while it stands.
-    lastField = null,
     marked = null;
+  /** Mark the field a refusal is about, tied to the reason line for assistive technology; none when unknown. */
   const mark = field => {
-    if (marked && marked !== field) marked.removeAttribute?.("aria-invalid");
+    if (marked && marked !== field) {
+      marked.removeAttribute?.("aria-invalid");
+      marked.removeAttribute?.("aria-errormessage");
+    }
     marked = field ?? null;
-    marked?.setAttribute?.("aria-invalid", "true");
+    if (!marked) return;
+    marked.setAttribute?.("aria-invalid", "true");
+    const alert = form.querySelector(".sc2-dialog-refusal");
+    if (alert) {
+      alert.id ||= `sc2-refusal-${Math.random().toString(36).slice(2, 10)}`;
+      marked.setAttribute?.("aria-errormessage", alert.id);
+    }
   };
   /**
-   * The reason line, kept once it has shown: emptied rather than removed when the entry is put right, so the buttons
-   * below it never jump up under the pointer.
+   * The reason line, kept once it has shown: emptied rather than removed when the entry is put right, and held at
+   * the height it had, so the buttons below it never jump under the pointer.
    */
   const say = reason => {
     let alert = form.querySelector(".sc2-dialog-refusal");
     if (!reason) {
       // An emptied line is no longer an alert: it only holds its place.
       if (alert) {
+        const height = alert.getBoundingClientRect?.().height;
+        if (height) alert.style.minHeight = `${height}px`;
         alert.textContent = "";
         alert.removeAttribute("role");
       }
@@ -64,27 +74,40 @@ export function holdUntilValid(root, validate) {
     keepOnScreen(form);
   };
   const showing = () => !!form.querySelector(".sc2-dialog-refusal")?.textContent;
+  /** The first field breaking its own limits (required, min, max…), or null. */
+  const nativeInvalid = () =>
+    [...(form.elements ?? [])].find(control => control.willValidate && !control.checkValidity?.()) ?? null;
+  /**
+   * The field a check names: `validate` may answer `{ reason, field }` with the field's name; a plain reason names
+   * none, and no field is marked for it.
+   */
+  const fieldNamed = name =>
+    name ? (form.elements?.namedItem?.(name) ?? form.querySelector(`[name="${name}"]`)) : null;
   const check = () => {
     const mine = ++latest;
+    // A field's own limits come first, on every edit as on the press, so a reason never clears while one is broken.
+    const invalid = nativeInvalid();
+    if (invalid) {
+      say(invalid.validationMessage || " ");
+      mark(invalid);
+      return Promise.resolve(false);
+    }
     return Promise.resolve()
       .then(() => validate(formValues(form)))
-      .then(reason => {
+      .then(answer => {
         if (mine !== latest) return false;
+        const reason = answer && typeof answer === "object" ? answer.reason : answer;
         say(reason);
         if (reason) {
-          mark(lastField);
+          mark(answer && typeof answer === "object" ? fieldNamed(answer.field) : null);
           return false;
         }
         return true;
       });
   };
-  form.addEventListener("input", event => {
-    if (event.target?.name) lastField = event.target;
-  });
   // A reason on show is checked again as the entry changes, so it never names a target or value no longer chosen and
-  // clears as soon as the entry is put right; its line keeps its place, so nothing moves under the pointer.
-  form.addEventListener("change", event => {
-    if (event.target?.name) lastField = event.target;
+  // clears only once the entry is put right; its line keeps its place, so nothing moves under the pointer.
+  form.addEventListener("change", () => {
     if (showing() && !checking) check().catch(() => null);
   });
   form.addEventListener("input", event => {
@@ -109,7 +132,7 @@ export function holdUntilValid(root, validate) {
       // One check at a time: a second press while one runs is dropped, so the handler cannot run twice.
       if (checking) return;
       // A field's own limit (required, min, max) is said in the dialog's reason line too, not a browser bubble.
-      const invalid = [...(form.elements ?? [])].find(control => control.willValidate && !control.checkValidity());
+      const invalid = nativeInvalid();
       if (invalid) {
         say(invalid.validationMessage || " ");
         mark(invalid);

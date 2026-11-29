@@ -1371,6 +1371,11 @@ export function installFluidInitiativeHooks() {
     const combat = game.combat;
     for (const combatant of combat?.combatants ?? []) {
       const row = root?.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
+      // The acting row says so to a screen reader too, not by its highlight alone.
+      if (row) {
+        if (combat.started && combatant.id === combat.combatant?.id) row.setAttribute("aria-current", "true");
+        else row.removeAttribute("aria-current");
+      }
       const name = row?.querySelector?.(".token-name .name, .token-name");
       if (!name || name.querySelector(".spycraft2-row-state")) continue;
       // Same-named tokens carry the number every card and list uses for them.
