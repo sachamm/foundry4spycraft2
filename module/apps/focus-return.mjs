@@ -1,0 +1,66 @@
+/**
+ * Focus after a dialog. A dialog that closes leaves the browser's focus on the page itself, so a keyboard user starts
+ * again from the top. The control that opened it takes the focus back instead; when a redraw has replaced that control,
+ * its new copy does (the same action on the same row), else the same kind of control in that window, else the window.
+ */
+
+/** The last control focused outside any dialog, with what is needed to find its copy after a redraw. */
+let lastOutside = null;
+const opened = new WeakMap();
+
+const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
+
+function describe(element) {
+  const app = element.closest?.(".application");
+  if (!app?.id) return null;
+  const keys = ["action", "itemId", "key", "tab", "order"].filter(key => element.dataset?.[key] !== undefined);
+  const attribute = key => `data-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
+  const exact = keys.map(key => `[${attribute(key)}="${CSS.escape(element.dataset[key])}"]`).join("");
+  const name = element.getAttribute?.("name");
+  return {
+    element,
+    appId: app.id,
+    exact: name ? `[name="${CSS.escape(name)}"]` : exact,
+    loose: element.dataset?.action ? `[data-action="${CSS.escape(element.dataset.action)}"]` : ""
+  };
+}
+
+function restore(record, doc) {
+  if (!record) return;
+  const active = doc.activeElement;
+  // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
+  if (active && active !== doc.body) return;
+  if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
+  const app = doc.getElementById(record.appId);
+  if (!app) return;
+  const target =
+    (record.exact && app.querySelector(record.exact)) ||
+    (record.loose && app.querySelector(record.loose)) ||
+    app.querySelector(".window-content");
+  if (!target) return;
+  if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+}
+
+export function installFocusReturn(doc = globalThis.document) {
+  if (!doc?.addEventListener || !globalThis.Hooks?.on) return;
+  doc.addEventListener(
+    "focusin",
+    event => {
+      const element = event.target;
+      if (element && element !== doc.body && !inDialog(element)) lastOutside = describe(element) ?? lastOutside;
+    },
+    true
+  );
+  Hooks.on("renderDialogV2", (app, element, context, options) => {
+    if (options?.isFirstRender && lastOutside && !opened.has(app)) opened.set(app, lastOutside);
+  });
+  Hooks.on("closeDialogV2", app => {
+    const record = opened.get(app);
+    opened.delete(app);
+    // After the dialog's own close work and any redraw it set off.
+    setTimeout(() => requestAnimationFrame(() => restore(record, doc)), 0);
+    // A save the dialog started can redraw the sheet a little later, dropping the focus again.
+    setTimeout(() => restore(record, doc), 400);
+  });
+}

@@ -4,7 +4,7 @@
  * character sheet and the next step on a card.
  */
 import { loc, locKey } from "../i18n.mjs";
-import { fluidRoundSettled, stepBackTurn } from "./gc/combat.mjs";
+import { fluidRoundSettled, halfActionsLeft, stepBackTurn } from "./gc/combat.mjs";
 
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
 export function newestCardButton(root, selector, keep = () => true) {
@@ -373,7 +373,8 @@ export function myCharacter(user, actors = []) {
 }
 
 function openMySheet() {
-  const sheet = myCharacter(game.user, [...(game.actors ?? [])])?.sheet;
+  const actor = myCharacter(game.user, [...(game.actors ?? [])]);
+  const sheet = actor?.sheet;
   if (!sheet) {
     ui.notifications.info(loc`No character is assigned to you. Choose one in your User Configuration.`);
     return true;
@@ -386,8 +387,23 @@ function openMySheet() {
       // Only a control that is drawn counts: End turn on a Play tab that is not open has no place on screen.
       const shown = selector =>
         [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
+      // In a fight: Initiative while it is not rolled; on this character's turn, its first action until one is
+      // spent, then End turn. While the agent is being built: the creation step to do, or Review warnings.
+      const combat = game.combat?.started ? game.combat : null;
+      const mine = combat ? [...combat.combatants].find(row => row.actor?.uuid === actor.uuid) : null;
+      const ownTurn = !!mine && combat.combatant?.id === mine.id;
+      let fresh = false;
+      try {
+        fresh = ownTurn && halfActionsLeft(mine) >= 2;
+      } catch {
+        fresh = false;
+      }
       const target =
+        (mine && !Number.isFinite(mine.initiative) ? shown('[data-action="rollInitiative"]') : null) ??
+        (fresh ? shown('.quick-actions [data-action="rollAttack"]') : null) ??
         shown('[data-action="endTurn"]:not([disabled])') ??
+        shown('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
+        shown('[data-action="reviewWarnings"]') ??
         shown('[aria-current="step"]') ??
         shown(".window-content .tab.active button:not([disabled]), .window-content nav [aria-selected='true']") ??
         shown(".window-content button:not([disabled]), .window-content [tabindex='0']");
