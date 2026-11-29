@@ -413,7 +413,8 @@ function markOffTurn(root, actor) {
     button.setAttribute("aria-description", own ? `${own} ${note}` : note);
     if (button.dataset.tooltipHtml)
       button.dataset.tooltipHtml = `${button.dataset.tooltipHtml}<p>${foundry.utils.escapeHTML(note)}</p>`;
-    else button.dataset.tooltip = button.dataset.tooltip ? `${button.dataset.tooltip} ${note}` : note;
+    // The plain text is what a tooltip without the HTML form shows: it carries the note as well.
+    button.dataset.tooltip = button.dataset.tooltip ? `${button.dataset.tooltip} · ${note}` : note;
   }
 }
 /** A row's label for its Remove button: the first named field's text, so each Remove says which row it takes. */
