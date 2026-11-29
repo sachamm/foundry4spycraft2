@@ -2125,6 +2125,7 @@ function deriveSkillTotals(state) {
         error: true,
         // Ranks past a maximum are a pick to fix, not points spent: they are not added to the overspend.
         tab: "skills",
+        field: `skillpts.${sd.key}`,
         text: loc`${sd.name} is over its rank maximum (${ranks} / ${skillMaxRanks}): remove ${ranks - skillMaxRanks}.`
       });
     }

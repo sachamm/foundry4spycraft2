@@ -545,9 +545,20 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   };
   doc?.addEventListener?.("pointerout", leaving, { capture: true, passive: true });
   doc?.addEventListener?.("focusout", leaving, { capture: true, passive: true });
+  // Help whose control was redrawn away, or that a redraw's focus restore raised while the pointer is elsewhere, goes.
+  // Help stays while the pointer is over its control or keyboard focus is on it.
+  const held = anchor => {
+    try {
+      return anchor.matches(":hover") || anchor.matches(":focus-visible") || !!anchor.querySelector?.(":focus-visible");
+    } catch {
+      return true;
+    }
+  };
   return setInterval(() => {
     const anchor = tooltip()?.element;
-    if (anchor && anchor.isConnected === false) tooltip().deactivate?.();
+    if (!anchor) return;
+    if (anchor.isConnected === false || (typeof anchor.matches === "function" && !held(anchor)))
+      tooltip().deactivate?.();
   }, 400);
 }
 
