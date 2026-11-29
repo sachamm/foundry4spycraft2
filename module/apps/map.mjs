@@ -138,7 +138,11 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     if (token.document.disposition !== attacker.document.disposition) return false;
     if (token.actor?.statuses?.has?.("dead")) return false;
     const box = boxOf(token);
-    return distanceFeet(box, t, { square }) <= cqb && flanking(a, box, t) && flanksFrom(token.actor, adjacent(box, t));
+    // Each partner flanks from its own CQB Range, not the attacker's (p.341).
+    const partnerCqb = token.actor?.system?.cqbRange ?? 30;
+    return (
+      distanceFeet(box, t, { square }) <= partnerCqb && flanking(a, box, t) && flanksFrom(token.actor, adjacent(box, t))
+    );
   });
   const blocked = coverPoints(t).filter(point => sightBlocked(centre, point)).length,
     cover = coverGrade(blocked);
@@ -203,7 +207,8 @@ function flanksFrom(actor, isAdjacent) {
   try {
     ranged = readiedRangedWeapons(actor?.system, items);
   } catch {
-    return true;
+    // Weapons that cannot be read prove nothing: the partner is not counted, and the GC can tick flanking by hand.
+    return false;
   }
   // Any melee weapon in hand counts, whether or not a feat recognises its family.
   const melee = items.some(
