@@ -687,6 +687,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       takeTotalDefense: costsAction(
         "full",
         function () {
+          // Total Defense is a full action (p.355): a player with less left this turn is told before the dialog opens.
+          const combat = this.actor.participatingCombat;
+          if (
+            !game.user?.isGM &&
+            combat?.started &&
+            combat.combatant?.actor?.uuid === this.actor.uuid &&
+            halfActionsLeft(combat.combatant) < 2
+          ) {
+            ui.notifications.info(loc`Total Defense takes a full action, and less is left this turn.`);
+            return null;
+          }
           return takeTotalDefense(this.actor);
         },
         () => loc`Total Defense`
@@ -1039,7 +1050,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
   _prepareAimCost() {
-    const weapons = this.actor.items.filter(i => i.type === "weapon"),
+    // The same weapon the Your turn strip names: the sheet's order, first equipped, or the only one carried.
+    const weapons = this.actor.items.contents
+        .filter(i => i.type === "weapon" && !isResourceLock(i))
+        .sort((a, b) => (a.sort || 0) - (b.sort || 0)),
       inHand = weapons.find(w => w.system?.equipped === true) ?? (weapons.length === 1 ? weapons[0] : null);
     return inHand && this.actor.weaponAttack(inHand)?.trained === false ? "full" : "half";
   }
