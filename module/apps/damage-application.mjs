@@ -215,6 +215,17 @@ export function targetLabel(actor) {
   return onScene || actor.type === "vehicle" ? name : loc`${name} (not on the scene)`;
 }
 
+/** An applied-damage record's target as the pickers name it; the recorded name when the target is gone. */
+function appliedLabel(entry) {
+  let actor = null;
+  try {
+    actor = entry?.targetUuid ? globalThis.fromUuidSync?.(entry.targetUuid) : null;
+  } catch {
+    actor = null;
+  }
+  return actor?.documentName === "Actor" ? targetLabel(actor) : (entry?.name ?? entry?.targetName ?? "");
+}
+
 /** The name a target goes by on the map: its token's name, or the actor's when it has no token here. */
 export const tokenName = actor => {
   const token = actor?.token ?? actor?.getActiveTokens?.()?.[0]?.document ?? null;
@@ -1417,7 +1428,7 @@ export async function applyDamage(message, options = {}) {
                 }
               : "",
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => targetLabel(a)).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(appliedLabel).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,
         selected,
         actor =>

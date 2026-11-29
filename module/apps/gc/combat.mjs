@@ -1663,7 +1663,8 @@ export function trackerMenuEntries() {
     // A step the row's turn cannot take is left off the menu, as the Console turns its button off, not refused after.
     acting = li =>
       rowCombatant(li)?.parent?.started === true && rowCombatant(li)?.parent?.combatant?.id === rowCombatant(li)?.id,
-    canPay = need => li => mine(li) && (!acting(li) || halfActionsLeft(rowCombatant(li)) >= need),
+    canPay = need => li =>
+      mine(li) && (acting(li) ? halfActionsLeft(rowCombatant(li)) >= need : !hasActed(rowCombatant(li))),
     canDelay = li => started(li) && !delayUnavailable(rowCombatant(li));
   const entry = (label, icon, visible, run) => ({
     label,
@@ -1681,7 +1682,8 @@ export function trackerMenuEntries() {
     entry(
       loc`Ready an action`,
       "fa-hourglass-half",
-      li => started(li) && !readied(li) && !hasActed(rowCombatant(li)) && canPay(2)(li),
+      // Ready is a full action on the row's own turn (p.355), as the Console offers it.
+      li => started(li) && !readied(li) && acting(li) && halfActionsLeft(rowCombatant(li)) >= 2,
       c => readyCombatant(c)
     ),
     entry(

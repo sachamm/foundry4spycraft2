@@ -135,6 +135,13 @@ export function quickAttackOptions(actor, item) {
         entered.distanceFeet = measured.distanceFeet;
         entered.targetFlanked = measured.flanked;
         entered.reachAdjacency = measured.adjacent ? "adjacent" : "nonadjacent";
+        // The same posture and melee boxes the attack dialog ticks from the map (pp.328, 342), so a quick or mob
+        // attack takes the modifiers an opened dialog would.
+        entered.targetProneNonAdjacent = measured.targetProne === true && !measured.adjacent;
+        entered.targetCrouchedNonAdjacent = measured.targetCrouched === true && !measured.adjacent;
+        if (measured.targetOpponent === true) entered.targetOpponentConfirmed = true;
+        entered.firingOutOfMelee = measured.engaged === true;
+        entered.firingIntoMelee = measured.targetEngaged === true;
         if (measured.targetActorUuid) entered.targetActorUuid = measured.targetActorUuid;
       }
     } catch {
