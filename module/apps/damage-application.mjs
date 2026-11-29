@@ -644,20 +644,24 @@ rollPipeline.register({
         });
       }
       const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-      if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits)
+      if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits) {
+        const threatOpen = threatStillOpen(check, actor, rolled);
         controls.push({
           label: loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`,
           placement: "card",
-          emphasis: "primary",
-          run: () =>
-            actor.rollDamage(weapon, {
+          ...(threatOpen ? {} : { emphasis: "primary" }),
+          run: async () => {
+            if (threatOpen && !(await confirmGiveUpThreat())) return null;
+            return actor.rollDamage(weapon, {
               sourceAttack: {
                 uuid: message.uuid,
                 targetUuid: pending.basis.targetUuid,
                 ranged: check.attackContext?.ranged === true
               }
-            })
+            });
+          }
         });
+      }
       return controls.length ? controls : null;
     }
     if (user?.isGM && check.attackResolution?.hit)
@@ -791,27 +795,13 @@ rollPipeline.register({
       if (rolled >= Math.max(1, resolution.hits || 1)) return controls.length ? controls : null;
       // A threat not yet activated or declined is the card's next step; rolling damage first asks, since it gives
       // the critical up.
-      const threatOpen =
-        check.threatConfirmed === true &&
-        !check.criticalSuccess &&
-        !check.criticalDeclined &&
-        actor.type === "agent" &&
-        rolled === 0;
+      const threatOpen = threatStillOpen(check, actor, rolled);
       controls.push({
         label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
         ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
         run: async () => {
-          if (threatOpen) {
-            const go = await systemDialog.confirm({
-              window: { title: loc`Roll damage` },
-              content: `<p>${loc`This attack threatened a critical hit. Rolling damage now gives the critical up. Roll damage anyway?`}</p>`,
-              yes: { label: loc`Roll damage` },
-              no: { label: loc`Back to the card`, default: true },
-              rejectClose: false
-            });
-            if (!go) return null;
-          }
+          if (threatOpen && !(await confirmGiveUpThreat())) return null;
           return actor.rollDamage(weapon, {
             // Vehicles are not character targets of a damage roll; they are picked again when the damage is applied.
             ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
@@ -827,6 +817,28 @@ rollPipeline.register({
     return controls.length ? controls : null;
   }
 });
+
+/** An agent's confirmed threat not yet activated or declined, with no damage rolled for the attack yet. */
+function threatStillOpen(check, actor, rolled) {
+  return (
+    check.threatConfirmed === true &&
+    !check.criticalSuccess &&
+    !check.criticalDeclined &&
+    actor.type === "agent" &&
+    rolled === 0
+  );
+}
+
+/** Asks before a damage roll gives up an open threat; true goes ahead. */
+async function confirmGiveUpThreat() {
+  return !!(await systemDialog.confirm({
+    window: { title: loc`Roll damage` },
+    content: `<p>${loc`This attack threatened a critical hit. Rolling damage now gives the critical up. Roll damage anyway?`}</p>`,
+    yes: { label: loc`Roll damage` },
+    no: { label: loc`Back to the card`, default: true },
+    rejectClose: false
+  }));
+}
 
 /**
  * The damage-roll options for this weapon's one hit in the character's current fight that still waits for damage,
