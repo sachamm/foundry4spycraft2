@@ -703,6 +703,19 @@ export const costsAction = (kind, handler, label = "") =>
     // Only an action that went ahead is warned about: a refused one has said why already.
     const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
+    // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
+    const doc = target?.ownerDocument,
+      action = target?.dataset?.action,
+      itemId = target?.dataset?.itemId;
+    if (doc && action && this.element) {
+      const refocus = () => {
+        if (doc.activeElement && doc.activeElement !== doc.body) return;
+        const selector = `[data-action="${CSS.escape(action)}"]${itemId ? `[data-item-id="${CSS.escape(itemId)}"]` : ""}`;
+        this.element?.querySelector?.(selector)?.focus?.({ preventScroll: true });
+      };
+      setTimeout(refocus, 60);
+      setTimeout(refocus, 400);
+    }
     return result;
   };
 
