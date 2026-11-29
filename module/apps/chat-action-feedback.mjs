@@ -150,3 +150,14 @@ export function confirmUnappliedFinish() {
     rejectClose: false
   });
 }
+
+/** Ask before a hit is closed with its damage unrolled or its critical undecided: Finish gives both up. */
+export function confirmOpenHitFinish() {
+  return systemDialog.confirm({
+    window: { title: loc`Finish this hit?` },
+    content: `<p>${loc`This hit still has a step open: its damage is not rolled, or its critical is not decided. Finishing closes the card and gives that step up.`}</p>`,
+    yes: { label: loc`Finish the card` },
+    no: { label: loc`Keep it open` },
+    rejectClose: false
+  });
+}
