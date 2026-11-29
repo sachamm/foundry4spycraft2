@@ -2576,9 +2576,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         target = replacement;
       }
     }
-    // A step that opens a browser leaves the focus to the browser's search box.
-    await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
-    if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);
+    // A step that opens a browser opens it first, so keys typed straight after the press reach its search box rather
+    // than the step button while the sheet redraws; a second press meanwhile does not stack a second browser.
+    if (target.dataset.type) {
+      if (this._openingBrowser) return;
+      this._openingBrowser = true;
+      try {
+        const opened = SpycraftAgentSheet.#onBrowse.call(this, event, target);
+        await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: false });
+        return await opened;
+      } finally {
+        this._openingBrowser = false;
+      }
+    }
+    await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: true });
     // The save's own redraw can land after this step's: if it drops the focus, the step's field gets it back.
     const doc = this.element?.ownerDocument,
       wanted = { ...target.dataset };
