@@ -158,7 +158,7 @@ import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
 import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
-import { nonLethalTotals, resolveQuickAttack } from "../apps/damage-application.mjs";
+import { nonLethalTotals, resolveQuickAttack, waitingHitDamage } from "../apps/damage-application.mjs";
 import { woundState } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
@@ -2315,7 +2315,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     });
   }
   static #onRollDamage(event, target) {
-    return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});
+    const item = this._item(target);
+    // A hit still waiting for its damage takes this roll, so the attack card and End turn see it.
+    let hit = null;
+    try {
+      hit = waitingHitDamage(this.actor, item);
+    } catch {
+      hit = null;
+    }
+    return this.actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...(hit ?? {}) });
   }
   static #onRollInitiative() {
     return this.actor.rollInitiative({ createCombatants: true });

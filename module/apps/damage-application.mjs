@@ -800,6 +800,36 @@ rollPipeline.register({
   }
 });
 
+/**
+ * The damage-roll options for this weapon's newest attack card when it hit and still waits for damage, else null: a
+ * damage roll from the sheet then answers that hit, as the card's own Roll damage does.
+ */
+export function waitingHitDamage(actor, weapon, messages = globalThis.game?.messages ?? []) {
+  if (!actor || !weapon) return null;
+  const recent = [...messages].slice(-40).reverse();
+  const message = recent.find(
+    m =>
+      m.flags?.spycraft2?.checkKind === "attack" &&
+      m.flags.spycraft2.actorUuid === actor.uuid &&
+      m.flags.spycraft2.weaponUuid === weapon.uuid
+  );
+  const check = message?.flags?.spycraft2,
+    resolution = check?.attackResolution;
+  if (!resolution?.hit || check.successConfirmed !== true || check.superseded || check.attackContext?.pummel)
+    return null;
+  const rolled = damageHitCount(actor, message) ?? damageCardsFor(message, messages);
+  if (rolled >= Math.max(1, resolution.hits || 1)) return null;
+  const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
+  return {
+    ...(target && ["agent", "npc"].includes(target.type) ? { targetActorUuid: target.uuid } : {}),
+    sourceAttack: {
+      uuid: message.uuid,
+      targetUuid: resolution.targetUuid,
+      ranged: check.attackContext?.ranged === true
+    }
+  };
+}
+
 /** How many damage cards answer an attack card. */
 export function damageCardsFor(message, messages = globalThis.game?.messages ?? []) {
   let count = 0;
