@@ -501,6 +501,18 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
+    // A click anywhere on a result row selects it, not only on its name.
+    if (!html.dataset.sc2RowClick) {
+      html.dataset.sc2RowClick = "true";
+      html.addEventListener("click", event => {
+        const row = event.target?.closest?.(".browser-list [data-uuid]");
+        if (!row || event.target.closest("button, a, input, select, label, [data-action]")) return;
+        // Passed on as a pointer click (detail 1), so it acts as a click on the name would, not as a key press.
+        row
+          .querySelector('[data-action="select"]')
+          ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+      });
+    }
     const search = html.querySelector("[name=search]");
     if (!search || search.dataset.sc2Wired) return;
     search.dataset.sc2Wired = "true";

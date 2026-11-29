@@ -17,6 +17,7 @@
   overflow-y: auto;
 }
 .spycraft2.browser .browser-list li {
+  cursor: pointer;
   display: flex;
   gap: 8px;
   align-items: center;
