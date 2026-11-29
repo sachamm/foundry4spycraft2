@@ -341,7 +341,7 @@ const TURN_COSTS = [
   ],
   ['[data-action="takeTotalDefense"]', 2, () => loc`Total Defense takes a full action, and less is left this turn.`],
   [
-    '[data-action="setMovementCondition"][data-condition="prone"]',
+    '.tool-actions [data-action="setMovementCondition"][data-condition="prone"]',
     1,
     () => loc`No half actions left this turn to drop prone or stand up.`
   ],
@@ -754,7 +754,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         result => result?.posture ?? null,
         async function (event, target) {
           const condition = target.dataset.condition;
-          if (condition !== "prone") return this.actor.setReviewedCondition(condition);
+          // The Conditions list reviews a condition someone imposed (a trip, a GC ruling): it takes no action. Only
+          // the Your turn strip's Drop prone or Stand up is the character's own movement.
+          if (condition !== "prone" || !target.closest?.(".tool-actions"))
+            return void (await this.actor.setReviewedCondition(condition));
           // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
           const short = postureReason(this.actor);
           if (short) {
