@@ -774,13 +774,15 @@ rollPipeline.register({
         });
       controls.push({
         label: check.attackResolution
-          ? loc`Resolve against Defense again`
+          ? loc`Correct the result…`
           : known
             ? loc`Cover, other target or Defense…`
             : loc`Resolve against Defense`,
-        ...(known && !check.attackResolution
-          ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-          : {}),
+        ...(check.attackResolution
+          ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
+          : known
+            ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
+            : {}),
         placement: "card",
         // Resolving again is a correction, not the next step: it stays available but quiet.
         ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),
@@ -2247,11 +2249,27 @@ rollPipeline.register({
         emphasis: "primary",
         run: () => applyDamage(message, quickApplyInput(message, named.uuid))
       });
+    // The hit's target is someone else's and no GC is online to apply it: the card says it waits, and choosing
+    // another target is not offered as the next step, so the damage is never steered onto the player's own agent.
+    const waitsForGC =
+      !!named &&
+      !named.isOwner &&
+      !gcAvailable() &&
+      targeted.length <= 1 &&
+      !applied.some(entry => entry.targetUuid === named.uuid);
+    if (waitsForGC)
+      controls.push({
+        label: loc`Waits for the GC: ${amount} to ${targetLabel(named)}`,
+        disabled: loc`No GC is online to apply damage to a character you do not own. It can be applied once a GC joins.`,
+        run: () => null
+      });
     controls.push({
       label: applied.length ? loc`Apply to another target…` : loc`Apply damage to a target…`,
       hint: loc`Choose a target and apply this damage to it`,
       // With no known target to apply to in one press, choosing one is the card's next step.
-      ...(!applied.length && !controls.some(control => control.emphasis === "primary") ? { emphasis: "primary" } : {}),
+      ...(!applied.length && !waitsForGC && !controls.some(control => control.emphasis === "primary")
+        ? { emphasis: "primary" }
+        : {}),
       run: () => applyDamage(message)
     });
     if (/\bBLS\b/.test(check.weaponQualities ?? ""))

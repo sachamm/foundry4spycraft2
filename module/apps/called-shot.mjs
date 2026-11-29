@@ -250,7 +250,9 @@ globalThis.Hooks?.on?.("userConnected", user => {
       (card?.calledShotCount === undefined && card?.attackContext?.calledShot) ||
       (card?.aimCountPending && !card.aimCount) ||
       // An untrained attack's Count −4 waits for a GC too: its button comes alive now.
-      (card?.attackContext?.trained === false && !card.untrainedCount)
+      (card?.attackContext?.trained === false && !card.untrainedCount) ||
+      // A damage card waiting on the GC to apply it offers its apply step again.
+      card?.checkKind === "damage"
     )
       globalThis.ui?.chat?.updateMessage?.(message);
   }
