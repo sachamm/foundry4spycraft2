@@ -1567,6 +1567,7 @@
    "CheckTheRecordedResultAndCurrent_0cklj15": "Check the recorded result and current resources before retrying. Coordinate with {0} to ensure their action has stopped.",
    "CheckTheRecordedResultAndCurrent_0zil57h": "Check the recorded result and current resources before retrying. Make sure {0} is no longer carrying out this action.",
    "CheckTheRecordedTotalOnMain_1xiqnys": "Check the recorded total on Main; record the completed round total after moving.",
+   "CheckTheRoute_0x2smjd": "Check the route",
    "CheckTheTargetSHealthSaves_1xprhsr": "Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.",
    "CheckThisGhostAttackerSCurrent_0k0uc0v": "Check this Ghost attacker’s current invisibility",
    "CheckWhoHasAlreadyTakenThis_0fsqw1l": "Check who has already taken this damage before applying it to anyone else.",
