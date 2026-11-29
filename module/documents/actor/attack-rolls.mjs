@@ -210,10 +210,11 @@ export const ActorAttackRolls = Base =>
             // so its bonus never reaches a target it was not taken at (p.352).
             const aimBox = root?.querySelector?.('input[name="aimed"]'),
               aimFlag = this.getFlag?.("spycraft2", "aim"),
-              aimFromFlag = !!aimBox?.checked && !!aimFlag;
+              aimFromFlag = !!aimBox && !!aimFlag && aimMarked(aimFlag, game.combat, "");
             const stillAimed = uuid => aimMarked(aimFlag, game.combat, uuid ?? "");
             root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
-              if (aimFromFlag && aimBox && !stillAimed(changed.target.value)) aimBox.checked = false;
+              // Back on the target it was taken at, Aim is ticked again.
+              if (aimFromFlag && aimBox) aimBox.checked = stillAimed(changed.target.value);
               // The Reach line follows the target chosen, at once rather than at the next Roll.
               const confirm = root.querySelector("[data-beyond-reach]");
               if (!confirm) return;
@@ -269,7 +270,9 @@ export const ActorAttackRolls = Base =>
                 if (far) return loc`${far} Move closer first, or ask the GC.`;
               }
               const on = value => value === true || value === "on";
-              if (aimFromFlag && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
+              // A box ticked by hand is held to the same target while an Aim taken at someone else still stands.
+              const aimStands = aimFromFlag || (!!aimFlag?.targetUuid && stillAimed(""));
+              if (aimStands && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
                 return aimFlag?.targetUuid && globalThis.fromUuidSync?.(aimFlag.targetUuid)?.name
                   ? loc`Aim was taken at ${globalThis.fromUuidSync(aimFlag.targetUuid).name}: untick Aim, or choose that target.`
                   : loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;

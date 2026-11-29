@@ -97,6 +97,8 @@ export const ActorOutcomes = Base =>
         let check = message.flags?.spycraft2;
         if (!check || check.actorUuid !== this.uuid) return refuseStep(loc`Choose a recorded roll made by this actor.`);
         if (message.blind && !game.user?.isGM) return refuseStep(loc`The GC resolves secret results.`);
+        if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
+          return refuseStep(loc`Action dice cannot boost electrical or explosive damage (p.338).`);
         const expected = rollEvidence(check);
         const currentShaken = shakenRules(this.actionDiceFundingSystem);
         if (currentShaken.needsReview || currentShaken.spendingForbidden)

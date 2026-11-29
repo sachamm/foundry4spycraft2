@@ -76,7 +76,23 @@ export function noteAnnouncedCard(id) {
 const announcedCard = (within = 60000) =>
   lastAnnounced && Date.now() - lastAnnounced.at < within ? lastAnnounced.id : null;
 
+/** An open dialog this user still has to answer: a next step is not pressed under it, which would open a second copy. */
+function openDialog() {
+  const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
+  if (!DialogV2) return null;
+  for (const app of globalThis.foundry.applications.instances?.values?.() ?? [])
+    if (app instanceof DialogV2 && app.rendered) return app;
+  return null;
+}
+
 export function pressNextStep(selector) {
+  const waiting = openDialog();
+  if (waiting) {
+    waiting.bringToFront?.();
+    waiting.element?.querySelector?.("input, select, textarea, button")?.focus?.();
+    ui.notifications.info(loc`Finish or close the open dialog first.`);
+    return true;
+  }
   // A player just told "Your card is waiting" gets that card pressed.
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   if (announced) {

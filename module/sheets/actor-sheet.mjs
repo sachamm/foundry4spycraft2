@@ -627,7 +627,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             return null;
           }
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const targetUuid = [...(game.user?.targets ?? [])][0]?.actor?.uuid;
+          const targetActor = [...(game.user?.targets ?? [])][0]?.actor;
+          const targetUuid = targetActor?.uuid;
+          const targetName = targetActor?.name ?? "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,
@@ -641,7 +643,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             const actor = this.actor;
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
-              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 asked for (p.356).`),
+              content: foundry.utils.escapeHTML(
+                targetName
+                  ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
+                  : loc`${actor.name} aims: Initiative Count +1 (p.356).`
+              ),
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,
