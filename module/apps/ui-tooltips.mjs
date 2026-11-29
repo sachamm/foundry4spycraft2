@@ -533,7 +533,8 @@ export function dismissTooltipOnPress(root = globalThis.document) {
     { capture: true, passive: true }
   );
   const left = event => {
-    if (!pressedControl || !event.target?.contains?.(pressedControl)) return;
+    // Leaving the control or any part of it counts; moving between its own parts does not.
+    if (!pressedControl || !pressedControl.contains?.(event.target)) return;
     if (event.relatedTarget && pressedControl.contains?.(event.relatedTarget)) return;
     pressedControl = null;
   };

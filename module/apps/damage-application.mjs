@@ -16,7 +16,7 @@ import { attackTargetName } from "../rules/outcomes.mjs";
  * The rules are in module/rules/damage-application.mjs. Whoever applies damage must own the target: the GC, or the
  * target's own player.
  */
-import { snapshot, undoEntry, postUndo } from "./undo.mjs";
+import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -525,7 +525,10 @@ registerRelay("endFlatFooted", {
     const target = await fromUuid(resolution.targetUuid);
     const actor = target?.actor ?? target;
     if (!actor?.statuses?.has?.("flat-footed")) return false;
-    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+    // Left with an Undo card, so a hit the GC later corrects puts the condition back as it was.
+    await withUndo([actor], loc`Hit ends ${actor.name}'s flat-footedness`, () =>
+      setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+    );
     return true;
   }
 });

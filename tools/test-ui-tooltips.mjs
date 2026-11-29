@@ -59,7 +59,8 @@ test("a pressed control raises no help again until the pointer or focus leaves i
     const self = {
       isConnected: true,
       parent,
-      closest: () => self,
+      // As the DOM's closest() does for [data-tooltip]: the control itself, not the part pressed inside it.
+      closest: () => parent ?? self,
       contains: other => {
         for (let at = other; at; at = at.parent) if (at === self) return true;
         return false;
@@ -80,5 +81,18 @@ test("a pressed control raises no help again until the pointer or focus leaves i
   assert.equal(suppressedAfterPress(button), false);
   listeners.click({ target: button });
   listeners.focusout({ target: button, relatedTarget: null });
+  assert.equal(suppressedAfterPress(button), false);
+});
+
+test("leaving a pressed control from one of its parts lifts the hold", () => {
+  const listeners = {};
+  const root = { addEventListener: (type, fn) => (listeners[type] = fn) };
+  const button = { isConnected: true, closest: () => button, contains: other => other === button || other === icon },
+    icon = { isConnected: true, closest: () => button, contains: other => other === icon },
+    outside = { contains: () => false };
+  dismissTooltipOnPress(root);
+  listeners.click({ target: icon });
+  assert.equal(suppressedAfterPress(button), true);
+  listeners.pointerout({ target: icon, relatedTarget: outside });
   assert.equal(suppressedAfterPress(button), false);
 });
