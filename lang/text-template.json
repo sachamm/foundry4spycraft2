@@ -4356,6 +4356,7 @@
    "HardRockConcreteTile_1d2vnuh": "Hard (rock, concrete, tile)",
    "HasAMaximumOfLevels_1vxj139": "{0} has a maximum of {1} levels.",
    "HasAMiscModifierOfClear_0y2b244": "{0} has a Misc modifier of {1}{2}. Clear it, or ask your GC to tick GC granted beside it.",
+   "HasAMiscModifierOfClear_1x668k1": "{0} has a Misc modifier of {1}{2}. Clear it, or tick GC granted beside it.",
    "HasActedThisRoundPassIts_1w66sta": "{0} has acted this round: pass its turn when it comes up again at the new Count.",
    "HasAlreadyActedThisRoundTo_0i0do4d": "{0} has already acted this round. To move its Count anyway, use Fluid initiative event.",
    "HasAlreadyBeenPaidFor_1xcklu0": "{0} has already been paid for.",

@@ -1112,3 +1112,9 @@
 .spycraft2 .sc2-glossary dd {
   margin: 0;
 }
+
+/* Hover help that has been dismissed is gone at once: its fade cannot leave it standing over other windows when the
+   page is in the background and its transition does not run. */
+#tooltip:not(.active) {
+  visibility: hidden;
+}
