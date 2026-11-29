@@ -6,8 +6,18 @@
  */
 import { loc } from "../i18n.mjs";
 
+// The tree is stored as its key ("rangedCombat"); older data used its name.
 const rangedFeats = system =>
-  new Set((system?.activeFeatSelections ?? []).filter(f => f?.tree === "Ranged Combat").map(f => f.name)).size;
+  new Set(
+    (system?.activeFeatSelections ?? [])
+      .filter(
+        f =>
+          String(f?.tree ?? "")
+            .replace(/\s+/g, "")
+            .toLowerCase() === "rangedcombat"
+      )
+      .map(f => f.name)
+  ).size;
 
 export function gunslingerSpec(system) {
   return system?.activeFeatNames?.includes("Gunslinger's Eye")
