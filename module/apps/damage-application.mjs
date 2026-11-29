@@ -1879,12 +1879,12 @@ export function ouchInjuryControls(message, check) {
 export function missConcern(message, targetUuid, messages = game.messages) {
   const check = message?.flags?.spycraft2;
   if (!check || check.sourceAttack || !check.actorUuid || !targetUuid) return null;
-  const all = [...(messages ?? [])],
-    at = all.findIndex(m => m.id === message.id),
-    earlier = at >= 0 ? all.slice(0, at) : all;
   // The newest attack by this character on this target: a later attack on someone else does not hide an earlier miss.
+  // Attacks made after this card count too: a card left open adopts a new target, and that target's newest attack
+  // may be a miss.
+  const all = [...(messages ?? [])];
   const aimedAt = c => c?.attackResolution?.targetUuid || c?.attackContext?.targetActorUuid || "";
-  const attack = earlier.reverse().find(m => {
+  const attack = all.reverse().find(m => {
     const c = m.flags?.spycraft2;
     return (
       c?.checkKind === "attack" &&

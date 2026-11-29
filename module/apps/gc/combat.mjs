@@ -1195,6 +1195,13 @@ export function installFluidInitiativeHooks() {
   };
   if (game.ready) catchUp();
   else Hooks.once("ready", catchUp);
+  // A readied action set, triggered or used changes what the owner's sheet offers off-turn (Reload): redraw it.
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    const flags = changed?.flags?.spycraft2 ?? {};
+    if (!("readied" in flags || "readiedTriggered" in flags || "-=readied" in flags)) return;
+    const sheet = combatant.actor?.sheet;
+    if (sheet?.rendered) sheet.render();
+  });
   Hooks.on("updateCombatant", (combatant, changed) => {
     if (
       !awaitingFirstAction.size ||
