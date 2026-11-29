@@ -930,8 +930,8 @@ function deriveAttributes(state) {
     }
     // Misc is for a bonus the GC grants. While a level-1 agent is built, one not cleared holds the Attributes step,
     // so a stray number cannot quietly lift a score past what the point buy allows.
-    if (level <= 1 && Number(a.misc)) {
-      const text = loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Keep it only if your GC granted it.`;
+    if (level <= 1 && Number(a.misc) && !a.miscGranted) {
+      const text = loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Clear it, or ask your GC to tick GC granted beside it.`;
       warnings.push(text);
       todo.push({ order: 9, always: true, tab: "main", field: `system.abilities.${k}.misc`, text });
     }

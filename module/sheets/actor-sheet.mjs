@@ -2144,8 +2144,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
     ]);
   }
-  static #onToggleFocus(event, target) {
+  static async #onToggleFocus(event, target) {
     const { skill, value } = target.dataset;
+    // Two quick ticks: build on the first tick's saved list, or the second save drops it.
+    await this.whenSaved();
+    await this._focusToggle;
     const aliases = CONFIG.SPYCRAFT.tables.focusAliases ?? {};
     const list = new Set(this.actor.system.focuses[skill].map(value => aliases[value] ?? value));
     if (list.has(value)) list.delete(value);
@@ -2157,7 +2160,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
       list.add(value);
     }
-    return this.actor.update({ [`system.focuses.${skill}`]: [...list] });
+    this._focusToggle = this.actor.update({ [`system.focuses.${skill}`]: [...list] }).catch(() => null);
+    return this._focusToggle;
   }
   static async #onAddRow(event, target) {
     const key = target.dataset.list;

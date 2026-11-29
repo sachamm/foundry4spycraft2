@@ -563,7 +563,12 @@ export class AgentData extends foundry.abstract.TypeDataModel {
   static defineSchema() {
     const abilities = {};
     for (const key of ABILITY_KEYS)
-      abilities[key] = new SchemaField({ base: int(8, { min: 1, max: 30 }), misc: int(0) });
+      abilities[key] = new SchemaField({
+        base: int(8, { min: 1, max: 30 }),
+        misc: int(0),
+        // The GC's mark that a Misc modifier on a new agent was granted, so it no longer holds the Attributes step.
+        miscGranted: new BooleanField()
+      });
 
     const skills = {};
     for (const s of SKILLS) {

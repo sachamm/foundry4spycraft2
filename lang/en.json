@@ -615,6 +615,8 @@
   "Cost": "Cost",
   "Increase": "Level",
   "Misc": "Misc",
+  "MiscGranted": "GC granted",
+  "MiscGrantedHint": "The GC ticks this to keep a Misc modifier they granted. Only the GC can change it.",
   "Score": "Score",
   "Mod": "Mod",
   "AttributeIncreases": "Attribute increases at level",
