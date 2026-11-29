@@ -234,6 +234,8 @@ core("criticalControl", 9130, ctx => {
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
   if (check.criticalDeclined && !check.errorConfirmed) return null;
+  // Opponents who declined to make the error a critical have answered: it is not offered again.
+  if (check.errorConfirmed && !check.threatConfirmed && check.errorActivationDeclined) return null;
   // An NPC's own threat is paid from the GC pool by its own button (module/apps/gc/npc-card-dice.mjs).
   if (actor.type === "npc" && !check.errorConfirmed) return null;
   // An agent's error is activated by the GC, who pays for it: the player who rolled has nothing to spend here.
