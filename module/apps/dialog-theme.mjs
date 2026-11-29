@@ -2,7 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-import { describeControl, installFocusKeeper, recoverFocus } from "./focus-keeper.mjs";
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
@@ -147,8 +146,6 @@ const inDialog = element => !!element?.closest?.("dialog, .application.dialog, .
 export function rememberOpener(dialog) {
   if (!dialog?.element?.classList?.contains("sc2-dialog") || dialog._sc2Opener !== undefined) return;
   dialog._sc2Opener = lastOutsideFocus;
-  // Where it was, too: a press that redraws its card or window replaces the opener before the dialog closes.
-  dialog._sc2OpenerPlace = describeControl(lastOutsideFocus);
 }
 
 /**
@@ -159,13 +156,7 @@ export function returnFocusToOpener(dialog) {
   if (!dialog?.element?.classList?.contains("sc2-dialog")) return false;
   globalThis.game?.tooltip?.deactivate?.();
   const opener = dialog._sc2Opener;
-  if (!opener?.isConnected || opener.disabled) {
-    // The opener was redrawn or disabled: the same control in its new drawing, or its window or card, takes focus.
-    const place = dialog._sc2OpenerPlace;
-    if (!place) return false;
-    later(() => recoverFocus(place));
-    return true;
-  }
+  if (!opener?.isConnected || opener.disabled) return false;
   // After the close has finished moving focus, so the hand-back is the last word.
   (globalThis.requestAnimationFrame ?? (run => run()))(() => {
     if (opener.isConnected && !inDialog(globalThis.document?.activeElement)) opener.focus?.({ preventScroll: true });
@@ -173,10 +164,7 @@ export function returnFocusToOpener(dialog) {
   return true;
 }
 
-const later = run => (globalThis.requestAnimationFrame ?? (step => setTimeout(step, 0)))(() => setTimeout(run, 0));
-
 export function installDialogThemeHooks() {
-  installFocusKeeper();
   Hooks.on("renderDialogV2", themeSystemDialog);
   Hooks.on("renderDialogV2", rememberOpener);
   Hooks.on("closeDialogV2", returnFocusToOpener);

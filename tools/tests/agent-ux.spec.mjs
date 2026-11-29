@@ -44,8 +44,7 @@ const inline = source =>
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
-    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
-    .replace('"./focus-keeper.mjs"', JSON.stringify(uiModuleUrl("module/apps/focus-keeper.mjs")));
+    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });
@@ -375,10 +374,11 @@ test("focus a redraw takes away lands on the same control in the new drawing, ne
   page
 }) => {
   await page.setContent(`<div class="application" id="console"><div class="window-content"><button data-action="nextTurn">Next turn</button><button data-action="other">Other</button></div></div>
-  <div class="application" id="gone"><div class="window-content"><button data-action="solo">Solo</button></div></div>`);
-  const keeper = readFileSync(new URL("../../module/apps/focus-keeper.mjs", import.meta.url), "utf8");
-  await load(page, keeper.replace(/^export /gm, ""), "installFocusKeeper");
-  await page.evaluate(() => window.installFocusKeeper());
+  <div class="application" id="sheet"><div class="window-content"><ul><li data-item-id="a"><button data-action="reload">Reload</button></li><li data-item-id="b"><button data-action="reload">Reload</button></li></ul></div></div>`);
+  const source = readFileSync(new URL("../../module/apps/focus-return.mjs", import.meta.url), "utf8");
+  await page.evaluate(() => (window.Hooks = { on() {} }));
+  await load(page, source.replace(/^export /gm, ""), "installFocusReturn");
+  await page.evaluate(() => window.installFocusReturn());
   await page.getByRole("button", { name: "Next turn" }).focus();
   // The press redraws the window: the focused button is replaced by a new one.
   await page.evaluate(() => {
@@ -386,10 +386,11 @@ test("focus a redraw takes away lands on the same control in the new drawing, ne
     content.innerHTML = `<p>Round 2</p><button data-action="other">Other</button><button data-action="nextTurn">Next turn</button>`;
   });
   await expect(page.locator('#console [data-action="nextTurn"]')).toBeFocused();
-  // A control whose drawing has no match hands focus to the first control of its window.
-  await page.getByRole("button", { name: "Solo" }).focus();
+  // A button on a row comes back on the same row, not on the first row with the same button.
+  await page.locator('#sheet [data-item-id="b"] button').focus();
   await page.evaluate(() => {
-    document.querySelector("#gone .window-content").innerHTML = `<button data-action="fresh">Fresh</button>`;
+    document.querySelector("#sheet ul").innerHTML =
+      `<li data-item-id="a"><button data-action="reload">Reload</button></li><li data-item-id="b"><button data-action="reload">Reload</button></li>`;
   });
-  await expect(page.locator('#gone [data-action="fresh"]')).toBeFocused();
+  await expect(page.locator('#sheet [data-item-id="b"] button')).toBeFocused();
 });
