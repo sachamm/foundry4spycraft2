@@ -61,9 +61,11 @@ export function restore(record, doc) {
   if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
   const app = containerOf(record, doc);
   if (!app) return;
+  // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
+  const usable = element => (element && !element.disabled && !element.closest?.("[hidden], [inert]") ? element : null);
   const target =
-    (record.exact && app.querySelector(record.exact)) ||
-    (record.loose && app.querySelector(record.loose)) ||
+    (record.exact && usable(app.querySelector(record.exact))) ||
+    (record.loose && usable(app.querySelector(record.loose))) ||
     app.querySelector(".window-content") ||
     (record.messageId ? app : null);
   if (!target) return;
@@ -103,6 +105,36 @@ export function installFocusReturn(doc = globalThis.document) {
     },
     true
   );
+  // A press whose work redraws its window or card a moment later (a roll, a turn passing) can take the control away
+  // without any focus event: for a few seconds after the press, a redraw that leaves the focus on the page body
+  // hands it to the pressed control's copy, or its window or card.
+  let pressed = null;
+  // Any later click or key is the user moving on (a press of its own sets it again on its click).
+  const moveOn = () => (pressed = null);
+  doc.addEventListener("pointerdown", moveOn, true);
+  doc.addEventListener("keydown", moveOn, true);
+  doc.addEventListener(
+    "click",
+    event => {
+      const control = event.target?.closest?.("button, [role='button'], a[data-action]");
+      if (!control || inDialog(control)) return;
+      const record = describe(control);
+      if (record) pressed = { record, at: Date.now(), windows: windowsOpened };
+    },
+    true
+  );
+  const afterRedraw = () =>
+    setTimeout(() => {
+      if (!pressed || Date.now() - pressed.at > 5000 || pressed.windows !== windowsOpened) return;
+      const active = doc.activeElement;
+      if (active && active !== doc.body && active.isConnected !== false) return;
+      restore(pressed.record, doc);
+    }, 0);
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (!options?.isFirstRender) afterRedraw();
+  });
+  Hooks.on("renderChatMessageHTML", afterRedraw);
+  Hooks.on("updateCombat", afterRedraw);
   Hooks.on("renderDialogV2", (app, element, context, options) => {
     if (options?.isFirstRender && lastOutside && !opened.has(app)) opened.set(app, lastOutside);
   });
