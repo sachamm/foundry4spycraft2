@@ -220,6 +220,12 @@ export async function npcDamageSave(actor, input = null) {
         : result.failures
           ? loc`fails ${result.failures} save(s), all ignored by tough`
           : loc`succeeds: no mechanical effect, the damage lingers`;
+  // A critical hit's effect fails saves whatever the roll: the card says so, or a high total reads as a mistake.
+  const forced = Number(input.criticalDice) || 0,
+    critical =
+      forced > 0 && result.total >= result.dc
+        ? ` ${loc`The critical hit made ${forced} save(s) fail automatically.`}`
+        : "";
   await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
     flags: {
@@ -235,7 +241,7 @@ export async function npcDamageSave(actor, input = null) {
         }
       }
     },
-    flavor: `${loc`Damage save DC ${result.dc} (${input.damage} ${esc(input.kind)}; ${result.track.accumulated || state.track.accumulated + Number(input.damage)} accumulated): ${signed(result.bonus)} →`} <b>${result.total}</b>. ${esc(numberedName(actor.name, actor))} ${outcome}.`
+    flavor: `${loc`Damage save DC ${result.dc} (${input.damage} ${esc(input.kind)}; ${result.track.accumulated || state.track.accumulated + Number(input.damage)} accumulated): ${signed(result.bonus)} →`} <b>${result.total}</b>. ${esc(numberedName(actor.name, actor))} ${outcome}.${critical}`
   });
   if (result.state !== "active") {
     try {

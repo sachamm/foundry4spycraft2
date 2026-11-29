@@ -9322,6 +9322,7 @@
    "TheCriticalEffectCostOrJinx_09mud1d": "The critical effect cost or Jinx source changed before activation.",
    "TheCriticalEffectCouldNotBe_0jra03z": "The critical effect could not be safely restored.",
    "TheCriticalFailureNeedsItsRecorded_1bmef6u": "The critical failure needs its recorded activation-die cost.",
+   "TheCriticalHitMadeSaveS_067j5sl": "The critical hit made {0} save(s) fail automatically.",
    "TheCriticalInjuryIsRolledOn_1jsdejl": "The critical injury is rolled on its own card.",
    "TheCriticalInjuryRecordDidNot_0kdovbk": "The critical injury record did not settle. The GC must review its original roll.",
    "TheCriticalResultContradictsTheRecorded_0mpnq8h": "The critical result contradicts the recorded outcome.",
