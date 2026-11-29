@@ -18,7 +18,7 @@ test("RAW pp.96–97,330: natural 1 is only a potential error until failure is c
   assert.equal(checkCandidates(check).error, true);
   assert.equal(adjudicateCheck(check, true).errorConfirmed, false);
   assert.equal(adjudicateCheck(check, false).errorConfirmed, true);
-  assert.match(checkFlavor({ ...check, baseFlavor: "Test" }), /Error: if it fails, the GC can activate an error/);
+  assert.match(checkFlavor({ ...check, baseFlavor: "Test" }), /Error: if it fails, the other side can make it a critical failure/);
   assert.equal(
     actionDieBoostPlan({ actionDice: { value: 1, die: 4 } }, { ...check, successConfirmed: true }).blocked,
     false
