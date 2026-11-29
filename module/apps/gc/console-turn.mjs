@@ -209,13 +209,16 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   const acting = combat?.started ? combat.combatant : null,
     target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
   // A player ending their own turn before doing anything is asked once too: a stray key must not skip a turn.
-  let idle = false;
+  let idle = false,
+    attack = false;
   try {
-    idle = ownTurn && !target && acting && !acting.isDefeated && halfActionsLeft(acting) >= 2;
+    // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
+    attack = !target && acting && !acting.isDefeated && pendingAttackOf(acting);
+    idle = ownTurn && !target && !attack && acting && !acting.isDefeated && halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
   }
-  if (!target && !idle) {
+  if (!target && !idle && !attack) {
     skipArmed = null;
     return true;
   }
@@ -228,7 +231,9 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   ui.notifications.warn(
     target
       ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
-      : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
+      : attack
+        ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
+        : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
   );
   return false;
 }
@@ -263,6 +268,31 @@ export function pendingDamageTarget(combatant) {
     if (name) return name;
   }
   return "";
+}
+
+/** True while one of this turn's attack cards still waits for its hit or miss (Resolve not pressed, not Finished). */
+export function pendingAttackOf(combatant) {
+  const tokenId = combatant?.tokenId ?? combatant?.token?.id,
+    actorId = combatant?.actor?.id;
+  const about = message =>
+    (tokenId && message.speaker?.token === tokenId) ||
+    (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
+  const newestFirst = [...(globalThis.game?.messages ?? [])].reverse();
+  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
+    since = started && started.id === combatant?.id ? started.at : null;
+  const cards = Number.isFinite(since)
+    ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
+    : sinceOthersActed(newestFirst, about, combatant);
+  return cards.some(card => {
+    const check = card?.flags?.spycraft2;
+    return (
+      check?.checkKind === "attack" &&
+      !check.superseded &&
+      !check.resolved &&
+      !check.criticalFailure &&
+      check.attackResolution === undefined
+    );
+  });
 }
 
 /**

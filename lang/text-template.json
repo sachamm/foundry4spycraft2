@@ -7861,6 +7861,7 @@
    "RushingOpponent_14ekw1a": "Rushing opponent",
    "SAgent_05m0wne": "{0}'s agent",
    "SAnimalPartner_1nkwewh": "{0}’s animal partner",
+   "SAttackIsNotResolvedYet_0o6mbtb": "{0}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.",
    "SCountModifierIsQueuedModifiers_1eg5n3w": "{0}: {1}’s Count modifier {2}{3} is {4}. Queued modifiers apply at the end of round {5}, with the shared ±10 limit.",
    "SDefenseIsAsTheSheet_0jkq1q8": "{0}'s Defense is {1} as the sheet stands, with current conditions and class benefits. Press the button to check it as it is; open Cover only when this attack is affected by it.",
    "SDefenseIsOnTheAttack_0tgtn67": "{0}'s Defense {1} is on the attack card for the attacker.",
