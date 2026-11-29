@@ -38,7 +38,7 @@
       {{!-- Damage waiting puts the card button first, in the DOM too, so Tab order matches what the GC sees. --}}
       <p class="controls">{{#if applyTarget}}<button type="button" class="gc-apply-first" data-action="cardNextStep"
         data-combatant="{{id}}" data-tooltip="{{@root.tips.cardNextStep}}"{{#if @root.shortcuts.cardPrimary}}
-          aria-keyshortcuts="{{@root.shortcuts.cardPrimary}}"{{/if}}>{{localize "SPYCRAFT.Console.ApplyDamageTo" target=applyTarget}}</button>{{/if}}{{#each @root.combat.mobs}}<button
+          aria-keyshortcuts="{{@root.shortcuts.cardPrimary}}"{{/if}}>{{applyLabel}}</button>{{/if}}{{#each @root.combat.mobs}}<button
             type="button" data-action="mobAttack" data-key="{{key}}"{{#if @root.shortcuts.mobAttack}}
         aria-keyshortcuts="{{@root.shortcuts.mobAttack}}"{{/if}}
         aria-label="{{label}}"{{#if blocked}} disabled data-tooltip="{{label}}: {{blocked}}"{{else}} data-tooltip="{{label}}: {{localize 'SPYCRAFT.Console.MobAttackHint'}}"{{/if}}>{{short}}</button>{{/each}}{{#unless applyTarget}}<button

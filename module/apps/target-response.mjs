@@ -6,7 +6,7 @@
  * die while the attack is open, and take the damage once it has been rolled. Each button opens the same step the
  * agent's sheet offers; nothing is settled here.
  */
-import { checkIncomingDefense } from "./incoming-defense.mjs";
+import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
 import {
   applyDamage,
   damageCardTarget,
@@ -41,10 +41,21 @@ export async function reportIncomingDefense(message, target, plan) {
   // The result window already says where the Defense went, or that with no GC it must be told; a toast is only for
   // a request that failed some other way.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) return plan;
+  // The result window's delivery line says what came of the request, once the window has drawn if it has not yet.
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    showDelivery(plan.deliveryId, loc`Sent: the attack card has Defense ${plan.total} for the attacker to resolve.`);
   } catch (error) {
-    globalThis.ui?.notifications?.warn(loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`);
+    if (!plan.deliveryId)
+      globalThis.ui?.notifications?.warn(
+        loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`
+      );
+    else
+      showDelivery(
+        plan.deliveryId,
+        loc`Not sent (${error.message}). Tell the GC: ${target.name}'s Defense is ${plan.total}.`,
+        true
+      );
   }
   return plan;
 }

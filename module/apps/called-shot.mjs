@@ -85,8 +85,8 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   }
 });
 
-// Aim taken from the Your turn strip lasts while the aimer stays put and keeps the same target (p.352): the first
-// aimed attack names the target, and a move by the aimer ends it.
+// Aim taken from the Your turn strip lasts while its target moves no more than 5 ft. (p.356): the first
+// aimed attack names the target.
 globalThis.Hooks?.on?.("createChatMessage", async message => {
   const check = message?.flags?.spycraft2;
   if (check?.checkKind !== "attack" || !check.attackContext?.aimed) return;
@@ -142,7 +142,13 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
           : [modes.EXACT, modes.APPROXIMATE].includes(rule)
             ? "exact"
             : "equal";
-    const distance = distanceFeet(box(aim.targetAt), box(token), { square: feet, diagonal });
+    // Where the token is going, not where an animated move still draws it.
+    const to = {
+      x: changed.x ?? token._source?.x ?? token.x,
+      y: changed.y ?? token._source?.y ?? token.y,
+      elevation: changed.elevation ?? token._source?.elevation ?? token.elevation
+    };
+    const distance = distanceFeet(box(aim.targetAt), box(to), { square: feet, diagonal });
     if (distance <= 5) continue;
     actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
@@ -150,11 +156,7 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     );
   }
 });
-globalThis.Hooks?.on?.("updateToken", (token, changed, _options, userId) => {
-  if (userId !== globalThis.game?.user?.id || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;
-  const actor = token.actor;
-  if (actor?.isOwner && actor.getFlag?.("spycraft2", "aim")) actor.unsetFlag("spycraft2", "aim").catch(() => null);
-});
+// The aimer moving does not end Aim (p.356): only the target moving more than 5 ft. does.
 
 // Card buttons that wait on a GC (a player's Count change) say so while none is connected: a GC joining or leaving
 // redraws the system's cards drawn in the log, so those buttons follow at once.

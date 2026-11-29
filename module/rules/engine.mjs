@@ -2634,7 +2634,7 @@ function deriveWealthAndGear(state) {
   const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
   if (lostTotal !== penalty)
     warnings.push(
-      loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab.`
+      loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`
     );
   for (const key of GEAR) {
     const value = lost[key] ?? 0,

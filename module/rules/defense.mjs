@@ -235,14 +235,25 @@ export function incomingDefensePlan(system, options = {}) {
             loc`Great Sword Basics: +2 gear Defense against this melee attack; existing gear bonus +${greatSword.existingGearBonus}, additional Defense +${greatSword.increment} (pp.179,329). This is not a dodge bonus.`
           ]
         : []),
-      loc`Pinned grants adjacent unarmed/melee attackers +4; Held alone grants no such bonus (p.342).`,
-      loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their exceptions. This check does not resolve the attack.`,
+      // Standing notes print only for the case they are about.
+      ...(manual.pinned || manual.held
+        ? [loc`Pinned grants adjacent unarmed/melee attackers +4; Held alone grants no such bonus (p.342).`]
+        : []),
+      ...(state.helpless || coupDeGraceException
+        ? [
+            loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their exceptions. This check does not resolve the attack.`
+          ]
+        : []),
       ...(system.armorFeatRules?.coupDeGraceRequiresHelpless
         ? [
             loc`Armor Mastery prevents other character options from permitting Coup de Grace against a non-helpless wearer.`
           ]
         : []),
-      loc`Invisible-attacker blindness also affects vision checks and other attack effects; those are separate from this Defense calculation.`
+      ...(invisibleAttacker
+        ? [
+            loc`Invisible-attacker blindness also affects vision checks and other attack effects; those are separate from this Defense calculation.`
+          ]
+        : [])
     ]
   };
 }

@@ -55,8 +55,13 @@ export async function handleRelay({ action, data, userId } = {}) {
       const asked = await askInChat(
         [question, ...concerns.map(concern => `<span class="bad">${esc(concern)}</span>`)].join("<br>"),
         user,
-        { concern: concerns.length > 0 }
+        { concern: concerns.length > 0, subject: damageSubject(action, data) }
       );
+      // The GC applied the same damage from the card or the Console while the request waited: nothing is left to do.
+      if (asked.allowed === "done") {
+        await recordAnswer(asked.message, loc`The GC applied this damage already.`);
+        return { value: action === "applyDamageMany" ? { done: [], missed: [] } : true };
+      }
       if (!asked.allowed)
         throw new Error(
           asked.timedOut
@@ -80,8 +85,31 @@ export async function handleRelay({ action, data, userId } = {}) {
 /*  Asking the GC without stopping play          */
 /* -------------------------------------------- */
 
-/** Requests waiting for the GC's answer on this client: id → resolve(boolean). */
+/** Requests waiting for the GC's answer on this client: id → resolve(boolean, or "done" once settled another way). */
 const waiting = new Map();
+/** What a waiting damage request applies: id → { messageId, targets, message } (the targets' uuids). */
+const subjects = new Map();
+
+/** The damage card and targets a request would apply damage to, or null for any other request. */
+function damageSubject(action, data = {}) {
+  if (!["applyDamage", "applyDamageMany"].includes(action) || typeof data?.messageId !== "string") return null;
+  const inputs = action === "applyDamage" ? [data.input] : Array.isArray(data.inputs) ? data.inputs : [];
+  const targets = inputs.map(input => input?.targetUuid).filter(uuid => typeof uuid === "string" && uuid);
+  return targets.length ? { messageId: data.messageId, targets } : null;
+}
+
+/**
+ * A damage card the GC has applied (its own button or the Console's Apply) closes the player's waiting request to
+ * apply the same damage, so the GC is not asked to allow what is done. The `updateChatMessage` hook, on GC clients.
+ */
+export function settleAppliedRequests(message) {
+  if (!globalThis.game?.user?.isGM || !subjects.size) return;
+  const applied = new Set(appliedDamageEntries(message?.flags?.spycraft2 ?? {}).map(entry => entry?.targetUuid));
+  for (const [id, subject] of subjects) {
+    if (subject.messageId !== message?.id || !subject.targets.every(uuid => applied.has(uuid))) continue;
+    settleAsk(id, "done", subject.message);
+  }
+}
 /** How long the GC has to answer, in seconds (world setting); the player's client waits a little longer. */
 export const askTimeoutSeconds = () => {
   const seconds = Number(readSetting("relayTimeout", 110));
@@ -104,7 +132,7 @@ const pendingChanged = () => {
  * kept as a record: its flags say whether it is still waiting, and a GC reload marks the ones it loses.
  * @returns {Promise<{allowed: boolean, message: object|null}>}
  */
-export async function askInChat(question, user, { concern = false } = {}) {
+export async function askInChat(question, user, { concern = false, subject = null } = {}) {
   const id = foundry.utils.randomID(12),
     seconds = askTimeoutSeconds(),
     by = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -116,6 +144,7 @@ export async function askInChat(question, user, { concern = false } = {}) {
     content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or it is declined. The name is the one the player's client sent.`}</p></div>`,
     flags: { spycraft2: { relayAsk: id, relayConcern: concern, relayState: "waiting" } }
   });
+  if (subject) subjects.set(id, { ...subject, message });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -142,6 +171,7 @@ async function settleAsk(id, allowed, message, note) {
   const resolve = waiting.get(id);
   if (!resolve) return;
   waiting.delete(id);
+  subjects.delete(id);
   pendingChanged();
   resolve(allowed);
   // An allowed request is recorded once it has run (handleRelay); a declined one ends here.
@@ -404,6 +434,7 @@ export function installGCRelay() {
   });
   CONFIG.queries[RELAY_QUERY] = handleRelay;
   Hooks.on("renderChatMessageHTML", renderRelayAsk);
+  Hooks.on("updateChatMessage", message => settleAppliedRequests(message));
   Hooks.once("ready", () => {
     if (game.users?.activeGM?.id === game.user?.id) markLostRequests().catch(() => 0);
   });

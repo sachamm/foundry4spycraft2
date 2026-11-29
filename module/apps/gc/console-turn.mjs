@@ -20,6 +20,7 @@ import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
   combatantLabels,
   halfActionsLeft,
+  halfActionsSpent,
   jointCount,
   markActionSpent,
   readiedLapsed,
@@ -180,6 +181,8 @@ export function actingBlock(combat) {
       .map(item => weaponButton(actor, item)),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
+    // The card's own first step, when the cover took the shot: the button says what it opens.
+    applyLabel: defeated ? "" : applyStepLabel(combatant),
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
     next: nextUp(combat),
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
@@ -277,6 +280,22 @@ export function pendingDamageTarget(combatant) {
   return pendingDamageCard(combatant)?.name ?? "";
 }
 
+/** The Console's next-step label for this turn's waiting damage card, as the card's own main button puts it. */
+function applyStepLabel(combatant) {
+  const pending = pendingDamageCard(combatant);
+  if (!pending) return "";
+  let attack = null;
+  try {
+    const uuid = pending.card.flags?.spycraft2?.sourceAttack?.uuid;
+    attack = uuid ? globalThis.fromUuidSync?.(uuid)?.flags?.spycraft2 : null;
+  } catch {
+    attack = null;
+  }
+  if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
+    return loc`Damage the cover first: ${pending.name}`;
+  return globalThis.game?.i18n?.format?.("SPYCRAFT.Console.ApplyDamageTo", { target: pending.name }) ?? pending.name;
+}
+
 /** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */
 export function pendingDamageCard(combatant) {
   const tokenId = combatant?.tokenId ?? combatant?.token?.id,
@@ -311,7 +330,9 @@ export function pendingAttackOf(combatant) {
     since = started && started.id === combatant?.id ? started.at : null;
   const cards = Number.isFinite(since)
     ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
-    : sinceOthersActed(newestFirst, about, combatant);
+    : freshTurn(combatant)
+      ? []
+      : sinceOthersActed(newestFirst, about, combatant);
   const live = card => {
     const check = card?.flags?.spycraft2;
     return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure;
@@ -360,6 +381,18 @@ export function pendingAttackOf(combatant) {
  * With no turn start seen (after a reload): this combatant's cards back to the newest attack or damage card of
  * another combatant in the fight, which marks a turn before this one. Reactions such as Defense rolls do not count.
  */
+/**
+ * Without a recorded start (the page was reloaded mid-turn), a turn that has spent nothing has made no attack: a card
+ * still waiting is from an earlier round and belongs to that turn, not this one.
+ */
+function freshTurn(combatant) {
+  try {
+    return halfActionsSpent(combatant) === 0;
+  } catch {
+    return false;
+  }
+}
+
 function sinceOthersActed(newestFirst, about, combatant) {
   const fight = combatant?.parent ?? combatant?.combat,
     others = [...(fight?.combatants ?? [])].filter(entry => entry.id !== combatant?.id),

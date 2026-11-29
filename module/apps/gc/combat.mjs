@@ -105,7 +105,7 @@ export async function confirmInitiativeBeforeStart(combat) {
   const names = missing.map(c => esc(c.name)).join(", ");
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
-    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins sorts in above the current turn and misses the first round.`}</p>`,
+    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
     rejectClose: false,
     buttons: [
       ...(npcs.length ? [{ action: "roll", label: loc`Roll for NPCs and remind players`, default: true }] : []),
@@ -608,6 +608,9 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
 const actionsOf = combatant =>
   actionBudget(combatant.flags?.spycraft2?.actions, { round: combatant.parent?.round ?? 0 });
 
+/** Half actions a combatant has spent this turn, whatever a Press added to its budget. */
+export const halfActionsSpent = combatant => actionsOf(combatant).used;
+
 /** A Press this round buys one more half action. */
 const extraHalfActions = combatant => (fluidForRound(combatant, combatant.parent?.round).pressed ? 1 : 0);
 
@@ -703,6 +706,19 @@ export const costsAction = (kind, handler, label = "") =>
     // Only an action that went ahead is warned about: a refused one has said why already.
     const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
+    // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
+    const doc = target?.ownerDocument,
+      action = target?.dataset?.action,
+      itemId = target?.dataset?.itemId;
+    if (doc && action && this.element) {
+      const refocus = () => {
+        if (doc.activeElement && doc.activeElement !== doc.body) return;
+        const selector = `[data-action="${CSS.escape(action)}"]${itemId ? `[data-item-id="${CSS.escape(itemId)}"]` : ""}`;
+        this.element?.querySelector?.(selector)?.focus?.({ preventScroll: true });
+      };
+      setTimeout(refocus, 60);
+      setTimeout(refocus, 400);
+    }
     return result;
   };
 
@@ -1132,13 +1148,38 @@ export async function catchUpFlatFooted(combat) {
     const sources = actionsOf(combatant).sources ?? [];
     if (sources.includes(loc`Reeling`)) continue;
     // The acting combatant counts only once it has acted: until then a flat-footed mark may be newer than its turn.
-    if (combatant === combat.combatant && !sources.length) continue;
+    // Its first action, or its turn ending, clears it then (see installFluidInitiativeHooks).
+    if (combatant === combat.combatant && !sources.length) {
+      awaitingFirstAction.add(combatant.uuid ?? combatant.id);
+      continue;
+    }
     if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) continue;
     try {
       await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
     } catch {
       /* supplied by another source: left for the GC */
     }
+  }
+}
+
+/** Acting combatants the catch-up left flat-footed until they act: their first action ends it. */
+const awaitingFirstAction = new Set();
+
+/** The catch-up's waiting combatant has acted (or its turn has passed): its flat-footedness ends now. */
+async function clearOnFirstAction(combatant) {
+  const key = combatant?.uuid ?? combatant?.id;
+  if (!key || !awaitingFirstAction.has(key)) return;
+  awaitingFirstAction.delete(key);
+  const combat = combatant.parent ?? combatant.combat,
+    actor = combatant.actor;
+  if (!combat?.started || !actor?.statuses?.has?.("flat-footed")) return;
+  const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
+  if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
+  if ((actionsOf(combatant).sources ?? []).includes(loc`Reeling`)) return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+  } catch {
+    /* supplied by another source: left for the GC */
   }
 }
 
@@ -1152,6 +1193,21 @@ export function installFluidInitiativeHooks() {
   };
   if (game.ready) catchUp();
   else Hooks.once("ready", catchUp);
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    if (
+      !awaitingFirstAction.size ||
+      !isLeadGM() ||
+      !foundry.utils.hasProperty(changed ?? {}, "flags.spycraft2.actions")
+    )
+      return;
+    if ((actionsOf(combatant).sources ?? []).length) clearOnFirstAction(combatant).catch(() => null);
+  });
+  Hooks.on("updateCombat", (combat, changed) => {
+    if (!awaitingFirstAction.size || !isLeadGM() || !("turn" in (changed ?? {}) || "round" in (changed ?? {}))) return;
+    for (const combatant of combat.combatants ?? [])
+      if (combatant !== combat.combatant && awaitingFirstAction.has(combatant.uuid ?? combatant.id))
+        clearOnFirstAction(combatant).catch(() => null);
+  });
   // Becoming fatigued or exhausted in a fight changes the Count at the end of the round (Table 5.2, p.324), recorded
   // for the round as wound loss is, once the application has gone through. The client that applied it records it.
   Hooks.on("spycraft2.fatigueApplied", (actor, kind) => {
@@ -1392,6 +1448,7 @@ export async function delayCombatant(combatant, counts = null) {
       const why = fluidEventRefusal(combatant, "delay", { times: 1 });
       return refuse(why || loc`${combatant.name} cannot Delay any lower this round.`);
     }
+    const reachable = later.filter(other => other.initiative > floor);
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
@@ -1399,9 +1456,10 @@ export async function delayCombatant(combatant, counts = null) {
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
-            later.length
-              ? `<p class="hint">${esc(loc`Still to act this round: ${later.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
+            // Only those a Delay can still fall behind: one below the floor is out of reach.
+            reachable.length
+              ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""
           }`
         )
@@ -1411,6 +1469,7 @@ export async function delayCombatant(combatant, counts = null) {
           return loc`Enter the Count to act on, from ${floor} to ${now - 1}.`;
         const steps = stepsFor(values);
         if (!Number.isSafeInteger(steps) || steps < 1) return loc`Choose a Count below ${now}.`;
+        if (Number(values.count) < floor) return loc`A Delay goes no lower than Count ${floor}.`;
         return fluidEventRefusal(combatant, "delay", { times: steps });
       }
     });
