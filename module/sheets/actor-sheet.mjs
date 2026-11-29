@@ -1652,7 +1652,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.startedCharacterCombat = this.actor.participatingCombat?.started === true;
     // Picks Charisma still owes: the fold where they are chosen opens by itself.
     context.chaPickOwed =
-      Math.max(0, -(sys.abilities?.cha?.mod ?? 0)) !==
+      (sys.chaPicksOwed ?? Math.max(0, -(sys.abilities?.cha?.mod ?? 0))) !==
       Object.values(sys.gearPickLosses ?? {}).reduce((n, v) => n + (Number(v) || 0), 0);
     context.mobileOffense = uses.find(s => s.id === "mobileOffense");
     context.contempt = uses.find(s => s.id === "contempt");
