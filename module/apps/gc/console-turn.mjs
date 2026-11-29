@@ -429,6 +429,16 @@ function pendingOn(card) {
     // As on the card: the target the attack was resolved against comes first; map targets only stand in without one.
     const resolved = damageCardTarget(check);
     if (resolved) return applied.some(entry => entry.targetUuid === resolved.uuid) ? "" : resolved.name;
+    // A target this viewer cannot see (a player's view of an NPC) is still the card's target: its damage waits.
+    const namedUuid =
+      check.sourceAttack?.targetUuid ||
+      check.grappleDamage?.targetUuid ||
+      check.sneakAttackTarget?.actorUuid ||
+      check.attackDamageBenefit?.targetUuid;
+    if (namedUuid)
+      return applied.some(entry => entry.targetUuid === namedUuid)
+        ? ""
+        : (globalThis.fromUuidSync?.(namedUuid)?.name ?? check.sourceAttack?.targetName ?? loc`the target`);
     const targeted = !card.author || card.author.id === globalThis.game?.user?.id ? targetedForDamage() : [];
     if (targeted.length > 1) {
       const left = targeted.filter(actor => !applied.some(entry => entry.targetUuid === actor.uuid));
