@@ -642,9 +642,19 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // A feat whose prerequisites are not met is asked about before it goes on the sheet, not flagged afterwards.
     if (doc.type === "feat") {
-      const row = this.element?.querySelector?.(`.browser-list [data-uuid="${CSS.escape(doc.uuid)}"]`);
-      if (row?.classList.contains("unqualified")) {
-        const unmet = row.querySelector(".prereq")?.dataset.tooltip ?? "";
+      // Checked against the loaded feat and the agent as they are now, not against a row a redraw may have removed.
+      let check = { ok: true, unmet: [] };
+      try {
+        if (doc.system.prerequisites || this.filters.acquisitionSource)
+          check = this.actor.checkPrerequisites(doc.system.prerequisites, {
+            acquisitionSource: this.filters.acquisitionSource,
+            featTree: doc.system.tree
+          });
+      } catch {
+        check = { ok: true, unmet: [] };
+      }
+      if (!check.ok) {
+        const unmet = (check.unmet ?? []).join("; ");
         // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
         const { systemDialog } = await import("./dialog-theme.mjs");
         const go = await systemDialog.confirm({

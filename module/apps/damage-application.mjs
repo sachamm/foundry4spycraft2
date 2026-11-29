@@ -54,7 +54,7 @@ import { setConditionStatus } from "../rules/condition-status.mjs";
 import { conditionDuration, setCondition as condition, woundConditions } from "./wound-conditions.mjs";
 import { nonLethalDamage } from "./nonlethal-damage.mjs";
 export { accumulatedDamageLines, nonLethalTotals, nonLethalDamage } from "./nonlethal-damage.mjs";
-import { npcDamageSave, npcIsSpecial } from "./gc/npc-play.mjs";
+import { npcDamageSave, npcIsSpecial, spendProfile } from "./gc/npc-play.mjs";
 import { recordAutomaticFluidEvent } from "./gc/combat.mjs";
 import { exposeToFire, hazardSaveResolvers } from "./hazards.mjs";
 import { sufferTypedDamage } from "./damage-types.mjs";
@@ -839,15 +839,20 @@ rollPipeline.register({
   }
 });
 
-/** An agent's confirmed threat not yet activated or declined, with no damage rolled for the attack yet. */
+/**
+ * A confirmed threat not yet activated or declined, with no damage rolled for the attack yet: an agent's, or an NPC's
+ * the GC can pay for (a special NPC, or a standard one with the treacherous quality, p.452).
+ */
 function threatStillOpen(check, actor, rolled) {
-  return (
-    check.threatConfirmed === true &&
-    !check.criticalSuccess &&
-    !check.criticalDeclined &&
-    actor.type === "agent" &&
-    rolled === 0
-  );
+  if (check.threatConfirmed !== true || check.criticalSuccess || check.criticalDeclined || rolled !== 0) return false;
+  if (actor.type === "agent") return true;
+  if (actor.type !== "npc" || !globalThis.game?.user?.isGM) return false;
+  try {
+    const profile = spendProfile(actor);
+    return profile.type === "special" || profile.treacherous === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Asks before a damage roll gives up an open threat; true goes ahead. */
@@ -1343,8 +1348,14 @@ export async function applyDamage(message, options = {}) {
         // The title names the amount the field now holds, so it never disagrees with it; the before-cover figure
         // shows only beside the protected target's reduced amount.
         const retitle = () => {
-          const value = Math.trunc(Number(damage?.value));
-          if (!title || !Number.isSafeInteger(value) || value < 0) return;
+          if (!title) return;
+          const raw = damage?.value ?? "",
+            value = Number(raw);
+          // A blank, fractional or negative entry names no amount until it is a whole number.
+          if (raw === "" || !Number.isSafeInteger(value) || value < 0) {
+            title.textContent = loc`Apply damage`;
+            return;
+          }
           const before = Math.max(0, Math.trunc(rolled));
           title.textContent =
             coverProtected && select?.value === coverProtected && value !== before
