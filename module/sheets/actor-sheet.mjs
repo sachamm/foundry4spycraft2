@@ -316,10 +316,12 @@ function installAimRefresh() {
       button.setAttribute("aria-pressed", String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted)));
       if (why) {
         button.setAttribute("aria-disabled", "true");
+        button.setAttribute("aria-description", why);
         button.dataset.tooltip = why;
         delete button.dataset.tooltipHtml;
       } else {
         button.removeAttribute("aria-disabled");
+        button.removeAttribute("aria-description");
         delete button.dataset.tooltip;
         delete button.dataset.tooltipHtml;
       }
