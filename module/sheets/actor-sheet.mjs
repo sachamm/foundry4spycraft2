@@ -642,7 +642,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
             targetUuid: targetUuid || null,
             // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.356).
-            targetAt: targetToken?.document ? { x: targetToken.document.x, y: targetToken.document.y } : null
+            targetAt: targetToken?.document
+              ? {
+                  uuid: targetToken.document.uuid,
+                  x: targetToken.document.x,
+                  y: targetToken.document.y,
+                  elevation: Number(targetToken.document.elevation) || 0
+                }
+              : null
           });
           ui.notifications.info(
             targetName

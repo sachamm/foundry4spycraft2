@@ -1,6 +1,6 @@
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseStep } from "../../error-notices.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -586,7 +586,7 @@ export const ActorAttackRolls = Base =>
         });
         // The sheet passes what is left of the player's own turn.
         if (cost === "full" && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
-          return refuse(
+          return refuseStep(
             atk.trained === false
               ? loc`An untrained attack takes a full action (p.352), and less is left this turn. End your turn, or ask the GC.`
               : loc`This attack takes a full action, and less is left this turn. End your turn, or ask the GC.`
