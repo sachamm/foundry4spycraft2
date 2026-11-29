@@ -597,7 +597,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             })
               .then(card => shiftCount(card, actor, 1, "aimCount", loc`Aim`))
               .catch(error =>
-                ui.notifications.warn(loc`Aim's Count +1 did not go through: ${error.message} The GC can add it by hand.`)
+                ui.notifications.warn(
+                  loc`Aim's Count +1 did not go through: ${error.message} The GC can add it by hand.`
+                )
               );
           }
           return { cost };

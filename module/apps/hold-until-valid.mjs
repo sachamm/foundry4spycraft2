@@ -49,7 +49,10 @@ export function holdUntilValid(root, validate) {
         return true;
       });
   // A reason on show is checked again when a choice changes, so it never names a target or value no longer chosen.
-  form.addEventListener("change", () => {
+  // Only a pick (a select, a box): a typed field's change fires on the way to the button, and moving the footer
+  // then would make that press miss.
+  form.addEventListener("change", event => {
+    if (!event.target?.matches?.('select, input[type="checkbox"], input[type="radio"]')) return;
     if (form.querySelector(".sc2-dialog-refusal") && !checking) check().catch(() => null);
   });
   const isCancel = button => ["cancel", "close", "no"].includes(button?.dataset?.action);

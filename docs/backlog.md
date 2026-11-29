@@ -54,7 +54,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | --- | --- | --- | --- | --- |
 | B-271 | Firing into or out of melee (p.328) is never applied, even when the map line says adjacent | XG6-05 | M | live |
 | B-272 | Called Shot armor grade is the player's pick and nothing checks it against the target's armor | XG6-01 | S | live |
-| B-273 | Count shifts with no GC online are not queued: the Called Shot button now says why and waits, but Aim's Count change (p.356) is still never recorded, and a timed-out request is declined silently | XP6-03, XP7-02, XP7-03, XG5-03, XG6-07 | S | live |
+| B-273 | Count shifts with no GC online are not queued: the Called Shot button says why and waits, a timed-out request is declined silently, and a button from an earlier round is offered again and refuses instead of naming the expired trigger | XP6-03, XP7-02, XG5-03, N8-02, G8-03 | S | live |
 | B-274 | Boost Defense refuses after its dialog closes; the check needs a documents-to-apps import the module graph forbids, so it wants a validate option routed through an existing import | earlier pass notes | S | code |
 | B-275 | An NPC's critical miss defaults the payer to GC dice, while players pay to activate an opponent's error (p.62); the cost field shows 1 after Jam | XG6-06 | S | live |
 | B-276 | Aim is not cleared when an action pip is given back, and Quick Attack does not re-check it | E6-01 | S | code |
@@ -62,7 +62,13 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-278 | Fight-start GC dice set-up takes token ownership as attendance | G6-01 | S | code |
 | B-281 | A player's request to the GC loses its waiting state after a reload; a repeat Resolve stacks a second Cover struck dialog on the GC | FV1-10, FV7-02 | S | live |
 | B-282 | A Trained Only weapon is offered untrained; Roll does nothing and the line cites the wrong page | XP7-05 | S | live |
-| B-283 | Undo's damage label says lethal when DR left only subdual damage | XP7-07, DS5-07 | S | live |
+| B-286 | The surplus-feat step lands on Browse feats rather than the feat to remove | UX8-03 | S | live |
+| B-287 | A player's token drag or arrow move can be dropped with no GC online and no message | NP8-07 | M | live |
+| B-288 | A GC or player who joins after a card is posted gets no waiting-card notice | DS8-05 | S | live |
+| B-289 | An Enter scheduled from a select still presses Roll after Cancel closes the dialog | U8-02 | S | code |
+| B-290 | Aim always uses the first equipped weapon; Aim per weapon row, and the attack dialog should preselect the aimed target | XP8-04, XP7-09 | M | live |
+| B-291 | Spending an action die after Resolve turns the card back to unresolved instead of resolving it again | NP8-05 | S | live |
+| B-292 | The rail's DR summary leaves out ranged and hurled DR; Players present has no tooltip | XG8-05, XG8-09 | XS | live |
 | B-284 | Focus falls to the page after a dialog closes (Begin combat, Roll, Resolve, cover Confirm, Check Defense); one close hook should return it to the opener | UX1-27, UX5-04 | M | live |
 | B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 
