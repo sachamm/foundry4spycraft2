@@ -40,8 +40,8 @@ export function outcomeLabel(check, result) {
         : loc`Threat: if it succeeds, a critical success can be activated`;
     case "error":
       return attack
-        ? loc`Error: if it misses, the GC can activate an error`
-        : loc`Error: if it fails, the GC can activate an error`;
+        ? loc`Error: if it misses, the other side can make it a critical miss`
+        : loc`Error: if it fails, the other side can make it a critical failure`;
     default:
       return "";
   }

@@ -1,6 +1,7 @@
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
+import { numberedName } from "./token-labels.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -199,7 +200,8 @@ export function defenseVisibleToPlayers() {
 /** A target's label in a picker: its token's name when it differs, and a mark for an actor not on the scene. */
 export function targetLabel(actor) {
   const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
-  const name = token?.name || actor.name;
+  // A name shared on the scene carries the token's own number, the same in every picker, card and the tracker.
+  const name = token ? numberedName(token.name || actor.name, token) : actor.name;
   // The scene's token records count too: a card drawn before the canvas is ready (a reload) has no live tokens yet.
   const onScene =
     !!actor.token ||
@@ -481,7 +483,9 @@ export async function settleAttackResolution(
   if (outcome.hit && target?.statuses?.has("flat-footed"))
     try {
       if (target.isOwner)
-        await setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+        await withUndo([target], loc`Hit ends ${target.name}'s flat-footedness`, () =>
+          setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+        );
       else if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
     } catch {
       /* supplied by another source, or no GC to carry it: left for the GC */
@@ -960,13 +964,14 @@ export function unresolvedAttackFor(actor, weapon, messages = globalThis.game?.m
 /** Asks before a sheet damage roll goes ahead of an attack still waiting for Resolve; true goes ahead. */
 export async function confirmDamageBeforeResolve({ targetName = "", threat = false } = {}) {
   const who = targetName ? loc`The attack on ${targetName} is not resolved yet.` : loc`The attack is not resolved yet.`;
+  // A standalone roll changes nothing on the attack: it still waits for Resolve, and a threat on it stays open.
   const more = threat
-    ? loc`Its die threatens a critical hit, and rolling damage now gives that up.`
-    : loc`Damage rolled now is not linked to it.`;
+    ? loc`Damage rolled now stands alone: the attack still needs Resolve, and its threat stays open there.`
+    : loc`Damage rolled now stands alone: the attack still needs Resolve.`;
   return !!(await systemDialog.confirm({
     window: { title: loc`Roll damage` },
-    content: `<p>${esc(who)} ${esc(more)} ${esc(loc`Roll damage anyway?`)}</p>`,
-    yes: { label: loc`Roll damage` },
+    content: `<p>${esc(who)} ${esc(more)} ${esc(loc`Roll standalone damage anyway?`)}</p>`,
+    yes: { label: loc`Roll standalone damage` },
     no: { label: loc`Back to the sheet`, default: true },
     rejectClose: false
   }));
@@ -1392,7 +1397,9 @@ export async function applyDamage(message, options = {}) {
           ? loc`Choose a target.`
           : !Number.isSafeInteger(Number(values.damage)) || Number(values.damage) < 0 || values.damage === ""
             ? loc`Enter the damage as a whole number of 0 or more.`
-            : "",
+            : coverProtected && values.targetUuid === coverProtected && Number(values.damage) > coverDefault
+              ? loc`The cover review leaves at most ${coverDefault} damage for this target.`
+              : "",
       ok: { label: loc`Apply` },
       content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,
@@ -1407,7 +1414,7 @@ export async function applyDamage(message, options = {}) {
                 : loc`${targetLabel(actor)} (needs the GC online)`,
         actor =>
           (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
@@ -2121,12 +2128,16 @@ export function quickApplyInput(message, targetUuid, damage = null) {
 }
 
 /** The target a damage card already names: the hit it came from, or the attack bonus it used. */
+/** The target uuid a damage card recorded, readable or not. */
+export const recordedDamageTargetUuid = check =>
+  check.sourceAttack?.targetUuid ||
+  check.grappleDamage?.targetUuid ||
+  check.sneakAttackTarget?.actorUuid ||
+  check.attackDamageBenefit?.targetUuid ||
+  "";
+
 export function damageCardTarget(check) {
-  const uuid =
-    check.sourceAttack?.targetUuid ||
-    check.grappleDamage?.targetUuid ||
-    check.sneakAttackTarget?.actorUuid ||
-    check.attackDamageBenefit?.targetUuid;
+  const uuid = recordedDamageTargetUuid(check);
   const actor = uuid ? fromUuidSync(uuid) : null;
   return actor && TARGET_TYPES.includes(actor.type) && canSee(actor) ? actor : null;
 }
@@ -2257,7 +2268,9 @@ rollPipeline.register({
     const resolved = damageCardTarget(check),
       // Map targets stand in only for whoever rolled the card: another viewer's targets say nothing about this shot.
       rolledHere = !message.author || message.author.id === game.user?.id,
-      targeted = resolved || !rolledHere ? [] : targetedForDamage(),
+      // A card that recorded a target this viewer cannot read keeps it: map targets never stand in for it.
+      recordedHidden = !resolved && !!recordedDamageTargetUuid(check),
+      targeted = resolved || !rolledHere || recordedHidden ? [] : targetedForDamage(),
       named = resolved ?? (targeted.length === 1 ? targeted[0] : null);
     // What a one-press apply takes as given, so the player knows when to open the full dialog instead.
     const called = check.sourceAttack?.uuid
@@ -2290,6 +2303,13 @@ rollPipeline.register({
       !gcAvailable() &&
       targeted.length <= 1 &&
       !applied.some(entry => entry.targetUuid === named.uuid);
+    // The recorded target is out of this player's sight and no GC is online: the damage waits for the GC.
+    if (recordedHidden && !gcAvailable() && !game.user?.isGM && !applied.length)
+      controls.push({
+        label: loc`Waits for the GC to apply`,
+        disabled: loc`No GC is online to apply damage to the character this attack hit. It can be applied once a GC joins.`,
+        run: () => null
+      });
     if (waitsForGC)
       controls.push({
         label: loc`Waits for the GC: ${amount} to ${targetLabel(named)}`,
@@ -2300,7 +2320,10 @@ rollPipeline.register({
       label: applied.length ? loc`Apply to another target…` : loc`Apply damage to a target…`,
       hint: loc`Choose a target and apply this damage to it`,
       // With no known target to apply to in one press, choosing one is the card's next step.
-      ...(!applied.length && !waitsForGC && !controls.some(control => control.emphasis === "primary")
+      ...(!applied.length &&
+      !waitsForGC &&
+      !(recordedHidden && !gcAvailable()) &&
+      !controls.some(control => control.emphasis === "primary")
         ? { emphasis: "primary" }
         : {}),
       run: () => applyDamage(message)

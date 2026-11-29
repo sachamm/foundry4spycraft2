@@ -165,7 +165,11 @@ export async function coverFire(actor, item, input = {}) {
   if (shots !== null && shots < COVER_FIRE.shots) return refuse(loc`Cover Fire takes 5 shots.`);
   // In a fight the list holds the fight's characters and the map's targets, not every sheet in the world.
   const fighting = new Set(
-    (game.combat?.started ? (game.combat.turns ?? []) : []).map(t => t.actor?.uuid).filter(Boolean)
+    // A defeated combatant cannot be pinned down, so it is left off.
+    (game.combat?.started ? (game.combat.turns ?? []) : [])
+      .filter(t => !t.isDefeated)
+      .map(t => t.actor?.uuid)
+      .filter(Boolean)
   );
   for (const token of game.user?.targets ?? []) if (token.actor?.uuid) fighting.add(token.actor.uuid);
   // The fight's opponents are listed even when the player cannot open their sheets, by the names the fight shows;

@@ -640,48 +640,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
     }
-    // A feat whose prerequisites are not met is asked about before it goes on the sheet, not flagged afterwards.
-    if (doc.type === "feat") {
-      // Checked against the loaded feat and the agent as they are now, not against a row a redraw may have removed.
-      let check = { ok: true, unmet: [] };
-      try {
-        if (doc.system.prerequisites || this.filters.acquisitionSource)
-          check = this.actor.checkPrerequisites(doc.system.prerequisites, {
-            acquisitionSource: this.filters.acquisitionSource,
-            featTree: doc.system.tree
-          });
-      } catch {
-        check = { ok: true, unmet: [] };
-      }
-      if (!check.ok) {
-        const unmet = (check.unmet ?? []).join("; ");
-        // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
-        const { systemDialog } = await import("./dialog-theme.mjs");
-        const go = await systemDialog.confirm({
-          window: { title: loc`Prerequisites not met` },
-          content: `<p>${foundry.utils.escapeHTML(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`)}</p><p>${loc`Add it anyway? The sheet will flag it until they are met or the GC allows it.`}</p>`,
-          yes: { label: loc`Add anyway` },
-          no: { label: loc`Cancel`, default: true },
-          rejectClose: false
-        });
-        if (!go) return null;
-      }
-      // A feat with no pick left to pay for it is asked about too, before the sheet has to flag the overspend.
-      const feats = this.actor.system.feats,
-        tree = feats?.trees?.[doc.system.tree];
-      const counts = !doc.system.granted && !["temporary", "virtual"].includes(doc.system.featKind);
-      if (counts && feats?.any && !(tree && tree.slots > tree.spent) && feats.any.remaining <= 0) {
-        const { systemDialog } = await import("./dialog-theme.mjs");
-        const go = await systemDialog.confirm({
-          window: { title: loc`No feat pick left` },
-          content: `<p>${foundry.utils.escapeHTML(loc`${this.actor.name} has no feat pick left for ${doc.name}.`)}</p><p>${loc`Add it anyway? The sheet will flag the extra feat until a pick is free or the GC allows it.`}</p>`,
-          yes: { label: loc`Add anyway` },
-          no: { label: loc`Cancel`, default: true },
-          rejectClose: false
-        });
-        if (!go) return null;
-      }
-    }
+    // A feat whose prerequisites are not met, or with no pick left to pay for it, is asked about first.
+    if (doc.type === "feat" && !(await confirmFeatAdd(this.actor, doc, this.filters.acquisitionSource))) return null;
     if (doc.type === "class") {
       const added = await this.actor.addClassLevel(doc);
       // One class level per press: the browser closes, so a second press cannot add another level by accident.
@@ -736,4 +696,48 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const doc = await fromUuid(target.closest("[data-uuid]").dataset.uuid);
     doc?.sheet.render(true);
   }
+}
+
+/**
+ * Asks before a feat goes on the sheet when its prerequisites are not met or no feat pick is left for it, whether it
+ * comes from the browser's Add or a drop on the sheet. True goes ahead.
+ */
+export async function confirmFeatAdd(actor, doc, acquisitionSource = "") {
+  if (!actor || doc?.type !== "feat") return true;
+  // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
+  const ask = async (title, lines) => {
+    const { systemDialog } = await import("./dialog-theme.mjs");
+    return !!(await systemDialog.confirm({
+      window: { title },
+      content: lines.map(line => `<p>${foundry.utils.escapeHTML(line)}</p>`).join(""),
+      yes: { label: loc`Add anyway` },
+      no: { label: loc`Cancel`, default: true },
+      rejectClose: false
+    }));
+  };
+  // Checked against the loaded feat and the agent as they are now.
+  let check = { ok: true, unmet: [] };
+  try {
+    if (doc.system.prerequisites || acquisitionSource)
+      check = actor.checkPrerequisites(doc.system.prerequisites, { acquisitionSource, featTree: doc.system.tree });
+  } catch {
+    check = { ok: true, unmet: [] };
+  }
+  const reasons = [];
+  if (!check.ok) {
+    const unmet = (check.unmet ?? []).join("; ");
+    reasons.push(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`);
+  }
+  const feats = actor.system.feats,
+    tree = feats?.trees?.[doc.system.tree];
+  const counts = !doc.system.granted && !["temporary", "virtual"].includes(doc.system.featKind);
+  if (counts && feats?.any && !(tree && tree.slots > tree.spent) && feats.any.remaining <= 0)
+    reasons.push(loc`${actor.name} has no feat pick left for ${doc.name}.`);
+  // One question names every reason, rather than one dialog after another.
+  if (reasons.length)
+    return ask(
+      reasons.length > 1 ? loc`Feat not available yet` : check.ok ? loc`No feat pick left` : loc`Prerequisites not met`,
+      [...reasons, loc`Add it anyway? The sheet will flag it until this is put right or the GC allows it.`]
+    );
+  return true;
 }

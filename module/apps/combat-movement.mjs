@@ -5,6 +5,7 @@ import { loc } from "../i18n.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { campaignFallingDamageDivisor } from "../rules/campaign-combat.mjs";
 import { trackFall } from "./falling-time.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
 export async function checkCombatMovement(actor, input = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const wireFu = campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2;
@@ -13,40 +14,54 @@ export async function checkCombatMovement(actor, input = {}) {
     : "";
   const rules = combatMovementRules(actor.system),
     stance = stanceMovementSummary(actor);
+  // One reading of the entries for both the dialog's own check and the result, so a refused route keeps its entries.
+  const planFrom = entered => {
+    const distanceFeet =
+      typeof entered.distanceFeet === "string" && entered.distanceFeet.trim()
+        ? Number(entered.distanceFeet)
+        : entered.distanceFeet;
+    const text = String(entered.turnDegrees ?? "").trim(),
+      turnDegrees = text ? text.split(",").map(x => (x.trim() ? Number(x) : NaN)) : [];
+    return combatMovementPlan(stanceMovementSystem(actor), {
+      stanceCombat: actor.mentalLeapCombatContext?.() ?? null,
+      stanceDistanceFeet:
+        typeof entered.stanceDistanceFeet === "string" && entered.stanceDistanceFeet.trim()
+          ? Number(entered.stanceDistanceFeet)
+          : entered.stanceDistanceFeet,
+      action: entered.action,
+      distanceFeet,
+      turnDegrees,
+      adjacentThreateningOpponent: entered.adjacentThreateningOpponent === true,
+      passesThreateningAdjacency: entered.passesThreateningAdjacency === true,
+      routeConfirmed: entered.routeConfirmed === true,
+      wireFu,
+      routeDirection: entered.routeDirection ?? "ground",
+      endsOnStableSurface: wireFu ? entered.endsOnStableSurface !== false : true
+    });
+  };
   if (!Object.hasOwn(input, "action"))
-    input = await foundry.applications.api.DialogV2.input({
+    input = await systemDialog.input({
       window: { title: loc`Check combat movement` },
       rejectClose: false,
+      ok: { label: loc`Check the route` },
+      // A route the check refuses keeps the dialog open with the reason in it, so the entries are not lost.
+      validate: values => {
+        try {
+          planFrom(values);
+          return "";
+        } catch (error) {
+          return error.message;
+        }
+      },
       content: `<div class="spycraft2-roll-options">${wireFields}<p>${loc`Check a declared route against current Speed and movement feats. This does not move a token or take the action.`}</p><label>${loc`Action`} <select name="action"><option value="standardMove">${loc`Standard Move`}</option><option value="run">${loc`Run`}</option><option value="totalDefense">${loc`Total Defense`}</option></select></label><label>${loc`Counted distance, including diagonal/terrain costs (ft.)`} <input name="distanceFeet" type="number" min="0" step="any" value="0" /></label>${stance.cappedActive ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>` : ""}<label>${loc`Run turns in degrees, comma separated`} <input name="turnDegrees" placeholder="90, 45" /></label><label><input name="adjacentThreateningOpponent" type="checkbox" /> ${loc`Starting adjacent to a threatening opponent`}</label><label><input name="passesThreateningAdjacency" type="checkbox" /> ${loc`The route continues after entering adjacency with a threatening opponent`}</label><label><input name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents`}</label><p>${loc`Current Standard Move ${rules.standardMoveFeet ?? "unresolved"} ft.; Total Defense movement ${rules.totalDefenseMoveFeet ?? "unresolved"} ft.; Run ${rules.runFeet ?? "unresolved"} ft. Run turns: ${rules.maximumRunTurns}, at most ${rules.maximumRunTurnDegrees}° each.`}</p></div>`
     });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
   if (wireFu !== (campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2))
     throw Error(loc`The Wire Fu campaign quality changed. Review the movement route again.`);
-  const distanceFeet =
-    typeof input.distanceFeet === "string" && input.distanceFeet.trim()
-      ? Number(input.distanceFeet)
-      : input.distanceFeet;
-  const text = String(input.turnDegrees ?? "").trim(),
-    turnDegrees = text ? text.split(",").map(x => (x.trim() ? Number(x) : NaN)) : [];
   let plan;
   try {
-    plan = combatMovementPlan(stanceMovementSystem(actor), {
-      stanceCombat: actor.mentalLeapCombatContext?.() ?? null,
-      stanceDistanceFeet:
-        typeof input.stanceDistanceFeet === "string" && input.stanceDistanceFeet.trim()
-          ? Number(input.stanceDistanceFeet)
-          : input.stanceDistanceFeet,
-      action: input.action,
-      distanceFeet,
-      turnDegrees,
-      adjacentThreateningOpponent: input.adjacentThreateningOpponent === true,
-      passesThreateningAdjacency: input.passesThreateningAdjacency === true,
-      routeConfirmed: input.routeConfirmed === true,
-      wireFu,
-      routeDirection: input.routeDirection ?? "ground",
-      endsOnStableSurface: wireFu ? input.endsOnStableSurface !== false : true
-    });
+    plan = planFrom(input);
   } catch (error) {
     return refuse(error.message);
   }

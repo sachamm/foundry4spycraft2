@@ -326,7 +326,22 @@ core("confirmControl", 9170, ctx => {
     candidates.triumph ||
     automaticSkillSuccessSources(actor.system, check).length > 0 ||
     manualAdjustment(ctx);
-  return needed ? card("Confirm result", () => actor.confirmCheckOutcome(message)) : null;
+  if (!needed) return null;
+  if (check.checkKind === "attack") {
+    // An attack's hit or miss is settled against the target's Defense: once that is done there is nothing to confirm,
+    // and before it the GC confirms, so a player is never offered to call their own attack a hit.
+    if (typeof check.successConfirmed === "boolean" || check.attackResolution) return null;
+    if (!(ctx.user ?? globalThis.game?.user)?.isGM)
+      return [
+        {
+          label: loc`Waits for the GC to confirm`,
+          placement: "card",
+          disabled: loc`An attack's result is settled by the GC against the target's Defense, threat or error included.`,
+          run: () => null
+        }
+      ];
+  }
+  return card("Confirm result", () => actor.confirmCheckOutcome(message));
 });
 
 /**
@@ -344,7 +359,7 @@ core("finishControl", 9180, ctx => {
   if (!open(ctx) || awaitingAttackResolution(ctx.check)) return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
-  return card(
+  const [control] = card(
     "Finish",
     async () => {
       if (unresolved) {
@@ -354,6 +369,8 @@ core("finishControl", 9180, ctx => {
     },
     "quiet"
   );
+  // Its help says what Finish does, rather than a generic word for the button's icon.
+  return [{ ...control, hint: loc`Close this card: its result stands and no further step is offered` }];
 });
 
 /* ---- The chat hook ---- */
