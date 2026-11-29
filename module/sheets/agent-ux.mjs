@@ -140,7 +140,9 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
       done,
       blocked,
       // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
-      tip: blocked ? loc`Best done after Class: the class sets much of what this step offers` : ((open?.firstError ?? open?.first)?.text ?? ""),
+      tip: blocked
+        ? loc`Best done after Class: the class sets much of what this step offers`
+        : ((open?.firstError ?? open?.first)?.text ?? ""),
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,

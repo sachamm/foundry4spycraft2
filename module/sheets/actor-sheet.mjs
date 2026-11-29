@@ -349,9 +349,17 @@ export function turnCostReason(actor, need) {
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
   return halfActionsLeft(combat.combatant) < need ? (TURN_COSTS.find(([, n]) => n === need)?.[2]() ?? "") : "";
 }
+/** Why a player cannot drop prone or stand up now, or "": it is their own half action, taken on their turn. */
+export function postureReason(actor) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started) return "";
+  if (combat.combatant?.actor?.uuid !== actor.uuid)
+    return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
+  return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
+}
 function markTurnCosts(root, actor) {
   for (const [selector, need, reason] of TURN_COSTS) {
-    const short = turnCostReason(actor, need) ? reason() : "";
+    const short = selector.includes("prone") ? postureReason(actor) : turnCostReason(actor, need) ? reason() : "";
     for (const button of root?.querySelectorAll?.(selector) ?? []) {
       if (!short || button.getAttribute("aria-disabled") === "true") continue;
       button.setAttribute("aria-disabled", "true");
@@ -664,8 +672,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         async function (event, target) {
           const condition = target.dataset.condition;
           if (condition !== "prone") return this.actor.setReviewedCondition(condition);
-          // A turn without the time is refused before the condition changes, not warned about after.
-          const short = turnCostReason(this.actor, 1);
+          // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
+          const short = postureReason(this.actor);
           if (short) {
             ui.notifications.info(short);
             return null;
