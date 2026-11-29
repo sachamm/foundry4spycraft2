@@ -6967,6 +6967,7 @@
    "ReleaseUnrolledReservation_0vgjq4t": "Release unrolled reservation",
    "ReleaseUnusedNoAttackRolled_1wur6xr": "Release unused: no attack rolled",
    "RelevantFocus_0xacogg": "Relevant focus",
+   "ReloadOnYourOwnTurnOr_1pyq77l": "Reload on your own turn, or ready an action for it; the GC can reload at any time.",
    "ReloadTakesShotSLoadedIn_1rjvhk6": "Reload: {0} takes {1} shot(s) — {2} loaded, {3} in reserve. A half action.",
    "Reload_07acg4s": "Reload",
    "RemainingAcidDamageSuffered_0rvq5gj": "{0}: remaining acid {1}; damage suffered {2}.",

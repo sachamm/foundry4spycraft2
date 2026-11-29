@@ -367,12 +367,31 @@ export function postureReason(actor) {
     return loc`Drop prone or stand up on your own turn; the GC can change it at any time.`;
   return turnCostReason(actor, 1) ? loc`No half actions left this turn to drop prone or stand up.` : "";
 }
-/** Off the player's own turn an attack or a reload is a readied action or the GC's call: the button says so. */
+/**
+ * Why a player cannot reload now: off their own turn a Reload spends no time anyone tracks, so it waits for their turn
+ * unless they readied an action. The GC reloads at any time. "" when it may go ahead.
+ */
+export function offTurnReloadReason(actor) {
+  const combat = actor?.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return "";
+  const own = combat.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
+  if (own?.flags?.spycraft2?.readied) return "";
+  return loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
+}
+/** Off the player's own turn an attack is a readied action or the GC's call: the button says so. */
 function markOffTurn(root, actor) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return;
+  const reload = offTurnReloadReason(actor);
+  for (const button of root?.querySelectorAll?.('[data-action="reloadWeapon"]') ?? []) {
+    if (!reload) continue;
+    button.setAttribute("aria-disabled", "true");
+    button.setAttribute("aria-description", reload);
+    button.dataset.tooltip = reload;
+    delete button.dataset.tooltipHtml;
+  }
   const note = loc`Not your turn: use this for a readied action, or when the GC allows it.`;
-  for (const button of root?.querySelectorAll?.('[data-action="rollAttack"], [data-action="reloadWeapon"]') ?? []) {
+  for (const button of root?.querySelectorAll?.('[data-action="rollAttack"]') ?? []) {
     if (button.getAttribute("aria-disabled") === "true") continue;
     button.classList.add("sc2-off-turn");
     button.setAttribute("aria-description", note);
@@ -1028,7 +1047,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       reloadWeapon: costsAction(
         "half",
         function (event, target) {
-          // A turn without the time is refused before the weapon is reloaded, not warned about after.
+          // Off the player's own turn, and a turn without the time, are refused before the weapon is reloaded.
+          const offTurn = offTurnReloadReason(this.actor);
+          if (offTurn) {
+            ui.notifications.info(offTurn);
+            return null;
+          }
           if (turnCostReason(this.actor, 1)) {
             ui.notifications.info(loc`No half actions left this turn to reload.`);
             return null;
@@ -2856,6 +2880,11 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       reloadWeapon: costsAction(
         "half",
         function (event, target) {
+          const offTurn = offTurnReloadReason(this.actor);
+          if (offTurn) {
+            ui.notifications.info(offTurn);
+            return null;
+          }
           return reloadWeapon(this._item(target));
         },
         () => loc`Reload`
