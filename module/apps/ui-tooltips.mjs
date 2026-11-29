@@ -581,11 +581,12 @@ export function dismissStaleTooltips(doc = globalThis.document) {
     const anchor = tooltip()?.element;
     if (!anchor) return;
     const shown = tooltip()._sc2Shown;
-    const text = anchor.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : null;
+    // Help text taken off the control (null) differs from what was raised, as changed text does.
+    const text = anchor.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : undefined;
     if (
       anchor.isConnected === false ||
       (typeof anchor.matches === "function" && !held(anchor)) ||
-      (typeof shown === "string" && typeof text === "string" && shown !== text)
+      (typeof shown === "string" && text !== undefined && shown !== text)
     )
       tooltip().deactivate?.();
   }, 400);

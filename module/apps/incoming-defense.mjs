@@ -279,13 +279,16 @@ export async function checkIncomingDefense(actor, known = {}) {
   const afterDefense = afterDefenseBody.trim()
     ? `<details class="sc2-defense-notes"><summary>${loc`If this attack hits: damage reduction and notes`}</summary>${afterDefenseBody}</details>`
     : "";
-  // The result stays on screen to read, but the Defense goes on to the attack card now, not when this is closed.
+  // The result stays on screen to read, but the Defense goes on to the attack card now, not when this is closed. The
+  // line about it says Sending until the GC's client answers, then what happened (reportIncomingDefense).
+  const deliveryId = known.reportsToCard ? foundry.utils.randomID(10) : "";
+  if (deliveryId) plan.deliveryId = deliveryId;
   const shown = foundry.applications.api.DialogV2.input({
     window: { title: loc`Incoming attack — result` },
     position: { width: 560 },
     ok: { label: loc`Close` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p><b>${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${plan.cover?.requiresPenetration ? loc`total cover: the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(actor.name)}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`This Defense has gone to the attack card for the attacker to resolve.`}</p>` : ""}<div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></div>`
+    content: `<div class="spycraft2-roll-options"><p><b>${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${plan.cover?.requiresPenetration ? loc`total cover: the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(actor.name)}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></div>`
   });
   Promise.resolve(shown).catch(error => console.error(error));
   try {
@@ -313,6 +316,12 @@ export async function checkIncomingDefense(actor, known = {}) {
     validateGreatSwordDefenseProof(actor.system, plan.greatSword, { ranged: input.ranged === true });
     validateGhostCoverPreview(actor, input, ghostCover);
   } catch (error) {
+    // The result window is already open: its delivery line says the Defense did not go.
+    const line = deliveryId ? document.querySelector(`.sc2-defense-delivery[data-delivery="${deliveryId}"]`) : null;
+    if (line) {
+      line.classList.add("bad");
+      line.textContent = loc`Not sent: ${error.message}`;
+    }
     return refuse(error.message);
   }
   return plan;

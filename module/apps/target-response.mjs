@@ -41,10 +41,24 @@ export async function reportIncomingDefense(message, target, plan) {
   // The result window already says where the Defense went, or that with no GC it must be told; a toast is only for
   // a request that failed some other way.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) return plan;
+  // The result window's delivery line, if it is still open, says what came of the request.
+  const line = () =>
+    plan.deliveryId
+      ? globalThis.document?.querySelector?.(`.sc2-defense-delivery[data-delivery="${plan.deliveryId}"]`)
+      : null;
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    const shown = line();
+    if (shown) shown.textContent = loc`Sent: the attack card has Defense ${plan.total} for the attacker to resolve.`;
   } catch (error) {
-    globalThis.ui?.notifications?.warn(loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`);
+    const shown = line();
+    if (shown) {
+      shown.classList.add("bad");
+      shown.textContent = loc`Not sent (${error.message}). Tell the GC: ${target.name}'s Defense is ${plan.total}.`;
+    } else
+      globalThis.ui?.notifications?.warn(
+        loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`
+      );
   }
   return plan;
 }

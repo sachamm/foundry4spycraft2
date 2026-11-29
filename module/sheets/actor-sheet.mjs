@@ -2368,12 +2368,22 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // The save's own redraw can land after this step's: if it drops the focus, the step's field gets it back.
     const doc = this.element?.ownerDocument,
       wanted = { ...target.dataset };
+    // A click or key press anywhere since (the map, another window) is the user moving on: the focus is left alone.
+    let movedOn = false;
+    const moved = () => (movedOn = true);
+    doc?.addEventListener("pointerdown", moved, { capture: true, once: true });
+    doc?.addEventListener("keydown", moved, { capture: true, once: true });
     const refocus = () => {
+      if (movedOn) return;
       if (doc && (!doc.activeElement || doc.activeElement === doc.body) && this.element?.isConnected)
         focusSetupTask(this.element, wanted);
     };
     setTimeout(refocus, 150);
-    setTimeout(refocus, 450);
+    setTimeout(() => {
+      refocus();
+      doc?.removeEventListener("pointerdown", moved, { capture: true });
+      doc?.removeEventListener("keydown", moved, { capture: true });
+    }, 450);
   }
   static #onSpendActionDie() {
     return this.actor.rollActionDie();

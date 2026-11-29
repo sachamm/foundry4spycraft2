@@ -202,10 +202,11 @@ export function targetLabel(actor) {
   const onScene =
     !!actor.token ||
     (actor.getActiveTokens?.().length ?? 0) > 0 ||
-    [
-      globalThis.game?.scenes?.viewed,
-      globalThis.game?.scenes?.get?.(globalThis.game?.user?.viewedScene),
-      globalThis.game?.scenes?.active
+    // The scene this client looks at; the active scene stands in only when none is known (before the canvas).
+    !![
+      globalThis.game?.scenes?.viewed ??
+        globalThis.game?.scenes?.get?.(globalThis.game?.user?.viewedScene) ??
+        globalThis.game?.scenes?.active
     ].some(scene => !!scene?.tokens?.some?.(token => token.actorId === actor.id));
   return onScene || actor.type === "vehicle" ? name : loc`${name} (not on the scene)`;
 }
