@@ -14,6 +14,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { holdUntilValid } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
+import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 
 const checkOf = message => message?.flags?.spycraft2;
 const requireGC = () => {
@@ -251,6 +252,21 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
             : Number(values[`remaining${row.index}`]),
         note: row.index <= pending.basis.directHits ? "" : coverRowNote(values, row.index)
       }));
+    // A character recorded as the cover saves as a character: its row leads with that, not the scenery DC.
+    let coverCharacter = null;
+    try {
+      const actor = pending.criticalActorUuid ? fromUuidSync(pending.criticalActorUuid) : null;
+      coverCharacter = actor?.actor ?? actor;
+    } catch {
+      coverCharacter = null;
+    }
+    const specialCover =
+      !!coverCharacter &&
+      (coverCharacter.type === "agent" || (coverCharacter.type === "npc" && npcIsSpecial(coverCharacter)));
+    const saveLine = row =>
+      specialCover
+        ? loc`${coverCharacter.name} is the cover: a special character, so it makes its Damage save with Constitution (p.345).`
+        : loc`Item or scenery cover: Damage save DC ${damageSaveDC(row.originalDamage)} before DR, adjusted for AP, Strength, blast and criticals (p.224). A special character uses Constitution (p.345).`;
     input = await systemDialog.input({
       window: { title: loc`Cover saves and penetrating damage` },
       position: { width: 560 },
@@ -304,7 +320,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
-          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item or scenery cover: Damage save DC ${damageSaveDC(row.originalDamage)} before DR, adjusted for AP, Strength, blast and criticals (p.224). A special character uses Constitution (p.345).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
+          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${esc(saveLine(row))}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
         })
         .join(
           ""

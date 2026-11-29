@@ -4908,6 +4908,7 @@
    "IsStabilizedAt0WoundsAnd_1sgk1xp": "{0} is stabilized at 0 wounds and stays unconscious.",
    "IsStillBrokenVsComplexityDC_1dqrq7c": "is still broken ({0} vs Complexity DC {1}).",
    "IsStillSuppliedByAnItem_19alv67": "{0} is still supplied by an item or another source. Review that source before clearing the condition.",
+   "IsTheCoverASpecialCharacter_0xutv1i": "{0} is the cover: a special character, so it makes its Damage save with Constitution (p.345).",
    "IsTheTargetWorkOutDefense_1bscem1": "{0} is the target: work out Defense against this attack",
    "IsTowardYouCheckTable7_0h2yced": "{0} is {1} toward you: {2} check {3} (Table 7.14, p.458).",
    "IsToward_0fwnp4x": "is {0} toward {1}.",
