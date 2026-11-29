@@ -7,6 +7,7 @@
 
 const SCOPE = "spycraft2";
 const KEY = "tokenNumber";
+const NAME_KEY = "tokenNumberName";
 
 /** The token document behind an actor, a combatant or a token, or null. */
 function tokenOf(thing) {
@@ -18,8 +19,11 @@ function tokenOf(thing) {
   return null;
 }
 
+/** A token's kept number, only while it still bears the name it was numbered under: a renamed token starts afresh. */
 const stored = token => {
-  const n = Number(token?.flags?.[SCOPE]?.[KEY]);
+  const flags = token?.flags?.[SCOPE] ?? {},
+    n = Number(flags[KEY]);
+  if (typeof flags[NAME_KEY] === "string" && flags[NAME_KEY] !== (token.name ?? "")) return null;
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
 const placed = token => Number(token?._stats?.createdTime) || 0;
@@ -74,8 +78,12 @@ export function tokenNumberUpdates(token) {
   if (same.length < 2) return [];
   const numbers = tokenNumbers(same);
   return same
-    .filter(other => stored(other) !== numbers.get(other.id))
-    .map(other => ({ _id: other.id, [`flags.${SCOPE}.${KEY}`]: numbers.get(other.id) }));
+    .filter(other => stored(other) !== numbers.get(other.id) || other.flags?.[SCOPE]?.[NAME_KEY] !== (other.name ?? ""))
+    .map(other => ({
+      _id: other.id,
+      [`flags.${SCOPE}.${KEY}`]: numbers.get(other.id),
+      [`flags.${SCOPE}.${NAME_KEY}`]: other.name ?? ""
+    }));
 }
 
 /** On the active GC's client, a token placed or renamed into a shared name fixes the numbers of its name. */

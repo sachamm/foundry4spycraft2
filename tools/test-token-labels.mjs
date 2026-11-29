@@ -58,5 +58,28 @@ test("a stored token number holds when another of the name leaves, and new token
   const fresh = token("d", 4);
   scene.tokens.push(fresh);
   assert.equal(tokenNumber(fresh), "#4");
-  assert.deepEqual(tokenNumberUpdates(fresh), [{ _id: "d", "flags.spycraft2.tokenNumber": 4 }]);
+  assert.deepEqual(
+    tokenNumberUpdates(fresh).find(update => update._id === "d"),
+    { _id: "d", "flags.spycraft2.tokenNumber": 4, "flags.spycraft2.tokenNumberName": "Guard" }
+  );
+});
+
+test("a token renamed into a group takes a fresh number and never displaces a member's", () => {
+  const scene = { tokens: [] };
+  const token = (id, name, createdTime, n, under = name) => ({
+    documentName: "Token",
+    id,
+    name,
+    parent: scene,
+    _stats: { createdTime },
+    flags: { spycraft2: { tokenNumber: n, tokenNumberName: under } }
+  });
+  // Numbered #1 as a Guard, placed first, and now renamed Thug.
+  const renamed = token("a", "Thug", 1, 1, "Guard"),
+    thugOne = token("b", "Thug", 2, 1),
+    thugTwo = token("c", "Thug", 3, 2);
+  scene.tokens.push(renamed, thugOne, thugTwo);
+  assert.equal(tokenNumber(thugOne), "#1");
+  assert.equal(tokenNumber(thugTwo), "#2");
+  assert.equal(tokenNumber(renamed), "#3");
 });

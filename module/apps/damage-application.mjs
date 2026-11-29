@@ -1459,7 +1459,13 @@ export async function applyDamage(message, options = {}) {
     const { reviewType: _review, ...fields } = input;
     try {
       // With no GC online the request cannot go anywhere: only the refusal is shown, not a "sent" notice beside it.
-      if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${target.name}.`);
+      if (gcAvailable())
+        // A target this player cannot see is not named, even here.
+        ui.notifications.info(
+          canSee(target)
+            ? loc`Sent to the GC: damage to ${target.name}.`
+            : loc`Sent to the GC: damage to the attack's target.`
+        );
       return await askGC("applyDamage", { messageId: message.id, input: fields });
     } catch (error) {
       return refuse(error.message);
