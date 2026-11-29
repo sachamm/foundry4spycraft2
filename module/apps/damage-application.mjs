@@ -1,6 +1,7 @@
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
+import { numberedName } from "./token-labels.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -199,7 +200,8 @@ export function defenseVisibleToPlayers() {
 /** A target's label in a picker: its token's name when it differs, and a mark for an actor not on the scene. */
 export function targetLabel(actor) {
   const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
-  const name = token?.name || actor.name;
+  // A name shared on the scene carries the token's own number, the same in every picker, card and the tracker.
+  const name = token ? numberedName(token.name || actor.name, token) : actor.name;
   // The scene's token records count too: a card drawn before the canvas is ready (a reload) has no live tokens yet.
   const onScene =
     !!actor.token ||

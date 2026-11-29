@@ -79,7 +79,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-304 | Electrical and other typed damage on a standard NPC rolls no Damage save | XG10-06 | M | live |
 | B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
 | B-307 | A failed Cover Fire save records no –4 and offers no final-attack step; both are only text on the card | XG17-04 | M | live |
-| B-308 | Duplicate NPCs share one name in the tracker, cards and pickers; give each a stable label | XG16-02 | S | live |
 | B-309 | The Console's per-card Apply button gives no amount or toast, and moves the fixed buttons down a row | DS17-02, DS17-07 | S | live |
 | B-310 | An NPC with Autofire Basics pays a full action for Cover Fire from the Console, with no half-action question | XG16-01 | S | live |
 | B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |

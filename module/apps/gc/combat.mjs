@@ -54,6 +54,7 @@ import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
 import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
+import { tokenNumber } from "../token-labels.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
@@ -412,6 +413,9 @@ export function combatantLabels(combat) {
   return new Map(
     turns.map(combatant => {
       if (totals.get(combatant.name) < 2) return [combatant.id, combatant.name];
+      // The token's own number, the same one every picker and card shows; turn order only when there is no token.
+      const own = tokenNumber(combatant.token ?? combatant);
+      if (own) return [combatant.id, `${combatant.name} ${own}`];
       const number = (seen.get(combatant.name) ?? 0) + 1;
       seen.set(combatant.name, number);
       return [combatant.id, `${combatant.name} #${number}`];

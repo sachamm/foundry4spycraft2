@@ -1,6 +1,7 @@
 import { characterTargetPlan, characterTargetsEqual } from "../rules/character-target.mjs";
 import { finesseMeleeWeapon } from "../rules/finesse.mjs";
 import { loc } from "../i18n.mjs";
+import { tokenNumber } from "./token-labels.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { formDialog, raw as rawHtml } from "./dialog-kit.mjs";
 const canRead = a =>
@@ -134,28 +135,31 @@ export function knownCharacterTargetInput(uuid, input = {}, characterType = "") 
 export function observedAttackTargetChoices(actor) {
   const rows = new Map(),
     isGM = globalThis.game?.user?.isGM === true;
-  const add = (a, name) => {
+  const add = (a, name, token = null) => {
     if (!a || !["agent", "npc"].includes(a.type) || a.uuid === actor?.uuid || rows.has(a.uuid)) return;
-    rows.set(a.uuid, { uuid: a.uuid, name: name || a.name || "" });
+    rows.set(a.uuid, { uuid: a.uuid, name: name || a.name || "", number: tokenNumber(token ?? a) });
   };
-  for (const token of values(game.user?.targets)) add(token.actor, token.name ?? token.document?.name);
+  for (const token of values(game.user?.targets))
+    add(token.actor, token.name ?? token.document?.name, token.document ?? token);
   for (const token of values(globalThis.canvas?.scene?.tokens)) {
     const inView = isGM || (token.hidden !== true && token.object?.visible !== false);
-    if (inView || canRead(token.actor)) add(token.actor, token.name);
+    if (inView || canRead(token.actor)) add(token.actor, token.name, token);
   }
   for (const c of values(game.combats))
     for (const t of c.turns ?? [])
-      if (isGM || t.hidden !== true || canRead(t.actor)) add(t.actor, t.token?.name ?? t.name);
+      if (isGM || t.hidden !== true || canRead(t.actor)) add(t.actor, t.token?.name ?? t.name, t.token);
   if (!rows.size) for (const a of values(game.actors)) if (canRead(a)) add(a, a.name);
   // Identical tokens are numbered so they can be told apart.
   const totals = new Map(),
     seen = new Map();
   for (const row of rows.values()) totals.set(row.name, (totals.get(row.name) ?? 0) + 1);
-  return [...rows.values()].map(row => {
+  return [...rows.values()].map(({ number, ...row }) => {
     if (totals.get(row.name) < 2) return row;
+    // The token's own number, as the tracker and Console show it; list order only when there is no token.
+    if (number) return { ...row, name: `${row.name} ${number}` };
     const n = (seen.get(row.name) ?? 0) + 1;
     seen.set(row.name, n);
-    return { ...row, name: `${row.name} ${n}` };
+    return { ...row, name: `${row.name} #${n}` };
   });
 }
 
