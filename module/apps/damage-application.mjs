@@ -1235,9 +1235,15 @@ export async function applyDamage(message, options = {}) {
         follow();
       },
       // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
-      validate: values => (values.targetUuid ? "" : loc`Choose a target.`),
+      // Said in the dialog, never by the browser's own bubble.
+      validate: values =>
+        !values.targetUuid
+          ? loc`Choose a target.`
+          : !Number.isSafeInteger(Number(values.damage)) || Number(values.damage) < 0 || values.damage === ""
+            ? loc`Enter the damage as a whole number of 0 or more.`
+            : "",
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,
         selected,
         actor =>
@@ -1250,7 +1256,7 @@ export async function applyDamage(message, options = {}) {
                 : loc`${targetLabel(actor)} (needs the GC online)`,
         actor =>
           (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" required /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
