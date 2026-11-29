@@ -63,7 +63,10 @@ export function attackTargetName(check) {
   const uuid = check.attackContext?.targetActorUuid;
   try {
     const actor = uuid ? globalThis.fromUuidSync?.(uuid) : null;
-    return actor?.name ? numberedName(actor.name, actor) : "";
+    if (!actor?.name) return "";
+    // The name the target goes by on the map, so the heading matches the lines below it.
+    const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
+    return token ? numberedName(token.name || actor.name, token) : numberedName(actor.name, actor);
   } catch {
     return "";
   }

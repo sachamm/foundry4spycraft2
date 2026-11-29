@@ -150,7 +150,7 @@ test("autosave reports pending, newer unsaved edits, failures and successful ret
     window.sheet._onRender();
     window.sheet._onRender();
   }, feedback);
-  const status = page.getByRole("status");
+  const status = page.locator(".sc2-save-status");
   await expect(status).toHaveText("Auto-save on");
   await page.locator("input").fill("First edit");
   await expect(status).toHaveText("Unsaved changes");
@@ -207,10 +207,10 @@ test("overlapping saves stay pending until both settle and never hide an unsaved
     window.saves[1].resolve();
     await window.second;
   });
-  await expect(page.getByRole("status")).toHaveText("Saving…");
+  await expect(page.locator(".sc2-save-status")).toHaveText("Saving…");
   await page.evaluate(async () => {
     window.saves[0].reject(new Error("Save failed"));
     await window.first;
   });
-  await expect(page.getByRole("status")).toHaveText("Not saved — edit again to retry");
+  await expect(page.locator(".sc2-save-status")).toHaveText("Not saved — edit again to retry");
 });

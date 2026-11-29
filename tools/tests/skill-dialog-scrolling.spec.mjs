@@ -1761,7 +1761,8 @@ test("Jinx activation choice, payer funding and final confirmation stay reachabl
       x.uuid = "Actor." + id;
       x.id = id;
       x.name = id;
-      x.type = "agent";
+      // An agent pays for an NPC's error: the acting character is the NPC.
+      x.type = id === "actingLayout" ? "npc" : "agent";
       x.isOwner = true;
       x.flags = {};
       x.items = [];

@@ -285,7 +285,13 @@ rollPipeline.register({
   chatControls({ message, check, actor }) {
     const controls = [];
     const action = check.attackContext?.fireAction;
-    if (action && ["burst", "twoShotBurst", "autofire", "strafe"].includes(action.action) && !check.superseded)
+    if (
+      action &&
+      ["burst", "twoShotBurst", "autofire", "strafe"].includes(action.action) &&
+      !check.superseded &&
+      // A settled miss has no shots to count.
+      check.attackResolution?.hit !== false
+    )
       controls.push({ label: loc`Count the shots that hit`, run: () => countFireActionHits(message) });
     if (check.attackContext?.pummel && !check.superseded) {
       const weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;

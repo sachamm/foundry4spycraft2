@@ -221,11 +221,11 @@ function nextUp(combat) {
 
 /** The target named on this combatant's newest card when that card is damage nobody has applied yet; else "". */
 // Long enough to read the warning before pressing again.
-const SKIP_CONFIRM_MS = 6000;
+const SKIP_CONFIRM_MS = 12000;
 let skipArmed = null;
 /**
  * Next turn while the acting combatant's newest card still has damage nobody applied: the first press says so and
- * stays, a second press within three seconds moves on. Returns whether the turn may change.
+ * stays, a second press within twelve seconds moves on. Returns whether the turn may change.
  */
 export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
   const acting = combat?.started ? combat.combatant : null;

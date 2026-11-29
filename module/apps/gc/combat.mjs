@@ -3,7 +3,7 @@
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
-import { laterUnlessMoved } from "../focus-return.mjs";
+import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -704,6 +704,8 @@ export async function markActionSpent(actor, kind, { label = "", warned = false 
  */
 export const costsAction = (kind, handler, label = "") =>
   async function (event, target) {
+    // Where the pressed control sits (its row, its window), read before the action can redraw it away.
+    const place = target?.isConnected ? describe(target) : null;
     // A fixed cost is known before the action; one read from the result takes a half action at least. `label`
     // names the action on the pip it marks; an action that may cost nothing (no label) is not warned about.
     const result = await handler.call(this, event, target);
@@ -713,17 +715,9 @@ export const costsAction = (kind, handler, label = "") =>
     const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
     // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
-    const doc = target?.ownerDocument,
-      action = target?.dataset?.action,
-      itemId = target?.dataset?.itemId;
-    if (doc && action && this.element) {
-      const refocus = () => {
-        if (doc.activeElement && doc.activeElement !== doc.body) return;
-        const selector = `[data-action="${CSS.escape(action)}"]${itemId ? `[data-item-id="${CSS.escape(itemId)}"]` : ""}`;
-        this.element?.querySelector?.(selector)?.focus?.({ preventScroll: true });
-      };
-      laterUnlessMoved(doc, refocus, [60, 400]);
-    }
+    // The copy on the same row, as focus-return finds it: never the first control of that kind on another row.
+    const doc = target?.ownerDocument;
+    if (doc && place && this.element) laterUnlessMoved(doc, () => restore(place, doc), [60, 400]);
     return result;
   };
 
@@ -1635,6 +1629,9 @@ export async function triggerReadied(combatant) {
     await combatant.update({ "flags.spycraft2.readied": readied });
     return result;
   }
+  // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
+  // (a readied Reload, say) without the sheet refusing it as off-turn.
+  await combatant.update({ "flags.spycraft2.readiedTriggered": { round: combat.round, turn: combat.turn } });
   // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
   // again, its turn is marked as used up so the tracker and console show nothing left to do.
   const again = acted && !hasActed(combatant) && combat.combatant?.id !== combatant.id;
@@ -1665,7 +1662,7 @@ export function trackerMenuEntries() {
       rowCombatant(li)?.parent?.started === true && rowCombatant(li)?.parent?.combatant?.id === rowCombatant(li)?.id,
     canPay = need => li =>
       mine(li) && (acting(li) ? halfActionsLeft(rowCombatant(li)) >= need : !hasActed(rowCombatant(li))),
-    canDelay = li => started(li) && !delayUnavailable(rowCombatant(li));
+    canDelay = li => started(li) && acting(li) && !delayUnavailable(rowCombatant(li));
   const entry = (label, icon, visible, run) => ({
     label,
     icon: `fa-solid ${icon}`,

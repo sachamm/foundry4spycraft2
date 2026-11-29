@@ -223,7 +223,12 @@ function appliedLabel(entry) {
   } catch {
     actor = null;
   }
-  return actor?.documentName === "Actor" ? targetLabel(actor) : (entry?.name ?? entry?.targetName ?? "");
+  const recorded = entry?.name ?? entry?.targetName ?? "";
+  // A target this viewer may not see keeps the name the record was written with.
+  const visible =
+    actor?.documentName === "Actor" &&
+    (actor.visible ?? actor.testUserPermission?.(globalThis.game?.user, "LIMITED") ?? true);
+  return visible ? targetLabel(actor) : recorded;
 }
 
 /** The name a target goes by on the map: its token's name, or the actor's when it has no token here. */
@@ -2324,7 +2329,13 @@ rollPipeline.register({
         emphasis: "primary",
         run: () => applyDamageToEach(message, recipients)
       });
-    } else if (named && !applied.some(entry => entry.targetUuid === named.uuid) && (named.isOwner || gcAvailable()))
+    } else if (
+      named &&
+      // A card rolled for an attack that missed is not applied in one press: the dialog says why first.
+      attack?.attackResolution?.hit !== false &&
+      !applied.some(entry => entry.targetUuid === named.uuid) &&
+      (named.isOwner || gcAvailable())
+    )
       controls.push({
         label: loc`Apply ${amount} to ${targetLabel(named)}`,
         hint: assumes,

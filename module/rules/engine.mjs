@@ -1331,7 +1331,7 @@ function deriveSkillRanks(state) {
         todo.push({
           order: 32,
           tab: "feats",
-          text: loc`Training (${feat.id}): ${5 - used} skill point(s) to allocate on its item sheet.`
+          text: loc`${feat.name}: ${5 - used} skill point(s) to allocate on its item sheet.`
         });
     }
     for (const lock of unlocked.filter(lock => lock.career <= idx + 1))

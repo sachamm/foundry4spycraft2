@@ -66,7 +66,7 @@ function criticalPresetContent(check) {
   const esc = foundry.utils.escapeHTML,
     group = (label, choices) =>
       choices.length
-        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}">${esc(`${c.cost === 1 ? loc`Base 1 die` : loc`Base ${c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
+        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${c.cost === 1 ? loc`Base 1 die` : loc`Base ${c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
         : "";
   const hits = check.threatConfirmed ? criticalHitChoices(check) : [],
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
@@ -75,7 +75,7 @@ function criticalPresetContent(check) {
   const only = criticalOnlyPreset(check);
   const markup = `<label>${loc`Ready-made effect (sets the effect and base cost; match it to the result chosen above)`} <select name="preset"><option value="">${loc`None — describe the effect below`}</option>${group(loc`Critical hit`, hits)}${group(loc`Critical miss (one per error; needs the listed error range)`, misses)}</select></label>`;
   return only
-    ? markup.replace(`<option value="${esc(only.id)}">`, `<option value="${esc(only.id)}" selected>`)
+    ? markup.replace(`<option value="${esc(only.id)}" `, `<option value="${esc(only.id)}" selected `)
     : markup;
 }
 /** The one ready-made effect a result offers, when there is exactly one. */
@@ -876,7 +876,7 @@ export const ActorOutcomes = Base =>
               // Paid from one wallet with no Jinx, the balance is known here: a cost it cannot meet is said before the
               // dialog closes. Bonus pools, split funding and Jinx are settled by the payment itself.
               const simple =
-                (applied.kind === "success" || gcPays) &&
+                (applied.kind === "success" || gcPays || !!chosen) &&
                 !applied.funding &&
                 !applied.jinx &&
                 !applied.splitFunding?.length;
@@ -918,6 +918,15 @@ export const ActorOutcomes = Base =>
               preset?.addEventListener("change", () => {
                 if (agreed && preset.value) agreed.checked = true;
               });
+            // The base cost shown is the chosen effect's own, so the cost the dialog checks is the one on screen.
+            const cost = form?.querySelector?.('[name="baseCost"]');
+            const showCost = () => {
+              const set = preset?.selectedOptions?.[0]?.dataset?.cost;
+              if (cost && set) cost.value = set;
+              if (cost) cost.readOnly = !!set;
+            };
+            preset?.addEventListener("change", showCost);
+            showCost();
             // Choosing who pays is the declaration that they may: both conditions start ticked and can be unticked.
             const payer = form?.querySelector?.('[name="payerId"]');
             payer?.addEventListener("change", () => {
@@ -942,9 +951,9 @@ export const ActorOutcomes = Base =>
         <label>${loc`Base action-die cost from the applicable effect`} <input type="number" name="baseCost" min="1" value="1" /></label>
           ${check.checkKind === "attack" ? `<label><input type="checkbox" name="criticalInjuryConfirmed" data-sc2-choice /> ${loc`The custom effect inflicts a critical injury`}</label><p class="hint">${loc`Ready-made injury effects apply campaign costs automatically; use this box for a custom injury effect.`}</p>` : ""}
         <label><input type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
-        ${message.flags.spycraft2.checkKind === "attack" ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
+        ${message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
         <details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
-        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${others.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
+        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && this.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${others.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
         <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
         <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
         <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>

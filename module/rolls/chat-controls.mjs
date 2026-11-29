@@ -285,6 +285,8 @@ const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 const spendsActionDice = ({ actor, check }) =>
   actor?.type === "agent" &&
   check.actionDiceAllowed !== false &&
+  // One action die per damage result (p.61): once it is spent, the card offers no more.
+  !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
   !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type));
 
 core("quickBoostControl", 9135, ctx => {
@@ -367,8 +369,20 @@ export const awaitingAttackResolution = check =>
   !check.criticalFailure &&
   check.attackContext?.fireAction?.action !== "strafe";
 
+/** A damage card whose shot struck cover first: the GC's cover review is still to settle what gets through. */
+const coverReviewOpen = check => {
+  if (check.checkKind !== "damage" || !check.sourceAttack?.uuid) return false;
+  try {
+    const attack = globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2;
+    return !!attack?.coverAwaiting && attack.coverInterception?.state !== "complete";
+  } catch {
+    return false;
+  }
+};
+
 core("finishControl", 9180, ctx => {
-  if (!open(ctx) || awaitingAttackResolution(ctx.check)) return null;
+  // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
+  if (!open(ctx) || awaitingAttackResolution(ctx.check) || coverReviewOpen(ctx.check)) return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.

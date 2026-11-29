@@ -13,7 +13,8 @@ const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 export function describe(element) {
   // A window, or a chat card (the sidebar's log is not a window of its own).
   const card = element.closest?.("[data-message-id]");
-  const app = card ?? element.closest?.(".application");
+  // The sidebar's own panels (the GC Console, the combat tracker) are told apart by their ids, as windows are.
+  const app = card ?? element.closest?.(".application, .sidebar-tab[id]");
   if (!app?.id && !card) return null;
   const keys = [
     "action",
@@ -50,7 +51,10 @@ export function describe(element) {
 /** The window or chat card a record names, if it is on the page; a card in the chat log before any other copy. */
 function containerOf(record, doc) {
   if (record.messageId) {
-    const cards = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(record.messageId)}"]`)];
+    // A pop-up copy that is fading out (or hidden) cannot hold the focus.
+    const cards = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(record.messageId)}"]`)].filter(
+      card => !card.closest(".deleting, [hidden]")
+    );
     return cards.find(card => card.closest("#chat-log, .chat-log")) ?? cards[0] ?? null;
   }
   return doc.getElementById(record.appId);
@@ -72,7 +76,8 @@ export function restore(record, doc) {
   const app = containerOf(record, doc);
   if (!app) return;
   // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
-  const usable = element => (element && !element.disabled && !element.closest?.("[hidden], [inert]") ? element : null);
+  const usable = element =>
+    element && !element.disabled && !element.closest?.("[hidden], [inert], .deleting") ? element : null;
   const target =
     (record.exact && usable(app.querySelector(record.exact))) ||
     (record.loose && usable(nearest(app, record))) ||
