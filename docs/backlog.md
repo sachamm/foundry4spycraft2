@@ -87,6 +87,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-315 | The Console's next-step line says no card waits while the newest card's main step is Activate critical miss | FV19-04 | S | live |
 | B-316 | Map nameplates carry no token number, so "Guard #2" in a list cannot be matched to a token on the map | UX19-04 | S | live |
 | B-317 | The critical-miss dialog preselects the GC as payer and shows the critical-hit damage box on a miss | FV18-06, XG18-04 | S | live |
+| B-318 | A player's damage card offers no one-press Apply when the attack's target is out of their sight, even with a GC online; the damage report would also need to stop naming that target | XG19-06 | M | live |
 | B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |
 | B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 

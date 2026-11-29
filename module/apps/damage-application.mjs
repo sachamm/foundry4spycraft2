@@ -2309,15 +2309,6 @@ rollPipeline.register({
         emphasis: "primary",
         run: () => applyDamage(message, quickApplyInput(message, named.uuid))
       });
-    // The attack's target is out of this player's sight but a GC is online: the GC applies it to that target in one
-    // press, without the card naming what the player cannot see.
-    if (recordedHidden && gcAvailable() && !game.user?.isGM && !applied.length && targeted.length === 0)
-      controls.push({
-        label: loc`Apply ${amount} to the attack's target`,
-        hint: `${loc`The GC applies this damage to the character the attack hit.`} ${assumes}`,
-        emphasis: "primary",
-        run: () => applyDamage(message, quickApplyInput(message, recordedDamageTargetUuid(check)))
-      });
     // The hit's target is someone else's and no GC is online to apply it: the card says it waits, and choosing
     // another target is not offered as the next step, so the damage is never steered onto the player's own agent.
     const waitsForGC =
