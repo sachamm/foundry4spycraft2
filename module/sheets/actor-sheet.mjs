@@ -1116,8 +1116,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const uses = actor.limitedUseStatus ?? [];
     // A new or unfinished character opens ready for building: Career Level 0, or setup reminders still open before
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
+    // An agent in a started fight is being played, whatever reminders are open.
     const played =
-      !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed;
+      !!actor.flags?.spycraft2?.sessionDiceReset ||
+      !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
+      !!actor.participatingCombat?.started;
     this._editMode ??= this.isEditable && (sys.level === 0 || (!played && buildSetupGuide(sys.todo).count > 0));
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();

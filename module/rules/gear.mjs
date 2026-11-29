@@ -662,7 +662,8 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
         [175, [loc`Subtle campaign quality`, system.campaignEffects?.attackModifier ?? 0]],
         [180, [loc`Forte`, forte]],
         [190, [loc`Size`, system.sizeModifier ?? 0]],
-        [200, [loc`Quirky weapon`, quirky?.attackPenalty ?? 0]],
+        // The untrained penalty, made worse by a quirky weapon: labelled by what it is.
+        [200, [quirky?.quirky ? loc`Untrained (quirky weapon)` : loc`Untrained`, quirky?.attackPenalty ?? 0]],
         [210, [loc`Inaccurate weapon`, inaccurate]],
         [220, [loc`Grip`, grip.attackPenalty]],
         [230, [loc`Massive weapon`, massive.attackPenalty]],

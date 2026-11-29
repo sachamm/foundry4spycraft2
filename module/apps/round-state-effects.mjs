@@ -144,7 +144,12 @@ export function syncRoundStateEffects(actor, options = {}) {
 async function applyRoundStateEffects(actor, { states = ROUND_STATES } = {}) {
   if (actor.type === "npc") states = states.filter(state => state.key === "defenseBoost");
   const plan = planRoundStateEffects(mirrorEffects(actor), activeRoundStates(actor.system, states));
-  if (plan.remove.length) await actor.deleteEmbeddedDocuments("ActiveEffect", plan.remove, { render: false });
+  // Another client (or a status toggle) may have removed an effect first: only those still there are deleted.
+  const remove = plan.remove.filter(id => actor.effects?.has?.(id) ?? true);
+  if (remove.length)
+    await actor.deleteEmbeddedDocuments("ActiveEffect", remove, { render: false }).catch(error => {
+      if (!/does not exist/.test(String(error?.message ?? error))) throw error;
+    });
   if (plan.rename.length)
     await actor.updateEmbeddedDocuments(
       "ActiveEffect",
