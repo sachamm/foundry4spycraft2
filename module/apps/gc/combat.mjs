@@ -1682,7 +1682,8 @@ export function trackerMenuEntries() {
     entry(
       loc`Ready an action`,
       "fa-hourglass-half",
-      li => started(li) && !readied(li) && !hasActed(rowCombatant(li)) && canPay(2)(li),
+      // Ready is a full action on the row's own turn (p.355), as the Console offers it.
+      li => started(li) && !readied(li) && acting(li) && halfActionsLeft(rowCombatant(li)) >= 2,
       c => readyCombatant(c)
     ),
     entry(

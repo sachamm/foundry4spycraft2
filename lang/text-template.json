@@ -10941,6 +10941,7 @@
    "ThisDeclaredTaskRequiresChallengesInstea_11j90yr": "{0}: this declared {1} Task requires {2} Challenges instead of {3} (−{4}, minimum 1); resolve task progress separately (pp.207,209).",
    "ThisDefenseReceiptConflictsWithIts_10vacrd": "This Defense receipt conflicts with its saved die.",
    "ThisDispositionSourceIsAlreadyRecorded_01fmymr": "This disposition source is already recorded for that character in this scene.",
+   "ThisEffectCostsActionDiceAnd_0smefay": "This effect costs {0} action dice and the payer has {1}. Choose a cheaper effect, another payer or other funding.",
    "ThisEffectNoLongerSuppliesThis_1gdq0l6": "This effect no longer supplies this character.",
    "ThisEffectOriginatesBeyondTheDeclared_1d3q8lw": "This effect originates beyond the declared cover",
    "ThisEntryHasNoPreviousReview_1kw4nqn": "This entry has no previous review record to restore.",

@@ -379,6 +379,8 @@ function markTurnCosts(root, actor) {
     for (const button of root?.querySelectorAll?.(selector) ?? []) {
       if (!short || button.getAttribute("aria-disabled") === "true") continue;
       button.setAttribute("aria-disabled", "true");
+      // The reason is read with the button, not only shown on hover.
+      button.setAttribute("aria-description", short);
       button.dataset.tooltip = short;
       delete button.dataset.tooltipHtml;
     }

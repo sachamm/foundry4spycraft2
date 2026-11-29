@@ -382,9 +382,8 @@ core("finishControl", 9180, ctx => {
     hitWaiting =
       check.checkKind === "attack" &&
       check.attackResolution?.hit === true &&
-      (hitsLeft > 0 ||
-        !damageStarted(ctx.message) ||
-        (check.threatConfirmed && !check.criticalSuccess && !check.criticalDeclined));
+      // Only work still open counts: once damage has started, a critical can no longer be activated.
+      hitsLeft > 0;
   const [control] = card(
     "Finish",
     async () => {

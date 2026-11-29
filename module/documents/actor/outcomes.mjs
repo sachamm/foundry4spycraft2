@@ -872,7 +872,27 @@ export const ActorOutcomes = Base =>
               available: Number.MAX_SAFE_INTEGER,
               campaignEffects: currentCampaignRules().effects
             });
-            if (!plan.blocked) return "";
+            if (!plan.blocked) {
+              // Paid from one wallet with no Jinx, the balance is known here: a cost it cannot meet is said before the
+              // dialog closes. Bonus pools, split funding and Jinx are settled by the payment itself.
+              const simple =
+                (applied.kind === "success" || gcPays) &&
+                !applied.funding &&
+                !applied.jinx &&
+                !applied.splitFunding?.length;
+              let balance = null;
+              try {
+                balance = gcPays ? gcDiceStatus().value : chosen ? Number(chosen.system?.actionDice?.value ?? 0) : null;
+              } catch {
+                balance = null;
+              }
+              if (simple && Number.isFinite(balance) && plan.cost > balance)
+                return {
+                  reason: loc`This effect costs ${plan.cost} action dice and the payer has ${balance}. Choose a cheaper effect, another payer or other funding.`,
+                  field: applied.preset ? "preset" : "baseCost"
+                };
+              return "";
+            }
             const field =
               applied.kind === "failure" && !applied.opponent
                 ? "opponent"
