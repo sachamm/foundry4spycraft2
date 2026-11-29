@@ -49,6 +49,7 @@ import { npcDamageSaveWithUndo } from "./npc-play.mjs";
 import { withUndo } from "../undo.mjs";
 import { openGlossary, termMeans } from "../glossary.mjs";
 import { pressActorCard, shortcutLabel } from "../keybindings.mjs";
+import { combatantName } from "../token-labels.mjs";
 import {
   advanceClock,
   advanceClockDialog,
@@ -136,7 +137,7 @@ function actingCombatant(target) {
     return false;
   }
   if (wanted && now.id !== wanted) {
-    ui.notifications.warn(loc`The turn has moved to ${now.name}; nothing was done.`);
+    ui.notifications.warn(loc`The turn has moved to ${combatantName(now)}; nothing was done.`);
     return false;
   }
   return now;
@@ -353,7 +354,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       triggerReadied: guard(async function (event, target) {
         const readied = game.combat?.combatants?.get(target.dataset.id);
         if (!readied?.flags?.spycraft2?.readied) return null;
-        const result = await withUndo([readied.actor], loc`Readied action triggered: ${readied.name}`, () =>
+        const result = await withUndo([readied.actor], loc`Readied action triggered: ${combatantName(readied)}`, () =>
           combat.triggerReadied(readied)
         );
         // The readied character acts now: the map, the Console and (for the GC's own characters) the sheet turn to it.
@@ -375,11 +376,11 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         const acting = actingCombatant(target);
         if (!acting) return null;
         const kind = target.dataset.kind;
-        const result = await withUndo([acting.actor], stepLabel(kind, acting.name), () =>
+        const result = await withUndo([acting.actor], stepLabel(kind, combatantName(acting)), () =>
           combat.spendTurnAction(acting, kind)
         );
         if (result && target.dataset.kind === "reset")
-          ui.notifications.info(loc`${acting.name} has this turn's actions back.`);
+          ui.notifications.info(loc`${combatantName(acting)} has this turn's actions back.`);
         return result;
       }),
       actingDamageSave: guard((event, target) => {
@@ -390,7 +391,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         const acting = actingCombatant(target);
         return (
           acting &&
-          withUndo([acting.actor], loc`Delay: ${acting.name}`, () => combat.delayCombatant(acting), {
+          withUndo([acting.actor], loc`Delay: ${combatantName(acting)}`, () => combat.delayCombatant(acting), {
             combatTurn: { combat: acting.parent?.id, combatant: acting.id, round: acting.parent?.round }
           })
         );
@@ -398,7 +399,8 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       actingReady: guard((event, target) => {
         const acting = actingCombatant(target);
         return (
-          acting && withUndo([acting.actor], loc`Ready an action: ${acting.name}`, () => combat.readyCombatant(acting))
+          acting &&
+          withUndo([acting.actor], loc`Ready an action: ${combatantName(acting)}`, () => combat.readyCombatant(acting))
         );
       }),
       actingOutcome: guard((event, target) => {
@@ -600,7 +602,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
     // Before the fight begins, the Initiative rolls are what changes: say who is still to roll, and when all have.
     const waiting = combat && !combat.started && Number.isFinite(combat.unrolled) ? combat.unrolled : null;
     const turn = acting
-      ? loc`Round ${combat.round}: ${acting.name}'s turn.`
+      ? loc`Round ${combat.round}: ${combatantName(acting)}'s turn.`
       : waiting === null
         ? ""
         : waiting

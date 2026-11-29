@@ -6,6 +6,7 @@ import { formDialog, raw } from "../dialog-kit.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
 import { loc } from "../../i18n.mjs";
+import { numberedName } from "../token-labels.mjs";
 import { damageResistancePlan, subdualTypeSource } from "../../rules/resistances.mjs";
 const ask = (title, content, ok, dialog = {}) => formDialog({ title, ok, dialog, fields: [raw(content)] });
 
@@ -213,7 +214,7 @@ export async function npcDamageSave(actor, input = null) {
   await actor.update({ "system.damageTrack": result.track });
   const outcome =
     result.state === "dead"
-      ? "fails and dies"
+      ? loc`fails and dies`
       : result.state === "unconscious"
         ? loc`fails and falls unconscious`
         : result.failures
@@ -234,7 +235,7 @@ export async function npcDamageSave(actor, input = null) {
         }
       }
     },
-    flavor: `${loc`Damage save DC ${result.dc} (${input.damage} ${esc(input.kind)}; ${result.track.accumulated || state.track.accumulated + Number(input.damage)} accumulated): ${signed(result.bonus)} →`} <b>${result.total}</b>. ${esc(actor.name)} ${outcome}.`
+    flavor: `${loc`Damage save DC ${result.dc} (${input.damage} ${esc(input.kind)}; ${result.track.accumulated || state.track.accumulated + Number(input.damage)} accumulated): ${signed(result.bonus)} →`} <b>${result.total}</b>. ${esc(numberedName(actor.name, actor))} ${outcome}.`
   });
   if (result.state !== "active") {
     try {

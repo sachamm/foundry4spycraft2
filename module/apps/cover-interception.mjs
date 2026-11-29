@@ -14,6 +14,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { holdUntilValid } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
+import { numberedName } from "./token-labels.mjs";
 import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 
 const checkOf = message => message?.flags?.spycraft2;
@@ -48,10 +49,16 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
   if (initial.directHits === 0 && !input) {
     // The characters on this scene can be the cover, never the attacker or the protected target; the world's whole
     // cast is not listed.
-    const onScene = [...(globalThis.canvas?.scene?.tokens ?? [])].map(token => token.actor).filter(Boolean);
-    const actors = [...new Map(onScene.map(a => [a.uuid, a])).values()].filter(
-      a => ["agent", "npc", "vehicle"].includes(a.type) && a.uuid !== attacker.uuid && a.uuid !== resolution.targetUuid
-    );
+    // Each is listed by its token's name and number, as the map and the tracker show it.
+    const onScene = [...(globalThis.canvas?.scene?.tokens ?? [])]
+      .filter(token => token.actor)
+      .map(token => ({ actor: token.actor, label: numberedName(token.name || token.actor.name, token) }));
+    const actors = [...new Map(onScene.map(row => [row.actor.uuid, row])).values()]
+      .filter(
+        ({ actor: a }) =>
+          ["agent", "npc", "vehicle"].includes(a.type) && a.uuid !== attacker.uuid && a.uuid !== resolution.targetUuid
+      )
+      .map(({ actor, label }) => ({ uuid: actor.uuid, name: label }));
     input = await systemDialog.input({
       window: { title: loc`Cover struck before the protected target` },
       rejectClose: false,
