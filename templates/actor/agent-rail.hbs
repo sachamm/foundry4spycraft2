@@ -129,6 +129,9 @@
     </details></li>{{/each}}
   </ol>
 </details>
+{{else if warnings.length}}
+{{!-- Only warnings are left: the character is not ready yet, and the list opens so they can be read at once. --}}
+<p class="setup-clear edit-only" role="status">{{localize "SPYCRAFT.Rail.OnlyWarningsLeft" count=warnings.length}}</p>
 {{else}}
 <p class="setup-clear edit-only">{{localize "SPYCRAFT.Template.ActorAgentHeader.NoSetupRemindersCheckAnyCharacter"}}</p>
 {{/if}}
@@ -137,7 +140,7 @@
   class="sc2-chip setup-chip play-only"
   data-action="toggleEditMode"
   data-tooltip="{{localize 'SPYCRAFT.Rail.WarningsHint'}}">{{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}</button>
-<details class="warnings edit-only" data-key="warnings" {{#if open.warnings}}open{{/if}}>
+<details class="warnings edit-only" data-key="warnings" {{#if open.warnings}}open{{else unless setupGuide.next}}open{{/if}}>
   <summary><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{localize "SPYCRAFT.Warnings" count=warnings.length}} ({{warnings.length}})</summary>
   <ul>{{#each warnings}}<li>{{this}}</li>{{/each}}</ul>
 </details>

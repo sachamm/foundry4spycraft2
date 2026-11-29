@@ -26,7 +26,7 @@ old `docs/remaining-work.md`. Add new work here; delete a row when it lands.
 | `JS-`, `HBS-`, `CSS-`, `WEB-`, `R-`, `J`, `H`, `C`, `W` + number | Code council, 2026-11-23 (the single letters are findings carried from the first code council) |
 | `SG-` | A row of the style guide's former section 10 audit, with its old id (`SG-G2` was `G2`) |
 | `RW-` | The old `remaining-work.md` (now [archive/build-notes-2026-11.md](archive/build-notes-2026-11.md)), by line |
-| `DS6-`, `NP6-`, `FV6-`, `UX6-`, `XG6-`, `XP6-`, `D6-`, `N6-`, `E6-`, `G6-`, `U6-` | Live UI/UX council round 6, 2026-11-28 (`council-live-2026-11-28/round-6/`), and its ChatGPT shadow council (the single-letter ids) |
+| `DS6-`, `NP6-`, `FV6-`, `UX6-`, `XG6-`, `XP6-`, `D6-`, `N6-`, `E6-`, `G6-`, `U6-` (and the same with 7) | Live UI/UX council rounds 6 and 7, 2026-11-28 (`council-live-2026-11-28/round-6/`, `round-7/`), and its ChatGPT shadow council (the single-letter ids) |
 
 The reports are kept outside the repository, in the project's `reviews/` folder (`council-ui-2026-11-27/`, `council-gc-2026-11-24/`, `council-gc-2026-11-24b/`,
 `live-2026-11-22/`, `styleguide-2026-11-23/`, `council-2026-11-23/`, `council-2026-11/`).
@@ -54,12 +54,17 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | --- | --- | --- | --- | --- |
 | B-271 | Firing into or out of melee (p.328) is never applied, even when the map line says adjacent | XG6-05 | M | live |
 | B-272 | Called Shot armor grade is the player's pick and nothing checks it against the target's armor | XG6-01 | S | live |
-| B-273 | Count shifts (Called Shot, Aim, untrained) are lost with no GC online, and a timed-out request is declined silently | XP6-03, XG5-03 | S | live |
+| B-273 | Count shifts with no GC online are not queued: the Called Shot button now says why and waits, but Aim's Count change (p.356) is still never recorded, and a timed-out request is declined silently | XP6-03, XP7-02, XP7-03, XG5-03, XG6-07 | S | live |
 | B-274 | Boost Defense refuses after its dialog closes; the check needs a documents-to-apps import the module graph forbids, so it wants a validate option routed through an existing import | earlier pass notes | S | code |
 | B-275 | An NPC's critical miss defaults the payer to GC dice, while players pay to activate an opponent's error (p.62); the cost field shows 1 after Jam | XG6-06 | S | live |
 | B-276 | Aim is not cleared when an action pip is given back, and Quick Attack does not re-check it | E6-01 | S | code |
 | B-277 | Autofire, Burst and Strafe sit under Fire action while Attack action still reads Single-Shot | XP6-04 | S | live |
 | B-278 | Fight-start GC dice set-up takes token ownership as attendance | G6-01 | S | code |
+| B-281 | A player's request to the GC loses its waiting state after a reload; a repeat Resolve stacks a second Cover struck dialog on the GC | FV1-10, FV7-02 | S | live |
+| B-282 | A Trained Only weapon is offered untrained; Roll does nothing and the line cites the wrong page | XP7-05 | S | live |
+| B-283 | Undo's damage label says lethal when DR left only subdual damage | XP7-07, DS5-07 | S | live |
+| B-284 | Focus falls to the page after a dialog closes (Begin combat, Roll, Resolve, cover Confirm, Check Defense); one close hook should return it to the opener | UX1-27, UX5-04 | M | live |
+| B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 
 ### Console structure and stability
 

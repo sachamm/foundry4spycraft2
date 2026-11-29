@@ -69,7 +69,8 @@
    "SetupLeftHint": "Setup reminders are still open. Press to switch to Edit and see them.",
    "SetupChecklist": "Setup checklist · {count} reminders",
    "WarningsLeft": "Build warnings: {count}",
-   "WarningsHint": "This character has character-building warnings. Press to switch to Edit and read them."
+   "WarningsHint": "This character has character-building warnings. Press to switch to Edit and read them.",
+   "OnlyWarningsLeft": "Not ready yet: {count} build warning(s) left. Read them below and put each right, or ask your GC."
   },
   "BioField": {
    "faction": "Faction",
