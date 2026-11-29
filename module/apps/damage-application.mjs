@@ -223,7 +223,12 @@ function appliedLabel(entry) {
   } catch {
     actor = null;
   }
-  return actor?.documentName === "Actor" ? targetLabel(actor) : (entry?.name ?? entry?.targetName ?? "");
+  const recorded = entry?.name ?? entry?.targetName ?? "";
+  // A target this viewer may not see keeps the name the record was written with.
+  const visible =
+    actor?.documentName === "Actor" &&
+    (actor.visible ?? actor.testUserPermission?.(globalThis.game?.user, "LIMITED") ?? true);
+  return visible ? targetLabel(actor) : recorded;
 }
 
 /** The name a target goes by on the map: its token's name, or the actor's when it has no token here. */
