@@ -10,13 +10,18 @@ const numberBox = target =>
     ? target
     : null;
 
-function scroller(element) {
+/** The nearest pane that can still scroll the way the wheel turns. */
+function scroller(element, deltaY) {
   for (let node = element?.parentElement; node; node = node.parentElement) {
     const style = node.ownerDocument?.defaultView?.getComputedStyle?.(node);
-    if (/(auto|scroll)/.test(style?.overflowY ?? "") && node.scrollHeight > node.clientHeight) return node;
+    if (!/(auto|scroll)/.test(style?.overflowY ?? "") || node.scrollHeight <= node.clientHeight) continue;
+    const room = deltaY < 0 ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+    if (room) return node;
   }
   return null;
 }
+// Wheel deltas come in pixels, lines or pages.
+const pixels = event => event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
 
 export function installNumberFieldHooks(doc = globalThis.document) {
   if (!doc?.addEventListener) return;
@@ -59,7 +64,8 @@ export function installNumberFieldHooks(doc = globalThis.document) {
       const box = numberBox(event.target);
       if (!box || doc.activeElement !== box) return;
       event.preventDefault();
-      scroller(box)?.scrollBy?.({ top: event.deltaY });
+      const top = pixels(event);
+      scroller(box, top)?.scrollBy?.({ top });
     },
     { capture: true, passive: false }
   );
