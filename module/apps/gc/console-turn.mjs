@@ -180,6 +180,8 @@ export function actingBlock(combat) {
       .map(item => weaponButton(actor, item)),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
+    // The card's own first step, when the cover took the shot: the button says what it opens.
+    applyLabel: defeated ? "" : applyStepLabel(combatant),
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
     next: nextUp(combat),
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
@@ -275,6 +277,22 @@ globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
 
 export function pendingDamageTarget(combatant) {
   return pendingDamageCard(combatant)?.name ?? "";
+}
+
+/** The Console's next-step label for this turn's waiting damage card, as the card's own main button puts it. */
+function applyStepLabel(combatant) {
+  const pending = pendingDamageCard(combatant);
+  if (!pending) return "";
+  let attack = null;
+  try {
+    const uuid = pending.card.flags?.spycraft2?.sourceAttack?.uuid;
+    attack = uuid ? globalThis.fromUuidSync?.(uuid)?.flags?.spycraft2 : null;
+  } catch {
+    attack = null;
+  }
+  if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
+    return loc`Damage the cover first: ${pending.name}`;
+  return globalThis.game?.i18n?.format?.("SPYCRAFT.Console.ApplyDamageTo", { target: pending.name }) ?? pending.name;
 }
 
 /** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */

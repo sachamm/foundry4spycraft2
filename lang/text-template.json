@@ -2847,6 +2847,7 @@
    "DamageSuffered_00xeu3q": "Damage suffered",
    "DamageSustainedBeforeDR_0nsez87": "Damage sustained before DR",
    "DamageTheCoupDeGraceDealt_1t07owv": "Damage the Coup de Grace dealt",
+   "DamageTheCoverFirst_04fmslm": "Damage the cover first: {0}",
    "DamageTheCoverFirst_0z1397u": "Damage the cover first",
    "DamageTheScoreIsNowRaise_1wxt7vx": "{0} {1} damage: the score is now {2}. Raise it again by hand as it heals.",
    "DamageTheStandardCharacterSDamage_0gahb4b": "{0}: {1} damage; the standard character's Damage save is recorded separately.",
