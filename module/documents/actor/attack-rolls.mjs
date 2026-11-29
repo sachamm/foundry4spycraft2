@@ -87,7 +87,8 @@ function reachProblem(actor, item, options, targetActorUuid = "") {
   } catch {
     /* a Reach quality that needs review adds nothing here */
   }
-  const reach = meleeReach(actor, 5 + extra, targetActorUuid);
+  // Dueling Basics' declared extra Reach counts here as it does at the final check.
+  const reach = meleeReach(actor, 5 + extra + (options.duelingReach === true ? 5 : 0), targetActorUuid);
   return reach && !reach.within
     ? loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`
     : "";
@@ -231,9 +232,15 @@ export const ActorAttackRolls = Base =>
                   values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
               // Out of reach and not confirmed: the dialog says so rather than closing on nothing. The target chosen
               // in the dialog is the one measured, so picking another one there is checked too.
-              const chosenBeyond = values.targetActorUuid
-                ? beyondReachAtOpen(this, item, options, values.targetActorUuid)
-                : beyond;
+              const declared = {
+                ...options,
+                duelingReach:
+                  options.duelingReach === true || values.duelingReach === true || values.duelingReach === "on"
+              };
+              const chosenBeyond =
+                values.targetActorUuid || declared.duelingReach
+                  ? beyondReachAtOpen(this, item, declared, values.targetActorUuid ?? "")
+                  : beyond;
               const confirm = root?.querySelector?.("[data-beyond-reach]");
               if (confirm) {
                 const wasHidden = confirm.hidden;
@@ -246,7 +253,7 @@ export const ActorAttackRolls = Base =>
                 return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
               // A player is told in the dialog too, with what they chose kept; only the GC can go ahead anyway.
               if (!game.user?.isGM) {
-                const far = reachProblem(this, item, options, values.targetActorUuid ?? "");
+                const far = reachProblem(this, item, declared, values.targetActorUuid ?? "");
                 if (far) return loc`${far} Move closer first, or ask the GC.`;
               }
               const on = value => value === true || value === "on";
