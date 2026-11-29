@@ -1496,7 +1496,7 @@ export async function delayCombatant(combatant, counts = null) {
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
             // Only those a Delay can still fall behind: one below the floor is out of reach.
             reachable.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
@@ -1505,12 +1505,16 @@ export async function delayCombatant(combatant, counts = null) {
         )
       ],
       validate: values => {
+        // Each refusal is about the Count typed, so that field is the one marked.
+        const field = "count";
         if (values.count === null || values.count === undefined || String(values.count).trim() === "")
-          return loc`Enter the Count to act on, from ${floor} to ${now - 1}.`;
+          return { reason: loc`Enter the Count to act on, from ${floor} to ${now - 1}.`, field };
         const steps = stepsFor(values);
-        if (!Number.isSafeInteger(steps) || steps < 1) return loc`Choose a Count below ${now}.`;
-        if (Number(values.count) < floor) return loc`A Delay goes no lower than Count ${floor}.`;
-        return fluidEventRefusal(combatant, "delay", { times: steps });
+        if (!Number.isSafeInteger(steps) || steps < 1) return { reason: loc`Choose a Count below ${now}.`, field };
+        if (Number(values.count) < floor)
+          return { reason: loc`Count ${values.count} is too low: choose ${floor} to ${now - 1}.`, field };
+        const why = fluidEventRefusal(combatant, "delay", { times: steps });
+        return why ? { reason: why, field } : "";
       }
     });
     if (!input) return null;
