@@ -216,8 +216,10 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   try {
     answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
   } catch (error) {
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false);
     throw new Error(loc`The request did not reach the GC (${error.message}).`);
   }
+  globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error);
   if (answer?.error) throw new Error(answer.error);
   return answer?.value ?? null;
 }

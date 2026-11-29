@@ -20,13 +20,20 @@ export async function runChatAction(button, run) {
     button.after(status);
   }
   // While a player's step waits on the GC's client, say so rather than "Working…".
+  // The GC's answers: done only when every request this press sent came back done. A declined or lost request can
+  // be caught by the step and not reach here as an error, so it is tracked on its own.
   let sentToGC = false,
+    gcRefused = false,
     finished = false;
   const relayed = () => {
     sentToGC = true;
     if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
   };
+  const answered = (action, ok) => {
+    if (!ok) gcRefused = true;
+  };
   const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
+  const answerHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relayAnswered", answered) : null;
   try {
     const refusedBefore = refusalCount();
     const result = await run();
@@ -40,6 +47,7 @@ export async function runChatAction(button, run) {
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
       status.textContent = loc`Done. The next step is on the new card below.`;
+    else if (sentToGC && gcRefused) status.textContent = loc`Not done: the GC's client did not carry out the request.`;
     else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.
@@ -56,6 +64,7 @@ export async function runChatAction(button, run) {
     if (!isRefusal(error)) console.error(error);
   } finally {
     if (relayHook !== null) Hooks.off("spycraft2.relaySent", relayHook);
+    if (answerHook !== null) Hooks.off("spycraft2.relayAnswered", answerHook);
     button.disabled = finished;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.

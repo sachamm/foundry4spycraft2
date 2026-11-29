@@ -593,7 +593,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 (p.356).`),
-              flags: { spycraft2: { actorUuid: actor.uuid, countContext: context, aimReceipt: true } }
+              flags: {
+                spycraft2: {
+                  actorUuid: actor.uuid,
+                  // A note card, so the GC's Count review control shows on it.
+                  checkKind: "note",
+                  actionDiceAllowed: false,
+                  countContext: context,
+                  aimReceipt: true
+                }
+              }
             })
               .then(card => shiftCount(card, actor, 1, "aimCount", loc`Aim`))
               .catch(error =>
