@@ -296,6 +296,8 @@ function aimUnavailable(actor, combat) {
     return loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+  // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
+  if (!targeted) return loc`Target the token to aim at first.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";

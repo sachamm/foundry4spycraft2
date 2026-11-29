@@ -68,8 +68,17 @@ export async function shiftCount(message, actor, amount, flag, label) {
   });
 }
 
+const aimsOwnCount = data =>
+  data.flag === "aimCount" &&
+  data.amount === 1 &&
+  globalThis.game?.messages?.get?.(data.messageId)?.flags?.spycraft2?.aimReceipt === true;
+
 registerRelay("recordCountShift", {
-  concerns: () => [loc`Verify the rule, trigger, amount and original combat round before recording this modifier.`],
+  // Aim's own +1 from its receipt card is recorded without an Allow card; the GC can still review it there.
+  concerns: data =>
+    aimsOwnCount(data)
+      ? []
+      : [loc`Verify the rule, trigger, amount and original combat round before recording this modifier.`],
   async describe(data, user) {
     const message = game.messages.get(data.messageId),
       source = message?.flags?.spycraft2;
@@ -82,6 +91,7 @@ registerRelay("recordCountShift", {
       !data.amount
     )
       throw Error(loc`Only the triggering character's player may request this reviewed Count modifier.`);
+    if (aimsOwnCount(data)) return null;
     return loc`${esc(user.name)} requests ${esc(data.label)}: Count ${Number(data.amount)}. Verify this trigger and record it for the end of its round?`;
   },
   async run(data) {
