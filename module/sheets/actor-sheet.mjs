@@ -113,6 +113,8 @@ import { enterBerserkerRage, endBerserkerRage } from "../apps/berserker.mjs";
 import { useGunslingersEye } from "../apps/gunslinger.mjs";
 import { takeFireTeamSupremacy } from "../apps/team-final-attack.mjs";
 import { declareDuelingBasics } from "../apps/dueling-basics.mjs";
+import { shiftCount } from "../apps/dueling.mjs";
+import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { declareFightDefensively, declareIntenseStance } from "../apps/fight-defensively.mjs";
 import { declareSnakeStrike } from "../apps/snake-strike.mjs";
 import {
@@ -584,6 +586,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             targetUuid: targetUuid || null
           });
           ui.notifications.info(loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`);
+          // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
+          const context = countContextFor(this.actor);
+          if (context) {
+            const actor = this.actor;
+            ChatMessage.create({
+              speaker: ChatMessage.getSpeaker({ actor }),
+              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 (p.356).`),
+              flags: { spycraft2: { actorUuid: actor.uuid, countContext: context, aimReceipt: true } }
+            })
+              .then(card => shiftCount(card, actor, 1, "aimCount", loc`Aim`))
+              .catch(error =>
+                ui.notifications.warn(loc`Aim's Count +1 did not go through: ${error.message} The GC can add it by hand.`)
+              );
+          }
           return { cost };
         },
         () => loc`Aim`
