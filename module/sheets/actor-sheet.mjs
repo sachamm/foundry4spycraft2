@@ -1,4 +1,5 @@
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
+import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement } from "./sheet-placement.mjs";
@@ -365,7 +366,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     super._onClose(options);
-    rememberSheetPlacement("agent", this.position);
+    rememberSheetPlacement("agent", this.position, undefined, { minimized: this.minimized === true });
   }
 
   static DEFAULT_OPTIONS = {
@@ -1651,7 +1652,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.startedCharacterCombat = this.actor.participatingCombat?.started === true;
     // Picks Charisma still owes: the fold where they are chosen opens by itself.
     context.chaPickOwed =
-      Math.max(0, -(sys.abilities?.cha?.mod ?? 0)) !==
+      (sys.chaPicksOwed ?? Math.max(0, -(sys.abilities?.cha?.mod ?? 0))) !==
       Object.values(sys.gearPickLosses ?? {}).reduce((n, v) => n + (Number(v) || 0), 0);
     context.mobileOffense = uses.find(s => s.id === "mobileOffense");
     context.contempt = uses.find(s => s.id === "contempt");
@@ -1995,7 +1996,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       // the next name typed would replace the one just entered: the new row keeps it.
       const doc = this.element.ownerDocument,
         sameList = `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`;
-      setTimeout(() => {
+      laterUnlessMoved(doc, () => {
         const now = this.element?.querySelectorAll(
           `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
         );
@@ -2003,7 +2004,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           active = doc.activeElement;
         if (target && target !== active && (!active || active === doc.body || active.matches?.(sameList)))
           target.focus();
-      }, 150);
+      }, [150]);
     }
   }
 
@@ -2369,21 +2370,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const doc = this.element?.ownerDocument,
       wanted = { ...target.dataset };
     // A click or key press anywhere since (the map, another window) is the user moving on: the focus is left alone.
-    let movedOn = false;
-    const moved = () => (movedOn = true);
-    doc?.addEventListener("pointerdown", moved, { capture: true, once: true });
-    doc?.addEventListener("keydown", moved, { capture: true, once: true });
     const refocus = () => {
-      if (movedOn) return;
       if (doc && (!doc.activeElement || doc.activeElement === doc.body) && this.element?.isConnected)
         focusSetupTask(this.element, wanted);
     };
-    setTimeout(refocus, 150);
-    setTimeout(() => {
-      refocus();
-      doc?.removeEventListener("pointerdown", moved, { capture: true });
-      doc?.removeEventListener("keydown", moved, { capture: true });
-    }, 450);
+    laterUnlessMoved(doc, refocus, [150, 450]);
   }
   static #onSpendActionDie() {
     return this.actor.rollActionDie();
@@ -2565,7 +2556,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   /** Remember where the sheet was, so the next one opens there. */
   _onClose(options) {
     super._onClose(options);
-    rememberSheetPlacement("npc", this.position);
+    rememberSheetPlacement("npc", this.position, undefined, { minimized: this.minimized === true });
   }
 
   static DEFAULT_OPTIONS = {

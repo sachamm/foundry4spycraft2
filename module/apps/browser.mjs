@@ -187,7 +187,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     /** Plain-text descriptions by uuid: parsing each one is the costly part of building the list. */
     this.summaries = new Map();
     /** The control that opened the browser, which gets the focus back when it closes. */
-    this.opener = globalThis.document?.activeElement ?? null;
+    // The page itself (nothing focused) is no opener: closing then finds the step or the button that opened it.
+    const active = globalThis.document?.activeElement ?? null;
+    this.opener =
+      active && active !== globalThis.document?.body && active !== globalThis.document?.documentElement ? active : null;
     // A sheet that re-renders after an add replaces that control: its window and a selector for it find the new one.
     const opener = this.opener;
     this.openerWindow = opener?.closest?.(".application")?.id ?? "";
@@ -206,7 +209,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       return false;
     };
-    if (focus(this.opener) || !this.openerWindow) return;
+    // A sheet redraw can replace the opener with a copy: the copy is found by its selector in the same window.
+    if (focus(this.opener)) return;
+    if (!this.openerWindow && this.openerSelector && focus(globalThis.document?.querySelector(this.openerSelector)))
+      return;
+    if (!this.openerWindow) return;
     // The sheet is still redrawing from the add: the focus lands once it has drawn (or after a second at most).
     const windowId = this.openerWindow,
       selector = this.openerSelector;
@@ -494,6 +501,18 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
+    // A click anywhere on a result row selects it, not only on its name.
+    if (!html.dataset.sc2RowClick) {
+      html.dataset.sc2RowClick = "true";
+      html.addEventListener("click", event => {
+        const row = event.target?.closest?.(".browser-list [data-uuid]");
+        if (!row || event.target.closest("button, a, input, select, label, [data-action]")) return;
+        // Passed on as a pointer click (detail 1), so it acts as a click on the name would, not as a key press.
+        row
+          .querySelector('[data-action="select"]')
+          ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+      });
+    }
     const search = html.querySelector("[name=search]");
     if (!search || search.dataset.sc2Wired) return;
     search.dataset.sc2Wired = "true";

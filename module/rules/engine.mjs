@@ -2629,7 +2629,11 @@ function deriveWealthAndGear(state) {
   sys.missionCaliberOptions = missionExceptions.options;
   warnings.push(...missionExceptions.warnings);
   warnings.push(...classGearWarnings(sys, allItems));
-  const penalty = Math.max(0, -abil.cha.mod);
+  // The picks lost come only from those the classes grant, and mission gear may fall to 0 (p.221): a penalty larger
+  // than the class picks takes them all, and the rest is simply forfeit.
+  const classPicks = GEAR.reduce((n, key) => n + Math.max(0, gearBase[key] ?? 0), 0);
+  const penalty = Math.min(Math.max(0, -abil.cha.mod), classPicks);
+  sys.chaPicksOwed = penalty;
   const lost = sys.gearPickLosses ?? {};
   const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
   if (lostTotal !== penalty)

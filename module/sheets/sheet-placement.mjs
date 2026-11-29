@@ -78,11 +78,16 @@ export function rememberedPlacement(kept, room, kind = "") {
   return { left, top, width, height };
 }
 
+/** A height below this is a collapsed window, not a size the user chose to keep. */
+const MIN_KEPT_HEIGHT = 480;
+
 /** Keep where a sheet of this kind was when it closed, in this browser only. */
-export function rememberSheetPlacement(kind, position, storage = globalThis.localStorage) {
+export function rememberSheetPlacement(kind, position, storage = globalThis.localStorage, { minimized = false } = {}) {
   if (!kind || !position) return;
+  // A sheet closed while minimised measures only its header: its size is not one to open the next sheet at.
+  if (minimized) return;
   const { left, top, width, height } = position;
-  if (![left, top, width, height].every(Number.isFinite)) return;
+  if (![left, top, width, height].every(Number.isFinite) || height < MIN_KEPT_HEIGHT) return;
   try {
     storage?.setItem(STORE(kind), JSON.stringify({ left, top, width, height }));
   } catch {

@@ -81,7 +81,8 @@ function steelRainContent() {
 
 /** What the section's fields mean for the roll. */
 export function fireActionInput(input = {}) {
-  const action = input.fireAction ?? "";
+  // Burst chosen in the Fire mode select alone means the Burst action: the two are one choice (p.353).
+  const action = input.fireAction || (input.fireMode === "burst" ? "burst" : "");
   if (!action) return null;
   const countEntered = whole(input.fireCount);
   // Burst needs Burst mode and Autofire or Strafe Full Auto, so the action sets the mode.

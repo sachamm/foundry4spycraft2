@@ -261,7 +261,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
-          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}" required><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? 0}" required /></label><label>${loc`Contacts, save results and cover damage record`} <textarea name="note${row.index}" maxlength="2048" required>${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
+          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}" required><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? 0}" required /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
         })
         .join(
           ""
@@ -275,7 +275,16 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
     result: row.index <= pending.basis.directHits ? "direct" : input[`result${row.index}`],
     remainingDamage:
       row.index <= pending.basis.directHits ? Math.max(0, row.originalDamage) : Number(input[`remaining${row.index}`]),
-    note: row.index <= pending.basis.directHits ? "" : input[`note${row.index}`]
+    // The record is optional for the GC: left empty, it says what the GC chose.
+    note:
+      row.index <= pending.basis.directHits
+        ? ""
+        : String(input[`note${row.index}`] ?? "").trim() ||
+          (input[`result${row.index}`] === "held"
+            ? loc`Cover stopped the shot (no further record).`
+            : input[`result${row.index}`] === "penetrated"
+              ? loc`Shot penetrated the cover, ${Number(input[`remaining${row.index}`]) || 0} damage left (no further record).`
+              : "")
   }));
   const record = coverInterceptionPlan(pending.basis, rows, { id: pending.id, confirmed: input.confirmed === true });
   if (coveredAttackOutcome(record).needsCoverReview.length)

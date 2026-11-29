@@ -389,7 +389,15 @@ export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
   state._open ??= {};
+  state._forced ??= {};
   for (const details of element.querySelectorAll("details[data-key]")) {
+    // A section that opens for something owed (a Charisma pick) opens once when it first falls due, whatever was
+    // remembered; after that the user's choice holds again.
+    const reason = details.dataset.forceOpen;
+    if (reason && !state._forced[details.dataset.key]) {
+      state._forced[details.dataset.key] = reason;
+      state._open[details.dataset.key] = true;
+    } else if (!reason) delete state._forced[details.dataset.key];
     if (Object.hasOwn(state._open, details.dataset.key)) details.open = state._open[details.dataset.key];
     if (!details.dataset.sc2Remembered) {
       details.dataset.sc2Remembered = "true";

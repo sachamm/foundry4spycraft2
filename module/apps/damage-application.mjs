@@ -1076,6 +1076,10 @@ export async function applyDamage(message, options = {}) {
           defense: attack.attackResolution.defense
         }).damage.find(r => r.damageUuid === message.uuid)?.amount ?? 0)
       : Math.max(0, Math.trunc(rolled));
+  const coverProtected =
+    attack?.coverAwaiting && attack.coverInterception?.state === "complete"
+      ? (attack.coverInterception.record?.basis?.targetUuid ?? "")
+      : "";
   let crit = criticalDamageDefaults(check.sourceAttack?.criticalSource ?? attack, message.id, {
     hitIndex: check.sourceAttack?.hitIndex,
     targetUuid: input.targetUuid ?? check.sourceAttack?.targetUuid
@@ -1121,7 +1125,24 @@ export async function applyDamage(message, options = {}) {
       },
       position: { width: 560 },
       rejectClose: false,
-      render: enhanceDamageDialog,
+      render: (event, dialog) => {
+        enhanceDamageDialog(event, dialog);
+        // The cover limits only the target it protected: another target chosen here (whoever took the shot as
+        // cover) starts from the rolled damage, and the protected one from what got through.
+        if (!coverProtected) return;
+        const root = dialog?.element,
+          select = root?.querySelector?.('select[name="targetUuid"]'),
+          damage = root?.querySelector?.('input[name="damage"]');
+        if (!select || !damage) return;
+        let edited = false;
+        damage.addEventListener("input", () => (edited = true));
+        const follow = () => {
+          if (edited) return;
+          damage.value = String(select.value === coverProtected ? coverDefault : Math.max(0, Math.trunc(rolled)));
+        };
+        select.addEventListener("change", follow);
+        follow();
+      },
       // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
       validate: values => (values.targetUuid ? "" : loc`Choose a target.`),
       ok: { label: loc`Apply` },
@@ -2078,6 +2099,26 @@ export function installCoverLabelRefresh() {
         // A card that cannot be drawn again keeps its buttons until the chat is next drawn.
       }
     }
+  });
+  // Once the cover review has settled what gets through, the card's headline says it beside the rolled total, so
+  // the number the eye lands on is the one applied.
+  Hooks.on("renderChatMessageHTML", (message, html) => {
+    if (message.flags?.spycraft2?.checkKind !== "damage") return;
+    const outcome = coverOutcomeOf(message),
+      total = html?.querySelector?.(".dice-total");
+    if (!outcome?.settled || !total || total.querySelector(".sc2-after-cover")) return;
+    const check = message.flags.spycraft2,
+      rolled = Math.max(
+        0,
+        Math.trunc(
+          Number(Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total) || 0
+        )
+      );
+    if (outcome.amount === rolled) return;
+    const note = document.createElement("span");
+    note.className = "sc2-after-cover";
+    note.textContent = loc` → ${outcome.amount} after cover`;
+    total.append(note);
   });
   Hooks.on("canvasReady", () => {
     for (const message of [...(game.messages ?? [])].slice(-30)) {

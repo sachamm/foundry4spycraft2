@@ -40,12 +40,18 @@ export async function reportIncomingDefense(message, target, plan) {
   };
   // The result window already says where the Defense went, or that with no GC it must be told; a toast is only for
   // a request that failed some other way.
-  if (!globalThis.game?.user?.isGM && !gcAvailable()) return plan;
+  if (!globalThis.game?.user?.isGM && !gcAvailable()) {
+    plan.cardStatus = loc`Not sent: no GC is connected. Tell the GC: Defense ${plan.total}.`;
+    return plan;
+  }
   // The result window's delivery line says what came of the request, once the window has drawn if it has not yet.
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
     showDelivery(plan.deliveryId, loc`Sent: the attack card has Defense ${plan.total} for the attacker to resolve.`);
+    plan.cardStatus = loc`Defense ${plan.total} sent to this card.`;
   } catch (error) {
+    plan.cardStatus = loc`Not sent (${error.message}). Tell the GC: Defense ${plan.total}.`;
+    plan.cardStatusBad = true;
     if (!plan.deliveryId)
       globalThis.ui?.notifications?.warn(
         loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`

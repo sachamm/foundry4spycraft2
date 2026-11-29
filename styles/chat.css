@@ -37,6 +37,11 @@
   border-radius: var(--sc2-radius);
   box-shadow: none;
 }
+/* What the cover let through, beside the rolled total it replaces. */
+.chat-message.sc2-card .dice-total .sc2-after-cover {
+  font-size: var(--sc2-text-l);
+  color: var(--sc2-ink-strong);
+}
 /* Outcomes read as stamps. */
 .chat-message.sc2-card :is(.spycraft2-threat, .spycraft2-error) {
   display: inline-block;
