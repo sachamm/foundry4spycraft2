@@ -4,6 +4,7 @@ import { countClaims } from "../documents/actor/count-shifts.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { gcAvailable } from "./gc-relay.mjs";
+import { distanceFeet } from "../rules/map.mjs";
 
 /** Attack cards whose Called Shot Count cost this client has already sent. */
 const sentCalledShots = new Set();
@@ -117,7 +118,19 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     if (!aim?.targetAt || aim.targetUuid !== moved) continue;
     // One client writes: a player who owns the aimer, or the GC when none is connected.
     if (globalThis.game.user.isGM && actor.hasPlayerOwner && actor.activeOwner && !actor.activeOwner.isGM) continue;
-    const distance = (Math.hypot(token.x - aim.targetAt.x, token.y - aim.targetAt.y) / size) * feet;
+    // Counted in squares as the scene counts a diagonal step, as the map's other measurements are.
+    const box = at => ({ x: (at.x / size) * feet, y: (at.y / size) * feet, width: feet, height: feet, elevation: 0 });
+    const rule = grid?.diagonals,
+      modes = globalThis.CONST?.GRID_DIAGONALS ?? {};
+    const diagonal =
+      rule === undefined
+        ? "equal"
+        : [modes.ALTERNATING_1, modes.ALTERNATING_2].includes(rule)
+          ? "alternating"
+          : [modes.EXACT, modes.APPROXIMATE].includes(rule)
+            ? "exact"
+            : "equal";
+    const distance = distanceFeet(box(aim.targetAt), box(token), { square: feet, diagonal });
     if (distance <= 5) continue;
     actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
