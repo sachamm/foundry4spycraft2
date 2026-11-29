@@ -1405,6 +1405,7 @@ export async function delayCombatant(combatant, counts = null) {
       const why = fluidEventRefusal(combatant, "delay", { times: 1 });
       return refuse(why || loc`${combatant.name} cannot Delay any lower this round.`);
     }
+    const reachable = later.filter(other => other.initiative > floor);
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
@@ -1412,9 +1413,10 @@ export async function delayCombatant(combatant, counts = null) {
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
-            later.length
-              ? `<p class="hint">${esc(loc`Still to act this round: ${later.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
+            // Only those a Delay can still fall behind: one below the floor is out of reach.
+            reachable.length
+              ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${other.name} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""
           }`
         )
@@ -1424,6 +1426,7 @@ export async function delayCombatant(combatant, counts = null) {
           return loc`Enter the Count to act on, from ${floor} to ${now - 1}.`;
         const steps = stepsFor(values);
         if (!Number.isSafeInteger(steps) || steps < 1) return loc`Choose a Count below ${now}.`;
+        if (Number(values.count) < floor) return loc`A Delay goes no lower than Count ${floor}.`;
         return fluidEventRefusal(combatant, "delay", { times: steps });
       }
     });

@@ -360,6 +360,12 @@ export const ActorAttackRolls = Base =>
       }
       // Cover Fire and Suppressive Fire, chosen in the attack dialog, take the action without an attack check.
       if (options.fireAction === "coverFire" || options.fireAction === "suppressiveFire") {
+        // Both take a full action: refused before any shots are spent when less is left of the player's own turn.
+        if (Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft < 2) {
+          return refuseStep(
+            loc`${options.fireAction === "coverFire" ? loc`Cover Fire` : loc`Suppressive Fire`} takes a full action, and less is left this turn. End your turn, or ask the GC.`
+          );
+        }
         const left = weaponShotsLeft(item),
           fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
         return options.fireAction === "coverFire" ? coverFire(this, item, fire) : suppressiveFire(this, item, fire);

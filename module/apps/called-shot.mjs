@@ -156,11 +156,7 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     );
   }
 });
-globalThis.Hooks?.on?.("updateToken", (token, changed, _options, userId) => {
-  if (userId !== globalThis.game?.user?.id || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;
-  const actor = token.actor;
-  if (actor?.isOwner && actor.getFlag?.("spycraft2", "aim")) actor.unsetFlag("spycraft2", "aim").catch(() => null);
-});
+// The aimer moving does not end Aim (p.356): only the target moving more than 5 ft. does.
 
 // Card buttons that wait on a GC (a player's Count change) say so while none is connected: a GC joining or leaving
 // redraws the system's cards drawn in the log, so those buttons follow at once.
