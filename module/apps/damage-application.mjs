@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -475,7 +476,8 @@ export async function settleAttackResolution(
     } catch {
       /* supplied by another source: left for the GC */
     }
-  if (npcDefenseReviewId) await message.update({ "flags.spycraft2.-=npcDefensePending": null });
+  if (npcDefenseReviewId)
+    await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]));
   if (completingCover) await message.update({ "flags.spycraft2.coverInterception.state": "complete" });
   return resolution;
 }

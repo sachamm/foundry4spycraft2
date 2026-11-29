@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * Requests a player's client hands to the GC's.
  *
@@ -333,7 +334,7 @@ registerRelay("unmarkDamage", {
     const target = typeof entry.targetUuid === "string" ? await fromUuid(entry.targetUuid) : null;
     if (!user.isGM && !target?.testUserPermission?.(user, "OWNER"))
       throw new Error(loc`Only the character's own player can clear that mark.`);
-    await message.update({ [`flags.spycraft2.damageAppliedBy.-=${entryId}`]: null });
+    await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.damageAppliedBy.${entryId}`)]));
     return true;
   }
 });
@@ -350,7 +351,7 @@ export async function unmarkDamage(message, entryId, { legacyTargetUuid = null }
     return rest ? message.update({ "flags.spycraft2.damageApplied": rest }) : false;
   }
   if (message.isAuthor || game.user.isGM)
-    return message.update({ [`flags.spycraft2.damageAppliedBy.-=${entryId}`]: null });
+    return message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.damageAppliedBy.${entryId}`)]));
   return askGC("unmarkDamage", { messageId: message.id, entryId });
 }
 

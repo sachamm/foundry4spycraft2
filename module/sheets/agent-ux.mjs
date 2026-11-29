@@ -246,7 +246,15 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
         control => !control.disabled
       );
   // An empty choice or an empty text field is where the step still needs an answer.
+  // Skill points go first where they still buy a rank: a class skill with room, then any skill with room.
+  const room = control => control.dataset?.full !== "true";
+  const skillField =
+    tab === "skills" && !exact
+      ? (candidates.find(control => room(control) && control.closest?.("tr")?.classList.contains("class-at-level")) ??
+        candidates.find(room))
+      : null;
   const field =
+    skillField ??
     candidates.find(control => control.tagName === "SELECT" && !control.value) ??
     candidates.find(
       control =>
