@@ -656,6 +656,21 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         });
         if (!go) return null;
       }
+      // A feat with no pick left to pay for it is asked about too, before the sheet has to flag the overspend.
+      const feats = this.actor.system.feats,
+        tree = feats?.trees?.[doc.system.tree];
+      const counts = !doc.system.granted && !["temporary", "virtual"].includes(doc.system.featKind);
+      if (counts && feats?.any && !(tree && tree.slots > tree.spent) && feats.any.remaining <= 0) {
+        const { systemDialog } = await import("./dialog-theme.mjs");
+        const go = await systemDialog.confirm({
+          window: { title: loc`No feat pick left` },
+          content: `<p>${foundry.utils.escapeHTML(loc`${this.actor.name} has no feat pick left for ${doc.name}.`)}</p><p>${loc`Add it anyway? The sheet will flag the extra feat until a pick is free or the GC allows it.`}</p>`,
+          yes: { label: loc`Add anyway` },
+          no: { label: loc`Cancel`, default: true },
+          rejectClose: false
+        });
+        if (!go) return null;
+      }
     }
     if (doc.type === "class") {
       const added = await this.actor.addClassLevel(doc);

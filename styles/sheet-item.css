@@ -42,6 +42,13 @@
   margin-right: 6px;
   white-space: nowrap;
 }
+/* Something the agent already has: a plain tag, so the state never rests on the add button's icon alone. */
+.spycraft2.browser li.owned .owned-tag {
+  color: var(--sc2-ink-muted);
+  border-color: currentColor;
+  margin-right: 6px;
+  white-space: nowrap;
+}
 /* Gear newer than the game clock's year, shown on request: the tag carries the state, as for unqualified rows. */
 .spycraft2.browser li.future .future-tag {
   color: var(--sc2-ink-muted);

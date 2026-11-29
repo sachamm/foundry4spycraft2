@@ -825,6 +825,8 @@ rollPipeline.register({
       return game.user?.isGM
         ? [{ label: loc`Review interrupted hazard`, run: () => reviewHazardResolution(actor, message) }]
         : null;
+    // Only someone who can update the card applies it: the GC, or the player who rolled it.
+    if (!game.user?.isGM && !message.isOwner) return null;
     return [{ label: loc`Apply this save's result`, run: () => resolveHazardSave(actor, message) }];
   }
 });

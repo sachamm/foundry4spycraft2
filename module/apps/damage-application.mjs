@@ -477,11 +477,14 @@ export async function settleAttackResolution(
       /* not in a started combat with a rolled Count: nothing to move */
     }
   // A successful attack ends its target's flat-footedness (p.342).
-  if (outcome.hit && target?.isOwner && target.statuses?.has("flat-footed"))
+  // A target the player does not own has it cleared by the GC's client, which checks the card's recorded hit.
+  if (outcome.hit && target?.statuses?.has("flat-footed"))
     try {
-      await setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+      if (target.isOwner)
+        await setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+      else if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
     } catch {
-      /* supplied by another source: left for the GC */
+      /* supplied by another source, or no GC to carry it: left for the GC */
     }
   if (npcDefenseReviewId)
     await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]));
@@ -512,6 +515,20 @@ async function resolveCoverAttack(message, attacker, options = {}) {
   }
   return settleAttackResolution(message, attacker, target, resolution, { coverReviewId: pending.id });
 }
+
+// A hit ends its target's flat-footedness (p.342): the GC's client clears it when the card records that hit.
+registerRelay("endFlatFooted", {
+  async run({ messageUuid }) {
+    const message = messageUuid ? await fromUuid(messageUuid) : null,
+      resolution = message?.flags?.spycraft2?.attackResolution;
+    if (!resolution?.hit || !resolution.targetUuid) throw new Error(loc`That attack card shows no hit.`);
+    const target = await fromUuid(resolution.targetUuid);
+    const actor = target?.actor ?? target;
+    if (!actor?.statuses?.has?.("flat-footed")) return false;
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+    return true;
+  }
+});
 
 registerRelay("resolveCoverAttack", {
   question: ({ messageId }, user) => loc`${user.name} asks the GC to resolve cover on attack ${messageId}.`,

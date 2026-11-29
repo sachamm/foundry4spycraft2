@@ -7,6 +7,7 @@
       <div class="row-main">
         <button type="button" data-action="select" class="name sc2-action sc2-text-action" data-sc2-display="text" aria-current="{{#if selected}}true{{else}}false{{/if}}">{{name}}</button>
         {{#unless qualified}}<span class="tag unqualified-tag">{{localize "SPYCRAFT.Browser.NotQualified"}}</span>{{/unless}}
+        {{#if owned}}{{#if ../actor}}<span class="tag owned-tag">{{localize "SPYCRAFT.Browser.OwnedTag"}}</span>{{/if}}{{/if}}
         {{#if future}}<span class="tag future-tag">{{localize "SPYCRAFT.Browser.NotYet"}}</span>{{/if}}
         {{#if gadget}}<span class="tag gadget-tag" data-tooltip="{{localize 'SPYCRAFT.Browser.GadgetHint'}}">{{gadget}}</span>{{/if}}
         <span class="muted">{{groupLabel}}{{#if extra}} · {{extra}}{{/if}}</span>
