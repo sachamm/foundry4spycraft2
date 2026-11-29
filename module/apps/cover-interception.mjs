@@ -257,6 +257,17 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
       rejectClose: false,
       render: (event, dialog) =>
         holdUntilValid(dialog?.element ?? event?.target, values => {
+          // A shot through the cover needs the damage left typed in: 0 is never assumed for it.
+          for (const row of originals)
+            if (
+              row.index > pending.basis.directHits &&
+              values[`result${row.index}`] === "penetrated" &&
+              String(values[`remaining${row.index}`] ?? "").trim() === ""
+            )
+              return loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`;
+          for (const row of originals)
+            if (row.index > pending.basis.directHits && !values[`result${row.index}`])
+              return loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`;
           if (values.confirmed !== true) return loc`Tick the box to confirm the saves were reviewed.`;
           try {
             const record = coverInterceptionPlan(pending.basis, rowsFrom(values), { id: pending.id, confirmed: true });
@@ -272,11 +283,11 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
-          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}" required><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? 0}" required /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
+          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${loc`Item/scenery Damage save DC ${damageSaveDC(row.originalDamage)} before any applicable damage reduction. Review AP, melee/hurled Strength, blast and critical failed-save adjustments (p.224).`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
         })
         .join(
           ""
-        )}<label><input name="confirmed" type="checkbox" required /> ${loc`I reviewed the saves and each original damage card; no replacement damage was rolled.`}</label></div>`
+        )}<label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the saves and each original damage card; no replacement damage was rolled.`}</label></div>`
     });
     if (!input) return null;
   }
