@@ -2238,14 +2238,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // On a player's own turn an attack needs the time for it: refused before any dialog, with the GC free to allow it.
     const combat = this.actor.participatingCombat;
     if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid) {
-      const left = halfActionsLeft(combat.combatant);
-      const untrained = this.actor.weaponAttack?.(item)?.trained === false;
-      if (left < 1) {
+      // Only a turn with no time at all is refused here: whether the attack is trained can depend on the firing
+      // mode chosen in its dialog (indirect fire), so a full-action cost is checked once that is known.
+      if (halfActionsLeft(combat.combatant) < 1) {
         ui.notifications.info(loc`No half actions left this turn for an attack. End your turn, or ask the GC.`);
-        return null;
-      }
-      if (untrained && left < 2) {
-        ui.notifications.info(loc`An untrained attack takes a full action (p.352), and less is left this turn.`);
         return null;
       }
     }

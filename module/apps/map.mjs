@@ -160,6 +160,16 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
     // A token on another side is an opponent; next to one, the attacker is in melee.
     targetOpponent: target.document?.disposition !== attacker.document?.disposition,
+    // In melee: next to any opponent on the scene, whichever one this attack is aimed at.
+    engaged: canvas.tokens.placeables.some(
+      token =>
+        token !== attacker &&
+        !token.document.hidden &&
+        // A friendly and a hostile token are opponents; a neutral one is not.
+        token.document.disposition * attacker.document.disposition < 0 &&
+        !token.actor?.statuses?.has?.("dead") &&
+        adjacent(a, boxOf(token))
+    ),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
     targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
     // A melee attacker flanks only from within Reach; a ranged one from within CQB Range (p.341).
@@ -241,7 +251,7 @@ export function applyMeasurement(element, m) {
     ["targetProneNonAdjacent", m.targetProne === true && !m.adjacent],
     ["targetCrouchedNonAdjacent", m.targetCrouched === true && !m.adjacent],
     ["targetOpponentConfirmed", m.targetOpponent === true],
-    ["firingOutOfMelee", m.targetOpponent === true && m.adjacent === true]
+    ["firingOutOfMelee", m.engaged === true]
   ]) {
     const box = field(name);
     if (!box || (box.checked && box.dataset?.sc2Measured !== "true")) continue;
