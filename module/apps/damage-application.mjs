@@ -1438,8 +1438,11 @@ export async function applyDamage(message, options = {}) {
     // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
     const through = Number.isFinite(result?.net) ? result.net : landed,
       net = Number.isFinite(through) && through !== damage ? through : null,
-      appliedLabel =
-        net === null
+      // DR that stopped the hit leaves only a subdual bruise, which is not lethal damage after DR.
+      bruised = kind === "lethal" && (result?.stopped === true || result?.bruise > 0),
+      appliedLabel = bruised
+        ? loc`${damage} ${kind} damage stopped by DR (1 subdual bruise) applied to ${target.name}`
+        : net === null
           ? loc`${damage} ${kind} damage applied to ${target.name}`
           : loc`${damage} ${kind} damage (${net} after DR) applied to ${target.name}`;
     if (!failed) {

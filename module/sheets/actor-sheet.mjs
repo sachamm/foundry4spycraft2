@@ -185,7 +185,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { costsAction } from "../apps/gc/combat.mjs";
+import { costsAction, halfActionsLeft } from "../apps/gc/combat.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -289,6 +289,9 @@ const actorWorkflows = workflows =>
 function aimUnavailable(actor, combat) {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
+  // Aim is a half action; with none left a player cannot take it (the GC may still record one).
+  if (!globalThis.game?.user?.isGM && halfActionsLeft(combat.combatant) < 1)
+    return loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
