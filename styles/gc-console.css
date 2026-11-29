@@ -653,6 +653,13 @@
   color: var(--sc2-danger, #a3262f);
   background: var(--sc2-danger-tint, rgba(163, 38, 47, 0.08));
   border-inline-start: 3px solid currentColor;
+  /* Emptied, not removed, once the entry is put right: it keeps one line, so the buttons below never jump. */
+  min-height: calc(1lh + 8px);
+  box-sizing: border-box;
+}
+.sc2-dialog-refusal:empty {
+  background: none;
+  border-inline-start-color: transparent;
 }
 .gc-console-body .gc-checklist-next {
   display: flex;

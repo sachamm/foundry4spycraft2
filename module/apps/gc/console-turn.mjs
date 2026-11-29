@@ -2,6 +2,7 @@
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
+import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -715,9 +716,10 @@ export async function mobAttackDialog(combat, key = null) {
   // The GC's own targets come first; otherwise the standing agents.
   const targeted = new Set([...(game.user?.targets ?? [])].map(token => token.id));
   const gcPicks = foes.filter(combatant => targeted.has(combatant.token?.id ?? combatant.tokenId));
-  const likely = gcPicks.length
-    ? gcPicks
-    : foes.filter(combatant => combatant.actor.type === "agent" && !down(combatant));
+  // Never more starting ticks than there are attackers: the form would refuse its own defaults.
+  const likely = (
+    gcPicks.length ? gcPicks : foes.filter(combatant => combatant.actor.type === "agent" && !down(combatant))
+  ).slice(0, attackers.length);
   const weaponLabel = weapon =>
     weapon.without.length
       ? loc`${weapon.name} (${weapon.items.size} of ${attackers.length}; not ${weapon.without.map(member => member.name).join(", ")})`
@@ -728,7 +730,7 @@ export async function mobAttackDialog(combat, key = null) {
       picked = foes.filter(combatant => targetIds.includes(combatant.id));
     if (!picked.length) return loc`Tick at least one target.`;
     return shareTargets(armed, picked)
-      .map(([attacker, target]) => loc`${attacker.name} → ${target.name}`)
+      .map(([attacker, target]) => loc`${combatantName(attacker)} → ${combatantName(target)}`)
       .join(", ");
   };
   const melee = weapon => weapon && !cqbRanged(weapon);
@@ -741,7 +743,7 @@ export async function mobAttackDialog(combat, key = null) {
       <fieldset><legend>${loc`Targets`}</legend>${foes
         .map(
           combatant =>
-            `<label><input type="checkbox" name="target-${combatant.id}"${likely.includes(combatant) ? " checked" : ""} /> ${esc(combatant.name)}</label>`
+            `<label><input type="checkbox" name="target-${combatant.id}"${likely.includes(combatant) ? " checked" : ""} /> ${esc(combatantName(combatant))}</label>`
         )
         .join("")}</fieldset>
       <p class="gc-note" data-mob-pairing aria-live="polite">${esc(
