@@ -1168,7 +1168,26 @@ export async function applyDamage(message, options = {}) {
       reachable = uuid => gcHere || game.user?.isGM || ordered.find(a => a.uuid === uuid)?.isOwner === true,
       // A target this card already damaged is not chosen again for "Apply to another target".
       done = new Set(applied.map(entry => entry?.targetUuid)),
-      selected = named && named !== roller && reachable(named) && !done.has(named) ? named : "";
+      // After a cover review only the protected target and the character recorded as cover can take this card's
+      // damage: the others are listed but switched off, rather than refused once the dialog has closed.
+      coverRefusal = uuid => {
+        if (!attack?.coverAwaiting) return "";
+        try {
+          coverDamageDelivery(attack, message.uuid, rolled, uuid);
+          return "";
+        } catch (error) {
+          return error.message || loc`Not a target of this cover review`;
+        }
+      },
+      coverAllowed = uuid => !coverRefusal(uuid),
+      // The character recorded as cover is the likelier next target once the protected one has had its share.
+      coverContact = attack?.coverAwaiting?.criticalActorUuid ?? "",
+      preferred =
+        coverProtected && done.has(coverProtected) && coverContact && !done.has(coverContact) ? coverContact : named,
+      selected =
+        preferred && preferred !== roller && reachable(preferred) && !done.has(preferred) && coverAllowed(preferred)
+          ? preferred
+          : "";
     // The miss warning follows the chosen target, so it is worked out for each one offered.
     const missNotes = {};
     for (const actor of ordered)
@@ -1222,12 +1241,15 @@ export async function applyDamage(message, options = {}) {
         ordered,
         selected,
         actor =>
-          actor.isOwner
-            ? targetLabel(actor)
-            : gcHere
-              ? loc`${targetLabel(actor)} (sent to the GC)`
-              : loc`${targetLabel(actor)} (needs the GC online)`,
-        actor => !actor.isOwner && !gcHere
+          attack?.coverAwaiting && !coverAllowed(actor.uuid)
+            ? loc`${targetLabel(actor)} (not part of this cover review)`
+            : actor.isOwner || game.user?.isGM
+              ? targetLabel(actor)
+              : gcHere
+                ? loc`${targetLabel(actor)} (sent to the GC)`
+                : loc`${targetLabel(actor)} (needs the GC online)`,
+        actor =>
+          (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
       )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${coverDefault}" required /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
