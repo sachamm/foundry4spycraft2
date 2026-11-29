@@ -10886,6 +10886,7 @@
    "ThisFeintSourceIsAlreadyRecorded_17bmde8": "This Feint source is already recorded with a different outcome.",
    "ThisFinalAttackIsBlocked_0lysw41": "This final attack is blocked.",
    "ThisFinalAttackIsLegalNow_022q7l4": "This final attack is legal now",
+   "ThisFireActionTakesAFull_0fhcmza": "This fire action takes a full action, and less is left this turn. Choose one attack, end your turn, or ask the GC.",
    "ThisFireHasNowDoneDamage_1yybfsr": "This fire has now done {0} damage: make the Fortitude save (DC {1}) against scarring from the sheet.",
    "ThisFireSScarringRollNeeds_01nx8zs": "This fire's scarring roll needs GC review. Keep its dice and outcome before continuing.",
    "ThisFixedComponentIsSeparateFrom_0r75u42": "This fixed component is separate from the weapon damage roll and cannot be boosted with action dice.",

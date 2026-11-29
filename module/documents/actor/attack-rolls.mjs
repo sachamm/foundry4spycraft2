@@ -310,6 +310,14 @@ export const ActorAttackRolls = Base =>
                   if (flank.blocked) return flank.reason;
                 }
                 const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                // A full-action fire (Autofire, Strafe, Cover Fire, Suppressive Fire) with less left of the player's
+                // own turn is said here, choices kept, rather than after the dialog has closed.
+                if (
+                  Number.isFinite(options.turnHalfActionsLeft) &&
+                  options.turnHalfActionsLeft < 2 &&
+                  attackActionCost({ fireAction: read?.fireAction }) === "full"
+                )
+                  return loc`This fire action takes a full action, and less is left this turn. Choose one attack, end your turn, or ask the GC.`;
                 // A fire action the roll would refuse (no volley count, too few shots) is said here, choices kept.
                 if (read?.fireAction && !["coverFire", "suppressiveFire"].includes(read.fireAction)) {
                   const ammunition = weaponAmmunition(item);
