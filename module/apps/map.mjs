@@ -170,6 +170,15 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         !token.actor?.statuses?.has?.("dead") &&
         adjacent(a, boxOf(token))
     ),
+    // The target is in melee when an opponent of its own stands next to it, the attacker included (p.328).
+    targetEngaged: canvas.tokens.placeables.some(
+      token =>
+        token !== target &&
+        !token.document.hidden &&
+        token.document.disposition * target.document.disposition < 0 &&
+        !token.actor?.statuses?.has?.("dead") &&
+        adjacent(boxOf(token), t)
+    ),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
     targetCrouched: ["crouched", "crouching"].some(id => target.actor?.statuses?.has?.(id)),
     // A melee attacker flanks only from within Reach; a ranged one from within CQB Range (p.341).
@@ -224,6 +233,11 @@ export function measurementLine(m) {
     m.adjacent ? loc`adjacent` : loc`not adjacent`,
     m.flanked ? loc`flanking with ${m.flankers.join(", ")}` : loc`not flanking`,
     COVER_LABEL[m.coverId](),
+    // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
+    ...(m.engaged ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`] : []),
+    ...(m.targetEngaged && !m.adjacent
+      ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
+      : []),
     ...(m.inLine?.length
       ? [loc`in the line of fire: ${m.inLine.join(", ")} (the GC rules on cover from characters)`]
       : [])
@@ -251,7 +265,8 @@ export function applyMeasurement(element, m) {
     ["targetProneNonAdjacent", m.targetProne === true && !m.adjacent],
     ["targetCrouchedNonAdjacent", m.targetCrouched === true && !m.adjacent],
     ["targetOpponentConfirmed", m.targetOpponent === true],
-    ["firingOutOfMelee", m.engaged === true]
+    ["firingOutOfMelee", m.engaged === true],
+    ["firingIntoMelee", m.targetEngaged === true]
   ]) {
     const box = field(name);
     if (!box || (box.checked && box.dataset?.sc2Measured !== "true")) continue;

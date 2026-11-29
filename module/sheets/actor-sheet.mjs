@@ -632,14 +632,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             return null;
           }
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const targetActor = [...(game.user?.targets ?? [])][0]?.actor;
+          const targetToken = [...(game.user?.targets ?? [])][0];
+          const targetActor = targetToken?.actor;
           const targetUuid = targetActor?.uuid;
           const targetName = targetActor?.name ?? "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
-            targetUuid: targetUuid || null
+            targetUuid: targetUuid || null,
+            // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.356).
+            targetAt: targetToken?.document ? { x: targetToken.document.x, y: targetToken.document.y } : null
           });
           ui.notifications.info(
             targetName

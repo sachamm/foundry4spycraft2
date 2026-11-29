@@ -94,7 +94,30 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   const aim = actor?.getFlag?.("spycraft2", "aim"),
     target = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || "";
   if (!aim || !actor.isOwner || !target || aim.targetUuid) return;
-  await actor.setFlag("spycraft2", "aim", { ...aim, targetUuid: target }).catch(() => null);
+  const token = globalThis.fromUuidSync?.(target)?.getActiveTokens?.()?.[0]?.document;
+  await actor
+    .setFlag("spycraft2", "aim", { ...aim, targetUuid: target, targetAt: token ? { x: token.x, y: token.y } : null })
+    .catch(() => null);
+});
+// The target moving more than 5 ft. from where it stood ends the Aim (p.356).
+globalThis.Hooks?.on?.("updateToken", (token, changed) => {
+  const moved = token.actor?.uuid;
+  if (!moved || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;
+  const grid = token.parent?.grid ?? globalThis.canvas?.grid;
+  const size = grid?.size || 100,
+    feet = grid?.distance || 5;
+  for (const actor of globalThis.game?.actors ?? []) {
+    const aim = actor.isOwner ? actor.getFlag?.("spycraft2", "aim") : null;
+    if (!aim?.targetAt || aim.targetUuid !== moved) continue;
+    // One client writes: a player who owns the aimer, or the GC when none is connected.
+    if (globalThis.game.user.isGM && actor.hasPlayerOwner && actor.activeOwner && !actor.activeOwner.isGM) continue;
+    const distance = (Math.hypot(token.x - aim.targetAt.x, token.y - aim.targetAt.y) / size) * feet;
+    if (distance <= 5) continue;
+    actor.unsetFlag("spycraft2", "aim").catch(() => null);
+    globalThis.ui?.notifications?.info?.(
+      loc`${actor.name}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
+    );
+  }
 });
 globalThis.Hooks?.on?.("updateToken", (token, changed, _options, userId) => {
   if (userId !== globalThis.game?.user?.id || !("x" in (changed ?? {}) || "y" in (changed ?? {}))) return;

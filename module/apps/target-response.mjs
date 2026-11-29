@@ -16,7 +16,7 @@ import {
 } from "./damage-application.mjs";
 import { loc } from "../i18n.mjs";
 import { coverBetween } from "./map.mjs";
-import { askGC } from "./gc-relay.mjs";
+import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
@@ -38,11 +38,11 @@ export async function reportIncomingDefense(message, target, plan) {
     // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
     ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {})
   };
+  // The result window already says where the Defense went, or that with no GC it must be told; a toast is only for
+  // a request that failed some other way.
+  if (!globalThis.game?.user?.isGM && !gcAvailable()) return plan;
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
-    globalThis.ui?.notifications?.info(
-      loc`${target.name}'s Defense ${plan.total} is on the attack card for the attacker.`
-    );
   } catch (error) {
     globalThis.ui?.notifications?.warn(loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`);
   }

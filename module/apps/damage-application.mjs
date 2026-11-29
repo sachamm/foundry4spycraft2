@@ -2090,3 +2090,13 @@ globalThis.Hooks?.once?.("canvasReady", () => {
     if (message?.flags?.spycraft2) globalThis.ui?.chat?.updateMessage?.(message);
   }
 });
+
+// A damage card counts against its attack card's hits: the attack card is drawn again, so its button moves on to the
+// next hit (or goes) as soon as the damage card posts.
+globalThis.Hooks?.on?.("createChatMessage", message => {
+  const source = message?.flags?.spycraft2?.checkKind === "damage" && message.flags.spycraft2.sourceAttack?.uuid;
+  if (!source) return;
+  const id = String(source).split(".").pop();
+  const attack = globalThis.game?.messages?.get?.(id);
+  if (attack) globalThis.ui?.chat?.updateMessage?.(attack);
+});
