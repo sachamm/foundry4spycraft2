@@ -1659,7 +1659,7 @@ export function trackerMenuEntries() {
       rowCombatant(li)?.parent?.started === true && rowCombatant(li)?.parent?.combatant?.id === rowCombatant(li)?.id,
     canPay = need => li =>
       mine(li) && (acting(li) ? halfActionsLeft(rowCombatant(li)) >= need : !hasActed(rowCombatant(li))),
-    canDelay = li => started(li) && !delayUnavailable(rowCombatant(li));
+    canDelay = li => started(li) && acting(li) && !delayUnavailable(rowCombatant(li));
   const entry = (label, icon, visible, run) => ({
     label,
     icon: `fa-solid ${icon}`,
