@@ -83,15 +83,23 @@ export function installFocusReturn(doc = globalThis.document) {
   );
   // A redraw that takes the focused control away (a sheet, card or the GC Console drawn again after a press) hands the
   // focus to its new copy on the same row, else the same action in that window or card, never the page body.
+  // Never into a typing field, and never once another window has opened meanwhile: keys typed as a browser or
+  // dialog opens would land in the old field and overwrite it.
+  let windowsOpened = 0;
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (options?.isFirstRender) windowsOpened++;
+  });
   doc.addEventListener(
     "focusout",
     event => {
       const element = event.target;
       if (event.relatedTarget || !element || element === doc.body || inDialog(element)) return;
+      if (element.matches?.('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="button"])')) return;
       const record = describe(element);
       if (!record) return;
+      const opened = windowsOpened;
       setTimeout(() => {
-        if (!element.isConnected) restore(record, doc);
+        if (!element.isConnected && windowsOpened === opened) restore(record, doc);
       }, 0);
     },
     true
