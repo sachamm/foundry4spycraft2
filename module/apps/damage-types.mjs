@@ -275,6 +275,18 @@ export async function sufferTypedDamage(actor, preset = {}) {
     input = await systemDialog.input({
       window: { title: loc`Other damage types` },
       rejectClose: false,
+      // Only the fields the chosen type uses are shown.
+      render: (_event, dialog) => {
+        const root = dialog?.element,
+          select = root?.querySelector?.('select[name="type"]');
+        if (!select) return;
+        const show = () => {
+          for (const label of root.querySelectorAll("[data-for-types]"))
+            label.hidden = !label.dataset.forTypes.split(" ").includes(select.value);
+        };
+        select.addEventListener("change", show);
+        show();
+      },
       ok: { label: loc`Apply` },
       content: `<div class="spycraft2-roll-options">
         <label>${loc`Damage type`} <select name="type">${mark(
@@ -287,22 +299,24 @@ export async function sufferTypedDamage(actor, preset = {}) {
           known.type
         )}</select></label>
         <label>${loc`Damage rolled (bang and flash: the damage in the character's square, which is the DC)`} <input type="number" name="amount" min="0" step="1" value="${Number.isFinite(known.amount) ? known.amount : ""}" /></label>
-        <label>${loc`Damage reduction left after armor-piercing (acid, collision, explosive, laser)`} <input type="number" name="reduction" min="0" step="1" value="${Number.isFinite(known.reduction) ? known.reduction : 0}" /></label>
-        <label>${loc`Armor worn (acid, heat)`} <select name="armor">${mark(options(ARMORS()), known.armor)}</select></label>
-        <label>${loc`Acid: DR remaining without worn armor, after armor-piercing`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${Number.isSafeInteger(known.unarmoredReduction) ? known.unarmoredReduction : ""}" /></label>
-        <label>${loc`Acid: original armor-piercing value`} <input type="number" name="armorPiercing" min="1" step="1" value="${Number.isSafeInteger(known.armorPiercing) ? Math.max(1, known.armorPiercing) : 1}" /></label>
-        <label>${loc`Acid: half actions given up next Count to shed armor or an item (+1 each)`} <input type="number" name="halfActions" min="0" max="2" step="1" value="0" /></label>
-        <label><input type="checkbox" name="removeArmor" /> ${loc`Acid: those actions remove the worn armor`}</label>
-        <label>${loc`Explosive: moved during the last Count`} <select name="moved">${options([
-          ["none", loc`No`],
-          ["half", loc`Half action move (+4)`],
-          ["full", loc`Full action move (+8)`]
-        ])}</select></label>
-        <label><input type="checkbox" name="cannotMove" /> ${loc`Explosive: cannot move out of the increment`}</label>
-        <label><input type="checkbox" name="halfCover" /> ${loc`Explosive: at least half cover from the blast`}</label>
-        <label><input type="checkbox" name="firstRound" checked /> ${loc`Vacuum: first round (a Fortitude save halves it)`}</label>
-        <label>${loc`Cold or heat: temperature (°F)`} <input type="number" name="temperature" step="1" /></label>
-        <label>${loc`Cold or heat: in`} <select name="medium">${options([
+        <label data-for-types="acid collision explosive laser">${loc`Damage reduction left after armor-piercing (acid, collision, explosive, laser)`} <input type="number" name="reduction" min="0" step="1" value="${Number.isFinite(known.reduction) ? known.reduction : 0}" /></label>
+        <label data-for-types="acid heat">${loc`Armor worn (acid, heat)`} <select name="armor">${mark(options(ARMORS()), known.armor)}</select></label>
+        <label data-for-types="acid">${loc`Acid: DR remaining without worn armor, after armor-piercing`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${Number.isSafeInteger(known.unarmoredReduction) ? known.unarmoredReduction : ""}" /></label>
+        <label data-for-types="acid">${loc`Acid: original armor-piercing value`} <input type="number" name="armorPiercing" min="1" step="1" value="${Number.isSafeInteger(known.armorPiercing) ? Math.max(1, known.armorPiercing) : 1}" /></label>
+        <label data-for-types="acid">${loc`Acid: half actions given up next Count to shed armor or an item (+1 each)`} <input type="number" name="halfActions" min="0" max="2" step="1" value="0" /></label>
+        <label data-for-types="acid"><input type="checkbox" name="removeArmor" /> ${loc`Acid: those actions remove the worn armor`}</label>
+        <label data-for-types="explosive">${loc`Explosive: moved during the last Count`} <select name="moved">${options(
+          [
+            ["none", loc`No`],
+            ["half", loc`Half action move (+4)`],
+            ["full", loc`Full action move (+8)`]
+          ]
+        )}</select></label>
+        <label data-for-types="explosive"><input type="checkbox" name="cannotMove" /> ${loc`Explosive: cannot move out of the increment`}</label>
+        <label data-for-types="explosive"><input type="checkbox" name="halfCover" /> ${loc`Explosive: at least half cover from the blast`}</label>
+        <label data-for-types="vacuum"><input type="checkbox" name="firstRound" checked /> ${loc`Vacuum: first round (a Fortitude save halves it)`}</label>
+        <label data-for-types="cold heat">${loc`Cold or heat: temperature (°F)`} <input type="number" name="temperature" step="1" /></label>
+        <label data-for-types="cold heat">${loc`Cold or heat: in`} <select name="medium">${options([
           ["air", loc`Air`],
           ["liquid", loc`Liquid`]
         ])}</select></label>
