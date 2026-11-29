@@ -80,16 +80,27 @@ const announcedCard = (within = 60000) =>
 function openDialog() {
   const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
   if (!DialogV2) return null;
-  for (const app of globalThis.foundry.applications.instances?.values?.() ?? [])
-    if (app instanceof DialogV2 && app.rendered) return app;
-  return null;
+  const open = [...(globalThis.foundry.applications.instances?.values?.() ?? [])].filter(
+    app => app instanceof DialogV2 && app.rendered
+  );
+  // The dialog being worked in, else the one on top.
+  const active = globalThis.document?.activeElement;
+  return (
+    open.find(app => app.element?.contains?.(active)) ??
+    open.sort((a, b) => (Number(b.position?.zIndex) || 0) - (Number(a.position?.zIndex) || 0))[0] ??
+    null
+  );
 }
 
 export function pressNextStep(selector) {
   const waiting = openDialog();
   if (waiting) {
     waiting.bringToFront?.();
-    waiting.element?.querySelector?.("input, select, textarea, button")?.focus?.();
+    // Focus already in the dialog stays where it is; otherwise its first field takes it.
+    if (!waiting.element?.contains?.(globalThis.document?.activeElement))
+      waiting.element
+        ?.querySelector?.("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
+        ?.focus?.();
     ui.notifications.info(loc`Finish or close the open dialog first.`);
     return true;
   }
@@ -160,6 +171,16 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
     // Only the newest card about this combatant: an older card's step, still live after its damage card was
     // settled, is never pressed a second time from here.
     const cards = [...(root.querySelectorAll?.("[data-message-id]") ?? [])].filter(about).reverse().slice(0, 1);
+    // A damage card that is done hands on to its attack card, which may have another hit to roll.
+    const newest = cards[0] && globalThis.game?.messages?.get?.(cards[0].dataset?.messageId);
+    const source = newest?.flags?.spycraft2?.checkKind === "damage" ? newest.flags.spycraft2.sourceAttack?.uuid : null;
+    const attackCard = source
+      ? [...(root.querySelectorAll?.("[data-message-id]") ?? [])].find(
+          card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.uuid === source
+        )
+      : null;
+    if (attackCard && cards[0] && ![...cards[0].querySelectorAll(selector)].some(button => !button.disabled))
+      cards.push(attackCard);
     for (const card of cards) {
       const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
       if (!button) continue;

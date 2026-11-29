@@ -78,7 +78,14 @@ export async function setConditionStatus(
         updates.map(row => ({ _id: row.effect.id, statuses: row.after }))
       );
     for (const data of removed) {
-      await actor.deleteEmbeddedDocuments("ActiveEffect", [data._id]);
+      // An effect already gone (removed by another client a moment before) is what was wanted.
+      if (actor.effects?.has?.(data._id) === false) continue;
+      try {
+        await actor.deleteEmbeddedDocuments("ActiveEffect", [data._id]);
+      } catch (error) {
+        if (!/does not exist/.test(String(error?.message ?? error))) throw error;
+        continue;
+      }
       deleted.push(data);
     }
     if ([...ids].some(key => actor.statuses?.has(key)))

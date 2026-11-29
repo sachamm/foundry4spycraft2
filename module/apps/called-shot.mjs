@@ -35,10 +35,21 @@ rollPipeline.register({
         ...(away ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` } : {}),
         run: () => {
           sentCalledShots.add(message.id);
-          return shiftCount(message, actor, -called.countCost, "calledShotCount", "Called Shot").catch(error => {
+          // A review cancelled, or nothing sent, leaves the button to press again.
+          const reopen = () => {
             sentCalledShots.delete(message.id);
-            throw error;
-          });
+            globalThis.ui?.chat?.updateMessage?.(message);
+          };
+          return shiftCount(message, actor, -called.countCost, "calledShotCount", "Called Shot").then(
+            result => {
+              if (!result) reopen();
+              return result;
+            },
+            error => {
+              reopen();
+              throw error;
+            }
+          );
         }
       }
     ];

@@ -1,3 +1,4 @@
+import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -172,7 +173,7 @@ export function hazardsView(actor) {
 export async function writeHazards(actor, hazards) {
   // "==" replaces the hazards record whole (so ended contagions drop out) without touching the rest of `system`.
   // A non-recursive update would replace all of `system` and reset the character to defaults.
-  await actor.update({ "system.==hazards": hazards });
+  await actor.update(Object.fromEntries([replacementEntry("system.hazards", hazards)]));
 }
 
 /** Take lethal damage off vitality, then wounds, where the character tracks them. Returns what was lost. */

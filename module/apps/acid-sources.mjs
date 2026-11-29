@@ -1,3 +1,4 @@
+import { replacementEntry } from "../rules/record-patch.mjs";
 import { hazardState } from "../rules/hazards.mjs";
 import {
   acidInjuryDue,
@@ -13,7 +14,7 @@ import { esc } from "../html.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { postUndo } from "./undo.mjs";
 
-const write = (actor, hazards) => actor.update({ "system.==hazards": hazards });
+const write = (actor, hazards) => actor.update(Object.fromEntries([replacementEntry("system.hazards", hazards)]));
 
 /** Reserve the attack's original injury roll before any dice, including after the acid was washed away. */
 export async function rollAcidSourceInjury(actor, id) {

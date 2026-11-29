@@ -564,7 +564,34 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   }, 400);
 }
 
+/**
+ * Dismissed hover help is hidden at once. Foundry fades it out, and a fade that does not run (the page in the
+ * background) leaves it standing over other windows; showing it again lifts the hiding.
+ */
+export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
+  if (!manager || manager._sc2Hiding) return false;
+  manager._sc2Hiding = true;
+  const panel = () => manager.tooltip ?? globalThis.document?.getElementById?.("tooltip");
+  const { activate, deactivate } = manager;
+  if (typeof activate !== "function" || typeof deactivate !== "function") return false;
+  manager.activate = function (...args) {
+    const result = activate.apply(this, args);
+    // Lifted after Foundry's own work, which may dismiss the last help first.
+    const element = panel();
+    if (element?.style) element.style.visibility = "";
+    return result;
+  };
+  manager.deactivate = function (...args) {
+    const result = deactivate.apply(this, args);
+    const element = panel();
+    if (element?.style) element.style.visibility = "hidden";
+    return result;
+  };
+  return true;
+}
+
 export function installUITooltipHooks() {
+  globalThis.Hooks?.once?.("ready", () => hideDismissedTooltips());
   dismissTooltipOnPress();
   dismissStaleTooltips();
   const render = app => {

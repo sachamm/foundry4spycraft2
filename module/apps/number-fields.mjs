@@ -1,3 +1,4 @@
+import { loc } from "../i18n.mjs";
 /**
  * Number boxes on the system's sheets and dialogs.
  *
@@ -59,6 +60,30 @@ export function installNumberFieldHooks(doc = globalThis.document) {
         if (doc.activeElement === clicked) clicked.select?.();
       }
       clicked = null;
+    },
+    true
+  );
+  // A number past the box's range is said at once, rather than quietly changed by the save.
+  doc.addEventListener(
+    "change",
+    event => {
+      const box = numberBox(event.target);
+      // A dialog says what it will not take in its own alert line.
+      if (!box || box.value === "" || box.closest(".sc2-dialog, dialog, .application.dialog")) return;
+      const value = Number(box.value),
+        min = box.min === "" ? -Infinity : Number(box.min),
+        max = box.max === "" ? Infinity : Number(box.max);
+      if (!Number.isFinite(value) || (value >= min && value <= max)) return;
+      const name = box.getAttribute("aria-label") || box.closest("label")?.textContent?.trim() || "";
+      const range =
+        Number.isFinite(min) && Number.isFinite(max)
+          ? `${min} to ${max}`
+          : Number.isFinite(max)
+            ? `≤ ${max}`
+            : `≥ ${min}`;
+      globalThis.ui?.notifications?.warn?.(
+        name ? loc`${name}: ${value} is outside ${range}.` : loc`${value} is outside ${range} for this box.`
+      );
     },
     true
   );

@@ -675,7 +675,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   await card
                     .update({
                       content: foundry.utils.escapeHTML(
-                        loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                        targetName
+                          ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                          : loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
                       )
                     })
                     .catch(() => null);
@@ -697,6 +699,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         function () {
           // Total Defense is a full action (p.355): a player with less left this turn is told before the dialog opens.
           const combat = this.actor.participatingCombat;
+          if (!game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid !== this.actor.uuid) {
+            ui.notifications.info(loc`Total Defense is taken on your own turn.`);
+            return null;
+          }
           if (
             !game.user?.isGM &&
             combat?.started &&
@@ -1110,8 +1116,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const uses = actor.limitedUseStatus ?? [];
     // A new or unfinished character opens ready for building: Career Level 0, or setup reminders still open before
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
+    // An agent in a started fight is being played, whatever reminders are open.
     const played =
-      !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed;
+      !!actor.flags?.spycraft2?.sessionDiceReset ||
+      !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
+      !!actor.participatingCombat?.started;
     this._editMode ??= this.isEditable && (sys.level === 0 || (!played && buildSetupGuide(sys.todo).count > 0));
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
@@ -1977,7 +1986,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const primary = button.classList.contains("sc2-primary-action");
         const same = primary
           ? ".sc2-primary-action"
-          : ["tab", "order"]
+          : ["tab", "order", "field"]
               .filter(key => button.dataset[key] !== undefined)
               .map(key => `[data-${key}="${CSS.escape(button.dataset[key])}"]`)
               .join("");
@@ -2226,6 +2235,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static #onRollAttack(event, target) {
     const item = this._item(target);
+    // On a player's own turn an attack needs the time for it: refused before any dialog, with the GC free to allow it.
+    const combat = this.actor.participatingCombat;
+    if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid) {
+      // Only a turn with no time at all is refused here: whether the attack is trained can depend on the firing
+      // mode chosen in its dialog (indirect fire), so a full-action cost is checked once that is known.
+      if (halfActionsLeft(combat.combatant) < 1) {
+        ui.notifications.info(loc`No half actions left this turn for an attack. End your turn, or ask the GC.`);
+        return null;
+      }
+    }
     return this.actor.rollAttack(
       item,
       quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }
@@ -2261,6 +2280,30 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #onSetupTask(event, target) {
     if (!this.isEditable) return;
+    // Pressed while the field just typed in is still saving: the save may finish this step and redraw the sheet. The
+    // press then goes to what the button shows after the save, not to the step it showed before.
+    if (this._saving?.size) {
+      const primary = target.classList.contains("sc2-primary-action"),
+        { tab, order, field } = target.dataset;
+      await this.whenSaved();
+      const frame = () => new Promise(resolve => (globalThis.requestAnimationFrame ?? setTimeout)(resolve));
+      for (let tries = 0; tries < 10 && target.isConnected; tries++) await frame();
+      if (!target.isConnected) {
+        const same = primary
+          ? ".sc2-primary-action"
+          : [
+              tab !== undefined ? `[data-tab="${CSS.escape(tab)}"]` : "",
+              order !== undefined ? `[data-order="${CSS.escape(order)}"]` : "",
+              // One entry of a step (Fix Dexterity) is told from its siblings (Fix Strength) by its field.
+              field !== undefined ? `[data-field="${CSS.escape(field)}"]` : ""
+            ].join("");
+        const replacement =
+          (primary && this.element?.querySelector('.sheet-rail [data-action="setupTask"].sc2-primary-action')) ||
+          this.element?.querySelector(`[data-action="setupTask"]${same}`);
+        if (!replacement) return;
+        target = replacement;
+      }
+    }
     // A step that opens a browser leaves the focus to the browser's search box.
     await SpycraftAgentSheet.#onTodo.call(this, event, target, { focus: !target.dataset.type });
     if (target.dataset.type) return SpycraftAgentSheet.#onBrowse.call(this, event, target);

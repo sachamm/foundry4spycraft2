@@ -1,3 +1,4 @@
+import { replacementEntry } from "../rules/record-patch.mjs";
 import { hazardState } from "../rules/hazards.mjs";
 import { readFireSource, reviewFireSourcePlan } from "../rules/fire-sources.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -6,7 +7,7 @@ import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { same } from "../rules/equal.mjs";
 
-const write = (actor, hazards) => actor.update({ "system.==hazards": hazards });
+const write = (actor, hazards) => actor.update(Object.fromEntries([replacementEntry("system.hazards", hazards)]));
 
 /** One original scarring roll per fire, with its intent saved before any dice. */
 export async function rollFireSourceSave(actor, id) {

@@ -22,7 +22,8 @@ const requireGC = () => {
 
 export function interceptedBasis(message, attacker, resolution) {
   const check = checkOf(message);
-  if (!resolution.cover || !resolution.targetUuid) return null;
+  // Resolved with no cover (grade None): nothing stands in the way, so no cover can be struck.
+  if (!resolution.cover || !resolution.targetUuid || !(Number(resolution.cover.grade) > 0)) return null;
   const basis = coverInterceptionBasis(check, {
     attackUuid: message.uuid,
     targetUuid: resolution.targetUuid,

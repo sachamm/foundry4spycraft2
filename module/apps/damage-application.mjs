@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -475,7 +476,8 @@ export async function settleAttackResolution(
     } catch {
       /* supplied by another source: left for the GC */
     }
-  if (npcDefenseReviewId) await message.update({ "flags.spycraft2.-=npcDefensePending": null });
+  if (npcDefenseReviewId)
+    await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]));
   if (completingCover) await message.update({ "flags.spycraft2.coverInterception.state": "complete" });
   return resolution;
 }
@@ -524,15 +526,20 @@ export function coverOnResolution(value) {
 }
 
 /** ": hit" or ": miss" for an attack card's total against a Defense, or "" when it cannot be told yet. */
-export function standingAgainst(check, defense, attacker) {
+export function standingAgainst(check, defense, attacker, uncovered = null) {
   try {
-    const outcome = attackOutcome({
-      total: check.effectiveTotal,
-      defense,
-      fireAction: check.attackContext?.fireAction ?? null,
-      feats: attacker?.system?.activeFeatNames ?? []
-    });
-    return outcome.hit ? loc`: hit` : loc`: miss`;
+    const against = value =>
+      attackOutcome({
+        total: check.effectiveTotal,
+        defense: value,
+        fireAction: check.attackContext?.fireAction ?? null,
+        feats: attacker?.system?.activeFeatNames ?? []
+      });
+    const outcome = against(defense);
+    if (outcome.hit) return loc`: hit`;
+    // Short of the cover's bonus but past the Defense itself: the shot strikes the cover.
+    if (Number.isFinite(uncovered) && uncovered < defense && against(uncovered).hit) return loc`: hits the cover`;
+    return loc`: miss`;
   } catch {
     return "";
   }
@@ -707,7 +714,7 @@ rollPipeline.register({
             grade >= 4
               ? loc`Resolve vs Defense ${known.defense} + total cover`
               : bonus
-                ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                ? loc`Resolve vs Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
                 : loc`Resolve vs Defense ${known.defense}${standingAgainst(check, against, actor)}`;
         controls.push({
           // The viewer can already read this Defense, so the button says how the roll stands against it.
@@ -716,7 +723,7 @@ rollPipeline.register({
             grade >= 4
               ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
               : bonus
-                ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor)}`
+                ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense} +${bonus} cover${standingAgainst(check, against, actor, known.defense)}`
                 : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
           emphasis: "primary",
@@ -747,7 +754,7 @@ rollPipeline.register({
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
       if (rolled >= Math.max(1, resolution.hits || 1)) return controls.length ? controls : null;
       controls.push({
-        label: resolution.hits > 1 ? loc`Roll damage (one of ${resolution.hits} hits)` : loc`Roll damage`,
+        label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
         ...(rolled < Math.max(1, resolution.hits || 1) ? { emphasis: "primary" } : {}),
         run: () =>
@@ -1110,6 +1117,8 @@ export async function applyDamage(message, options = {}) {
       position: { width: 560 },
       rejectClose: false,
       render: enhanceDamageDialog,
+      // Apply with no target keeps the dialog open and says so, rather than closing on a notice.
+      validate: values => (values.targetUuid ? "" : loc`Choose a target.`),
       ok: { label: loc`Apply` },
       content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(a => a.name).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid" required><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
         ordered,

@@ -274,6 +274,11 @@ globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
 });
 
 export function pendingDamageTarget(combatant) {
+  return pendingDamageCard(combatant)?.name ?? "";
+}
+
+/** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */
+export function pendingDamageCard(combatant) {
   const tokenId = combatant?.tokenId ?? combatant?.token?.id,
     actorId = combatant?.actor?.id;
   const about = message =>
@@ -289,9 +294,9 @@ export function pendingDamageTarget(combatant) {
     : sinceOthersActed(newestFirst, about, combatant);
   for (const card of cards) {
     const name = pendingOn(card);
-    if (name) return name;
+    if (name) return { card, name };
   }
-  return "";
+  return null;
 }
 
 /** True while one of this turn's attack cards still waits for its hit or miss (Resolve not pressed, not Finished). */
@@ -313,7 +318,12 @@ export function pendingAttackOf(combatant) {
   };
   if (
     cards.some(
-      card => live(card) && !card.flags.spycraft2.resolved && card.flags.spycraft2.attackResolution === undefined
+      card =>
+        live(card) &&
+        !card.flags.spycraft2.resolved &&
+        card.flags.spycraft2.attackResolution === undefined &&
+        // A miss confirmed by hand is an outcome too.
+        card.flags.spycraft2.successConfirmed !== false
     )
   )
     return "resolve";
@@ -323,7 +333,16 @@ export function pendingAttackOf(combatant) {
     const resolution = card.flags.spycraft2.attackResolution;
     // Only a weapon hit has damage to roll from its card (a pummel does not).
     const check = card.flags.spycraft2;
-    if (resolution?.hit !== true || !check.weaponUuid || check.attackContext?.pummel) return false;
+    // A card Finished by hand, or whose weapon is gone (it offers no Roll damage), has nothing left to roll here.
+    // A shot that struck the cover still rolls its damage against the cover.
+    if (
+      (resolution?.hit !== true && resolution?.hitsCover !== true) ||
+      check.resolved ||
+      !check.weaponUuid ||
+      check.attackContext?.pummel
+    )
+      return false;
+    if (!globalThis.fromUuidSync?.(check.weaponUuid)) return false;
     const actor = globalThis.fromUuidSync?.(card.flags.spycraft2.actorUuid ?? "") ?? combatant?.actor;
     let rolled = null;
     try {

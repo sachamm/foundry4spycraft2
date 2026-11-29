@@ -697,10 +697,11 @@ export const costsAction = (kind, handler, label = "") =>
   async function (event, target) {
     // A fixed cost is known before the action; one read from the result takes a half action at least. `label`
     // names the action on the pip it marks; an action that may cost nothing (no label) is not warned about.
-    const warned = label ? warnBeforeOverspend(this.actor, typeof kind === "string" ? ACTION_COST[kind] : 1) : false;
     const result = await handler.call(this, event, target);
     const spent = typeof kind === "function" ? kind(result) : kind;
     const name = typeof label === "function" ? label() : label;
+    // Only an action that went ahead is warned about: a refused one has said why already.
+    const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
     if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
     return result;
   };
