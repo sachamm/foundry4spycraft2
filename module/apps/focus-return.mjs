@@ -35,12 +35,15 @@ export function describe(element) {
   // A button on a row (a weapon, a contact) is told apart from its neighbours by the row it sits in.
   const row = element.dataset?.itemId === undefined ? element.parentElement?.closest?.("[data-item-id]") : null;
   const within = row ? `[data-item-id="${CSS.escape(row.dataset.itemId)}"] ` : "";
+  const loose = element.dataset?.action ? `[data-action="${CSS.escape(element.dataset.action)}"]` : "";
   return {
     element,
+    // Its place among the same controls: a row deleted from under it leaves the focus on the row now in that place.
+    index: loose ? [...app.querySelectorAll(loose)].indexOf(element) : -1,
     appId: card ? "" : app.id,
     messageId: card?.dataset?.messageId ?? "",
     exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
-    loose: element.dataset?.action ? `[data-action="${CSS.escape(element.dataset.action)}"]` : ""
+    loose
   };
 }
 
@@ -51,6 +54,13 @@ function containerOf(record, doc) {
     return cards.find(card => card.closest("#chat-log, .chat-log")) ?? cards[0] ?? null;
   }
   return doc.getElementById(record.appId);
+}
+
+/** The control of the same kind now at the recorded place, or the last one when the list got shorter. */
+function nearest(app, record) {
+  const all = [...app.querySelectorAll(record.loose)];
+  if (!all.length) return null;
+  return record.index >= 0 ? all[Math.min(record.index, all.length - 1)] : all[0];
 }
 
 export function restore(record, doc) {
@@ -65,7 +75,7 @@ export function restore(record, doc) {
   const usable = element => (element && !element.disabled && !element.closest?.("[hidden], [inert]") ? element : null);
   const target =
     (record.exact && usable(app.querySelector(record.exact))) ||
-    (record.loose && usable(app.querySelector(record.loose))) ||
+    (record.loose && usable(nearest(app, record))) ||
     app.querySelector(".window-content") ||
     (record.messageId ? app : null);
   if (!target) return;
