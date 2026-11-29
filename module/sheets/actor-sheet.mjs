@@ -158,7 +158,14 @@ import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
 import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
-import { nonLethalTotals, resolveQuickAttack, waitingHitDamage } from "../apps/damage-application.mjs";
+import {
+  nonLethalTotals,
+  resolveQuickAttack,
+  waitingHitDamage,
+  unresolvedAttackFor,
+  confirmDamageBeforeResolve,
+  confirmGiveUpThreat
+} from "../apps/damage-application.mjs";
 import { woundState } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
@@ -2334,18 +2341,29 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...turn
     });
   }
-  static #onRollDamage(event, target) {
+  static async #onRollDamage(event, target) {
     const item = this._item(target);
     // A hit still waiting for its damage takes this roll, so the attack card and End turn see it.
-    let hit = null;
+    let hit = null,
+      unresolved = null;
     try {
       hit = waitingHitDamage(this.actor, item);
+      if (!hit) unresolved = unresolvedAttackFor(this.actor, item);
     } catch {
       hit = null;
     }
+    // A roll ahead of the attack's own steps asks first, as the card does: it gives up an open threat, or it would not
+    // be linked to an attack still waiting for Resolve.
+    if (hit?.openThreat && !(await confirmGiveUpThreat())) return null;
+    if (unresolved && !(await confirmDamageBeforeResolve(unresolved))) return null;
     // The hit it answers is named, so a roll never joins an attack the player did not mean.
-    if (hit?.targetName) ui.notifications.info(loc`Damage for the hit on ${hit.targetName}.`);
-    const { targetName: _named, ...link } = hit ?? {};
+    if (hit?.targetName)
+      ui.notifications.info(
+        hit.cover
+          ? loc`Damage for the shot the cover took, protecting ${hit.targetName}. The GC reviews the cover next.`
+          : loc`Damage for the hit on ${hit.targetName}.`
+      );
+    const { targetName: _named, openThreat: _threat, cover: _cover, ...link } = hit ?? {};
     return this.actor.rollDamage(item, { ...(skipDialog(event) ? { quick: true } : {}), ...link });
   }
   static #onRollInitiative() {

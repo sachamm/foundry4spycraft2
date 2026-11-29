@@ -25,7 +25,7 @@ import {
 } from "../rules/combat-actions.mjs";
 import { parseAmmunitionCode } from "../rules/ammunition.mjs";
 import { grappleTrickLines } from "../rules/grapple-tricks.mjs";
-import { attackCharacterTargetChoices } from "./character-target.mjs";
+import { attackCharacterTargetChoices, observedAttackTargetChoices } from "./character-target.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import {
   spendWeaponShots,
@@ -163,13 +163,26 @@ export async function coverFire(actor, item, input = {}) {
     return refuse(loc`Cover Fire reaches half the weapon's maximum range: ${Math.floor(preview.maximumRange / 2)} ft.`);
   const shots = weaponHasUnlimitedAmmunition(item) ? null : whole(input.shotsRemaining);
   if (shots !== null && shots < COVER_FIRE.shots) return refuse(loc`Cover Fire takes 5 shots.`);
-  const targets = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid),
+  // In a fight the list holds the fight's characters and the map's targets, not every sheet in the world.
+  const fighting = new Set(
+    (game.combat?.started ? (game.combat.turns ?? []) : []).map(t => t.actor?.uuid).filter(Boolean)
+  );
+  for (const token of game.user?.targets ?? []) if (token.actor?.uuid) fighting.add(token.actor.uuid);
+  // The fight's opponents are listed even when the player cannot open their sheets, by the names the fight shows;
+  // a hidden combatant stays off the list for a player, as in the other target pickers.
+  const everyone = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid),
+    targets = fighting.size
+      ? observedAttackTargetChoices(actor).filter(row => fighting.has(row.uuid))
+      : everyone.map(a => ({ uuid: a.uuid, name: coverFireTargetLabel(a) })),
     targeted = [...(game.user?.targets ?? [])],
-    selected = targeted.length === 1 ? (targeted[0].actor?.uuid ?? "") : "";
+    // The attack dialog's own target comes first, then a single map target.
+    selected =
+      (input.targetActorUuid && targets.some(a => a.uuid === input.targetActorUuid) ? input.targetActorUuid : "") ||
+      (targeted.length === 1 ? (targeted[0].actor?.uuid ?? "") : "");
   const chosen = await systemDialog.input({
     window: { title: loc`Cover Fire` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(coverFireTargetLabel(a))}</option>`).join("")}</select></label></div>`
+    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label></div>`
   });
   if (!chosen) return null;
   const target = chosen.targetUuid ? await fromUuid(chosen.targetUuid) : null;

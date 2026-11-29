@@ -534,6 +534,7 @@
    "RestrictedFilter": "Filter restricted items",
    "RestrictedShown": "Restricted shown",
    "NotQualified": "Not qualified",
+   "OwnedTag": "On agent",
    "Added": "Added {name} to {actor}.",
    "AddEntry": "Add {name}",
    "AddLevelIn": "Add a level in {name}",

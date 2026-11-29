@@ -523,10 +523,36 @@ export function dismissTooltipOnPress(root = globalThis.document) {
   root?.addEventListener?.(
     "click",
     event => {
-      if (event.target?.closest?.("[data-tooltip], [data-tooltip-html]")) globalThis.game?.tooltip?.deactivate?.();
+      const control = event.target?.closest?.("[data-tooltip], [data-tooltip-html]");
+      if (!control) return;
+      // The pressed control raises no help again until the pointer has left it: the pointer resting there after the
+      // press would otherwise bring the help back over whatever the press opened.
+      pressedControl = control;
+      globalThis.game?.tooltip?.deactivate?.();
     },
     { capture: true, passive: true }
   );
+  const left = event => {
+    // Leaving the control or any part of it counts; moving between its own parts does not.
+    if (!pressedControl || !pressedControl.contains?.(event.target)) return;
+    if (event.relatedTarget && pressedControl.contains?.(event.relatedTarget)) return;
+    pressedControl = null;
+  };
+  root?.addEventListener?.("pointerout", left, { capture: true, passive: true });
+  root?.addEventListener?.("focusout", left, { capture: true, passive: true });
+}
+
+/** The control last pressed, which holds no help until the pointer leaves it. */
+let pressedControl = null;
+
+/** Whether help raised for this control waits: it was just pressed and the pointer has not left it. */
+export function suppressedAfterPress(anchor) {
+  if (!pressedControl || !anchor) return false;
+  if (pressedControl.isConnected === false) {
+    pressedControl = null;
+    return false;
+  }
+  return pressedControl === anchor || !!pressedControl.contains?.(anchor) || !!anchor.contains?.(pressedControl);
 }
 
 /**
@@ -603,6 +629,7 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   const { activate, deactivate } = manager;
   if (typeof activate !== "function" || typeof deactivate !== "function") return false;
   manager.activate = function (...args) {
+    if (suppressedAfterPress(args[0])) return undefined;
     const result = activate.apply(this, args);
     // The help as it was raised: a control whose help text changes under it (a fixed warning) drops the old one.
     const anchor = args[0];

@@ -642,14 +642,39 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // A feat whose prerequisites are not met is asked about before it goes on the sheet, not flagged afterwards.
     if (doc.type === "feat") {
-      const row = this.element?.querySelector?.(`.browser-list [data-uuid="${CSS.escape(doc.uuid)}"]`);
-      if (row?.classList.contains("unqualified")) {
-        const unmet = row.querySelector(".prereq")?.dataset.tooltip ?? "";
+      // Checked against the loaded feat and the agent as they are now, not against a row a redraw may have removed.
+      let check = { ok: true, unmet: [] };
+      try {
+        if (doc.system.prerequisites || this.filters.acquisitionSource)
+          check = this.actor.checkPrerequisites(doc.system.prerequisites, {
+            acquisitionSource: this.filters.acquisitionSource,
+            featTree: doc.system.tree
+          });
+      } catch {
+        check = { ok: true, unmet: [] };
+      }
+      if (!check.ok) {
+        const unmet = (check.unmet ?? []).join("; ");
         // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
         const { systemDialog } = await import("./dialog-theme.mjs");
         const go = await systemDialog.confirm({
           window: { title: loc`Prerequisites not met` },
           content: `<p>${foundry.utils.escapeHTML(unmet ? loc`${doc.name} needs: ${unmet}.` : loc`${doc.name}'s prerequisites are not met.`)}</p><p>${loc`Add it anyway? The sheet will flag it until they are met or the GC allows it.`}</p>`,
+          yes: { label: loc`Add anyway` },
+          no: { label: loc`Cancel`, default: true },
+          rejectClose: false
+        });
+        if (!go) return null;
+      }
+      // A feat with no pick left to pay for it is asked about too, before the sheet has to flag the overspend.
+      const feats = this.actor.system.feats,
+        tree = feats?.trees?.[doc.system.tree];
+      const counts = !doc.system.granted && !["temporary", "virtual"].includes(doc.system.featKind);
+      if (counts && feats?.any && !(tree && tree.slots > tree.spent) && feats.any.remaining <= 0) {
+        const { systemDialog } = await import("./dialog-theme.mjs");
+        const go = await systemDialog.confirm({
+          window: { title: loc`No feat pick left` },
+          content: `<p>${foundry.utils.escapeHTML(loc`${this.actor.name} has no feat pick left for ${doc.name}.`)}</p><p>${loc`Add it anyway? The sheet will flag the extra feat until a pick is free or the GC allows it.`}</p>`,
           yes: { label: loc`Add anyway` },
           no: { label: loc`Cancel`, default: true },
           rejectClose: false

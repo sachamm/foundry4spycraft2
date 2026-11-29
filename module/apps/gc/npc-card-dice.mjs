@@ -231,12 +231,23 @@ rollPipeline.register({
           emphasis: "quiet",
           run: () => actor.declineCritical(message)
         });
-      controls.unshift({
-        label: loc`Activate threat (GC dice)`,
-        placement: "card",
-        disabled: criticalRefusal(check, actor) || diceNotSetUp(),
-        run: () => gcActivateThreat(message, actor)
-      });
+      const refusal = criticalRefusal(check, actor) || diceNotSetUp();
+      let started = false;
+      try {
+        assertDamageNotStarted(actor, message, { allowCover: true });
+      } catch {
+        started = true;
+      }
+      // Damage already rolled has given the threat up: the press is not offered.
+      if (!started)
+        controls.unshift({
+          label: loc`Activate threat (GC dice)`,
+          placement: "card",
+          // Before its damage, an attack's threat is the card's next step, since rolling damage first gives it up.
+          ...(!refusal && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
+          ...(refusal ? { disabled: refusal } : {}),
+          run: () => gcActivateThreat(message, actor)
+        });
     }
     return controls.length ? controls : null;
   }
