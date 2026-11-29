@@ -29,8 +29,11 @@ export async function runChatAction(button, run) {
     sentToGC = true;
     if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
   };
-  const answered = (action, ok) => {
-    if (!ok) gcRefused = true;
+  let gcReason = "";
+  const answered = (action, ok, reason = "") => {
+    if (ok) return;
+    gcRefused = true;
+    gcReason ||= reason;
   };
   const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
   const answerHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relayAnswered", answered) : null;
@@ -42,12 +45,16 @@ export async function runChatAction(button, run) {
     // status line. Anything else ran to the end.
     if (!status?.isConnected) return;
     if (refusalCount() > refusedBefore) status.textContent = loc`Not done: ${lastRefusalMessage()}`;
-    else if (result === false) status.textContent = loc`Not done: see the notice.`;
+    else if (result === false) status.textContent = loc`Not done.`;
     else if (result === null) status.remove();
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
       status.textContent = loc`Done. The next step is on the new card below.`;
-    else if (sentToGC && gcRefused) status.textContent = loc`Not done: the GC's client did not carry out the request.`;
+    // A request the GC declined, or that could not reach the GC, is not done, even when the step went on without it.
+    else if (gcRefused)
+      status.textContent = gcReason
+        ? loc`Not done: ${gcReason}`
+        : loc`Not done: the GC's client did not carry out the request.`;
     else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.

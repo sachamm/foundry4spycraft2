@@ -204,7 +204,11 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   if (!handler) throw new Error(loc`The GC's client does not know this request.`);
   if (game.user.isGM) return handler.run(data, game.user);
   const gm = game.users.activeGM;
-  if (!gm) throw new Error(loc`No GC is connected to do this. Ask again when the GC is here.`);
+  if (!gm) {
+    const reason = loc`No GC is connected to do this. Ask again when the GC is here.`;
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason);
+    throw new Error(reason);
+  }
   // Foundry lets a player send a request to another user only with the "Query users" permission.
   if (globalThis.CONST?.USER_PERMISSIONS?.QUERY_USER && game.user.can?.("QUERY_USER") === false)
     throw new Error(
@@ -216,10 +220,11 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   try {
     answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
   } catch (error) {
-    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false);
-    throw new Error(loc`The request did not reach the GC (${error.message}).`);
+    const reason = loc`The request did not reach the GC (${error.message}).`;
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason);
+    throw new Error(reason);
   }
-  globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error);
+  globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error, answer?.error ?? "");
   if (answer?.error) throw new Error(answer.error);
   return answer?.value ?? null;
 }

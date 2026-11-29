@@ -594,7 +594,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             const actor = this.actor;
             ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
-              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 (p.356).`),
+              content: foundry.utils.escapeHTML(loc`${actor.name} aims: Initiative Count +1 asked for (p.356).`),
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,
@@ -606,10 +606,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                 }
               }
             })
-              .then(card => shiftCount(card, actor, 1, "aimCount", loc`Aim`))
+              .then(async card => {
+                try {
+                  await shiftCount(card, actor, 1, "aimCount", loc`Aim`);
+                } catch (error) {
+                  // The card says what happened: the Aim stands, its +1 Count was not added.
+                  await card
+                    .update({
+                      content: foundry.utils.escapeHTML(
+                        loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                      )
+                    })
+                    .catch(() => null);
+                  throw error;
+                }
+              })
               .catch(error =>
                 ui.notifications.warn(
-                  loc`Aim's Count +1 did not go through: ${error.message} The GC can add it by hand.`
+                  loc`Aim is set for your next attack. Its Initiative Count +1 was not added: ${error.message}`
                 )
               );
           }

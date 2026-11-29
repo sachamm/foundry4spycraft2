@@ -2289,6 +2289,8 @@ function deriveFeatSlots(state) {
       order: 40,
       tab: "feats",
       weight: sys.feats.any.remaining,
+      // As the talent and class steps do: the step opens the browser, so letters typed next reach its search.
+      browse: { type: "feat", originType: "" },
       text: loc`${plural(sys.feats.any.remaining, "feat slot")} open (any tree).`
     });
   if (unusedTree.length)
@@ -2296,6 +2298,7 @@ function deriveFeatSlots(state) {
       order: 41,
       tab: "feats",
       weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
+      browse: { type: "feat", originType: "" },
       text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
     });
 }
