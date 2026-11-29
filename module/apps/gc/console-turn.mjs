@@ -719,10 +719,11 @@ export async function mobAttackDialog(combat, key = null) {
   // The GC's own targets come first; otherwise the standing agents.
   const targeted = new Set([...(game.user?.targets ?? [])].map(token => token.id));
   const gcPicks = foes.filter(combatant => targeted.has(combatant.token?.id ?? combatant.tokenId));
-  // Never more starting ticks than there are attackers: the form would refuse its own defaults.
+  // Never more starting ticks than the members armed with the first weapon: the form would refuse its own defaults.
+  const firstArmed = attackers.filter(member => weapons[0]?.items?.has(member.id)).length || attackers.length;
   const likely = (
     gcPicks.length ? gcPicks : foes.filter(combatant => combatant.actor.type === "agent" && !down(combatant))
-  ).slice(0, attackers.length);
+  ).slice(0, firstArmed);
   const weaponLabel = weapon =>
     weapon.without.length
       ? loc`${weapon.name} (${weapon.items.size} of ${attackers.length}; not ${weapon.without.map(member => member.name).join(", ")})`
@@ -761,8 +762,11 @@ export async function mobAttackDialog(combat, key = null) {
     validate: values => {
       const picked = foes.filter(combatant => values[`target-${combatant.id}`]).length;
       if (!picked) return loc`Tick at least one target.`;
-      if (picked > attackers.length)
-        return loc`${picked} targets are ticked for ${attackers.length} attackers. Untick ${picked - attackers.length}.`;
+      // Only the members carrying the chosen weapon attack with it, so they set how many targets can be paired.
+      const weapon = weapons.find(entry => entry.id === values.weapon) ?? weapons[0],
+        armed = attackers.filter(member => weapon.items.has(member.id)).length;
+      if (picked > armed)
+        return loc`${picked} targets are ticked for ${armed} attackers with ${weapon.name}. Untick ${picked - armed}.`;
       return "";
     },
     dialog: {
