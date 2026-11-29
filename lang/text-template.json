@@ -5913,6 +5913,7 @@
    "NotListed_0khpdnf": "Not listed",
    "NotNowADefenseBoostIs_0hzegu4": "Not now: a Defense boost is declared at the start of a combat round.",
    "NotNowNoActionDiceLeft_1dvfodj": "Not now: no action dice left.",
+   "NotNowRoundIsUnderWay_16qynxx": "Not now: round {0} is under way. A Defense boost is declared at the start of a round.",
    "NotOnTheGCSList_0x3t2bl": "{0}: not on the GC's list of weapons allowed on this mission (Gear Restriction, p.437).",
    "NotOnTheGCSList_1wczfry": "{0}: not on the GC's list of Mechanisms allowed on this mission (Gear Restriction, p.437).",
    "NotOnTheScene_0cimjqj": "{0} (not on the scene)",

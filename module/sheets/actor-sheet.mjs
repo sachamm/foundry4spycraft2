@@ -965,12 +965,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return this.actor.useIntelTemporaryFeats(target.dataset.resource);
       },
       boostDefense(event, target) {
-        // Unavailable, the button stays reachable so its reason can be read: a press says it.
-        if (target?.getAttribute?.("aria-disabled") === "true") {
-          ui.notifications.info(target.dataset.tooltip || loc`Boost Defense is not available now.`);
+        // Unavailable, the button stays reachable so its reason can be read: a press says it. The fight is read
+        // again here, since the sheet may have drawn before the turn moved on.
+        const combat = this.actor.participatingCombat,
+          state = defenseBoostState(
+            this.actor.system,
+            combat,
+            combat?.combatants?.some(member => member.actor?.uuid === this.actor.uuid) ?? false
+          );
+        const late =
+          state.active && Number(combat?.turn) > 0
+            ? loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`
+            : "";
+        if (!state.available || late) {
+          ui.notifications.info(late || state.reason || loc`Boost Defense is not available now.`);
           return null;
         }
-        return this.actor.boostDefenseWithActionDie();
+        return this.actor.boostDefenseWithActionDie({ roundStart: state.roundStart === true });
       },
       async endTurn() {
         const combat = this.actor.participatingCombat;

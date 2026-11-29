@@ -187,6 +187,9 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
   assert.equal(defenseBoostState(dice, null, false).available, false);
   assert.match(defenseBoostState(dice, null, false).reason, /start of a combat round/);
   assert.equal(defenseBoostState(dice, { started: true }, true).available, true);
+  assert.equal(defenseBoostState(dice, { started: true, turn: 0 }, true).roundStart, true);
+  assert.equal(defenseBoostState(dice, { started: true, round: 2, turn: 3 }, true).available, false);
+  assert.match(defenseBoostState(dice, { started: true, round: 2, turn: 3 }, true).reason, /round 2 is under way/);
   assert.equal(defenseBoostState({ actionDice: { value: 0 } }, { started: true }, true).available, false);
   assert.match(defenseBoostState({ actionDieDefense: { bonus: 2, lastRound: 4 } }).active, /\+2 through round 4/);
   assert.deepEqual(activeEffectLines({}), []);
