@@ -2646,6 +2646,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (ok) return this.actor.removeLastLevel();
   }
   static #onBrowse(event, target) {
+    // One browser of a kind per character: a second press (a double-click) brings the open one forward.
+    const open = [...(foundry.applications?.instances?.values?.() ?? [])].find(
+      app => app instanceof SpycraftBrowser && app.actor === this.actor && app.itemType === target.dataset.type
+    );
+    if (open) {
+      open.bringToFront?.();
+      return open;
+    }
     return new SpycraftBrowser({
       actor: this.actor,
       itemType: target.dataset.type,
