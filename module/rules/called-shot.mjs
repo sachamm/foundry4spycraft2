@@ -49,7 +49,7 @@ rollPipeline.register({
   dialog: () => [
     {
       at: 66,
-      html: `<details><summary>${loc`Called Shot (p.355)`}</summary><label>${loc`Target’s armor`} <select name="calledShot"><option value="">${loc`No Called Shot`}</option><option value="none">${loc`None (−0)`}</option><option value="partial">${loc`Partial (−3)`}</option><option value="moderate">${loc`Moderate (−6)`}</option><option value="full">${loc`Full (−9)`}</option></select></label><label><input type="checkbox" name="calledShotHelmet" /> ${loc`The target wears a helmet (−1 more)`}</label><label><input type="checkbox" name="calledShotAdjacent" /> ${loc`Melee or unarmed: the target is adjacent`}</label></details>`
+      html: `<details><summary>${loc`Called Shot (p.355)`}</summary><label>${loc`Target’s armor`} <select name="calledShot"><option value="">${loc`No Called Shot`}</option><option value="none">${loc`Called Shot, no armor (−0)`}</option><option value="partial">${loc`Partial (−3)`}</option><option value="moderate">${loc`Moderate (−6)`}</option><option value="full">${loc`Full (−9)`}</option></select></label><label><input type="checkbox" name="calledShotHelmet" /> ${loc`The target wears a helmet (−1 more)`}</label><label><input type="checkbox" name="calledShotAdjacent" /> ${loc`Melee or unarmed: the target is adjacent`}</label></details>`
     }
   ],
   read: ({ entered }) =>
