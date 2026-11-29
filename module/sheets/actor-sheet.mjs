@@ -533,12 +533,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
       // The GC grants a new agent's Misc modifier at its current value; unticking withdraws the grant.
-      grantMisc(event, target) {
+      async grantMisc(event, target) {
         if (!game.user?.isGM) return null;
+        // A Misc just typed is saving as the box is ticked: the grant is for the value it saves.
+        const ticked = target.checked;
+        await this.whenSaved();
         const key = target.dataset.ability,
           misc = this.actor.system.abilities?.[key]?.misc;
         if (!key || misc === undefined) return null;
-        return this.actor.update({ [`system.abilities.${key}.miscGrantedValue`]: target.checked ? misc : null });
+        return this.actor.update({ [`system.abilities.${key}.miscGrantedValue`]: ticked ? misc : null });
       },
       // Every step is done but build warnings are left: open the list on the rail and put focus on it.
       reviewWarnings() {
