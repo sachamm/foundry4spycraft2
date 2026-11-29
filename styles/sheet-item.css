@@ -88,6 +88,10 @@
   flex: 1;
   min-width: 0;
 }
+/* The whole sheet scrolls with the wheel; Foundry's window content clips its overflow by default. */
+.spycraft2.sheet.item .window-content {
+  overflow-y: auto;
+}
 .spycraft2.item .item-details {
   padding-top: var(--sc2-space-1);
 }

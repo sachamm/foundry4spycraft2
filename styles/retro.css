@@ -708,6 +708,15 @@
 .spycraft2.application.sc2-dialog .form-footer button:is([data-action="ok"], [data-action="yes"]):hover {
   background: var(--sc2-action-strong);
 }
+/* A guard dialog whose default is Cancel: Enter cancels, so the yes button is not drawn as the one Enter presses. */
+.spycraft2.application.sc2-dialog
+  .form-footer:has(button[autofocus]:not([data-action="ok"], [data-action="yes"]))
+  button:is([data-action="ok"], [data-action="yes"]) {
+  color: inherit;
+  background: transparent;
+  border-color: var(--sc2-rule);
+  font-weight: 600;
+}
 /* Foundry's table rule clips overflow, which keeps the sticky header from sticking: the tab itself scrolls. */
 .spycraft2.sheet.agent .skills-table {
   overflow: visible;

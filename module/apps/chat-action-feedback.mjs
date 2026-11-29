@@ -20,7 +20,10 @@ export async function runChatAction(button, run) {
     button.after(status);
   }
   // While a player's step waits on the GC's client, say so rather than "Working…".
+  let sentToGC = false,
+    finished = false;
   const relayed = () => {
+    sentToGC = true;
     if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
   };
   const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
@@ -37,7 +40,12 @@ export async function runChatAction(button, run) {
     // A step that posted a card of its own (Roll damage) continues there, not on this card.
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
       status.textContent = loc`Done. The next step is on the new card below.`;
-    else status.textContent = loc`Done.`;
+    else if (sentToGC) {
+      // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
+      // press does not send the GC the same request again.
+      status.textContent = loc`Done by the GC.`;
+      finished = true;
+    } else status.textContent = loc`Done.`;
   } catch (error) {
     if (!status) throw error;
     status.setAttribute("role", "alert");
@@ -48,7 +56,7 @@ export async function runChatAction(button, run) {
     if (!isRefusal(error)) console.error(error);
   } finally {
     if (relayHook !== null) Hooks.off("spycraft2.relaySent", relayHook);
-    button.disabled = false;
+    button.disabled = finished;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.
     if (focused && doc?.activeElement === doc.body) {
