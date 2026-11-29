@@ -420,9 +420,13 @@ function markOffTurn(root, actor) {
 /** A row's label for its Remove button: the first named field's text, so each Remove says which row it takes. */
 function rowLabel(button) {
   const row = button.closest("li, tr, fieldset");
-  const field = row?.querySelector?.('input[type="text"][name], select[name]');
-  if (!field) return "";
-  return (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "";
+  // Every naming field counts (a forte's skill and its own name), so two rows under one skill are told apart.
+  const parts = [...(row?.querySelectorAll?.('input[type="text"][name], select[name]') ?? [])]
+    .slice(0, 2)
+    .map(field => (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "")
+    .filter(Boolean);
+  // The row's own name first, what it belongs to after.
+  return parts.length > 1 ? `${parts[1]} (${parts[0]})` : (parts[0] ?? "");
 }
 function nameRemoveButtons(root) {
   for (const button of root?.querySelectorAll?.('[data-action="removeRow"]') ?? []) {

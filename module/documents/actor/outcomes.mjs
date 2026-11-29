@@ -795,13 +795,16 @@ export const ActorOutcomes = Base =>
           esc = foundry.utils.escapeHTML;
         // Only an opponent pays for a failure: a character on the same side as the acting one (by token disposition)
         // is left off the payer list. One whose side is unknown stays, so agents set against each other still can.
-        const side = a =>
-          (
+        // A side is known only from a token on the scene that is friendly or hostile: neutral tokens and characters
+        // off the scene could be on either.
+        const side = a => {
+          const disposition = (
             a.token ??
             a.getActiveTokens?.()?.[0]?.document ??
-            globalThis.canvas?.scene?.tokens?.find?.(t => t.actorId === a.id) ??
-            a.prototypeToken
+            globalThis.canvas?.scene?.tokens?.find?.(t => t.actorId === a.id)
           )?.disposition;
+          return disposition === 1 || disposition === -1 ? disposition : undefined;
+        };
         const ownSide = side(this),
           payers = others.filter(a => ownSide === undefined || side(a) === undefined || side(a) !== ownSide);
         // A critical hit bought before damage is the usual case; tick it while no damage card answers this attack.

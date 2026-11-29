@@ -11,6 +11,9 @@ const opened = new WeakMap();
 const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 
 export function describe(element) {
+  // A Remove control is never a place to come back to: after its row goes, a copy on the next row would take the
+  // focus, and a second Enter would remove that row too. The action itself places the focus.
+  if (/^(remove|delete)/i.test(element?.dataset?.action ?? "")) return null;
   // A window, or a chat card (the sidebar's log is not a window of its own).
   const card = element.closest?.("[data-message-id]");
   // The sidebar's own panels (the GC Console, the combat tracker) are told apart by their ids, as windows are.
