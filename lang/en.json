@@ -410,7 +410,6 @@
    "DoneHint": "Marks the objective met, or clears the mark",
    "FightTools": "Fight tools",
    "HiddenCombatant": "Hidden from the players",
-   "Defeated": "defeated",
    "OpenControls": "Configure Controls…",
    "ApplyDamageTo": "Apply damage: {target}",
    "NextUp": "Next: {name}",
