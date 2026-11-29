@@ -920,10 +920,16 @@ export const ActorOutcomes = Base =>
               });
             // The base cost shown is the chosen effect's own, so the cost the dialog checks is the one on screen.
             const cost = form?.querySelector?.('[name="baseCost"]');
+            const typed = { value: cost?.value ?? "" };
             const showCost = () => {
               const set = preset?.selectedOptions?.[0]?.dataset?.cost;
-              if (cost && set) cost.value = set;
-              if (cost) cost.readOnly = !!set;
+              if (!cost) return;
+              // A custom effect gets back the cost typed for it (or the starting one), not the last preset's.
+              if (set) {
+                if (!cost.readOnly) typed.value = cost.value;
+                cost.value = set;
+              } else if (cost.readOnly) cost.value = typed.value;
+              cost.readOnly = !!set;
             };
             preset?.addEventListener("change", showCost);
             showCost();

@@ -268,12 +268,12 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   skipArmed = { key, at: Date.now() };
   skipArmed.notice = ui.notifications.warn(
     target
-      ? loc`Damage to ${target} is not applied yet. Press again within 6 seconds to move on anyway.`
+      ? loc`Damage to ${target} is not applied yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
       : attack === "damage"
-        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within 6 seconds to move on anyway.`
+        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
         : attack
-          ? loc`${acting.name}'s attack is not resolved yet. Press again within 6 seconds to move on anyway.`
-          : loc`${acting.name} has not acted this turn. Press again within 6 seconds to end the turn anyway.`
+          ? loc`${acting.name}'s attack is not resolved yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+          : loc`${acting.name} has not acted this turn. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to end the turn anyway.`
   );
   return false;
 }

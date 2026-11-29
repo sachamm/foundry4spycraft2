@@ -2333,6 +2333,8 @@ rollPipeline.register({
       named &&
       // A card rolled for an attack that missed is not applied in one press: the dialog says why first.
       attack?.attackResolution?.hit !== false &&
+      // Damage rolled from the weapon row has no source attack: the newest attack on this target is checked instead.
+      !missConcern(message, named.uuid) &&
       !applied.some(entry => entry.targetUuid === named.uuid) &&
       (named.isOwner || gcAvailable())
     )
