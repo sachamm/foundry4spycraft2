@@ -3,6 +3,7 @@
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
+import { laterUnlessMoved } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -716,8 +717,7 @@ export const costsAction = (kind, handler, label = "") =>
         const selector = `[data-action="${CSS.escape(action)}"]${itemId ? `[data-item-id="${CSS.escape(itemId)}"]` : ""}`;
         this.element?.querySelector?.(selector)?.focus?.({ preventScroll: true });
       };
-      setTimeout(refocus, 60);
-      setTimeout(refocus, 400);
+      laterUnlessMoved(doc, refocus, [60, 400]);
     }
     return result;
   };

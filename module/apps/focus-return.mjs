@@ -80,3 +80,27 @@ export function installFocusReturn(doc = globalThis.document) {
     setTimeout(() => restore(record, doc), 400);
   });
 }
+
+/**
+ * Run a focus repair after each delay, unless the user has clicked or pressed a key since: a later click (on the map,
+ * another row) or key is the user moving on, and the focus is then theirs.
+ * @param {Document} doc
+ * @param {Function} repair
+ * @param {number[]} delays  milliseconds, ascending
+ */
+export function laterUnlessMoved(doc, repair, delays) {
+  if (!doc?.addEventListener || !delays?.length) return;
+  let moved = false;
+  const onMove = () => (moved = true);
+  doc.addEventListener("pointerdown", onMove, { capture: true, once: true });
+  doc.addEventListener("keydown", onMove, { capture: true, once: true });
+  const last = Math.max(...delays);
+  for (const delay of delays)
+    setTimeout(() => {
+      if (!moved) repair();
+      if (delay === last) {
+        doc.removeEventListener("pointerdown", onMove, { capture: true });
+        doc.removeEventListener("keydown", onMove, { capture: true });
+      }
+    }, delay);
+}
