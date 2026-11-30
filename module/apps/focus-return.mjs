@@ -30,6 +30,8 @@ export function describe(element) {
     "condition",
     "field",
     "list",
+    // A row of a list (a subplot, a contact) is told apart by its place: without it every row's Remove looks alike.
+    "index",
     "type",
     "tab",
     "order"
@@ -76,6 +78,15 @@ export function restore(record, doc) {
   const active = doc.activeElement;
   // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
   if (active && active !== doc.body && active.isConnected !== false) return;
+  // An open dialog owns the keyboard: a redraw behind it never takes the focus (an Enter meant for the dialog would
+  // press whatever got it). The dialog gets the focus back instead.
+  const dialog = [...(doc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
+  if (dialog && !dialog.contains?.(record.element)) {
+    const first = dialog.querySelector?.(
+      "[autofocus], input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])"
+    );
+    return void first?.focus?.({ preventScroll: true });
+  }
   if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
   const app = containerOf(record, doc);
   if (!app) return;
@@ -87,9 +98,17 @@ export function restore(record, doc) {
     pressedDestructive?.element === record.element &&
     Date.now() - pressedDestructive.at < 10000
   ) {
-    const row = record.loose ? nearest(app, record)?.closest?.("li, tr, fieldset, [data-item-id]") : null;
+    // Only a row of the same list counts: with its list emptied, that list's Add button takes the focus, never a
+    // field of another list that happens to share the action's name.
+    const list = record.element?.dataset?.list;
+    const found = record.loose ? nearest(app, record) : null;
+    const row =
+      found && (list === undefined || found.dataset?.list === list)
+        ? found.closest?.("li, tr, fieldset, [data-item-id]")
+        : null;
     const safe =
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
+      (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
       app.querySelector(".window-content") ??
       app;
     if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;

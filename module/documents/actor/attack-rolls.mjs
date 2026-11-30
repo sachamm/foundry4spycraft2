@@ -1022,7 +1022,9 @@ export const ActorAttackRolls = Base =>
         // Damage rolled from the weapon row has no attack card behind it: the newest attack with this weapon offers
         // its distance as the starting value, for the player to keep or change.
         // Only an attack on the character targeted now counts: a range kept from another target would be wrong here.
-        const aimed = [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? "";
+        // With several targets, or none, nothing is assumed.
+        const marked = [...(game.user?.targets ?? [])];
+        const aimed = marked.length === 1 ? (marked[0]?.actor?.uuid ?? "") : "";
         const newest = !aimed
           ? null
           : [...(game.messages ?? [])].reverse().find(m => {

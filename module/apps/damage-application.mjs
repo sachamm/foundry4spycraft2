@@ -326,14 +326,44 @@ export async function resolveAttack(message, options = {}) {
       window: { title: loc`Attack result ${check.effectiveTotal}: against Defense` },
       rejectClose: false,
       ok: { label: loc`Resolve` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
+      // The cover follows the target chosen: it is measured again in view, until the GC picks a grade by hand, and
+      // a grade picked by hand (None too) is the one used.
+      render: (event, dialog) => {
+        const form = (dialog?.element ?? event?.target)?.querySelector?.("form");
+        const pick = form?.elements?.targetUuid,
+          grade = form?.elements?.cover,
+          live = form?.elements?.coverLive,
+          note = form?.querySelector?.(".sc2-cover-note");
+        if (!pick || !grade || !live) return;
+        live.value = "1";
+        let touched = false;
+        grade.addEventListener("change", () => (touched = true));
+        pick.addEventListener("change", () => {
+          if (touched) return;
+          let seen = null;
+          try {
+            const chosen = pick.value ? fromUuidSync(pick.value) : null;
+            seen = chosen ? coverBetween(attacker, chosen, { tokenId: message.speaker?.token }) : null;
+          } catch {
+            seen = null;
+          }
+          grade.value = String(Math.min(4, seen ?? 0));
+          if (note)
+            note.textContent = Number.isSafeInteger(seen)
+              ? seen >= 4
+                ? loc`(the map shows total cover)`
+                : loc`(measured from the map)`
+              : "";
+        });
+      },
+      content: `<div class="spycraft2-roll-options"><input type="hidden" name="coverLive" value="" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
         choices.actors,
         selected,
         actor => {
           const defense = actor.isOwner || game.user?.isGM || defenseVisibleToPlayers() ? defenseOf(actor) : null;
           return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
         }
-      )}</select></label><label>${loc`Cover between attacker and target`}${Number.isSafeInteger(mapCover) ? ` <span class="hint">${mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`}</span>` : ""} <select name="cover">${COVER_GRADES.map(
+      )}</select></label><label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
         (label, grade) =>
           `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
       ).join(
@@ -343,7 +373,12 @@ export async function resolveAttack(message, options = {}) {
     if (!input) return null;
     // The cover shown was measured for the target first selected: when another target is chosen and the cover was
     // left as shown, it is measured again for the new one.
-    if (input.targetUuid !== (selected || "") && Number(input.cover) === Math.min(4, mapCover ?? 0))
+    // (Only where the dialog could not follow the target in view.)
+    if (
+      input.coverLive !== "1" &&
+      input.targetUuid !== (selected || "") &&
+      Number(input.cover) === Math.min(4, mapCover ?? 0)
+    )
       input = { ...input, cover: undefined };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
@@ -840,7 +875,13 @@ rollPipeline.register({
     }
     const resolution = check.attackResolution,
       weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-    if (resolution?.hit && check.successConfirmed === true && weapon && !check.attackContext?.pummel) {
+    if (
+      resolution?.hit &&
+      check.successConfirmed === true &&
+      weapon &&
+      !check.attackContext?.pummel &&
+      !check.damageGivenUp
+    ) {
       const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
       // Once every hit has its damage card, rolling damage is no longer the card's next step.
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);
@@ -1560,7 +1601,7 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, so one subdual bruising point is left. Does the bruise keep the critical hit (its Damage save fails automatically)?`}</p>`,
+      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`} ${loc`Keeping the critical adds ${criticalDice} automatic failed save(s) on top of the ordinary Damage save.`}</p>`,
       yes: { label: loc`Keep the critical` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false

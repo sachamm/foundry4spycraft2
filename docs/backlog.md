@@ -27,6 +27,7 @@ old `docs/remaining-work.md`. Add new work here; delete a row when it lands.
 | `SG-` | A row of the style guide's former section 10 audit, with its old id (`SG-G2` was `G2`) |
 | `RW-` | The old `remaining-work.md` (now [archive/build-notes-2026-11.md](archive/build-notes-2026-11.md)), by line |
 | `DS6-`, `NP6-`, `FV6-`, `UX6-`, `XG6-`, `XP6-`, `D6-`, `N6-`, `E6-`, `G6-`, `U6-` (and the same with 7) | Live UI/UX council rounds 6 and 7, 2026-11-28 (`council-live-2026-11-28/round-6/`, `round-7/`), and its ChatGPT shadow council (the single-letter ids) |
+| `DS26-`, `NP26-`, `FV26-`, `UX26-`, `XG26-`, `XP26-` (and the same with 27), `D26-` to `U27-` | Live UI/UX council rounds 26 and 27, 2026-11-29 and 2026-11-30 (`council-live-2026-11-28/round-26/`, `round-27/`), and its ChatGPT shadow council (the single-letter ids). The loop stopped after round 27 with the live mean at 93.0 and the shadow council at 89.2 |
 
 The reports are kept outside the repository, in the project's `reviews/` folder (`council-ui-2026-11-27/`, `council-gc-2026-11-24/`, `council-gc-2026-11-24b/`,
 `live-2026-11-22/`, `styleguide-2026-11-23/`, `council-2026-11-23/`, `council-2026-11/`).
@@ -52,6 +53,18 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
+| B-322 | An unconscious NPC's turn is offered as normal: two half actions, and Alt+1 opens its attack. Mark it as unable to act and offer to skip | XG26-04 | S | live |
+| B-323 | The sheet's damage reduction line and the reduction applied disagree, and the receipt gives no figures; show one source with the feat's or temporary share | XG26-03 | S | live |
+| B-324 | A jam or dropped weapon from a critical miss is text only: the weapon stays usable and its row shows nothing | XG16-07, XP25-08 | M | live |
+| B-325 | Cover Fire accepts a target in melee (p.356), lists allies, and rolls the player's Will save on the GC's client | XG21-06, XG19-04, XG17-04 | M | live |
+| B-326 | A triggered readied action that goes unused is dropped by Next turn with no second press, chat line or strip line | XP27-06, XG27-04 | S | live |
+| B-327 | The core tracker's Next Turn skips the unresolved-attack check the Console's button makes | FV26-06 | S | code |
+| B-328 | Alt+Enter: the GC cannot reach a player's waiting card on an NPC's turn, a declined critical is offered again in place of Roll damage, and the second press can take an older card over the newest waiting save | UX26-03, UX26-04, XG27-03 | S | live |
+| B-329 | A player's damage card has no one-press Apply after a critical or a cover review, and a bare "Not done." follows a save that applied | XG25-03, XG26-08, XG25-02 | S | live |
+| B-330 | The fatigued Count loss each round (p.326) is not queued, though wound loss is | XP27-08 | S | live |
+| B-331 | After a miss is boosted to meet the Defense, the card keeps the miss line and its margin, and the error banner returns after a recorded decline | XP27-09 | S | live |
+| B-332 | A token move in combat spends no half action | NP9-03 | M | live |
+| B-333 | Inferred misses on standalone damage cards should use the combat recorded on the roll cards; the CQB distance prefill should measure the current token | N26-01, E26-01, E27-01 | S | code |
 | B-271 | Firing into or out of melee (p.328) is never applied, even when the map line says adjacent | XG6-05 | M | live |
 | B-272 | Called Shot armor grade is the player's pick and nothing checks it against the target's armor | XG6-01 | S | live |
 | B-273 | Count shifts with no GC online are not queued: the Called Shot button says why and waits, a timed-out request is declined silently, and a button from an earlier round is offered again and refuses instead of naming the expired trigger | XP6-03, XP7-02, XG5-03, N8-02, G8-03 | S | live |
@@ -133,6 +146,16 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
+| B-334 | A feat with a choice (a weapon focus) is not asked when added, accepts a proficiency the agent lacks, and its setup step points behind the open browser | NP27-01, NP27-02 | S | live |
+| B-335 | The critical hit dialog shows the critical-miss section and presets for the wrong target kind, does not state the die cost, and is offered at 0 dice | NP27-06, XP26-04, XP26-07 | M | live |
+| B-336 | The sheet gives no cue for Roll Initiative, an attack on the agent or damage taken; the Roll button and card face do not show the net modifier or the Defense faced | NP27-04, NP22-09, NP24-04, NP20-07 | M | live |
+| B-337 | Unmarked gear still reads Ready to play, while a marked Possession waiting on GC approval reads as a build warning the player cannot clear | XP27-01, XP23-02 | M | live |
+| B-338 | Outcomes are not spoken: attack totals with hit or miss, damage, prone, Ready to play, your turn and a waiting Defense on join, browser result counts | UX22-03, UX22-05, UX21-05, UX21-01, UX26-09, UX27-08 | S | live |
+| B-339 | Alt+C does nothing from number and text boxes; keys typed before a browser's search box mounts are lost; focus waits a second after Add or Esc | UX11-01, UX25-01, UX25-07, XG26-12 | S | live |
+| B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
+| B-341 | Focus falls to the page body or an older card after an NPC attack, Roll damage, Defense Close, a cover confirm, and the Ready and skill dialogs | UX24-02, UX19-10, UX25-06, XP24-07, XP26-10 | S | live |
+| B-342 | The feat browser's Qualified only filter answers "Nothing matches." when it hides the match; weapon search ignores the category; "not paid" lands on the wrong proficiency row | XP24-09, XP23-03, XP27-04, XG27-09 | S | live |
+| B-343 | The player's strip has no Ready or Delay and does not say the GC sets them | XP27-07 | S | live |
 | B-279 | Feat browser's Add stays live with every slot full; the overspend step should focus the newest feat's remove button | NP5-04 | S | live |
 | B-280 | Hover help can be left over a dialog after a redraw; it needs a fix seen to hold live | UX5-08, NP6-09, XP5-05 | S | live |
 
@@ -142,11 +165,19 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
+| B-344 | The popped-out Console scrolls in two nested boxes, so its sticky turn bar leaves view; it opens over the hostile tokens | DS27-02, DS27-06, DS25-09 | S |
+| B-345 | Console controls use native `disabled` with reasons in tooltips only; the readied trigger text is tooltip-only | UX27-02, UX27-03, FV24-06 | S |
+| B-346 | The Defense and Cover struck dialogs name no attacker or target; the Defense result's parts do not add up to the figure shown, and Defense has no breakdown tooltip | FV20-10, FV20-04, DS27-08, XP26-05 | S |
 
 ### Agent sheet, builder and browser
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
+| B-347 | In Play the rail scrolls once a condition and subdual damage show (711 px needed in 634 at 1366x768); condition stamps have no tooltip | DS27-03, DS27-13, NP27-10 | S |
+| B-348 | The Skills table is 580 px in a 548 px panel, so the Cap column is cut, and 200 px of prose sit above it | DS27-04 | S |
+| B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
+| B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All; the fortes box does not split commas; a browser stays open when its last slot fills | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
+| B-351 | Threat banner on an NPC that cannot use it; damage cards 437 to 495 px tall with the primary last; a settled cover damage card still reads as rolled with live controls | DS26-07, DS26-09, DS27-07, DS27-09 | S |
 
 ### Strings
 

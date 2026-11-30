@@ -784,6 +784,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const name = foundry.utils.escapeHTML(numberedName(this.actor.name, this.actor));
           ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+            // A record, not a step: the card shortcuts look past it to the attack card before it.
+            flags: { spycraft2: { postureNote: true } },
             content: `<p>${
               prone
                 ? loc`${name} stands up (half action) and is flat-footed.`
@@ -2526,7 +2528,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...(skipDialog(event) ? { quick: true } : {})
     });
   }
-  static #onRollAttack(event, target) {
+  static async #onRollAttack(event, target) {
     const item = this._item(target);
     // On a player's own turn an attack needs the time for it: refused before any dialog, with the GC free to allow it.
     const combat = this.actor.participatingCombat;
@@ -2544,10 +2546,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
         ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
         : {};
-    return this.actor.rollAttack(item, {
+    const rolled = await this.actor.rollAttack(item, {
       ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
       ...turn
     });
+    // An attack made on a triggered readied action uses it up, as a Reload does.
+    if (rolled) await useTriggeredReady(this.actor);
+    return rolled;
   }
   static async #onRollDamage(event, target) {
     const item = this._item(target);
@@ -2703,7 +2708,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         open._sc2OpenedAt = Date.now();
         Promise.resolve(open.render?.()).then(() => {
           const search = open.element?.querySelector?.('[name="search"]');
-          if (search) {
+          // Someone who has moved on to another field meanwhile keeps their place.
+          const at = search?.ownerDocument?.activeElement;
+          const moved = at && at !== search.ownerDocument.body && at !== target && !open.element.contains(at);
+          if (search && !moved) {
             search.value = "";
             search.focus({ preventScroll: true });
           }
