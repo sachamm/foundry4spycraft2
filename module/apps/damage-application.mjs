@@ -2444,7 +2444,14 @@ export async function reviewTargetDamageDialog(message) {
     position: { width: 560 },
     rejectClose: false,
     content: `<p>${loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`}</p>${components ? `<ul>${components}</ul>` : ""}<label>${loc`Target`} <select name="targetUuid">${actors.map(actor => `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label><label><input type="checkbox" name="confirmedNoEffects" /> ${loc`I verified that no effects or dice occurred`}</label><label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`,
-    ok: { label: loc`Record review` }
+    ok: { label: loc`Record review` },
+    // A missing note or tick keeps the dialog open on that field.
+    validate: values =>
+      !String(values.note ?? "").trim()
+        ? { reason: loc`Write what actually happened.`, field: "note" }
+        : values.decision === "release" && values.confirmedNoEffects !== true
+          ? { reason: loc`Tick the box to release: no effects or dice occurred.`, field: "confirmedNoEffects" }
+          : null
   });
   if (!input) return null;
   const actor = actors.find(a => a.uuid === input.targetUuid);

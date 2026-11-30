@@ -1,3 +1,4 @@
+import { setConditionStatus } from "../rules/condition-status.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
@@ -421,12 +422,14 @@ function markOffTurn(root, actor) {
 function rowLabel(button) {
   const row = button.closest("li, tr, fieldset");
   // Every naming field counts (a forte's skill and its own name), so two rows under one skill are told apart.
-  const parts = [...(row?.querySelectorAll?.('input[type="text"][name], select[name]') ?? [])]
-    .slice(0, 2)
-    .map(field => (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "")
-    .filter(Boolean);
-  // The row's own name first, what it belongs to after.
-  return parts.length > 1 ? `${parts[1]} (${parts[0]})` : (parts[0] ?? "");
+  const read = field =>
+    (field?.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field?.value)?.trim() ?? "";
+  // The row's own name is what was typed; a picked kind or grade follows in brackets, wherever it sits in the row.
+  const typed = read(row?.querySelector?.('input[type="text"][name]')),
+    picked = read(row?.querySelector?.("select[name]"));
+  if (typed && picked) return `${typed} (${picked})`;
+  if (typed || picked) return typed || picked;
+  return "";
 }
 function nameRemoveButtons(root) {
   for (const button of root?.querySelectorAll?.('[data-action="removeRow"]') ?? []) {
@@ -771,7 +774,23 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           }
           const prone = !!this.actor.system.postureMovement?.prone;
           const done = await this.actor.setReviewedCondition("prone", { confirmed: true, active: !prone });
-          return done === null ? null : { posture: "half" };
+          if (done === null) return null;
+          // Standing up leaves the character flat-footed (p.360); the table is told of either move.
+          if (prone)
+            await setConditionStatus(this.actor, "flat-footed", true, {
+              label: loc`Flat-footed`,
+              aliases: ["flatFooted"]
+            });
+          const name = foundry.utils.escapeHTML(numberedName(this.actor.name, this.actor));
+          ChatMessage.create({
+            speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+            content: `<p>${
+              prone
+                ? loc`${name} stands up (half action) and is flat-footed.`
+                : loc`${name} drops prone (half action): −2 to melee attacks, and −2 for ranged attackers who are not adjacent.`
+            }</p>`
+          });
+          return { posture: "half" };
         },
         loc`Drop prone or stand up`
       ),
@@ -2092,6 +2111,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       : acting
         ? loc`Now acting: ${combatantName(acting)}`
         : loc`Actions`;
+    // A readied action is said on the strip: waiting for its trigger, due now, or used.
+    const ownRow = actor.participatingCombat?.started
+      ? actor.participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)
+      : null;
+    const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
+      firedNow =
+        !!fired && fired.round === actor.participatingCombat?.round && fired.turn === actor.participatingCombat?.turn;
+    context.readiedLine = ownRow?.flags?.spycraft2?.readied
+      ? loc`Readied action: waiting for the GC to trigger it.`
+      : firedNow && !context.ownTurn
+        ? fired.used
+          ? loc`Readied action: used.`
+          : loc`Readied action triggered: act now.`
+        : "";
     context.playLabels = playLabels();
     // End turn names its key, so a player learns it where they use it.
     const endKey = shortcutLabel("endMyTurn");

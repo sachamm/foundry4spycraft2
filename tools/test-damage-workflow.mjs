@@ -3206,3 +3206,25 @@ test("a later attack on someone else does not hide an earlier miss on the chosen
   assert.equal(missConcern(damage, "Actor.b", log), null);
   assert.equal(missConcern(damage, "Actor.c", log), null);
 });
+
+test("a miss with another weapon says nothing about a damage card rolled with this one", async () => {
+  const { missConcern } = await import("../module/apps/damage-application.mjs");
+  const attack = (id, weaponUuid, hit) => ({
+    id,
+    flags: {
+      spycraft2: {
+        checkKind: "attack",
+        actorUuid: "Actor.me",
+        weaponUuid,
+        attackContext: { targetActorUuid: "Actor.a" },
+        attackResolution: { targetUuid: "Actor.a", hit }
+      }
+    }
+  });
+  const damage = {
+    id: "d",
+    flags: { spycraft2: { checkKind: "damage", actorUuid: "Actor.me", weaponUuid: "Item.pistol" } }
+  };
+  assert.equal(missConcern(damage, "Actor.a", [damage, attack("a1", "Item.rifle", false)]), null);
+  assert.match(missConcern(damage, "Actor.a", [damage, attack("a2", "Item.pistol", false)]), /missed/);
+});
