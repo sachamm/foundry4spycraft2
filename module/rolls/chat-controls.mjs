@@ -404,19 +404,20 @@ core("finishControl", 9180, ctx => {
       if (unresolved) {
         if (!(await confirmUnresolvedFinish())) return null;
       }
-      if (hitWaiting) {
-        if (!(await confirmOpenHitFinish(hitsLeft))) return null;
-        // The damage step was given up on purpose: the finished card no longer offers it.
-        try {
-          await ctx.message.update({ "flags.spycraft2.damageGivenUp": true });
-        } catch {
-          // A card this user cannot write keeps its step; Finish still closes it.
-        }
-      }
+      if (hitWaiting && !(await confirmOpenHitFinish(hitsLeft))) return null;
       if (unapplied && !settledDamage(ctx.check)) {
         if (!(await confirmUnappliedFinish())) return null;
       }
-      return ctx.actor.finishCheck(ctx.message);
+      const finished = await ctx.actor.finishCheck(ctx.message);
+      // The damage step was given up on purpose: once the card is closed it no longer offers it. A refused Finish
+      // leaves the step where it was.
+      if (hitWaiting && finished)
+        try {
+          await ctx.message.update({ "flags.spycraft2.damageGivenUp": true });
+        } catch {
+          // A card this user cannot write keeps its step.
+        }
+      return finished;
     },
     "quiet"
   );
