@@ -108,7 +108,11 @@ function setUp() {
     querySelectorAll: () => [agreement("The GC confirms this legal 5 ft route")]
   };
   const dialog = { element, _sc2Opener: null };
-  globalThis.document = { querySelectorAll: () => [] };
+  const pageListeners = {};
+  globalThis.document = {
+    querySelectorAll: () => [],
+    addEventListener: (type, fn) => (pageListeners[type] = fn)
+  };
   globalThis.game = { user: { id: "u1", name: "Sacha", isGM: false, character: { name: "Rook", uuid: "Actor.r" } } };
   globalThis.Hooks = {
     on: (name, fn) => {
@@ -131,7 +135,9 @@ function setUp() {
   const fire = (name, ...args) => [...hooks.values()].filter(fn => fn.hookName === name).forEach(fn => fn(...args));
   const chatFromUser = (extra = {}) =>
     fire("createChatMessage", { author: { id: "u1" }, flags: { spycraft2: {} }, ...extra });
-  return { dialog, posted, press, chatFromUser, hooks, fire };
+  // A click on the page outside any dialog, such as on a character sheet.
+  const clickPage = () => pageListeners.pointerdown({ target: { closest: () => null } });
+  return { dialog, posted, press, chatFromUser, hooks, fire, clickPage };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
@@ -218,6 +224,30 @@ test("a later dialog of the same action that is cancelled calls the record off",
   chatFromUser();
   await tick();
   assert.equal(posted.length, 0);
+});
+
+test("a dialog the player opens afterwards is not part of the action", async () => {
+  const { dialog, posted, press, chatFromUser, clickPage } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  await tick();
+  // The player clicks something else on their sheet, which opens a dialog they then cancel.
+  clickPage();
+  await tick();
+  const unrelated = {
+    element: {
+      dataset: {},
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => []
+    }
+  };
+  watchAgreements(unrelated);
+  recordAgreementsOnClose(unrelated);
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 1);
 });
 
 test("closing the dialog with its main button posts the record after the action's own message", async () => {

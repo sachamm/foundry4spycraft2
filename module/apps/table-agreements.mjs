@@ -147,6 +147,26 @@ function actorChosenIn(element) {
 const waiting = new Set();
 
 /**
+ * When this user last clicked or typed outside any dialog. A dialog that opens with no such input since an action's
+ * press was opened by that action; one opened after such input is the user's own next step, unrelated to it.
+ */
+let lastOutsideInput = 0;
+const outsideInput = event => {
+  if (!event.target?.closest?.("dialog, .application.dialog, .sc2-dialog")) lastOutsideInput = Date.now();
+};
+let listening = null;
+const listenForOutsideInput = () => {
+  const doc = globalThis.document;
+  if (!doc?.addEventListener || listening === doc) return;
+  listening = doc;
+  for (const type of ["pointerdown", "keydown"])
+    doc.addEventListener(type, outsideInput, { capture: true, passive: true });
+};
+
+/** Whether a dialog, from the moment it opened, belongs to an action pressed at `pressedAt`. */
+const followsFrom = (renderedAt, inputAt, pressedAt) => pressedAt < renderedAt && inputAt < pressedAt;
+
+/**
  * Watch a system dialog's main button (the `renderDialogV2` hook, after theming). A press that passes the dialog's
  * own checks notes what was agreed at that moment and starts listening for the outcome at once, since the action can
  * be refused before the dialog has finished closing. The record is posted only if the dialog then closes from it.
@@ -156,7 +176,10 @@ export function watchAgreements(dialog) {
   const element = dialog?.element;
   if (!element?.addEventListener || element.dataset.sc2AgreementWatch) return;
   element.dataset.sc2AgreementWatch = "true";
+  listenForOutsideInput();
   dialog._sc2RenderedAt = Date.now();
+  element.dataset.sc2RenderedAt = String(dialog._sc2RenderedAt);
+  element.dataset.sc2InputAt = String(lastOutsideInput);
   settleAgreements(element);
   const press = button => {
     dialog._sc2AgreementPending?.drop();
@@ -195,7 +218,9 @@ export function recordAgreementsOnClose(dialog) {
     return pending.closed();
   }
   if (!dialog?._sc2Pressed && dialog?._sc2RenderedAt)
-    for (const record of [...waiting]) if (record.pressedAt < dialog._sc2RenderedAt) record.drop();
+    for (const record of [...waiting])
+      if (followsFrom(dialog._sc2RenderedAt, Number(dialog.element?.dataset?.sc2InputAt ?? 0), record.pressedAt))
+        record.drop();
   return false;
 }
 
@@ -230,7 +255,12 @@ function awaitOutcome(record) {
   // asking, and may yet be cancelled or declined.
   const stillAsking = () =>
     relays > 0 ||
-    [...(globalThis.document?.querySelectorAll?.(".application.sc2-dialog") ?? [])].some(el => el.isConnected);
+    [...(globalThis.document?.querySelectorAll?.(".application.sc2-dialog") ?? [])].some(
+      el =>
+        el.isConnected &&
+        (!el.dataset?.sc2RenderedAt ||
+          followsFrom(Number(el.dataset.sc2RenderedAt), Number(el.dataset.sc2InputAt ?? 0), pressedAt))
+    );
   const sentId = globalThis.Hooks?.on?.("spycraft2.relaySent", () => relays++);
   const answeredId = globalThis.Hooks?.on?.("spycraft2.relayAnswered", (action, allowed) => {
     relays = Math.max(0, relays - 1);
