@@ -875,7 +875,13 @@ rollPipeline.register({
     }
     const resolution = check.attackResolution,
       weapon = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
-    if (resolution?.hit && check.successConfirmed === true && weapon && !check.attackContext?.pummel) {
+    if (
+      resolution?.hit &&
+      check.successConfirmed === true &&
+      weapon &&
+      !check.attackContext?.pummel &&
+      !check.damageGivenUp
+    ) {
       const target = resolution.targetUuid ? fromUuidSync(resolution.targetUuid) : null;
       // Once every hit has its damage card, rolling damage is no longer the card's next step.
       const rolled = damageHitCount(actor, message) ?? damageCardsFor(message);

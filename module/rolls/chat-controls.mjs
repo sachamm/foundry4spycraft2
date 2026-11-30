@@ -404,7 +404,15 @@ core("finishControl", 9180, ctx => {
       if (unresolved) {
         if (!(await confirmUnresolvedFinish())) return null;
       }
-      if (hitWaiting && !(await confirmOpenHitFinish(hitsLeft))) return null;
+      if (hitWaiting) {
+        if (!(await confirmOpenHitFinish(hitsLeft))) return null;
+        // The damage step was given up on purpose: the finished card no longer offers it.
+        try {
+          await ctx.message.update({ "flags.spycraft2.damageGivenUp": true });
+        } catch {
+          // A card this user cannot write keeps its step; Finish still closes it.
+        }
+      }
       if (unapplied && !settledDamage(ctx.check)) {
         if (!(await confirmUnappliedFinish())) return null;
       }
