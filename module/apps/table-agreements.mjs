@@ -41,19 +41,40 @@ export function settleAgreements(element) {
 
 /**
  * What the GC agreed to in this dialog as it stands: the wording of each agreement that applies to the choices made.
- * One inside a fold left closed, or in a part of the form hidden because another option was chosen, is left out.
+ * One in a part of the form hidden because another option was chosen is left out, and so is one whose rule names an
+ * option not chosen. One without a rule inside a closed fold counts only if something in that fold was changed.
  */
 export function agreedStatements(element) {
   const seen = new Set();
   for (const box of element?.querySelectorAll?.(AGREED_SELECTOR) ?? []) {
-    if (box.disabled || box.closest?.("[hidden], details:not([open])")) continue;
-    if (!agreementApplies(box.dataset?.sc2Agreed, name => controlValue(element, name))) continue;
+    if (box.disabled || box.closest?.("[hidden]")) continue;
+    const rule = box.dataset?.sc2Agreed;
+    if (rule) {
+      // The option it belongs to decides, open fold or not: closing a fold does not undo what was chosen in it.
+      if (!agreementApplies(rule, name => controlValue(element, name))) continue;
+    } else {
+      const fold = box.closest?.("details:not([open])");
+      if (fold && !foldInUse(fold)) continue;
+    }
     const text = String((box.closest?.("label") ?? box.parentElement)?.textContent ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (text) seen.add(text);
   }
   return [...seen];
+}
+
+/** Whether anything in a fold was changed from how the dialog opened, so the option it holds is in use. */
+function foldInUse(fold) {
+  for (const control of fold.querySelectorAll?.("input, select, textarea") ?? []) {
+    if (control.disabled || control.hasAttribute?.("data-sc2-agreed")) continue;
+    if (control.type === "checkbox" || control.type === "radio") {
+      if (control.checked !== control.defaultChecked) return true;
+    } else if (control.tagName === "SELECT") {
+      if ([...control.options].some(option => option.selected !== option.defaultSelected)) return true;
+    } else if (control.value !== control.defaultValue) return true;
+  }
+  return false;
 }
 
 /** A control's value as an agreement rule reads it: a tick box is "on" when ticked and "" when not. */

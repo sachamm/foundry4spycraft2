@@ -19,7 +19,11 @@ const {
 const { refuse } = await import("../module/error-notices.mjs");
 
 /** A fake agreement box inside a label, optionally inside a hidden part of the form or a closed fold. */
-const agreement = (text, { checked = false, hiddenPart = false, closedFold = false } = {}) => {
+/** A closed fold whose one other control was, or was not, changed from how the dialog opened. */
+const fold = used => ({
+  querySelectorAll: () => [{ type: "checkbox", checked: used, defaultChecked: false, hasAttribute: () => false }]
+});
+const agreement = (text, { checked = false, hiddenPart = false, closedFold = null } = {}) => {
   const classes = new Set();
   const label = { textContent: ` ${text} `, classList: { add: c => classes.add(c) } };
   return {
@@ -31,7 +35,15 @@ const agreement = (text, { checked = false, hiddenPart = false, closedFold = fal
       this.dispatched++;
     },
     closest: selector =>
-      selector === "label" ? label : (hiddenPart || closedFold) && selector.includes("[hidden]") ? {} : null
+      selector === "label"
+        ? label
+        : selector.includes("[hidden]")
+          ? hiddenPart
+            ? {}
+            : null
+          : selector.includes("details")
+            ? closedFold || null
+            : null
   };
 };
 const formOf = boxes => ({ querySelectorAll: () => boxes });
@@ -60,9 +72,13 @@ test("the record lists what was agreed for the choices made, once each", () => {
     agreement("The GC confirms   the route"),
     agreement("The GC confirms the route"),
     agreement("Only for another option", { hiddenPart: true }),
-    agreement("Inside a fold left closed", { closedFold: true })
+    agreement("Inside a fold left untouched", { closedFold: fold(false) }),
+    agreement("Inside a fold used and then closed", { closedFold: fold(true) })
   ];
-  assert.deepEqual(agreedStatements(formOf(boxes)), ["The GC confirms the route"]);
+  assert.deepEqual(agreedStatements(formOf(boxes)), [
+    "The GC confirms the route",
+    "Inside a fold used and then closed"
+  ]);
 });
 
 test("the chat note says who took the action, for which character, and escapes what it quotes", () => {
