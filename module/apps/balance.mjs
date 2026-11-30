@@ -10,7 +10,7 @@ export function balanceSurfaceContent(key) {
     .map(([id, row]) => `<option value="${id}">${esc(row.label)}</option>`)
     .join(
       ""
-    )}</select></label><label>${loc`Total counted movement for this Balance sequence (ft.)`} <input name="balanceDistanceFeet" type="number" min="0" step="any" value="0" /></label><label><input name="balanceBuckled" type="checkbox" /> ${loc`Buckled, rolling or sagging surface`}</label><label><input name="balanceSlippery" type="checkbox" /> ${loc`Slippery surface or knee-deep water`}</label><label><input name="balanceConfirmed" type="checkbox" /> ${loc`The GC confirms this row, cumulative conditions and otherwise legal movement/actions`}</label><p>${loc`The receipt lists the DC and number of checks required. This rolls one check; resolve remaining checks, movement and outcomes separately. Other DC modifiers remain separate.`}</p></details>`;
+    )}</select></label><label>${loc`Total counted movement for this Balance sequence (ft.)`} <input name="balanceDistanceFeet" type="number" min="0" step="any" value="0" /></label><label><input name="balanceBuckled" type="checkbox" /> ${loc`Buckled, rolling or sagging surface`}</label><label><input name="balanceSlippery" type="checkbox" /> ${loc`Slippery surface or knee-deep water`}</label><label><input data-sc2-agreed name="balanceConfirmed" type="checkbox" /> ${loc`The GC confirms this row, cumulative conditions and otherwise legal movement/actions`}</label><p>${loc`The receipt lists the DC and number of checks required. This rolls one check; resolve remaining checks, movement and outcomes separately. Other DC modifiers remain separate.`}</p></details>`;
 }
 
 // Roll pipeline: this rule's section of the "skill" dialog.

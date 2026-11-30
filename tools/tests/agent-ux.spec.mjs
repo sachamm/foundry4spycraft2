@@ -44,7 +44,8 @@ const inline = source =>
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
-    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")));
+    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
+    .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });
@@ -236,6 +237,31 @@ for (const height of [600, 800])
     await expect(page.getByRole("button", { name: "Roll selected check" })).toBeInViewport();
     expect(await page.locator("form").evaluate(form => Object.fromEntries(new FormData(form)))).toEqual(before);
   });
+
+test("a box that only says the GC agreed is ticked and out of sight, and the form still hands it in", async ({
+  page
+}) => {
+  await page.setContent(`<style>${css}</style>
+  <dialog open class="application dialog" id="system-dialog"><header class="window-header"><h1 class="window-title">Fend movement</h1></header><div class="window-content"><form class="dialog-form standard-form"><div class="dialog-content"><div class="spycraft2-roll-options">
+  <label>Mode <select name="mode"><option value="a">A</option><option value="b">B</option></select></label>
+  <label data-when="mode=a"><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> The GC confirms this legal 5 ft route</label>
+  <label><input name="movementConfirmed" type="checkbox" /> This 5 ft move was completed once</label>
+  </div></div><footer class="form-footer"><button type="button" data-action="ok">Record movement</button></footer></form></div></dialog>`);
+  await load(page, dialogUX, "themeSystemDialog");
+  await page.evaluate(() => {
+    window.dialog = { element: document.querySelector("#system-dialog") };
+    window.themeSystemDialog(window.dialog);
+  });
+  const agreed = page.locator('[name="routeConfirmed"]');
+  await expect(agreed).toBeChecked();
+  await expect(agreed).toBeHidden();
+  // The player's own declaration is still asked for.
+  await expect(page.getByLabel("This 5 ft move was completed once")).toBeVisible();
+  await expect(page.getByLabel("This 5 ft move was completed once")).not.toBeChecked();
+  expect(await page.locator("form").evaluate(form => new FormData(form).get("routeConfirmed"))).toBe("on");
+  await page.getByRole("button", { name: "Record movement" }).click();
+  expect(await page.evaluate(() => !!window.dialog._sc2AgreementPending)).toBe(true);
+});
 
 test("the gear tab's own markup names its controls and keeps each item action on its row", async ({ page }) => {
   // The real template, so the names under test are the ones the sheet authors, not a copy of them.

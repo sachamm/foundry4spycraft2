@@ -365,7 +365,7 @@ export async function manageStanceDamage(actor, input = {}, options = {}) {
               )
               .join("")
           : "") +
-        `</select></label><label><input name="damageConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s separate component; for review, no client is still recording it and I checked for a posted receipt`}</label></div>`
+        `</select></label><label><input data-sc2-agreed name="damageConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s separate component; for review, no client is still recording it and I checked for a posted receipt`}</label></div>`
     });
     if (!input) return null;
   }

@@ -44,6 +44,7 @@ export async function rollCheapShot(actor, options = {}) {
         { check: "eligibleConfirmed", label: loc`The target has suffered no successful Cheap Shot this scene` },
         {
           check: "confirmed",
+          agreed: true,
           label: loc`The GC confirms this legal Standard Attack, range/line of sight, free action and ammunition costs`
         }
       ]

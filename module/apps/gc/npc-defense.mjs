@@ -308,8 +308,8 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
       ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded boost` },
       content:
         initial.state === "reserved"
-          ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this reservation is unrolled`}</label>`
-          : `<p>${recoveryHelp}</p><label>${loc`Die results (comma separated)`} <input name="results" value="${esc((initial.rolls ?? []).join(", "))}" /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${recoveryConfirmation}</label>`
+          ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this reservation is unrolled`}</label>`
+          : `<p>${recoveryHelp}</p><label>${loc`Die results (comma separated)`} <input name="results" value="${esc((initial.rolls ?? []).join(", "))}" /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${recoveryConfirmation}</label>`
     });
   }
   if (!input) return null;

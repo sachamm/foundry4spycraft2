@@ -67,7 +67,11 @@ export async function takeCombatInstincts(actor, options = {}) {
         },
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
-        { check: "triggerConfirmed", label: loc`The GC confirms the selected attack targeted this character` },
+        {
+          check: "triggerConfirmed",
+          agreed: true,
+          label: loc`The GC confirms the selected attack targeted this character`
+        },
         { check: "adjacentConfirmed", label: loc`That opponent is adjacent` },
         { check: "notFlatFootedConfirmed", label: loc`I was not flat-footed when that attack missed` },
         {

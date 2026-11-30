@@ -164,7 +164,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
         weapons.map(w => '<option value="' + esc(w.id) + '">' + esc(w.name) + "</option>").join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
-        `<label><input name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label><label><input name="attackLegalConfirmed" type="checkbox" /> ${loc`This Standard Attack against the original opponent is legal now`}</label></div>`
+        `<label><input name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`This Standard Attack against the original opponent is legal now`}</label></div>`
     });
     if (!input) return null;
   }

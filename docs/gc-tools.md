@@ -33,7 +33,9 @@ World settings that change the flow:
 
 - *Show opponents' Defense to players* (on): players can resolve an attack against the targeted token in one click.
   Off keeps NPC Defense hidden; players pick the target in the resolve dialog.
-- *Trust the table* (off): dialogs open with the GC confirmation boxes already ticked, with a note saying so.
+- *Trust the table* (off): dialogs open with the player's declaration boxes already ticked, with a note saying so.
+  Boxes that only said the GC agreed are gone whatever this says: the chat logs each such agreement when the action
+  goes ahead.
 - *Record fluid initiative from damage* (on): losing wounds to an applied damage roll records the fluid initiative
   event without a trip to the console.
 

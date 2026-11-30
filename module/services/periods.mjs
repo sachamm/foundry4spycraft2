@@ -403,9 +403,9 @@ export async function reviewUsagePeriod(options = {}) {
       (missing.length
         ? `<p>${loc`Missing participants:`} ` +
           missing.map(e => esc(e.name)).join(", ") +
-          `.</p><label><input name="missingReviewed" type="checkbox" /> ${loc`The GC confirms these participants were removed from play`}</label>`
+          `.</p><label><input data-sc2-agreed name="missingReviewed" type="checkbox" /> ${loc`The GC confirms these participants were removed from play`}</label>`
         : "") +
-      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed starting dice, counters and actions during the interruption`}</label></div>`;
+      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed starting dice, counters and actions during the interruption`}</label></div>`;
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted start` },
       rejectClose: false,

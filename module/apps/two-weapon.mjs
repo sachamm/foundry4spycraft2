@@ -41,7 +41,11 @@ export async function declareTwoWeapon(actor, options = {}) {
           ]
         },
         { check: "atStartOfInitiative", label: loc`This is the start of my Initiative Count` },
-        { check: "armedConfirmed", label: loc`The GC confirms both weapons are actually readied in separate hands` }
+        {
+          check: "armedConfirmed",
+          agreed: true,
+          label: loc`The GC confirms both weapons are actually readied in separate hands`
+        }
       ]
     });
     if (!input) return null;
@@ -139,6 +143,7 @@ export async function reviewTwoWeapon(actor, options = {}) {
         { text: "resolution", label: loc`Resolution` },
         {
           check: "confirmed",
+          agreed: true,
           label: loc`The GC has resolved the remaining tradeoff and confirms clearing this saved record`
         }
       ]
@@ -246,6 +251,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         raw(standardAttackContextContent(actor)),
         {
           check: "leastUsedConfirmed",
+          agreed: true,
           label: loc`The GC confirms this is the least-used weapon and this free final attack is legal now`
         }
       ]

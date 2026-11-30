@@ -1,0 +1,206 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+globalThis.Event = class {
+  constructor(type) {
+    this.type = type;
+  }
+};
+const { settleAgreements, agreedStatements, agreementRecordContent, watchAgreements, recordAgreementsOnClose } =
+  await import("../module/apps/table-agreements.mjs");
+const { refuse } = await import("../module/error-notices.mjs");
+
+/** A fake agreement box inside a label, optionally inside a hidden part of the form or a closed fold. */
+const agreement = (text, { checked = false, hiddenPart = false, closedFold = false } = {}) => {
+  const classes = new Set();
+  const label = { textContent: ` ${text} `, classList: { add: c => classes.add(c) } };
+  return {
+    classes,
+    checked,
+    disabled: false,
+    dispatched: 0,
+    dispatchEvent() {
+      this.dispatched++;
+    },
+    closest: selector =>
+      selector === "label" ? label : (hiddenPart || closedFold) && selector.includes("[hidden]") ? {} : null
+  };
+};
+const formOf = boxes => ({ querySelectorAll: () => boxes });
+
+test("agreement boxes are ticked and their lines hidden, so the rule code still reads them as agreed", () => {
+  const boxes = [
+    agreement("The GC confirms this fall"),
+    agreement("This stance action is legal now", { checked: true })
+  ];
+  assert.equal(settleAgreements(formOf(boxes)), 2);
+  assert.deepEqual(
+    boxes.map(b => b.checked),
+    [true, true]
+  );
+  assert.ok(boxes.every(b => b.classes.has("sc2-agreed")));
+  // Only the box that changed tells the form, as a person's tick would.
+  assert.deepEqual(
+    boxes.map(b => b.dispatched),
+    [1, 0]
+  );
+  assert.equal(settleAgreements(formOf([])), 0);
+});
+
+test("the record lists what was agreed for the choices made, once each", () => {
+  const boxes = [
+    agreement("The GC confirms   the route"),
+    agreement("The GC confirms the route"),
+    agreement("Only for another option", { hiddenPart: true }),
+    agreement("Inside a fold left closed", { closedFold: true })
+  ];
+  assert.deepEqual(agreedStatements(formOf(boxes)), ["The GC confirms the route"]);
+});
+
+test("the chat note says who took the action, for which character, and escapes what it quotes", () => {
+  const html = agreementRecordContent({
+    title: "Fend <move>",
+    userName: "Sacha",
+    actorName: "Rook & Co",
+    statements: ["The GC confirms this legal 5 ft route"]
+  });
+  assert.match(html, /^<div class="spycraft2 chat-note sc2-agreement-record">/);
+  assert.match(html, /Fend &lt;move&gt;/);
+  assert.match(html, /Taken by Sacha for Rook &amp; Co with the GC’s agreement:/);
+  assert.match(html, /<li>The GC confirms this legal 5 ft route<\/li>/);
+  assert.doesNotMatch(agreementRecordContent({ title: "T", userName: "GC", statements: ["x"] }), / for /);
+});
+
+/** A fake dialog whose main button can be pressed, and the Foundry globals the record needs. */
+function setUp() {
+  const listeners = {};
+  const hooks = new Map();
+  const posted = [];
+  const element = {
+    dataset: {},
+    isConnected: true,
+    addEventListener: (type, fn) => (listeners[type] = fn),
+    querySelector: selector => (selector === ".window-title" ? { textContent: "Fend movement" } : null),
+    querySelectorAll: () => [agreement("The GC confirms this legal 5 ft route")]
+  };
+  const dialog = { element, _sc2Opener: null };
+  globalThis.document = { querySelectorAll: () => [] };
+  globalThis.game = { user: { id: "u1", name: "Sacha", isGM: false, character: { name: "Rook", uuid: "Actor.r" } } };
+  globalThis.Hooks = {
+    on: (name, fn) => {
+      const id = hooks.size + 1;
+      hooks.set(id, fn);
+      return id;
+    },
+    off: (name, id) => hooks.delete(id)
+  };
+  globalThis.ChatMessage = {
+    getSpeaker: ({ actor } = {}) => ({ alias: actor?.name }),
+    getWhisperRecipients: () => [{ id: "gc" }],
+    create: async data => posted.push(data)
+  };
+  const button = action => ({
+    dataset: { action },
+    closest: selector => (selector.startsWith("button") ? button(action) : {})
+  });
+  const press = action => listeners.click({ target: button(action) });
+  const chatFromUser = () => [...hooks.values()].forEach(fn => fn({ author: { id: "u1" }, flags: {} }));
+  return { dialog, posted, press, chatFromUser, hooks };
+}
+const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test("closing the dialog with its main button posts the record after the action's own message", async () => {
+  const { dialog, posted, press, chatFromUser, hooks } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  assert.equal(recordAgreementsOnClose(dialog), true);
+  assert.equal(posted.length, 0);
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 1);
+  assert.match(posted[0].content, /Taken by Sacha for Rook/);
+  assert.deepEqual(posted[0].flags.spycraft2.tableAgreement.statements, ["The GC confirms this legal 5 ft route"]);
+  assert.equal(posted[0].whisper, undefined);
+  assert.equal(hooks.size, 0);
+});
+
+test("a refused action, a cancelled dialog or a GC's own tool records accordingly", async () => {
+  let { dialog, posted, press, chatFromUser } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  globalThis.ui = { notifications: { warn() {} } };
+  refuse("Roll the check first.");
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 0, "a refusal means the action did not go ahead");
+
+  // Refused before the dialog has even finished closing.
+  ({ dialog, posted, press, chatFromUser } = setUp());
+  watchAgreements(dialog);
+  press("ok");
+  refuse("Choose a target first.");
+  assert.equal(recordAgreementsOnClose(dialog), false);
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 0);
+
+  ({ dialog, posted, press } = setUp());
+  watchAgreements(dialog);
+  press("ok");
+  press("cancel");
+  assert.equal(recordAgreementsOnClose(dialog), false);
+
+  ({ dialog, posted, press, chatFromUser } = setUp());
+  globalThis.game.user.isGM = true;
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  chatFromUser();
+  await tick();
+  assert.deepEqual(posted[0].whisper, ["gc", "u1"]);
+});
+
+/* -------------------------------------------- */
+/*  Every GC-agreement box is marked             */
+/* -------------------------------------------- */
+
+/** Boxes worded like an agreement whose value changes the result, so they stay visible controls. */
+const KEPT = new Set([
+  "circlingUnoccupiedAdjacent", // halves the attacker's dodge bonus only when ticked
+  "legacyStandardTargetConfirmed", // the Cleave Supremacy discount
+  "requiresEyesight", // blinded penalty applies only when ticked
+  "requiresHearing", // deafened penalty applies only when ticked
+  "grappleParticipantConfirmed", // switches the held/pinned check on
+  "grappleAdvantageConfirmed", // Horde Mastery bonus
+  "failed", // which reroll abilities apply
+  "pressuredConfirmed", // a choice between two kinds of Analysis task
+  "unpressuredConfirmed",
+  "opponentCriticalFailureConfirmed", // grants a second benefit
+  "reviewLegacyNoNewCause", // adopts an older sleep record rather than starting a new one
+  "gcApprovedSynergy", // adds a synergy bonus
+  "notCreated" // a choice between naming the companion and saying there is none
+]);
+const sources = dir =>
+  readdirSync(dir).flatMap(name => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? sources(path) : path.endsWith(".mjs") ? [path] : [];
+  });
+const AGREEMENT = /^(The GC (confirms|has agreed|approved)|GC confirms|This (stance action|final attack) is legal now)/;
+
+test("every tick box that only says the GC agreed is marked as an agreement", () => {
+  const unmarked = [];
+  for (const file of sources(new URL("../module", import.meta.url).pathname)) {
+    const source = readFileSync(file, "utf8");
+    for (const m of source.matchAll(/(<input\b[^>]*type="checkbox"[^>]*>)\s*\$\{loc`([^`]*)`/g)) {
+      const name = /name="([^"]+)"/.exec(m[1])?.[1];
+      if (AGREEMENT.test(m[2]) && !m[1].includes("data-sc2-agreed") && !KEPT.has(name))
+        unmarked.push(`${file}: ${name}`);
+    }
+    for (const m of source.matchAll(/\{\s*check: "([^"]+)",([^}]*)label: loc`([^`]*)`/g))
+      if (AGREEMENT.test(m[3]) && !m[2].includes("agreed: true") && !KEPT.has(m[1])) unmarked.push(`${file}: ${m[1]}`);
+  }
+  assert.deepEqual(unmarked, []);
+});

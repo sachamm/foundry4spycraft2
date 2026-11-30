@@ -36,6 +36,7 @@ export async function rollDisarm(actor, options = {}) {
         { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` },
         {
           check: "confirmed",
+          agreed: true,
           label: loc`The GC confirms this weapon Size, legal Disarm and action/ammunition costs`
         }
       ]

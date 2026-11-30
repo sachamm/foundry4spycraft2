@@ -5,6 +5,7 @@
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
+import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
@@ -66,6 +67,8 @@ export function themeSystemDialog(dialog) {
   enterFromSelect(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
+  // Boxes that only say the GC agreed are settled at the table and recorded in the chat, not ticked by hand.
+  watchAgreements(dialog);
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
@@ -106,13 +109,13 @@ export function nameMainButton(element) {
   return title;
 }
 
-/** The world setting that lets players' declarations stand without ticking each GC confirmation. */
+/** The world setting that lets players' declarations stand without ticking each one. */
 export function tableTrusted() {
   return readSetting("trustTheTable", false) === true;
 }
 
 /**
- * Tick every unticked confirmation box ("…Confirmed") in a dialog and say so at the top, so the declarations still
+ * Tick every unticked declaration box ("…Confirmed") in a dialog and say so at the top, so the declarations still
  * show and any that do not hold can be unticked. Returns how many were ticked. `asGC` words the note for the GC,
  * whose own dialogs open ticked whatever the setting says.
  */
@@ -168,6 +171,7 @@ export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", themeSystemDialog);
   Hooks.on("renderDialogV2", rememberOpener);
   Hooks.on("closeDialogV2", returnFocusToOpener);
+  Hooks.on("closeDialogV2", recordAgreementsOnClose);
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   globalThis.document?.addEventListener?.(
     "toggle",
@@ -193,7 +197,7 @@ export function installDialogThemeHooks() {
 export function registerTableTrustSetting() {
   game.settings.register("spycraft2", "trustTheTable", {
     name: locKey`Trust the table`,
-    hint: locKey`Dialogs open with every "the GC confirms" box already ticked, so declarations stand unless someone unticks them. Leave off to confirm each one.`,
+    hint: locKey`Dialogs open with the remaining declaration boxes already ticked, so they stand unless someone unticks them. The chat logs every GC agreement.`,
     scope: "world",
     config: true,
     type: Boolean,

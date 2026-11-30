@@ -19,7 +19,7 @@ export function diversionContent(key, actor) {
       .filter(a => a.uuid !== actor?.uuid)
       .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
       .join("");
-  return `<details><summary>${acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`}</summary><label>${acting ? loc`Opponent` : loc`The diverting opponent`} <select name="diversionOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input name="diversionSightConfirmed" type="checkbox" /> ${loc`The GC confirms we can see each other`}</label>` : `<label><input name="diversionIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Diversion`}</label>`}</details>`;
+  return `<details><summary>${acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`}</summary><label>${acting ? loc`Opponent` : loc`The diverting opponent`} <select name="diversionOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input data-sc2-agreed name="diversionSightConfirmed" type="checkbox" /> ${loc`The GC confirms we can see each other`}</label>` : `<label><input data-sc2-agreed name="diversionIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Diversion`}</label>`}</details>`;
 }
 
 rollPipeline.register({

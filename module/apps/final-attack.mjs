@@ -57,7 +57,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
         )
         .join(
           ""
-        )}</select></label><label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label><label>${loc`Review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC checked the results and confirms this resolution`}</label></div>`
+        )}</select></label><label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label><label>${loc`Review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC checked the results and confirms this resolution`}</label></div>`
     });
     if (!input) return null;
   }

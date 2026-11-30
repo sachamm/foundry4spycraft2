@@ -323,7 +323,7 @@ export async function recordGCHint(options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Offer a helpful GC hint` },
       rejectClose: false,
-      content: `<p>${loc`A helpful ordinary hint grants the GC one action die (p.398). Use the character’s free-hint response for origin or Intuition benefits instead.`}</p><label>${loc`Hint`} <textarea name="text"></textarea></label><label><input type="checkbox" name="helpfulConfirmed" /> ${loc`The GC confirms this hint is helpful`}</label>`
+      content: `<p>${loc`A helpful ordinary hint grants the GC one action die (p.398). Use the character’s free-hint response for origin or Intuition benefits instead.`}</p><label>${loc`Hint`} <textarea name="text"></textarea></label><label><input data-sc2-agreed type="checkbox" name="helpfulConfirmed" /> ${loc`The GC confirms this hint is helpful`}</label>`
     });
     if (!input) return null;
   }
@@ -439,7 +439,7 @@ export function reviewGCDiceSettlement(options = {}) {
       input = await systemDialog.input({
         window: { title: loc`Review interrupted GC payment` },
         rejectClose: false,
-        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and pool`}</label>`
+        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and pool`}</label>`
       });
       if (!input) return null;
     }

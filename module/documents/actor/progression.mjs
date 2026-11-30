@@ -50,7 +50,7 @@ export const ActorProgression = Base =>
           window: { title: loc`Review level advancement` },
           rejectClose: false,
           ok: { label: loc`Record level review` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Review the level this character had when the last mission began, or explicitly approve a starting level or special level grant. This records permission for this mission period and changes no levels or XP.`}</p><label>${loc`Review type`} <select name="mode"><option value="history">${loc`Original level at the last mission's start`}</option><option value="grant">${loc`Starting level or GC level grant`}</option></select></label><label>${loc`Original career level`} <input name="baseline" type="number" min="0" max="${level}" value="${level}" step="1" /></label><label>${loc`Approved career level ceiling`} <input name="ceiling" type="number" min="${level}" max="20" value="${Math.min(20, level + 1)}" step="1" /></label><label>${loc`Source or ruling note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms the history or this explicit level grant`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Review the level this character had when the last mission began, or explicitly approve a starting level or special level grant. This records permission for this mission period and changes no levels or XP.`}</p><label>${loc`Review type`} <select name="mode"><option value="history">${loc`Original level at the last mission's start`}</option><option value="grant">${loc`Starting level or GC level grant`}</option></select></label><label>${loc`Original career level`} <input name="baseline" type="number" min="0" max="${level}" value="${level}" step="1" /></label><label>${loc`Approved career level ceiling`} <input name="ceiling" type="number" min="${level}" max="20" value="${Math.min(20, level + 1)}" step="1" /></label><label>${loc`Source or ruling note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the history or this explicit level grant`}</label></div>`
         });
         if (!input) return null;
         for (const field of ["baseline", "ceiling"])
@@ -222,7 +222,7 @@ export const ActorProgression = Base =>
             )
             .join(
               ""
-            )}</select></label><label>${loc`Source or review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms the character's original creation rules`}</label></div>`
+            )}</select></label><label>${loc`Source or review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms the character's original creation rules`}</label></div>`
         });
         if (!input) return null;
         input.qualityIds = CREATION_QUALITIES.filter(q => input[`quality-${q.id}`] === true).map(q => q.id);
@@ -275,7 +275,7 @@ export const ActorProgression = Base =>
           window: { title: loc`Review expert-class entry` },
           position: { width: 560 },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Review the original attributes, base bonuses, ranks and feats before the first expert level. Do not use that class's later benefits to qualify its entry. Current requirements are checked separately; this review cannot waive them.`}</p><label>${loc`Expert class`} <select name="classId">${rows.map(row => `<option value="${esc(row.key)}">${esc(row.item.name)} — ${loc`first taken at Career Level ${row.index + 1}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="review">${loc`Record the original entry review`}</option><option value="restore">${loc`Restore the previous entry record`}</option></select></label><label><input name="metAtEntry" type="checkbox" /> ${loc`The original entry requirements were met`}</label><label>${loc`Original source or ruling`} <textarea name="note"></textarea></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this entry-history decision`}</label></div>`,
+          content: `<div class="spycraft2-roll-options"><p>${loc`Review the original attributes, base bonuses, ranks and feats before the first expert level. Do not use that class's later benefits to qualify its entry. Current requirements are checked separately; this review cannot waive them.`}</p><label>${loc`Expert class`} <select name="classId">${rows.map(row => `<option value="${esc(row.key)}">${esc(row.item.name)} — ${loc`first taken at Career Level ${row.index + 1}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="review">${loc`Record the original entry review`}</option><option value="restore">${loc`Restore the previous entry record`}</option></select></label><label><input name="metAtEntry" type="checkbox" /> ${loc`The original entry requirements were met`}</label><label>${loc`Original source or ruling`} <textarea name="note"></textarea></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this entry-history decision`}</label></div>`,
           ok: { label: loc`Record entry history` }
         });
         if (!input) return null;
@@ -362,7 +362,7 @@ export const ActorProgression = Base =>
           window: { title: loc`Review starting attribute scores` },
           rejectClose: false,
           ok: { label: loc`Record starting scores` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Record the original scores including Origin benefits, before later increases, damage or temporary effects. This review changes no current attribute or health value.`}</p>${CREATION_ABILITIES.map(k => `<label>${loc`${k.toUpperCase()} starting score`} <input type="number" name="${k}" min="1" max="${cap}" step="1" value="${Number(values[k])}" required /></label>`).join("")}${historical}<label>${loc`Source or review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms these original starting scores`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Record the original scores including Origin benefits, before later increases, damage or temporary effects. This review changes no current attribute or health value.`}</p>${CREATION_ABILITIES.map(k => `<label>${loc`${k.toUpperCase()} starting score`} <input type="number" name="${k}" min="1" max="${cap}" step="1" value="${Number(values[k])}" required /></label>`).join("")}${historical}<label>${loc`Source or review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms these original starting scores`}</label></div>`
         });
         if (!input) return null;
         input.scores = Object.fromEntries(
@@ -418,7 +418,7 @@ export const ActorProgression = Base =>
           window: { title: loc`Purchase a feat choice` },
           rejectClose: false,
           ok: { label: loc`Spend XP and gain choice` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Cost: ${quote.record.cost} XP. XP: ${quote.record.beforeXP} → ${quote.record.afterXP}. Required minimum: ${quote.record.minimumXP}.`}</p><p>${loc`One additional permanent feat choice, once for this mission. Choose a qualifying feat on the Feats tab after purchasing. Normal prerequisites and acquisition timing still apply.`}</p><label><input type="checkbox" name="missionCompleteConfirmed" /> ${loc`The GC confirms this mission has ended and its XP settlement is complete`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Cost: ${quote.record.cost} XP. XP: ${quote.record.beforeXP} → ${quote.record.afterXP}. Required minimum: ${quote.record.minimumXP}.`}</p><p>${loc`One additional permanent feat choice, once for this mission. Choose a qualifying feat on the Feats tab after purchasing. Normal prerequisites and acquisition timing still apply.`}</p><label><input data-sc2-agreed type="checkbox" name="missionCompleteConfirmed" /> ${loc`The GC confirms this mission has ended and its XP settlement is complete`}</label></div>`
         });
         if (!input) return null;
       }

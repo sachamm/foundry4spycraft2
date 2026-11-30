@@ -450,7 +450,8 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 7. Footer: one primary that names the result ("Roll attack: Beretta 92"), and Cancel. Enter submits; Esc cancels.
 
 - Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `module/apps/skill-dialog-ux.mjs` shows it in `.sc2-check-detail`.
-- When the GC opens a dialog, its GC confirmations arrive ticked with a note saying how many (`trustConfirmations(element, { asGC })` in `module/apps/dialog-theme.mjs`). _Trust the table_ does the same for everyone.
+- A box that would only say the GC agreed, or that the step is legal now, is not shown. Mark it `data-sc2-agreed` (`agreed: true` in a dialog-kit field): it stays in the form ticked, and when the action goes ahead the chat logs who took it, for which character, and what was agreed (`module/apps/table-agreements.mjs`). A box whose value changes the result stays a visible control.
+- When the GC opens a dialog, the remaining declaration boxes arrive ticked with a note saying how many (`trustConfirmations(element, { asGC })` in `module/apps/dialog-theme.mjs`). _Trust the table_ does the same for everyone.
 - An option that depends on the kind of check names that kind: the critical dialog offers "Critical hit (you pay)" on an attack and "Critical success" elsewhere.
 - Width 560px for ordinary dialogs, 720px for tables (rosters, references). Height capped by `.sc2-dialog .dialog-content` (the screen height less 200px for header, footer and margins); the footer stays visible and the body is the only scrolling box.
 - Remember last choices per dialog and offer "Reset" (`module/apps/remembered-choices.mjs`).
@@ -558,10 +559,11 @@ When the system cannot work something out (range not measured, quality not autom
 
 ### 8.2 Defaults, not attestations
 
-A "The GC confirms…" checkbox is a click in the middle of play. There are 159 distinct `…Confirmed` checkbox names across 74 files in `module/`, and 131 "The GC confirms" strings in `lang/en.json`.
+A "The GC confirms…" checkbox is a click in the middle of play.
 
 - **Target:** replace each with a pre-filled control whose label is the effect ("Flanking +2"), a tooltip with the condition and page, inference from the canvas where possible, and a GC override on the card afterwards.
-- **Until then:** when the user is the GC, pre-tick these boxes and say so in one line ("You are the GC: confirmations ticked"). _Trust the table_ does the same for players. Players' dialogs are otherwise unchanged.
+- **Now:** a box that only says the GC agreed or that the step is legal is not shown. It stays in the form ticked (`data-sc2-agreed`), and the chat logs each agreement when the action goes ahead, so the session keeps a record of what the table allowed (`module/apps/table-agreements.mjs`). A record from the GC's own tools, or for a secret check, is whispered to the GC.
+- **Player declarations** ("I spend one half action…") remain. When the user is the GC they arrive pre-ticked with one line saying so; _Trust the table_ does the same for players.
 - A confirmation is justified only when the step cannot be undone (spending another player's dice, ending a mission, deleting a record).
 
 ### 8.3 Overrides and undo

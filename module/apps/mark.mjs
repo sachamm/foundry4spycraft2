@@ -27,8 +27,12 @@ export async function useMark(actor, options = {}) {
             )
             .join("")
         ),
-        { check: "lineOfSightConfirmed", label: loc`The GC confirms this one character is within my line of sight` },
-        { check: "freeActionConfirmed", label: loc`This is a legal free action now` }
+        {
+          check: "lineOfSightConfirmed",
+          agreed: true,
+          label: loc`The GC confirms this one character is within my line of sight`
+        },
+        { check: "freeActionConfirmed", agreed: true, label: loc`This is a legal free action now` }
       ]
     });
     if (!input) return null;

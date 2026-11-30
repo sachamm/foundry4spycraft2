@@ -25,7 +25,7 @@ export async function declareSnakeStrike(actor, options = {}) {
           label: loc`Weapon drawn`,
           optionsHtml: raw(weapons.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join(""))
         },
-        { check: "feintWonConfirmed", label: loc`The GC confirms the Feint succeeded` }
+        { check: "feintWonConfirmed", agreed: true, label: loc`The GC confirms the Feint succeeded` }
       ]
     });
     if (!input) return null;
