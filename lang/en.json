@@ -117,7 +117,7 @@
    "DoneHint": "Nothing waits in this step. Click to look it over.",
    "AfterClass": "best after Class",
    "Ready": "Ready to play",
-   "ReadyHint": "Every step is done. Press Done to see the play view.",
+   "ReadyHint": "Every step is done. Press here, or Done, to open the play view.",
    "NotReadyHint": "Lights up once no step waits on anything.",
    "ReviewWarnings": "Review warnings",
    "ReviewWarningsHint": "Every step is done, but {count} build warning(s) are left. Press to read them on the rail."

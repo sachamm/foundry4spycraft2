@@ -78,6 +78,15 @@ export function restore(record, doc) {
   const active = doc.activeElement;
   // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
   if (active && active !== doc.body && active.isConnected !== false) return;
+  // An open dialog owns the keyboard: a redraw behind it never takes the focus (an Enter meant for the dialog would
+  // press whatever got it). The dialog gets the focus back instead.
+  const dialog = [...(doc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
+  if (dialog && !dialog.contains?.(record.element)) {
+    const first = dialog.querySelector?.(
+      "[autofocus], input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])"
+    );
+    return void first?.focus?.({ preventScroll: true });
+  }
   if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
   const app = containerOf(record, doc);
   if (!app) return;
