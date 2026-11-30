@@ -113,7 +113,7 @@ function setUp() {
   globalThis.Hooks = {
     on: (name, fn) => {
       const id = hooks.size + 1;
-      hooks.set(id, fn);
+      hooks.set(id, Object.assign(fn, { hookName: name }));
       return id;
     },
     off: (name, id) => hooks.delete(id)
@@ -128,9 +128,10 @@ function setUp() {
     closest: selector => (selector.startsWith("button") ? button(action) : {})
   });
   const press = action => listeners.click({ target: button(action) });
+  const fire = (name, ...args) => [...hooks.values()].filter(fn => fn.hookName === name).forEach(fn => fn(...args));
   const chatFromUser = (extra = {}) =>
-    [...hooks.values()].forEach(fn => fn({ author: { id: "u1" }, flags: { spycraft2: {} }, ...extra }));
-  return { dialog, posted, press, chatFromUser, hooks };
+    fire("createChatMessage", { author: { id: "u1" }, flags: { spycraft2: {} }, ...extra });
+  return { dialog, posted, press, chatFromUser, hooks, fire };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
@@ -157,6 +158,30 @@ test("the record follows the action's own card: its character, and its secrecy",
   assert.match(posted[0].content, /for Mara/);
   assert.deepEqual(posted[0].whisper, ["gc", "u1"]);
   delete globalThis.ChatMessage.getSpeakerActor;
+});
+
+test("a request waiting on the GC holds the record, and a Decline calls it off", async () => {
+  let { dialog, posted, press, chatFromUser, fire } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  fire("spycraft2.relaySent", "settleFeint");
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 0, "still waiting on the GC");
+  fire("spycraft2.relayAnswered", "settleFeint", false, "Declined");
+  await tick();
+  assert.equal(posted.length, 0);
+
+  ({ dialog, posted, press, chatFromUser, fire } = setUp());
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  fire("spycraft2.relaySent", "settleFeint");
+  chatFromUser();
+  fire("spycraft2.relayAnswered", "settleFeint", true, "");
+  await tick();
+  assert.equal(posted.length, 1);
 });
 
 test("a line typed into the chat is not taken for the action's card", async () => {

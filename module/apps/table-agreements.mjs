@@ -210,7 +210,8 @@ function awaitOutcome(record) {
   let done = false,
     closed = false,
     card = null,
-    timer = null;
+    timer = null,
+    relays = 0;
   const handle = { pressedAt };
   const finish = run => {
     if (done) return false;
@@ -219,13 +220,24 @@ function awaitOutcome(record) {
     clearTimeout(timer);
     stopRefusals();
     globalThis.Hooks?.off?.("createChatMessage", hookId);
+    globalThis.Hooks?.off?.("spycraft2.relaySent", sentId);
+    globalThis.Hooks?.off?.("spycraft2.relayAnswered", answeredId);
     if (run) postAgreementRecord({ ...record, ...fromCard(card, record) });
     return true;
   };
   const stopRefusals = onRefusal(() => finish(false));
-  // A further system dialog is still open: the action may still be asking, and may yet be cancelled.
+  // A further system dialog is still open, or a request waits on the GC's Allow or Decline: the action may still be
+  // asking, and may yet be cancelled or declined.
   const stillAsking = () =>
+    relays > 0 ||
     [...(globalThis.document?.querySelectorAll?.(".application.sc2-dialog") ?? [])].some(el => el.isConnected);
+  const sentId = globalThis.Hooks?.on?.("spycraft2.relaySent", () => relays++);
+  const answeredId = globalThis.Hooks?.on?.("spycraft2.relayAnswered", (action, allowed) => {
+    relays = Math.max(0, relays - 1);
+    // A declined or failed request: the action did not go ahead (askGC also throws, but a caller may catch it).
+    if (allowed === false) finish(false);
+    else if (closed && card && !stillAsking()) setTimeout(() => finish(true), 0);
+  });
   const hookId = globalThis.Hooks?.on?.("createChatMessage", message => {
     if (card || message?.author?.id !== globalThis.game?.user?.id || message.flags?.spycraft2?.tableAgreement) return;
     // Only a card this system wrote, or a roll, can be the action's own: a line typed into the chat is not.
