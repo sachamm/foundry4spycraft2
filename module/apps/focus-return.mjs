@@ -10,10 +10,11 @@ const opened = new WeakMap();
 
 const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 
+/** The Remove or Delete control last pressed: its row is gone (or going), so its place is not one to come back to. */
+let pressedDestructive = null;
+const destructive = element => /^(remove|delete)/i.test(element?.dataset?.action ?? "");
+
 export function describe(element) {
-  // A Remove control is never a place to come back to: after its row goes, a copy on the next row would take the
-  // focus, and a second Enter would remove that row too. The action itself places the focus.
-  if (/^(remove|delete)/i.test(element?.dataset?.action ?? "")) return null;
   // A window, or a chat card (the sidebar's log is not a window of its own).
   const card = element.closest?.("[data-message-id]");
   // The sidebar's own panels (the GC Console, the combat tracker) are told apart by their ids, as windows are.
@@ -78,6 +79,22 @@ export function restore(record, doc) {
   if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
   const app = containerOf(record, doc);
   if (!app) return;
+  // A pressed Remove took its row away: the copy now at that place belongs to the next row, and a second Enter there
+  // would remove that row too. The row's first field takes the focus instead (or the window when no row is left).
+  // A Remove that was only focused (Tab) when a save redrew the sheet keeps the focus on its own copy, as any control.
+  if (
+    destructive(record.element) &&
+    pressedDestructive?.element === record.element &&
+    Date.now() - pressedDestructive.at < 10000
+  ) {
+    const row = record.loose ? nearest(app, record)?.closest?.("li, tr, fieldset, [data-item-id]") : null;
+    const safe =
+      row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
+      app.querySelector(".window-content") ??
+      app;
+    if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;
+    return safe.focus({ preventScroll: true });
+  }
   // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
   const usable = element =>
     element && !element.disabled && !element.closest?.("[hidden], [inert], .deleting") ? element : null;
@@ -135,6 +152,7 @@ export function installFocusReturn(doc = globalThis.document) {
     "click",
     event => {
       const control = event.target?.closest?.("button, [role='button'], a[data-action]");
+      if (control && destructive(control)) pressedDestructive = { element: control, at: Date.now() };
       if (!control || inDialog(control)) return;
       const record = describe(control);
       if (record) pressed = { record, at: Date.now(), windows: windowsOpened };

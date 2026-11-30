@@ -187,9 +187,19 @@ export const ActorConditions = Base =>
       let input = options;
       if (!Object.keys(input).length) {
         input = await systemDialog.input({
-          window: { title: rule.label + " condition" },
+          window: { title: rule.label },
           rejectClose: false,
-          content: `<label>${loc`Condition`} <select name="active"><option value="true"${this.system.conditionContext?.[condition] ? "" : " selected"}>${loc`Apply ${rule.label}`}</option><option value="false"${this.system.conditionContext?.[condition] ? " selected" : ""}>${loc`Clear ${rule.label}`}</option></select></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms the condition applies or its cause has ended`}</label><p>${rule.text}</p>`
+          ok: { label: loc`Set condition` },
+          // A missing tick keeps the dialog open on its box; the choice is not lost.
+          validate: values =>
+            values.confirmed === true
+              ? null
+              : { reason: loc`Tick the box once the GC has agreed.`, field: "confirmed" },
+          content: `<label>${loc`Condition`} <select name="active"><option value="true"${this.system.conditionContext?.[condition] ? "" : " selected"}>${loc`Apply ${rule.label}`}</option><option value="false"${this.system.conditionContext?.[condition] ? " selected" : ""}>${loc`Clear ${rule.label}`}</option></select></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC has agreed at the table that this applies, or that its cause has ended`}</label><p>${rule.text}</p><p class="hint">${
+            condition === "prone"
+              ? loc`This is a correction and spends no action. To drop prone or stand up as your own move, use the button on the Your turn strip.`
+              : loc`This is a correction and spends no action.`
+          }</p>`
         });
         if (!input) return null;
         input = { ...input, active: input.active === "true" ? true : input.active === "false" ? false : null };

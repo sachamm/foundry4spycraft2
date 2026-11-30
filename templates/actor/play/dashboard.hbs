@@ -6,6 +6,7 @@
     {{!-- Your turn sits right under the round tracker, so Attack and End turn are in view when the tab opens. --}}
     <div class="quick-actions{{#if ownTurn}} own-turn{{/if}}" role="group" aria-label="{{turnHeading}}">
       <h3>{{turnHeading}}</h3>
+      {{#if readiedLine}}<p class="hint readied-line" role="status">{{readiedLine}}</p>{{/if}}
       <p
         class="tool-actions">{{#with turnAttack}}<button type="button"
         class="sc2-action"

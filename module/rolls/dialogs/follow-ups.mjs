@@ -78,6 +78,13 @@ export const FOLLOW_UP_DIALOGS = {
         ({ options }) =>
           `<label>${loc`Target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required autofocus value="${Number.isFinite(Number(options?.knownDistanceFeet)) && options?.knownDistanceFeet !== null && options?.knownDistanceFeet !== undefined ? Number(options.knownDistanceFeet) : ""}" /></label>`
       ],
+      [
+        30,
+        ({ options }) =>
+          options?.knownDistanceFeet === null || options?.knownDistanceFeet === undefined
+            ? ""
+            : `<p class="hint">${loc`Filled in from your last attack on this target with this weapon.`}</p>`
+      ],
       [90, () => "</div>"]
     ]
   },

@@ -1520,8 +1520,6 @@ export async function applyDamage(message, options = {}) {
   if (type === "fire" && kind !== "lethal") return refuse(loc`Fire damage must remain lethal.`);
   if (DAMAGE_TYPES[type]?.convertible === false && kind !== "lethal")
     return refuse(loc`Acid and laser damage cannot be converted to subdual or stress damage.`);
-  if (!(await markCard(message, "damageApplicationStarted", { targetUuid: target.uuid }, { quiet: true })))
-    return refuse(loc`Record the damage card's application before changing the target. Ask the GC to finish it.`);
   const source = loc`${weapon?.name ?? loc`Damage`} (${message.id ?? "roll"})`;
   const weaponProficiency = check.weaponProficiency ?? attack?.weaponProficiency ?? weapon?.system?.proficiency ?? "";
   const specialistDR = specialistDefense(target.system, weaponProficiency).damageReduction;
@@ -1545,6 +1543,33 @@ export async function applyDamage(message, options = {}) {
     armorPiercingAll,
     critical
   };
+  // A critical hit that a standard NPC's damage reduction stops leaves one bruising point: whether that bruise still
+  // carries the critical is the GC's call, asked here before anything is written so a refusal leaves nothing behind.
+  let bruiseCritical = false;
+  if (
+    critical &&
+    target.type !== "vehicle" &&
+    !(type && ["agent", "npc"].includes(target.type)) &&
+    !isSpecial(target) &&
+    standardReduction(kind, hit).stopped &&
+    damageResistancePlan(target.system, "subdual", 1).net
+  ) {
+    if (!game.user?.isGM)
+      return refuse(
+        loc`Damage reduction stops this critical hit, leaving one bruising point. Ask the GC to apply it from this card.`
+      );
+    const keep = await systemDialog.confirm({
+      window: { title: loc`Critical hit stopped by damage reduction` },
+      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, so one subdual bruising point is left. Does the bruise keep the critical hit (its Damage save fails automatically)?`}</p>`,
+      yes: { label: loc`Keep the critical` },
+      no: { label: loc`Bruise only`, default: true },
+      rejectClose: false
+    });
+    if (keep === null || keep === undefined) return null;
+    bruiseCritical = keep === true;
+  }
+  if (!(await markCard(message, "damageApplicationStarted", { targetUuid: target.uuid }, { quiet: true })))
+    return refuse(loc`Record the damage card's application before changing the target. Ask the GC to finish it.`);
   let lines = [],
     pendingSave = null,
     failed = false,
@@ -1654,14 +1679,11 @@ export async function applyDamage(message, options = {}) {
         // Standard NPCs and animals: damage reduction, then a Damage save on what is left.
         const reduced = standardReduction(kind, hit);
         if (reduced.stopped) {
-          const bruise = damageResistancePlan(target.system, "subdual", 1);
-          if (critical && bruise.net)
-            throw Error(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
           result = await npcDamageSave(target, {
             damage: 1,
             kind: "subdual",
             blast: input.blast === true,
-            criticalDice: 0
+            criticalDice: bruiseCritical ? criticalDice : 0
           });
           if (!result) return null;
           lines.push(
@@ -1892,9 +1914,12 @@ export function missConcern(message, targetUuid, messages = game.messages) {
       const c = m.flags?.spycraft2;
       if (c?.checkKind !== "attack" || c.actorUuid !== check.actorUuid || c.superseded) return false;
       // An attack on this target counts whenever it was made; one with no named target only when it came before
-      // this card, and with the card's weapon when both name one.
+      // this card.
+      // Another weapon's attack, or another fight's, says nothing about this card's damage.
+      if (c.weaponUuid && check.weaponUuid && c.weaponUuid !== check.weaponUuid) return false;
+      if (c.combatId && check.combatId && c.combatId !== check.combatId) return false;
       if (aimedAt(c)) return aimedAt(c) === targetUuid;
-      return (at < 0 || index < at) && (!c.weaponUuid || !check.weaponUuid || c.weaponUuid === check.weaponUuid);
+      return at < 0 || index < at;
     })?.m;
   const c = attack?.flags?.spycraft2,
     r = c?.attackResolution;
@@ -2419,7 +2444,14 @@ export async function reviewTargetDamageDialog(message) {
     position: { width: 560 },
     rejectClose: false,
     content: `<p>${loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`}</p>${components ? `<ul>${components}</ul>` : ""}<label>${loc`Target`} <select name="targetUuid">${actors.map(actor => `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label><label><input type="checkbox" name="confirmedNoEffects" /> ${loc`I verified that no effects or dice occurred`}</label><label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`,
-    ok: { label: loc`Record review` }
+    ok: { label: loc`Record review` },
+    // A missing note or tick keeps the dialog open on that field.
+    validate: values =>
+      !String(values.note ?? "").trim()
+        ? { reason: loc`Write what actually happened.`, field: "note" }
+        : values.decision === "release" && values.confirmedNoEffects !== true
+          ? { reason: loc`Tick the box to release: no effects or dice occurred.`, field: "confirmedNoEffects" }
+          : null
   });
   if (!input) return null;
   const actor = actors.find(a => a.uuid === input.targetUuid);
