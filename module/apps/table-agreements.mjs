@@ -222,17 +222,18 @@ function awaitOutcome(record) {
     return true;
   };
   const stopRefusals = onRefusal(() => finish(false));
+  // A further system dialog is still open: the action may still be asking, and may yet be cancelled.
+  const stillAsking = () =>
+    [...(globalThis.document?.querySelectorAll?.(".application.sc2-dialog") ?? [])].some(el => el.isConnected);
   const hookId = globalThis.Hooks?.on?.("createChatMessage", message => {
     if (card || message?.author?.id !== globalThis.game?.user?.id || message.flags?.spycraft2?.tableAgreement) return;
+    // Only a card this system wrote, or a roll, can be the action's own: a line typed into the chat is not.
+    if (!message.flags?.spycraft2 && !message.rolls?.length) return;
     card = message;
-    if (closed) setTimeout(() => finish(true), 0);
+    if (closed && !stillAsking()) setTimeout(() => finish(true), 0);
   });
   const settle = () => {
-    // A further dialog from the same action is still open: the action has not finished yet.
-    const open = [...(globalThis.document?.querySelectorAll?.(".application.sc2-dialog") ?? [])].some(
-      el => el.isConnected
-    );
-    if (!open) return finish(true);
+    if (!stillAsking()) return finish(true);
     if (Date.now() - pressedAt > LONGEST_WAIT) return finish(false);
     timer = setTimeout(settle, SETTLE_DELAY);
   };
@@ -242,7 +243,7 @@ function awaitOutcome(record) {
     if (done) return false;
     closed = true;
     clearTimeout(timer);
-    if (card) setTimeout(() => finish(true), 0);
+    if (card && !stillAsking()) setTimeout(() => finish(true), 0);
     else timer = setTimeout(settle, SETTLE_DELAY);
     return true;
   };

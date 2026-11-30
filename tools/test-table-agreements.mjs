@@ -129,7 +129,7 @@ function setUp() {
   });
   const press = action => listeners.click({ target: button(action) });
   const chatFromUser = (extra = {}) =>
-    [...hooks.values()].forEach(fn => fn({ author: { id: "u1" }, flags: {}, ...extra }));
+    [...hooks.values()].forEach(fn => fn({ author: { id: "u1" }, flags: { spycraft2: {} }, ...extra }));
   return { dialog, posted, press, chatFromUser, hooks };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
@@ -157,6 +157,19 @@ test("the record follows the action's own card: its character, and its secrecy",
   assert.match(posted[0].content, /for Mara/);
   assert.deepEqual(posted[0].whisper, ["gc", "u1"]);
   delete globalThis.ChatMessage.getSpeakerActor;
+});
+
+test("a line typed into the chat is not taken for the action's card", async () => {
+  const { dialog, posted, press, chatFromUser } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  chatFromUser({ flags: {} });
+  await tick();
+  assert.equal(posted.length, 0);
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 1);
 });
 
 test("a later dialog of the same action that is cancelled calls the record off", async () => {
