@@ -2657,18 +2657,35 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (open) {
       // Asked for another kind of origin (a Specialty while the Talents are open): the open browser shows that kind.
       const group = target.dataset.originType ?? "";
-      if (group && open.filters && open.filters.group !== group) {
-        open.filters.group = group;
-        open.render?.();
+      // A press well after it opened is a new step asking for the browser: it starts over (no old search, source or
+      // selection) with the search box focused, as a fresh one would. A double-click only brings it forward.
+      const fresh = Date.now() - (open._sc2OpenedAt ?? 0) < 1000;
+      if (open.filters && (!fresh || (group && open.filters.group !== group))) {
+        Object.assign(open.filters, {
+          search: "",
+          acquisitionSource: "",
+          group: group || (fresh ? open.filters.group : "")
+        });
+        open.selected = null;
+        open._sc2OpenedAt = Date.now();
+        Promise.resolve(open.render?.()).then(() => {
+          const search = open.element?.querySelector?.('[name="search"]');
+          if (search) {
+            search.value = "";
+            search.focus({ preventScroll: true });
+          }
+        });
       }
       open.bringToFront?.();
       return open;
     }
-    return new SpycraftBrowser({
+    const browser = new SpycraftBrowser({
       actor: this.actor,
       itemType: target.dataset.type,
       originType: target.dataset.originType
-    }).render(true);
+    });
+    browser._sc2OpenedAt = Date.now();
+    return browser.render(true);
   }
   static #onItemEdit(event, target) {
     return this._item(target)?.sheet.render(true);
