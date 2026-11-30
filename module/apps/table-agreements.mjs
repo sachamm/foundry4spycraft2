@@ -1,7 +1,7 @@
 /**
  * Agreements made at the table. A dialog box that only says "the GC has agreed…" or "this is legal now" asks a
  * person to click for something the table settles by talking, so it is not shown. The chat keeps the record
- * instead: when the action goes ahead, a note says who took it, on which character, and what the GC agreed to.
+ * instead: when the action goes ahead, a one-line note says what was done, who took it and on which character.
  *
  * Such a box is marked in its markup with `data-sc2-agreed` (a dialog-kit field takes `agreed: true`). It stays in
  * the form, ticked and out of sight, so the rule code that reads the form is unchanged. A box whose value changes
@@ -104,16 +104,17 @@ export function agreementApplies(rules, valueOf) {
 }
 
 /**
- * The chat note for one action taken with the GC's agreement.
+ * The chat note for one action taken with the GC's agreement: one line saying what was done, by whom and for which
+ * character. The agreement wording itself says nothing the table did not settle aloud, so it is kept on the
+ * message's flags (tableAgreement.statements) rather than shown.
  * @param {object} record
  * @param {string} record.title       The dialog's title: what was done
  * @param {string} record.userName    Who did it
  * @param {string} [record.actorName] On which character, when known
- * @param {string[]} record.statements What the GC agreed to
  */
-export function agreementRecordContent({ title, userName, actorName = "", statements = [] }) {
+export function agreementRecordContent({ title, userName, actorName = "" }) {
   const who = actorName ? loc`${esc(userName)} for ${esc(actorName)}` : esc(userName);
-  return `<div class="spycraft2 chat-note sc2-agreement-record"><p><strong>${esc(title)}</strong></p><p>${loc`Taken by ${who} with the GC’s agreement:`}</p><ul>${statements.map(s => `<li>${esc(s)}</li>`).join("")}</ul></div>`;
+  return `<div class="spycraft2 chat-note sc2-agreement-record"><p><strong>${esc(title)}</strong>: ${loc`taken by ${who}`}</p></div>`;
 }
 
 /** The character a dialog was opened for: the sheet or chat card its opener sits in, else the user's own. */
@@ -278,7 +279,7 @@ export async function postAgreementRecord({
   try {
     return await globalThis.ChatMessage.create({
       speaker: globalThis.ChatMessage.getSpeaker?.(actor ? { actor } : {}),
-      content: agreementRecordContent({ title, userName: user?.name ?? "", actorName: actor?.name ?? "", statements }),
+      content: agreementRecordContent({ title, userName: user?.name ?? "", actorName: actor?.name ?? "" }),
       ...(hidden ? { whisper: [...new Set([...gcs, ...also, user?.id].filter(Boolean))] } : {}),
       flags: {
         spycraft2: {

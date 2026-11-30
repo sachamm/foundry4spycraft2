@@ -81,7 +81,7 @@ test("the record lists what was agreed for the choices made, once each", () => {
   ]);
 });
 
-test("the chat note says who took the action, for which character, and escapes what it quotes", () => {
+test("the chat note is one line: what was done, by whom, for which character, escaped; no agreement wording", () => {
   const html = agreementRecordContent({
     title: "Fend <move>",
     userName: "Sacha",
@@ -90,8 +90,8 @@ test("the chat note says who took the action, for which character, and escapes w
   });
   assert.match(html, /^<div class="spycraft2 chat-note sc2-agreement-record">/);
   assert.match(html, /Fend &lt;move&gt;/);
-  assert.match(html, /Taken by Sacha for Rook &amp; Co with the GC’s agreement:/);
-  assert.match(html, /<li>The GC confirms this legal 5 ft route<\/li>/);
+  assert.match(html, /<strong>Fend &lt;move&gt;<\/strong>: taken by Sacha for Rook &amp; Co<\/p>/);
+  assert.doesNotMatch(html, /GC’s agreement|The GC confirms|<li>/);
   assert.doesNotMatch(agreementRecordContent({ title: "T", userName: "GC", statements: ["x"] }), / for /);
 });
 
@@ -204,7 +204,7 @@ test("closing the dialog with its main button posts the record after the action'
   chatFromUser();
   await tick();
   assert.equal(posted.length, 1);
-  assert.match(posted[0].content, /Taken by Sacha for Rook/);
+  assert.match(posted[0].content, /taken by Sacha for Rook/);
   assert.deepEqual(posted[0].flags.spycraft2.tableAgreement.statements, ["The GC confirms this legal 5 ft route"]);
   assert.equal(posted[0].whisper, undefined);
   assert.equal(hooks.size, 0);
