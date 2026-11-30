@@ -133,12 +133,12 @@ export function pressNextStep(selector) {
   if (acting && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
-  // surprise. A second press within three seconds takes this user's own newest card.
+  // surprise. A second press within twelve seconds takes this user's own newest card.
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };
     fallbackArmed.notice = ui.notifications.info(
-      loc`No card of ${acting.name} is waiting for a next step. Press again within 3 seconds for your own newest card.`
+      loc`No card of ${acting.name} is waiting for a next step. Press again within 12 seconds for your own newest card.`
     );
     return true;
   }
@@ -150,7 +150,7 @@ export function pressNextStep(selector) {
   fallbackArmed = null;
   return pressNewestCard(selector, { notify: true, mineOnly: true });
 }
-const FALLBACK_CONFIRM_MS = 3000;
+const FALLBACK_CONFIRM_MS = 12000;
 let fallbackArmed = null;
 
 /**
@@ -165,7 +165,10 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
     const message = globalThis.game?.messages?.get?.(card.dataset?.messageId);
     // A Count-modifier or action-die receipt posted after an attack is a record, not a step: the attack card stays
     // the newest.
-    if (["countShiftReceipt", "boostReceipt", "aimReceipt"].some(key => message?.flags?.spycraft2?.[key])) return false;
+    if (
+      ["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote"].some(key => message?.flags?.spycraft2?.[key])
+    )
+      return false;
     const speaker = message?.speaker ?? {};
     return (tokenId && speaker.token === tokenId) || (!speaker.token && actorId && speaker.actor === actorId);
   };

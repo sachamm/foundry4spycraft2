@@ -784,6 +784,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           const name = foundry.utils.escapeHTML(numberedName(this.actor.name, this.actor));
           ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+            // A record, not a step: the card shortcuts look past it to the attack card before it.
+            flags: { spycraft2: { postureNote: true } },
             content: `<p>${
               prone
                 ? loc`${name} stands up (half action) and is flat-footed.`
