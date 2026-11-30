@@ -2708,7 +2708,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         open._sc2OpenedAt = Date.now();
         Promise.resolve(open.render?.()).then(() => {
           const search = open.element?.querySelector?.('[name="search"]');
-          if (search) {
+          // Someone who has moved on to another field meanwhile keeps their place.
+          const at = search?.ownerDocument?.activeElement;
+          const moved = at && at !== search.ownerDocument.body && at !== target && !open.element.contains(at);
+          if (search && !moved) {
             search.value = "";
             search.focus({ preventScroll: true });
           }

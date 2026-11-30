@@ -98,9 +98,17 @@ export function restore(record, doc) {
     pressedDestructive?.element === record.element &&
     Date.now() - pressedDestructive.at < 10000
   ) {
-    const row = record.loose ? nearest(app, record)?.closest?.("li, tr, fieldset, [data-item-id]") : null;
+    // Only a row of the same list counts: with its list emptied, that list's Add button takes the focus, never a
+    // field of another list that happens to share the action's name.
+    const list = record.element?.dataset?.list;
+    const found = record.loose ? nearest(app, record) : null;
+    const row =
+      found && (list === undefined || found.dataset?.list === list)
+        ? found.closest?.("li, tr, fieldset, [data-item-id]")
+        : null;
     const safe =
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
+      (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
       app.querySelector(".window-content") ??
       app;
     if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;

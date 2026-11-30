@@ -1601,7 +1601,7 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, so one subdual bruising point is left. Does the bruise keep the critical hit (its Damage save fails automatically)?`}</p>`,
+      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`} ${loc`Keeping the critical adds ${criticalDice} automatic failed save(s) on top of the ordinary Damage save.`}</p>`,
       yes: { label: loc`Keep the critical` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false
