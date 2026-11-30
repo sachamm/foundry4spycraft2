@@ -341,7 +341,7 @@ const TURN_COSTS = [
   ],
   ['[data-action="takeTotalDefense"]', 2, () => loc`Total Defense takes a full action, and less is left this turn.`],
   [
-    '[data-action="setMovementCondition"][data-condition="prone"]',
+    '.tool-actions [data-action="setMovementCondition"][data-condition="prone"]',
     1,
     () => loc`No half actions left this turn to drop prone or stand up.`
   ],
@@ -413,15 +413,20 @@ function markOffTurn(root, actor) {
     button.setAttribute("aria-description", own ? `${own} ${note}` : note);
     if (button.dataset.tooltipHtml)
       button.dataset.tooltipHtml = `${button.dataset.tooltipHtml}<p>${foundry.utils.escapeHTML(note)}</p>`;
-    else button.dataset.tooltip = button.dataset.tooltip ? `${button.dataset.tooltip} ${note}` : note;
+    // The plain text is what a tooltip without the HTML form shows: it carries the note as well.
+    button.dataset.tooltip = button.dataset.tooltip ? `${button.dataset.tooltip} · ${note}` : note;
   }
 }
 /** A row's label for its Remove button: the first named field's text, so each Remove says which row it takes. */
 function rowLabel(button) {
   const row = button.closest("li, tr, fieldset");
-  const field = row?.querySelector?.('input[type="text"][name], select[name]');
-  if (!field) return "";
-  return (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "";
+  // Every naming field counts (a forte's skill and its own name), so two rows under one skill are told apart.
+  const parts = [...(row?.querySelectorAll?.('input[type="text"][name], select[name]') ?? [])]
+    .slice(0, 2)
+    .map(field => (field.tagName === "SELECT" ? field.selectedOptions?.[0]?.textContent : field.value)?.trim() ?? "")
+    .filter(Boolean);
+  // The row's own name first, what it belongs to after.
+  return parts.length > 1 ? `${parts[1]} (${parts[0]})` : (parts[0] ?? "");
 }
 function nameRemoveButtons(root) {
   for (const button of root?.querySelectorAll?.('[data-action="removeRow"]') ?? []) {
@@ -754,7 +759,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         result => result?.posture ?? null,
         async function (event, target) {
           const condition = target.dataset.condition;
-          if (condition !== "prone") return this.actor.setReviewedCondition(condition);
+          // The Conditions list reviews a condition someone imposed (a trip, a GC ruling): it takes no action. Only
+          // the Your turn strip's Drop prone or Stand up is the character's own movement.
+          if (condition !== "prone" || !target.closest?.(".tool-actions"))
+            return void (await this.actor.setReviewedCondition(condition));
           // Off-turn, or a turn without the time, is refused before the condition changes, not warned about after.
           const short = postureReason(this.actor);
           if (short) {
@@ -2642,6 +2650,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (ok) return this.actor.removeLastLevel();
   }
   static #onBrowse(event, target) {
+    // One browser of a kind per character: a second press (a double-click) brings the open one forward.
+    const open = [...(foundry.applications?.instances?.values?.() ?? [])].find(
+      app => app instanceof SpycraftBrowser && app.actor === this.actor && app.itemType === target.dataset.type
+    );
+    if (open) {
+      // Asked for another kind of origin (a Specialty while the Talents are open): the open browser shows that kind.
+      const group = target.dataset.originType ?? "";
+      if (group && open.filters && open.filters.group !== group) {
+        open.filters.group = group;
+        open.render?.();
+      }
+      open.bringToFront?.();
+      return open;
+    }
     return new SpycraftBrowser({
       actor: this.actor,
       itemType: target.dataset.type,

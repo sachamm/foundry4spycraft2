@@ -264,10 +264,22 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         this.typedSinceSelect = false;
         // The redraw replaces the row: the chosen one takes the focus back, by click or key, so Enter previews it,
         // unless the user has since put the focus somewhere else (the search box, another window).
+        // A key or click after the choice is the user moving on: the redraw then leaves the focus where they put it.
+        const doc = this.element?.ownerDocument;
+        let moved = false;
+        const onMove = () => (moved = true);
+        // After this press's own events have passed.
+        setTimeout(() => {
+          doc?.addEventListener?.("pointerdown", onMove, { capture: true, once: true });
+          doc?.addEventListener?.("keydown", onMove, { capture: true, once: true });
+        }, 0);
         return this.renderResults().then(() => {
-          const active = this.element?.ownerDocument?.activeElement;
-          const lost = !active || active === active.ownerDocument?.body || !active.isConnected;
-          if (keyboard || lost || active.closest?.(".browser-list")) focusEntry(this.element, this.selected);
+          doc?.removeEventListener?.("pointerdown", onMove, { capture: true });
+          doc?.removeEventListener?.("keydown", onMove, { capture: true });
+          const active = doc?.activeElement;
+          const lost = !active || active === doc?.body || !active.isConnected;
+          const inList = !!active?.closest?.(".browser-list");
+          if (lost || inList || (keyboard && !moved)) focusEntry(this.element, this.selected);
         });
       },
       add: SpycraftBrowser.#onAdd,

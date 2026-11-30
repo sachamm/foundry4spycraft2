@@ -1195,6 +1195,13 @@ export function installFluidInitiativeHooks() {
   };
   if (game.ready) catchUp();
   else Hooks.once("ready", catchUp);
+  // A readied action set, triggered or used changes what the owner's sheet offers off-turn (Reload): redraw it.
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    const flags = changed?.flags?.spycraft2 ?? {};
+    if (!("readied" in flags || "readiedTriggered" in flags || "-=readied" in flags)) return;
+    const sheet = combatant.actor?.sheet;
+    if (sheet?.rendered) sheet.render();
+  });
   Hooks.on("updateCombatant", (combatant, changed) => {
     if (
       !awaitingFirstAction.size ||
@@ -1618,6 +1625,9 @@ export async function triggerReadied(combatant) {
   }
   // The marker comes off before the Count moves and the card posts, so nobody sees a readied action that went off.
   await combatant.update({ "flags.spycraft2.readied": null });
+  // Whose turn the trigger interrupts: the new Count can sort the readied character into that place in the order,
+  // and the interrupted turn must not be lost to it.
+  const interrupted = combat?.combatant?.id !== combatant.id ? (combat?.combatant?.id ?? null) : null;
   let result;
   try {
     result = await quickFluidEvent(combatant, "ready", { triggerCount: at }, loc`Readied action triggered`);
@@ -1628,6 +1638,11 @@ export async function triggerReadied(combatant) {
   if (!result) {
     await combatant.update({ "flags.spycraft2.readied": readied });
     return result;
+  }
+  if (interrupted && combat.combatant?.id !== interrupted) {
+    const back = [...(combat.turns ?? [])].findIndex(row => row.id === interrupted);
+    // The interrupted turn resumes: it does not start again.
+    if (back >= 0) await combat.update({ turn: back }, KEEP_TURN);
   }
   // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
   // (a readied Reload, say) without the sheet refusing it as off-turn.

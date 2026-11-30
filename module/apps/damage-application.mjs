@@ -1879,20 +1879,23 @@ export function ouchInjuryControls(message, check) {
 export function missConcern(message, targetUuid, messages = game.messages) {
   const check = message?.flags?.spycraft2;
   if (!check || check.sourceAttack || !check.actorUuid || !targetUuid) return null;
-  const all = [...(messages ?? [])],
-    at = all.findIndex(m => m.id === message.id),
-    earlier = at >= 0 ? all.slice(0, at) : all;
   // The newest attack by this character on this target: a later attack on someone else does not hide an earlier miss.
+  // Attacks made after this card count too: a card left open adopts a new target, and that target's newest attack
+  // may be a miss.
+  const all = [...(messages ?? [])],
+    at = all.findIndex(m => m.id === message.id);
   const aimedAt = c => c?.attackResolution?.targetUuid || c?.attackContext?.targetActorUuid || "";
-  const attack = earlier.reverse().find(m => {
-    const c = m.flags?.spycraft2;
-    return (
-      c?.checkKind === "attack" &&
-      c.actorUuid === check.actorUuid &&
-      !c.superseded &&
-      (!aimedAt(c) || aimedAt(c) === targetUuid)
-    );
-  });
+  const attack = all
+    .map((m, index) => ({ m, index }))
+    .reverse()
+    .find(({ m, index }) => {
+      const c = m.flags?.spycraft2;
+      if (c?.checkKind !== "attack" || c.actorUuid !== check.actorUuid || c.superseded) return false;
+      // An attack on this target counts whenever it was made; one with no named target only when it came before
+      // this card, and with the card's weapon when both name one.
+      if (aimedAt(c)) return aimedAt(c) === targetUuid;
+      return (at < 0 || index < at) && (!c.weaponUuid || !check.weaponUuid || c.weaponUuid === check.weaponUuid);
+    })?.m;
   const c = attack?.flags?.spycraft2,
     r = c?.attackResolution;
   if (!c) return null;

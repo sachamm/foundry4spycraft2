@@ -97,7 +97,10 @@ function respondent(uuid, check, user) {
 export function targetResponseControls({ message, check, user }) {
   if (!check || check.superseded) return [];
   if (check.checkKind === "attack") {
-    const target = respondent(check.attackContext?.targetActorUuid, check, user);
+    // A settled attack answers to whoever it was settled against (the GC can resolve it on another target); one
+    // still open, to the target it was declared on.
+    const settledOn = check.attackResolution?.targetUuid || "";
+    const target = respondent(settledOn || check.attackContext?.targetActorUuid, check, user);
     if (!target) return [];
     // The name the target goes by on the map, as the card heading names it.
     const shown = tokenName(target);

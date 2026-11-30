@@ -795,20 +795,24 @@ export const ActorOutcomes = Base =>
           esc = foundry.utils.escapeHTML;
         // Only an opponent pays for a failure: a character on the same side as the acting one (by token disposition)
         // is left off the payer list. One whose side is unknown stays, so agents set against each other still can.
-        const side = a =>
-          (
+        // A side is known only from a token on the scene that is friendly or hostile: neutral tokens and characters
+        // off the scene could be on either.
+        const side = a => {
+          const disposition = (
             a.token ??
             a.getActiveTokens?.()?.[0]?.document ??
-            globalThis.canvas?.scene?.tokens?.find?.(t => t.actorId === a.id) ??
-            a.prototypeToken
+            globalThis.canvas?.scene?.tokens?.find?.(t => t.actorId === a.id)
           )?.disposition;
+          return disposition === 1 || disposition === -1 ? disposition : undefined;
+        };
         const ownSide = side(this),
           payers = others.filter(a => ownSide === undefined || side(a) === undefined || side(a) !== ownSide);
         // A critical hit bought before damage is the usual case; tick it while no damage card answers this attack.
         const damageRolled = [...(game.messages ?? [])].some(
           m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message.uuid
         );
-        const fundingActors = [this, ...others],
+        // Only an error is on offer: its payer is an opponent, so the acting character's own wallet is not listed.
+        const fundingActors = check.errorConfirmed && !check.threatConfirmed ? payers : [this, ...others],
           poolOptions = fundingActors
             .flatMap(a =>
               unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods)
@@ -958,7 +962,9 @@ export const ActorOutcomes = Base =>
         <p class="hint">${
           defaultGC
             ? loc`GC action dice left: ${gcDiceStatus().value}. Choose the effect; who pays and from where are under the headings below.`
-            : loc`Action dice left: ${this.system.actionDice?.value ?? 0}. Choose the effect; who pays and from where are under the headings below.`
+            : errorOnly
+              ? loc`An opponent pays for this failure. Choose the effect; who pays and from where are under the headings below.`
+              : loc`${this.name}'s action dice left: ${this.system.actionDice?.value ?? 0}. Choose the effect; who pays and from where are under the headings below.`
         }</p>
         <label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (you pay)` : loc`Critical success (you pay)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>
         ${message.flags.spycraft2.checkKind === "attack" && typeof message.flags.spycraft2.attackContext?.vehicleMounted !== "boolean" && (this.system.classOptionSelections ?? []).some(e => e.classId === "wheelman" && e.name === "Most Lethal") ? `<label><input type="checkbox" name="vehicleMountedConfirmed" /> ${loc`Unrecorded attack platform: confirm this weapon was vehicle-mounted when the attack was rolled (Most Lethal)`}</label>` : ""}
