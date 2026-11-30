@@ -2526,7 +2526,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...(skipDialog(event) ? { quick: true } : {})
     });
   }
-  static #onRollAttack(event, target) {
+  static async #onRollAttack(event, target) {
     const item = this._item(target);
     // On a player's own turn an attack needs the time for it: refused before any dialog, with the GC free to allow it.
     const combat = this.actor.participatingCombat;
@@ -2544,10 +2544,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
         ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
         : {};
-    return this.actor.rollAttack(item, {
+    const rolled = await this.actor.rollAttack(item, {
       ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
       ...turn
     });
+    // An attack made on a triggered readied action uses it up, as a Reload does.
+    if (rolled) await useTriggeredReady(this.actor);
+    return rolled;
   }
   static async #onRollDamage(event, target) {
     const item = this._item(target);

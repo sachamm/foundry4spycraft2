@@ -30,6 +30,8 @@ export function describe(element) {
     "condition",
     "field",
     "list",
+    // A row of a list (a subplot, a contact) is told apart by its place: without it every row's Remove looks alike.
+    "index",
     "type",
     "tab",
     "order"
