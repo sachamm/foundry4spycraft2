@@ -1202,6 +1202,7 @@ export function installFluidInitiativeHooks() {
     const sheet = combatant.actor?.sheet;
     if (sheet?.rendered) sheet.render();
   });
+  Hooks.on("updateCombat", noteTurnAdvance);
   Hooks.on("updateCombatant", (combatant, changed) => {
     if (
       !awaitingFirstAction.size ||
@@ -1611,6 +1612,13 @@ export function readiedLapsed(readied, combat, combatant) {
   return false;
 }
 
+/** How many times each fight's turn was deliberately moved (Next, Previous, a new round), by fight id. */
+const turnAdvances = new Map();
+function noteTurnAdvance(combat, changed, options) {
+  if (options?.direction && ("turn" in (changed ?? {}) || "round" in (changed ?? {})))
+    turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
+}
+
 export async function triggerReadied(combatant) {
   if (!combatant) return null;
   const combat = combatant.parent,
@@ -1628,6 +1636,7 @@ export async function triggerReadied(combatant) {
   // Whose turn the trigger interrupts: the new Count can sort the readied character into that place in the order,
   // and the interrupted turn must not be lost to it.
   const interrupted = combat?.combatant?.id !== combatant.id ? (combat?.combatant?.id ?? null) : null;
+  const advancesBefore = turnAdvances.get(combat?.id) ?? 0;
   let result;
   try {
     result = await quickFluidEvent(combatant, "ready", { triggerCount: at }, loc`Readied action triggered`);
@@ -1639,7 +1648,8 @@ export async function triggerReadied(combatant) {
     await combatant.update({ "flags.spycraft2.readied": readied });
     return result;
   }
-  if (interrupted && combat.combatant?.id !== interrupted) {
+  // Only the new Count's re-sort is put right: a turn the GC moved on while the card was posting stays moved on.
+  if (interrupted && combat.combatant?.id !== interrupted && (turnAdvances.get(combat.id) ?? 0) === advancesBefore) {
     const back = [...(combat.turns ?? [])].findIndex(row => row.id === interrupted);
     // The interrupted turn resumes: it does not start again.
     if (back >= 0) await combat.update({ turn: back }, KEEP_TURN);
