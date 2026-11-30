@@ -155,15 +155,15 @@ export async function rollGearAcquisition(actor, options = {}) {
      .filter(s => s.workflow === "requestBenefit")
      .map(s => `<option value="${esc(s.id)}" ${selectedAbility === s.id ? "selected" : ""}>${esc(s.name)}</option>`)
      .join("")}</select></label>
-   <label><input data-sc2-agreed type="checkbox" name="networkConfirmed" /> ${loc`Automatic Request: the GC confirms our network can fulfill this Request`}</label>
+   <label><input data-sc2-agreed="kind=request;requestAbility!=" type="checkbox" name="networkConfirmed" /> ${loc`Automatic Request: the GC confirms our network can fulfill this Request`}</label>
    <label>${loc`Political feat option`} <select name="politicalOption"><option value="">${loc`Select only with a Political Request feat`}</option><option value="invitation">${loc`Invitation (Political Clout)`}</option><option value="extradition">${loc`Extradition (Political Favors)`}</option><option value="legalImmunity">${loc`Legal immunity (Political Immunity)`}</option></select></label>
    <label>${loc`Political Resource Power Rating`} <input name="politicalPowerRating" type="number" min="6" max="6" value="6" /></label>
-   <label><input data-sc2-agreed type="checkbox" name="politicalOptionConfirmed" /> ${loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`}</label>
+   <label><input data-sc2-agreed="politicalOption!=" type="checkbox" name="politicalOptionConfirmed" /> ${loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`}</label>
    <label><input type="checkbox" name="hourAvailable" /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>
    <label>${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>
-   <label><input data-sc2-agreed type="checkbox" name="sourcesOptionConfirmed" /> ${loc`The GC confirms this is that Resource option (Sources only)`}</label>
+   <label><input data-sc2-agreed="sourcesOption!=" type="checkbox" name="sourcesOptionConfirmed" /> ${loc`The GC confirms this is that Resource option (Sources only)`}</label>
    <label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>
-   <label><input data-sc2-agreed type="checkbox" name="originResourceConfirmed" /> ${loc`The GC confirms the exact Resource and its Caliber II source. This benefit works in any mission and consumes no Reserve pick.`}</label>
+   <label><input data-sc2-agreed="originResource!=" type="checkbox" name="originResourceConfirmed" /> ${loc`The GC confirms the exact Resource and its Caliber II source. This benefit works in any mission and consumes no Reserve pick.`}</label>
    <label>${loc`Exact item or option`} <input name="name" required /></label>
    ${campaignRules().historicalGear ? `<label>${loc`Year introduced (Historical; leave blank to look it up by name)`} <input name="itemYear" /></label>` : ""}
    <label>${loc`Reserve pick`} <select name="pick"><option value="">${loc`No Reserve pick (free origin benefit only)`}</option>${PICK_CATEGORIES.map(k => `<option value="${k}">${loc`${k}: ${record.picks[k] ?? 0} remaining`}</option>`).join("")}</select></label>
@@ -180,10 +180,10 @@ export async function rollGearAcquisition(actor, options = {}) {
    <label><input type="checkbox" name="rapidCommunication" /> ${loc`Request: rapid communication is available`}</label>
    <label><input type="checkbox" name="minuteAvailable" /> ${loc`Request: spend one full minute communicating`}</label>
    <label><input type="checkbox" name="useProcure" /> ${loc`Use earned Procure in a qualifying city: Request as mission Caliber +1, maximum IV, and half delivery time`}</label>
-   <label><input data-sc2-agreed type="checkbox" name="categoryConfirmed" /> ${loc`Request: the GC confirms category and Faction availability`}</label>
+   <label><input data-sc2-agreed="kind=request" type="checkbox" name="categoryConfirmed" /> ${loc`Request: the GC confirms category and Faction availability`}</label>
    ${actor.system.activeFeatNames?.includes("Office Gossip") ? `<label><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>` : ""}
    ${actor.system.activeFeatNames?.includes("Personal Stash") ? `<label><input type="checkbox" name="atHome" /> ${loc`This Gear check is made inside my home (Personal Stash; distinct from Home Turf)`}</label><label><input type="checkbox" name="usePersonalStash" /> ${loc`Use Personal Stash: one Gear check per session without spending a Reserve Common Item`}</label>` : ""}
-   <label><input data-sc2-agreed type="checkbox" name="commonConfirmed" /> ${loc`Gear check: the GC confirms this is a Common Item`}</label>
+   <label><input data-sc2-agreed="kind=common" type="checkbox" name="commonConfirmed" /> ${loc`Gear check: the GC confirms this is a Common Item`}</label>
    <details><summary>${loc`Shared Request funding (optional)`}</summary><p>${loc`Leave all zero to pay the full cost from your ordinary dice. Otherwise contributions must total the base Request cost after waivers plus the requester’s Shaken surcharge. Teammates may pay any portion of this total.`}</p>${funders
      .map(
        a =>

@@ -103,7 +103,7 @@ const parts = [
     ({ actor, key }) =>
       key === "resolve" &&
       Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active")
-        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input data-sc2-agreed name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the upcoming Challenge DC`}</label>`
+        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input data-sc2-agreed="taskChallengeDC!=" name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the upcoming Challenge DC`}</label>`
         : ""
   ],
   [
@@ -245,7 +245,7 @@ const parts = [
     500,
     () => `</select></label>
             <label>${loc`DC before Weapon Focus`} <input name="weaponWorkDC" type="number" min="0" step="1" /></label>
-            <label><input data-sc2-agreed name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
+            <label><input data-sc2-agreed="weaponWorkDC!=" name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
             <p>${loc`The selected owned weapon supplies its proficiency. For an unowned or not-yet-built model, confirm its specifications with the GC. Weapon Focus changes the DC, not the roll total.`}</p>
           `
   ],
@@ -333,7 +333,7 @@ const parts = [
             <label>${loc`Ambush role`} <select name="ambushRole"><option value="">${loc`Unspecified`}</option><option value="leader">${loc`Leader`}</option><option value="helper">${loc`Helper`}</option></select></label>
             <label>${loc`Method`} <select name="method"><option value="roll">${loc`Roll`}</option><option value="take10">${loc`Take 10`}</option><option value="take20">${loc`Take 20`}</option></select></label>
             <label><input type="checkbox" name="safeToTake" /> ${loc`Neither distracted nor endangered`}</label>
-            <label><input data-sc2-agreed type="checkbox" name="gcTakingPermissionConfirmed" /> ${loc`GC permits taking 10/20 when this named check requires permission`}</label>
+            <label><input data-sc2-agreed="method=take10|take20" type="checkbox" name="gcTakingPermissionConfirmed" /> ${loc`GC permits taking 10/20 when this named check requires permission`}</label>
             `
   ],
   [
@@ -353,7 +353,7 @@ const parts = [
     610,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Charmer")
-        ? `<fieldset><legend>${loc`Charmer — Influence timing (p.202)`}</legend><label><input type="checkbox" name="charmer" /> ${loc`Use Charmer`}</label><label>${loc`NPC name`} <input type="text" name="charmerTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="charmerDisposition"><option value="">${loc`Choose disposition`}</option><option value="neutral">${loc`Neutral`}</option><option value="intrigued">${loc`Intrigued`}</option><option value="friendly">${loc`Friendly`}</option></select></label><label>${loc`Influence duration`} <select name="charmerDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed type="checkbox" name="charmerNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
+        ? `<fieldset><legend>${loc`Charmer — Influence timing (p.202)`}</legend><label><input type="checkbox" name="charmer" /> ${loc`Use Charmer`}</label><label>${loc`NPC name`} <input type="text" name="charmerTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="charmerDisposition"><option value="">${loc`Choose disposition`}</option><option value="neutral">${loc`Neutral`}</option><option value="intrigued">${loc`Intrigued`}</option><option value="friendly">${loc`Friendly`}</option></select></label><label>${loc`Influence duration`} <select name="charmerDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed="charmer=on" type="checkbox" name="charmerNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
         : ""
   ],
   [
@@ -365,7 +365,7 @@ const parts = [
     630,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Hard Core")
-        ? `<fieldset><legend>${loc`Hard Core — Influence timing (p.203)`}</legend><label><input type="checkbox" name="hardCore" /> ${loc`Use Hard Core`}</label><label>${loc`NPC name`} <input type="text" name="hardCoreTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="hardCoreDisposition"><option value="">${loc`Choose disposition`}</option><option value="aloof">${loc`Aloof`}</option><option value="unfriendly">${loc`Unfriendly`}</option><option value="hostile">${loc`Hostile`}</option></select></label><label>${loc`Influence duration`} <select name="influenceDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed type="checkbox" name="hardCoreNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
+        ? `<fieldset><legend>${loc`Hard Core — Influence timing (p.203)`}</legend><label><input type="checkbox" name="hardCore" /> ${loc`Use Hard Core`}</label><label>${loc`NPC name`} <input type="text" name="hardCoreTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="hardCoreDisposition"><option value="">${loc`Choose disposition`}</option><option value="aloof">${loc`Aloof`}</option><option value="unfriendly">${loc`Unfriendly`}</option><option value="hostile">${loc`Hostile`}</option></select></label><label>${loc`Influence duration`} <select name="influenceDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed="hardCore=on" type="checkbox" name="hardCoreNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
         : ""
   ],
   [
@@ -377,7 +377,7 @@ const parts = [
     650,
     ({ actor }) =>
       actor.system.activeFeatNames?.includes("One Hand on the Wheel")
-        ? `<fieldset><legend>${loc`One Hand on the Wheel`}</legend><label><input type="checkbox" name="wheelFreeManeuver" /> ${loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`}</label><label><input data-sc2-agreed type="checkbox" name="wheelFreeActionConfirmed" /> ${loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`}</label></fieldset>`
+        ? `<fieldset><legend>${loc`One Hand on the Wheel`}</legend><label><input type="checkbox" name="wheelFreeManeuver" /> ${loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`}</label><label><input data-sc2-agreed="wheelFreeManeuver=on" type="checkbox" name="wheelFreeActionConfirmed" /> ${loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`}</label></fieldset>`
         : ""
   ],
   [
@@ -404,7 +404,7 @@ const parts = [
     690,
     ({ actor, key }) =>
       key === "bluff" && actor.system.activeFeatNames?.includes("Superior Documentation")
-        ? `<fieldset><legend>${loc`Superior Documentation`}</legend><label><input name="usingCoverIdentity" type="checkbox" /> ${loc`Use the +1 gear bonus while using a cover identity`}</label><label>${loc`Cover identity name`} <input name="coverIdentityName" maxlength="200" /></label><label><input data-sc2-agreed name="coverIdentityConfirmed" type="checkbox" /> ${loc`The GC confirms I am using this cover identity for this Bluff check`}</label></fieldset>`
+        ? `<fieldset><legend>${loc`Superior Documentation`}</legend><label><input name="usingCoverIdentity" type="checkbox" /> ${loc`Use the +1 gear bonus while using a cover identity`}</label><label>${loc`Cover identity name`} <input name="coverIdentityName" maxlength="200" /></label><label><input data-sc2-agreed="usingCoverIdentity=on" name="coverIdentityConfirmed" type="checkbox" /> ${loc`The GC confirms I am using this cover identity for this Bluff check`}</label></fieldset>`
         : ""
   ],
   [
@@ -416,7 +416,7 @@ const parts = [
     710,
     ({ actor, key }) =>
       ["sleightOfHand", "sneak"].includes(key) && actor.system.activeFeatNames?.includes("Bug Basics")
-        ? `<fieldset><legend>${loc`Bug Basics — Stash Item only`}</legend><label><input name="concealingBug" type="checkbox" /> ${loc`Use the +2 gear bonus to conceal a bug`}</label><label>${loc`Bug name`} <input name="bugName" maxlength="200" /></label><label><input data-sc2-agreed name="bugConcealmentConfirmed" type="checkbox" /> ${loc`The GC confirms this Stash Item check conceals this bug`}</label></fieldset>`
+        ? `<fieldset><legend>${loc`Bug Basics — Stash Item only`}</legend><label><input name="concealingBug" type="checkbox" /> ${loc`Use the +2 gear bonus to conceal a bug`}</label><label>${loc`Bug name`} <input name="bugName" maxlength="200" /></label><label><input data-sc2-agreed="concealingBug=on" name="bugConcealmentConfirmed" type="checkbox" /> ${loc`The GC confirms this Stash Item check conceals this bug`}</label></fieldset>`
         : ""
   ],
   [

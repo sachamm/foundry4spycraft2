@@ -8,8 +8,14 @@ globalThis.Event = class {
     this.type = type;
   }
 };
-const { settleAgreements, agreedStatements, agreementRecordContent, watchAgreements, recordAgreementsOnClose } =
-  await import("../module/apps/table-agreements.mjs");
+const {
+  settleAgreements,
+  agreedStatements,
+  agreementApplies,
+  agreementRecordContent,
+  watchAgreements,
+  recordAgreementsOnClose
+} = await import("../module/apps/table-agreements.mjs");
 const { refuse } = await import("../module/error-notices.mjs");
 
 /** A fake agreement box inside a label, optionally inside a hidden part of the form or a closed fold. */
@@ -106,10 +112,59 @@ function setUp() {
     closest: selector => (selector.startsWith("button") ? button(action) : {})
   });
   const press = action => listeners.click({ target: button(action) });
-  const chatFromUser = () => [...hooks.values()].forEach(fn => fn({ author: { id: "u1" }, flags: {} }));
+  const chatFromUser = (extra = {}) =>
+    [...hooks.values()].forEach(fn => fn({ author: { id: "u1" }, flags: {}, ...extra }));
   return { dialog, posted, press, chatFromUser, hooks };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+
+test("an agreement that belongs to one option applies only when that option is chosen", () => {
+  const values = { kind: "common", politicalOption: "", charmer: "on" };
+  const valueOf = name => values[name] ?? "";
+  assert.equal(agreementApplies(undefined, valueOf), true);
+  assert.equal(agreementApplies("", valueOf), true);
+  assert.equal(agreementApplies("kind=common", valueOf), true);
+  assert.equal(agreementApplies("kind=request", valueOf), false);
+  assert.equal(agreementApplies("politicalOption!=", valueOf), false);
+  assert.equal(agreementApplies("charmer=on;kind=request|common", valueOf), true);
+  assert.equal(agreementApplies("charmer=on;kind=request", valueOf), false);
+});
+
+test("the record follows the action's own card: its character, and its secrecy", async () => {
+  const { dialog, posted, press, chatFromUser } = setUp();
+  globalThis.ChatMessage.getSpeakerActor = speaker => ({ name: speaker.alias, uuid: "Actor.m" });
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  chatFromUser({ speaker: { alias: "Mara" }, blind: true, whisper: ["gc"] });
+  await tick();
+  assert.match(posted[0].content, /for Mara/);
+  assert.deepEqual(posted[0].whisper, ["gc", "u1"]);
+  delete globalThis.ChatMessage.getSpeakerActor;
+});
+
+test("a later dialog of the same action that is cancelled calls the record off", async () => {
+  const { dialog, posted, press, chatFromUser } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  await tick();
+  // The action asks one more question, and the player closes it.
+  const listeners = {};
+  const followUp = {
+    element: {
+      dataset: {},
+      addEventListener: (type, fn) => (listeners[type] = fn),
+      querySelector: () => null,
+      querySelectorAll: () => []
+    }
+  };
+  watchAgreements(followUp);
+  assert.equal(recordAgreementsOnClose(followUp), false);
+  chatFromUser();
+  await tick();
+  assert.equal(posted.length, 0);
+});
 
 test("closing the dialog with its main button posts the record after the action's own message", async () => {
   const { dialog, posted, press, chatFromUser, hooks } = setUp();

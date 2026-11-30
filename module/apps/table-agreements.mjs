@@ -6,6 +6,10 @@
  * Such a box is marked in its markup with `data-sc2-agreed` (a dialog-kit field takes `agreed: true`). It stays in
  * the form, ticked and out of sight, so the rule code that reads the form is unchanged. A box whose value changes
  * the result (a bonus, a choice between two readings) is never marked: it stays a visible control.
+ *
+ * An agreement that belongs to one option only names it, so the record leaves it out when that option is not used:
+ * `data-sc2-agreed="kind=request"`, `data-sc2-agreed="politicalOption!="` (any choice but none), or several rules
+ * joined by ";" that must all hold. A tick box counts as "on" when ticked and "" when not.
  */
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
@@ -43,12 +47,39 @@ export function agreedStatements(element) {
   const seen = new Set();
   for (const box of element?.querySelectorAll?.(AGREED_SELECTOR) ?? []) {
     if (box.disabled || box.closest?.("[hidden], details:not([open])")) continue;
+    if (!agreementApplies(box.dataset?.sc2Agreed, name => controlValue(element, name))) continue;
     const text = String((box.closest?.("label") ?? box.parentElement)?.textContent ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (text) seen.add(text);
   }
   return [...seen];
+}
+
+/** A control's value as an agreement rule reads it: a tick box is "on" when ticked and "" when not. */
+function controlValue(element, name) {
+  const control = element?.querySelector?.(`[name="${name}"]`);
+  if (!control) return "";
+  if (control.type === "checkbox") return control.checked ? "on" : "";
+  return String(control.value ?? "");
+}
+
+/**
+ * Whether an agreement applies to the choices made: every rule in "name=a|b;other!=" holds. No rule always applies.
+ * @param {string} [rules]
+ * @param {(name: string) => string} valueOf
+ */
+export function agreementApplies(rules, valueOf) {
+  for (const rule of String(rules ?? "")
+    .split(";")
+    .map(r => r.trim())
+    .filter(Boolean)) {
+    const match = /^([\w-]+)(!?=)(.*)$/.exec(rule);
+    if (!match) continue;
+    const listed = match[3].split("|").includes(String(valueOf(match[1]) ?? ""));
+    if (match[2] === "=" ? !listed : listed) return false;
+  }
+  return true;
 }
 
 /**
@@ -82,30 +113,45 @@ export function actorForOpener(opener) {
 
 const isCancel = button => ["cancel", "close", "no"].includes(button?.dataset?.action);
 
+/** The character a dialog itself names as the one acting (a GC tool's chosen participant), or null. */
+function actorChosenIn(element) {
+  const uuid = element?.querySelector?.('[name="actorUuid"]')?.value;
+  if (!uuid) return null;
+  const actor = globalThis.fromUuidSync?.(uuid);
+  return actor?.documentName === "Actor" ? actor : null;
+}
+
+/** Records waiting for their action to finish, so a later dialog of that action can call them off. */
+const waiting = new Set();
+
 /**
  * Watch a system dialog's main button (the `renderDialogV2` hook, after theming). A press that passes the dialog's
  * own checks notes what was agreed at that moment and starts listening for the outcome at once, since the action can
  * be refused before the dialog has finished closing. The record is posted only if the dialog then closes from it.
+ * Every system dialog is watched, so one that a recorded action opens next and that is then cancelled is noticed.
  */
 export function watchAgreements(dialog) {
   const element = dialog?.element;
   if (!element?.addEventListener || element.dataset.sc2AgreementWatch) return;
-  if (!settleAgreements(element)) return;
   element.dataset.sc2AgreementWatch = "true";
+  dialog._sc2RenderedAt = Date.now();
+  settleAgreements(element);
   const press = button => {
     dialog._sc2AgreementPending?.drop();
     dialog._sc2AgreementPending = null;
-    if (isCancel(button)) return;
+    dialog._sc2Pressed = !isCancel(button);
+    if (!dialog._sc2Pressed) return;
     const statements = agreedStatements(element);
     if (!statements.length) return;
-    const title = element.querySelector?.(".window-title")?.textContent?.trim() || dialog.title || "",
-      user = globalThis.game?.user,
-      actor = actorForOpener(dialog._sc2Opener),
+    const user = globalThis.game?.user;
+    dialog._sc2AgreementPending = awaitOutcome({
+      title: element.querySelector?.(".window-title")?.textContent?.trim() || dialog.title || "",
+      statements,
+      user,
+      actor: actorChosenIn(element) ?? actorForOpener(dialog._sc2Opener),
       // A GC's own tools and a secret check stay between the GC and whoever took it.
-      hidden = user?.isGM === true || !!element.querySelector?.('input[name="secret"]:checked');
-    dialog._sc2AgreementPending = awaitOutcome(() =>
-      postAgreementRecord({ title, statements, actor, user, private: hidden })
-    );
+      private: user?.isGM === true || !!element.querySelector?.('input[name="secret"]:checked')
+    });
   };
   // Bubbling, so a press the dialog's own check holds back (stopped in the capture phase) is never seen here.
   element.addEventListener("click", event => {
@@ -115,39 +161,49 @@ export function watchAgreements(dialog) {
   element.addEventListener("submit", event => press(event.submitter));
 }
 
-/** The `closeDialogV2` hook: a dialog closed by its main button records what was agreed, once the action stands. */
+/**
+ * The `closeDialogV2` hook. A dialog closed by its main button records what was agreed, once the action stands. A
+ * dialog closed any other way, opened after a recorded press, means that action was abandoned partway: its record
+ * is dropped.
+ */
 export function recordAgreementsOnClose(dialog) {
   const pending = dialog?._sc2AgreementPending;
-  if (!pending) return false;
-  dialog._sc2AgreementPending = null;
-  return pending.closed();
+  if (pending) {
+    dialog._sc2AgreementPending = null;
+    return pending.closed();
+  }
+  if (!dialog?._sc2Pressed && dialog?._sc2RenderedAt)
+    for (const record of [...waiting]) if (record.pressedAt < dialog._sc2RenderedAt) record.drop();
+  return false;
 }
 
 /**
- * Run `post` once the dialog has closed and the action stands: right after the first chat message this user posts
- * (the action's own card), or a moment after the last further dialog it opened closes. A refusal on this client in
- * the meantime means the action did not go ahead, and so does a dialog still open well after the press.
- * Returns `{ closed, drop }`.
+ * Post the record once the dialog has closed and the action stands: right after the first chat message this user
+ * posts (the action's own card, whose speaker and visibility the record then takes), or a moment after the last
+ * further dialog it opened closes. A refusal on this client in the meantime means the action did not go ahead, and
+ * so does a dialog still open well after the press. Returns `{ pressedAt, closed, drop }`.
  */
-function awaitOutcome(post) {
-  const pressed = Date.now();
+function awaitOutcome(record) {
+  const pressedAt = Date.now();
   let done = false,
     closed = false,
-    chatSeen = false,
+    card = null,
     timer = null;
+  const handle = { pressedAt };
   const finish = run => {
     if (done) return false;
     done = true;
+    waiting.delete(handle);
     clearTimeout(timer);
     stopRefusals();
     globalThis.Hooks?.off?.("createChatMessage", hookId);
-    if (run) post();
+    if (run) postAgreementRecord({ ...record, ...fromCard(card, record) });
     return true;
   };
   const stopRefusals = onRefusal(() => finish(false));
   const hookId = globalThis.Hooks?.on?.("createChatMessage", message => {
-    if (message?.author?.id !== globalThis.game?.user?.id || message.flags?.spycraft2?.tableAgreement) return;
-    chatSeen = true;
+    if (card || message?.author?.id !== globalThis.game?.user?.id || message.flags?.spycraft2?.tableAgreement) return;
+    card = message;
     if (closed) setTimeout(() => finish(true), 0);
   });
   const settle = () => {
@@ -156,22 +212,34 @@ function awaitOutcome(post) {
       el => el.isConnected
     );
     if (!open) return finish(true);
-    if (Date.now() - pressed > LONGEST_WAIT) return finish(false);
+    if (Date.now() - pressedAt > LONGEST_WAIT) return finish(false);
     timer = setTimeout(settle, SETTLE_DELAY);
   };
   // The press did not close the dialog (its own handler held it open): nothing was taken.
   timer = setTimeout(() => finish(false), PRESS_WINDOW);
-  return {
-    closed: () => {
-      if (done) return false;
-      closed = true;
-      clearTimeout(timer);
-      if (chatSeen) setTimeout(() => finish(true), 0);
-      else timer = setTimeout(settle, SETTLE_DELAY);
-      return true;
-    },
-    drop: () => finish(false)
+  handle.closed = () => {
+    if (done) return false;
+    closed = true;
+    clearTimeout(timer);
+    if (card) setTimeout(() => finish(true), 0);
+    else timer = setTimeout(settle, SETTLE_DELAY);
+    return true;
   };
+  handle.drop = () => finish(false);
+  waiting.add(handle);
+  return handle;
+}
+
+/**
+ * What the action's own chat card says about the record: the character it speaks for, and who may see it. A card
+ * whispered or rolled blind keeps the record to the same people, so it never reveals a hidden check.
+ */
+function fromCard(card, record) {
+  if (!card) return {};
+  const actor = globalThis.ChatMessage?.getSpeakerActor?.(card.speaker) ?? record.actor;
+  const whisper = [...(card.whisper ?? [])].map(u => u?.id ?? u);
+  const hidden = record.private || card.blind === true || whisper.length > 0;
+  return { actor, private: hidden, ...(whisper.length ? { also: whisper } : {}) };
 }
 
 /** Post the record of one action taken with the GC's agreement. */
@@ -180,7 +248,8 @@ export async function postAgreementRecord({
   statements,
   actor = null,
   user = globalThis.game?.user,
-  private: hidden = false
+  private: hidden = false,
+  also = []
 }) {
   if (!statements?.length || !globalThis.ChatMessage?.create) return null;
   const gcs = globalThis.ChatMessage.getWhisperRecipients?.("GM")?.map?.(u => u.id) ?? [];
@@ -188,7 +257,7 @@ export async function postAgreementRecord({
     return await globalThis.ChatMessage.create({
       speaker: globalThis.ChatMessage.getSpeaker?.(actor ? { actor } : {}),
       content: agreementRecordContent({ title, userName: user?.name ?? "", actorName: actor?.name ?? "", statements }),
-      ...(hidden ? { whisper: [...new Set([...gcs, user?.id].filter(Boolean))] } : {}),
+      ...(hidden ? { whisper: [...new Set([...gcs, ...also, user?.id].filter(Boolean))] } : {}),
       flags: {
         spycraft2: {
           tableAgreement: { title, statements, userId: user?.id ?? null, actorUuid: actor?.uuid ?? null }

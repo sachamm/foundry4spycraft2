@@ -39,7 +39,8 @@ const attribute = (name, value) =>
  *   { number: name, label, min?, max?, step?, value?, required? }
  *   { check: name, label, checked?, agreed? }   A tick box. With agreed: true it only says the GC agreed or the
  *                                        step is legal now: it is ticked and hidden, and the chat records the
- *                                        agreement when the action goes ahead (table-agreements.mjs). Name any
+ *                                        agreement when the action goes ahead (table-agreements.mjs). A rule in
+ *                                        place of true ("kind=request") names the option it belongs to. Name any
  *                                        other declaration "…Confirmed": with "Trust the table" on, those are
  *                                        ticked when the dialog opens; other boxes never are.
  *   { select: name, label, options?, selected?, blank?, optionsHtml? }   options: [[value, label], …]; blank:
@@ -57,7 +58,7 @@ export function fieldMarkup(field) {
   if ("number" in field)
     return markupFragment`<label>${field.label} <input name="${field.number}" type="number"${attribute("min", field.min)}${attribute("max", field.max)}${attribute("step", field.step)}${attribute("value", field.value)}${raw(field.required ? " required" : "")} /></label>`;
   if ("check" in field)
-    return markupFragment`<label><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${raw(field.agreed ? " data-sc2-agreed" : "")} /> ${field.label}</label>`;
+    return markupFragment`<label><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${field.agreed === true ? raw(" data-sc2-agreed") : field.agreed ? markupFragment` data-sc2-agreed="${field.agreed}"` : ""} /> ${field.label}</label>`;
   if ("select" in field) {
     const options = (field.options ?? []).map(
       ([value, label]) =>

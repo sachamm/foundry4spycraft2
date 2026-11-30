@@ -55,7 +55,10 @@ export const systemDialog = {
 /** Existing roll-option dialogs identify themselves through their system-owned content. */
 export function themeSystemDialog(dialog) {
   const element = dialog.element;
-  if (!element || (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options")))
+  if (
+    !element ||
+    (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options, [data-sc2-agreed]"))
+  )
     return;
   element.classList.add("spycraft2", "sc2-dialog");
   // A dialog opened with Foundry's stock 400px takes the style guide's 560px, as one opened through systemDialog does.
