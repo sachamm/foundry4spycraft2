@@ -326,8 +326,8 @@ export async function resolveAttack(message, options = {}) {
       window: { title: loc`Attack result ${check.effectiveTotal}: against Defense` },
       rejectClose: false,
       ok: { label: loc`Resolve` },
-      // The cover follows the target chosen: it is measured again in view, until the GC picks a grade by hand, and
-      // a grade picked by hand (None too) is the one used.
+      // The cover follows the target chosen: it is measured again in view on each change of target, and a grade
+      // picked by hand afterwards (None too) is the one used.
       render: (event, dialog) => {
         const form = (dialog?.element ?? event?.target)?.querySelector?.("form");
         const pick = form?.elements?.targetUuid,
@@ -336,10 +336,11 @@ export async function resolveAttack(message, options = {}) {
           note = form?.querySelector?.(".sc2-cover-note");
         if (!pick || !grade || !live) return;
         live.value = "1";
-        let touched = false;
-        grade.addEventListener("change", () => (touched = true));
+        // A grade picked by hand says so, in place of the map's note; a new target is measured afresh.
+        grade.addEventListener("change", () => {
+          if (note) note.textContent = loc`(set by hand)`;
+        });
         pick.addEventListener("change", () => {
-          if (touched) return;
           let seen = null;
           try {
             const chosen = pick.value ? fromUuidSync(pick.value) : null;

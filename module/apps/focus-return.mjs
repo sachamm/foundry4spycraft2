@@ -82,7 +82,9 @@ export function restore(record, doc) {
   // press whatever got it). The dialog gets the focus back instead.
   const dialog = [...(doc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
   if (dialog && !dialog.contains?.(record.element)) {
-    const first = dialog.querySelector?.(
+    // A control of the dialog's own body or footer, never the header's Close: Enter there would shut the dialog.
+    const body = dialog.querySelector?.(".window-content, form") ?? dialog;
+    const first = body.querySelector?.(
       "[autofocus], input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])"
     );
     return void first?.focus?.({ preventScroll: true });

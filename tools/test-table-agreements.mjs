@@ -14,6 +14,7 @@ const {
   agreementApplies,
   agreementRecordContent,
   watchAgreements,
+  postAgreementRecord,
   recordAgreementsOnClose
 } = await import("../module/apps/table-agreements.mjs");
 const { refuse } = await import("../module/error-notices.mjs");
@@ -100,6 +101,7 @@ function setUp() {
   const listeners = {};
   const hooks = new Map();
   const posted = [];
+  const noted = [];
   const element = {
     dataset: {},
     isConnected: true,
@@ -133,11 +135,17 @@ function setUp() {
   });
   const press = action => listeners.click({ target: button(action) });
   const fire = (name, ...args) => [...hooks.values()].filter(fn => fn.hookName === name).forEach(fn => fn(...args));
+  // The action's own card: an agreement kept on it is counted in `noted`.
   const chatFromUser = (extra = {}) =>
-    fire("createChatMessage", { author: { id: "u1" }, flags: { spycraft2: {} }, ...extra });
+    fire("createChatMessage", {
+      author: { id: "u1" },
+      flags: { spycraft2: {} },
+      setFlag: async (scope, key, value) => noted.push({ key, ...value }),
+      ...extra
+    });
   // A click on the page outside any dialog, such as on a character sheet.
   const clickPage = () => pageListeners.pointerdown({ target: { closest: () => null } });
-  return { dialog, posted, press, chatFromUser, hooks, fire, clickPage };
+  return { dialog, posted, noted, press, chatFromUser, hooks, fire, clickPage };
 }
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
@@ -153,33 +161,34 @@ test("an agreement that belongs to one option applies only when that option is c
   assert.equal(agreementApplies("charmer=on;kind=request", valueOf), false);
 });
 
-test("the record follows the action's own card: its character, and its secrecy", async () => {
-  const { dialog, posted, press, chatFromUser } = setUp();
-  globalThis.ChatMessage.getSpeakerActor = speaker => ({ name: speaker.alias, uuid: "Actor.m" });
+test("an action that posts its own card keeps the agreement on that card and posts no second line", async () => {
+  const { dialog, posted, noted, press, chatFromUser } = setUp();
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
   chatFromUser({ speaker: { alias: "Mara" }, blind: true, whisper: ["gc"] });
   await tick();
-  assert.match(posted[0].content, /for Mara/);
-  assert.deepEqual(posted[0].whisper, ["gc", "u1"]);
-  delete globalThis.ChatMessage.getSpeakerActor;
+  assert.equal(posted.length, 0);
+  assert.equal(noted.length, 1);
+  assert.equal(noted[0].key, "agreedAtTable");
+  assert.deepEqual(noted[0].statements, ["The GC confirms this legal 5 ft route"]);
+  assert.equal(noted[0].userId, "u1");
 });
 
 test("a request waiting on the GC holds the record, and a Decline calls it off", async () => {
-  let { dialog, posted, press, chatFromUser, fire } = setUp();
+  let { dialog, noted, press, chatFromUser, fire } = setUp();
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
   fire("spycraft2.relaySent", "settleFeint");
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 0, "still waiting on the GC");
+  assert.equal(noted.length, 0, "still waiting on the GC");
   fire("spycraft2.relayAnswered", "settleFeint", false, "Declined");
   await tick();
-  assert.equal(posted.length, 0);
+  assert.equal(noted.length, 0);
 
-  ({ dialog, posted, press, chatFromUser, fire } = setUp());
+  ({ dialog, noted, press, chatFromUser, fire } = setUp());
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
@@ -187,24 +196,24 @@ test("a request waiting on the GC holds the record, and a Decline calls it off",
   chatFromUser();
   fire("spycraft2.relayAnswered", "settleFeint", true, "");
   await tick();
-  assert.equal(posted.length, 1);
+  assert.equal(noted.length, 1);
 });
 
 test("a line typed into the chat is not taken for the action's card", async () => {
-  const { dialog, posted, press, chatFromUser } = setUp();
+  const { dialog, noted, press, chatFromUser } = setUp();
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
   chatFromUser({ flags: {} });
   await tick();
-  assert.equal(posted.length, 0);
+  assert.equal(noted.length, 0);
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 1);
+  assert.equal(noted.length, 1);
 });
 
 test("a later dialog of the same action that is cancelled calls the record off", async () => {
-  const { dialog, posted, press, chatFromUser } = setUp();
+  const { dialog, posted, noted, press, chatFromUser } = setUp();
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
@@ -223,11 +232,11 @@ test("a later dialog of the same action that is cancelled calls the record off",
   assert.equal(recordAgreementsOnClose(followUp), false);
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 0);
+  assert.equal(posted.length + noted.length, 0);
 });
 
 test("a dialog the player opens afterwards is not part of the action", async () => {
-  const { dialog, posted, press, chatFromUser, clickPage } = setUp();
+  const { dialog, noted, press, chatFromUser, clickPage } = setUp();
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
@@ -247,26 +256,36 @@ test("a dialog the player opens afterwards is not part of the action", async () 
   recordAgreementsOnClose(unrelated);
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 1);
+  assert.equal(noted.length, 1);
 });
 
-test("closing the dialog with its main button posts the record after the action's own message", async () => {
-  const { dialog, posted, press, chatFromUser, hooks } = setUp();
+test("closing the dialog with its main button settles the record after the action's own message", async () => {
+  const { dialog, posted, noted, press, chatFromUser, hooks } = setUp();
   watchAgreements(dialog);
   press("ok");
   assert.equal(recordAgreementsOnClose(dialog), true);
-  assert.equal(posted.length, 0);
+  assert.equal(noted.length, 0);
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 1);
-  assert.match(posted[0].content, /taken by Sacha for Rook/);
-  assert.deepEqual(posted[0].flags.spycraft2.tableAgreement.statements, ["The GC confirms this legal 5 ft route"]);
-  assert.equal(posted[0].whisper, undefined);
+  assert.equal(noted.length, 1);
+  assert.equal(posted.length, 0);
   assert.equal(hooks.size, 0);
 });
 
-test("a refused action, a cancelled dialog or a GC's own tool records accordingly", async () => {
-  let { dialog, posted, press, chatFromUser } = setUp();
+test("an action with no card of its own posts the line; a GC's own tool or a secret check whispers it", async () => {
+  const { posted } = setUp();
+  const actor = { name: "Rook", uuid: "Actor.r" };
+  await postAgreementRecord({ title: "Fend movement", statements: ["Agreed"], actor });
+  assert.match(posted[0].content, /taken by Sacha for Rook/);
+  assert.deepEqual(posted[0].flags.spycraft2.tableAgreement.statements, ["Agreed"]);
+  assert.equal(posted[0].whisper, undefined);
+  await postAgreementRecord({ title: "Fend movement", statements: ["Agreed"], actor, private: true });
+  assert.deepEqual(posted[1].whisper, ["gc", "u1"]);
+  assert.equal(await postAgreementRecord({ title: "Fend movement", statements: [] }), null);
+});
+
+test("a refused action or a cancelled dialog records nothing", async () => {
+  let { dialog, posted, noted, press, chatFromUser } = setUp();
   watchAgreements(dialog);
   press("ok");
   recordAgreementsOnClose(dialog);
@@ -274,32 +293,23 @@ test("a refused action, a cancelled dialog or a GC's own tool records accordingl
   refuse("Roll the check first.");
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 0, "a refusal means the action did not go ahead");
+  assert.equal(posted.length + noted.length, 0, "a refusal means the action did not go ahead");
 
   // Refused before the dialog has even finished closing.
-  ({ dialog, posted, press, chatFromUser } = setUp());
+  ({ dialog, posted, noted, press, chatFromUser } = setUp());
   watchAgreements(dialog);
   press("ok");
   refuse("Choose a target first.");
   assert.equal(recordAgreementsOnClose(dialog), false);
   chatFromUser();
   await tick();
-  assert.equal(posted.length, 0);
+  assert.equal(posted.length + noted.length, 0);
 
   ({ dialog, posted, press } = setUp());
   watchAgreements(dialog);
   press("ok");
   press("cancel");
   assert.equal(recordAgreementsOnClose(dialog), false);
-
-  ({ dialog, posted, press, chatFromUser } = setUp());
-  globalThis.game.user.isGM = true;
-  watchAgreements(dialog);
-  press("ok");
-  recordAgreementsOnClose(dialog);
-  chatFromUser();
-  await tick();
-  assert.deepEqual(posted[0].whisper, ["gc", "u1"]);
 });
 
 /* -------------------------------------------- */

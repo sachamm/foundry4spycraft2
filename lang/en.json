@@ -25,6 +25,7 @@
    "ExtraMissionRemaining": "Unassigned extra Caliber I mission items: {count}.",
    "PersonalSource": "Personal gear source",
    "Approved": "The GC approved this Possession",
+   "ApprovedGCOnly": "Only the GC can mark a Possession approved.",
    "PickCount": "Possessions picks",
    "ExtraFrom": "Big Budget extra Caliber I Possession from",
    "ExtraHint": "Choose a funded Wealth Possession of the same gear category that supplies this extra pick."
