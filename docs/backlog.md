@@ -192,7 +192,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-363 | Electrical damage: the failed save card applies the knockout but leaves nausea and the Count loss to a sheet button | XG28-08 | S |
 | B-364 | Gear not marked as a Possession, pick or purchase still passes as Ready to play; a player has no button to ask the GC to approve a Possession | XP27-01, N29-01 | S |
-| B-365 | A refusal after a skill dialog closes loses the dialog; keep it open with the field marked (Resist Feint's opponent, Climb) | FV29-02, UX29-02, FV28-10 | S |
 | B-366 | Game terms is only on the GC Console; Next setup step can focus a control under an open browser; a full browser stays open | NP29-05, NP29-01, NP26-02 | S |
 | B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
 | B-368 | A mob's second roll waits behind the first member's cover question; a Console Delay that passes nobody says nothing; the dead are still offered as targets | XG29-03, FV29-04, XG26-04 | S |
