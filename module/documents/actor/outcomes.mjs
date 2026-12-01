@@ -73,12 +73,34 @@ function criticalPresetContent(check) {
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
   if (!hits.length && !misses.length) return "";
   // With a single ready-made effect on offer it is chosen already; the GC only changes it to describe another.
-  const only = criticalOnlyPreset(check);
+  // A critical hit on a target the card names starts on the effect that fits it, so nobody has to know whether the
+  // target is a standard or a special character.
+  const only = criticalOnlyPreset(check) ?? (misses.length ? null : presetForTarget(check, hits));
   const markup = `<label>${loc`Ready-made effect (sets the effect and base cost; match it to the result chosen above)`} <select name="preset"><option value="">${loc`None — describe the effect below`}</option>${group(loc`Critical hit`, hits)}${group(loc`Critical miss (one per error; needs the listed error range)`, misses)}</select></label>`;
   return only
     ? markup.replace(`<option value="${esc(only.id)}" `, `<option value="${esc(only.id)}" selected `)
     : markup;
 }
+/** The critical-hit effect that fits the attack's recorded target (p.329), or null when no target is recorded. */
+function presetForTarget(check, hits) {
+  let target = null;
+  try {
+    const uuid = check.attackContext?.targetActorUuid;
+    target = uuid ? fromUuidSync(uuid) : null;
+  } catch {
+    target = null;
+  }
+  const system = target?.system;
+  if (!system) return null;
+  const standard =
+    target.type === "npc" &&
+    !["special", "villain"].includes(system.npcType) &&
+    !system.promoted &&
+    !system.animalPartner;
+  const id = standard ? "hit.saves1" : Number(system.vitality?.value) > 0 ? "hit.wounds" : "hit.ouchAtZero";
+  return hits.find(choice => choice.id === id) ?? null;
+}
+
 /** The one ready-made effect a result offers, when there is exactly one. */
 export function criticalOnlyPreset(check) {
   const all = [
