@@ -163,6 +163,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     targetName: numberedName(target.name, target.document),
     targetActorUuid: target.actor?.uuid ?? "",
     distanceFeet: distance,
+    // A melee attack takes none of the shooting-around-melee penalties: its line leaves them out.
+    melee: !!melee,
     adjacent: isAdjacent,
     // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
     // A token on another side is an opponent; next to one, the attacker is in melee.
@@ -174,7 +176,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         !token.document.hidden &&
         // A friendly and a hostile token are opponents; a neutral one is not.
         token.document.disposition * attacker.document.disposition < 0 &&
-        !token.actor?.statuses?.has?.("dead") &&
+        // The dead and the unconscious threaten nobody.
+        !["dead", "unconscious"].some(status => token.actor?.statuses?.has?.(status)) &&
         adjacent(a, boxOf(token))
     ),
     // The target is in melee when an opponent of its own stands next to it, the attacker included (p.328).
@@ -183,7 +186,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         token !== target &&
         !token.document.hidden &&
         token.document.disposition * target.document.disposition < 0 &&
-        !token.actor?.statuses?.has?.("dead") &&
+        // The dead and the unconscious threaten nobody.
+        !["dead", "unconscious"].some(status => token.actor?.statuses?.has?.(status)) &&
         adjacent(boxOf(token), t)
     ),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
@@ -267,12 +271,14 @@ export function measurementLine(m) {
     COVER_LABEL[m.coverId](),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
     // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
-    ...(m.engaged && m.targetEngaged && m.adjacent
-      ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
-      : m.engaged
-        ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
-        : []),
-    ...(m.targetEngaged && !m.adjacent
+    ...(m.melee
+      ? []
+      : m.engaged && m.targetEngaged && m.adjacent && m.targetOpponent !== false
+        ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
+        : m.engaged
+          ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
+          : []),
+    ...(m.targetEngaged && (!m.adjacent || m.targetOpponent === false) && !m.melee
       ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
       : []),
     ...(m.inLine?.length
