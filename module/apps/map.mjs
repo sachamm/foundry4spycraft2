@@ -345,20 +345,17 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
       Number.isFinite(row.token?.disposition) &&
       Math.sign(row.token.disposition) === -Math.sign(side)
   );
-  const size = globalThis.canvas?.grid?.size || 0;
+  const grid = { size: globalThis.canvas?.grid?.size, distance: globalThis.canvas?.grid?.distance };
+  // Next to each other on the map and on the same level: one floor up is not adjacent.
   const near = row => {
-    const a = own.token,
-      b = row.token;
-    if (!size || ![a?.x, a?.y, b?.x, b?.y].every(Number.isFinite)) return false;
-    const reach = (((a.width || 1) + (b.width || 1)) / 2 + 0.5) * size;
-    const ax = a.x + ((a.width || 1) * size) / 2,
-      ay = a.y + ((a.height || 1) * size) / 2,
-      bx = b.x + ((b.width || 1) * size) / 2,
-      by = b.y + ((b.height || 1) * size) / 2;
-    return Math.max(Math.abs(ax - bx), Math.abs(ay - by)) <= reach;
+    try {
+      return adjacent(tokenBox(own.token, grid), tokenBox(row.token, grid));
+    } catch {
+      return false;
+    }
   };
-  const adjacent = standing.filter(near);
-  const pick = adjacent.length === 1 ? adjacent[0] : standing.length === 1 ? standing[0] : null;
+  const beside = standing.filter(near);
+  const pick = beside.length === 1 ? beside[0] : standing.length === 1 ? standing[0] : null;
   return pick?.actor?.uuid ?? null;
 }
 
