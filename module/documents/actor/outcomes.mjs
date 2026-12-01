@@ -85,7 +85,8 @@ function criticalPresetContent(check) {
 function presetForTarget(check, hits) {
   let target = null;
   try {
-    const uuid = check.attackContext?.targetActorUuid;
+    // The target the attack was settled against, when Resolve chose another than the one declared.
+    const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;
     target = uuid ? fromUuidSync(uuid) : null;
   } catch {
     target = null;

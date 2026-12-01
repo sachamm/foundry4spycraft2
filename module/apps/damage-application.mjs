@@ -302,6 +302,8 @@ export async function resolveAttack(message, options = {}) {
     }
   }
   let input = options;
+  // Whether the values came from this user's own dialog, not from a Defense check its target reported.
+  let typedHere = false;
   const declared = check.attackContext?.targetActorUuid || "";
   if (input.defense === undefined && input.targetUuid === undefined) {
     // The attacker is never its own target, and people who are not on the scene are listed only as a fallback.
@@ -372,6 +374,7 @@ export async function resolveAttack(message, options = {}) {
       )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p></div>`
     });
     if (!input) return null;
+    typedHere = true;
     // The cover shown was measured for the target first selected: when another target is chosen and the cover was
     // left as shown, it is measured again for the new one.
     // (Only where the dialog could not follow the target in view.)
@@ -445,7 +448,7 @@ export async function resolveAttack(message, options = {}) {
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
-    ...byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover }),
+    ...(typedHere ? byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover }) : {}),
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
