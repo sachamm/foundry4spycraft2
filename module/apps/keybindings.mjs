@@ -75,6 +75,11 @@ function pressWaitingRequest() {
       const buttons = [...card.querySelectorAll(".roll-controls button")].filter(button => !button.disabled);
       if (!buttons.length) continue;
       const lead = buttons.find(button => button.classList.contains("sc2-primary-action"));
+      // The ruling is made on the card: the chat log comes forward so the keyboard lands where it can be seen.
+      if (!lead) {
+        if (globalThis.ui?.sidebar?.expanded === false) globalThis.ui.sidebar.toggleExpanded?.(true);
+        globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
+      }
       showPressed(buttons[0]);
       if (lead) {
         ui.notifications.info(loc`Pressed “${lead.textContent.trim()}” on the oldest waiting request.`);
@@ -82,6 +87,10 @@ function pressWaitingRequest() {
       } else {
         ui.notifications.info(loc`This request needs your ruling: Allow or Decline.`);
         buttons[0].focus({ preventScroll: true });
+        // A tab that has only just come forward takes focus a moment later.
+        setTimeout(() => {
+          if (globalThis.document?.activeElement !== buttons[0]) buttons[0].focus?.({ preventScroll: true });
+        }, 120);
       }
       return true;
     }
@@ -246,7 +255,12 @@ export function pressNextStep(selector) {
       return true;
     }
   }
-  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
+  // A connected player presses their own card: the GC's key leaves it to them, and takes it only on a second press.
+  const theirs = card => {
+    const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
+    return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
+  };
+  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.
@@ -263,7 +277,9 @@ export function pressNextStep(selector) {
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };
     fallbackArmed.notice = ui.notifications.info(
-      loc`No card of ${acting.name} is waiting for a next step. Press again within 12 seconds for your own newest card.`
+      pressActorCard(acting, selector, { quiet: true, keep: theirs, dry: true })
+        ? loc`${acting.name}'s card is their player's to press. Press again within 12 seconds to press it for them.`
+        : loc`No card of ${acting.name} is waiting for a next step. Press again within 12 seconds for your own newest card.`
     );
     return true;
   }
@@ -273,6 +289,7 @@ export function pressNextStep(selector) {
     // Already gone.
   }
   fallbackArmed = null;
+  if (pressActorCard(acting, selector, { quiet: true })) return true;
   // The GC settles players' cards too: with none of the GC's own waiting, the newest waiting card of anyone's.
   if (globalThis.game?.user?.isGM)
     return (
@@ -289,7 +306,7 @@ let fallbackArmed = null;
  * Another combatant's card, or a player's card about someone else, is never pressed in its place.
  * @param {Combatant} combatant
  */
-export function pressActorCard(combatant, selector, { quiet = false } = {}) {
+export function pressActorCard(combatant, selector, { quiet = false, keep = () => true, dry = false } = {}) {
   const actorId = combatant?.actor?.id,
     tokenId = combatant?.tokenId ?? combatant?.token?.id;
   const about = card => {
@@ -321,7 +338,8 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
       cards.push(attackCard);
     for (const card of cards) {
       const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
-      if (!button) continue;
+      if (!button || !keep(card)) continue;
+      if (dry) return true;
       const { label } = describePress(button);
       ui.notifications.info(loc`Pressed “${label}” on ${combatantName(combatant)}’s card.`);
       showPressed(button);

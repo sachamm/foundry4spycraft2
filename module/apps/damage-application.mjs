@@ -287,6 +287,8 @@ export async function resolveAttack(message, options = {}) {
     });
   if (check.coverAwaiting) return resolveCoverAttack(message, attacker, options);
   assertDamageNotStarted(attacker, message);
+  // What the card held when this began: a resolution someone else puts on it while the dialog is open is not overwritten.
+  const openedOn = JSON.stringify(check.attackResolution ?? null);
   if (check.gcPostHitDefense) return refuse(loc`This attack already has a finalized GC Defense decision.`);
   if (check.resolved || check.superseded) return refuse(loc`This attack has already been resolved or replaced.`);
   if (check.npcDefenseReroll) {
@@ -480,6 +482,13 @@ export async function resolveAttack(message, options = {}) {
       coverAsked.delete(message.id);
     }
   }
+  const now = message.flags?.spycraft2?.attackResolution ?? null;
+  if (JSON.stringify(now) !== openedOn)
+    return refuse(
+      now?.hit
+        ? loc`This attack was resolved while the dialog was open: it stands as a hit. Resolve again to change it.`
+        : loc`This attack was resolved while the dialog was open: it stands as a miss. Resolve again to change it.`
+    );
   const review = await beginNpcDefenseReview(message, attacker, target, resolution);
   if (review) return review;
   return settleAttackResolution(message, attacker, target, resolution);
