@@ -163,6 +163,26 @@ const hasGuardedFacts = plan =>
   GUARDED_SKILL_FIELDS.some(field => plan[field]) ||
   !!plan.skillGear?.toolShedKit;
 
+/** Put a refused dialog's entries back: each named field takes the value that was sent, and its fold is opened. */
+function restoreDraft(root, draft) {
+  for (const field of root?.querySelectorAll?.("[name]") ?? []) {
+    if (!(field.name in draft) || field.type === "hidden") continue;
+    const value = draft[field.name];
+    if (field.type === "checkbox") {
+      if (field.checked === !!value) continue;
+      field.checked = !!value;
+    } else if (field.type === "radio") {
+      if (field.checked === (String(value) === field.value)) continue;
+      field.checked = String(value) === field.value;
+    } else {
+      if (value == null || String(field.value) === String(value)) continue;
+      field.value = String(value);
+    }
+    field.closest?.("details")?.setAttribute?.("open", "");
+    field.dispatchEvent?.(new Event("change", { bubbles: true }));
+  }
+}
+
 export const ActorSkillRolls = Base =>
   class ActorSkillRolls extends Base {
     async rollSkill(key, ability = null, options = {}) {
@@ -212,6 +232,8 @@ export const ActorSkillRolls = Base =>
           render: (event, dialog) => {
             if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
             enhanceSkillDialog(event, dialog, checks);
+            // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
+            if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
           },
           content: rollPipeline.dialog({
             dialog: "skill",
@@ -292,7 +314,7 @@ export const ActorSkillRolls = Base =>
         // A check refused for what was entered comes back once on the same check, so the missing part can be filled
         // in without starting over from the sheet.
         if (!askedHere || options.reopened || !globalThis.document?.body) return refused;
-        return this.rollSkill(key, ability, { ...options, initialCheck: input.check, reopened: true });
+        return this.rollSkill(key, ability, { ...options, initialCheck: input.check, reopened: true, draft: input });
       }
       if (!result.actionDiceCost) {
         const split = unrolledPaymentFundingInput(input),

@@ -143,6 +143,10 @@ export function restore(record, doc) {
       (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
       // The matching Add of a Remove whose last row is gone ("removeLevel" hands on to "addLevel").
       addFor(app, record.element?.dataset?.action) ??
+      // An item row has no paired Add: the open tab's first way to add or browse is the nearest useful place.
+      app.querySelector(
+        ".tab.active [data-action^='add']:not([disabled]), .tab.active [data-action^='browse']:not([disabled]), .tab.active [data-action='itemCreate']:not([disabled])"
+      ) ??
       app.querySelector(".window-content") ??
       app;
     if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;

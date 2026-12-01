@@ -131,7 +131,7 @@
 </details>
 {{else if warnings.length}}
 {{!-- Only warnings are left: the character is not ready yet, and the list opens so they can be read at once. --}}
-<p class="setup-clear edit-only" role="status">{{localize "SPYCRAFT.Rail.OnlyWarningsLeft" count=warnings.length}}</p>
+<p class="setup-clear edit-only" role="status">{{#if track.ready}}{{localize "SPYCRAFT.Track.ReadyGCPending"}}{{else}}{{localize "SPYCRAFT.Rail.OnlyWarningsLeft" count=warnings.length}}{{/if}}</p>
 {{else}}
 <p class="setup-clear edit-only">{{localize "SPYCRAFT.Template.ActorAgentHeader.NoSetupRemindersCheckAnyCharacter"}}</p>
 {{/if}}
