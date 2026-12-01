@@ -63,6 +63,31 @@ export function pressNewestCard(
   return true;
 }
 
+/** The oldest request card still waiting on the GC: its leading Allow is pressed, or its first button focused. */
+function pressWaitingRequest() {
+  const waiting = card => {
+    const flags = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
+    return !!flags?.relayAsk && !flags.relayAnswered;
+  };
+  for (const root of chatRoots()) {
+    for (const card of [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(waiting)) {
+      const buttons = [...card.querySelectorAll(".roll-controls button")].filter(button => !button.disabled);
+      if (!buttons.length) continue;
+      const lead = buttons.find(button => button.classList.contains("sc2-primary-action"));
+      showPressed(buttons[0]);
+      if (lead) {
+        ui.notifications.info(loc`Pressed “${lead.textContent.trim()}” on the oldest waiting request.`);
+        lead.click();
+      } else {
+        ui.notifications.info(loc`This request needs your ruling: Allow or Decline.`);
+        buttons[0].focus({ preventScroll: true });
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Bring the pressed card into view and mark it for a moment, so a GC sees which card a key or button acted on. */
 function showPressed(button) {
   const card = button.closest?.("[data-message-id]");
@@ -203,8 +228,9 @@ export function pressNextStep(selector) {
       ui.notifications.info(loc`No card of yours is waiting for a next step.`);
     return true;
   }
-  // A step a player waits on the GC for goes at once too; only another card of the GC's own asks for a second press.
-  if (pressNewestCard(selector, { notify: true, playersOnly: true, quietMiss: true })) return true;
+  // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
+  // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
+  if (pressWaitingRequest()) return true;
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };

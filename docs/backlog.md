@@ -32,6 +32,7 @@ old `docs/remaining-work.md`. Add new work here; delete a row when it lands.
 | `DS29-`, `NP29-`, `FV29-`, `UX29-`, `XG29-`, `XP29-`, `D29-` to `U29-` | Live UI/UX council round 29, 2026-12-01 (`council-live-2026-11-28/round-29/`), and its ChatGPT shadow council |
 | `DS30-`, `NP30-`, `FV30-`, `UX30-`, `XG30-`, `XP30-`, `D30-` to `U30-` | Live UI/UX council round 30, 2026-12-01 (`council-live-2026-11-28/round-30/`), and its ChatGPT shadow council |
 | `DS31-`, `NP31-`, `FV31-`, `UX31-`, `XG31-`, `XP31-`, `D31-` to `U31-` | Live UI/UX council round 31, 2026-12-01 (`council-live-2026-11-28/round-31/`), and its ChatGPT shadow council |
+| `DS32-`, `NP32-`, `FV32-`, `UX32-`, `XG32-`, `XP32-`, `D32-` to `U32-` | Live UI/UX council round 32, 2026-12-01 (`council-live-2026-11-28/round-32/`), and its ChatGPT shadow council |
 
 The reports are kept outside the repository, in the project's `reviews/` folder (`council-ui-2026-11-27/`, `council-gc-2026-11-24/`, `council-gc-2026-11-24b/`,
 `live-2026-11-22/`, `styleguide-2026-11-23/`, `council-2026-11-23/`, `council-2026-11/`).
@@ -217,6 +218,14 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-388 | A feat's weapon choice is made in the full item editor with every proficiency listed; unmarked gear passes as Ready and a no-wealth class is told to raise Possessions | NP31-03, NP31-02, XP31-02 | S |
 | B-389 | A triggered readied action selects the token and darkens the GC's map; "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
+| B-390 | A second Resolve from the card's owner can replace a result the GC has just settled, turning a hit into a miss without a word | XP32-01 | M |
+| B-391 | A knockout lasting one round ends at the round change, before its character's turn is lost | XG32-02 | S |
+| B-392 | An NPC's error gives the target's player no critical-miss control; a paid critical is dropped when damage reduction stops the damage; a dudded weapon is not flagged | XP32-04, XP32-05, XP31-04 | S |
+| B-393 | A player rules on their own save under a GC-confirmed label, and applying it closes without a line that states the outcome; the save goes by several names | FV32-03, DS32-02, DS32-08, FV31-07 | S |
+| B-394 | Typed keys are lost while the origins, classes or Add level browser opens | XG26-14, XG30-11 | S |
+| B-395 | An NPC error card opens its Details and is 681 px tall; the Incoming attack result dialog blocks the shortcut; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
+| B-396 | Focus steps for Profession and Extra focuses land in the wrong list; a readied action triggering gives its player no toast; an unconscious agent's strip offers every action | UX32-01, UX32-03, XP32-06, NP32-03 | S |
+| B-397 | Weapon search by a kind word returns a whole category; Add gear makes a blank row silently; Remove contact shows outside Edit | NP32-06, NP32-08, NP32-07 | S |
 
 ### Strings
 
