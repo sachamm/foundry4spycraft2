@@ -4,6 +4,7 @@ import {
   damageSaveContext,
   damageSaveMessageMatches,
   currentDamageSaveMessage,
+  plainSource,
   damageSaveSourceSnapshot
 } from "../rules/damage-saves.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -26,6 +27,8 @@ export async function rollPendingDamageSave(actor, options = {}) {
         .at(-1);
       const step = card?.querySelector?.("button.sc2-primary-action:not([disabled])");
       if (step) {
+        // A collapsed sidebar keeps the card off the screen: it is opened first, so the step is seen where it lands.
+        if (globalThis.ui?.sidebar?.expanded === false) globalThis.ui.sidebar.toggleExpanded?.(true);
         globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
         card.scrollIntoView?.({ block: "nearest" });
         step.focus({ preventScroll: true });
@@ -39,7 +42,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
       await foundry.applications.api.DialogV2.input({
         window: { title: loc`Pending damage save` },
         rejectClose: false,
-        content: `<div class="spycraft2-roll-options"><p>${loc`${esc(record.source)}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><p>${loc`Current recorded result ${esc(c.effectiveTotal ?? c.rawTotal ?? "unavailable")}. Outcome: ${typeof c.successConfirmed === "boolean" ? (c.successConfirmed ? "success" : "failure") : loc`not confirmed`}.`}</p><p>${loc`This event already has a save. Use its chat result for eligible boosts, rerolls and outcome confirmation. Damage settlement remains separate.`}</p></div>`
+        content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><p>${loc`Current recorded result ${esc(c.effectiveTotal ?? c.rawTotal ?? "unavailable")}. Outcome: ${typeof c.successConfirmed === "boolean" ? (c.successConfirmed ? "success" : "failure") : loc`not confirmed`}.`}</p><p>${loc`This event already has a save. Use its chat result for eligible boosts, rerolls and outcome confirmation. Damage settlement remains separate.`}</p></div>`
       });
     }
     return existing;
@@ -50,7 +53,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Resolve next damage save` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(record.source)}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`}</label><p>${loc`The recorded DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`}</label><p>${loc`The recorded DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`}</p></div>`
     });
     if (!input) return null;
   }

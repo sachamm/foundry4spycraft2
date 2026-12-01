@@ -1,5 +1,5 @@
 import { damageLedgerSnapshot } from "../rules/accumulated-damage.mjs";
-import { pendingDamageSave, currentDamageSaveMessage } from "../rules/damage-saves.mjs";
+import { pendingDamageSave, currentDamageSaveMessage, plainSource } from "../rules/damage-saves.mjs";
 import { damageSettlementPlan, validateDamageSettlement } from "../rules/damage-settlement.mjs";
 import { shakenApplicationSnapshot } from "../rules/shaken.mjs";
 import { applyShakenLocked } from "./shaken-application.mjs";
@@ -34,7 +34,13 @@ export async function settlePendingDamageSave(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Settle next damage save` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(record.source)}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}. Confirm and finish this save in chat before continuing.`}</p>${
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`} ${
+        typeof message.flags?.spycraft2?.successConfirmed === "boolean"
+          ? message.flags.spycraft2.successConfirmed
+            ? loc`The save passed: applying it clears the waiting save.`
+            : loc`The save failed: applying it puts its result on the character.`
+          : loc`Its outcome is not confirmed yet: settle the save on its chat card first.`
+      }</p>${
         record.kind === "stress"
           ? `<label><input name="selfInflicted" type="checkbox"${record.settlement?.selfInflicted ? " checked" : ""} /> ${loc`This stress source was caused by the character's own action`}</label>`
           : ""
