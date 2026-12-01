@@ -1180,6 +1180,8 @@ rollPipeline.register({
           save.saveKey === "will"
             ? loc`Roll the Will save (DC ${save.dc})`
             : loc`Roll the Fortitude save (DC ${save.dc})`,
+        // The card's one next step, so the card shortcut finds it.
+        emphasis: "primary",
         run: () => rollReportedSave(message)
       }
     ];

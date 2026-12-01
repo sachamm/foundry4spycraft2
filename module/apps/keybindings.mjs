@@ -129,6 +129,22 @@ export function pressNextStep(selector) {
       return true;
     }
   }
+  // A save a damage report asks for waits on nobody's turn: the newest one this user can roll goes first.
+  const owedSave = card => {
+    const check = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
+    if (!check?.pendingSave || check.pendingSave.rolled) return false;
+    return !!(check.actorUuid && globalThis.fromUuidSync?.(check.actorUuid)?.isOwner);
+  };
+  const saveButton = chatRoots()
+    .map(root => newestCardButton(root, selector, owedSave))
+    .find(Boolean);
+  if (saveButton) {
+    const { label, who } = describePress(saveButton);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(saveButton);
+    saveButton.click();
+    return true;
+  }
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
   if (acting && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
