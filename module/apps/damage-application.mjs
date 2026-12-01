@@ -443,6 +443,9 @@ export async function resolveAttack(message, options = {}) {
     hitsCover: cover ? !outcome.hit && check.effectiveTotal >= defense - cover.bonus : false,
     // The card is public: an NPC's Defense stays off it when the GC keeps it from players.
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
+    // Updates merge: a later resolution without a hand-set value clears the note.
+    byHand: null,
+    ...byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover }),
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
@@ -1148,6 +1151,23 @@ export async function lethalOnSpecial(target, hit, source) {
       }
     : null;
   return { plan, lines, pendingSave };
+}
+
+/**
+ * What a player set by hand when settling an attack against a character that is not theirs: a typed Defense, or a
+ * cover grade other than the map's. The card then says so, since the GC did not make that call.
+ */
+function byHandNote({ attacker, target, message, typedDefense, cover }) {
+  if (game.user?.isGM || !target || target.isOwner) return {};
+  let seen = null;
+  try {
+    seen = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+  } catch {
+    seen = null;
+  }
+  const coverSet = cover !== undefined && cover !== "" && Number(cover) !== Math.min(4, seen ?? 0);
+  if (!typedDefense && !coverSet) return {};
+  return { byHand: { defense: typedDefense, cover: coverSet, userName: game.user?.name ?? "" } };
 }
 
 /* -------------------------------------------- */

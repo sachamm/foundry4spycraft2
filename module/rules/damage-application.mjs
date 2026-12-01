@@ -83,6 +83,13 @@ export const hiddenMissBoostReason = () =>
 
 /** The note an attack card carries once it has been settled against a Defense. */
 export function attackResolutionNote(check) {
+  const text = settledNote(check);
+  const by = check?.attackResolution?.byHand;
+  if (!text || !by) return text;
+  const what = by.defense && by.cover ? loc`the Defense and the cover` : by.defense ? loc`the Defense` : loc`the cover`;
+  return `${text} ${loc`${by.userName} set ${what} by hand.`}`;
+}
+function settledNote(check) {
   const r = check?.attackResolution;
   if (!r) return "";
   if (r.defenseHidden) {
