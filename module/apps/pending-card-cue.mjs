@@ -4,6 +4,7 @@
  * still be found once the card has gone from view.
  */
 import { loc } from "../i18n.mjs";
+import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { noteAnnouncedCard, shortcutLabel } from "./keybindings.mjs";
 
 const SELECTOR = "button.sc2-primary-action[data-roll-control]";
@@ -31,6 +32,9 @@ export function chatLogShown(doc = globalThis.document) {
 export function pendingCardNotice(message, html, { user, shown = false, isFresh = true } = {}) {
   if (!message?.id || !user || user.isGM || !isFresh || shown) return null;
   if ((message.author?.id ?? message.author) !== user.id) return null;
+  // A damage card the GC has applied has nothing left for the player, whatever an earlier drawing of it still shows.
+  const check = message.flags?.spycraft2;
+  if (check?.checkKind === "damage" && appliedDamageEntries(check).length > 0) return null;
   const button = [...(html?.querySelectorAll?.(SELECTOR) ?? [])].find(candidate => !candidate.disabled);
   // A label that already ends in an ellipsis or a stop is not given a second one by the sentence around it.
   const label = button?.textContent?.trim().replace(/(?:…|\.{3}|\.)$/, "");
