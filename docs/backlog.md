@@ -178,6 +178,8 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
 | B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All; the fortes box does not split commas; a browser stays open when its last slot fills | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
 | B-351 | Threat banner on an NPC that cannot use it; damage cards 437 to 495 px tall with the primary last; a settled cover damage card still reads as rolled with live controls | DS26-07, DS26-09, DS27-07, DS27-09 | S |
+| B-352 | Gear lists cannot be sorted or grouped by subcategory. Weapons first: group or sort by `weaponCategory` (assault rifle, bolt-action rifle and so on) on the sheet's gear tab and in the weapon browser, then the same for other gear kinds that carry a subcategory | Sacha, 2026-12-01 | M |
+| B-353 | The red condition stamps in the rail (nauseated, crouched, prone and so on) cannot be cleared from the sheet. Make each stamp a button that removes that condition, with the condition named in its label and a chat or undo line like other sheet changes | Sacha, 2026-12-01 | S |
 
 ### Strings
 

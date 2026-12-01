@@ -59,6 +59,7 @@ import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../
 import { declaredDCOutcome } from "../../rules/gc/declared-skill-dc.mjs";
 import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
 import { loc } from "../../i18n.mjs";
+import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { same } from "../../rules/equal.mjs";
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
@@ -97,6 +98,7 @@ export const ActorOutcomes = Base =>
         let check = message.flags?.spycraft2;
         if (!check || check.actorUuid !== this.uuid) return refuseStep(loc`Choose a recorded roll made by this actor.`);
         if (message.blind && !game.user?.isGM) return refuseStep(loc`The GC resolves secret results.`);
+        if (hiddenMissSettled(check) && !game.user?.isGM) return refuseStep(hiddenMissBoostReason());
         if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
           return refuseStep(loc`Action dice cannot boost electrical or explosive damage (p.338).`);
         const expected = rollEvidence(check);
@@ -314,6 +316,7 @@ export const ActorOutcomes = Base =>
     async boostWithGenerous(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+      if (hiddenMissSettled(message.flags.spycraft2) && !game.user?.isGM) return refuse(hiddenMissBoostReason());
       const expected = rollEvidence(message.flags.spycraft2),
         expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem)),
         expectedPaid = paidBoostSurcharge(this, message);

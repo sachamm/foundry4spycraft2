@@ -192,9 +192,9 @@ function readableTarget(actor) {
   return defense === null ? null : { actor, defense };
 }
 
-/** Players see an opponent's listed Defense when resolving (a world setting, on unless the GC turns it off). */
+/** Players see an opponent's listed Defense when resolving (a world setting, off unless the GC turns it on). */
 export function defenseVisibleToPlayers() {
-  return readSetting("showDefenseToPlayers", true) !== false;
+  return readSetting("showDefenseToPlayers", false) === true;
 }
 
 /** A target's label in a picker: its token's name when it differs, and a mark for an actor not on the scene. */
@@ -830,7 +830,10 @@ rollPipeline.register({
         Number.isFinite(check.effectiveTotal) &&
         Number.isSafeInteger(check.attackResolution.defense) &&
         check.attackResolution.targetUuid &&
-        check.effectiveTotal >= check.attackResolution.defense;
+        check.effectiveTotal >= check.attackResolution.defense &&
+        // With the Defense hidden, the miss already told the player the outcome, which ends boosting (p.61); offering
+        // the flip would let a player boost until it appears and so find the Defense. The GC can still settle it.
+        (!check.attackResolution.defenseHidden || game.user?.isGM);
       if (lifted)
         controls.push({
           // A Defense the GC keeps from players is not printed here either.

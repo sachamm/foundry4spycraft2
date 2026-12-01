@@ -445,11 +445,11 @@ export function installGCRelay() {
   });
   game.settings.register("spycraft2", "showDefenseToPlayers", {
     name: locKey`Show opponents' Defense to players`,
-    hint: locKey`Players see a target's Defense when resolving an attack and can resolve against a recorded target in one click. Turn off to keep NPC Defense hidden; players then pick the target in the resolve dialog and the result still says hit or miss.`,
+    hint: locKey`When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.`,
     scope: "world",
     config: true,
     type: Boolean,
-    default: true
+    default: false
   });
   game.settings.register("spycraft2", "relayTimeout", {
     name: locKey`Time to answer a player's request (seconds)`,
