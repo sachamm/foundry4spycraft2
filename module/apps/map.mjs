@@ -266,7 +266,12 @@ export function measurementLine(m) {
     m.flanked ? loc`flanking with ${m.flankers.join(", ")}` : loc`not flanking`,
     COVER_LABEL[m.coverId](),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
-    ...(m.engaged ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`] : []),
+    // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
+    ...(m.engaged && m.targetEngaged && m.adjacent
+      ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
+      : m.engaged
+        ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
+        : []),
     ...(m.targetEngaged && !m.adjacent
       ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
       : []),
