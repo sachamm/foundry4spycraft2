@@ -5,6 +5,7 @@
  */
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
 import { settlePendingDamageSave } from "./damage-settlement.mjs";
 import { currentDamageSaveMessage, pendingDamageSave } from "../rules/damage-saves.mjs";
@@ -82,6 +83,32 @@ function pressWaitingRequest() {
         ui.notifications.info(loc`This request needs your ruling: Allow or Decline.`);
         buttons[0].focus({ preventScroll: true });
       }
+      return true;
+    }
+  }
+  // Damage a player rolled and could not apply (no GC was there to ask) waits on the GC as well: the oldest first.
+  // A player's attack card is theirs to resolve and is never pressed from here.
+  const unapplied = card => {
+    const message = globalThis.game?.messages?.get?.(card.dataset?.messageId),
+      flags = message?.flags?.spycraft2;
+    return (
+      !!message?.author?.id &&
+      !message.author.isGM &&
+      flags?.checkKind === "damage" &&
+      !flags.resolved &&
+      appliedDamageEntries(flags).length === 0
+    );
+  };
+  for (const root of chatRoots()) {
+    for (const card of [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(unapplied)) {
+      const step = [...card.querySelectorAll("button.sc2-primary-action[data-roll-control]")].find(
+        button => !button.disabled
+      );
+      if (!step) continue;
+      const { label, who } = describePress(step);
+      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+      showPressed(step);
+      step.click();
       return true;
     }
   }
