@@ -185,7 +185,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-355 | After a critical miss is activated the card face, the weapon and the next attack say nothing of the chosen effect, and the Count loss is not queued; the GC can spend a player's die on it with no word to the player | XP28-03, XP29-03, XP29-04 | M |
 | B-356 | Finish is refused on a card that hit the cover; a mob attack opens the cover question before the player's Defense check and a stale answer moves the turn on | UX28-04, XG28-05, XG28-06 | S |
 | B-357 | Escape closes the critical question silently; a hit still shows the critical-miss fold | XG27-07, FV29-05 | S |
-| B-358 | Removing the only class level leaves focus on the sheet body, not on Add level | XG28-11 | S |
 | B-359 | A turn that comes up again after a used readied action reads Your turn with 0 actions; Next turn has no second-press guard on an untouched player turn | FV28-05, UX28-08 | S |
 | B-360 | A refusal on the Athletics Climb dialog closes it; dialogs open with focus on submit rather than the first empty required field; tooltips stay on top of dialogs; Tab leaves a Yes/No dialog | FV28-10, UX28-05, NP28-04, XG28-12 | S |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |

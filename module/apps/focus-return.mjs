@@ -78,6 +78,12 @@ function nearest(app, record) {
   return record.index >= 0 ? all[Math.min(record.index, all.length - 1)] : all[0];
 }
 
+/** The enabled Add control named after a Remove action, if the window has one. */
+function addFor(app, action) {
+  const add = /^remove/i.test(action ?? "") ? action.replace(/^remove/i, "add") : "";
+  return add ? app.querySelector(`[data-action="${CSS.escape(add)}"]:not([disabled])`) : null;
+}
+
 export function restore(record, doc) {
   if (!record) return;
   const active = doc.activeElement;
@@ -118,6 +124,8 @@ export function restore(record, doc) {
     const safe =
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
       (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
+      // The matching Add of a Remove whose last row is gone ("removeLevel" hands on to "addLevel").
+      addFor(app, record.element?.dataset?.action) ??
       app.querySelector(".window-content") ??
       app;
     if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;
