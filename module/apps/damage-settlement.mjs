@@ -164,7 +164,12 @@ export async function settlePendingDamageSave(actor, options = {}) {
           save = record.kind === "stress" ? loc`Will` : loc`Fortitude`;
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
-          ...(message.blind ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {}),
+          // Whoever could see the save sees its line, and nobody else.
+          ...(message.whisper?.length
+            ? { whisper: [...message.whisper] }
+            : message.blind
+              ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+              : {}),
           content: `<div class="spycraft2 chat-note"><p>${
             plan.grade
               ? loc`${name} fails the ${save} save: the shaken condition is on the sheet.`

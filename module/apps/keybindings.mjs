@@ -114,6 +114,8 @@ function pressWaitingRequest() {
     return (
       !!message?.author?.id &&
       !message.author.isGM &&
+      // A connected player applies their own card, or asks: only one whose player has gone waits on the GC here.
+      message.author.active !== true &&
       flags?.checkKind === "damage" &&
       !flags.resolved &&
       appliedDamageEntries(flags).length === 0
