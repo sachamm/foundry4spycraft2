@@ -45,7 +45,8 @@ const inline = source =>
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
-    .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")));
+    .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")))
+    .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });

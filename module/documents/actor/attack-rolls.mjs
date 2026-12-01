@@ -870,7 +870,7 @@ export const ActorAttackRolls = Base =>
         input = await systemDialog.input({
           window: { title: loc`Unnerving: additional stress` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Target`} <input name="target" required /></label><label><input type="checkbox" name="damageInflictedConfirmed" /> ${loc`This unarmed/melee attack actually inflicted at least one point of damage after defenses`}</label><p>${loc`Rolls 1d4 stress per selected grade, maximum 3d4. Apply the target’s stress defenses separately. Record each attack’s added stress once.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><label>${loc`Target`} <input name="target" required /></label><label><input data-sc2-required type="checkbox" name="damageInflictedConfirmed" /> ${loc`This unarmed/melee attack actually inflicted at least one point of damage after defenses`}</label><p>${loc`Rolls 1d4 stress per selected grade, maximum 3d4. Apply the target’s stress defenses separately. Record each attack’s added stress once.`}</p></div>`
         });
         if (!input) return null;
       }

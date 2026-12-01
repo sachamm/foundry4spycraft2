@@ -1,4 +1,6 @@
-/* A dialog that keeps its choices while an entry would be refused. It imports nothing, so any dialog helper can use it. */
+/* A dialog that keeps its choices while an entry would be refused. It imports only the required-field helper, so any
+ * dialog helper can use it. */
+import { limitReason } from "./required-fields.mjs";
 
 /** The form's values by field name, as the dialog will hand them back (checkboxes as booleans). */
 export function formValues(form) {
@@ -16,12 +18,25 @@ export function formValues(form) {
 /**
  * Keep a dialog open while its entry would be refused: the reason shows inside the dialog, next to the button, and
  * what was typed stays. `validate(values)` returns the reason, or nothing when the entry can go ahead; it may be async.
- * Cancel is never held.
+ * Cancel is never held. Called again on the same dialog, it adds the new check after the ones already there.
  */
-export function holdUntilValid(root, validate) {
+export function holdUntilValid(root, validate = () => null) {
   const form = root?.querySelector?.("form") ?? (root?.matches?.("form") ? root : null);
-  if (!form || form.dataset.sc2Validated) return;
+  if (!form) return;
+  if (form.dataset.sc2Validated) {
+    form._sc2Checks?.push(validate);
+    return;
+  }
   form.dataset.sc2Validated = "true";
+  const checks = (form._sc2Checks = [validate]);
+  /** Each check in turn; the first reason given is the answer. */
+  const validateAll = async values => {
+    for (const one of checks) {
+      const answer = await one(values);
+      if (answer) return answer;
+    }
+    return null;
+  };
   let passed = false,
     // A button press that passed the check: Foundry's own click handler and the form's submit both go ahead.
     clickedAt = 0,
@@ -88,12 +103,12 @@ export function holdUntilValid(root, validate) {
     // A field's own limits come first, on every edit as on the press, so a reason never clears while one is broken.
     const invalid = nativeInvalid();
     if (invalid) {
-      say(invalid.validationMessage || " ");
+      say(limitReason(invalid));
       mark(invalid);
       return Promise.resolve(false);
     }
     return Promise.resolve()
-      .then(() => validate(formValues(form)))
+      .then(() => validateAll(formValues(form)))
       .then(answer => {
         if (mine !== latest) return false;
         const reason = answer && typeof answer === "object" ? answer.reason : answer;
@@ -134,7 +149,7 @@ export function holdUntilValid(root, validate) {
       // A field's own limit (required, min, max) is said in the dialog's reason line too, not a browser bubble.
       const invalid = nativeInvalid();
       if (invalid) {
-        say(invalid.validationMessage || " ");
+        say(limitReason(invalid));
         mark(invalid);
         invalid.focus?.();
         return;

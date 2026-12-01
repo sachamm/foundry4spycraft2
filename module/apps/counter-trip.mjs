@@ -165,7 +165,7 @@ export async function takeCounterTrip(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label>${loc`My Size categories minus the original attacker’s`} <input name="tripAttackSizeDifference" type="number" min="-1" max="11" step="1" required /></label><label><input name="tripAttackAdjacent" type="checkbox" /> ${loc`The original attacker is still adjacent`}</label><label><input data-sc2-agreed name="tripAttackParticipantsConfirmed" type="checkbox" /> ${loc`The GC confirms both Sizes and a legal free counter-Trip`}</label><label><input name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label></div>`
+        `</select></label><label>${loc`My Size categories minus the original attacker’s`} <input name="tripAttackSizeDifference" type="number" min="-1" max="11" step="1" required /></label><label><input name="tripAttackAdjacent" type="checkbox" /> ${loc`The original attacker is still adjacent`}</label><label><input data-sc2-agreed name="tripAttackParticipantsConfirmed" type="checkbox" /> ${loc`The GC confirms both Sizes and a legal free counter-Trip`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label></div>`
     });
     if (!input) return null;
   }

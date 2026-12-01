@@ -15,6 +15,7 @@
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { onRefusal } from "../error-notices.mjs";
+import { rulesHold } from "./required-fields.mjs";
 
 /** The marker on an agreement box. */
 export const AGREED_SELECTOR = 'input[type="checkbox"][data-sc2-agreed]';
@@ -92,16 +93,7 @@ function controlValue(element, name) {
  * @param {(name: string) => string} valueOf
  */
 export function agreementApplies(rules, valueOf) {
-  for (const rule of String(rules ?? "")
-    .split(";")
-    .map(r => r.trim())
-    .filter(Boolean)) {
-    const match = /^([\w-]+)(!?=)(.*)$/.exec(rule);
-    if (!match) continue;
-    const listed = match[3].split("|").includes(String(valueOf(match[1]) ?? ""));
-    if (match[2] === "=" ? !listed : listed) return false;
-  }
-  return true;
+  return rulesHold(rules, valueOf);
 }
 
 /**

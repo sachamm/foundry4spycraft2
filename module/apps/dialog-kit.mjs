@@ -35,9 +35,13 @@ const attribute = (name, value) =>
 /**
  * One field as markup. A field is an object whose first key names its kind and holds the form field's name:
  *
- *   { text: name, label, maxlength?, value?, placeholder? }
+ *   { text: name, label, maxlength?, value?, placeholder?, required? }
  *   { number: name, label, min?, max?, step?, value?, required? }
- *   { check: name, label, checked?, agreed? }   A tick box. With agreed: true it only says the GC agreed or the
+ *                                        required: the action cannot go ahead without it. It is outlined, its
+ *                                        caption says "(required)" and the dialog stays open while it is empty.
+ *   { check: name, label, checked?, agreed?, required? }   A tick box. With required (true, or a rule as for
+ *                                        agreed) it opens ticked, says "(required)", and unticking it holds the
+ *                                        dialog open (required-fields.mjs). With agreed: true it only says the GC agreed or the
  *                                        step is legal now: it is ticked and hidden, and the chat records the
  *                                        agreement when the action goes ahead (table-agreements.mjs). A rule in
  *                                        place of true ("kind=request") names the option it belongs to. Name any
@@ -54,11 +58,11 @@ export function fieldMarkup(field) {
   if (field instanceof RawHTML) return field;
   if (!field) return raw("");
   if ("text" in field)
-    return markupFragment`<label>${field.label} <input name="${field.text}"${attribute("value", field.value)}${attribute("placeholder", field.placeholder)}${attribute("maxlength", field.maxlength)} /></label>`;
+    return markupFragment`<label>${field.label} <input name="${field.text}"${attribute("value", field.value)}${attribute("placeholder", field.placeholder)}${attribute("maxlength", field.maxlength)}${raw(field.required ? " required" : "")} /></label>`;
   if ("number" in field)
     return markupFragment`<label>${field.label} <input name="${field.number}" type="number"${attribute("min", field.min)}${attribute("max", field.max)}${attribute("step", field.step)}${attribute("value", field.value)}${raw(field.required ? " required" : "")} /></label>`;
   if ("check" in field)
-    return markupFragment`<label><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${field.agreed === true ? raw(" data-sc2-agreed") : field.agreed ? markupFragment` data-sc2-agreed="${field.agreed}"` : ""} /> ${field.label}</label>`;
+    return markupFragment`<label><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${field.agreed === true ? raw(" data-sc2-agreed") : field.agreed ? markupFragment` data-sc2-agreed="${field.agreed}"` : ""}${field.required === true ? raw(" data-sc2-required") : field.required ? markupFragment` data-sc2-required="${field.required}"` : ""} /> ${field.label}</label>`;
   if ("select" in field) {
     const options = (field.options ?? []).map(
       ([value, label]) =>

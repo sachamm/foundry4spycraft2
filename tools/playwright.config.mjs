@@ -22,7 +22,8 @@ export default defineConfig({
     "chat-dice.spec.mjs",
     "acid-sources.spec.mjs",
     "drained.spec.mjs",
-    "blast.spec.mjs"
+    "blast.spec.mjs",
+    "required-fields.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,

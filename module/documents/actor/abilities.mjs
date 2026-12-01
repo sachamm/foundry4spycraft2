@@ -745,7 +745,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: source.name },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} feat(s) in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`}</p>${Array.from({ length: source.count }, (_, i) => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${choices.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>${source.tree === "basicCombat" ? `<label>${loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`} <select name="choice${i}"><option value="">${loc`Choose only if required by this feat`}</option><optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup></select></label>` : ""}`).join("")}<label><input name="intelPhaseConfirmed" type="checkbox" /> ${loc`I choose these during the current mission’s Intel Phase`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} feat(s) in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`}</p>${Array.from({ length: source.count }, (_, i) => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${choices.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>${source.tree === "basicCombat" ? `<label>${loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`} <select name="choice${i}"><option value="">${loc`Choose only if required by this feat`}</option><optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup></select></label>` : ""}`).join("")}<label><input data-sc2-required name="intelPhaseConfirmed" type="checkbox" /> ${loc`I choose these during the current mission’s Intel Phase`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -952,7 +952,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Know It All` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Gain two temporary Advanced Skill feats in acquisition order until this mission ends. All prerequisites apply; level-one-only feats remain unavailable at Scientist 10+. Repeatable self-grants follow each feat’s own restrictions.`}</p>${[0, 1].map(i => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>`).join("")}<label><input name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Gain two temporary Advanced Skill feats in acquisition order until this mission ends. All prerequisites apply; level-one-only feats remain unavailable at Scientist 10+. Repeatable self-grants follow each feat’s own restrictions.`}</p>${[0, 1].map(i => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>`).join("")}<label><input data-sc2-required name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
         input = { ...input, featIds: [input.feat0, input.feat1] };
@@ -1119,7 +1119,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Any Time, Any Place` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Terrain feat until this mission ends. All prerequisites apply. One use is earned at Guide 4 and another at Guide 8.`}</p><label>${loc`Feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Terrain feat until this mission ends. All prerequisites apply. One use is earned at Guide 4 and another at Guide 8.`}</p><label>${loc`Feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input data-sc2-required name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
       }
@@ -1289,7 +1289,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`End Mental Leap` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Active benefit`} <select name="id">${active.map(r => `<option value="${esc(r.id)}" ${r.id === options.id ? "selected" : ""}>${loc`${r.ability.toUpperCase()} +${r.bonus}; ${Math.ceil(r.remainingSeconds / 6)} round(s) remain`}</option>`).join("")}</select></label><label><input name="freeActionConfirmed" type="checkbox" /> ${loc`I end this effect as a free action during my initiative (if in combat)`}</label><p>${loc`At least one active round counts, even if you end it during its activation initiative. Exhaustion follows immediately for twice the active rounds.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><label>${loc`Active benefit`} <select name="id">${active.map(r => `<option value="${esc(r.id)}" ${r.id === options.id ? "selected" : ""}>${loc`${r.ability.toUpperCase()} +${r.bonus}; ${Math.ceil(r.remainingSeconds / 6)} round(s) remain`}</option>`).join("")}</select></label><label><input data-sc2-required name="freeActionConfirmed" type="checkbox" /> ${loc`I end this effect as a free action during my initiative (if in combat)`}</label><p>${loc`At least one active round counts, even if you end it during its activation initiative. Exhaustion follows immediately for twice the active rounds.`}</p></div>`
         });
         if (!input) return null;
       }
@@ -1791,7 +1791,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`I Can Swim — ${CONFIG.SPYCRAFT.skills[key].name}` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Before this skill check, spend current-level points only in ${esc(CONFIG.SPYCRAFT.skills[key].name)}. Class/cross-class costs, discounts, linked ranks and rank limits apply normally. Training costs one point per rank. Allocated ranks remain purchased even if the following check is cancelled.`}</p><label>${loc`Career-level ${level} points (${pools.careerPoints} available)`} <input name="points" type="number" min="0" max="${pools.careerPoints}" step="1" value="0" /></label>${pools.training.map(p => `<label>${loc`Training ${esc(p.id)} (${p.remaining} available)`} <input name="training_${esc(p.id)}" type="number" min="0" max="${p.remaining}" step="1" value="0" /></label>`).join("")}<label><input type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the free action before this skill check (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Before this skill check, spend current-level points only in ${esc(CONFIG.SPYCRAFT.skills[key].name)}. Class/cross-class costs, discounts, linked ranks and rank limits apply normally. Training costs one point per rank. Allocated ranks remain purchased even if the following check is cancelled.`}</p><label>${loc`Career-level ${level} points (${pools.careerPoints} available)`} <input name="points" type="number" min="0" max="${pools.careerPoints}" step="1" value="0" /></label>${pools.training.map(p => `<label>${loc`Training ${esc(p.id)} (${p.remaining} available)`} <input name="training_${esc(p.id)}" type="number" min="0" max="${p.remaining}" step="1" value="0" /></label>`).join("")}<label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the free action before this skill check (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -1905,7 +1905,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Everyday Genius` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`As a full action, gain one unpossessed non-virtual Basic Skill feat until this session ends. Uses per mission equal your number of eligible Advanced Skill feats; granted Basic Skill feats do not increase this limit.`}</p><label>${loc`Basic Skill feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input type="checkbox" name="fullActionConfirmed" /> ${loc`I spend the required full action (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`As a full action, gain one unpossessed non-virtual Basic Skill feat until this session ends. Uses per mission equal your number of eligible Advanced Skill feats; granted Basic Skill feats do not increase this limit.`}</p><label>${loc`Basic Skill feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input data-sc2-required type="checkbox" name="fullActionConfirmed" /> ${loc`I spend the required full action (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
       }
@@ -1992,7 +1992,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Renaissance Man` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Basic Skill feat until this mission ends. Choose a feat you do not already possess. It supplies no permanent feat slot or permanent prerequisite qualification.`}</p><label>${loc`Feat`} <select name="featId">${choices.map(i => `<option value="${esc(i._id)}">${esc(i.name)}</option>`).join("")}</select></label><label><input type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Basic Skill feat until this mission ends. Choose a feat you do not already possess. It supplies no permanent feat slot or permanent prerequisite qualification.`}</p><label>${loc`Feat`} <select name="featId">${choices.map(i => `<option value="${esc(i._id)}">${esc(i.name)}</option>`).join("")}</select></label><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action`}</label></div>`
         });
         if (!input) return null;
       }
@@ -2074,7 +2074,7 @@ export const ActorAbilities = Base =>
         <p>${loc`Choose up to ${this.system.actionDice.max} owned ${definition.tree} feats at session start. Recipients must meet the prerequisites to benefit. A GC can apply this to teammates owned by other players.`}</p>
         ${eligible.map(item => `<label><input type="checkbox" name="feat_${item.id}" /> ${esc(item.name)}</label>`).join("")}
         <h4>${loc`Teammates`}</h4>${recipients.map(actor => `<label><input type="checkbox" name="recipient_${actor.id}" /> ${esc(actor.name)}</label>`).join("")}
-        <label><input type="checkbox" name="atSessionStart" /> ${loc`This selection is being made at the start of the session`}</label>`
+        <label><input data-sc2-required type="checkbox" name="atSessionStart" /> ${loc`This selection is being made at the start of the session`}</label>`
         });
         if (!input) return null;
         input.featIds = eligible.filter(item => input[`feat_${item.id}`]).map(item => item.id);

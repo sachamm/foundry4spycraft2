@@ -236,6 +236,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-405 | Rail meter splits its figure from its threshold over two lines; the Next step button changes height and alignment with its text; a step jump leaves its control on the bottom edge; focus after a removal can be scrolled out of view | DS33-08, DS33-06, DS33-07, DS33-03 | S |
 | B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know; the subdual receipt does not say DR counted double | DS33-11, XP33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; the console's nested scroll areas can push Next turn off screen; undone save cards stay unmarked | DS33-10, XG33-06, XG32-04 | S |
+| B-408 | Many dialogs still check their entry only after they close, so a refusal drops what was chosen (the Request or Gear check now holds open; the rest want a `validate`); text boxes the rules need are not all marked `required`, and required boxes were marked only where the rule refuses outright, not where one option needs them | Sacha 2026-12-01 | M |
 
 ### Strings
 
