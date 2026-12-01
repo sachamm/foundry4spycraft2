@@ -99,6 +99,7 @@ async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, re
     { text: "note", label: loc`Acquisition history and other effect review`, maxlength: 1000 },
     {
       check: "confirmed",
+      agreed: true,
       label: loc`The GC verified these retained options and separately resolved item effects, existing timed benefits and other character options affected by the lost levels`
     }
   );
@@ -164,7 +165,7 @@ export async function reviewDrainedBuild(actor, options = {}) {
                 value: 0,
                 required: true
               },
-              { check: "levelCountVerified", label: loc`The GC verified the number of lost levels` },
+              { check: "levelCountVerified", agreed: true, label: loc`The GC verified the number of lost levels` },
               { text: "note", label: loc`Original history and correction reason` }
             ]
           });
@@ -225,6 +226,7 @@ export async function rollDrainedRecovery(actor, options = {}) {
           fields: [
             {
               check: "confirmed",
+              agreed: true,
               label: loc`The GC confirms this mission has actually ended and this is its recovery attempt`
             }
           ]
@@ -334,6 +336,7 @@ export async function settleDrainedRecoveryCheck(actor, options = {}) {
       fields: [
         {
           check: "restorationConfirmed",
+          agreed: true,
           label: loc`The GC verified the newest loss and restored any manual benefits if the original check succeeded`
         },
         { text: "restorationNote", label: loc`Restored statistics or options and original source`, maxlength: 1000 }
@@ -380,7 +383,7 @@ export async function reviewDrainedRecovery(actor, options = {}) {
               ["unused", loc`No dice or effects; release unused attempt`]
             ]
           },
-          { check: "actualOutcomeConfirmed", label: loc`The GC verified the original dice and outcome` },
+          { check: "actualOutcomeConfirmed", agreed: true, label: loc`The GC verified the original dice and outcome` },
           { check: "noDiceConfirmed", label: loc`No recovery dice were rolled for this attempt` },
           { check: "noEffectsConfirmed", label: loc`No level was restored by this attempt` },
           { text: "note", label: loc`Original dice, source and review reason`, maxlength: 1000 },
@@ -388,6 +391,7 @@ export async function reviewDrainedRecovery(actor, options = {}) {
             ? [
                 {
                   check: "restorationConfirmed",
+                  agreed: true,
                   label: loc`On success, the GC restored the newest loss's manual statistics and exceptional options`
                 },
                 {

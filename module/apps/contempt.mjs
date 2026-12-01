@@ -48,10 +48,12 @@ export async function takeContempt(actor, options = {}) {
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
           check: "targetStandardConfirmed",
+          agreed: true,
           label: loc`The GC confirms this target is a standard character (including a standard animal)`
         },
         {
           check: "attackLegalConfirmed",
+          agreed: true,
           label: loc`This is a legal final Standard Attack against that target now; action/position/target requirements are satisfied`
         },
         {

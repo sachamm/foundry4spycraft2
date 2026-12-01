@@ -39,7 +39,11 @@ export async function applyShaken(actor, options = {}) {
           check: "selfInflicted",
           label: loc`This condition is caused by my own action (Uncanny Dodge IV does not halve its Count penalty)`
         },
-        { check: "confirmed", label: loc`The GC confirms this new condition applies after all saves and immunities` }
+        {
+          check: "confirmed",
+          agreed: true,
+          label: loc`The GC confirms this new condition applies after all saves and immunities`
+        }
       ]
     });
     if (!input) return null;

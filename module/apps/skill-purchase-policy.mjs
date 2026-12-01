@@ -26,7 +26,7 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
     <label>${loc`Career level`} <select name="level">${levels.map(row => `<option value="${row.level}"${row.level === (levels.find(l => l.policy.needsReview)?.level ?? 1) ? " selected" : ""}>${loc`Level ${row.level}`}: ${row.policy.needsReview ? loc`review needed` : row.policy.recorded ? (row.policy.allSkillsClass ? loc`Jack-of-All-Trades recorded` : loc`normal class-skill rules recorded`) : loc`no saved campaign policy`}</option>`).join("")}</select></label>
     <label>${loc`Rules at that level's skill purchase`} <select name="policy"><option value="">${loc`Choose the historical rules`}</option><option value="normal">${loc`Normal class-skill costs`}</option><option value="all">${loc`Jack-of-All-Trades: every skill was a class skill`}</option></select></label>
     <label>${loc`Source or review note`} <input name="note" type="text" required /></label>
-    <label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms these purchase-time rules from the character's history`}</label></div>`
+    <label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms these purchase-time rules from the character's history`}</label></div>`
     });
   if (!input) return null;
   return queueResources([actor], async () => {

@@ -20,7 +20,7 @@ const parts = [
     20,
     ({ actor, key }) =>
       key === "athletics"
-        ? `<details><summary>${loc`Grapple proficiency and Size`}</summary><fieldset><legend>${loc`Opposed Athletics (pp.347,357)`}</legend><label>${loc`Applicable proficiency`} <select name="grappleProficient"><option value="">${loc`Choose for this Grapple`}</option><option value="true">${loc`Proficient`}</option><option value="false">${loc`Not proficient: two full actions, error +2`}</option></select></label><label>${loc`My Size categories minus opponent Size categories`} <input name="grappleSizeDifference" type="number" step="1" min="-20" max="20" value="0" /></label><label><input name="grappleContextConfirmed" type="checkbox" /> ${loc`The GC confirms the participants, applicable proficiency and Size difference`}</label><p>${loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`}</p></fieldset></details>`
+        ? `<details><summary>${loc`Grapple proficiency and Size`}</summary><fieldset><legend>${loc`Opposed Athletics (pp.347,357)`}</legend><label>${loc`Applicable proficiency`} <select name="grappleProficient"><option value="">${loc`Choose for this Grapple`}</option><option value="true">${loc`Proficient`}</option><option value="false">${loc`Not proficient: two full actions, error +2`}</option></select></label><label>${loc`My Size categories minus opponent Size categories`} <input name="grappleSizeDifference" type="number" step="1" min="-20" max="20" value="0" /></label><label><input data-sc2-agreed name="grappleContextConfirmed" type="checkbox" /> ${loc`The GC confirms the participants, applicable proficiency and Size difference`}</label><p>${loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`}</p></fieldset></details>`
         : ""
   ],
   [
@@ -34,7 +34,7 @@ const parts = [
     40,
     ({ key, restraintRollSource }) =>
       key === "athletics" && restraintRollSource.sources.length > 1
-        ? `<label><input name="grappleAllSourcesConfirmed" type="checkbox" /> ${loc`The GC confirms all current Held/Pinned sources belong to this same grapple; unrelated sources require separate adjudication`}</label>`
+        ? `<label><input data-sc2-agreed name="grappleAllSourcesConfirmed" type="checkbox" /> ${loc`The GC confirms all current Held/Pinned sources belong to this same grapple; unrelated sources require separate adjudication`}</label>`
         : ""
   ],
   [50, () => `<label>${loc`Skill check`} <select name="check">`],
@@ -103,7 +103,7 @@ const parts = [
     ({ actor, key }) =>
       key === "resolve" &&
       Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active")
-        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the upcoming Challenge DC`}</label>`
+        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input data-sc2-agreed="taskChallengeDC!=" name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the upcoming Challenge DC`}</label>`
         : ""
   ],
   [
@@ -129,7 +129,7 @@ const parts = [
     200,
     ({ actor, esc, key }) =>
       ["intimidate", "resolve"].includes(key)
-        ? `<details><summary>${loc`Threaten action / response (pp.180,361)`}</summary><p>${loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`}</p><label>${loc`Opposing character name`} <input name="threatenOpponentName" maxlength="200" /></label><label><input name="threatenOpponentConfirmed" type="checkbox" /> ${loc`The named character is my opponent`}</label><label><input name="threatenContextConfirmed" type="checkbox" /> ${loc`The GC confirms these Threaten circumstances and participants`}</label><label>${loc`Held/readied ranged weapon for CQB benefits`} <select name="threatenWeaponId"><option value="">${loc`None`}</option>${(actor.system.readiedRangedWeapons ?? []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")}</select></label>${key === "intimidate" ? `<label>${loc`Measured target distance (ft.)`} <input name="threatenDistanceFeet" type="number" min="0" step="any" /></label><label>${loc`Vitality lost to my attacks`} <input name="threatenVitalityLoss" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost to my attacks`} <input name="threatenWoundLoss" type="number" min="0" step="1" value="0" /></label><label><input name="threatenInjuryFromYourAttacksConfirmed" type="checkbox" /> ${loc`The GC confirms these losses were caused by my attacks`}</label>${actor.system.activeFeatNames?.includes("Spirit Moves") ? `<label><input name="threatenOneWarning" type="checkbox" /> ${loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`}</label>` : ""}<p>${loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`}</p>` : `<label><input name="threatenIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`}</label>`}</details>`
+        ? `<details><summary>${loc`Threaten action / response (pp.180,361)`}</summary><p>${loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`}</p><label>${loc`Opposing character name`} <input name="threatenOpponentName" maxlength="200" /></label><label><input name="threatenOpponentConfirmed" type="checkbox" /> ${loc`The named character is my opponent`}</label><label><input data-sc2-agreed name="threatenContextConfirmed" type="checkbox" /> ${loc`The GC confirms these Threaten circumstances and participants`}</label><label>${loc`Held/readied ranged weapon for CQB benefits`} <select name="threatenWeaponId"><option value="">${loc`None`}</option>${(actor.system.readiedRangedWeapons ?? []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")}</select></label>${key === "intimidate" ? `<label>${loc`Measured target distance (ft.)`} <input name="threatenDistanceFeet" type="number" min="0" step="any" /></label><label>${loc`Vitality lost to my attacks`} <input name="threatenVitalityLoss" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost to my attacks`} <input name="threatenWoundLoss" type="number" min="0" step="1" value="0" /></label><label><input data-sc2-agreed name="threatenInjuryFromYourAttacksConfirmed" type="checkbox" /> ${loc`The GC confirms these losses were caused by my attacks`}</label>${actor.system.activeFeatNames?.includes("Spirit Moves") ? `<label><input name="threatenOneWarning" type="checkbox" /> ${loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`}</label>` : ""}<p>${loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`}</p>` : `<label><input data-sc2-agreed name="threatenIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`}</label>`}</details>`
         : ""
   ],
   [
@@ -163,7 +163,7 @@ const parts = [
     380,
     ({ key }) =>
       key === "sneak"
-        ? `<details><summary>${loc`Included Hide ground movement`}</summary><p>${loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`}</p><label><input name="hideMovement" type="checkbox" /> ${loc`Declare movement included in this Hide action`}</label><label>${loc`Counted movement (ft.)`} <input name="hideDistanceFeet" type="number" min="0" step="any" value="0" /></label><label><input name="hideAdjacentThreat" type="checkbox" /> ${loc`Starting adjacent to a threatening opponent`}</label><label><input name="hidePassesThreat" type="checkbox" /> ${loc`Continuing after entering threatening adjacency`}</label><label><input name="hideRouteConfirmed" type="checkbox" /> ${loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`}</label><label><input name="hideActionConfirmed" type="checkbox" /> ${loc`I take the legal action required for this Hide check (normally one full action)`}</label></details>`
+        ? `<details><summary>${loc`Included Hide ground movement`}</summary><p>${loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`}</p><label><input name="hideMovement" type="checkbox" /> ${loc`Declare movement included in this Hide action`}</label><label>${loc`Counted movement (ft.)`} <input name="hideDistanceFeet" type="number" min="0" step="any" value="0" /></label><label><input name="hideAdjacentThreat" type="checkbox" /> ${loc`Starting adjacent to a threatening opponent`}</label><label><input name="hidePassesThreat" type="checkbox" /> ${loc`Continuing after entering threatening adjacency`}</label><label><input data-sc2-agreed name="hideRouteConfirmed" type="checkbox" /> ${loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`}</label><label><input data-sc2-agreed name="hideActionConfirmed" type="checkbox" /> ${loc`I take the legal action required for this Hide check (normally one full action)`}</label></details>`
         : ""
   ],
   [
@@ -175,7 +175,7 @@ const parts = [
     400,
     ({ actor, key }) =>
       key === "sneak" && actor.system.activeFeatNames?.includes("Ghost Basics")
-        ? `<details><summary>${loc`Ghost Basics Hide targets`}</summary><p>${loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.`}</p><label>${loc`Hide target type`} <select name="ghostHideTargetKind"><option value="">${loc`No Ghost Basics target synergy`}</option><option value="sensor">${loc`Security sensor`}</option><option value="living">${loc`Living opponent`}</option><option value="both">${loc`Both security sensors and living opponents`}</option></select></label><label>${loc`Sensor / living opponent`} <input name="ghostHideTargetName" maxlength="200" /></label><label><input name="ghostHideConfirmed" type="checkbox" /> ${loc`The GC confirms this Hide check evades the named target types`}</label></details>`
+        ? `<details><summary>${loc`Ghost Basics Hide targets`}</summary><p>${loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.`}</p><label>${loc`Hide target type`} <select name="ghostHideTargetKind"><option value="">${loc`No Ghost Basics target synergy`}</option><option value="sensor">${loc`Security sensor`}</option><option value="living">${loc`Living opponent`}</option><option value="both">${loc`Both security sensors and living opponents`}</option></select></label><label>${loc`Sensor / living opponent`} <input name="ghostHideTargetName" maxlength="200" /></label><label><input data-sc2-agreed name="ghostHideConfirmed" type="checkbox" /> ${loc`The GC confirms this Hide check evades the named target types`}</label></details>`
         : ""
   ],
   [
@@ -245,7 +245,7 @@ const parts = [
     500,
     () => `</select></label>
             <label>${loc`DC before Weapon Focus`} <input name="weaponWorkDC" type="number" min="0" step="1" /></label>
-            <label><input name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
+            <label><input data-sc2-agreed="weaponWorkDC!=" name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
             <p>${loc`The selected owned weapon supplies its proficiency. For an unowned or not-yet-built model, confirm its specifications with the GC. Weapon Focus changes the DC, not the roll total.`}</p>
           `
   ],
@@ -333,7 +333,7 @@ const parts = [
             <label>${loc`Ambush role`} <select name="ambushRole"><option value="">${loc`Unspecified`}</option><option value="leader">${loc`Leader`}</option><option value="helper">${loc`Helper`}</option></select></label>
             <label>${loc`Method`} <select name="method"><option value="roll">${loc`Roll`}</option><option value="take10">${loc`Take 10`}</option><option value="take20">${loc`Take 20`}</option></select></label>
             <label><input type="checkbox" name="safeToTake" /> ${loc`Neither distracted nor endangered`}</label>
-            <label><input type="checkbox" name="gcTakingPermissionConfirmed" /> ${loc`GC permits taking 10/20 when this named check requires permission`}</label>
+            <label><input data-sc2-agreed="method=take10|take20" type="checkbox" name="gcTakingPermissionConfirmed" /> ${loc`GC permits taking 10/20 when this named check requires permission`}</label>
             `
   ],
   [
@@ -353,7 +353,7 @@ const parts = [
     610,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Charmer")
-        ? `<fieldset><legend>${loc`Charmer — Influence timing (p.202)`}</legend><label><input type="checkbox" name="charmer" /> ${loc`Use Charmer`}</label><label>${loc`NPC name`} <input type="text" name="charmerTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="charmerDisposition"><option value="">${loc`Choose disposition`}</option><option value="neutral">${loc`Neutral`}</option><option value="intrigued">${loc`Intrigued`}</option><option value="friendly">${loc`Friendly`}</option></select></label><label>${loc`Influence duration`} <select name="charmerDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input type="checkbox" name="charmerNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
+        ? `<fieldset><legend>${loc`Charmer — Influence timing (p.202)`}</legend><label><input type="checkbox" name="charmer" /> ${loc`Use Charmer`}</label><label>${loc`NPC name`} <input type="text" name="charmerTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="charmerDisposition"><option value="">${loc`Choose disposition`}</option><option value="neutral">${loc`Neutral`}</option><option value="intrigued">${loc`Intrigued`}</option><option value="friendly">${loc`Friendly`}</option></select></label><label>${loc`Influence duration`} <select name="charmerDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed="charmer=on" type="checkbox" name="charmerNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
         : ""
   ],
   [
@@ -365,7 +365,7 @@ const parts = [
     630,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Hard Core")
-        ? `<fieldset><legend>${loc`Hard Core — Influence timing (p.203)`}</legend><label><input type="checkbox" name="hardCore" /> ${loc`Use Hard Core`}</label><label>${loc`NPC name`} <input type="text" name="hardCoreTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="hardCoreDisposition"><option value="">${loc`Choose disposition`}</option><option value="aloof">${loc`Aloof`}</option><option value="unfriendly">${loc`Unfriendly`}</option><option value="hostile">${loc`Hostile`}</option></select></label><label>${loc`Influence duration`} <select name="influenceDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input type="checkbox" name="hardCoreNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
+        ? `<fieldset><legend>${loc`Hard Core — Influence timing (p.203)`}</legend><label><input type="checkbox" name="hardCore" /> ${loc`Use Hard Core`}</label><label>${loc`NPC name`} <input type="text" name="hardCoreTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="hardCoreDisposition"><option value="">${loc`Choose disposition`}</option><option value="aloof">${loc`Aloof`}</option><option value="unfriendly">${loc`Unfriendly`}</option><option value="hostile">${loc`Hostile`}</option></select></label><label>${loc`Influence duration`} <select name="influenceDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed="hardCore=on" type="checkbox" name="hardCoreNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
         : ""
   ],
   [
@@ -377,7 +377,7 @@ const parts = [
     650,
     ({ actor }) =>
       actor.system.activeFeatNames?.includes("One Hand on the Wheel")
-        ? `<fieldset><legend>${loc`One Hand on the Wheel`}</legend><label><input type="checkbox" name="wheelFreeManeuver" /> ${loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`}</label><label><input type="checkbox" name="wheelFreeActionConfirmed" /> ${loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`}</label></fieldset>`
+        ? `<fieldset><legend>${loc`One Hand on the Wheel`}</legend><label><input type="checkbox" name="wheelFreeManeuver" /> ${loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`}</label><label><input data-sc2-agreed="wheelFreeManeuver=on" type="checkbox" name="wheelFreeActionConfirmed" /> ${loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`}</label></fieldset>`
         : ""
   ],
   [
@@ -404,7 +404,7 @@ const parts = [
     690,
     ({ actor, key }) =>
       key === "bluff" && actor.system.activeFeatNames?.includes("Superior Documentation")
-        ? `<fieldset><legend>${loc`Superior Documentation`}</legend><label><input name="usingCoverIdentity" type="checkbox" /> ${loc`Use the +1 gear bonus while using a cover identity`}</label><label>${loc`Cover identity name`} <input name="coverIdentityName" maxlength="200" /></label><label><input name="coverIdentityConfirmed" type="checkbox" /> ${loc`The GC confirms I am using this cover identity for this Bluff check`}</label></fieldset>`
+        ? `<fieldset><legend>${loc`Superior Documentation`}</legend><label><input name="usingCoverIdentity" type="checkbox" /> ${loc`Use the +1 gear bonus while using a cover identity`}</label><label>${loc`Cover identity name`} <input name="coverIdentityName" maxlength="200" /></label><label><input data-sc2-agreed="usingCoverIdentity=on" name="coverIdentityConfirmed" type="checkbox" /> ${loc`The GC confirms I am using this cover identity for this Bluff check`}</label></fieldset>`
         : ""
   ],
   [
@@ -416,7 +416,7 @@ const parts = [
     710,
     ({ actor, key }) =>
       ["sleightOfHand", "sneak"].includes(key) && actor.system.activeFeatNames?.includes("Bug Basics")
-        ? `<fieldset><legend>${loc`Bug Basics — Stash Item only`}</legend><label><input name="concealingBug" type="checkbox" /> ${loc`Use the +2 gear bonus to conceal a bug`}</label><label>${loc`Bug name`} <input name="bugName" maxlength="200" /></label><label><input name="bugConcealmentConfirmed" type="checkbox" /> ${loc`The GC confirms this Stash Item check conceals this bug`}</label></fieldset>`
+        ? `<fieldset><legend>${loc`Bug Basics — Stash Item only`}</legend><label><input name="concealingBug" type="checkbox" /> ${loc`Use the +2 gear bonus to conceal a bug`}</label><label>${loc`Bug name`} <input name="bugName" maxlength="200" /></label><label><input data-sc2-agreed="concealingBug=on" name="bugConcealmentConfirmed" type="checkbox" /> ${loc`The GC confirms this Stash Item check conceals this bug`}</label></fieldset>`
         : ""
   ],
   [
@@ -596,7 +596,7 @@ const parts = [
     970,
     ({ actor }) =>
       attributeCollapsePlan(actor.system).conditions.includes("Paralyzed") || actor.system.conditionContext?.paralyzed
-        ? `<label><input type="checkbox" name="purelyMentalConfirmed" /> ${loc`The GC confirmed this is a purely mental action (paralysis)`}</label>`
+        ? `<label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> ${loc`The GC confirmed this is a purely mental action (paralysis)`}</label>`
         : ""
   ],
   [

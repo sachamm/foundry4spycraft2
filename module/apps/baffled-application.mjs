@@ -49,7 +49,7 @@ export async function applyBaffled(actor, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Apply new Baffled effect` },
       rejectClose: false,
-      content: `<p>${loc`A second application replaces Baffled with Incompetent (p.340). Use the state controls to correct or end an existing condition.`}</p><label>${loc`Event reference`} <input name="id" type="text" /></label><label>${loc`Source`} <input name="source" type="text" /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this new Baffled effect applies after any resistance save`}</label>`
+      content: `<p>${loc`A second application replaces Baffled with Incompetent (p.340). Use the state controls to correct or end an existing condition.`}</p><label>${loc`Event reference`} <input name="id" type="text" /></label><label>${loc`Source`} <input name="source" type="text" /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this new Baffled effect applies after any resistance save`}</label>`
     });
     if (!input) return null;
   }

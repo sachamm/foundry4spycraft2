@@ -174,7 +174,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review saved uses: ${spec.name}` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview ? loc`This use history needs verification.` : loc`Review the uses already resolved, including uses handled at the table or through other controls.`} Confirm the uses already spent in the current ${esc(spec.period)}. No unused allowance is assumed. Current source allowance: ${esc(spec.limitLabel ?? String(spec.limit))}.`}</p><details><summary>${loc`Saved record for review`}</summary><pre>${esc(JSON.stringify(this.system.resourceUses?.[id]) ?? "missing")}</pre></details><label>${loc`Uses already spent`} <input name="used" type="number" min="0" step="1" required /></label><label>${loc`Reason / source of corrected history`} <input name="reason" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`This is the GC-confirmed count for the current period`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview ? loc`This use history needs verification.` : loc`Review the uses already resolved, including uses handled at the table or through other controls.`} Confirm the uses already spent in the current ${esc(spec.period)}. No unused allowance is assumed. Current source allowance: ${esc(spec.limitLabel ?? String(spec.limit))}.`}</p><details><summary>${loc`Saved record for review`}</summary><pre>${esc(JSON.stringify(this.system.resourceUses?.[id]) ?? "missing")}</pre></details><label>${loc`Uses already spent`} <input name="used" type="number" min="0" step="1" required /></label><label>${loc`Reason / source of corrected history`} <input name="reason" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`This is the GC-confirmed count for the current period`}</label></div>`
         });
         if (!input) return null;
       }
@@ -314,9 +314,9 @@ export const ActorAbilities = Base =>
             .map(a => `<option value="${esc(a)}">${esc(a)}</option>`)
             .join("")}</select></label>${
             round.advantage
-              ? `<label><input type="checkbox" name="advantageConfirmed" /> ${loc`The GC confirms your side has a 2-to-1 or greater advantage`}</label>`
+              ? `<label><input data-sc2-agreed type="checkbox" name="advantageConfirmed" /> ${loc`The GC confirms your side has a 2-to-1 or greater advantage`}</label>`
               : ""
-          }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now`}</label></div>`
+          }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now`}</label></div>`
         });
         if (!input) return null;
       }
@@ -329,8 +329,8 @@ export const ActorAbilities = Base =>
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
                   .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
                   .join("")}</select></label>`
-              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" /> ${loc`GC confirms this is purely mental`}</label>`
-          }<label>${loc`Action and weapon(s) / circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now; resolve its checks, movement, gear and ammunition changes at the table`}</label></div>`
+              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> ${loc`GC confirms this is purely mental`}</label>`
+          }<label>${loc`Action and weapon(s) / circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now; resolve its checks, movement, gear and ammunition changes at the table`}</label></div>`
         });
         if (!input) return null;
       }
@@ -1367,7 +1367,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Adrenaline Junkie — record wound loss` },
           rejectClose: false,
-          content: `<p>${loc`Record one event after the GC resolves defenses and determines final wound loss. This subtracts that wound loss and grants at most one bonus die for an eligible event, within the session limit. It does not resolve damage defenses, critical injuries or death.`}</p><label>${loc`Unique attack/fall/damage-event reference`} <input name="eventRef" required /></label><label>${loc`Final wound loss`} <input type="number" min="1" step="1" name="loss" value="1" /></label><label>${loc`Cause`} <select name="cause"><option value="attack">${loc`Attack`}</option><option value="fall">${loc`Falling damage`}</option><option value="explosion">${loc`Explosive damage`}</option><option value="other">${loc`Other wound loss`}</option></select></label><label><input type="checkbox" name="opponentAttack" /> ${loc`Attack: made by an opponent`}</label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this single event and final wound loss have not already been applied`}</label>`
+          content: `<p>${loc`Record one event after the GC resolves defenses and determines final wound loss. This subtracts that wound loss and grants at most one bonus die for an eligible event, within the session limit. It does not resolve damage defenses, critical injuries or death.`}</p><label>${loc`Unique attack/fall/damage-event reference`} <input name="eventRef" required /></label><label>${loc`Final wound loss`} <input type="number" min="1" step="1" name="loss" value="1" /></label><label>${loc`Cause`} <select name="cause"><option value="attack">${loc`Attack`}</option><option value="fall">${loc`Falling damage`}</option><option value="explosion">${loc`Explosive damage`}</option><option value="other">${loc`Other wound loss`}</option></select></label><label><input type="checkbox" name="opponentAttack" /> ${loc`Attack: made by an opponent`}</label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this single event and final wound loss have not already been applied`}</label>`
         });
         if (!input) return null;
         input = {
@@ -1463,7 +1463,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Strut — next half action` },
           rejectClose: false,
-          content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><label><input type="checkbox" name="nextHalfActionConfirmed" /> ${loc`The GC confirms that my next half action after this attack was spent posturing`}</label>`
+          content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><label><input data-sc2-agreed type="checkbox" name="nextHalfActionConfirmed" /> ${loc`The GC confirms that my next half action after this attack was spent posturing`}</label>`
         });
         if (!input) return null;
       }
@@ -1549,7 +1549,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Master Plan` },
           rejectClose: false,
-          content: `<p>${loc`Gain ${initial.units} bonus d${initial.die} action dice as a free action, once per mission. Unused dice expire at the end of this scene. Current Intelligence modifier ${initial.intelligenceModifier} is frozen when granted.`}</p><label><input name="freeActionConfirmed" type="checkbox" /> ${loc`The GC confirms this free action may be taken now`}</label>`
+          content: `<p>${loc`Gain ${initial.units} bonus d${initial.die} action dice as a free action, once per mission. Unused dice expire at the end of this scene. Current Intelligence modifier ${initial.intelligenceModifier} is frozen when granted.`}</p><label><input data-sc2-agreed name="freeActionConfirmed" type="checkbox" /> ${loc`The GC confirms this free action may be taken now`}</label>`
         });
         if (!input) return null;
       }
@@ -1661,7 +1661,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: source.name },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Summon ${this.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the following scene. This records the group; the GC supplies its NPCs and adjudicates their help. No action die is spent.`}</p><label>${loc`Current city`} <input name="city" type="text" /></label><label>${loc`City population`} <input name="population" type="number" min="10000" step="1" /></label><label><input name="quickContactConfirmed" type="checkbox" /> ${loc`A method of quick contact is available`}</label><label><input name="nonCombatConfirmed" type="checkbox" /> ${loc`The requested help is non-combat work within their skills/equipment`}</label><label><input name="gcHelpApproved" type="checkbox" /> ${loc`The GC approved this assistance`}</label>${source.kitGrade ? `<p>${loc`For required-kit skill checks while helping, these standard NPCs are assumed to possess one appropriate grade I kit.`}</p>` : ""}</div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Summon ${this.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the following scene. This records the group; the GC supplies its NPCs and adjudicates their help. No action die is spent.`}</p><label>${loc`Current city`} <input name="city" type="text" /></label><label>${loc`City population`} <input name="population" type="number" min="10000" step="1" /></label><label><input name="quickContactConfirmed" type="checkbox" /> ${loc`A method of quick contact is available`}</label><label><input name="nonCombatConfirmed" type="checkbox" /> ${loc`The requested help is non-combat work within their skills/equipment`}</label><label><input data-sc2-agreed name="gcHelpApproved" type="checkbox" /> ${loc`The GC approved this assistance`}</label>${source.kitGrade ? `<p>${loc`For required-kit skill checks while helping, these standard NPCs are assumed to possess one appropriate grade I kit.`}</p>` : ""}</div>`
         });
         if (!input) return null;
         input = { ...input, population: Number(input.population) };
@@ -1735,7 +1735,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Assistant group withdrawal` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`The entire group leaves when any one member meets a stated withdrawal condition.`}</p><label>${loc`Condition`} <select name="event"><option value="failedMorale">${loc`Failed Morale check`}</option><option value="criticalInjury">${loc`Critical injury`}</option>${police ? `<option value="vitalityLoss">${loc`Lost more than half maximum vitality (rounded down)`}</option><option value="woundLoss">${loc`Lost at least one wound point`}</option>` : `<option value="failedDamageSave">${loc`Failed Damage save`}</option>`}</select></label>${police ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>` : ""}<label><input name="confirmed" type="checkbox" /> ${loc`The GC confirmed at least one member met this condition`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`The entire group leaves when any one member meets a stated withdrawal condition.`}</p><label>${loc`Condition`} <select name="event"><option value="failedMorale">${loc`Failed Morale check`}</option><option value="criticalInjury">${loc`Critical injury`}</option>${police ? `<option value="vitalityLoss">${loc`Lost more than half maximum vitality (rounded down)`}</option><option value="woundLoss">${loc`Lost at least one wound point`}</option>` : `<option value="failedDamageSave">${loc`Failed Damage save`}</option>`}</select></label>${police ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>` : ""}<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirmed at least one member met this condition`}</label></div>`
         });
         if (!input) return null;
         input = {

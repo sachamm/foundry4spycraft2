@@ -234,7 +234,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
       window: { title: loc`Recover declared DC dice` },
       rejectClose: false,
       ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded DC` },
-      content: `<p>${loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`}</p><label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label><label>${loc`GC review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms the results and original payment`}</label>`
+      content: `<p>${loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`}</p><label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms the results and original payment`}</label>`
     });
   }
   if (!input) return null;
@@ -406,7 +406,7 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
       window: { title: loc`Review declared-DC check` },
       rejectClose: false,
       ok: { label: loc`Record GC review` },
-      content: `<p>${loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`}</p><label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC reviewed the result`}</label>`
+      content: `<p>${loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`}</p><label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC reviewed the result`}</label>`
     });
   }
   if (!input) return null;

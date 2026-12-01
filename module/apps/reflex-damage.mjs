@@ -57,7 +57,7 @@ export async function checkReflexDamage(actor) {
           ["false", loc`Failed`]
         ]
       },
-      { check: "confirmed", label: loc`The GC confirms these damage amounts and the outcome` },
+      { check: "confirmed", agreed: true, label: loc`The GC confirms these damage amounts and the outcome` },
       { check: "successHalves", label: loc`This source normally allows a successful save for half damage` },
       {
         note: loc`Uses the campaign policy and any Evasion context recorded with the save. Apply other damage mitigation and health changes separately.`

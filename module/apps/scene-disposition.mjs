@@ -48,7 +48,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       <label data-when="action=record">${loc`Source occurrence (check link or unique use)`} <input name="sourceKey" type="text" /></label>
       <label data-when="action=record">${loc`Seconds remaining before the source ends (blank for scene end)`} <input name="durationSeconds" type="number" min="1" step="1" /></label>
       <label data-when="action=end">${loc`Active source to end`} <select name="endId"><option value="">${loc`Choose an active source`}</option>${state.active.map(row => `<option value="${esc(row.id)}">${esc(row.source)} · ${esc(candidates().find(a => a.uuid === row.actingActorUuid)?.name ?? row.actingActorUuid)} · ${row.applied >= 0 ? "+" : ""}${row.applied}${row.expiresAt === null ? "" : loc` · ${Math.max(0, row.expiresAt - start.worldTime)} seconds remaining`}</option>`).join("")}</select></label>
-      <label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this source succeeded and its direction and duration apply, or confirms its early end`}</label></div>`
+      <label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this source succeeded and its direction and duration apply, or confirms its early end`}</label></div>`
     });
   }
   if (!input) return null;

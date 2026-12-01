@@ -125,12 +125,19 @@ export async function applyNpcDrained(actor, options = {}) {
             ]
           : [{ select: "forfeitChoice", label: loc`Quality to forfeit`, options: choices }]),
         ...(!original.enabled
-          ? [{ check: "manualStatsHandled", label: loc`The GC separately adjusted this manual NPC's lost statistics` }]
+          ? [
+              {
+                check: "manualStatsHandled",
+                agreed: true,
+                label: loc`The GC separately adjusted this manual NPC's lost statistics`
+              }
+            ]
           : []),
         ...(external
           ? [
               {
                 check: "classOptionsReviewed",
+                agreed: true,
                 label: loc`The GC separately resolved any class and Origin benefits affected by this loss`
               }
             ]
@@ -139,14 +146,20 @@ export async function applyNpcDrained(actor, options = {}) {
           ? [
               {
                 check: "manualQualityHandled",
+                agreed: true,
                 label: loc`For a separately handled quality, the GC applied its loss`
               },
-              { check: "noQualityConfirmed", label: loc`For an empty quality list, the GC verified that none remains` }
+              {
+                check: "noQualityConfirmed",
+                agreed: true,
+                label: loc`For an empty quality list, the GC verified that none remains`
+              }
             ]
           : []),
         { text: "note", label: loc`Other affected benefits or history note`, maxlength: 1000 },
         {
           check: "confirmed",
+          agreed: true,
           label: loc`The GC confirmed the Drained source and resolved any existing, awarded or timed benefits separately`
         }
       ]
@@ -221,6 +234,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
           ? [
               {
                 check: "unknownHistoryResolved",
+                agreed: true,
                 label: loc`The GC resolved all effects in this unreadable history before clearing it`
               }
             ]
@@ -229,6 +243,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
         { text: "note", label: loc`Verified current effects and correction reason`, maxlength: 1000 },
         {
           check: "confirmed",
+          agreed: true,
           label: loc`The GC verified the remaining losses, statistics and all original recovery dice; no replacement roll is authorized`
         }
       ]

@@ -2125,7 +2125,7 @@
    "AttacksTakeTheirShotsFromThe_1qrwt0l": "Attacks take their shots from the weapon, a weapon that is empty must be reloaded, and Reload draws on the loads its ammunition code supplies.",
    "CountAmmunition_16vo7br": "Count ammunition",
    "DefaultPlayerAccessToNewCharacters_0fqrj0e": "Default player access to new characters",
-   "DialogsOpenWithEveryTheGC_1dbtchy": "Dialogs open with every \"the GC confirms\" box already ticked, so declarations stand unless someone unticks them. Leave off to confirm each one.",
+   "DialogsOpenWithTheRemainingDeclaration_01w6mqs": "Dialogs open with the remaining declaration boxes already ticked, so they stand unless someone unticks them. The chat logs every GC agreement.",
    "DuringAFightPressesTheMain_09gasth": "During a fight, presses the main button of the acting combatant's newest card (a second press within three seconds takes your own newest card when they have none); outside a fight, of the newest card that has one.",
    "EnableTheOptionalSeparateLanguageRule_0ib5a2p": "Enable the optional separate-language rule on p.124; the core game uses Cultures focuses.",
    "EndMyTurn_06t17nj": "End my turn",

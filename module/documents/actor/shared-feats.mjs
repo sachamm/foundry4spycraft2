@@ -248,7 +248,7 @@ export async function recoverShare(source, ability, input, ask) {
       window: { title: loc`Review shared-feat grants` },
       rejectClose: false,
       ok: { label: loc`Record delivery review` },
-      content: `<p>${loc`Stop the original action and inspect each recipient. Recorded deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`}</p><label>${loc`Recovery`} <select name="action"><option value="consume">${loc`Keep existing grants; retain consumption of missing grants`}</option><option value="finish">${loc`Complete only grants confirmed never delivered`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC checked recipient history`}</label>`
+      content: `<p>${loc`Stop the original action and inspect each recipient. Recorded deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`}</p><label>${loc`Recovery`} <select name="action"><option value="consume">${loc`Keep existing grants; retain consumption of missing grants`}</option><option value="finish">${loc`Complete only grants confirmed never delivered`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC checked recipient history`}</label>`
     });
   }
   if (!input) return null;

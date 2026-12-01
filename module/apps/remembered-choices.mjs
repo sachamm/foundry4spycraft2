@@ -49,7 +49,8 @@ export function restoreChoices(key, root) {
   const changed = [];
   for (const [name, value] of Object.entries(saved)) {
     const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
-    if (!field || field.disabled) continue;
+    // An agreement box is always ticked and never shown (table-agreements.mjs).
+    if (!field || field.disabled || field.hasAttribute?.("data-sc2-agreed")) continue;
     if (field.type === "checkbox") {
       if (field.checked === (value === true)) continue;
       changed.push([field, field.checked]);

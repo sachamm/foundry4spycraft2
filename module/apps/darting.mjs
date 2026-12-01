@@ -29,7 +29,7 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Warrior’s Grace: 2 final unarmed attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", label: loc`The GC confirms the start of my Initiative Count` },
+        { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
         { check: "confirmed", label: loc`I accept this penalty for the full round` }
       ]
     });
@@ -49,7 +49,7 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Hail of Fire: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", label: loc`The GC confirms the start of my Initiative Count` },
+        { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
         { check: "confirmed", label: loc`I accept this penalty for the full round` }
       ]
     });
@@ -69,7 +69,7 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Flashing Weapon: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", label: loc`The GC confirms the start of my Initiative Count` },
+        { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
         { check: "confirmed", label: loc`I accept this penalty for the full round` }
       ]
     });
@@ -129,7 +129,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
         raw(standardAttackContextContent(actor)),
-        { check: "confirmed", label: loc`The GC confirms this final attack is legal now` }
+        { check: "confirmed", agreed: true, label: loc`The GC confirms this final attack is legal now` }
       ]
     });
     if (!input) return null;
@@ -194,7 +194,7 @@ export async function reviewDarting(actor, options = {}) {
       intro: loc`Resolve the remaining penalty and attacks at the table before clearing this saved declaration. Review preserves the used round and cannot grant more attacks.`,
       fields: [
         { text: "resolution", label: loc`GC resolution`, maxlength: 500 },
-        { check: "confirmed", label: loc`The GC resolved the remaining tradeoff` }
+        { check: "confirmed", agreed: true, label: loc`The GC resolved the remaining tradeoff` }
       ]
     });
     if (!input) return null;

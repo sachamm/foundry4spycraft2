@@ -64,7 +64,7 @@ export function whirlingDefenseContent(actor) {
     .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
     .join(
       ""
-    )}</select></label><label>${loc`Career level of unrecorded flanking attacker`} <input name="whirlingAttackerLevel" type="number" min="1" max="20" step="1" /></label><label><input name="whirlingLevelConfirmed" type="checkbox" /> ${loc`The GC confirms the unrecorded attacker’s career level`}</label></details>`;
+    )}</select></label><label>${loc`Career level of unrecorded flanking attacker`} <input name="whirlingAttackerLevel" type="number" min="1" max="20" step="1" /></label><label><input data-sc2-agreed name="whirlingLevelConfirmed" type="checkbox" /> ${loc`The GC confirms the unrecorded attacker’s career level`}</label></details>`;
 }
 export function whirlingDefensePreview(actor, input = {}) {
   const active = combatStanceState(actor.system)?.key === "whirling",

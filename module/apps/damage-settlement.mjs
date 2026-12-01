@@ -38,7 +38,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
         record.kind === "stress"
           ? `<label><input name="selfInflicted" type="checkbox"${record.settlement?.selfInflicted ? " checked" : ""} /> ${loc`This stress source was caused by the character's own action`}</label>`
           : ""
-      }<label><input name="confirmed" type="checkbox" /> ${
+      }<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${
         record.kind === "stress"
           ? loc`The GC confirmed the finished result and source. Settle success, or apply the failed stress save’s listed condition once`
           : loc`The GC confirmed the finished result. Settle success, or knock the character out on a failed save`

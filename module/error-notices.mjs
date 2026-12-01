@@ -18,6 +18,7 @@ export function refuse(message) {
   refusals++;
   lastRefusal = message;
   globalThis.ui?.notifications?.warn(message);
+  tellRefusalListeners(message);
   return false;
 }
 
@@ -38,11 +39,33 @@ export function decline(message) {
   refusals++;
   lastRefusal = message;
   globalThis.ui?.notifications?.info(message);
+  tellRefusalListeners(message);
   return null;
 }
 
 let refusals = 0;
 let lastRefusal = "";
+const refusalListeners = new Set();
+
+/**
+ * Hear about every step this client refuses from now on, including a refusal thrown and caught only as an unhandled
+ * rejection. Returns the function that stops listening.
+ * @param {(message: string) => void} listener
+ */
+export function onRefusal(listener) {
+  refusalListeners.add(listener);
+  return () => refusalListeners.delete(listener);
+}
+
+function tellRefusalListeners(message) {
+  for (const listener of [...refusalListeners]) {
+    try {
+      listener(message);
+    } catch (error) {
+      console.warn("Field Agent's Handbook | A refusal listener failed.", error);
+    }
+  }
+}
 
 /**
  * How many steps this client has refused so far. A caller that cannot see a nested step's return value (a chat-card
@@ -122,6 +145,8 @@ export function registerErrorNotices(target = globalThis.window) {
     const message = systemErrorNotice(event.reason);
     if (!message || !globalThis.ui?.notifications) return;
     event.preventDefault();
+    // A step that threw, whether refused or broken, did not go ahead.
+    tellRefusalListeners(message);
     // A refusal is a warning on screen, not an error with a stack trace in the console.
     if (isRefusal(event.reason)) {
       ui.notifications.warn(message);

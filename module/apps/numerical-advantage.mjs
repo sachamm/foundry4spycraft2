@@ -58,7 +58,7 @@ export async function checkNumericalAdvantage(actor) {
     window: { title: loc`Check numerical advantage` },
     position: { width: 820 },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${esc(combatNote)}</p><p>${loc`Enter physically present characters, not automatic counts of the directory. A group can share one Actor. Use the same teammate-group label only for teammates; allies in different groups do not automatically receive Tactical Advantage. Its current feat source is read from the selected character. A zero physical count with a teammate-group label may identify a remote provider.`}</p>${table("own", loc`Your side`)}${table("enemy", loc`Opposition`)}<label><input name="rosterConfirmed" type="checkbox" /> ${loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`}</label></div>`
+    content: `<div class="spycraft2-roll-options"><p>${esc(combatNote)}</p><p>${loc`Enter physically present characters, not automatic counts of the directory. A group can share one Actor. Use the same teammate-group label only for teammates; allies in different groups do not automatically receive Tactical Advantage. Its current feat source is read from the selected character. A zero physical count with a teammate-group label may identify a remote provider.`}</p>${table("own", loc`Your side`)}${table("enemy", loc`Opposition`)}<label><input data-sc2-agreed name="rosterConfirmed" type="checkbox" /> ${loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`}</label></div>`
   });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
