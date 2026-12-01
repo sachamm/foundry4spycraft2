@@ -8,6 +8,7 @@ import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
 import { clockYear } from "./game-clock.mjs";
 import { enhanceTooltips } from "./ui-tooltips.mjs";
+import { weaponKind } from "../rules/item-order.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -77,6 +78,7 @@ const FIELDS = {
   ],
   weapon: [
     "system.proficiency",
+    "system.weaponCategory",
     "system.caliber",
     "system.damage",
     "system.errorThreat",
@@ -152,7 +154,9 @@ const SEARCH_WORDS = {
   grenade: "explosives",
   bomb: "explosives",
   carbine: "rifle",
-  sniper: "rifle"
+  sniper: "rifle",
+  lmg: "squad automatic weapon",
+  "light machine gun": "squad automatic weapon"
 };
 
 /** Whether a row matches the search: its name, summary, group or facts hold the words, or an everyday name for them. */
@@ -165,6 +169,29 @@ export function matchesSearch(search, fields) {
   if (!term || text.includes(term)) return true;
   const alias = SEARCH_WORDS[term];
   return !!alias && text.includes(alias);
+}
+
+/**
+ * The weapon browser's group menu: each proficiency, with its subcategories under it in the book's order. A
+ * proficiency with subcategories becomes a labelled block whose first entry picks all of them.
+ */
+export function weaponGroupOptions(weaponGroups, selected = "") {
+  if (!weaponGroups.size) return null;
+  return [...weaponGroups.entries()]
+    .sort((a, b) => a[1].label.localeCompare(b[1].label))
+    .map(([value, { label, kinds }]) => {
+      const all = { value, label: kinds.size ? loc`${label}, any kind` : label, selected: value === selected };
+      return {
+        label,
+        nested: kinds.size > 0,
+        options: [
+          all,
+          ...[...kinds.entries()]
+            .sort((a, b) => a[1].rank - b[1].rank)
+            .map(([key, kind]) => ({ value: key, label: kind.label, selected: key === selected }))
+        ]
+      };
+    });
 }
 
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
@@ -356,13 +383,19 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       ...freeSources.map(source => [source.id, source.label])
     ]);
     let groups = {};
+    // Weapons also split each proficiency into the book's subcategories (assault rifle, holdout pistol and so on).
+    const weaponGroups = new Map();
     const rows = [];
     for (const e of index) {
       const s = e.system ?? {};
       let group = "",
         groupLabel = "",
         req = null,
-        extra = "";
+        extra = "",
+        // Rows sort by this, then name: a weapon's proficiency and then its subcategory in the book's order.
+        sortGroup = "",
+        sortRank = 0,
+        searchGroup = "";
       switch (this.itemType) {
         case "feat":
           group = s.tree;
@@ -379,11 +412,19 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           group = s.originType;
           groupLabel = game.i18n.localize(cfg.originTypes[s.originType]);
           break;
-        case "weapon":
-          group = s.proficiency;
-          groupLabel = cfg.proficiencies[s.proficiency]?.label ?? s.proficiency;
+        case "weapon": {
+          const kind = weaponKind(s);
+          group = kind.category ? `${kind.proficiency}/${kind.category}` : kind.proficiency;
+          groupLabel = kind.label;
+          sortGroup = kind.proficiencyLabel;
+          sortRank = kind.rank;
+          searchGroup = kind.proficiencyLabel;
+          if (!weaponGroups.has(kind.proficiency))
+            weaponGroups.set(kind.proficiency, { label: kind.proficiencyLabel, kinds: new Map() });
+          if (kind.category) weaponGroups.get(kind.proficiency).kinds.set(group, kind);
           extra = `${cfg.calibers[s.caliber]} · ${s.damage} · ${s.errorThreat}${s.range ? ` · ${s.range} ft` : ""}`;
           break;
+        }
         case "gear":
           if (s.kitGrade) {
             group = `kit:${s.kitType}`;
@@ -433,7 +474,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       groups[group] = groupLabel;
       // Historical (p.407): an item newer than the year is still on offer, as a gadget one Caliber higher (never past V).
       const era = dated ? historicalCaliber(s, { effects, year }) : { caliber: Number(s.caliber), gadget: false };
-      if (this.filters.group && group !== this.filters.group) continue;
+      // A weapon's proficiency picks every subcategory under it.
+      if (this.filters.group && group !== this.filters.group && !group.startsWith(`${this.filters.group}/`)) continue;
       if (caliber && (era.caliber ?? Number(s.caliber)) !== caliber) continue;
       if (this.filters.restricted === "hide" && s.restricted) continue;
       if (this.filters.restricted === "only" && !s.restricted) continue;
@@ -444,7 +486,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const gadget = era.gadget && era.available ? loc`Gadget, Caliber ${cfg.calibers[era.caliber]}` : "";
       let summary = this.summaries.get(e.uuid);
       if (summary === undefined) this.summaries.set(e.uuid, (summary = plainText(s.description)));
-      if (search && !matchesSearch(search, [e.name, summary, groupLabel, extra])) continue;
+      if (search && !matchesSearch(search, [e.name, summary, groupLabel, searchGroup, extra])) continue;
       const check =
         this.actor && (req || this.filters.acquisitionSource)
           ? this.actor.checkPrerequisites(req, {
@@ -459,6 +501,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         id: e._id,
         name: e.name,
         groupLabel,
+        sortGroup: sortGroup || groupLabel,
+        sortRank,
         extra,
         summary,
         owned: owned.has(e.name.toLowerCase()),
@@ -488,7 +532,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const term = search?.trim().toLowerCase() ?? "";
     const named = row => (term && !row.name.toLowerCase().includes(term) ? 1 : 0);
     rows.sort(
-      (a, b) => named(a) - named(b) || a.groupLabel.localeCompare(b.groupLabel) || a.name.localeCompare(b.name)
+      (a, b) =>
+        named(a) - named(b) ||
+        a.sortGroup.localeCompare(b.sortGroup) ||
+        a.sortRank - b.sortRank ||
+        a.name.localeCompare(b.name)
     );
     const chosen = rows.find(row => row.uuid === this.selected) ?? null;
     for (const row of rows) row.selected = row === chosen;
@@ -509,6 +557,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       filters: this.filters,
       hasPrereqs: ["feat", "class"].includes(this.itemType),
       groups: Object.fromEntries(Object.entries(groups).sort((a, b) => a[1].localeCompare(b[1]))),
+      weaponGroups: weaponGroupOptions(weaponGroups, this.filters.group),
       actor: this.actor,
       missingPack: !packs.length,
       dated,

@@ -24,6 +24,10 @@ const browserSource = data(
       "const availableIn = () => true;\nconst historicalCaliber = system => ({ caliber: Number(system?.caliber), gadget: false, available: true });"
     )
     .replace('import { campaignRules } from "../rules/campaign-rules.mjs";', "const campaignRules = () => ({});")
+    .replace(
+      'import { weaponKind } from "../rules/item-order.mjs";',
+      'const weaponKind = system => ({ proficiency: system?.proficiency ?? "", proficiencyLabel: "", category: "", label: "", rank: 0 });'
+    )
     .replace('"../i18n.mjs"', JSON.stringify(i18n))
 );
 const tooltips = data(

@@ -3,6 +3,7 @@
  * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
  * character sheet and the next step on a card.
  */
+import { sortedWeapons } from "../rules/item-order.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
@@ -491,9 +492,7 @@ function actingWeapon(index) {
     return true;
   }
   // The same order as the console's buttons, which list the sheet's weapons as the sheet does.
-  const weapon = [...(actor.items ?? [])]
-    .filter(item => item.type === "weapon")
-    .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))[index];
+  const weapon = sortedWeapons(actor.items)[index];
   if (!weapon) {
     ui.notifications.info(loc`${combatantName(combatant)} has no weapon ${index + 1} on its sheet.`);
     return true;

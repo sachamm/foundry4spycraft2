@@ -6,7 +6,8 @@
   {{#if missingPack}}<p class="bad">{{localize "SPYCRAFT.Browser.MissingPack"}}</p>{{/if}}
   <div class="filters">
     <input type="search" name="search" value="{{filters.search}}" placeholder="{{localize 'SPYCRAFT.Browser.Search'}}" aria-label="{{localize 'SPYCRAFT.Action.SearchCatalog'}}" />
-    <select name="group" aria-label="{{localize 'SPYCRAFT.Action.CatalogGroup'}}">{{selectOptions groups selected=filters.group blank=(localize "SPYCRAFT.Browser.All")}}</select>
+    {{#if weaponGroups}}<select name="group" aria-label="{{localize 'SPYCRAFT.Action.CatalogGroup'}}"><option value="">{{localize "SPYCRAFT.Browser.All"}}</option>{{#each weaponGroups}}{{#if nested}}<optgroup label="{{label}}">{{#each options}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</optgroup>{{else}}{{#with (lookup options 0)}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/with}}{{/if}}{{/each}}</select>
+    {{else}}<select name="group" aria-label="{{localize 'SPYCRAFT.Action.CatalogGroup'}}">{{selectOptions groups selected=filters.group blank=(localize "SPYCRAFT.Browser.All")}}</select>{{/if}}
     {{#if showAcquisitionSources}}<label>{{localize "SPYCRAFT.Template.AppsBrowser.FeatSource"}} <select name="acquisitionSource">{{selectOptions acquisitionSources selected=filters.acquisitionSource}}</select></label>{{/if}}
     {{#if dated}}<select name="caliber" aria-label="{{localize 'SPYCRAFT.Browser.CaliberFilter'}}">{{selectOptions calibers selected=filters.caliber blank=(localize "SPYCRAFT.Browser.AnyCaliber")}}</select>{{/if}}
     {{#if restrictable}}<select name="restricted" aria-label="{{localize 'SPYCRAFT.Browser.RestrictedFilter'}}">{{selectOptions restrictedOptions selected=filters.restricted blank=(localize "SPYCRAFT.Browser.RestrictedShown")}}</select>{{/if}}
