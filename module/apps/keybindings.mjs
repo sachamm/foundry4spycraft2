@@ -135,9 +135,15 @@ export function pressNextStep(selector) {
     if (!check?.pendingSave || check.pendingSave.rolled) return false;
     return !!(check.actorUuid && globalThis.fromUuidSync?.(check.actorUuid)?.isOwner);
   };
-  const saveButton = chatRoots()
-    .map(root => newestCardButton(root, selector, owedSave))
-    .find(Boolean);
+  // So does a Defense check this user's character owes an attack: the card is found whoever's turn it is, with no
+  // need for a fresh notice (a reconnect loses it).
+  const saveButton =
+    chatRoots()
+      .map(root => newestCardButton(root, selector, owedSave))
+      .find(Boolean) ??
+    chatRoots()
+      .map(root => newestCardButton(root, 'button.sc2-primary-action[data-roll-control="targetCheckDefense"]'))
+      .find(Boolean);
   if (saveButton) {
     const { label, who } = describePress(saveButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);

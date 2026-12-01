@@ -2,7 +2,7 @@
  * Agreements made at the table. A dialog box that only says "the GC has agreed…" or "this is legal now" asks a
  * person to click for something the table settles by talking, so it is not shown. The chat keeps the record
  * instead: the action's own card carries it, and an action that posts no card gets a one-line note saying what was
- * done, who took it and on which character.
+ * done, who took it and on which character. A step shown on a card already in the chat counts as carded too.
  *
  * Such a box is marked in its markup with `data-sc2-agreed` (a dialog-kit field takes `agreed: true`). It stays in
  * the form, ticked and out of sight, so the rule code that reads the form is unchanged. A box whose value changes
@@ -144,6 +144,10 @@ function actorChosenIn(element) {
   return actor?.documentName === "Actor" ? actor : null;
 }
 
+/** When this client last refused a step, so a press that was just refused starts no record. */
+let lastRefusalAt = 0;
+onRefusal(() => (lastRefusalAt = Date.now()));
+
 /** Records waiting for their action to finish, so a later dialog of that action can call them off. */
 const waiting = new Set();
 
@@ -187,6 +191,8 @@ export function watchAgreements(dialog) {
     dialog._sc2AgreementPending = null;
     dialog._sc2Pressed = !isCancel(button);
     if (!dialog._sc2Pressed) return;
+    // The dialog's own handler runs first: a step it refused in this same press took nothing.
+    if (Date.now() - lastRefusalAt < 150) return;
     const statements = agreedStatements(element);
     if (!statements.length) return;
     const user = globalThis.game?.user;
@@ -236,6 +242,7 @@ function awaitOutcome(record) {
   let done = false,
     closed = false,
     card = null,
+    carded = false,
     timer = null,
     relays = 0;
   const handle = { pressedAt };
@@ -246,12 +253,13 @@ function awaitOutcome(record) {
     clearTimeout(timer);
     stopRefusals();
     globalThis.Hooks?.off?.("createChatMessage", hookId);
+    globalThis.Hooks?.off?.("updateChatMessage", updateId);
     globalThis.Hooks?.off?.("spycraft2.relaySent", sentId);
     globalThis.Hooks?.off?.("spycraft2.relayAnswered", answeredId);
     // The action's own card already says what was done, by whom and for which character: the agreement is kept on
     // it, and no second line is posted. An action that posts no card gets the line.
     if (run && card) noteAgreementOnCard(card, record);
-    else if (run) postAgreementRecord(record);
+    else if (run && !carded) postAgreementRecord(record);
     return true;
   };
   const stopRefusals = onRefusal(() => finish(false));
@@ -270,7 +278,11 @@ function awaitOutcome(record) {
     relays = Math.max(0, relays - 1);
     // A declined or failed request: the action did not go ahead (askGC also throws, but a caller may catch it).
     if (allowed === false) finish(false);
-    else if (closed && card && !stillAsking()) setTimeout(() => finish(true), 0);
+    else {
+      // The GC's client carried the step out on a card that already exists (a Defense sent to an attack card).
+      carded = true;
+      if (closed && card && !stillAsking()) setTimeout(() => finish(true), 0);
+    }
   });
   const hookId = globalThis.Hooks?.on?.("createChatMessage", message => {
     if (card || message?.author?.id !== globalThis.game?.user?.id || message.flags?.spycraft2?.tableAgreement) return;
@@ -278,6 +290,11 @@ function awaitOutcome(record) {
     if (!message.flags?.spycraft2 && !message.rolls?.length) return;
     card = message;
     if (closed && !stillAsking()) setTimeout(() => finish(true), 0);
+  });
+  // A step that changes a card already in the chat (a critical activated on its attack card) is shown there.
+  const updateId = globalThis.Hooks?.on?.("updateChatMessage", (message, changed, options, userId) => {
+    if (userId === globalThis.game?.user?.id && message?.flags?.spycraft2 && !changed?.flags?.spycraft2?.agreedAtTable)
+      carded = true;
   });
   const settle = () => {
     if (!stillAsking()) return finish(true);
