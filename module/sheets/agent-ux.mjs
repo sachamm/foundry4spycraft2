@@ -94,7 +94,10 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = [], { firstClassMissing = null, warnings = 0 } = {}) {
+export function buildCreationTrack(tasks = [], { firstClassMissing = null, warnings = 0, gcPending = 0 } = {}) {
+  // A warning that waits on the GC alone (a Possession to approve) is not the player's to clear: it does not hold
+  // Ready back, and the tile says what is still waited for.
+  const own = Math.max(0, warnings - gcPending);
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
@@ -159,8 +162,9 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
     steps,
     waiting: waitingCount,
     warnings,
-    ready: waitingCount === 0 && !warnings,
-    reviewWarnings: waitingCount === 0 && !!warnings
+    ready: waitingCount === 0 && !own,
+    gcPending: Math.min(gcPending, warnings),
+    reviewWarnings: waitingCount === 0 && !!own
   };
 }
 

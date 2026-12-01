@@ -1382,7 +1382,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       setupGuide: buildSetupGuide(sys.todo),
       track: buildCreationTrack(sys.todo, {
         firstClassMissing: !(Number(sys.level) >= 1),
-        warnings: (sys.warnings ?? []).length
+        warnings: (sys.warnings ?? []).length,
+        gcPending: actor.items.filter(item => item.system?.possessionSource && !item.system.possessionApproved).length
       }),
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],
       pinMode: this.isEditable && this._pinMode,
