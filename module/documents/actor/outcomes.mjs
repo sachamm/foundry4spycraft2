@@ -579,7 +579,7 @@ export const ActorOutcomes = Base =>
         const input = await systemDialog.input({
           window: { title: loc`Cunning Plan` },
           rejectClose: false,
-          content: `<p>${loc`Reduce this check’s error range by your Intelligence modifier (minimum zero). Its rolled result is retained; a negative result still operates like an error.`}</p><label><input type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action before this check is resolved or a critical is activated`}</label>`
+          content: `<p>${loc`Reduce this check’s error range by your Intelligence modifier (minimum zero). Its rolled result is retained; a negative result still operates like an error.`}</p><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action before this check is resolved or a critical is activated`}</label>`
         });
         if (!input?.freeActionConfirmed) return null;
       }
@@ -1526,7 +1526,7 @@ export const ActorOutcomes = Base =>
         input = await systemDialog.input({
           window: { title: loc`Manual Adjustment: reverse a failed check` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Use after a failed eligible check, before any critical failure is activated. One half action reverses a retryable failure within effective class level +20, at the lowest positive grade. No action die is spent; one session use is consumed.`}</p><label>${loc`GC-confirmed DC`} <input type="number" name="difficultyClass" step="1" required /></label><label>${loc`Target device`} <input name="device" required /></label><label><input data-sc2-agreed type="checkbox" name="retryConfirmed" /> ${loc`The GC confirms this check may be retried`}</label><label><input type="checkbox" name="halfActionConfirmed" /> ${loc`Spend one half action`}</label><label><input type="checkbox" name="whackConfirmed" /> ${loc`Give the target device a whack`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Use after a failed eligible check, before any critical failure is activated. One half action reverses a retryable failure within effective class level +20, at the lowest positive grade. No action die is spent; one session use is consumed.`}</p><label>${loc`GC-confirmed DC`} <input type="number" name="difficultyClass" step="1" required /></label><label>${loc`Target device`} <input name="device" required /></label><label><input data-sc2-agreed type="checkbox" name="retryConfirmed" /> ${loc`The GC confirms this check may be retried`}</label><label><input data-sc2-required type="checkbox" name="halfActionConfirmed" /> ${loc`Spend one half action`}</label><label><input data-sc2-required type="checkbox" name="whackConfirmed" /> ${loc`Give the target device a whack`}</label></div>`
         });
         if (!input) return null;
       }

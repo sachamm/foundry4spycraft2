@@ -56,7 +56,7 @@ export async function useCareerAgentReward(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Career Agent: mission-end reward` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Additional mission reward: ${source.field === "reputation" ? loc`+1 Reputation` : loc`+$50,000 Net Worth`}, determined by this character’s affiliation. This does not grant the ordinary mission reward or XP.`}</p><label><input name="missionCompleteConfirmed" type="checkbox" /> ${loc`The mission has ended`}</label><label><input name="activeAtMissionEndConfirmed" type="checkbox" /> ${loc`Career Agent was active when the mission ended`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Additional mission reward: ${source.field === "reputation" ? loc`+1 Reputation` : loc`+$50,000 Net Worth`}, determined by this character’s affiliation. This does not grant the ordinary mission reward or XP.`}</p><label><input data-sc2-required name="missionCompleteConfirmed" type="checkbox" /> ${loc`The mission has ended`}</label><label><input data-sc2-required name="activeAtMissionEndConfirmed" type="checkbox" /> ${loc`Career Agent was active when the mission ended`}</label></div>`
     });
     if (!input) return null;
   }

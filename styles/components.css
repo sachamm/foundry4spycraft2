@@ -672,6 +672,24 @@
 .spycraft2.application.sc2-dialog .dialog-content input.sc2-agreed[data-sc2-agreed] {
   display: none;
 }
+/* What the action cannot go ahead without: the caption or box says "(required)" and a field is outlined. */
+.spycraft2.application.sc2-dialog .dialog-content .sc2-required-tag {
+  font-weight: 600;
+  color: var(--sc2-action);
+  white-space: nowrap;
+}
+.spycraft2.application.sc2-dialog
+  .dialog-content
+  label.sc2-required
+  > :is(input, select, textarea):not([type="checkbox"]) {
+  border-inline-start: 3px solid var(--sc2-action);
+}
+.spycraft2.application.sc2-dialog
+  .dialog-content
+  label.sc2-required
+  > :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--sc2-danger);
+}
 .spycraft2.application.sc2-dialog .form-footer button {
   font: 600 var(--sc2-text-m, 14px) / 1.3 var(--font-primary, sans-serif);
 }

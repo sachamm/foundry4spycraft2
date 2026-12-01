@@ -234,7 +234,7 @@ export async function manageTripOutcomes(actor, input = {}) {
         options(acting) +
         `</select></label><label>${loc`Resist Trip`} <select name="defendingMessage">` +
         options(defending) +
-        `</select></label><label><input type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input data-sc2-agreed type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
+        `</select></label><label><input data-sc2-required type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input data-sc2-agreed type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
         (game.user.isGM
           ? `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label><label><input type="checkbox" name="reviewConfirmed" /> ${loc`I reviewed the condition history and interrupted paired receipts`}</label>`
           : "") +

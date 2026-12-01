@@ -384,8 +384,12 @@ export async function reviewDrainedRecovery(actor, options = {}) {
             ]
           },
           { check: "actualOutcomeConfirmed", agreed: true, label: loc`The GC verified the original dice and outcome` },
-          { check: "noDiceConfirmed", label: loc`No recovery dice were rolled for this attempt` },
-          { check: "noEffectsConfirmed", label: loc`No level was restored by this attempt` },
+          {
+            check: "noDiceConfirmed",
+            required: "mode=unused",
+            label: loc`No recovery dice were rolled for this attempt`
+          },
+          { check: "noEffectsConfirmed", required: "mode=unused", label: loc`No level was restored by this attempt` },
           { text: "note", label: loc`Original dice, source and review reason`, maxlength: 1000 },
           ...(drainedRestorationReview(actor.system, itemsOf(actor), recordOf(actor))
             ? [

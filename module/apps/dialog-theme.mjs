@@ -6,6 +6,7 @@ import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
+import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
@@ -67,14 +68,59 @@ export function themeSystemDialog(dialog) {
     dialog.setPosition?.({ width: 560 });
   }
   nameMainButton(element);
+  addCancelButton(dialog);
   enterFromSelect(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
+  // What the action cannot go ahead without is ticked and tagged before the trust note counts the rest, and a
+  // missing entry holds the dialog open.
+  markRequiredFields(element);
+  if (hasRequirements(element)) holdUntilValid(element);
   // Boxes that only say the GC agreed are settled at the table and recorded in the chat, not ticked by hand.
   watchAgreements(dialog);
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
+}
+
+/** A footer button that already lets the person back out. */
+const LEAVES = ["cancel", "close", "no"];
+
+/**
+ * A system dialog that asks for something and has no way out but the corner cross gets a Cancel button, which does
+ * what the cross does. A dialog that only tells (one button, nothing to fill in) is left as it is. Returns whether
+ * a button was added.
+ */
+export function addCancelButton(dialog) {
+  const element = dialog?.element,
+    footer = element?.querySelector?.(".form-footer");
+  if (!footer || footer.querySelector('[data-sc2-added-cancel], button[data-action="cancel"]')) return false;
+  const buttons = [...footer.querySelectorAll("button")];
+  if (!buttons.length || buttons.some(button => LEAVES.includes(button.dataset?.action))) return false;
+  const asks = [...(element.querySelectorAll?.("input, select, textarea") ?? [])].some(
+    control => control.type !== "hidden" && !control.disabled && !control.hasAttribute?.("data-sc2-agreed")
+  );
+  if (!asks && buttons.length < 2) return false;
+  const cancel = element.ownerDocument.createElement("button");
+  cancel.type = "button";
+  cancel.dataset.action = "cancel";
+  cancel.dataset.sc2AddedCancel = "true";
+  cancel.formNoValidate = true;
+  cancel.className = buttons
+    .at(-1)
+    .className.replace(/\b(default|sc2-primary-action)\b/g, "")
+    .trim();
+  const face = element.ownerDocument.createElement("span");
+  face.textContent = loc`Cancel`;
+  cancel.append(face);
+  // Foundry knows no action by this name: the press is handled here and closes the dialog as the cross does.
+  cancel.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    dialog.close?.();
+  });
+  footer.append(cancel);
+  return true;
 }
 
 /**

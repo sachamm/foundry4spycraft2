@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dialogs mark what an action cannot go ahead without. Required tick boxes (a Request's rapid communication and
+  minute of contact, being past the Intel Phase, the half or free action a step takes) open ticked and say
+  "(required)"; required text boxes are outlined and say "(required)". A dialog missing one, or whose entry would be
+  refused, stays open with the reason instead of closing. Every dialog that asks for something now has Cancel.
+
 - Agent-based companions no longer enter PC mission teams, Threat Level averages, starting GC-dice counts
   or standing payouts. An invalid explicit team stays empty instead of selecting other PCs automatically.
   PC-only affiliation restrictions, Fast/Slow advancement cadences and alternate feat-tree choices no longer apply to companions;
