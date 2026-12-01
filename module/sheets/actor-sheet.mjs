@@ -2795,7 +2795,28 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this._item(target)?.sheet.render(true);
   }
   static async #onItemDelete(event, target) {
-    return this._item(target)?.deleteDialog();
+    const item = this._item(target);
+    if (!item) return null;
+    const type = item.type,
+      id = item.id;
+    const deleted = await item.deleteDialog();
+    // The confirm dialog took the focus and the row is gone: the keyboard goes to the next row of that kind, else to
+    // the way to add one, rather than falling to the page.
+    if (deleted && !this.actor.items.get(id))
+      setTimeout(() => {
+        const root = this.element;
+        const active = globalThis.document?.activeElement;
+        if (!root?.isConnected || (active && active !== document.body && active.isConnected)) return;
+        const drawn = selector =>
+          [...root.querySelectorAll(selector)].find(element => element.getClientRects?.().length > 0);
+        const next = this.actor.items.find(other => other.type === type);
+        const place =
+          (next ? drawn(`[data-item-id="${CSS.escape(next.id)}"] [data-action="itemEdit"]`) : null) ??
+          drawn(`[data-action="browse"][data-type="${CSS.escape(type)}"]:not([disabled])`) ??
+          drawn(".tab.active [data-action='browse']:not([disabled]), .tab.active [data-action^='add']:not([disabled])");
+        place?.focus?.({ preventScroll: true });
+      }, 150);
+    return deleted;
   }
   static #onItemChat(event, target) {
     return this._item(target)?.toChat();
