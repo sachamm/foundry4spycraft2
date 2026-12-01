@@ -428,13 +428,13 @@ core("finishControl", 9180, ctx => {
     "quiet"
   );
   // Its help says what Finish does, rather than a generic word for the button's icon.
-  // A damage save that is rolled but not yet ruled on: settling it is the card's next step, so it reads as one.
-  if (ctx.check.damageSave && typeof ctx.check.successConfirmed !== "boolean")
+  // A damage save still open: settling it is the card's next step, so it reads as one until the card is closed.
+  if (ctx.check.damageSave)
     return [
       {
         ...control,
         label: loc`Settle the save`,
-        labelKey: "",
+        labelKey: "SPYCRAFT.RollControl.settleSave",
         emphasis: "primary",
         hint: loc`Confirm whether the save passed, then close this card`
       }

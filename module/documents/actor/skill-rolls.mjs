@@ -166,7 +166,8 @@ const hasGuardedFacts = plan =>
 /** Put a refused dialog's entries back: each named field takes the value that was sent, and its fold is opened. */
 function restoreDraft(root, draft) {
   for (const field of root?.querySelectorAll?.("[name]") ?? []) {
-    if (!(field.name in draft) || field.type === "hidden") continue;
+    // The way of rolling is what was refused as often as not (taking 20 in a fight): it starts over.
+    if (!(field.name in draft) || field.type === "hidden" || field.name === "method") continue;
     const value = draft[field.name];
     if (field.type === "checkbox") {
       if (field.checked === !!value) continue;

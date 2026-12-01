@@ -17,6 +17,22 @@ export async function rollPendingDamageSave(actor, options = {}) {
   const existing = currentDamageSaveMessage(actor, record, game.messages ?? []);
   if (existing) {
     if (existing.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret save.`);
+    // A save still open on its card: go to the card, where it is settled, rather than describe it in a dialog.
+    if (options.confirmed !== true && !existing.flags?.spycraft2?.resolved) {
+      const card = [
+        ...(globalThis.document?.querySelectorAll?.("#chat [data-message-id], .chat-log [data-message-id]") ?? [])
+      ]
+        .filter(element => element.dataset.messageId === existing.id)
+        .at(-1);
+      const step = card?.querySelector?.("button.sc2-primary-action:not([disabled])");
+      if (step) {
+        globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
+        card.scrollIntoView?.({ block: "nearest" });
+        step.focus({ preventScroll: true });
+        ui.notifications.info(loc`The save is rolled: settle it on its card.`);
+        return existing;
+      }
+    }
     if (options.confirmed !== true) {
       const esc = foundry.utils.escapeHTML,
         c = existing.flags.spycraft2;

@@ -325,6 +325,40 @@ export function applyMeasurement(element, m) {
   return true;
 }
 
+/**
+ * The opponent an attack in a fight must mean when none is marked: the only standing combatant of the other side
+ * next to this character, or the only one standing at all.
+ * @returns {string|null} that character's uuid
+ */
+export function soleOpponent(actor, combat = globalThis.game?.combat) {
+  if (!combat?.started) return null;
+  const own = [...combat.combatants].find(row => row.actor?.uuid === actor?.uuid);
+  const side = own?.token?.disposition;
+  if (!own || !Number.isFinite(side) || side === 0) return null;
+  const standing = [...combat.combatants].filter(
+    row =>
+      row !== own &&
+      row.actor &&
+      !row.defeated &&
+      !row.isDefeated &&
+      row.hidden !== true &&
+      Number.isFinite(row.token?.disposition) &&
+      Math.sign(row.token.disposition) === -Math.sign(side)
+  );
+  const grid = { size: globalThis.canvas?.grid?.size, distance: globalThis.canvas?.grid?.distance };
+  // Next to each other on the map and on the same level: one floor up is not adjacent.
+  const near = row => {
+    try {
+      return adjacent(tokenBox(own.token, grid), tokenBox(row.token, grid));
+    } catch {
+      return false;
+    }
+  };
+  const beside = standing.filter(near);
+  const pick = beside.length === 1 ? beside[0] : standing.length === 1 ? standing[0] : null;
+  return pick?.actor?.uuid ?? null;
+}
+
 /** A dialog `render` callback that fills in what the scene shows for this character's attack. */
 export function measureInto(actor, reach = {}) {
   return (event, dialog) => {
@@ -347,6 +381,17 @@ export function measureInto(actor, reach = {}) {
         console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
       }
     });
+    // No target marked on the map: in a fight, the one opponent it can only be is chosen, so the map's modifiers are
+    // not skipped by an attack that names nobody. The list still changes it.
+    try {
+      const only = !globalThis.game?.user?.targets?.size && select && !select.value ? soleOpponent(actor) : null;
+      if (only && [...select.options].some(option => option.value === only)) {
+        select.value = only;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    } catch (error) {
+      console.warn("Field Agent's Handbook | No target could be suggested for this roll.", error);
+    }
   };
 }
 

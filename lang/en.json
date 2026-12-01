@@ -716,6 +716,7 @@
    "rerollControl": "Reroll with ability",
    "confirmControl": "Confirm result",
    "finishControl": "Finish",
+   "settleSave": "Settle the save",
    "ResolveDelivery": "Resolve delivery",
    "unnervingControl": "Resolve Unnerving stress",
    "strutControl": "Strut: posture next half action"

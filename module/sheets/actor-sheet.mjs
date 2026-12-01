@@ -498,28 +498,47 @@ const lapseTold = new Set();
 /** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
 function settledCue(actor, meters) {
   if (!meters.some(meter => meter.pending)) return meters;
-  let message = null;
+  let record = null,
+    message = null;
   try {
-    const record = pendingDamageSave(actor);
+    record = pendingDamageSave(actor, undefined, { allowSettling: true });
     message = record ? currentDamageSaveMessage(actor, record, game.messages ?? []) : null;
   } catch {
-    message = null;
+    record = null;
   }
-  if (!message) return meters;
+  if (!record) return meters;
   // Finished in chat: what is left is applying its result, which is the sheet's own step.
-  const finished = message.flags?.spycraft2?.resolved === true;
-  return meters.map(meter =>
-    meter.pending
-      ? {
-          ...meter,
-          cue: finished ? loc`Apply save` : loc`Settle save`,
-          ...(finished ? { action: "settlePendingDamageSave" } : {}),
-          tooltip: finished
-            ? loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is finished: click to apply its result.`
-            : loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is rolled: settle it on its chat card.`
-        }
-      : meter
-  );
+  const finished = message?.flags?.spycraft2?.resolved === true;
+  // A secret save is the GC's to settle: the player's tile says so and offers no step.
+  const withGC = !!message?.blind && !game.user?.isGM;
+  return meters.map(meter => {
+    if (!meter.pending) return meter;
+    // Only the meter of the save's own kind carries the step: the other one just shows its total.
+    if (meter.kind !== record.kind)
+      return {
+        ...meter,
+        pending: false,
+        cue: "",
+        action: "checkAccumulatedDamage",
+        tooltip: loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. Click to check the thresholds.`
+      };
+    if (!message) return meter;
+    if (withGC)
+      return {
+        ...meter,
+        cue: loc`With the GC`,
+        action: "checkAccumulatedDamage",
+        tooltip: loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The GC settles this secret save.`
+      };
+    return {
+      ...meter,
+      cue: finished ? loc`Apply save` : loc`Settle save`,
+      ...(finished ? { action: "settlePendingDamageSave" } : {}),
+      tooltip: finished
+        ? loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is finished: click to apply its result.`
+        : loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is rolled: click to go to its chat card.`
+    };
+  });
 }
 
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
@@ -2795,7 +2814,28 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this._item(target)?.sheet.render(true);
   }
   static async #onItemDelete(event, target) {
-    return this._item(target)?.deleteDialog();
+    const item = this._item(target);
+    if (!item) return null;
+    const type = item.type,
+      id = item.id;
+    const deleted = await item.deleteDialog();
+    // The confirm dialog took the focus and the row is gone: the keyboard goes to the next row of that kind, else to
+    // the way to add one, rather than falling to the page.
+    if (deleted && !this.actor.items.get(id))
+      setTimeout(() => {
+        const root = this.element;
+        const active = globalThis.document?.activeElement;
+        if (!root?.isConnected || (active && active !== document.body && active.isConnected)) return;
+        const drawn = selector =>
+          [...root.querySelectorAll(selector)].find(element => element.getClientRects?.().length > 0);
+        const next = this.actor.items.find(other => other.type === type);
+        const place =
+          (next ? drawn(`[data-item-id="${CSS.escape(next.id)}"] [data-action="itemEdit"]`) : null) ??
+          drawn(`[data-action="browse"][data-type="${CSS.escape(type)}"]:not([disabled])`) ??
+          drawn(".tab.active [data-action='browse']:not([disabled]), .tab.active [data-action^='add']:not([disabled])");
+        place?.focus?.({ preventScroll: true });
+      }, 150);
+    return deleted;
   }
   static #onItemChat(event, target) {
     return this._item(target)?.toChat();
