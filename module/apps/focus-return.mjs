@@ -16,6 +16,17 @@ const destructive = element => /^(remove|delete)/i.test(element?.dataset?.action
 
 /** What counts as one list of rows on a sheet. */
 const GROUP = "ul, ol, tbody, fieldset";
+/** A list's name for comparing: its tag and first class, which a redraw keeps (state classes come and go). */
+const groupOf = element => {
+  const list = element?.closest?.(GROUP);
+  return list
+    ? `${list.tagName}.${
+        String(list.className ?? "")
+          .trim()
+          .split(/\s+/)[0] ?? ""
+      }`
+    : null;
+};
 
 export function describe(element) {
   // A window, or a chat card (the sidebar's log is not a window of its own).
@@ -55,7 +66,7 @@ export function describe(element) {
     exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
     loose,
     // The list it sits in, by its classes: a row of another list with the same action is not its neighbour.
-    group: element.closest?.(GROUP)?.className ?? null
+    group: groupOf(element)
   };
 }
 
@@ -76,6 +87,12 @@ function nearest(app, record) {
   const all = [...app.querySelectorAll(record.loose)];
   if (!all.length) return null;
   return record.index >= 0 ? all[Math.min(record.index, all.length - 1)] : all[0];
+}
+
+/** The enabled Add control named after a Remove action, if the window has one. */
+function addFor(app, action) {
+  const add = /^remove/i.test(action ?? "") ? action.replace(/^remove/i, "add") : "";
+  return add ? app.querySelector(`[data-action="${CSS.escape(add)}"]:not([disabled])`) : null;
 }
 
 export function restore(record, doc) {
@@ -111,13 +128,21 @@ export function restore(record, doc) {
     const found = record.loose ? nearest(app, record) : null;
     const sameList =
       found &&
-      (list !== undefined
-        ? found.dataset?.list === list
-        : record.group == null || (found.closest?.(GROUP)?.className ?? null) === record.group);
-    const row = sameList ? found.closest?.("li, tr, fieldset, [data-item-id]") : null;
+      (list !== undefined ? found.dataset?.list === list : record.group == null || groupOf(found) === record.group);
+    // The control at the recorded place may belong to the next list: the last one of the row's own list is the
+    // neighbour then.
+    const own = el => (list !== undefined ? el.dataset?.list === list : groupOf(el) === record.group);
+    const neighbour = sameList
+      ? found
+      : record.loose
+        ? ([...app.querySelectorAll(record.loose)].filter(own).at(-1) ?? null)
+        : null;
+    const row = (sameList ? found : neighbour)?.closest?.("li, tr, fieldset, [data-item-id]") ?? null;
     const safe =
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
       (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
+      // The matching Add of a Remove whose last row is gone ("removeLevel" hands on to "addLevel").
+      addFor(app, record.element?.dataset?.action) ??
       app.querySelector(".window-content") ??
       app;
     if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;

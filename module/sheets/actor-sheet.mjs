@@ -397,7 +397,8 @@ async function useTriggeredReady(actor) {
   const combat = actor?.participatingCombat;
   const own = combat?.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
   const triggered = own?.flags?.spycraft2?.readiedTriggered;
-  if (!triggered || triggered.used || combat.combatant?.actor?.uuid === actor.uuid) return;
+  // One that lapsed when the turn moved on is gone: an action taken later is not it.
+  if (!triggered || triggered.used || triggered.lapsed || combat.combatant?.actor?.uuid === actor.uuid) return;
   await own.update({ "flags.spycraft2.readiedTriggered.used": true });
 }
 /** Off the player's own turn an attack is a readied action or the GC's call: the button says so. */
@@ -1382,7 +1383,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       setupGuide: buildSetupGuide(sys.todo),
       track: buildCreationTrack(sys.todo, {
         firstClassMissing: !(Number(sys.level) >= 1),
-        warnings: (sys.warnings ?? []).length
+        warnings: (sys.warnings ?? []).length,
+        gcPending: actor.items.filter(item => item.system?.possessionSource && !item.system.possessionApproved).length
       }),
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],
       pinMode: this.isEditable && this._pinMode,
@@ -2135,7 +2137,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : fired.lapsed
             ? loc`Readied action: lost when the turn moved on.`
             : loc`Readied action triggered: act now.`
-        : "";
+        : // A lapse stays on the strip for the rest of its round, whoever's turn it now is.
+          fired?.lapsed && !fired.used && fired.round === actor.participatingCombat?.round && !context.ownTurn
+          ? loc`Readied action: lost when the turn moved on.`
+          : "";
     context.playLabels = playLabels();
     // End turn names its key, so a player learns it where they use it.
     const endKey = shortcutLabel("endMyTurn");
@@ -2544,6 +2549,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const item = this._item(target);
     // On a player's own turn an attack needs the time for it: refused before any dialog, with the GC free to allow it.
     const combat = this.actor.participatingCombat;
+    // A readied attack that lapsed when the turn moved on is not taken late: the player is told at the button.
+    if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid !== this.actor.uuid) {
+      const lost = combat.combatants?.find?.(c => c.actor?.uuid === this.actor.uuid)?.flags?.spycraft2
+        ?.readiedTriggered;
+      if (lost?.lapsed && !lost.used && lost.round === combat.round) {
+        ui.notifications.info(
+          loc`Your readied action was lost when the turn moved on. The GC can still allow the attack.`
+        );
+        return null;
+      }
+    }
     if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid) {
       // Only a turn with no time at all is refused here: whether the attack is trained can depend on the firing
       // mode chosen in its dialog (indirect fire), so a full-action cost is checked once that is known.

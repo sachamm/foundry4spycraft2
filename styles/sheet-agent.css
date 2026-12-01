@@ -689,6 +689,10 @@
 .spycraft2.sheet.agent .sc2-nonlethal-meter progress::-moz-progress-bar {
   background: var(--sc2-warn);
 }
+.spycraft2.sheet.agent .sc2-nonlethal-cue {
+  font-weight: 700;
+  text-decoration: underline;
+}
 .spycraft2.sheet.agent .sc2-nonlethal-meter.pending b {
   color: var(--sc2-danger);
 }

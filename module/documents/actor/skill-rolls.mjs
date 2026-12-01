@@ -180,6 +180,7 @@ export const ActorSkillRolls = Base =>
       );
       if (!skill || !checks.length) return null;
       let input = options;
+      let askedHere = false;
       const memoryKey = choiceKey("skill", this, key);
       if (!input.check && input.quick) {
         // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
@@ -228,7 +229,10 @@ export const ActorSkillRolls = Base =>
           await options.onDrainedRecoveryContextCancelled?.();
           return null;
         }
-        rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+        // A response to someone else's action is not what the next ordinary check starts on.
+        if (checks.find(c => c.id === input.check)?.role !== "defender")
+          rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+        askedHere = true;
       }
       // Field coercion and lookups registered for this dialog (module/rolls/dialogs/skill.mjs and rule modules).
       input = rollPipeline.read({ dialog: "skill", actor: this, key }, input);
@@ -283,7 +287,13 @@ export const ActorSkillRolls = Base =>
         });
       let result = plan(gearItem);
       if (!result) return null;
-      if (result.blocked) return refuse(result.blockedReason);
+      if (result.blocked) {
+        const refused = refuse(result.blockedReason);
+        // A check refused for what was entered comes back once on the same check, so the missing part can be filled
+        // in without starting over from the sheet.
+        if (!askedHere || options.reopened || !globalThis.document?.body) return refused;
+        return this.rollSkill(key, ability, { ...options, initialCheck: input.check, reopened: true });
+      }
       if (!result.actionDiceCost) {
         const split = unrolledPaymentFundingInput(input),
           fee = surchargeFundingInput(input);

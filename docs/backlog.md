@@ -30,6 +30,7 @@ old `docs/remaining-work.md`. Add new work here; delete a row when it lands.
 | `DS26-`, `NP26-`, `FV26-`, `UX26-`, `XG26-`, `XP26-` (and the same with 27), `D26-` to `U27-` | Live UI/UX council rounds 26 and 27, 2026-11-29 and 2026-11-30 (`council-live-2026-11-28/round-26/`, `round-27/`), and its ChatGPT shadow council (the single-letter ids). The loop stopped after round 27 with the live mean at 93.0 and the shadow council at 89.2 |
 | `DS28-`, `NP28-`, `FV28-`, `UX28-`, `XG28-`, `XP28-`, `D28-` to `U28-` | Live UI/UX council round 28, 2026-11-30 (`council-live-2026-11-28/round-28/`), and its ChatGPT shadow council |
 | `DS29-`, `NP29-`, `FV29-`, `UX29-`, `XG29-`, `XP29-`, `D29-` to `U29-` | Live UI/UX council round 29, 2026-12-01 (`council-live-2026-11-28/round-29/`), and its ChatGPT shadow council |
+| `DS30-`, `NP30-`, `FV30-`, `UX30-`, `XG30-`, `XP30-`, `D30-` to `U30-` | Live UI/UX council round 30, 2026-12-01 (`council-live-2026-11-28/round-30/`), and its ChatGPT shadow council |
 
 The reports are kept outside the repository, in the project's `reviews/` folder (`council-ui-2026-11-27/`, `council-gc-2026-11-24/`, `council-gc-2026-11-24b/`,
 `live-2026-11-22/`, `styleguide-2026-11-23/`, `council-2026-11-23/`, `council-2026-11/`).
@@ -185,19 +186,28 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-355 | After a critical miss is activated the card face, the weapon and the next attack say nothing of the chosen effect, and the Count loss is not queued; the GC can spend a player's die on it with no word to the player | XP28-03, XP29-03, XP29-04 | M |
 | B-356 | Finish is refused on a card that hit the cover; a mob attack opens the cover question before the player's Defense check and a stale answer moves the turn on | UX28-04, XG28-05, XG28-06 | S |
 | B-357 | Escape closes the critical question silently; a hit still shows the critical-miss fold | XG27-07, FV29-05 | S |
-| B-358 | Removing the only class level leaves focus on the sheet body, not on Add level | XG28-11 | S |
 | B-359 | A turn that comes up again after a used readied action reads Your turn with 0 actions; Next turn has no second-press guard on an untouched player turn | FV28-05, UX28-08 | S |
 | B-360 | A refusal on the Athletics Climb dialog closes it; dialogs open with focus on submit rather than the first empty required field; tooltips stay on top of dialogs; Tab leaves a Yes/No dialog | FV28-10, UX28-05, NP28-04, XG28-12 | S |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-363 | Electrical damage: the failed save card applies the knockout but leaves nausea and the Count loss to a sheet button | XG28-08 | S |
-| B-364 | A Possession marked from Wealth turns Ready to play off until the GC approves it, with no way to ask; unmarked gear still passes | NP29-02, N29-01, XP27-01 | S |
-| B-365 | A refusal after a skill dialog closes loses the dialog; keep it open with the field marked (Resist Feint's opponent, Climb) | FV29-02, UX29-02, FV28-10 | S |
+| B-364 | Gear not marked as a Possession, pick or purchase still passes as Ready to play; a player has no button to ask the GC to approve a Possession | XP27-01, N29-01 | S |
 | B-366 | Game terms is only on the GC Console; Next setup step can focus a control under an open browser; a full browser stays open | NP29-05, NP29-01, NP26-02 | S |
 | B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
 | B-368 | A mob's second roll waits behind the first member's cover question; a Console Delay that passes nobody says nothing; the dead are still offered as targets | XG29-03, FV29-04, XG26-04 | S |
 | B-369 | Player against player with Defense hidden: Resolve can ignore the Defense check the target sent; nothing warns that resolving a hidden miss ends boosting | E29-01, N29-02 | M |
 | B-370 | An error attack card is 756 px tall with a sentence as its stamp; the ammunition step lands on the weapon name | DS29-05, XP29-05 | S |
+| B-371 | A critical miss an opponent pays for: the GC spends a player's die with no question, notice or name on the card | UX30-03, DS30-03, NP30-03, XP29-03 | S |
+| B-372 | A mob's shot asks the GC about cover and the player for Defense at once, and the later answer is dropped silently; a settled quick NPC attack still prompts for Defense | XG30-04, DS30-04 | M |
+| B-373 | A readied action that triggered leaves its owner an empty second turn that round | XG30-01, FV28-05 | S |
+| B-374 | The critical dialog shows the base cost, not the cost after the target's role | FV30-04 | S |
+| B-375 | Shortcut order: the GC's second press can pass over a player's waiting Apply or a timed request; two damage cards from one burst are walked newest first; a save in both chat views | UX30-05, XP30-06, XP30-04, XG30-02, N30-01 | S |
+| B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
+| B-377 | One spoken line for a Defense check reaching the GC and for an attack settled against a player's character; other players see no outcome word on a teammate's card | UX30-07, XG30-06, DS30-06 | S |
+| B-378 | The pending damage save dialog shows internal ids and does not say what follows; the subdual save takes five steps with a known DC and result; an unrelated card update can hide the line for an action with no card | NP30-05, XG30-05, U30-01 | S |
+| B-379 | Defeated and unconscious characters still count for the melee penalty and target lists; an unconscious agent's attack dialog opens before the refusal; the out-of-reach refusal is silent | NP30-04, XG30-08, UX30-06, XP30-08 | S |
+| B-380 | A player's Apply reads as applying though it sends a request, and the GC gets two filled buttons for it; the feat browser forgets the slot's tree; Derived has no tick; Contacts step focuses Add instead of adding a row | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
+| B-381 | Attribute table Tab order passes through Misc; "1 reminders"; tile badges cut at 1366 px; Bonus −2 from Lifestyle is unexplained; a second Enter in the Origins browser is lost | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
 
 ### Strings
 

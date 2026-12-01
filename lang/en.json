@@ -119,6 +119,7 @@
    "AfterClass": "best after Class",
    "Ready": "Ready to play",
    "ReadyHint": "Every step is done. Press here, or Done, to open the play view.",
+   "ReadyGCPending": "Ready to play. A Possession still waits for the GC to approve it; ask the GC to open the item and tick it.",
    "NotReadyHint": "Lights up once no step waits on anything.",
    "ReviewWarnings": "Review warnings",
    "ReviewWarningsHint": "Every step is done, but {count} build warning(s) are left. Press to read them on the rail."

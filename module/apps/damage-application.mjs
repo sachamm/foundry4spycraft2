@@ -431,6 +431,18 @@ export async function resolveAttack(message, options = {}) {
       check.attackContext = { ...check.attackContext, targetRole: roleChange.role };
     }
   }
+  // Worked out on the player's own client; a request the GC's client settles (a shot into cover) brings it along.
+  const byHand = typedHere
+    ? byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover })
+    : game.user?.isGM && input.byHand && typeof input.byHand === "object"
+      ? {
+          byHand: {
+            defense: input.byHand.defense === true,
+            cover: input.byHand.cover === true,
+            userName: String(input.byHand.userName ?? "").slice(0, 80)
+          }
+        }
+      : {};
   const resolution = {
     targetUuid: target?.uuid ?? "",
     // As the map and every list name it: with the token's number when the name is shared.
@@ -448,19 +460,31 @@ export async function resolveAttack(message, options = {}) {
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
-    ...(typedHere ? byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover }) : {}),
+    ...byHand,
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
-  if (cover && interceptedBasis(message, attacker, resolution) && !game.user?.isGM)
-    return askGC("resolveCoverAttack", {
-      messageId: message.id,
-      input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade }
-    });
+  if (cover && interceptedBasis(message, attacker, resolution) && !game.user?.isGM) {
+    // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
+    if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
+    coverAsked.add(message.id);
+    ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
+    try {
+      return await askGC("resolveCoverAttack", {
+        messageId: message.id,
+        input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade, ...byHand }
+      });
+    } finally {
+      coverAsked.delete(message.id);
+    }
+  }
   const review = await beginNpcDefenseReview(message, attacker, target, resolution);
   if (review) return review;
   return settleAttackResolution(message, attacker, target, resolution);
 }
+
+/** Attack cards whose cover question this client has sent to the GC and not yet heard back on. */
+const coverAsked = new Set();
 
 export async function settleAttackResolution(
   message,
