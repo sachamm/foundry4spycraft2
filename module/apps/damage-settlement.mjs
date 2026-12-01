@@ -1,5 +1,5 @@
 import { damageLedgerSnapshot } from "../rules/accumulated-damage.mjs";
-import { pendingDamageSave, currentDamageSaveMessage } from "../rules/damage-saves.mjs";
+import { pendingDamageSave, currentDamageSaveMessage, plainSource } from "../rules/damage-saves.mjs";
 import { damageSettlementPlan, validateDamageSettlement } from "../rules/damage-settlement.mjs";
 import { shakenApplicationSnapshot } from "../rules/shaken.mjs";
 import { applyShakenLocked } from "./shaken-application.mjs";
@@ -32,16 +32,22 @@ export async function settlePendingDamageSave(actor, options = {}) {
   if (input.confirmed !== true) {
     const esc = foundry.utils.escapeHTML;
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Settle next damage save` },
+      window: { title: loc`Apply the save's result` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(record.source)}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}. Confirm and finish this save in chat before continuing.`}</p>${
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`} ${
+        typeof message.flags?.spycraft2?.successConfirmed === "boolean"
+          ? message.flags.spycraft2.successConfirmed
+            ? loc`The save passed: applying it clears the waiting save.`
+            : loc`The save failed: applying it puts its result on the character.`
+          : loc`Its outcome is not confirmed yet: settle the save on its chat card first.`
+      }</p>${
         record.kind === "stress"
           ? `<label><input name="selfInflicted" type="checkbox"${record.settlement?.selfInflicted ? " checked" : ""} /> ${loc`This stress source was caused by the character's own action`}</label>`
           : ""
       }<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${
         record.kind === "stress"
-          ? loc`The GC confirmed the finished result and source. Settle success, or apply the failed stress save’s listed condition once`
-          : loc`The GC confirmed the finished result. Settle success, or knock the character out on a failed save`
+          ? loc`Apply it: a pass clears the save, a failed stress save adds its listed condition once`
+          : loc`Apply it: a pass clears the save, a failed save knocks the character out`
       }</label><label><input name="outcomeHandled" type="checkbox" /> ${loc`A Drained or GC-decided outcome has been applied by hand`}</label><p>${loc`Accumulated damage remains until separately recovered. An interrupted settlement resumes its original recorded details.`}</p></div>`
     });
     if (!input) return null;
@@ -149,6 +155,27 @@ export async function settlePendingDamageSave(actor, options = {}) {
             plan.knockout
               ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${plan.knockout.unit}(s).`
               : loc`${name} fails the save and is unconscious; the GC sets how long.`
+          }</p></div>`
+        });
+      }
+      // The other outcomes get their line too, so applying a save is never silent. A secret save's line stays with the GC.
+      else if (globalThis.ChatMessage?.create) {
+        const name = foundry.utils.escapeHTML(actor.name ?? ""),
+          save = record.kind === "stress" ? loc`Will` : loc`Fortitude`;
+        await ChatMessage.create({
+          speaker: ChatMessage.getSpeaker({ actor }),
+          // Whoever could see the save sees its line, and nobody else.
+          ...(message.whisper?.length
+            ? { whisper: [...message.whisper] }
+            : message.blind
+              ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+              : {}),
+          content: `<div class="spycraft2 chat-note"><p>${
+            plan.grade
+              ? loc`${name} fails the ${save} save: the shaken condition is on the sheet.`
+              : actual.flags?.spycraft2?.successConfirmed === true
+                ? loc`${name} passes the ${save} save: nothing more happens.`
+                : loc`${name}'s ${save} save is applied.`
           }</p></div>`
         });
       }

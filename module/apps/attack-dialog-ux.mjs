@@ -64,6 +64,9 @@ export function enhanceAttackDialog(_event, dialog) {
   quick.append(hint);
   advanced.append(...root.childNodes);
   root.append(quick, advanced);
+  // What the map filled in before the dialog was arranged stays on its face, not folded away with the options.
+  const measured = advanced.querySelector(".spycraft2-map-measure");
+  if (measured) root.prepend(measured);
   for (const [name, caption] of [
     ["aimed", loc`Aim already taken`],
     ["braced", loc`Brace already taken`],

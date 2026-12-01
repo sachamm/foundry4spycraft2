@@ -266,7 +266,12 @@ export function measurementLine(m) {
     m.flanked ? loc`flanking with ${m.flankers.join(", ")}` : loc`not flanking`,
     COVER_LABEL[m.coverId](),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
-    ...(m.engaged ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`] : []),
+    // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
+    ...(m.engaged && m.targetEngaged && m.adjacent
+      ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
+      : m.engaged
+        ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
+        : []),
     ...(m.targetEngaged && !m.adjacent
       ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
       : []),
@@ -325,6 +330,22 @@ export function applyMeasurement(element, m) {
   return true;
 }
 
+/** Take back what the map filled in for a target that is no longer chosen; anything set by hand stays. */
+export function clearMeasurement(element) {
+  const form = element?.querySelector?.("form") ?? element;
+  if (!form?.querySelector) return false;
+  form.querySelector(".spycraft2-map-measure")?.remove();
+  for (const control of form.querySelectorAll("[data-sc2-measured]")) {
+    const measured = control.dataset.sc2Measured;
+    if (!measured) continue;
+    if (control.type === "checkbox") {
+      if (measured === "true") control.checked = false;
+    } else if (control.value === measured) control.value = "";
+    control.dataset.sc2Measured = "";
+  }
+  return true;
+}
+
 /**
  * The opponent an attack in a fight must mean when none is marked: the only standing combatant of the other side
  * next to this character, or the only one standing at all.
@@ -342,6 +363,8 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
       !row.defeated &&
       !row.isDefeated &&
       row.hidden !== true &&
+      // Down but not yet marked defeated in the tracker: never suggested, still there for a deliberate pick.
+      !["unconscious", "dead"].some(status => row.actor.statuses?.has?.(status)) &&
       Number.isFinite(row.token?.disposition) &&
       Math.sign(row.token.disposition) === -Math.sign(side)
   );
@@ -377,6 +400,7 @@ export function measureInto(actor, reach = {}) {
           token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
         const measurement = token ? measureAttack(actor, reach, token) : null;
         if (measurement) applyMeasurement(element, measurement);
+        else clearMeasurement(element);
       } catch (error) {
         console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
       }
@@ -388,6 +412,15 @@ export function measureInto(actor, reach = {}) {
       if (only && [...select.options].some(option => option.value === only)) {
         select.value = only;
         select.dispatchEvent(new Event("change", { bubbles: true }));
+        // Say the target was chosen for them, where the map's line already is or in its place.
+        const note = element.querySelector?.(".spycraft2-map-measure") ?? document.createElement("p");
+        if (!note.isConnected) {
+          note.className = "spycraft2-map-measure hint";
+          (element.querySelector?.(".spycraft2-roll-options") ?? element.querySelector?.("form") ?? element).prepend(
+            note
+          );
+        }
+        note.textContent = `${loc`Target suggested: the only opponent this can be.`} ${note.textContent}`.trim();
       }
     } catch (error) {
       console.warn("Field Agent's Handbook | No target could be suggested for this roll.", error);

@@ -108,7 +108,7 @@ export async function applyShakenLocked(actor, expected, input) {
       Object.keys(data.flags?.spycraft2 ?? {}).some(
         k => !["shakenGrade", "shakenApplication", "shakenSelfInflicted"].includes(k)
       ) ||
-      [data.duration?.seconds, data.duration?.rounds, data.duration?.turns].some(n => n != null && n !== 0)
+      (data.duration?.value != null && Number(data.duration.value) !== 0)
     )
       throw new Error(loc`Preserve independent data added to the new Shaken source for review.`);
     created = clone(data);

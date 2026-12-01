@@ -3,6 +3,13 @@ import { validateDamageLedger, accumulatedDamagePlan } from "./accumulated-damag
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+/** A damage source as a person reads it: the record's own reference ids are left off. */
+export function plainSource(source) {
+  return String(source ?? "")
+    .replace(/\s*\([A-Za-z0-9]{16}\)/g, "")
+    .replace(/\s*\[[A-Za-z0-9]{6,16}\]/g, "")
+    .trim();
+}
 export function pendingDamageSave(actor, eventId, { allowSettling = false } = {}) {
   const ledger = validateDamageLedger(actor.system.accumulatedDamage),
     id = ledger.pending[0];
