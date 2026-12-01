@@ -2557,7 +2557,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         return null;
       }
     }
-    const combat = this.actor.participatingCombat;
     if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid) {
       // Only a turn with no time at all is refused here: whether the attack is trained can depend on the firing
       // mode chosen in its dialog (indirect fire), so a full-action cost is checked once that is known.
