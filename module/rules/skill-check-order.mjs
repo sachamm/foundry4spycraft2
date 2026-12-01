@@ -8,7 +8,8 @@ const MODE_RANK = { Active: 0, "Active or Secret": 0, Passive: 1, Secret: 2 };
 export const needsGear = check => /\bGear Only\b/.test(check?.tags ?? "");
 
 export function orderSkillChecks(checks = []) {
-  const rank = check => (MODE_RANK[check.mode] ?? 0) + (needsGear(check) ? 4 : 0);
+  // An answer to someone else's action (resisting a Feint) needs that action named, so it never comes first.
+  const rank = check => (MODE_RANK[check.mode] ?? 0) + (needsGear(check) ? 4 : 0) + (check.role === "defender" ? 8 : 0);
   return checks
     .map((check, index) => ({ check, index }))
     .sort((a, b) => rank(a.check) - rank(b.check) || a.index - b.index)
