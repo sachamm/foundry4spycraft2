@@ -766,7 +766,10 @@ export function restoreConsoleState(root, kept) {
         : kept.focus.action
           ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
           : heading;
-    target?.focus?.({ preventScroll: true });
+    // An open dialog owns the keyboard: the redrawn Console does not take the focus from it (a second Enter would
+    // press the Console's button again instead of answering the dialog).
+    const dialog = [...(root.ownerDocument?.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
+    if (!dialog || dialog.contains(root)) target?.focus?.({ preventScroll: true });
     if (kept.selection && target?.setSelectionRange)
       try {
         target.setSelectionRange(...kept.selection);
