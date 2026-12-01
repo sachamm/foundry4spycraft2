@@ -1,3 +1,4 @@
+import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
@@ -1354,9 +1355,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
   _prepareAimCost() {
     // The same weapon the Your turn strip names: the sheet's order, a trained one equipped first, or the only one carried.
-    const weapons = this.actor.items.contents
-        .filter(i => i.type === "weapon" && !isResourceLock(i))
-        .sort((a, b) => (a.sort || 0) - (b.sort || 0)),
+    const weapons = sortedWeapons(this.actor.items.contents.filter(i => !isResourceLock(i))),
       equipped = weapons.filter(w => w.system?.equipped === true),
       inHand =
         equipped.find(w => this.actor.weaponAttack(w)?.trained !== false) ??
@@ -2101,8 +2100,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.featTrades = featTradeContext(sys);
 
     // Gear
-    context.weapons = byType("weapon").map(w => ({
+    // Weapons by kind (handgun, then pistols before revolvers), then name; the kind is shown on each card.
+    context.weapons = sortedWeapons(items).map(w => ({
       item: w,
+      kind: weaponKind(w.system).label,
       canResistDisarm:
         !sys.disarmWeapons?.blockedReason && sys.disarmWeapons?.weapons?.some(source => source.id === w.id) === true,
       ammoConfiguration: ammunitionConfiguration(w.system),
@@ -2229,7 +2230,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));
     context.dying = woundState(Number(sys.wounds?.value), sys.deathThreshold) === "dying";
-    context.armor = byType("armor").map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
+    context.armor = byType("armor")
+      .sort(compareByName)
+      .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
     context.safeHouseSource = safeHouseSource(sys);
     context.safeHouses = safeHouseRows(sys, cfg);
     context.careerAgentReward = {
@@ -2240,16 +2243,20 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
     context.wellFundedCash = wellFundedCashHistory(sys);
     context.toolShedSource = toolShedSource(sys);
-    context.gear = byType("gear").map(g => ({
-      item: g,
-      caliber: cfg.calibers[g.system.caliber],
-      toolShed: toolShedKitState(sys, g)
-    }));
-    context.vehicles = byType("vehicle").map(v => ({
-      item: v,
-      caliber: cfg.calibers[v.system.caliber],
-      classLabel: vehicleClass(v.system.vehicleClass)?.label ?? ""
-    }));
+    context.gear = byType("gear")
+      .sort(compareByName)
+      .map(g => ({
+        item: g,
+        caliber: cfg.calibers[g.system.caliber],
+        toolShed: toolShedKitState(sys, g)
+      }));
+    context.vehicles = byType("vehicle")
+      .sort(compareByLabelThenName(v => vehicleClass(v.system.vehicleClass)?.label ?? ""))
+      .map(v => ({
+        item: v,
+        caliber: cfg.calibers[v.system.caliber],
+        classLabel: vehicleClass(v.system.vehicleClass)?.label ?? ""
+      }));
     context.gearPicks = Object.entries(sys.gearPicks ?? {}).map(([k, v]) => ({
       key: k,
       label: cfg.gearPicks[k],
@@ -3230,8 +3237,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         label: game.i18n.localize(s.label),
         ...sys.saves[key]
       })),
-      weapons: this.actor.items
-        .filter(i => i.type === "weapon")
+      weapons: sortedWeapons(this.actor.items)
         .map(w => ({
           item: w,
           ammoConfiguration: ammunitionConfiguration(w.system),
@@ -3278,7 +3284,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       },
       nonLethal: nonLethalTotals(this.actor),
       dying: woundState(Number(this.actor.system.wounds?.value), this.actor.system.deathThreshold) === "dying",
-      otherItems: this.actor.items.filter(i => i.type !== "weapon" && !isResourceLock(i)),
+      otherItems: this.actor.items
+        .filter(i => i.type !== "weapon" && !isResourceLock(i))
+        .sort(compareByLabelThenName(i => game.i18n.localize(`TYPES.Item.${i.type}`))),
       npcTypes: {
         standard: loc`Standard`,
         special: loc`Special`,

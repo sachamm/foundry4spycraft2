@@ -2,6 +2,7 @@
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
+import { sortedWeapons } from "../../rules/item-order.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
@@ -190,10 +191,7 @@ export function actingBlock(combat) {
       : left === 1
         ? loc`1 half action left`
         : loc`${left} half actions left`,
-    weapons: [...(defeated ? [] : (actor.items ?? []))]
-      .filter(item => item.type === "weapon")
-      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
-      .map(item => weaponButton(actor, item)),
+    weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item)),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
     // The card's own first step, when the cover took the shot: the button says what it opens.

@@ -14,7 +14,7 @@
   <ul class="inventory-weapons" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Weapons'}}">
     {{#each weapons}}
     <li class="inventory-weapon" data-item-id="{{item.id}}">
-      <div class="inventory-title"><button type="button" data-action="itemEdit" class="inventory-name sc2-action" aria-label="{{localize 'SPYCRAFT.Action.OpenNamed' name=item.name}}">{{item.name}}</button><span class="equipment-state">{{#if item.system.equipped}}{{localize "SPYCRAFT.Template.ActorAgentGear.Equipped"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.NotEquipped"}}{{/if}}</span></div>
+      <div class="inventory-title"><button type="button" data-action="itemEdit" class="inventory-name sc2-action" aria-label="{{localize 'SPYCRAFT.Action.OpenNamed' name=item.name}}">{{item.name}}</button><span class="equipment-state">{{#if kind}}{{kind}} · {{/if}}{{#if item.system.equipped}}{{localize "SPYCRAFT.Template.ActorAgentGear.Equipped"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.NotEquipped"}}{{/if}}</span></div>
       <div class="inventory-rolls">
         <button type="button"
           data-action="rollAttack"

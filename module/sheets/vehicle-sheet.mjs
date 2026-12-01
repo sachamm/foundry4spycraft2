@@ -1,3 +1,4 @@
+import { compareByName, sortedWeapons } from "../rules/item-order.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse } from "../error-notices.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
@@ -237,11 +238,15 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
         : null,
       upgrades: items
         .filter(i => i.system.sourceTable === "Table 4.28")
+        .sort(compareByName)
         .map(i => ({ id: i.id, name: i.name, cost: system.upgradeList.find(u => u.id === i.id)?.cost ?? 0 })),
-      weapons: items
-        .filter(i => i.type === "weapon")
-        .map(i => ({ id: i.id, name: i.name, damage: i.system.damage, errorThreat: i.system.errorThreat })),
-      otherItems: items.filter(i => i.type !== "weapon" && i.system.sourceTable !== "Table 4.28"),
+      weapons: sortedWeapons(items).map(i => ({
+        id: i.id,
+        name: i.name,
+        damage: i.system.damage,
+        errorThreat: i.system.errorThreat
+      })),
+      otherItems: items.filter(i => i.type !== "weapon" && i.system.sourceTable !== "Table 4.28").sort(compareByName),
       hazardFields: HAZARD_GROUPS.map(group => ({
         group,
         label: HAZARD_LABELS[group],
