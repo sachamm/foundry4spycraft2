@@ -71,6 +71,7 @@ import { declareSuperiorCover, reviewSuperiorCover } from "../apps/superior-cove
 import { careerFormPlan, mergeCareerForm } from "../rules/career-form.mjs";
 import { settlePendingDamageSave } from "../apps/damage-settlement.mjs";
 import { rollPendingDamageSave } from "../apps/damage-saves.mjs";
+import { currentDamageSaveMessage, pendingDamageSave } from "../rules/damage-saves.mjs";
 import { reviewDamageLedger, applyAccumulatedDamage } from "../apps/damage-ledger.mjs";
 import { reviewHazardResolution } from "../apps/hazard-resolution-records.mjs";
 import {
@@ -489,6 +490,28 @@ function aimUnavailable(actor, combat, cost = "half") {
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming: the next attack's dialog has Aim ticked.`;
   return "";
+}
+
+/** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
+function settledCue(actor, meters) {
+  if (!meters.some(meter => meter.pending)) return meters;
+  let rolled = false;
+  try {
+    const record = pendingDamageSave(actor);
+    rolled = !!record && !!currentDamageSaveMessage(actor, record, game.messages ?? []);
+  } catch {
+    rolled = false;
+  }
+  if (!rolled) return meters;
+  return meters.map(meter =>
+    meter.pending
+      ? {
+          ...meter,
+          cue: loc`Settle save`,
+          tooltip: loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is rolled: settle it on its chat card.`
+        }
+      : meter
+  );
 }
 
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
@@ -1404,7 +1427,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         actor.participatingCombat,
         actor.participatingCombat?.combatants?.some(member => member.actor?.uuid === actor.uuid) ?? false
       ),
-      nonLethalMeters: nonLethalMeters(sys),
+      nonLethalMeters: settledCue(actor, nonLethalMeters(sys)),
       showAllTools: game.user.isGM && this._showAllTools,
       combatTools: combatToolVisibility(sys, COMBAT_STANCES, {
         showAll: game.user.isGM && this._showAllTools,

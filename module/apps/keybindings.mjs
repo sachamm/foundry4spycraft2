@@ -141,7 +141,9 @@ export function pressNextStep(selector) {
   // A save a damage report asks for waits on nobody's turn: the newest one this user can roll goes first.
   const owedSave = card => {
     const check = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
-    if (!check?.pendingSave || check.pendingSave.rolled) return false;
+    // A damage save already rolled waits to be settled: that step counts as well.
+    const settle = !!check?.damageSave && !check.resolved && !check.superseded;
+    if (!settle && (!check?.pendingSave || check.pendingSave.rolled)) return false;
     return !!(check.actorUuid && globalThis.fromUuidSync?.(check.actorUuid)?.isOwner);
   };
   // So does a Defense check this user's character owes an attack: the card is found whoever's turn it is, with no
