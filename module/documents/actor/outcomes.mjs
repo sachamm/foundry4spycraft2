@@ -45,7 +45,12 @@ import { undoHook } from "../undo-hook.mjs";
 import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { spendProfile } from "../../rules/gc/npc-state.mjs";
-import { applyCriticalChoice, criticalHitChoices, criticalMissChoices } from "../../rules/critical-effects.mjs";
+import {
+  applyCriticalChoice,
+  criticalHitChoices,
+  criticalMissChoices,
+  presetForTarget
+} from "../../rules/critical-effects.mjs";
 import {
   checkCandidates,
   errorDecisionPending,
@@ -81,27 +86,6 @@ function criticalPresetContent(check) {
     ? markup.replace(`<option value="${esc(only.id)}" `, `<option value="${esc(only.id)}" selected `)
     : markup;
 }
-/** The critical-hit effect that fits the attack's recorded target (p.329), or null when no target is recorded. */
-function presetForTarget(check, hits) {
-  let target = null;
-  try {
-    // The target the attack was settled against, when Resolve chose another than the one declared.
-    const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;
-    target = uuid ? fromUuidSync(uuid) : null;
-  } catch {
-    target = null;
-  }
-  const system = target?.system;
-  if (!system) return null;
-  const standard =
-    target.type === "npc" &&
-    !["special", "villain"].includes(system.npcType) &&
-    !system.promoted &&
-    !system.animalPartner;
-  const id = standard ? "hit.saves1" : Number(system.vitality?.value) > 0 ? "hit.wounds" : "hit.ouchAtZero";
-  return hits.find(choice => choice.id === id) ?? null;
-}
-
 /** The one ready-made effect a result offers, when there is exactly one. */
 export function criticalOnlyPreset(check) {
   const all = [

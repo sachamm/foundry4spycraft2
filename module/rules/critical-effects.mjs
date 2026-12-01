@@ -119,6 +119,27 @@ export function criticalHitChoices(check, { injuryCostShift = criticalInjuryCost
   ];
 }
 
+/** The critical-hit effect that fits the attack's recorded target (p.329), or null when no target is recorded. */
+export function presetForTarget(check, hits) {
+  let target = null;
+  try {
+    // The target the attack was settled against, when Resolve chose another than the one declared.
+    const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;
+    target = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+  } catch {
+    target = null;
+  }
+  const system = target?.system;
+  if (!system) return null;
+  const standard =
+    target.type === "npc" &&
+    !["special", "villain"].includes(system.npcType) &&
+    !system.promoted &&
+    !system.animalPartner;
+  const id = standard ? "hit.saves1" : Number(system.vitality?.value) > 0 ? "hit.wounds" : "hit.ouchAtZero";
+  return hits.find(choice => choice.id === id) ?? null;
+}
+
 /** The ready-made effects for a result kind ("success" or "failure"). */
 export function criticalEffectChoices(check, kind) {
   return kind === "failure" ? criticalMissChoices(check) : criticalHitChoices(check);
