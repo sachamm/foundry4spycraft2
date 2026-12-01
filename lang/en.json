@@ -2142,7 +2142,6 @@
    "NoneFoundrySDefault_1vjiu82": "None (Foundry's default)",
    "Observer_0ho0sjb": "Observer",
    "OffAClickOpensTheRoll_14gu8c0": "Off: a click opens the roll dialog and Shift-click rolls straight away with your last choices. On: the other way round.",
-   "OffPlayersPickTheTargetIn_0jgsq9z": "Off: players pick the target in the resolve dialog and the card says only hit or miss, never the Defense. On: players see a target's Defense when resolving an attack and can resolve against a recorded target in one click.",
    "OnWhenAnNPCSAttack_0fr7kkw": "On: when an NPC's attack is rolled without its dialog against one targeted token, it is resolved against that token's Defense straight away. Use a normal click when you want to spend action dice on the attack first.",
    "OpenMyCharacterSheet_1d2jq29": "Open my character sheet",
    "OpenTheActingCharacterSSheet_10837hg": "Open the acting character's sheet",
@@ -2175,6 +2174,7 @@
    "WhatEveryPlayerCanDoWith_0zdjqua": "What every player can do with a newly created agent. Observer lets the table see each other's sheets; the owning player still needs Owner, which the ownership review can set.",
    "WhenAppliedDamageCostsACombatant_1f1i4d1": "When applied damage costs a combatant wounds, the matching end-of-round Initiative change is recorded for you.",
    "WhenOffPlayersStillSetTimers_0seh8gb": "When off, players still set timers and see the time each has left, but not the time of day.",
+   "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.",
    "WhenTheWorldLoadsAndWhen_0n73eup": "When the world loads, and when a character is created, renamed or assigned to a player, offer the GC any missing ownership: the default player access above, and Owner for the player the character is assigned to or whose user name appears in its name. Nothing changes until the GC confirms."
   },
   "Drained": {

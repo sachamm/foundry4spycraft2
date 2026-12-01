@@ -632,3 +632,31 @@ test("Open my character sheet takes the assigned character, else the only agent 
   assert.equal(myCharacter({ isGM: false }, [vector, agent("Second")]), null, "two agents: no guess");
   assert.equal(myCharacter({ isGM: true }, [vector]), null, "a GC owns every agent");
 });
+
+test("a miss settled against a hidden Defense ends the player's boosting, with the reason shown", () => {
+  actor = makeActor();
+  const resolution = { hit: false, defenseHidden: true, targetUuid: "Actor.npc", defense: 18 };
+  const msg = message({ checkKind: "attack", attackResolution: resolution });
+  const controls = rollPipeline.chatControls({
+    message: msg,
+    check: msg.flags.spycraft2,
+    actor,
+    user: game.user,
+    checkKind: "attack"
+  });
+  const spend = controls.filter(c => c.label.includes("action di") || c.label.includes("Generous"));
+  assert.equal(spend.length, 1);
+  assert.match(spend[0].disabled, /hidden Defense/);
+  // The GC can still boost and correct the card; a visible Defense keeps the player's boost too.
+  const gc = labels(msg, { isGM: true });
+  assert.ok(gc.includes("card:Spend action dice…"));
+  const seen = message({ checkKind: "attack", attackResolution: { ...resolution, defenseHidden: false } });
+  const open = rollPipeline.chatControls({
+    message: seen,
+    check: seen.flags.spycraft2,
+    actor,
+    user: game.user,
+    checkKind: "attack"
+  });
+  assert.ok(open.some(c => c.label === "Spend action dice…" && !c.disabled));
+});

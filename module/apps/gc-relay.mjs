@@ -445,7 +445,7 @@ export function installGCRelay() {
   });
   game.settings.register("spycraft2", "showDefenseToPlayers", {
     name: locKey`Show opponents' Defense to players`,
-    hint: locKey`Off: players pick the target in the resolve dialog and the card says only hit or miss, never the Defense. On: players see a target's Defense when resolving an attack and can resolve against a recorded target in one click.`,
+    hint: locKey`When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.`,
     scope: "world",
     config: true,
     type: Boolean,
