@@ -1,5 +1,5 @@
 import { loc } from "../i18n.mjs";
-import { appliedDamageEntries } from "../rules/damage-application.mjs";
+import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
@@ -55,7 +55,7 @@ export function checkGuidance(check) {
               : check.resolved
                 ? [loc`Finished`, "neutral"]
                 : [loc`Pending`, "pending"];
-  const note = check.resolved
+  const plainNote = check.resolved
     ? loc`Finished. Complete any follow-up actions shown below.`
     : check.checkKind === "attack" && check.attackResolution?.hit && check.successConfirmed === true
       ? loc`Press Roll damage, then apply it to the target from the damage card.`
@@ -67,6 +67,9 @@ export function checkGuidance(check) {
         : check.checkKind === "attack"
           ? loc`Spend any action dice first, then press Resolve to compare this attack with the target's Defense.`
           : loc`Apply any optional boosts, then compare with the difficulty or opposing result. Press Finish when you are done.`;
+  // A Defense or cover a player set by hand is said on the card's face, not only in its details.
+  const byHand = byHandText(check);
+  const note = byHand ? `${byHand} ${plainNote}` : plainNote;
   // "16 → 25" when action dice or a cap changed the total after the roll.
   const change =
     Number.isFinite(check.effectiveTotal) && check.effectiveTotal !== check.rawTotal
