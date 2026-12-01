@@ -121,6 +121,8 @@ export function criticalHitChoices(check, { injuryCostShift = criticalInjuryCost
 
 /** The critical-hit effect that fits the attack's recorded target (p.329), or null when no target is recorded. */
 export function presetForTarget(check, hits) {
+  // A shot the cover took has the cover, not the person behind it, as its target: nothing is chosen for it.
+  if (check.coverAwaiting || (check.attackResolution?.hitsCover && !check.attackResolution.hit)) return null;
   let target = null;
   try {
     // The target the attack was settled against, when Resolve chose another than the one declared.
@@ -131,11 +133,14 @@ export function presetForTarget(check, hits) {
   }
   const system = target?.system;
   if (!system) return null;
+  // A vehicle or an item takes a critical as failed Damage saves, like a standard character (p.329).
   const standard =
-    target.type === "npc" &&
-    !["special", "villain"].includes(system.npcType) &&
-    !system.promoted &&
-    !system.animalPartner;
+    target.type === "vehicle" ||
+    (target.type === "npc" &&
+      !["special", "villain"].includes(system.npcType) &&
+      !system.promoted &&
+      !system.animalPartner);
+  if (!standard && !["agent", "npc"].includes(target.type)) return null;
   const id = standard ? "hit.saves1" : Number(system.vitality?.value) > 0 ? "hit.wounds" : "hit.ouchAtZero";
   return hits.find(choice => choice.id === id) ?? null;
 }

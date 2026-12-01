@@ -464,15 +464,27 @@ export async function resolveAttack(message, options = {}) {
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
-  if (cover && interceptedBasis(message, attacker, resolution) && !game.user?.isGM)
-    return askGC("resolveCoverAttack", {
-      messageId: message.id,
-      input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade, ...byHand }
-    });
+  if (cover && interceptedBasis(message, attacker, resolution) && !game.user?.isGM) {
+    // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
+    if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
+    coverAsked.add(message.id);
+    ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
+    try {
+      return await askGC("resolveCoverAttack", {
+        messageId: message.id,
+        input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade, ...byHand }
+      });
+    } finally {
+      coverAsked.delete(message.id);
+    }
+  }
   const review = await beginNpcDefenseReview(message, attacker, target, resolution);
   if (review) return review;
   return settleAttackResolution(message, attacker, target, resolution);
 }
+
+/** Attack cards whose cover question this client has sent to the GC and not yet heard back on. */
+const coverAsked = new Set();
 
 export async function settleAttackResolution(
   message,

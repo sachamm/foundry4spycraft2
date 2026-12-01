@@ -229,7 +229,9 @@ export const ActorSkillRolls = Base =>
           await options.onDrainedRecoveryContextCancelled?.();
           return null;
         }
-        rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+        // A response to someone else's action is not what the next ordinary check starts on.
+        if (checks.find(c => c.id === input.check)?.role !== "defender")
+          rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
         askedHere = true;
       }
       // Field coercion and lookups registered for this dialog (module/rolls/dialogs/skill.mjs and rule modules).

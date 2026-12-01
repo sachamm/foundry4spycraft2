@@ -5,6 +5,8 @@
  */
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { rollPendingDamageSave } from "./damage-saves.mjs";
+import { currentDamageSaveMessage, pendingDamageSave } from "../rules/damage-saves.mjs";
 import { fluidRoundSettled, halfActionsLeft, stepBackTurn } from "./gc/combat.mjs";
 
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
@@ -154,6 +156,21 @@ export function pressNextStep(selector) {
     showPressed(saveButton);
     saveButton.click();
     return true;
+  }
+  // A stress or subdual save not yet rolled has no card: it waits on the player's own sheet, so roll it from there.
+  const mine = globalThis.game?.user?.isGM ? null : myCharacter(game.user, [...(game.actors ?? [])]);
+  if (mine?.type === "agent" && mine.isOwner) {
+    let record = null;
+    try {
+      record = pendingDamageSave(mine);
+    } catch {
+      record = null;
+    }
+    if (record && !currentDamageSaveMessage(mine, record, game.messages ?? [])) {
+      ui.notifications.info(loc`Opening the save waiting on ${mine.name}'s sheet.`);
+      Promise.resolve(rollPendingDamageSave(mine)).catch(error => ui.notifications.warn(error.message));
+      return true;
+    }
   }
   if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
@@ -453,14 +470,14 @@ function openMySheet() {
       // Only a control that is drawn counts: End turn on a Play tab that is not open has no place on screen.
       const shown = selector =>
         [...(root?.querySelectorAll?.(selector) ?? [])].find(element => element.getClientRects?.().length > 0);
-      // In a fight: Initiative while it is not rolled; on this character's turn, its first action until one is
-      // spent, then End turn. While the agent is being built: the creation step to do, or Review warnings.
+      // In a fight: Initiative while it is not rolled; on this character's turn, its first action while any action
+      // is left, then End turn. While the agent is being built: the creation step to do, or Review warnings.
       const combat = game.combat?.started ? game.combat : null;
       const mine = combat ? [...combat.combatants].find(row => row.actor?.uuid === actor.uuid) : null;
       const ownTurn = !!mine && combat.combatant?.id === mine.id;
       let fresh = false;
       try {
-        fresh = ownTurn && halfActionsLeft(mine) >= 2;
+        fresh = ownTurn && halfActionsLeft(mine) >= 1;
       } catch {
         fresh = false;
       }

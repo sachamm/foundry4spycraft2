@@ -2137,7 +2137,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : fired.lapsed
             ? loc`Readied action: lost when the turn moved on.`
             : loc`Readied action triggered: act now.`
-        : "";
+        : // A lapse stays on the strip for the rest of its round, whoever's turn it now is.
+          fired?.lapsed && !fired.used && fired.round === actor.participatingCombat?.round && !context.ownTurn
+          ? loc`Readied action: lost when the turn moved on.`
+          : "";
     context.playLabels = playLabels();
     // End turn names its key, so a player learns it where they use it.
     const endKey = shortcutLabel("endMyTurn");

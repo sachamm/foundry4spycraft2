@@ -285,6 +285,7 @@ export function nonLethalMeters(system = {}) {
     .map(row => ({
       ...row,
       pending,
+      cue: pending ? loc`Roll save` : "",
       action: pending ? "rollPendingDamageSave" : "checkAccumulatedDamage",
       tooltip: pending
         ? loc`${row.label} damage ${row.total}, threshold ${row.threshold}. A save is waiting: click to roll it.`
