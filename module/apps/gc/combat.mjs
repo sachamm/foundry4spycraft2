@@ -1617,7 +1617,8 @@ const turnAdvances = new Map();
 function noteTurnAdvance(combat, changed, options) {
   if (!(options?.direction && ("turn" in (changed ?? {}) || "round" in (changed ?? {})))) return;
   turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
-  // A triggered readied action nobody took is gone once the turn moves on: the table is told, not left to wonder.
+  // A triggered readied action not marked used (an attack, reload or skill check from the sheet marks it) ends once
+  // the turn moves on: the table is told, without claiming it went unused, since other actions are not tracked.
   if (!isLeadGM() || !(options.direction > 0)) return;
   for (const combatant of combat.combatants ?? []) {
     const fired = combatant.flags?.spycraft2?.readiedTriggered;
@@ -1626,7 +1627,7 @@ function noteTurnAdvance(combat, changed, options) {
     ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ token: combatant.token, actor: combatant.actor }),
       flags: { spycraft2: { postureNote: true } },
-      content: `<p>${loc`${esc(combatantName(combatant))}'s triggered readied action was not taken before the turn moved on; it is lost.`}</p>`
+      content: `<p>${loc`${esc(combatantName(combatant))}'s triggered readied action ends as the turn moves on: if it was not taken, it is lost.`}</p>`
     })?.catch?.(() => null);
   }
 }

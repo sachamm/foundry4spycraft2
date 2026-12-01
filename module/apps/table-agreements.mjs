@@ -299,10 +299,24 @@ function awaitOutcome(record) {
   return handle;
 }
 
+/** Agreement writes in flight, by card, so two for one card never overwrite each other. */
+const cardWrites = new WeakMap();
+
 /** Keep what was agreed on the action's own chat card (flag `agreedAtTable`), which this user posted. */
 async function noteAgreementOnCard(card, { title, statements, user }) {
   try {
-    await card.setFlag?.("spycraft2", "agreedAtTable", { title, statements, userId: user?.id ?? null });
+    // An action that went through several dialogs keeps every one's agreement: writes wait their turn per card.
+    const before = cardWrites.get(card) ?? Promise.resolve();
+    const write = before.then(() => {
+      const kept = card.flags?.spycraft2?.agreedAtTable;
+      const list = Array.isArray(kept) ? kept : kept ? [kept] : [];
+      return card.setFlag?.("spycraft2", "agreedAtTable", [...list, { title, statements, userId: user?.id ?? null }]);
+    });
+    cardWrites.set(
+      card,
+      write.catch(() => null)
+    );
+    await write;
   } catch (error) {
     console.warn("Field Agent's Handbook | A table agreement could not be noted on its card.", error);
   }

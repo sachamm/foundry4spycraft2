@@ -140,7 +140,7 @@ function setUp() {
     fire("createChatMessage", {
       author: { id: "u1" },
       flags: { spycraft2: {} },
-      setFlag: async (scope, key, value) => noted.push({ key, ...value }),
+      setFlag: async (scope, key, value) => noted.push({ key, ...value.at(-1), count: value.length }),
       ...extra
     });
   // A click on the page outside any dialog, such as on a character sheet.
