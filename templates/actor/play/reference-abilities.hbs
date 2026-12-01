@@ -6,10 +6,12 @@
         <b>{{system.pointBuy.budget}}</b>
       {{else}}{{#if system.campaignEffects.creationPointBuy}}
         <b>{{system.pointBuy.budget}}</b>
-      {{else}}
+      {{else}}{{#if isGM}}
         <input type="number" name="system.pointBuyBudget" value="{{system.pointBuyBudget}}" class="w-2"
           aria-label="{{localize 'SPYCRAFT.Action.PointBuyBudget'}}" />
-      {{/if}}{{/if}}
+      {{else}}
+        <b>{{system.pointBuy.budget}}</b>
+      {{/if}}{{/if}}{{/if}}
     </span>
   </h3>
   {{#if isGM}}{{#unless system.level}}<label class="edit-only"><input type="checkbox" name="system.originOnlyCreation" {{checked system.originOnlyCreation}} /> {{localize "SPYCRAFT.CareerZero.OriginOnly"}}</label>{{/unless}}{{/if}}

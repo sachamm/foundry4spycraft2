@@ -70,8 +70,13 @@ function pressWaitingRequest() {
     const flags = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
     return !!flags?.relayAsk && !flags.relayAnswered;
   };
-  for (const root of chatRoots()) {
-    for (const card of [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(waiting)) {
+  // Both chat views are read together, the oldest request first: a popped-out log does not jump the queue.
+  const stamp = card => Number(globalThis.game?.messages?.get?.(card.dataset?.messageId)?.timestamp) || 0;
+  const asked = chatRoots()
+    .flatMap(root => [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(waiting))
+    .sort((a, b) => stamp(a) - stamp(b));
+  {
+    for (const card of asked) {
       const buttons = [...card.querySelectorAll(".roll-controls button")].filter(button => !button.disabled);
       if (!buttons.length) continue;
       const lead = buttons.find(button => button.classList.contains("sc2-primary-action"));
@@ -82,7 +87,13 @@ function pressWaitingRequest() {
       }
       showPressed(buttons[0]);
       if (lead) {
-        ui.notifications.info(loc`Pressed “${lead.textContent.trim()}” on the oldest waiting request.`);
+        // The notice says what was allowed, in the request's own words, so a ruling made by key is not a blind one.
+        const question = (card.querySelector(".relay-ask p")?.textContent ?? "").trim().slice(0, 110);
+        ui.notifications.info(
+          question
+            ? loc`Pressed “${lead.textContent.trim()}” on the oldest waiting request: ${question}`
+            : loc`Pressed “${lead.textContent.trim()}” on the oldest waiting request.`
+        );
         lead.click();
       } else {
         ui.notifications.info(loc`This request needs your ruling: Allow or Decline.`);
@@ -261,6 +272,8 @@ export function pressNextStep(selector) {
     return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
   };
   if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
+  // Outside a fight a request put to the GC still comes first.
+  if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.

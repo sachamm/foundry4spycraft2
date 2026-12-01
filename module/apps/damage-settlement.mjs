@@ -32,7 +32,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
   if (input.confirmed !== true) {
     const esc = foundry.utils.escapeHTML;
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Settle next damage save` },
+      window: { title: loc`Apply the save's result` },
       rejectClose: false,
       content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`} ${
         typeof message.flags?.spycraft2?.successConfirmed === "boolean"
@@ -46,8 +46,8 @@ export async function settlePendingDamageSave(actor, options = {}) {
           : ""
       }<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${
         record.kind === "stress"
-          ? loc`The GC confirmed the finished result and source. Settle success, or apply the failed stress save’s listed condition once`
-          : loc`The GC confirmed the finished result. Settle success, or knock the character out on a failed save`
+          ? loc`Apply it: a pass clears the save, a failed stress save adds its listed condition once`
+          : loc`Apply it: a pass clears the save, a failed save knocks the character out`
       }</label><label><input name="outcomeHandled" type="checkbox" /> ${loc`A Drained or GC-decided outcome has been applied by hand`}</label><p>${loc`Accumulated damage remains until separately recovered. An interrupted settlement resumes its original recorded details.`}</p></div>`
     });
     if (!input) return null;
@@ -155,6 +155,22 @@ export async function settlePendingDamageSave(actor, options = {}) {
             plan.knockout
               ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${plan.knockout.unit}(s).`
               : loc`${name} fails the save and is unconscious; the GC sets how long.`
+          }</p></div>`
+        });
+      }
+      // The other outcomes get their line too, so applying a save is never silent. A secret save's line stays with the GC.
+      else if (globalThis.ChatMessage?.create) {
+        const name = foundry.utils.escapeHTML(actor.name ?? ""),
+          save = record.kind === "stress" ? loc`Will` : loc`Fortitude`;
+        await ChatMessage.create({
+          speaker: ChatMessage.getSpeaker({ actor }),
+          ...(message.blind ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {}),
+          content: `<div class="spycraft2 chat-note"><p>${
+            plan.grade
+              ? loc`${name} fails the ${save} save: the shaken condition is on the sheet.`
+              : actual.flags?.spycraft2?.successConfirmed === true
+                ? loc`${name} passes the ${save} save: nothing more happens.`
+                : loc`${name}'s ${save} save is applied.`
           }</p></div>`
         });
       }

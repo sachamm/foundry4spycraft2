@@ -33,6 +33,7 @@ old `docs/remaining-work.md`. Add new work here; delete a row when it lands.
 | `DS30-`, `NP30-`, `FV30-`, `UX30-`, `XG30-`, `XP30-`, `D30-` to `U30-` | Live UI/UX council round 30, 2026-12-01 (`council-live-2026-11-28/round-30/`), and its ChatGPT shadow council |
 | `DS31-`, `NP31-`, `FV31-`, `UX31-`, `XG31-`, `XP31-`, `D31-` to `U31-` | Live UI/UX council round 31, 2026-12-01 (`council-live-2026-11-28/round-31/`), and its ChatGPT shadow council |
 | `DS32-`, `NP32-`, `FV32-`, `UX32-`, `XG32-`, `XP32-`, `D32-` to `U32-` | Live UI/UX council round 32, 2026-12-01 (`council-live-2026-11-28/round-32/`), and its ChatGPT shadow council |
+| `DS33-`, `NP33-`, `FV33-`, `UX33-`, `XG33-`, `XP33-`, `D33-` to `U33-` | Live UI/UX council round 33, 2026-12-01 (`council-live-2026-11-28/round-33/`), and its ChatGPT shadow council |
 
 The reports are kept outside the repository, in the project's `reviews/` folder (`council-ui-2026-11-27/`, `council-gc-2026-11-24/`, `council-gc-2026-11-24b/`,
 `live-2026-11-22/`, `styleguide-2026-11-23/`, `council-2026-11-23/`, `council-2026-11/`).
@@ -206,7 +207,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-375 | Shortcut order: the GC's second press can pass over a player's waiting Apply or a timed request; two damage cards from one burst are walked newest first; a save in both chat views | UX30-05, XP30-06, XP30-04, XG30-02, N30-01 | S |
 | B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
 | B-377 | One spoken line for a Defense check reaching the GC and for an attack settled against a player's character; other players see no outcome word on a teammate's card | UX30-07, XG30-06, DS30-06 | S |
-| B-378 | The pending damage save dialog shows internal ids; a settled save is applied in a second step on the sheet, and the player's tile does not say it waits on the GC; an unrelated card update can hide the line for an action with no card | NP30-05, XG30-05, NP31-07, FV31-06, U30-01 | S |
+| B-378 | A settled save is applied in a second step on the sheet; a secret save is not tied to its card until the GC rolls it from the tile; an unrelated card update can hide the line for an action with no card | XG30-05, FV33-01, U30-01 | S |
 | B-379 | Defeated and unconscious characters still count for the melee penalty and target lists; an unconscious agent's attack dialog opens before the refusal; the out-of-reach refusal is silent | NP30-04, XG30-08, UX30-06, XP30-08 | S |
 | B-380 | A player's Apply reads as applying though it sends a request, and the GC gets two filled buttons for it; the feat browser forgets the slot's tree; Derived has no tick; Contacts step focuses Add instead of adding a row | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
 | B-381 | Attribute table Tab order passes through Misc; "1 reminders"; tile badges cut at 1366 px; Bonus −2 from Lifestyle is unexplained; a second Enter in the Origins browser is lost | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
@@ -218,14 +219,23 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-388 | A feat's weapon choice is made in the full item editor with every proficiency listed; unmarked gear passes as Ready and a no-wealth class is told to raise Possessions | NP31-03, NP31-02, XP31-02 | S |
 | B-389 | A triggered readied action selects the token and darkens the GC's map; "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
-| B-390 | A second Resolve from the card's owner can replace a result the GC has just settled, turning a hit into a miss without a word | XP32-01 | M |
 | B-391 | A knockout lasting one round ends at the round change, before its character's turn is lost | XG32-02 | S |
 | B-392 | An NPC's error gives the target's player no critical-miss control; a paid critical is dropped when damage reduction stops the damage; a dudded weapon is not flagged | XP32-04, XP32-05, XP31-04 | S |
-| B-393 | A player rules on their own save under a GC-confirmed label, and applying it closes without a line that states the outcome; the save goes by several names | FV32-03, DS32-02, DS32-08, FV31-07 | S |
+| B-393 | The save step goes by several names across tile, card and dialogs; the confirm dialog offers both outcomes but accepts one | DS32-02, DS33-13, XG33-08 | S |
 | B-394 | Typed keys are lost while the origins, classes or Add level browser opens | XG26-14, XG30-11 | S |
 | B-395 | An NPC error card opens its Details and is 681 px tall; the Incoming attack result dialog blocks the shortcut; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
 | B-396 | Focus steps for Profession and Extra focuses land in the wrong list; a readied action triggering gives its player no toast; an unconscious agent's strip offers every action | UX32-01, UX32-03, XP32-06, NP32-03 | S |
 | B-397 | Weapon search by a kind word returns a whole category; Add gear makes a blank row silently; Remove contact shows outside Edit | NP32-06, NP32-08, NP32-07 | S |
+| B-398 | The GC's shortcut does not reach Roll save or Apply save for an agent the GC runs; a declined threat has no keyboard path; the GC's own off-turn mob cards need two presses | FV33-04, XG32-01, XG31-01, XG30-02 | S |
+| B-399 | Applied damage that makes a save due gives the player no cue; the melee attack dialog has no map line; Special circumstances counts defaults nobody set; allies are listed before opponents | UX33-03, XG33-01, DS33-15 | S |
+| B-400 | A feat's or weapon's required choice lands on the item name and needs the whole item sheet; the feat browser stays on a filled slot and lists every feat at no picks left | DS33-02, XP33-01, DS33-01, NP31-03, XP32-07 | M |
+| B-401 | With a Charisma loss on one gear pick the Next-step panel goes while a build warning remains, and the Gear tile reads done | XP33-02 | S |
+| B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word; a critical miss paid by an agent tells the payer nothing | XP30-04, XG33-04 | S |
+| B-403 | Ready, its trigger and Delay are told to the GC only; the Delay dialog's lowest Count gives no reason (p.356) | XP29-07, XP30-08, XG33-05 | S |
+| B-404 | An Aim tick stays after the shot it served; Aim needs a marked token where Attack picks one; the turn strip keeps its count after the turn ended | NP33-02, NP33-04, DS33-14 | S |
+| B-405 | Rail meter splits its figure from its threshold over two lines; the Next step button changes height and alignment with its text; a step jump leaves its control on the bottom edge; focus after a removal can be scrolled out of view | DS33-08, DS33-06, DS33-07, DS33-03 | S |
+| B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know; the subdual receipt does not say DR counted double | DS33-11, XP33-04 | S |
+| B-407 | A damage line on one character's sheet names the other party; the console's nested scroll areas can push Next turn off screen; undone save cards stay unmarked | DS33-10, XG33-06, XG32-04 | S |
 
 ### Strings
 
