@@ -492,6 +492,9 @@ function aimUnavailable(actor, combat, cost = "half") {
   return "";
 }
 
+/** Lapsed readied actions whose player has been told at the Attack button, by fight, character and round. */
+const lapseTold = new Set();
+
 /** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
 function settledCue(actor, meters) {
   if (!meters.some(meter => meter.pending)) return meters;
@@ -2576,9 +2579,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (!game.user?.isGM && item && combat?.started && combat.combatant?.actor?.uuid !== this.actor.uuid) {
       const lost = combat.combatants?.find?.(c => c.actor?.uuid === this.actor.uuid)?.flags?.spycraft2
         ?.readiedTriggered;
-      if (lost?.lapsed && !lost.used && lost.round === combat.round) {
+      // Told once: an attack the GC allows after that (or one that has nothing to do with the readied action) goes
+      // ahead on the next press.
+      const told = `${combat.id}:${this.actor.uuid}:${combat.round}`;
+      if (lost?.lapsed && !lost.used && lost.round === combat.round && !lapseTold.has(told)) {
+        lapseTold.add(told);
         ui.notifications.info(
-          loc`Your readied action was lost when the turn moved on. The GC can still allow the attack.`
+          loc`Your readied action was lost when the turn moved on. If the GC allows an attack now, press again.`
         );
         return null;
       }

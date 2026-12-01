@@ -111,6 +111,10 @@ export function pressNextStep(selector) {
     ui.notifications.info(loc`Finish or close the open dialog first.`);
     return true;
   }
+  // On a player's own turn their own card comes before anything announced earlier.
+  const turnOf = globalThis.game?.combat?.started ? game.combat.combatant : null;
+  if (!globalThis.game?.user?.isGM && turnOf?.actor?.isOwner && pressActorCard(turnOf, selector, { quiet: true }))
+    return true;
   // A player just told "Your card is waiting" gets that card pressed.
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   if (announced) {
@@ -499,6 +503,8 @@ function openMySheet() {
       const target =
         (mine && !Number.isFinite(mine.initiative) ? shown('[data-action="rollInitiative"]') : null) ??
         (fresh ? shown('.quick-actions [data-action="rollAttack"]') : null) ??
+        // No attack to offer: the first action that can still be taken.
+        (fresh ? shown(".quick-actions button:not([disabled]):not([data-action='endTurn'])") : null) ??
         shown('[data-action="endTurn"]:not([disabled])') ??
         shown('.sheet-rail [data-action="setupTask"].sc2-primary-action') ??
         shown('[data-action="reviewWarnings"]') ??
