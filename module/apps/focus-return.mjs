@@ -131,10 +131,12 @@ export function restore(record, doc) {
       (list !== undefined ? found.dataset?.list === list : record.group == null || groupOf(found) === record.group);
     // The control at the recorded place may belong to the next list: the last one of the row's own list is the
     // neighbour then.
-    const neighbour =
-      sameList || list !== undefined || !record.loose
-        ? found
-        : ([...app.querySelectorAll(record.loose)].filter(el => groupOf(el) === record.group).at(-1) ?? null);
+    const own = el => (list !== undefined ? el.dataset?.list === list : groupOf(el) === record.group);
+    const neighbour = sameList
+      ? found
+      : record.loose
+        ? ([...app.querySelectorAll(record.loose)].filter(own).at(-1) ?? null)
+        : null;
     const row = (sameList ? found : neighbour)?.closest?.("li, tr, fieldset, [data-item-id]") ?? null;
     const safe =
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??

@@ -160,13 +160,15 @@ export function pressNextStep(selector) {
   // A stress or subdual save not yet rolled has no card: it waits on the player's own sheet, so roll it from there.
   const mine = globalThis.game?.user?.isGM ? null : myCharacter(game.user, [...(game.actors ?? [])]);
   if (mine?.type === "agent" && mine.isOwner) {
-    let record = null;
+    // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
+    let unrolled = false;
     try {
-      record = pendingDamageSave(mine);
+      const record = pendingDamageSave(mine);
+      unrolled = !!record && !currentDamageSaveMessage(mine, record, game.messages ?? []);
     } catch {
-      record = null;
+      unrolled = false;
     }
-    if (record && !currentDamageSaveMessage(mine, record, game.messages ?? [])) {
+    if (unrolled) {
       ui.notifications.info(loc`Opening the save waiting on ${mine.name}'s sheet.`);
       Promise.resolve(rollPendingDamageSave(mine)).catch(error => ui.notifications.warn(error.message));
       return true;
