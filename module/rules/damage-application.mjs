@@ -94,6 +94,8 @@ function settledNote(check) {
   if (!r) return "";
   if (r.defenseHidden) {
     const who = r.targetName || loc`the target`;
+    // The cover took it: said in words, with the Defense and the margin still unseen.
+    if (!r.hit && r.hitsCover) return loc`Against ${who}: the shot hits the cover.`;
     if (!r.hit) return loc`Against ${who}: a miss.`;
     return r.hits > 1 ? loc`Against ${who}: a hit; ${r.hits} shots hit.` : loc`Against ${who}: a hit.`;
   }
