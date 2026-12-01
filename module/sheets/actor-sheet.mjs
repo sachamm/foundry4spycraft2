@@ -397,7 +397,8 @@ async function useTriggeredReady(actor) {
   const combat = actor?.participatingCombat;
   const own = combat?.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
   const triggered = own?.flags?.spycraft2?.readiedTriggered;
-  if (!triggered || triggered.used || combat.combatant?.actor?.uuid === actor.uuid) return;
+  // One that lapsed when the turn moved on is gone: an action taken later is not it.
+  if (!triggered || triggered.used || triggered.lapsed || combat.combatant?.actor?.uuid === actor.uuid) return;
   await own.update({ "flags.spycraft2.readiedTriggered.used": true });
 }
 /** Off the player's own turn an attack is a readied action or the GC's call: the button says so. */

@@ -129,6 +129,10 @@ export function pressNextStep(selector) {
       return true;
     }
   }
+  const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
+  // On a player's own turn their own card comes first: an older attack still open on them does not jump the queue.
+  const ownTurn = !globalThis.game?.user?.isGM && !!acting?.actor?.isOwner;
+  if (ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
   // A save a damage report asks for waits on nobody's turn: the newest one this user can roll goes first.
   const owedSave = card => {
     const check = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
@@ -151,8 +155,7 @@ export function pressNextStep(selector) {
     saveButton.click();
     return true;
   }
-  const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
-  if (acting && pressActorCard(acting, selector, { quiet: true })) return true;
+  if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.
