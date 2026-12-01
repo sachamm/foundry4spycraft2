@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-01
 
 - Dialogs mark what an action cannot go ahead without. Required tick boxes (a Request's rapid communication and
   minute of contact, being past the Intel Phase, the half or free action a step takes) open ticked and say
@@ -86,8 +86,6 @@
 - Creation review now keeps invalid base attributes and unassigned attribute increases in the setup checklist.
   Later vitality gains must be whole results within the class die; invalid saved gains need review and no longer
   inflate maximum vitality. Saved choices remain available for correction.
-## 0.8.8
-
 - **Weapon years from the weapon tables (world update, schema 8).** Weapons in the compendium now carry the year
   printed in the weapon tables (pp.250–271). A weapon in the world or on a character that still holds the year the
   0.8.0 update gave it takes the corrected year; a year someone typed in is kept.
