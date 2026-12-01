@@ -498,20 +498,25 @@ const lapseTold = new Set();
 /** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
 function settledCue(actor, meters) {
   if (!meters.some(meter => meter.pending)) return meters;
-  let rolled = false;
+  let message = null;
   try {
     const record = pendingDamageSave(actor);
-    rolled = !!record && !!currentDamageSaveMessage(actor, record, game.messages ?? []);
+    message = record ? currentDamageSaveMessage(actor, record, game.messages ?? []) : null;
   } catch {
-    rolled = false;
+    message = null;
   }
-  if (!rolled) return meters;
+  if (!message) return meters;
+  // Finished in chat: what is left is applying its result, which is the sheet's own step.
+  const finished = message.flags?.spycraft2?.resolved === true;
   return meters.map(meter =>
     meter.pending
       ? {
           ...meter,
-          cue: loc`Settle save`,
-          tooltip: loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is rolled: settle it on its chat card.`
+          cue: finished ? loc`Apply save` : loc`Settle save`,
+          ...(finished ? { action: "settlePendingDamageSave" } : {}),
+          tooltip: finished
+            ? loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is finished: click to apply its result.`
+            : loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is rolled: settle it on its chat card.`
         }
       : meter
   );
