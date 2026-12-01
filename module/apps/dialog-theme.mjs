@@ -109,6 +109,8 @@ export function nameMainButton(element) {
     text = button.querySelector("span") ?? button;
   if (text.textContent.trim() !== stock) return "";
   text.textContent = title;
+  // The accessible name follows the face: a stock aria-label would still read "Confirm".
+  if (button.getAttribute?.("aria-label")) button.setAttribute("aria-label", title);
   return title;
 }
 

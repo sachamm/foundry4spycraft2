@@ -1,7 +1,8 @@
 /**
  * Agreements made at the table. A dialog box that only says "the GC has agreed…" or "this is legal now" asks a
  * person to click for something the table settles by talking, so it is not shown. The chat keeps the record
- * instead: when the action goes ahead, a one-line note says what was done, who took it and on which character.
+ * instead: the action's own card carries it, and an action that posts no card gets a one-line note saying what was
+ * done, who took it and on which character.
  *
  * Such a box is marked in its markup with `data-sc2-agreed` (a dialog-kit field takes `agreed: true`). It stays in
  * the form, ticked and out of sight, so the rule code that reads the form is unchanged. A box whose value changes
@@ -225,9 +226,9 @@ export function recordAgreementsOnClose(dialog) {
 }
 
 /**
- * Post the record once the dialog has closed and the action stands: right after the first chat message this user
- * posts (the action's own card, whose speaker and visibility the record then takes), or a moment after the last
- * further dialog it opened closes. A refusal on this client in the meantime means the action did not go ahead, and
+ * Settle the record once the dialog has closed and the action stands: right after the first chat message this user
+ * posts (the action's own card, which then carries the agreement in place of a line), or a moment after the last
+ * further dialog it opened closes, when a line is posted. A refusal on this client in the meantime means the action did not go ahead, and
  * so does a dialog still open well after the press. Returns `{ pressedAt, closed, drop }`.
  */
 function awaitOutcome(record) {
@@ -247,7 +248,10 @@ function awaitOutcome(record) {
     globalThis.Hooks?.off?.("createChatMessage", hookId);
     globalThis.Hooks?.off?.("spycraft2.relaySent", sentId);
     globalThis.Hooks?.off?.("spycraft2.relayAnswered", answeredId);
-    if (run) postAgreementRecord({ ...record, ...fromCard(card, record) });
+    // The action's own card already says what was done, by whom and for which character: the agreement is kept on
+    // it, and no second line is posted. An action that posts no card gets the line.
+    if (run && card) noteAgreementOnCard(card, record);
+    else if (run) postAgreementRecord(record);
     return true;
   };
   const stopRefusals = onRefusal(() => finish(false));
@@ -295,16 +299,27 @@ function awaitOutcome(record) {
   return handle;
 }
 
-/**
- * What the action's own chat card says about the record: the character it speaks for, and who may see it. A card
- * whispered or rolled blind keeps the record to the same people, so it never reveals a hidden check.
- */
-function fromCard(card, record) {
-  if (!card) return {};
-  const actor = globalThis.ChatMessage?.getSpeakerActor?.(card.speaker) ?? record.actor;
-  const whisper = [...(card.whisper ?? [])].map(u => u?.id ?? u);
-  const hidden = record.private || card.blind === true || whisper.length > 0;
-  return { actor, private: hidden, ...(whisper.length ? { also: whisper } : {}) };
+/** Agreement writes in flight, by card, so two for one card never overwrite each other. */
+const cardWrites = new WeakMap();
+
+/** Keep what was agreed on the action's own chat card (flag `agreedAtTable`), which this user posted. */
+async function noteAgreementOnCard(card, { title, statements, user }) {
+  try {
+    // An action that went through several dialogs keeps every one's agreement: writes wait their turn per card.
+    const before = cardWrites.get(card) ?? Promise.resolve();
+    const write = before.then(() => {
+      const kept = card.flags?.spycraft2?.agreedAtTable;
+      const list = Array.isArray(kept) ? kept : kept ? [kept] : [];
+      return card.setFlag?.("spycraft2", "agreedAtTable", [...list, { title, statements, userId: user?.id ?? null }]);
+    });
+    cardWrites.set(
+      card,
+      write.catch(() => null)
+    );
+    await write;
+  } catch (error) {
+    console.warn("Field Agent's Handbook | A table agreement could not be noted on its card.", error);
+  }
 }
 
 /** Post the record of one action taken with the GC's agreement. */
@@ -313,8 +328,7 @@ export async function postAgreementRecord({
   statements,
   actor = null,
   user = globalThis.game?.user,
-  private: hidden = false,
-  also = []
+  private: hidden = false
 }) {
   if (!statements?.length || !globalThis.ChatMessage?.create) return null;
   const gcs = globalThis.ChatMessage.getWhisperRecipients?.("GM")?.map?.(u => u.id) ?? [];
@@ -322,7 +336,7 @@ export async function postAgreementRecord({
     return await globalThis.ChatMessage.create({
       speaker: globalThis.ChatMessage.getSpeaker?.(actor ? { actor } : {}),
       content: agreementRecordContent({ title, userName: user?.name ?? "", actorName: actor?.name ?? "" }),
-      ...(hidden ? { whisper: [...new Set([...gcs, ...also, user?.id].filter(Boolean))] } : {}),
+      ...(hidden ? { whisper: [...new Set([...gcs, user?.id].filter(Boolean))] } : {}),
       flags: {
         spycraft2: {
           tableAgreement: { title, statements, userId: user?.id ?? null, actorUuid: actor?.uuid ?? null }

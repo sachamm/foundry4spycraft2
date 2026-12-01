@@ -1615,8 +1615,23 @@ export function readiedLapsed(readied, combat, combatant) {
 /** How many times each fight's turn was deliberately moved (Next, Previous, a new round), by fight id. */
 const turnAdvances = new Map();
 function noteTurnAdvance(combat, changed, options) {
-  if (options?.direction && ("turn" in (changed ?? {}) || "round" in (changed ?? {})))
-    turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
+  if (!(options?.direction && ("turn" in (changed ?? {}) || "round" in (changed ?? {})))) return;
+  turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
+  // A triggered readied action not marked used (an attack, reload or skill check from the sheet marks it) ends once
+  // the turn moves on: the table is told, without claiming it went unused, since other actions are not tracked.
+  if (!isLeadGM() || !(options.direction > 0)) return;
+  for (const combatant of combat.combatants ?? []) {
+    const fired = combatant.flags?.spycraft2?.readiedTriggered;
+    if (!fired || fired.used || fired.lapsed || (fired.round === combat.round && fired.turn === combat.turn)) continue;
+    combatant.update({ "flags.spycraft2.readiedTriggered.lapsed": true }).catch(() => null);
+    ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ token: combatant.token, actor: combatant.actor }),
+      flags: { spycraft2: { postureNote: true } },
+      // An NPC's plans stay between the GCs, as its other readied-action notices do.
+      ...(gcOnly(combatant).whisper ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {}),
+      content: `<p>${loc`${esc(combatantName(combatant))}'s triggered readied action ends as the turn moves on: if it was not taken, it is lost.`}</p>`
+    })?.catch?.(() => null);
+  }
 }
 
 export async function triggerReadied(combatant) {
@@ -1657,7 +1672,7 @@ export async function triggerReadied(combatant) {
   // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
   // (a readied Reload, say) without the sheet refusing it as off-turn.
   await combatant.update({
-    "flags.spycraft2.readiedTriggered": { round: combat.round, turn: combat.turn, used: false }
+    "flags.spycraft2.readiedTriggered": { round: combat.round, turn: combat.turn, used: false, lapsed: false }
   });
   // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
   // again, its turn is marked as used up so the tracker and console show nothing left to do.

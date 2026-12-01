@@ -207,12 +207,19 @@ export const ActorConditions = Base =>
       if (input.confirmed !== true || typeof input.active !== "boolean")
         return refuse(loc`Confirm whether ` + rule.label + " applies.");
       try {
-        return await queueResources([this], () =>
-          setConditionStatus(this, rule.id ?? condition, input.active, {
+        return await queueResources([this], async () => {
+          // One posture at a time: going prone ends a crouch, and crouching ends prone.
+          const other = { prone: "crouched", crouched: "prone" }[condition];
+          if (input.active && other && this.system.conditionContext?.[other])
+            await setConditionStatus(this, other, false, {
+              label: rules[other].label,
+              aliases: rules[other].aliases ?? []
+            });
+          return setConditionStatus(this, rule.id ?? condition, input.active, {
             label: rule.label,
             aliases: rule.aliases ?? []
-          })
-        );
+          });
+        });
       } catch (error) {
         ui.notifications.warn(error.message);
         throw error;

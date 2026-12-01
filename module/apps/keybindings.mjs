@@ -166,7 +166,9 @@ export function pressActorCard(combatant, selector, { quiet = false } = {}) {
     // A Count-modifier or action-die receipt posted after an attack is a record, not a step: the attack card stays
     // the newest.
     if (
-      ["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote"].some(key => message?.flags?.spycraft2?.[key])
+      ["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote", "tableAgreement"].some(
+        key => message?.flags?.spycraft2?.[key]
+      )
     )
       return false;
     const speaker = message?.speaker ?? {};

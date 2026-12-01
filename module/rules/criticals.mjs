@@ -99,7 +99,7 @@ export function criticalPlan(
     return reject(loc`Choose the effect’s whole-number table cost (1–4 for attack results).`);
   if (!effectConfirmed || !String(effect).trim())
     return reject(
-      loc`Confirm the GC’s applicable critical effect and its base cost. No dice are spent when no critical effect is possible.`
+      loc`Name the critical effect the GC allows and its base cost. No dice are spent when no critical effect is possible.`
     );
   if (kind === "success" && check.checkKind === "attack" && !beforeDamage)
     return reject(loc`A critical hit must be activated before damage is rolled (p.62).`);

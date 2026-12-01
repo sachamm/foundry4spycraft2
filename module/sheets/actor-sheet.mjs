@@ -2523,10 +2523,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       askModifier: !skipDialog(event)
     });
   }
-  static #onRollSkill(event, target) {
-    return this.actor.rollSkill(target.dataset.skill, target.dataset.ability || null, {
+  static async #onRollSkill(event, target) {
+    const rolled = await this.actor.rollSkill(target.dataset.skill, target.dataset.ability || null, {
       ...(skipDialog(event) ? { quick: true } : {})
     });
+    // A skill check can be the readied action too.
+    if (rolled) await useTriggeredReady(this.actor);
+    return rolled;
   }
   static async #onRollAttack(event, target) {
     const item = this._item(target);

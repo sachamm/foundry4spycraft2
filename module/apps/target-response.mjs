@@ -6,6 +6,7 @@
  * die while the attack is open, and take the damage once it has been rolled. Each button opens the same step the
  * agent's sheet offers; nothing is settled here.
  */
+import { noteAnnouncedCard } from "./keybindings.mjs";
 import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
 import {
   applyDamage,
@@ -213,6 +214,8 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   const text = attacker?.name
     ? loc`${numberedName(attacker.name, attacker)} is attacking ${numberedName(target.name, target)}: Check Defense on the card.`
     : loc`${numberedName(target.name, target)} is under attack: Check Defense on the card.`;
+  // The card shortcut then presses this card, whoever's turn it is (a mob member is not the acting combatant).
+  noteAnnouncedCard(message.id);
   globalThis.ui?.notifications?.info(text);
   return text;
 }
