@@ -1627,6 +1627,8 @@ function noteTurnAdvance(combat, changed, options) {
     ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ token: combatant.token, actor: combatant.actor }),
       flags: { spycraft2: { postureNote: true } },
+      // An NPC's plans stay between the GCs, as its other readied-action notices do.
+      ...(gcOnly(combatant).whisper ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {}),
       content: `<p>${loc`${esc(combatantName(combatant))}'s triggered readied action ends as the turn moves on: if it was not taken, it is lost.`}</p>`
     })?.catch?.(() => null);
   }
