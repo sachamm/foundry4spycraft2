@@ -37,13 +37,16 @@ function describePress(button) {
  * Press the matching button on the newest chat card that has one, and say which card it was.
  * Returns whether a button was pressed.
  */
-export function pressNewestCard(selector, { notify = false, mineOnly = false, quietMiss = false } = {}) {
-  const mine = card => {
-    const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
-    return (author?.id ?? author) === game.user?.id;
-  };
+export function pressNewestCard(
+  selector,
+  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false } = {}
+) {
+  const authorOf = card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
+  const mine = card => (authorOf(card)?.id ?? authorOf(card)) === game.user?.id;
+  // A card a player posted: what a player waits on the GC for.
+  const players = card => !!authorOf(card)?.id && !authorOf(card).isGM;
   const buttons = chatRoots()
-    .map(root => newestCardButton(root, selector, mineOnly ? mine : undefined))
+    .map(root => newestCardButton(root, selector, mineOnly ? mine : playersOnly ? players : undefined))
     .filter(Boolean);
   const button = buttons.at(-1) ?? null;
   if (!button) {
@@ -178,6 +181,14 @@ export function pressNextStep(selector) {
   if (!acting) return pressNewestCard(selector, { notify: true });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.
+  // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
+  if (!globalThis.game?.user?.isGM) {
+    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true }))
+      ui.notifications.info(loc`No card of yours is waiting for a next step.`);
+    return true;
+  }
+  // A step a player waits on the GC for goes at once too; only another card of the GC's own asks for a second press.
+  if (pressNewestCard(selector, { notify: true, playersOnly: true, quietMiss: true })) return true;
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };

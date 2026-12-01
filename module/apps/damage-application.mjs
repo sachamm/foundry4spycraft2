@@ -468,7 +468,9 @@ export async function resolveAttack(message, options = {}) {
     // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
     if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
     coverAsked.add(message.id);
-    ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
+    // With no GC connected the request itself says so: no promise of a ruling then.
+    if (game.users?.activeGM)
+      ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
     try {
       return await askGC("resolveCoverAttack", {
         messageId: message.id,
