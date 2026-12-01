@@ -35,7 +35,7 @@ function describePress(button) {
  * Press the matching button on the newest chat card that has one, and say which card it was.
  * Returns whether a button was pressed.
  */
-export function pressNewestCard(selector, { notify = false, mineOnly = false } = {}) {
+export function pressNewestCard(selector, { notify = false, mineOnly = false, quietMiss = false } = {}) {
   const mine = card => {
     const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
     return (author?.id ?? author) === game.user?.id;
@@ -45,7 +45,7 @@ export function pressNewestCard(selector, { notify = false, mineOnly = false } =
     .filter(Boolean);
   const button = buttons.at(-1) ?? null;
   if (!button) {
-    if (notify) ui.notifications.info(loc`No chat card is waiting for a next step.`);
+    if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
   }
   if (notify) {
@@ -170,6 +170,12 @@ export function pressNextStep(selector) {
     // Already gone.
   }
   fallbackArmed = null;
+  // The GC settles players' cards too: with none of the GC's own waiting, the newest waiting card of anyone's.
+  if (globalThis.game?.user?.isGM)
+    return (
+      pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true }) ||
+      pressNewestCard(selector, { notify: true })
+    );
   return pressNewestCard(selector, { notify: true, mineOnly: true });
 }
 const FALLBACK_CONFIRM_MS = 12000;
