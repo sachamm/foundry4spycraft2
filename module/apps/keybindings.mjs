@@ -202,7 +202,8 @@ export function pressNextStep(selector) {
       const record = pendingDamageSave(mine, undefined, { allowSettling: true });
       const card = record ? currentDamageSaveMessage(mine, record, game.messages ?? []) : null;
       unrolled = !!record && !card;
-      finished = card?.flags?.spycraft2?.resolved === true;
+      // A secret save is the GC's to apply: it is no step of the player's.
+      finished = card?.flags?.spycraft2?.resolved === true && !card.blind;
     } catch {
       unrolled = false;
     }
