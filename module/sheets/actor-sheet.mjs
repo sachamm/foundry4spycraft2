@@ -380,7 +380,14 @@ export function offTurnReloadReason(actor) {
   const own = combat.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
   // A readied action the GC has just triggered is taken during this turn, once; one still waiting is not yet due.
   const triggered = own?.flags?.spycraft2?.readiedTriggered;
-  if (triggered && !triggered.used && triggered.round === combat.round && triggered.turn === combat.turn) return "";
+  if (
+    triggered &&
+    !triggered.used &&
+    !triggered.lapsed &&
+    triggered.round === combat.round &&
+    triggered.turn === combat.turn
+  )
+    return "";
   return own?.flags?.spycraft2?.readied
     ? loc`Your readied action has not been triggered yet: the GC triggers it, then Reload is open.`
     : loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
@@ -2125,7 +2132,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       : firedNow && !context.ownTurn
         ? fired.used
           ? loc`Readied action: used.`
-          : loc`Readied action triggered: act now.`
+          : fired.lapsed
+            ? loc`Readied action: lost when the turn moved on.`
+            : loc`Readied action triggered: act now.`
         : "";
     context.playLabels = playLabels();
     // End turn names its key, so a player learns it where they use it.

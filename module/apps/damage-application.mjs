@@ -302,6 +302,8 @@ export async function resolveAttack(message, options = {}) {
     }
   }
   let input = options;
+  // Whether the values came from this user's own dialog, not from a Defense check its target reported.
+  let typedHere = false;
   const declared = check.attackContext?.targetActorUuid || "";
   if (input.defense === undefined && input.targetUuid === undefined) {
     // The attacker is never its own target, and people who are not on the scene are listed only as a fallback.
@@ -372,6 +374,7 @@ export async function resolveAttack(message, options = {}) {
       )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p></div>`
     });
     if (!input) return null;
+    typedHere = true;
     // The cover shown was measured for the target first selected: when another target is chosen and the cover was
     // left as shown, it is measured again for the new one.
     // (Only where the dialog could not follow the target in view.)
@@ -443,6 +446,9 @@ export async function resolveAttack(message, options = {}) {
     hitsCover: cover ? !outcome.hit && check.effectiveTotal >= defense - cover.bonus : false,
     // The card is public: an NPC's Defense stays off it when the GC keeps it from players.
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
+    // Updates merge: a later resolution without a hand-set value clears the note.
+    byHand: null,
+    ...(typedHere ? byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover }) : {}),
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
@@ -1150,6 +1156,23 @@ export async function lethalOnSpecial(target, hit, source) {
   return { plan, lines, pendingSave };
 }
 
+/**
+ * What a player set by hand when settling an attack against a character that is not theirs: a typed Defense, or a
+ * cover grade other than the map's. The card then says so, since the GC did not make that call.
+ */
+function byHandNote({ attacker, target, message, typedDefense, cover }) {
+  if (game.user?.isGM || !target || target.isOwner) return {};
+  let seen = null;
+  try {
+    seen = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+  } catch {
+    seen = null;
+  }
+  const coverSet = cover !== undefined && cover !== "" && Number(cover) !== Math.min(4, seen ?? 0);
+  if (!typedDefense && !coverSet) return {};
+  return { byHand: { defense: typedDefense, cover: coverSet, userName: game.user?.name ?? "" } };
+}
+
 /* -------------------------------------------- */
 /*  Saves a report calls for                     */
 /* -------------------------------------------- */
@@ -1180,6 +1203,8 @@ rollPipeline.register({
           save.saveKey === "will"
             ? loc`Roll the Will save (DC ${save.dc})`
             : loc`Roll the Fortitude save (DC ${save.dc})`,
+        // The card's one next step, so the card shortcut finds it.
+        emphasis: "primary",
         run: () => rollReportedSave(message)
       }
     ];

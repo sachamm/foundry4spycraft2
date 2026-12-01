@@ -35,7 +35,7 @@ function describePress(button) {
  * Press the matching button on the newest chat card that has one, and say which card it was.
  * Returns whether a button was pressed.
  */
-export function pressNewestCard(selector, { notify = false, mineOnly = false } = {}) {
+export function pressNewestCard(selector, { notify = false, mineOnly = false, quietMiss = false } = {}) {
   const mine = card => {
     const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
     return (author?.id ?? author) === game.user?.id;
@@ -45,7 +45,7 @@ export function pressNewestCard(selector, { notify = false, mineOnly = false } =
     .filter(Boolean);
   const button = buttons.at(-1) ?? null;
   if (!button) {
-    if (notify) ui.notifications.info(loc`No chat card is waiting for a next step.`);
+    if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
   }
   if (notify) {
@@ -129,6 +129,28 @@ export function pressNextStep(selector) {
       return true;
     }
   }
+  // A save a damage report asks for waits on nobody's turn: the newest one this user can roll goes first.
+  const owedSave = card => {
+    const check = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
+    if (!check?.pendingSave || check.pendingSave.rolled) return false;
+    return !!(check.actorUuid && globalThis.fromUuidSync?.(check.actorUuid)?.isOwner);
+  };
+  // So does a Defense check this user's character owes an attack: the card is found whoever's turn it is, with no
+  // need for a fresh notice (a reconnect loses it).
+  const saveButton =
+    chatRoots()
+      .map(root => newestCardButton(root, selector, owedSave))
+      .find(Boolean) ??
+    chatRoots()
+      .map(root => newestCardButton(root, 'button.sc2-primary-action[data-roll-control="targetCheckDefense"]'))
+      .find(Boolean);
+  if (saveButton) {
+    const { label, who } = describePress(saveButton);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(saveButton);
+    saveButton.click();
+    return true;
+  }
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
   if (acting && pressActorCard(acting, selector, { quiet: true })) return true;
   if (!acting) return pressNewestCard(selector, { notify: true });
@@ -148,6 +170,12 @@ export function pressNextStep(selector) {
     // Already gone.
   }
   fallbackArmed = null;
+  // The GC settles players' cards too: with none of the GC's own waiting, the newest waiting card of anyone's.
+  if (globalThis.game?.user?.isGM)
+    return (
+      pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true }) ||
+      pressNewestCard(selector, { notify: true })
+    );
   return pressNewestCard(selector, { notify: true, mineOnly: true });
 }
 const FALLBACK_CONFIRM_MS = 12000;

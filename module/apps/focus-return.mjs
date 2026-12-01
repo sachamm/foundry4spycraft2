@@ -14,6 +14,9 @@ const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 let pressedDestructive = null;
 const destructive = element => /^(remove|delete)/i.test(element?.dataset?.action ?? "");
 
+/** What counts as one list of rows on a sheet. */
+const GROUP = "ul, ol, tbody, fieldset";
+
 export function describe(element) {
   // A window, or a chat card (the sidebar's log is not a window of its own).
   const card = element.closest?.("[data-message-id]");
@@ -50,7 +53,9 @@ export function describe(element) {
     appId: card ? "" : app.id,
     messageId: card?.dataset?.messageId ?? "",
     exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
-    loose
+    loose,
+    // The list it sits in, by its classes: a row of another list with the same action is not its neighbour.
+    group: element.closest?.(GROUP)?.className ?? null
   };
 }
 
@@ -104,10 +109,12 @@ export function restore(record, doc) {
     // field of another list that happens to share the action's name.
     const list = record.element?.dataset?.list;
     const found = record.loose ? nearest(app, record) : null;
-    const row =
-      found && (list === undefined || found.dataset?.list === list)
-        ? found.closest?.("li, tr, fieldset, [data-item-id]")
-        : null;
+    const sameList =
+      found &&
+      (list !== undefined
+        ? found.dataset?.list === list
+        : record.group == null || (found.closest?.(GROUP)?.className ?? null) === record.group);
+    const row = sameList ? found.closest?.("li, tr, fieldset, [data-item-id]") : null;
     const safe =
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
       (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
