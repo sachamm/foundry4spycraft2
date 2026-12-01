@@ -6,6 +6,7 @@
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
+import { settlePendingDamageSave } from "./damage-settlement.mjs";
 import { currentDamageSaveMessage, pendingDamageSave } from "../rules/damage-saves.mjs";
 import { fluidRoundSettled, halfActionsLeft, stepBackTurn } from "./gc/combat.mjs";
 
@@ -170,12 +171,21 @@ export function pressNextStep(selector) {
   const mine = globalThis.game?.user?.isGM ? null : myCharacter(game.user, [...(game.actors ?? [])]);
   if (mine?.type === "agent" && mine.isOwner) {
     // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
-    let unrolled = false;
+    let unrolled = false,
+      finished = false;
     try {
-      const record = pendingDamageSave(mine);
-      unrolled = !!record && !currentDamageSaveMessage(mine, record, game.messages ?? []);
+      const record = pendingDamageSave(mine, undefined, { allowSettling: true });
+      const card = record ? currentDamageSaveMessage(mine, record, game.messages ?? []) : null;
+      unrolled = !!record && !card;
+      finished = card?.flags?.spycraft2?.resolved === true;
     } catch {
       unrolled = false;
+    }
+    // Finished in chat: applying its result is the sheet's step, and the next one.
+    if (finished) {
+      ui.notifications.info(loc`Applying the finished save on ${mine.name}'s sheet.`);
+      Promise.resolve(settlePendingDamageSave(mine)).catch(error => ui.notifications.warn(error.message));
+      return true;
     }
     if (unrolled) {
       ui.notifications.info(loc`Opening the save waiting on ${mine.name}'s sheet.`);

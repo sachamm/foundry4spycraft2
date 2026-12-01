@@ -500,7 +500,7 @@ function settledCue(actor, meters) {
   if (!meters.some(meter => meter.pending)) return meters;
   let message = null;
   try {
-    const record = pendingDamageSave(actor);
+    const record = pendingDamageSave(actor, undefined, { allowSettling: true });
     message = record ? currentDamageSaveMessage(actor, record, game.messages ?? []) : null;
   } catch {
     message = null;
