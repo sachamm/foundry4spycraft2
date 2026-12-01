@@ -68,6 +68,19 @@ export function damageProfile(damageText = "", qualities = "") {
   };
 }
 
+/**
+ * An attack already settled as a miss against a Defense kept from players. The miss has described the outcome, which
+ * ends boosting (p.61); a later boost would only show the player where the hidden Defense lies.
+ */
+export function hiddenMissSettled(check) {
+  const r = check?.attackResolution;
+  return check?.checkKind === "attack" && !!r?.defenseHidden && r.hit === false;
+}
+
+/** Why a player can no longer boost a hidden-Defense miss. */
+export const hiddenMissBoostReason = () =>
+  loc`The miss is settled against a hidden Defense, so boosting has ended (p.61).`;
+
 /** The note an attack card carries once it has been settled against a Defense. */
 export function attackResolutionNote(check) {
   const r = check?.attackResolution;

@@ -58,7 +58,7 @@ import {
 } from "../apps/chat-action-feedback.mjs";
 import { targetResponseControls } from "../apps/target-response.mjs";
 import { damageHitCount } from "../documents/actor/damage-hits.mjs";
-import { appliedDamageEntries } from "../rules/damage-application.mjs";
+import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
 
 /** The viewer rolled this check (or is the GC) and it carries a result. */
 const ownsResult = ({ message, check, user }) => Number.isFinite(check.rawTotal) && (message.isAuthor || user.isGM);
@@ -223,7 +223,8 @@ core("manualAdjustmentControl", 9110, ctx => {
 
 core("requiredBonusControl", 9120, ctx => {
   const { message, check, actor } = ctx;
-  if (!open(ctx) || !check.requiredBonusPoolId || check.requiredBonusSpent || check.criticalFailure) return null;
+  if (!open(ctx) || boostEnded(ctx) || !check.requiredBonusPoolId || check.requiredBonusSpent || check.criticalFailure)
+    return null;
   return card(loc`Spend required class bonus die`, () =>
     actor.boostCheck(message, { bonusPoolId: check.requiredBonusPoolId, count: 1, askOptions: true })
   );
@@ -282,8 +283,11 @@ core("criticalControl", 9130, ctx => {
 /** Only agents carry action dice: an NPC's card has no boost of its own (the GC's dice are spent from the GC tools). */
 // Electrical and explosive damage cannot be boosted (p.338).
 const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
-const spendsActionDice = ({ actor, check }) =>
+// A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
+const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? globalThis.game?.user)?.isGM;
+const spendsActionDice = ({ actor, check, user }) =>
   actor?.type === "agent" &&
+  !boostEnded({ check, user }) &&
   check.actionDiceAllowed !== false &&
   // One action die per damage result (p.61): once it is spent, the card offers no more.
   !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
@@ -301,6 +305,8 @@ core("quickBoostControl", 9135, ctx => {
 
 core("boostControl", 9140, ctx => {
   const { message, actor } = ctx;
+  if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
+    return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
   if (quickBoost(actor, ctx.check))

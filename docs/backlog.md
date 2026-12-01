@@ -178,16 +178,18 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
 | B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All; the fortes box does not split commas; a browser stays open when its last slot fills | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
 | B-351 | Threat banner on an NPC that cannot use it; damage cards 437 to 495 px tall with the primary last; a settled cover damage card still reads as rolled with live controls | DS26-07, DS26-09, DS27-07, DS27-09 | S |
-| B-352 | The card shortcut passes over a waiting save card and a player's request to the GC; one rule is wanted: newest waiting step first, whoever owns the card | XG27-03, XG28-04, XG26-05 | M |
-| B-353 | After a critical miss is activated the card face, the weapon and the next attack say nothing of the chosen effect, and the Count loss is not queued | XP28-03 | M |
-| B-354 | Finish is refused on a card that hit the cover; a mob attack opens the cover question before the player's Defense check and a stale answer moves the turn on | UX28-04, XG28-05, XG28-06 | S |
-| B-355 | The critical dialog starts on no effect and asks for standard or special by hand though the card names the target; Escape closes it silently | XG28-03, XG27-07 | S |
-| B-356 | Removing the only feat or the only class level leaves focus on another list's Remove or on the sheet body | XG28-11, XG23-11 | S |
-| B-357 | A turn that comes up again after a used readied action reads Your turn with 0 actions; Next turn has no second-press guard on an untouched player turn | FV28-05, UX28-08 | S |
-| B-358 | A refusal on the Athletics Climb dialog closes it; dialogs open with focus on submit rather than the first empty required field; tooltips stay on top of dialogs; Tab leaves a Yes/No dialog | FV28-10, UX28-05, NP28-04, XG28-12 | S |
-| B-359 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
-| B-360 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
-| B-361 | Electrical damage: the failed save card applies the knockout but leaves nausea and the Count loss to a sheet button | XG28-08 | S |
+| B-352 | Gear lists cannot be sorted or grouped by subcategory. Weapons first: group or sort by `weaponCategory` (assault rifle, bolt-action rifle and so on) on the sheet's gear tab and in the weapon browser, then the same for other gear kinds that carry a subcategory | Sacha, 2026-12-01 | M |
+| B-353 | The red condition stamps in the rail (nauseated, crouched, prone and so on) cannot be cleared from the sheet. Make each stamp a button that removes that condition, with the condition named in its label and a chat or undo line like other sheet changes | Sacha, 2026-12-01 | S |
+| B-354 | The card shortcut passes over a waiting save card and a player's request to the GC; one rule is wanted: newest waiting step first, whoever owns the card | XG27-03, XG28-04, XG26-05 | M |
+| B-355 | After a critical miss is activated the card face, the weapon and the next attack say nothing of the chosen effect, and the Count loss is not queued | XP28-03 | M |
+| B-356 | Finish is refused on a card that hit the cover; a mob attack opens the cover question before the player's Defense check and a stale answer moves the turn on | UX28-04, XG28-05, XG28-06 | S |
+| B-357 | The critical dialog starts on no effect and asks for standard or special by hand though the card names the target; Escape closes it silently | XG28-03, XG27-07 | S |
+| B-358 | Removing the only feat or the only class level leaves focus on another list's Remove or on the sheet body | XG28-11, XG23-11 | S |
+| B-359 | A turn that comes up again after a used readied action reads Your turn with 0 actions; Next turn has no second-press guard on an untouched player turn | FV28-05, UX28-08 | S |
+| B-360 | A refusal on the Athletics Climb dialog closes it; dialogs open with focus on submit rather than the first empty required field; tooltips stay on top of dialogs; Tab leaves a Yes/No dialog | FV28-10, UX28-05, NP28-04, XG28-12 | S |
+| B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
+| B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
+| B-363 | Electrical damage: the failed save card applies the knockout but leaves nausea and the Count loss to a sheet button | XG28-08 | S |
 
 ### Strings
 
