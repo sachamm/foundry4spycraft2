@@ -16,6 +16,7 @@
  *
  * The rules are in module/rules/timers.mjs.
  */
+import { deletionPatch } from "../rules/record-patch.mjs";
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -488,7 +489,10 @@ export async function liftExpiredCondition(effect) {
       special: Number(actor.system?.wounds?.max) > 0
     });
     if (action === "keep")
-      await effect.update({ duration: { value: null, expiry: null, expired: false }, "flags.spycraft2.-=timed": null });
+      await effect.update({
+        duration: { value: null, expiry: null, expired: false },
+        ...deletionPatch("flags.spycraft2.timed")
+      });
     else {
       const name = effect.name;
       await effect.delete();

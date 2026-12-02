@@ -3,6 +3,7 @@
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
+import { deletionPatch } from "../../rules/record-patch.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
@@ -214,7 +215,7 @@ export async function jointActionDialog() {
       before = { order: (combat.turns ?? []).map(c => c.id), turn: combat.turn ?? 0 };
     for (const c of ending)
       await c.update({
-        "flags.spycraft2.-=jointAction": null,
+        ...deletionPatch("flags.spycraft2.jointAction"),
         ...(underWay
           ? {
               "flags.spycraft2.actions": setActionsUsed(

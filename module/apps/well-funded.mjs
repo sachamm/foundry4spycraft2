@@ -1,3 +1,4 @@
+import { deletionPatch } from "../rules/record-patch.mjs";
 import { wellFundedPlan } from "../rules/well-funded.mjs";
 import { loc } from "../i18n.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
@@ -46,7 +47,7 @@ export async function useWellFunded(actor, options = {}) {
         if (posted) return posted;
         if (actor.system.wellFundedGrants?.[id]) {
           try {
-            await actor.update({ ["system.wellFundedGrants.-=" + id]: null });
+            await actor.update({ ...deletionPatch("system.wellFundedGrants." + id) });
           } catch {
             ui.notifications.warn(
               loc`The Well-Funded cash grant may still be saved. Its mission use remains spent; review the cash history before correcting the use count.`

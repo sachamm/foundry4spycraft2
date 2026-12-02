@@ -1,4 +1,4 @@
-import { deletionEntry } from "../rules/record-patch.mjs";
+import { deletionPatch, deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
@@ -557,11 +557,13 @@ export async function settleAttackResolution(
         });
     } catch (error) {
       await message.update({
-        ...(before ? { "flags.spycraft2.attackResolution": before } : { "flags.spycraft2.-=attackResolution": null }),
+        ...(before
+          ? { "flags.spycraft2.attackResolution": before }
+          : { ...deletionPatch("flags.spycraft2.attackResolution") }),
         ...(npcDefenseReviewId
           ? beforeBoost
             ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
-            : { "flags.spycraft2.-=gcPostHitDefense": null }
+            : { ...deletionPatch("flags.spycraft2.gcPostHitDefense") }
           : {})
       });
       return refuse(error.message);

@@ -6,7 +6,7 @@ import {
   favoredGearReviewItems,
   favoredPeriodKey
 } from "../rules/favored-gear-session.mjs";
-import { recordReplacementPatch } from "../rules/record-patch.mjs";
+import { deletionPatch, recordReplacementPatch } from "../rules/record-patch.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -205,7 +205,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
       const key = favoredPeriodKey(item.itemUuid);
       if (plan.forfeits[key]) changes[`flags.spycraft2.favoredGearForfeits.${key}`] = plan.forfeits[key];
       else if (actor.flags?.spycraft2?.favoredGearForfeits?.[key])
-        changes[`flags.spycraft2.favoredGearForfeits.-=${key}`] = null;
+        Object.assign(changes, deletionPatch(`flags.spycraft2.favoredGearForfeits.${key}`));
     }
     await withUndo([actor], loc`${actor.name}: review Favored Gear balances and access`, async () => {
       try {

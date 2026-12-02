@@ -1,3 +1,4 @@
+import { deletionPatch } from "../rules/record-patch.mjs";
 import {
   coverInterceptionBasis,
   coverInterceptionPlan,
@@ -178,7 +179,7 @@ export async function confirmPreparedCover(message, attacker) {
   if (pending.npcDefenseReviewId && checkOf(message).npcDefensePending)
     await message.update({
       "flags.spycraft2.gcPostHitDefense": checkOf(message).npcDefensePending.final.gcDefenseBoost,
-      "flags.spycraft2.-=npcDefensePending": null
+      ...deletionPatch("flags.spycraft2.npcDefensePending")
     });
   return pending;
 }

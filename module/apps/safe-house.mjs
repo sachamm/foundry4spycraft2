@@ -1,3 +1,4 @@
+import { deletionPatch } from "../rules/record-patch.mjs";
 import {
   safeHouseSource,
   safeHouseDeclarationPlan,
@@ -82,7 +83,7 @@ export async function useSafeHouse(actor, options = {}) {
         if (posted) return record;
         if (saved || actor.system.safeHouses?.[id]) {
           try {
-            await actor.update({ ["system.safeHouses.-=" + id]: null });
+            await actor.update({ ...deletionPatch("system.safeHouses." + id) });
           } catch {
             ui.notifications.warn(
               loc`The Safe House declaration may still exist; its uses remain spent. Review the record and counters before retrying.`
@@ -163,7 +164,7 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     )
       throw new Error(loc`Safe House history or ownership changed during correction.`);
     await actor.update({
-      ["system.safeHouses.-=" + id]: null,
+      ...deletionPatch("system.safeHouses." + id),
       "flags.spycraft2.safeHouseCorrections": [
         ...previous,
         { id, record, reason: input.reason.trim(), reviewedBy: game.user.id, at: game.time?.worldTime ?? 0 }

@@ -1,3 +1,4 @@
+import { deletionPatch } from "../rules/record-patch.mjs";
 import { esc } from "../html.mjs";
 export {
   settleFavoredGearSession,
@@ -110,7 +111,8 @@ export async function allocateMissionReserves(actor, options = {}) {
           structuredClone(before)
         ];
       for (const id of Object.keys(before.attempts ?? {}))
-        if (!Object.hasOwn(record.attempts, id)) changes[`system.missionReserves.attempts.-=${id}`] = null;
+        if (!Object.hasOwn(record.attempts, id))
+          Object.assign(changes, deletionPatch(`system.missionReserves.attempts.${id}`));
     }
     try {
       await actor.update(changes);
@@ -406,7 +408,8 @@ export async function rollGearAcquisition(actor, options = {}) {
       if (priorReserve?.epoch && priorReserve.epoch !== record.epoch) {
         changes["system.missionReserveHistory"] = [...(actor.system.missionReserveHistory ?? []), priorReserve];
         for (const oldId of Object.keys(priorReserve.attempts ?? {}))
-          if (!Object.hasOwn(record.attempts, oldId)) changes[`system.missionReserves.attempts.-=${oldId}`] = null;
+          if (!Object.hasOwn(record.attempts, oldId))
+            Object.assign(changes, deletionPatch(`system.missionReserves.attempts.${oldId}`));
       }
       try {
         await actor.update(changes);

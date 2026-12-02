@@ -1,3 +1,4 @@
+import { deletionPatch } from "../rules/record-patch.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
 import { totalDefensePlan, equilibriumTotalDefenseBonus } from "../rules/total-defense.mjs";
@@ -47,7 +48,7 @@ export async function takeTotalDefense(actor, options = {}) {
     const patch = {
       "system.totalDefense": record,
       ...(!record.equilibrium && actor.system.totalDefense?.equilibrium
-        ? { "system.totalDefense.-=equilibrium": null }
+        ? { ...deletionPatch("system.totalDefense.equilibrium") }
         : {})
     };
     try {

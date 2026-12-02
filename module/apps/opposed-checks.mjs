@@ -4,6 +4,7 @@
  * "Compare with an opposing check" on a skill check lists the recent results in chat. The check is confirmed as a
  * success or failure against the other result; when the viewer also owns the other check, it is confirmed too.
  */
+import { deletionPatch } from "../rules/record-patch.mjs";
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -151,7 +152,7 @@ export async function compareOpposed(message, options = {}) {
   try {
     await actor.confirmCheckOutcome(message, { succeeded: outcome === "first", difficultyClass: total });
   } catch (error) {
-    await message.update({ "flags.spycraft2.-=opposed": null });
+    await message.update({ ...deletionPatch("flags.spycraft2.opposed") });
     return refuse(error.message);
   }
   // The other side's check, when this user can settle it too.
