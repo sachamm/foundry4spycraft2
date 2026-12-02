@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 globalThis.Event = class {
   constructor(type) {
@@ -341,7 +342,7 @@ const AGREEMENT = /^(The GC (confirms|has agreed|approved)|GC confirms|This (sta
 
 test("every tick box that only says the GC agreed is marked as an agreement", () => {
   const unmarked = [];
-  for (const file of sources(new URL("../module", import.meta.url).pathname)) {
+  for (const file of sources(fileURLToPath(new URL("../module", import.meta.url)))) {
     const source = readFileSync(file, "utf8");
     for (const m of source.matchAll(/(<input\b[^>]*type="checkbox"[^>]*>)\s*\$\{loc`([^`]*)`/g)) {
       const name = /name="([^"]+)"/.exec(m[1])?.[1];
