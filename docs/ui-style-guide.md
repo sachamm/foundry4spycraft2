@@ -499,8 +499,8 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 
 - Each row shows Initiative Count, half actions left (acting combatant), flat-footed, wound state word, Press/reeling and conditions as text. `trackerRowStates()` in `module/apps/gc/combat.mjs` supplies flat-footed for everyone and the wound state only to someone who may open that sheet; standard NPCs have no wound state.
 - Counts use a real plural: two strings ("1 half action left", "{n} half actions left"), never "(s)".
-- Context menu: Spend half / full action, Give back, **Delay…**, **Ready**, **Readied action triggered**, Fluid initiative event. Delay moves the turn on. (Delay and Ready are not built yet, T2.)
-- The agent's "Your turn" strip has End turn, which refuses with a reason when it is not that character's turn.
+- Context menu: Spend half / full action, Give back, **Delay…**, **Ready**, **Readied action triggered**, Fluid initiative event. Delay moves the turn on.
+- The agent's "Your turn" strip has Ready, Delay and End turn, with the same timing checks as the tracker and console. The GC triggers a readied action; its owner receives a notice.
 - Defeated and unconscious combatants are visibly skipped; the GC can still give them a turn.
 - Half actions are marked automatically by posted actions, with undo from the card and a pip to correct by hand. Exceeding the budget warns and does not block.
 

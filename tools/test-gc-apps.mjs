@@ -2646,3 +2646,17 @@ test("core Next turn guards unresolved attacks once, invalidates stale answers a
     release?.();
   }
 });
+
+test("a triggered readied action tells its owner without notifying another player or repeating a used action", () => {
+  const owner = { id: "player", isGM: false };
+  const row = { actor: { testUserPermission: user => user.id === owner.id } };
+  const changed = {
+    flags: { spycraft2: { readiedTriggered: { round: 2, turn: 1, used: false, trigger: "Door opens: fire" } } }
+  };
+  assert.match(combat.readiedNotice(row, changed, owner), /Door opens: fire/);
+  assert.equal(combat.readiedNotice(row, changed, { id: "other", isGM: false }), "");
+  assert.equal(combat.readiedNotice(row, changed, { id: "gc", isGM: true }), "");
+  changed.flags.spycraft2.readiedTriggered.used = true;
+  assert.equal(combat.readiedNotice(row, changed, owner), "");
+  assert.equal(combat.readiedNotice(row, { flags: { spycraft2: { actions: {} } } }, owner), "");
+});

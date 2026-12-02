@@ -13,6 +13,9 @@
   turn changes cannot skip another combatant.
 - All remaining record deletions now use Foundry's native update operators, with the compatibility helper retained
   for older backends. Refunds, rollback and partial-record restoration keep their existing behavior.
+- Players can Ready or Delay from their turn strip. Ready requires its trigger and a full action; the GC's trigger
+  notifies the owning player. Delay explains whether its lower limit comes from the Count floor or the remaining
+  allowance for the round.
 
 ## 0.9.0 — 2026-12-01
 

@@ -201,7 +201,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { costsAction, halfActionsLeft } from "../apps/gc/combat.mjs";
+import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -1261,6 +1261,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         // Every entry point, including the core tracker, uses the combat document's turn guard.
         return combat.nextTurn();
       },
+      readyTurn() {
+        if (!this.isEditable) return null;
+        return readyCombatant(this._roundCombatant());
+      },
+      delayTurn() {
+        if (!this.isEditable) return null;
+        return delayCombatant(this._roundCombatant());
+      },
       async adjustActionDice() {
         if (!this.isEditable) return null;
         const held = this.actor.system.actionDice?.value ?? 0;
@@ -2193,6 +2201,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
       firedNow =
         !!fired && fired.round === actor.participatingCombat?.round && fired.turn === actor.participatingCombat?.turn;
+    context.turnReadyReason = !context.ownTurn
+      ? loc`Ready an action on your own turn.`
+      : ownRow?.flags?.spycraft2?.readied
+        ? loc`An action is already readied.`
+        : halfActionsLeft(ownRow) < 2
+          ? loc`Ready needs a full action left this turn.`
+          : "";
+    context.turnDelayReason = delayUnavailable(ownRow);
     context.readiedLine = ownRow?.flags?.spycraft2?.readied
       ? loc`Readied action: waiting for the GC to trigger it.`
       : firedNow && !context.ownTurn
