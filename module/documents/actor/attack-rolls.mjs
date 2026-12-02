@@ -1,4 +1,5 @@
 /** Attacks and damage. */
+import { deletionPatch } from "../../rules/record-patch.mjs";
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { noActionsReason } from "../../rules/condition-context.mjs";
@@ -900,7 +901,9 @@ export const ActorAttackRolls = Base =>
             });
           } catch (error) {
             await message.update(
-              before === undefined ? { "flags.spycraft2.-=unnerving": null } : { "flags.spycraft2.unnerving": before }
+              before === undefined
+                ? { ...deletionPatch("flags.spycraft2.unnerving") }
+                : { "flags.spycraft2.unnerving": before }
             );
             throw error;
           }

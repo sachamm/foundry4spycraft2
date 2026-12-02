@@ -11,6 +11,8 @@
 - Core tracker, console, sheet and keyboard turn changes now share the unresolved-attack and damage guard.
   Skipping an untouched player's turn asks twice, a new waiting card invalidates an earlier answer, and concurrent
   turn changes cannot skip another combatant.
+- All remaining record deletions now use Foundry's native update operators, with the compatibility helper retained
+  for older backends. Refunds, rollback and partial-record restoration keep their existing behavior.
 
 ## 0.9.0 — 2026-12-01
 

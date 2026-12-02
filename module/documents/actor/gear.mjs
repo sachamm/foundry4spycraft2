@@ -1,4 +1,5 @@
 /** Gear in play: mission picks, reserves, acquisitions and class gear abilities. */
+import { deletionPatch } from "../../rules/record-patch.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { useSafeHouse, placeSafeHouse, correctSafeHouseRecord } from "../../apps/safe-house.mjs";
 import { useCareerAgentReward, reviewCareerAgentReward } from "../../apps/career-agent.mjs";
@@ -171,7 +172,7 @@ export const ActorGear = Base =>
                 return item;
               }
             }
-            if (recorded) await this.update({ [`system.classGearGrants.-=${id}`]: null });
+            if (recorded) await this.update({ ...deletionPatch(`system.classGearGrants.${id}`) });
             throw error;
           }
         },

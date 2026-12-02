@@ -1,4 +1,5 @@
 /** Limited-use class and feat abilities, analysis tasks, temporary feats and assistants. */
+import { deletionPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { ruleName } from "../../rules/rule-name.mjs";
 import { shareFeats, restoreShareCard, recoverShare, withdrawShare } from "./shared-feats.mjs";
@@ -493,7 +494,7 @@ export const ActorAbilities = Base =>
               record = plans[i].record;
             if (current?.epoch === record.epoch) {
               if (current.used === record.used) {
-                if (before[i] === undefined) refund[`system.resourceUses.-=${s.id}`] = null;
+                if (before[i] === undefined) Object.assign(refund, deletionPatch(`system.resourceUses.${s.id}`));
                 else refund[`system.resourceUses.${s.id}`] = before[i];
               } else if (current.used > record.used) refund[`system.resourceUses.${s.id}.used`] = current.used - 1;
             }
@@ -1508,7 +1509,7 @@ export const ActorAbilities = Base =>
             let rollback;
             if (same(present(), pool))
               try {
-                await this.update({ ["system.bonusActionDice.-=" + id]: null });
+                await this.update({ ...deletionPatch("system.bonusActionDice." + id) });
               } catch (e) {
                 if (present()) rollback = e;
               }
@@ -1614,7 +1615,7 @@ export const ActorAbilities = Base =>
                 cleanupError = new Error(loc`The granted dice changed; preserve their use for review.`);
               else
                 try {
-                  await this.update({ ["system.bonusActionDice.-=" + id]: null });
+                  await this.update({ ...deletionPatch("system.bonusActionDice." + id) });
                 } catch (failure) {
                   if (this.system.bonusActionDice?.[id]) cleanupError = failure;
                 }

@@ -1,5 +1,5 @@
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
-import { recordReplacementPatch } from "../../rules/record-patch.mjs";
+import { deletionPatch, recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import {
@@ -1290,7 +1290,7 @@ export const ActorActionDice = Base =>
               "system.xp": restoredXP,
               ...(earlier
                 ? this.actorRecordRestorePatch("system.missionXPRewards." + plan.key, earlier)
-                : { [`system.missionXPRewards.-=${plan.key}`]: null })
+                : { ...deletionPatch(`system.missionXPRewards.${plan.key}`) })
             });
           } catch (rollback) {
             if (this.system.xp !== restoredXP || !same(current(), earlier ?? null)) {
