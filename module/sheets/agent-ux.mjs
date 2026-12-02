@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { loc } from "../i18n.mjs";
+import { conditionStatusIds } from "../rules/condition-context.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -335,11 +336,17 @@ const CONDITION_KINDS = {
  * The rail's condition stamps: the name as the table says it, and a tooltip with what it changes on this sheet.
  * A condition this system only records gets its name alone.
  */
-export function conditionStamps(system = {}) {
+export function conditionStamps(system = {}, actor = null) {
   return activeConditionLabels(system).map(raw => {
     const label = raw === "Flat Footed" ? "Flat-footed" : raw;
     const kind = raw.startsWith("Shaken") ? "shaken" : CONDITION_KINDS[raw];
-    return { label, tip: kind ? CONDITION_NOTES[kind]() : "" };
+    const condition = raw.startsWith("Shaken") ? "shaken" : raw.replace(/ /g, "").replace(/^./, c => c.toLowerCase());
+    const removable = actor && conditionStatusIds(condition).some(id => actor.statuses?.has(id));
+    return {
+      label,
+      tip: kind ? CONDITION_NOTES[kind]() : "",
+      ...(removable ? { condition, clearLabel: loc`Clear ${label}` } : {})
+    };
   });
 }
 

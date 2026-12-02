@@ -198,6 +198,27 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
   ]);
 });
 
+test("condition stamps clear the saved condition aliases but leave derived injuries as facts", async () => {
+  const { conditionStamps } = await import("../module/sheets/agent-ux.mjs");
+  const { conditionStatusIds } = await import("../module/rules/condition-context.mjs");
+  const stamps = conditionStamps(
+    {
+      conditionContext: { prone: true, crouched: true, sleeping: true, flatFooted: true },
+      shakenState: { label: "Shaken II" },
+      attributeCollapse: { entries: [{ label: "Strength", text: "Collapsed" }] }
+    },
+    { statuses: new Set(["prone", "crouching", "asleep", "flatFooted", "shaken-2"]) }
+  );
+  assert.deepEqual(
+    stamps.map(row => row.condition),
+    ["prone", "crouched", "sleeping", "flatFooted", "shaken", undefined]
+  );
+  assert.equal(stamps[0].clearLabel, "Clear Prone");
+  assert.deepEqual(conditionStatusIds("sleeping"), ["sleeping", "sleep", "asleep"]);
+  assert.ok(conditionStatusIds("shaken").includes("shaken-2"));
+  assert.equal(stamps.at(-1).clearLabel, undefined, "an attribute collapse needs its source corrected");
+});
+
 test("a weapon row states its ranges as die faces and its range increment", async () => {
   const { weaponFacts } = await import("../module/sheets/play-rows.mjs");
   assert.equal(weaponFacts({ threat: 19, error: 1, range: 25 }), "threat 19–20 · error 1 · range 25 ft.");

@@ -1,5 +1,7 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
+import { conditionStatusIds } from "../rules/condition-context.mjs";
+import { withUndo } from "../apps/undo.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
@@ -759,6 +761,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         this._pinMode = !this._pinMode;
         return this.render();
       },
+      async clearCondition(event, target) {
+        if (!this.isEditable) return null;
+        const stamp = conditionStamps(this.actor.system, this.actor).find(
+          row => row.condition === target.dataset.condition
+        );
+        if (!stamp) return null;
+        const ids = conditionStatusIds(stamp.condition);
+        return queueResources([this.actor], () =>
+          withUndo([this.actor], loc`Cleared ${stamp.label} from ${this.actor.name}`, () =>
+            setConditionStatus(this.actor, ids[0], false, { label: stamp.label, aliases: ids.slice(1) })
+          )
+        );
+      },
       async toggleHalfAction(event, target) {
         if (!this.isEditable) return;
         const combat = this.actor.participatingCombat;
@@ -1446,7 +1461,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       open: this._open,
       editMode: this.isEditable && this._editMode,
       activeConditions: activeConditionLabels(sys),
-      conditionStamps: conditionStamps(sys),
+      conditionStamps: conditionStamps(sys, actor),
       flatFootedDefense: flatFootedDefense(sys),
       defenseBoost: defenseBoostState(
         sys,

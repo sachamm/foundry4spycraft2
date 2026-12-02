@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Condition stamps on an agent's rail can clear an owned status in one press and leave an Undo note. Conditions
+  supplied by another item still require their source to be corrected; derived injuries remain read-only.
+- The agreement-marking test resolves file URLs correctly on Windows.
+
 ## 0.9.0 — 2026-12-01
 
 - Dialogs mark what an action cannot go ahead without. Required tick boxes (a Request's rapid communication and
