@@ -22,3 +22,20 @@ test("a player hears when the combat reaches a character they control", () => {
   game.settings.get = () => false;
   assert.equal(announceTurn(combat("u1"), { round: 2 }), false, "turned off");
 });
+
+test("turn notices skip unconscious, sleeping, defeated and dead characters, including standard NPC tracks", () => {
+  for (const status of ["unconscious", "sleep", "dead", "stunned", "dazed"]) {
+    const fight = combat("u1");
+    fight.combatant.actor.statuses = new Set([status]);
+    assert.equal(isMyTurn(fight), false, status);
+  }
+  const fight = combat("u1");
+  fight.combatant.isDefeated = true;
+  assert.equal(isMyTurn(fight), false);
+  fight.combatant.isDefeated = false;
+  fight.combatant.actor.type = "npc";
+  fight.combatant.actor.system = { damageTrack: { state: "unconscious" } };
+  assert.equal(isMyTurn(fight), false);
+  fight.combatant.actor.system.damageTrack.state = "active";
+  assert.equal(isMyTurn(fight), true);
+});

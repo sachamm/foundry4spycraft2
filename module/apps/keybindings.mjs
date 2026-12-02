@@ -4,6 +4,7 @@
  * character sheet and the next step on a card.
  */
 import { sortedWeapons } from "../rules/item-order.mjs";
+import { noActionsReason } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
@@ -484,6 +485,11 @@ function actingWeapon(index) {
   const combatant = game.combat?.started ? game.combat.combatant : null,
     actor = combatant?.actor;
   if (!actor) return false;
+  const unable = noActionsReason(actor);
+  if (unable) {
+    ui.notifications.info(unable);
+    return true;
+  }
   // The keys stand for the console's attack buttons, which only a standing NPC has: an agent attacks from its sheet.
   if (actor.type !== "npc" || combatant.isDefeated) {
     ui.notifications.info(

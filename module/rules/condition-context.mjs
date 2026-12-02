@@ -1,3 +1,5 @@
+import { loc } from "../i18n.mjs";
+
 /** Shared status aliases for prepared PCs and NPCs. Conditions remain explicit actor state. */
 const aliases = {
   nauseated: ["nauseated"],
@@ -40,4 +42,21 @@ export function actorConditionContext(actor) {
   if (actor?.type === "npc" && ["dead", "unconscious"].includes(actor.system?.damageTrack?.state))
     context[actor.system.damageTrack.state] = true;
   return context;
+}
+
+/** A character with no actions still gets a turn the GC may pass or correct. */
+export function noActionsReason(actor) {
+  const system = actor?.system ?? {},
+    saved = system.conditionContext ?? {},
+    current = actorConditionContext(actor),
+    collapsed = new Set(system.attributeCollapse?.conditions ?? []),
+    track = system.damageTrack?.state;
+  const has = (key, label) => saved[key] || current[key] || collapsed.has(label);
+  if (has("dead", "Dead") || track === "destroyed") return loc`Dead: this character may take no actions.`;
+  if (has("unconscious", "Unconscious") || system.mentalLeapState?.unconscious || system.wounds?.value < 0)
+    return loc`Unconscious: this character may take no actions.`;
+  if (has("stunned", "Stunned")) return loc`Stunned: this character may take no actions.`;
+  if (has("dazed", "Dazed")) return loc`Dazed: this character may take no actions.`;
+  if (has("sleeping", "Sleeping")) return loc`Sleeping: only passive actions are available.`;
+  return "";
 }

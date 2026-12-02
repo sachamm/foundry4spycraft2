@@ -2583,3 +2583,23 @@ test("after a reload, End turn reads this combatant's cards back to another comb
     game.user.targets = keepTargets;
   }
 });
+
+test("an unconscious standard NPC has no console attacks, mob membership or readied trigger", async () => {
+  const turnTools = await import("../module/apps/gc/console-turn.mjs");
+  const down = makeActor("down", "npc", { ...npcSystem(), damageTrack: { state: "unconscious" } });
+  const fight = makeCombat([["down", down, 15, false]]);
+  const row = fight.combatant;
+  row.flags = { spycraft2: { readied: { round: fight.round, trigger: "Door opens" } } };
+  const block = turnTools.actingBlock(fight);
+  assert.equal(block.defeated, true);
+  assert.match(block.halfActions, /Unconscious.*Pass the turn/);
+  assert.deepEqual(block.weapons, []);
+  assert.deepEqual(turnTools.readiedRows(fight), []);
+  assert.deepEqual(turnTools.mobGroups(fight), []);
+  let rolled = false;
+  down.rollAttack = () => {
+    rolled = true;
+  };
+  await turnTools.attackWith(down, "weapon", null, row);
+  assert.equal(rolled, false, "a stale attack control refuses before it opens a dialog");
+});

@@ -1,6 +1,7 @@
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
+import { noActionsReason } from "../../rules/condition-context.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -136,6 +137,8 @@ function halfActionFireUse(actor, fireAction) {
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
+      const unable = noActionsReason(this);
+      if (unable) return refuse(unable);
       // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.
       if (this.type === "agent" && item?.type === "weapon" && item.system?.equipped === false)
         globalThis.ui?.notifications?.info?.(

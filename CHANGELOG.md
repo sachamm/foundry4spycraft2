@@ -5,6 +5,9 @@
 - Condition stamps on an agent's rail can clear an owned status in one press and leave an Undo note. Conditions
   supplied by another item still require their source to be corrected; derived injuries remain read-only.
 - The agreement-marking test resolves file URLs correctly on Windows.
+- Unconscious and otherwise incapacitated characters offer no combat attacks or readied triggers in the console,
+  and no turn notice. Their sheet explains the condition while keeping End turn. Downed characters no longer
+  flank or impose firing-into-melee penalties, and an attack refuses before opening its dialog.
 
 ## 0.9.0 — 2026-12-01
 

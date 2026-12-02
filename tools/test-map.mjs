@@ -175,6 +175,20 @@ test("an attack is measured from the character's token to the single targeted to
   assert.equal(melee.targetActorUuid, "Actor.g");
   assert.match(measurementLine(melee), /5 ft\. to Guard; adjacent; flanking with Ally; no cover from walls/);
 
+  guard.actor.statuses.add("unconscious");
+  assert.equal(measureAttack(actor).engaged, false, "a downed opponent does not impose firing-out-of-melee penalties");
+  guard.actor.statuses.clear();
+  ally.actor.statuses.add("unconscious");
+  assert.equal(measureAttack(actor, { melee: true }).flanked, false, "an unconscious ally cannot flank");
+  ally.actor.statuses.clear();
+  hero.actor.statuses.add("unconscious");
+  ally.actor.statuses.add("unconscious");
+  bystander.actor.statuses.add("unconscious");
+  assert.equal(measureAttack(actor).targetEngaged, false, "downed opponents do not put the target in melee");
+  hero.actor.statuses.clear();
+  ally.actor.statuses.clear();
+  bystander.actor.statuses.clear();
+
   // Two squares away with an ally opposite: a ranged attacker flanks, a melee one only within its Reach (p.341).
   const back = token("k", "Hero at range", 3, 5, { controlled: true });
   canvas.tokens.placeables.push(back);

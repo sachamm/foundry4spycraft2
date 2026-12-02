@@ -3,6 +3,7 @@
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
 import { sortedWeapons } from "../../rules/item-order.mjs";
+import { noActionsReason } from "../../rules/condition-context.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
@@ -145,6 +146,7 @@ export function readiedRows(combat) {
       combatant =>
         liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant) &&
         !combatant.isDefeated &&
+        !noActionsReason(combatant.actor) &&
         combatant.isOwner !== false
     )
     .map(combatant => {
@@ -167,7 +169,8 @@ export function actingBlock(combat) {
   if (!actor) return null;
   const left = halfActionsLeft(combatant),
     // A combatant who is down has no actions to offer: the block names it and leaves Next turn.
-    defeated = !!combatant.isDefeated;
+    unable = noActionsReason(actor),
+    defeated = !!combatant.isDefeated || !!unable;
   return {
     defeated,
     id: combatant.id,
@@ -187,7 +190,9 @@ export function actingBlock(combat) {
     readyOut:
       !defeated && left < 2 ? loc`Readying an action takes a full action; less than that is left this turn.` : "",
     halfActions: defeated
-      ? loc`Defeated: pass the turn`
+      ? unable
+        ? loc`${unable} Pass the turn.`
+        : loc`Defeated: pass the turn`
       : left === 1
         ? loc`1 half action left`
         : loc`${left} half actions left`,
@@ -214,7 +219,7 @@ function nextUp(combat) {
   const labels = combatantLabels(combat);
   for (let step = 1; step < turns.length; step++) {
     const entry = turns[(at + step) % turns.length];
-    if (entry.isDefeated) continue;
+    if (entry.isDefeated || noActionsReason(entry.actor)) continue;
     const name = labels.get(entry.id) ?? entry.name,
       // A Joint Action member acts on the shared Count, as the order is sorted.
       count = jointCount(entry, combat.round);
@@ -570,7 +575,8 @@ export function mobGroups(combat) {
   const groups = new Map();
   for (const combatant of combat?.turns ?? []) {
     const actor = combatant.actor;
-    if (!actor || actor.type !== "npc" || npcIsSpecial(actor) || combatant.isDefeated) continue;
+    if (!actor || actor.type !== "npc" || npcIsSpecial(actor) || combatant.isDefeated || noActionsReason(actor))
+      continue;
     const key = baseActorId(combatant);
     groups.set(key, [...(groups.get(key) ?? []), combatant]);
   }
@@ -616,6 +622,8 @@ export function hoverCombatant(combat, id, on) {
 
 /** Attack with one of the acting character's weapons: straight to hit or miss with one target, else the dialog. */
 export async function attackWith(actor, itemId, event = null, combatant = null) {
+  const unable = noActionsReason(actor);
+  if (unable) return refuse(unable);
   const item = actor?.items?.get(itemId);
   if (!item) return refuse(loc`That weapon is no longer on the sheet.`);
   // Range and flanking are measured from the selected token: with several tokens of one actor, the acting one.
@@ -686,6 +694,7 @@ export function mobFoes(combat, group) {
     combatant =>
       combatant.actor &&
       !combatant.isDefeated &&
+      !noActionsReason(combatant.actor) &&
       !group.members.includes(combatant) &&
       combatant.token &&
       (side === undefined || combatant.token.disposition !== side)

@@ -3,6 +3,7 @@
  * A client setting turns it off.
  */
 import { combatantName } from "./token-labels.mjs";
+import { noActionsReason } from "../rules/condition-context.mjs";
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 
@@ -11,7 +12,13 @@ export function isMyTurn(combat, user = game.user) {
   const combatant = combat?.combatant;
   if (!combat?.started || !combatant || user?.isGM) return false;
   const actor = combatant.actor;
-  return !!actor && actor.testUserPermission?.(user, "OWNER") === true && !combatant.defeated;
+  return (
+    !!actor &&
+    actor.testUserPermission?.(user, "OWNER") === true &&
+    !combatant.defeated &&
+    !combatant.isDefeated &&
+    !noActionsReason(actor)
+  );
 }
 
 export function announceTurn(combat, changed) {

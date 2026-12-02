@@ -42,6 +42,7 @@ const i18n = readFileSync(new URL("../../module/i18n.mjs", import.meta.url), "ut
 const inline = source =>
   source
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
+    .replace('"../rules/condition-context.mjs"', JSON.stringify(uiModuleUrl("module/rules/condition-context.mjs")))
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))

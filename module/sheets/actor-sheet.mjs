@@ -1,6 +1,6 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
-import { conditionStatusIds } from "../rules/condition-context.mjs";
+import { conditionStatusIds, noActionsReason } from "../rules/condition-context.mjs";
 import { withUndo } from "../apps/undo.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
@@ -2228,6 +2228,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         : [];
     const pipCount = this._roundActionLimit();
     context.roundActionsLeft = Math.max(0, pipCount - halfSpent);
+    context.unableToAct = noActionsReason(actor);
+    if (context.unableToAct) context.roundActionsLeft = 0;
     context.roundActions = Array.from({ length: pipCount }, (_, index) => ({
       index,
       spent: index < halfSpent,
