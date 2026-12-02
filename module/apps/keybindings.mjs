@@ -472,9 +472,9 @@ const changeTurn = step => {
     step === "previousTurn"
       ? stepBackTurn(fight)
       : step === "nextTurn"
-        ? import("./gc/console-turn.mjs").then(module =>
-            fight.combatant?.id === acting && module.nextTurnAllowed(fight) ? fight.nextTurn() : null
-          )
+        ? fight.combatant?.id === acting
+          ? fight.nextTurn()
+          : null
         : fight[step]()
   );
   return true;
@@ -551,15 +551,16 @@ function endMyTurn() {
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     const acting = fight.combatant?.id;
     oneTurnChange(() =>
-      import("./gc/console-turn.mjs").then(async module => {
+      (async () => {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
-        if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
+        if (fight.combatant?.id !== acting) return null;
         const result = await fight.nextTurn();
+        if (!result) return null;
         // The keyboard user hears that the turn ended and who acts now.
         const next = fight.combatant ? combatantName(fight.combatant) : "";
         ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
         return result;
-      })
+      })()
     );
     return true;
   }

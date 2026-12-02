@@ -2603,3 +2603,46 @@ test("an unconscious standard NPC has no console attacks, mob membership or read
   await turnTools.attackWith(down, "weapon", null, row);
   assert.equal(rolled, false, "a stale attack control refuses before it opens a dialog");
 });
+
+test("core Next turn guards unresolved attacks once, invalidates stale answers and serializes advances", async () => {
+  await import("../module/apps/gc/console-turn.mjs");
+  const previous = game.messages;
+  let advances = 0,
+    release;
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        advances++;
+        await new Promise(resolve => {
+          release = resolve;
+        });
+        return this;
+      }
+    }
+  );
+  const shooter = makeActor("guard-turn", "npc", npcSystem());
+  const fight = Object.assign(new Guarded(), makeCombat([["guard-turn", shooter, 15, false]]));
+  fight.id = "core-turn-guard";
+  fight.combatant.flags = { spycraft2: { actions: { round: fight.round, used: 1 } } };
+  game.messages = [
+    { id: "unresolved-one", speaker: { actor: shooter.id }, flags: { spycraft2: { checkKind: "attack" } } }
+  ];
+  try {
+    assert.equal(await fight.nextTurn(), null);
+    assert.equal(advances, 0, "the core tracker cannot bypass Resolve");
+    game.messages.push({ ...game.messages[0], id: "unresolved-two" });
+    assert.equal(await fight.nextTurn(), null, "a new attack needs a new answer");
+    const next = fight.nextTurn();
+    assert.equal(advances, 1, "the second press for the same card advances");
+    assert.equal(await fight.nextTurn(), null, "an in-flight turn change cannot skip another character");
+    release();
+    assert.equal(await next, fight);
+    game.messages = [];
+    fight.combatant.hasPlayerOwner = true;
+    fight.combatant.flags.spycraft2.actions.used = 0;
+    assert.equal(await fight.nextTurn(), null, "the GC confirms skipping an untouched player's turn too");
+  } finally {
+    game.messages = previous;
+    release?.();
+  }
+});

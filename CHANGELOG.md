@@ -8,6 +8,9 @@
 - Unconscious and otherwise incapacitated characters offer no combat attacks or readied triggers in the console,
   and no turn notice. Their sheet explains the condition while keeping End turn. Downed characters no longer
   flank or impose firing-into-melee penalties, and an attack refuses before opening its dialog.
+- Core tracker, console, sheet and keyboard turn changes now share the unresolved-attack and damage guard.
+  Skipping an untouched player's turn asks twice, a new waiting card invalidates an earlier answer, and concurrent
+  turn changes cannot skip another combatant.
 
 ## 0.9.0 — 2026-12-01
 

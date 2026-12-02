@@ -29,7 +29,8 @@ import {
   markActionSpent,
   readiedLapsed,
   spendTurnAction,
-  trackerRowStates
+  trackerRowStates,
+  turnAdvanceGuard
 } from "./combat.mjs";
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
@@ -237,8 +238,9 @@ let skipArmed = null;
  * stays, a second press within twelve seconds moves on. Returns whether the turn may change.
  */
 export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
-  const acting = combat?.started ? combat.combatant : null;
-  let target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
+  const acting = combat?.started ? combat.combatant : null,
+    canAct = acting && !acting.isDefeated && !noActionsReason(acting.actor);
+  let target = canAct ? pendingDamageTarget(acting) : "";
   // A player with no GC online cannot apply damage to someone else's character: asking twice over it gains nothing.
   // The turn ends, and the player is told the damage waits for the GC.
   // Damage the player can apply themselves (to a character they own) is still asked about.
@@ -257,8 +259,8 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
     attack = false;
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
-    attack = !target && acting && !acting.isDefeated && pendingAttackOf(acting);
-    idle = ownTurn && !target && !attack && acting && !acting.isDefeated && halfActionsLeft(acting) >= 2;
+    attack = !target && canAct && pendingAttackOf(acting);
+    idle = ownTurn && !target && !attack && canAct && halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
   }
@@ -266,7 +268,17 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
     skipArmed = null;
     return true;
   }
-  const key = `${combat.id}:${acting.id}:${combat.round}`;
+  // A confirmation belongs to this waiting step. A new attack or damage card cannot inherit an earlier answer.
+  const tokenId = acting.tokenId ?? acting.token?.id,
+    latestAttack = [...(globalThis.game?.messages ?? [])]
+      .filter(
+        message =>
+          message.flags?.spycraft2?.checkKind === "attack" &&
+          (tokenId ? message.speaker?.token === tokenId : message.speaker?.actor === acting.actor?.id)
+      )
+      .at(-1),
+    waitingId = target ? pendingDamageCard(acting)?.card?.id : attack ? latestAttack?.id : "idle";
+  const key = `${combat.id}:${acting.id}:${combat.round}:${waitingId ?? ""}:${target}:${attack}:${halfActionsLeft(acting)}`;
   if (skipArmed?.key === key && Date.now() - skipArmed.at < SKIP_CONFIRM_MS) {
     // The second press is the answer: its "press again" notice goes.
     dismissNotice(skipArmed.notice);
@@ -286,6 +298,7 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   );
   return false;
 }
+turnAdvanceGuard.check = nextTurnAllowed;
 
 /** Takes a notice off the screen, when Foundry handed one back. */
 function dismissNotice(notice) {

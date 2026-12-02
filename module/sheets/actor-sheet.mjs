@@ -151,7 +151,6 @@ import { checkCombatMovement } from "../apps/combat-movement.mjs";
 import { activateCombatExpertise } from "../apps/combat-expertise.mjs";
 import { checkReflexDamage } from "../apps/reflex-damage.mjs";
 import { checkIncomingDefense } from "../apps/incoming-defense.mjs";
-import { nextTurnAllowed } from "../apps/gc/console-turn.mjs";
 import { checkBurrowMaterial } from "../apps/burrow-material.mjs";
 import { computeAgent } from "../rules/engine.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -1259,8 +1258,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!combat?.started) return refuse(loc`${this.actor.name} is not in a running combat.`);
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
-        // Damage this turn left unapplied is said first, as the GC's Next turn does.
-        if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
+        // Every entry point, including the core tracker, uses the combat document's turn guard.
         return combat.nextTurn();
       },
       async adjustActionDice() {

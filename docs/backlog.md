@@ -62,7 +62,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-323 | The sheet's damage reduction line and the reduction applied disagree, and the receipt gives no figures; show one source with the feat's or temporary share | XG26-03 | S | live |
 | B-324 | A jam or dropped weapon from a critical miss is text only: the weapon stays usable and its row shows nothing | XG16-07, XP25-08 | M | live |
 | B-325 | Cover Fire accepts a target in melee (p.356), lists allies, and rolls the player's Will save on the GC's client | XG21-06, XG19-04, XG17-04 | M | live |
-| B-327 | The core tracker's Next Turn skips the unresolved-attack check the Console's button makes | FV26-06 | S | code |
 | B-328 | Alt+Enter: the GC cannot reach a player's waiting card on an NPC's turn, a declined critical is offered again in place of Roll damage, and the second press can take an older card over the newest waiting save | UX26-03, UX26-04, XG27-03 | S | live |
 | B-329 | A player's damage card has no one-press Apply after a critical or a cover review, and a bare "Not done." follows a save that applied | XG25-03, XG26-08, XG25-02 | S | live |
 | B-330 | The fatigued Count loss each round (p.326) is not queued, though wound loss is | XP27-08 | S | live |
@@ -186,7 +185,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-355 | After a critical miss is activated the card face, the weapon and the next attack say nothing of the chosen effect, and the Count loss is not queued; the GC can spend a player's die on it with no word to the player | XP28-03, XP29-03, XP29-04 | M |
 | B-356 | Finish is refused on a card that hit the cover; a mob attack opens the cover question before the player's Defense check and a stale answer moves the turn on | UX28-04, XG28-05, XG28-06 | S |
 | B-357 | Escape closes the critical question silently; a hit still shows the critical-miss fold | XG27-07, FV29-05 | S |
-| B-359 | A turn that comes up again after a used readied action reads Your turn with 0 actions; Next turn has no second-press guard on an untouched player turn | FV28-05, UX28-08 | S |
 | B-360 | A refusal on the Athletics Climb dialog closes it; dialogs open with focus on submit rather than the first empty required field; tooltips stay on top of dialogs; Tab leaves a Yes/No dialog | FV28-10, UX28-05, NP28-04, XG28-12 | S |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |

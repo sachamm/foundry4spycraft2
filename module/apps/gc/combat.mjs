@@ -252,8 +252,26 @@ export async function jointActionDialog() {
   return joint;
 }
 
+// Installed by the console's card workflow without importing that higher-level workflow back into combat.
+export const turnAdvanceGuard = { check: () => true };
+
 export function fluidCombatClass(Base) {
   return class extends Base {
+    #advancingTurn = false;
+
+    async nextTurn(...args) {
+      if (this.#advancingTurn) return null;
+      const ownTurn =
+        !globalThis.game?.user?.isGM || !!(this.combatant?.hasPlayerOwner ?? this.combatant?.actor?.hasPlayerOwner);
+      if (!turnAdvanceGuard.check(this, { ownTurn })) return null;
+      this.#advancingTurn = true;
+      try {
+        return await super.nextTurn(...args);
+      } finally {
+        this.#advancingTurn = false;
+      }
+    }
+
     async startCombat() {
       if (!(await confirmInitiativeBeforeStart(this))) return this;
       return super.startCombat();
