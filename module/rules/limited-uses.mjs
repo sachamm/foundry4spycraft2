@@ -1,3 +1,4 @@
+import { deletionPatch } from "./record-patch.mjs";
 import { classFeatureLevels } from "./class-features.mjs";
 import { classAbilityUseSpecs } from "./class-ability-uses.mjs";
 import { jinxUseSpec } from "./jinx.mjs";
@@ -697,10 +698,10 @@ export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = 
 
 /** Foundry merges ObjectField children: remove keys introduced by the correction when restoring missing history. */
 export function resourceCounterRestorePatch(id, previous) {
-  if (previous === undefined) return { [`system.resourceUses.-=${id}`]: null };
+  if (previous === undefined) return { ...deletionPatch(`system.resourceUses.${id}`) };
   const patch = { [`system.resourceUses.${id}`]: previous };
   if (previous && typeof previous === "object" && !Array.isArray(previous))
     for (const key of ["epoch", "used"])
-      if (previous[key] === undefined) patch[`system.resourceUses.${id}.-=${key}`] = null;
+      if (previous[key] === undefined) Object.assign(patch, deletionPatch(`system.resourceUses.${id}.${key}`));
   return patch;
 }

@@ -9,6 +9,10 @@ export function deletionEntry(path) {
   const cut = path.lastIndexOf(".");
   return [`${path.slice(0, cut + 1)}-=${path.slice(cut + 1)}`, null];
 }
+/** An update object deleting one path, for composition with the rest of a document update. */
+export function deletionPatch(path) {
+  return Object.fromEntries([deletionEntry(path)]);
+}
 export function replacementEntry(path, value) {
   const ops = operators();
   if (ops?.ForcedReplacement?.create) return [path, ops.ForcedReplacement.create(value)];
@@ -19,7 +23,7 @@ export function replacementEntry(path, value) {
 /** Replace an owned record exactly even when the document backend recursively merges update objects. */
 export function recordReplacementPatch(path, value, current) {
   if (value === undefined) {
-    return Object.fromEntries([deletionEntry(path)]);
+    return deletionPatch(path);
   }
   const patch = { [path]: structuredClone(value) };
   const removeOmitted = (at, next, previous) => {

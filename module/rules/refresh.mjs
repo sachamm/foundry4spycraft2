@@ -1,3 +1,4 @@
+import { deletionPatch } from "./record-patch.mjs";
 import { loc } from "../i18n.mjs";
 /** Selective catalog refresh. Build selections and earned actor resources are not catalog fields. */
 export const REFRESH_FIELDS = {
@@ -105,8 +106,7 @@ export function rulesRefreshChanges(item, canonical) {
 }
 const assignUpdate = (update, path, value) => {
   if (value === undefined) {
-    const at = path.lastIndexOf(".");
-    update[`${path.slice(0, at + 1)}-=${path.slice(at + 1)}`] = null;
+    Object.assign(update, deletionPatch(path));
   } else update[path] = structuredClone(value);
 };
 const readPath = (item, path) => (path === "name" ? item.name : item.system[path.slice(7)]);

@@ -1,3 +1,4 @@
+import { deletionPatch } from "../rules/record-patch.mjs";
 import { renderOpenSheet } from "./refresh.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
 import { getRestraintReleaseReview, getPendingRestraintMoves } from "../rules/restraints.mjs";
@@ -22,7 +23,7 @@ const snapshot = (actor, field) => {
 function flagPatch(actor, field, state) {
   if (!["sessionDiceReset", "startingDiceCreation"].includes(field))
     throw new Error(loc`Review the starting-dice record source.`);
-  if (!state.present) return { ["flags.spycraft2.-=" + field]: null };
+  if (!state.present) return { ...deletionPatch("flags.spycraft2." + field) };
   const path = "flags.spycraft2." + field,
     patch = { [path]: clone(state.value) },
     current = actor.flags?.spycraft2?.[field];
@@ -33,7 +34,8 @@ function flagPatch(actor, field, state) {
     current &&
     typeof current === "object"
   )
-    for (const key of Object.keys(current)) if (!Object.hasOwn(state.value, key)) patch[path + ".-=" + key] = null;
+    for (const key of Object.keys(current))
+      if (!Object.hasOwn(state.value, key)) Object.assign(patch, deletionPatch(path + "." + key));
   return patch;
 }
 const tracked = () => periodResourceActors();
