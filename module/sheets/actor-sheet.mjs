@@ -1876,11 +1876,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           );
           const fits = key =>
             !taken.has(key) &&
-            // Versatility is judged by this class's own list: whether another skill was a class skill when the pick
-            // was made is the rules engine's call, at that level (its warning keeps the step open).
-            (field.versatility
-              ? !ci.system.classSkills?.includes(key)
-              : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
+            // Talent-granted class skills are already owned; the historical rules check still validates each level.
+            (field.versatility ? !ownClass(key) : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
           // A pick that no longer fits stays shown, marked, so the player sees what to change.
           const invalid = !!value && !fits(value);
           return {
@@ -1892,7 +1889,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   error: taken.has(value)
                     ? loc`${cfg.skills[value]?.name ?? value} is already chosen for ${field.name}: choose another.`
                     : field.versatility
-                      ? loc`${cfg.skills[value]?.name ?? value} is a ${ci.name} class skill: Versatility takes a cross-class skill.`
+                      ? loc`${cfg.skills[value]?.name ?? value} is already a class skill: Versatility takes a cross-class skill.`
                       : loc`${cfg.skills[value]?.name ?? value} is not one of this class's skills.`
                 }
               : {}),
@@ -2137,6 +2134,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.trailblazer = sys.coreClassIds?.includes("scout");
 
     // Training
+    context.contactPickLabel = loc`Contact picks ${sys.contactPicks.used} / ${sys.contactPicks.available}`;
+    context.wealthAllocationLabel = loc`Allocated ${sys.wealth.allocated} / ${sys.wealth.total}`;
     context.proficiencies = Object.entries(cfg.proficiencies).map(([k, p]) => ({
       key: k,
       label: p.label,

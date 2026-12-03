@@ -232,3 +232,23 @@ test("overlapping saves stay pending until both settle and never hide an unsaved
   });
   await expect(page.locator(".sc2-save-status")).toHaveText("Not saved — edit again to retry");
 });
+
+test("catalog previews omit only a repeated introductory title and retain the description", async ({ page }) => {
+  const result = await page.evaluate(async url => {
+    class Application {}
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } }
+    };
+    const { descriptionBody } = await import(url);
+    return [
+      descriptionBody("<h3>Weapon Focus</h3><p>Choose a proficiency.</p>", "Weapon Focus"),
+      descriptionBody("<p><strong>Weapon Focus</strong>: Choose a proficiency.</p>", "Weapon Focus"),
+      descriptionBody("<h3>Other heading</h3><p>Keep this.</p>", "Weapon Focus")
+    ];
+  }, browserSource);
+  expect(result).toEqual([
+    "<p>Choose a proficiency.</p>",
+    "<p>Choose a proficiency.</p>",
+    "<h3>Other heading</h3><p>Keep this.</p>"
+  ]);
+});

@@ -212,7 +212,7 @@ export function combatToolVisibility(system = {}, stances = {}, { showAll = fals
 }
 
 /** Reveal the actual build field, including any collapsed ancestors, after navigation. */
-export function focusSetupTask(element, { tab, order, field: named } = {}) {
+export function focusSetupTask(element, { tab, order, field: named, skillLevel } = {}) {
   // A pane is the part of a tab that one build step works in; a tab without panes is its own pane.
   const section = element.querySelector(`[data-pane="${tab}"]`) ?? element.querySelector(`section[data-tab="${tab}"]`);
   if (!section) return;
@@ -281,11 +281,26 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   // An empty choice or an empty text field is where the step still needs an answer.
   // Skill points go first where they still buy a rank: a class skill with room, then any skill with room.
   const room = control => control.dataset?.full !== "true";
-  const skillField =
-    tab === "skills" && !exact
-      ? (candidates.find(control => room(control) && control.closest?.("tr")?.classList.contains("class-at-level")) ??
-        candidates.find(room))
-      : null;
+  let skillField = null;
+  if (tab === "skills" && !exact) {
+    const eligible = candidates
+      .filter(room)
+      .sort(
+        (a, b) =>
+          Number(!!b.closest?.("tr")?.classList.contains("class-at-level")) -
+          Number(!!a.closest?.("tr")?.classList.contains("class-at-level"))
+      );
+    const level = String(skillLevel ?? element.dataset.sc2SkillLevel ?? "");
+    const previous =
+      element.dataset.sc2LastSkillLevel === level
+        ? eligible.findIndex(control => control.name === element.dataset.sc2NextSkill)
+        : -1;
+    skillField = eligible[(previous + 1) % eligible.length] ?? null;
+    if (skillField) {
+      element.dataset.sc2LastSkillLevel = level;
+      element.dataset.sc2NextSkill = skillField.name;
+    }
+  }
   const field =
     skillField ??
     candidates.find(control => control.tagName === "SELECT" && !control.value) ??
@@ -432,6 +447,7 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  element.dataset.sc2SkillLevel = String(context.skillLevel ?? "");
   for (const field of element.querySelectorAll("[data-sc2-build-error]")) {
     field.removeAttribute("aria-invalid");
     field.removeAttribute("aria-description");

@@ -836,3 +836,20 @@ test("a pointer opener supersedes an older card even when the press never focuse
   }, uiModuleUrl("module/apps/focus-return.mjs"));
   await expect(page.getByRole("button", { name: "Current Resolve", exact: true })).toBeFocused();
 });
+
+test("repeated Next skills visits another eligible field when the previous class skill stays at zero", async ({
+  page
+}) => {
+  await page.setContent(
+    '<div class="agent"><section data-tab="skills"><table><tbody><tr class="class-at-level"><td><input name="skillpts.athletics" value="0" /></td></tr><tr><td><input name="skillpts.bluff" value="0" /></td></tr></tbody></table></section></div>'
+  );
+  await page.evaluate(async url => {
+    const { focusSetupTask } = await import(url);
+    window.nextSkill = () => focusSetupTask(document.querySelector(".agent"), { tab: "skills", skillLevel: 1 });
+    window.nextSkill();
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  await expect(page.locator('[name="skillpts.athletics"]')).toBeFocused();
+  await page.evaluate(() => window.nextSkill());
+  await expect(page.locator('[name="skillpts.bluff"]')).toBeFocused();
+  await expect(page.locator('[name="skillpts.athletics"]')).toHaveValue("0");
+});

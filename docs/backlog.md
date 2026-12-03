@@ -99,6 +99,8 @@ Feat Add and setup reminders now ask for the required feat or ammunition choice 
 
 Dialogs now share one focus-return handler, recording pointer openers even when Foundry does not focus their buttons. It restores replacement controls on the same card or row and stops repairing after the user moves on. Native cancellation returned to the skill, damage-card and active NPC Attack openers; contact removal focused the following row, and Wealth arrow keys kept their field. Item deletion chooses the adjacent visible row. Attribute overspending, purchase-time rank limits and rejected ranges mark affected controls and announce their reasons; corrected fields clear those markings. Focused checks passed 33 Node and 34 browser tests (B-284/B-341/B-340).
 
+Builder headings now name their section without its buttons, and previews omit a repeated introductory title while retaining the description. Browsers stagger within the viewport; Browse kits starts on kits. Repeated Next skills visits another eligible purchase field without forcing a rank into a class skill left at zero. Versatility excludes Talent-granted class skills, and Contact picks and Wealth allocation counters state what they count. Native Gear tables fit their 542 px pane, badges stayed within their tiles, and browser hover/selection preserved row heights. All 346 browser tests passed; the full Node run exposed one incomplete DOM fixture, repaired and rechecked with 64 affected tests (B-349/B-350/B-361/B-387).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -157,13 +159,9 @@ Dialogs now share one focus-return handler, recording pointer openers even when 
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-349 | Names: headings include their buttons and descriptions repeat the name. Skill-level button names, full category field names and attack-button names are fixed; attribute roll buttons already name their check. | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
-| B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All. Comma-separated fortes are fixed. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
-| B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
-| B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height. The source-specific tree reset is fixed | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |

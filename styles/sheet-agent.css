@@ -373,6 +373,9 @@
 }
 .spycraft2.sheet.agent .inventory-table .controls {
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-1);
 }
 
 /* Play mode reads top to bottom: figures first, reference text last. */
@@ -480,7 +483,7 @@
 .spycraft2.sheet.agent .track-step .track-button {
   position: relative;
   display: grid;
-  grid-template-rows: 16px minmax(2.7em, auto) 20px;
+  grid-template-rows: 16px minmax(2.7em, auto) var(--sc2-space-6);
   align-items: start;
   gap: 1px;
   width: 100%;

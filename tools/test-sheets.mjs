@@ -142,6 +142,7 @@ test("continuing setup enters Edit at the requested skill level and focuses the 
   const sheet = new SpycraftAgentSheet({}),
     visits = [];
   const field = {
+    name: "skillpts.athletics",
     tagName: "INPUT",
     disabled: false,
     parentElement: null,
@@ -151,6 +152,7 @@ test("continuing setup enters Edit at the requested skill level and focuses the 
   sheet.isEditable = true;
   sheet.changeTab = (tab, group) => visits.push([tab, group]);
   sheet.element = {
+    dataset: {},
     querySelector: selector => {
       // The skill search and trained filter are checked so a leftover filter cannot hide the field.
       if ([".skill-search", ".trained-filter"].includes(selector)) return null;

@@ -122,6 +122,25 @@ function plainText(html) {
   return new DOMParser().parseFromString(spaced, "text/html").body.textContent.replace(/\s+/g, " ").trim();
 }
 
+/** A preview already has a named header; retain the mechanics after a repeated introductory title. */
+export function descriptionBody(html, name) {
+  const body = new DOMParser().parseFromString(String(html ?? ""), "text/html").body;
+  const first = body.firstElementChild;
+  const same = node => node?.textContent?.trim().toLowerCase() === String(name).trim().toLowerCase();
+  if (first && /^H[1-6]$/.test(first.tagName) && same(first)) first.remove();
+  else if (
+    first?.tagName === "P" &&
+    /^(STRONG|B)$/.test(first.firstElementChild?.tagName ?? "") &&
+    same(first.firstElementChild)
+  ) {
+    first.firstElementChild.remove();
+    if (first.firstChild?.nodeType === 3)
+      first.firstChild.textContent = first.firstChild.textContent.replace(/^\s*[:—–-]\s*/, "");
+    if (!first.textContent.trim()) first.remove();
+  }
+  return body.innerHTML ?? html ?? "";
+}
+
 /** One line on what the game clock's year is doing to the list. */
 function eraStatus(year, later, showFuture) {
   if (!Number.isSafeInteger(year)) return loc`Set a date on the game clock to hide gear that did not exist yet.`;
@@ -217,6 +236,21 @@ export function weaponGroupOptions(weaponGroups, selected = "") {
 
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor({ actor, itemType = "feat", originType = null, featTree = "", acquisitionSource = "", ...options } = {}) {
+    const peer = [...(foundry.applications?.instances?.values?.() ?? [])]
+      .filter(app => app instanceof SpycraftBrowser && app.rendered)
+      .at(-1);
+    if (peer && options.position?.left === undefined && options.position?.top === undefined) {
+      const room = { width: globalThis.innerWidth ?? 1440, height: globalThis.innerHeight ?? 900 };
+      const left = Number(peer.position.left) || 0,
+        top = Number(peer.position.top) || 0;
+      const maxLeft = Math.max(0, room.width - (options.position?.width ?? 900)),
+        maxTop = Math.max(0, room.height - (options.position?.height ?? 720));
+      options.position = {
+        ...options.position,
+        left: Math.max(0, Math.min(maxLeft, left + (left + 28 > maxLeft ? -28 : 28))),
+        top: Math.max(0, Math.min(maxTop, top + (top + 28 > maxTop ? -28 : 28)))
+      };
+    }
     super(options);
     this.actor = actor;
     this.itemType = itemType;
@@ -502,6 +536,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         case "gear":
           if (s.kitGrade) {
             group = `kit:${s.kitType}`;
+            groups.kit = loc`Kits`;
             groupLabel = loc`Kit — ${s.kitType}`;
             extra = `Grade ${s.kitGrade} · Caliber ${cfg.calibers[s.caliber]} · ${s.kitSize} · ${s.kitNonPortable ? "Non-portable" : s.weight + " lbs."}`;
           } else {
@@ -549,7 +584,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       // Historical (p.407): an item newer than the year is still on offer, as a gadget one Caliber higher (never past V).
       const era = dated ? historicalCaliber(s, { effects, year }) : { caliber: Number(s.caliber), gadget: false };
       // A weapon's proficiency picks every subcategory under it.
-      if (this.filters.group && group !== this.filters.group && !group.startsWith(`${this.filters.group}/`)) continue;
+      if (
+        this.filters.group &&
+        group !== this.filters.group &&
+        !group.startsWith(`${this.filters.group}/`) &&
+        !(this.filters.group === "kit" && group.startsWith("kit:"))
+      )
+        continue;
       if (caliber && (era.caliber ?? Number(s.caliber)) !== caliber) continue;
       if (this.filters.restricted === "hide" && s.restricted) continue;
       if (this.filters.restricted === "only" && !s.restricted) continue;
@@ -645,7 +686,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       preview = {
         ...chosen,
         img: doc?.img,
-        description: await enrich(doc?.system?.description, doc)
+        description: await enrich(descriptionBody(doc?.system?.description, doc?.name), doc)
       };
     }
     return {
