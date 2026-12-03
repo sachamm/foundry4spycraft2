@@ -56,12 +56,12 @@ export function tokenNumbers(tokens, newestId = "") {
 
 const sameName = token => [...(token?.parent?.tokens ?? [])].filter(other => (other.name ?? "") === (token.name ?? ""));
 
-/** "#2" for the token numbered 2 among those of its name on its scene, or "" when the name is not shared there. */
+/** A token keeps its assigned label even after the last same-name peer leaves. */
 export function tokenNumber(thing) {
   const token = tokenOf(thing);
   if (!token || !token.parent?.tokens) return "";
   const same = sameName(token);
-  if (same.length < 2) return "";
+  if (same.length < 2) return stored(token) ? `#${stored(token)}` : "";
   const n = tokenNumbers(same).get(token.id);
   return n ? `#${n}` : "";
 }
@@ -78,10 +78,10 @@ export function combatantName(combatant) {
 }
 
 /** The updates that write each shared-name token's number onto it, for the tokens that do not hold it yet. */
-export function tokenNumberUpdates(token) {
+export function tokenNumberUpdates(token, { newestId = token.id } = {}) {
   const same = sameName(token);
   if (same.length < 2) return [];
-  const numbers = tokenNumbers(same, token.id);
+  const numbers = tokenNumbers(same, newestId);
   return same
     .filter(other => stored(other) !== numbers.get(other.id) || other.flags?.[SCOPE]?.[NAME_KEY] !== (other.name ?? ""))
     .map(other => ({

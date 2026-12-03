@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * The game clock: what time it is, the GC moving it on, timers that anyone can set, and conditions that end by it.
  * It is built on Foundry's own timekeeping wherever Foundry has the piece:
@@ -488,7 +489,10 @@ export async function liftExpiredCondition(effect) {
       special: Number(actor.system?.wounds?.max) > 0
     });
     if (action === "keep")
-      await effect.update({ duration: { value: null, expiry: null, expired: false }, "flags.spycraft2.-=timed": null });
+      await effect.update({
+        duration: { value: null, expiry: null, expired: false },
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.timed")])
+      });
     else {
       const name = effect.name;
       await effect.delete();

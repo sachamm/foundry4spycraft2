@@ -86,7 +86,27 @@ test("a second new hold requires its earned benefit and an existing held opponen
     assert.throws(() => grappleOpeningContext(system, target, { ...context, ...patch }), /never a third target/);
 });
 import { weaponAttack } from "../module/rules/gear.mjs";
-import { coverFireTargetLabel, fireActionInput } from "../module/apps/combat-actions.mjs";
+import {
+  coverFireTargetLabel,
+  fireActionInput,
+  validateCoverFireFinalOptions
+} from "../module/apps/combat-actions.mjs";
+
+test("Cover Fire final attacks retain their original opponent and cannot regain Aim in the attack dialog", () => {
+  const options = {
+    finalAttack: { source: "coverFire", opponentUuid: "Actor.target" },
+    attackContext: { targetActorUuid: "Actor.target", aimed: false }
+  };
+  assert.doesNotThrow(() => validateCoverFireFinalOptions(options));
+  assert.throws(
+    () => validateCoverFireFinalOptions({ ...options, attackContext: { ...options.attackContext, aimed: true } }),
+    /cannot use Aim/
+  );
+  assert.throws(
+    () => validateCoverFireFinalOptions({ ...options, attackContext: { targetActorUuid: "Actor.other" } }),
+    /opponent who failed/
+  );
+});
 
 const auto = { firearm: true, fireMode: "auto", attackAction: "autofire", recoilPenalty: -3 };
 const burstMode = { firearm: true, fireMode: "burst", attackAction: "standard", recoilPenalty: -2 };

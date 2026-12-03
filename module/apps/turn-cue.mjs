@@ -5,20 +5,62 @@
 import { combatantName } from "./token-labels.mjs";
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
+import { actionBudget } from "../rules/action-budget.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 
 /** Whether this user should hear that the acting combatant is theirs. */
 export function isMyTurn(combat, user = game.user) {
   const combatant = combat?.combatant;
   if (!combat?.started || !combatant || user?.isGM) return false;
   const actor = combatant.actor;
-  return !!actor && actor.testUserPermission?.(user, "OWNER") === true && !combatant.defeated;
+  const flags = combatant.flags?.spycraft2 ?? {},
+    limit = 2 + (flags.fluid?.round === combat.round && flags.fluid?.pressed ? 1 : 0);
+  return (
+    !!actor &&
+    actor.testUserPermission?.(user, "OWNER") === true &&
+    !combatant.defeated &&
+    !combatant.isDefeated &&
+    !actorOutOfFight(actor) &&
+    actionBudget(flags.actions, { round: combat.round }).used < limit
+  );
+}
+
+/** Owner notices follow durable combatant changes, including Ready set from another GC client. */
+export function announceInitiativeAction(combatant, changed) {
+  const actor = combatant?.actor,
+    flags = changed?.flags?.spycraft2;
+  if (
+    !flags ||
+    game.user?.isGM ||
+    actor?.testUserPermission?.(game.user, "OWNER") !== true ||
+    readSetting("turnNotice", true) === false
+  )
+    return false;
+  let text;
+  if (flags.readied?.trigger)
+    text = loc`${combatantName(combatant)} readied: ${flags.readied.trigger}. The GC triggers this half action when it happens.`;
+  else if (
+    Number.isFinite(flags.readiedTriggered?.round) &&
+    !flags.readiedTriggered.used &&
+    !flags.readiedTriggered.lapsed
+  )
+    text = loc`${combatantName(combatant)}: readied action triggered. Take one half action now, then the interrupted turn resumes.`;
+  else if (Number.isFinite(changed.initiative) && Number.isFinite(flags.fluid?.delayed))
+    text = loc`${combatantName(combatant)} delayed to Initiative Count ${changed.initiative}.`;
+  if (!text) return false;
+  ui.notifications.info(text);
+  announce(text);
+  return true;
 }
 
 export function announceTurn(combat, changed) {
   if (!("turn" in (changed ?? {})) && !("round" in (changed ?? {}))) return false;
   const enabled = readSetting("turnNotice", true) !== false;
   if (!enabled || !isMyTurn(combat)) return false;
-  ui.notifications.info(loc`Your turn: ${combatantName(combat.combatant)}.`);
+  const text = loc`Your turn: ${combatantName(combat.combatant)}.`;
+  ui.notifications.info(text);
+  announce(text, { key: `turn:${combat.id}:${combat.round}:${combat.turn}:${combat.combatant.id}` });
   combat.combatant.actor?.sheet?.element?.querySelector?.(".round-tracker")?.classList.add("sc2-your-turn");
   return true;
 }
@@ -33,4 +75,5 @@ export function installTurnCue() {
     default: true
   });
   Hooks.on("updateCombat", announceTurn);
+  Hooks.on("updateCombatant", announceInitiativeAction);
 }

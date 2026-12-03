@@ -1,3 +1,4 @@
+import { deletionEntry } from "./record-patch.mjs";
 import { classFeatureLevels } from "./class-features.mjs";
 import { loc } from "../i18n.mjs";
 const epoch = periods => String(periods?.session ?? "initial");
@@ -99,7 +100,7 @@ export function brightIdeaMigrationPlan(system, periods, allocations, { at = 0, 
   updates["system.resourceUses.brightIdeaLegacyMigration"] = {
     history: [...before, { epoch: session, used: status.legacyUsed, allocations: record, at, reviewedBy }]
   };
-  updates["system.resourceUses.-=brightIdea"] = null;
+  Object.assign(updates, Object.fromEntries([deletionEntry("system.resourceUses.brightIdea")]));
   return { updates, allocations: record, used: total, session };
 }
 

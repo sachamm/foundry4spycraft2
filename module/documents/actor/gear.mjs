@@ -1,3 +1,4 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Gear in play: mission picks, reserves, acquisitions and class gear abilities. */
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { useSafeHouse, placeSafeHouse, correctSafeHouseRecord } from "../../apps/safe-house.mjs";
@@ -171,7 +172,7 @@ export const ActorGear = Base =>
                 return item;
               }
             }
-            if (recorded) await this.update({ [`system.classGearGrants.-=${id}`]: null });
+            if (recorded) await this.update({ ...Object.fromEntries([deletionEntry(`system.classGearGrants.${id}`)]) });
             throw error;
           }
         },

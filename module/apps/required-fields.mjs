@@ -102,7 +102,9 @@ export function markRequiredFields(root) {
       if (label) label.append(" ", tagFor(label));
     }
   }
-  const fields = [...root.querySelectorAll(FIELDS)].filter(field => field.required);
+  const fields = [...root.querySelectorAll(FIELDS)].filter(
+    field => field.required || field.hasAttribute("data-sc2-required-when")
+  );
   for (const field of fields) {
     if (field.dataset.sc2RequiredMarked) continue;
     field.dataset.sc2RequiredMarked = "true";
@@ -111,21 +113,22 @@ export function markRequiredFields(root) {
     label.classList.add("sc2-required");
     tagCaption(label, field);
   }
-  if (boxes.length) followRules(root, boxes);
+  if (boxes.length || fields.some(field => field.hasAttribute("data-sc2-required-when"))) followRules(root);
   return boxes.length + fields.length;
 }
 
 /** Keep each conditional box required, and its tag shown, only while its rule holds. */
-function followRules(root, boxes) {
+function followRules(root) {
   const form = root.querySelector("form") ?? root;
   const apply = () => {
-    for (const box of boxes) {
-      const holds = rulesHold(box.dataset.sc2Required, name => controlValue(form, name));
+    for (const box of root.querySelectorAll(`${REQUIRED_BOX}, [data-sc2-required-when]`)) {
+      const holds = rulesHold(box.dataset.sc2RequiredWhen ?? box.dataset.sc2Required, name => controlValue(form, name));
       // A box inside a part of the form hidden for another option is not asked for either.
       const needed = holds && !box.closest("[hidden]");
       box.required = needed;
       const tag = box.closest("label")?.querySelector(".sc2-required-tag");
       if (tag) tag.hidden = !holds;
+      box.closest("label")?.classList.toggle("sc2-required", needed);
     }
   };
   if (!form.dataset.sc2RequiredRules) {
@@ -137,7 +140,7 @@ function followRules(root, boxes) {
 
 /** Whether a dialog asks for anything before it can go ahead. */
 export function hasRequirements(root) {
-  return !!root?.querySelector?.(`${REQUIRED_BOX}, [required]`);
+  return !!root?.querySelector?.(`${REQUIRED_BOX}, [required], [data-sc2-required-when]`);
 }
 
 /**

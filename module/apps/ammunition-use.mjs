@@ -10,6 +10,34 @@ import {
 } from "../rules/ammunition-use.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { loc } from "../i18n.mjs";
+import { weaponErrorState } from "../rules/weapon-use.mjs";
+import { withUndo } from "./undo.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
+
+/** Recovery from Table 5.4 does not reload the weapon or erase unrelated damage. */
+export async function clearWeaponError(item) {
+  if (!item?.isOwner) return null;
+  const state = weaponErrorState(item.system);
+  if (!state?.recovery) return null;
+  if (item.system.errorState === "broken") {
+    if (!game.user?.isGM) return refuse(loc`Ask the GC to confirm this weapon's repair.`);
+    const repaired = await systemDialog.confirm({
+      window: { title: loc`Confirm weapon repair` },
+      content: `<p>${loc`Has ${esc(item.name)} been repaired? Clear its broken state only after the repair succeeds.`}</p>`,
+      yes: { label: loc`Repair completed` },
+      no: { label: loc`Keep broken`, default: true },
+      rejectClose: false
+    });
+    if (!repaired) return null;
+  }
+  return withUndo([item], loc`${state.recovery}: ${item.name}`, async () => {
+    // A repair question may have waited while another user changed the weapon.
+    if (weaponErrorState(item.system)?.label !== state.label)
+      return refuse(loc`The weapon's state changed. Review its row and try again.`);
+    await item.update({ "system.errorState": "", "system.errorStateByRoll": "" });
+    return state;
+  });
+}
 
 /** World setting "Count ammunition"; on unless turned off. */
 export function ammunitionCounted() {

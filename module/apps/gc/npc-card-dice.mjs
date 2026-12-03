@@ -18,14 +18,22 @@ import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { loc } from "../../i18n.mjs";
-import { criticalHitChoices, presetForTarget } from "../../rules/critical-effects.mjs";
+import {
+  criticalHitChoices,
+  presetForTarget,
+  applyCriticalChoice,
+  criticalFundingReason
+} from "../../rules/critical-effects.mjs";
+import { criticalPlan } from "../../rules/criticals.mjs";
 import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
-import { systemDialog } from "../dialog-theme.mjs";
+import { systemDialog, formValues } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
 import { npcDefenseDeliveryControls } from "./npc-defense.mjs";
 import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-defense.mjs";
 import { acquireDeclaredDC, validateDeclaredDC, declaredDCControls } from "./declared-skill-dc.mjs";
-import { checkFlavor } from "../../rules/outcomes.mjs";
+import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
+import { askGC, gcAvailable, registerRelay } from "../gc-relay.mjs";
+import { recheckBoostedAttack } from "../damage-application.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
 const npcCheckKind = check =>
@@ -112,6 +120,7 @@ export async function gcBoostCard(message, actor) {
       gcBoosts: [...(check.gcBoosts ?? []), result.die.total]
     })
   });
+  await recheckBoostedAttack(message);
   // The die goes back to the pool and the card to its earlier total, while the roll is still unsettled.
   try {
     await postUndo(loc`GC boost on ${actor.name}'s roll: +${result.die.total}`, [], {
@@ -153,13 +162,43 @@ export async function gcActivateThreat(message, actor, options = {}) {
   const check = message.flags.spycraft2;
   let input = options;
   if (!Object.keys(input).length) {
-    const choices = criticalHitChoices(check);
+    const choices = criticalHitChoices(check, { targetOnly: true });
     // Starts on the effect that fits the target the attack was settled against, as the agents' dialog does.
     const fits = check.coverAwaiting?.basis.directHits === 0 ? null : presetForTarget(check, choices);
     input = await systemDialog.input({
       window: { title: loc`Activate NPC critical result` },
       rejectClose: false,
       ok: { label: loc`Activate chosen effect` },
+      render: (event, dialog) => {
+        const form = (dialog?.element ?? event?.target)?.querySelector("form");
+        if (!form) return;
+        const price = document.createElement("p");
+        price.setAttribute("role", "status");
+        price.setAttribute("aria-live", "polite");
+        const showPrice = () => {
+          const values = formValues(form);
+          const applied = applyCriticalChoice(check, {
+            ...values,
+            kind: "success",
+            baseCost: Number(values.baseCost ?? 1),
+            effect: values.effect || loc`Chosen effect`
+          });
+          const plan = criticalPlan(actor.system, check, {
+            ...applied,
+            samePayer: true,
+            effectConfirmed: true,
+            beforeDamage: true,
+            available: Number.MAX_SAFE_INTEGER
+          });
+          price.textContent = plan.blocked
+            ? plan.reason
+            : loc`Final cost: ${plan.cost} GC action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+        };
+        form.querySelector(".spycraft2-roll-options")?.append(price);
+        form.addEventListener("input", showPrice);
+        form.addEventListener("change", showPrice);
+        showPrice();
+      },
       // Refused inside the dialog, on the field to change, so the choice is not lost.
       validate: values =>
         choices.length
@@ -215,6 +254,7 @@ rollPipeline.register({
   id: "gcNpcDiceControl",
   order: 9136,
   chatControls(ctx) {
+    if (ctx.actor?.type === "agent" && !ctx.user?.isGM) return playerCriticalControls(ctx);
     if (!npcOpen(ctx)) return null;
     const { message, check, actor } = ctx;
     let die = 4;
@@ -265,3 +305,169 @@ rollPipeline.register({
     return controls.length ? controls : null;
   }
 });
+
+const criticalReviews = new Map();
+const criticalWaiting = check =>
+  check.criticalRequest?.state === "waiting" && check.criticalRequest.expiresAt > Date.now();
+
+export async function requestCriticalReview(message, actor) {
+  const check = message.flags.spycraft2;
+  if (criticalWaiting(check)) return null;
+  const request = {
+    id: foundry.utils.randomID(),
+    userId: game.user.id,
+    state: "waiting",
+    expiresAt: Date.now() + 5 * 60 * 1000,
+    evidence: rollEvidence(check)
+  };
+  await message.update({ "flags.spycraft2.criticalRequest": request });
+  try {
+    return await askGC("activatePlayerCritical", {
+      messageUuid: message.uuid,
+      actorUuid: actor.uuid,
+      requestId: request.id
+    });
+  } catch (error) {
+    if (message.flags.spycraft2.criticalRequest?.id === request.id)
+      await message.update({
+        "flags.spycraft2.criticalRequest.state": "failed",
+        "flags.spycraft2.criticalRequest.reason": error.message
+      });
+    throw error;
+  }
+}
+
+registerRelay("activatePlayerCritical", {
+  async run(data, user) {
+    const message = await fromUuid(data.messageUuid);
+    const check = message?.flags?.spycraft2;
+    const actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+    const request = check?.criticalRequest;
+    if (
+      actor?.type !== "agent" ||
+      actor.uuid !== data.actorUuid ||
+      !actor.testUserPermission?.(user, "OWNER") ||
+      request?.id !== data.requestId ||
+      request.userId !== user.id ||
+      !criticalWaiting(check) ||
+      request.evidence !== rollEvidence(check) ||
+      !check.threatConfirmed ||
+      check.criticalSuccess ||
+      check.criticalFailure ||
+      check.resolved ||
+      check.superseded
+    )
+      throw Error(loc`This character's critical request changed. Review its current card before asking again.`);
+    if (criticalReviews.has(message.uuid)) return criticalReviews.get(message.uuid);
+    const work = (async () => {
+      try {
+        const result = await actor.activateCritical(message);
+        if (message.flags.spycraft2.criticalRequest?.id === request.id)
+          await message.update({
+            "flags.spycraft2.criticalRequest.state": result ? "complete" : "cancelled",
+            "flags.spycraft2.criticalRequest.decidedBy": game.user.id
+          });
+        return !!result;
+      } catch (error) {
+        if (message.flags.spycraft2.criticalRequest?.id === request.id)
+          await message.update({
+            "flags.spycraft2.criticalRequest.state": "failed",
+            "flags.spycraft2.criticalRequest.reason": error.message
+          });
+        throw error;
+      } finally {
+        criticalReviews.delete(message.uuid);
+      }
+    })();
+    criticalReviews.set(message.uuid, work);
+    return work;
+  }
+});
+
+export function playerCriticalControls({ actor, check, message, user }) {
+  if (
+    user?.isGM ||
+    actor?.type !== "agent" ||
+    !actor.isOwner ||
+    !message.isAuthor ||
+    !Number.isFinite(check.rawTotal) ||
+    !check.threatConfirmed ||
+    check.errorConfirmed ||
+    check.criticalSuccess ||
+    check.criticalFailure ||
+    check.criticalDeclined ||
+    check.resolved ||
+    check.superseded ||
+    check.npcDefensePending
+  )
+    return null;
+  try {
+    assertDamageNotStarted(actor, message, { allowCover: true });
+  } catch {
+    return null;
+  }
+  const reason = criticalWaiting(check)
+    ? loc`The GC is reviewing this critical. No dice are spent until it is approved.`
+    : !gcAvailable()
+      ? loc`No GC is connected. Ask again when the GC joins.`
+      : criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
+          message,
+          periods: actor.usagePeriods
+        });
+  return [
+    {
+      label:
+        check.checkKind === "attack"
+          ? loc`Ask GC to activate critical hit…`
+          : loc`Ask GC to activate critical success…`,
+      placement: "card",
+      ...(!reason && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
+      ...(reason ? { disabled: reason } : {}),
+      run: () => requestCriticalReview(message, actor)
+    }
+  ];
+}
+
+export function opponentCriticalPayer(check, user = globalThis.game?.user) {
+  if (!check?.errorConfirmed || check.criticalFailure || check.resolved || check.superseded) return null;
+  const targetUuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;
+  if (!targetUuid) return null;
+  const payer = globalThis.fromUuidSync?.(targetUuid);
+  return payer?.type === "agent" && payer.testUserPermission?.(user, "OWNER") ? payer : null;
+}
+
+async function requestActors(data, user) {
+  const message = await fromUuid(data.messageUuid),
+    check = message?.flags?.spycraft2;
+  const actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+  const payer = opponentCriticalPayer(check, user);
+  if (actor?.type !== "npc" || !payer || payer.uuid !== data.payerUuid)
+    throw new Error(loc`This NPC's error is no longer waiting for an opponent to activate it.`);
+  return { actor, payer, message };
+}
+
+registerRelay("opponentCritical", {
+  async describe(data, user) {
+    const { actor, payer } = await requestActors(data, user);
+    return loc`${esc(payer.name)} asks to activate ${esc(actor.name)}'s critical miss using their own action dice. Choose the effect and review the cost.`;
+  },
+  async run(data, user) {
+    const { actor, payer, message } = await requestActors(data, user);
+    return actor.activateCritical(message, { preferredPayerUuid: payer.uuid });
+  }
+});
+
+export function opponentCriticalControls({ actor, check, message, user }) {
+  if (user?.isGM || actor?.type !== "npc") return [];
+  const payer = opponentCriticalPayer(check, user);
+  if (!payer) return [];
+  return [
+    {
+      label: loc`Ask the GC to activate this critical miss…`,
+      placement: "card",
+      key: "opponentCritical",
+      ...(gcAvailable() ? {} : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
+      run: () => askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid })
+    }
+  ];
+}

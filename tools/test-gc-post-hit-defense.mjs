@@ -28,6 +28,121 @@ const check = (total = 18) => ({
   error: 1,
   attackContext: {}
 });
+
+test("quick attacks wait for the owning player's Defense and then reuse its checked figure", async () => {
+  const ctx = appContext(),
+    { resolveQuickAttack } = await import("../module/apps/damage-application.mjs");
+  ctx.attacker.type = "npc";
+  ctx.npc.type = "agent";
+  ctx.npc.statuses.clear();
+  ctx.npc.testUserPermission = () => true;
+  game.users = [{ id: "player", active: true, isGM: false }];
+  ctx.attack.flags.spycraft2.attackContext.targetActorUuid = ctx.npc.uuid;
+  await resolveQuickAttack(ctx.attack);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.defenseResponsePending.state, "waiting");
+  ctx.attack.flags.spycraft2.incomingDefense = { targetUuid: ctx.npc.uuid, total: 20, cover: 0 };
+  await resolveQuickAttack(ctx.attack);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution.defense, 20);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution.hit, false);
+});
+
+test("default Resolve uses a hidden opponent's checked Defense rather than its sheet value", async () => {
+  const ctx = appContext(),
+    { resolveAttack } = await import("../module/apps/damage-application.mjs");
+  ctx.npc.type = "agent";
+  ctx.npc.isOwner = false;
+  game.user = { id: "attacker-player", isGM: false };
+  ctx.npc.statuses.clear();
+  ctx.attack.flags.spycraft2.attackContext.targetActorUuid = ctx.npc.uuid;
+  ctx.attack.flags.spycraft2.incomingDefense = { targetUuid: ctx.npc.uuid, total: 20, cover: 0 };
+  const result = await resolveAttack(ctx.attack);
+  assert.equal(result.defense, 20);
+  assert.equal(result.hit, false);
+  assert.equal(result.defenseHidden, true);
+});
+
+test("GC hand-set notes retain the map value shown at opening and ignore unedited cover after movement", async () => {
+  const { resolveAttack } = await import("../module/apps/damage-application.mjs"),
+    { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const input = systemDialog.input;
+  try {
+    for (const edited of ["", "1"]) {
+      const ctx = appContext();
+      ctx.npc.type = "agent";
+      ctx.npc.statuses.clear();
+      systemDialog.input = async () => ({
+        targetUuid: ctx.npc.uuid,
+        defense: "",
+        cover: "0",
+        coverLive: "1",
+        coverEdited: edited,
+        coverMap: "3"
+      });
+      const result = await resolveAttack(ctx.attack, { ask: true });
+      if (!edited) assert.equal(result.byHand, null);
+      else {
+        assert.equal(result.byHand.cover, true);
+        assert.equal(result.byHand.mapCoverLabel, "Three-quarters (3/4)");
+        assert.equal(result.byHand.coverLabel, "None");
+      }
+    }
+  } finally {
+    systemDialog.input = input;
+  }
+});
+
+test("repeated Resolve shares one cover question and cancellation permits a later attempt", async () => {
+  const ctx = appContext(),
+    { resolveAttack } = await import("../module/apps/damage-application.mjs"),
+    { systemDialog } = await import("../module/apps/dialog-theme.mjs"),
+    old = systemDialog.input;
+  ctx.npc.type = "agent";
+  ctx.attack.flags.spycraft2.weaponUuid = "Actor.attacker.Item.weapon";
+  let opened = 0,
+    release,
+    shown;
+  const ready = new Promise(resolve => (shown = resolve));
+  systemDialog.input = async () => {
+    opened++;
+    shown();
+    return new Promise(resolve => (release = resolve));
+  };
+  try {
+    const first = resolveAttack(ctx.attack, { targetUuid: ctx.npc.uuid, defense: 10, cover: 2 });
+    const repeated = resolveAttack(ctx.attack, { targetUuid: ctx.npc.uuid, defense: 10, cover: 2 });
+    assert.equal(first, repeated);
+    await ready;
+    assert.equal(opened, 1);
+    release(null);
+    assert.equal(await first, null);
+    systemDialog.input = async () => {
+      opened++;
+      return null;
+    };
+    assert.equal(await resolveAttack(ctx.attack, { targetUuid: ctx.npc.uuid, defense: 10, cover: 2 }), null);
+    assert.equal(opened, 2);
+  } finally {
+    systemDialog.input = old;
+  }
+});
+
+test("a reloaded player's pending cover request refuses a second dispatch and keeps waiting guidance", async () => {
+  const ctx = appContext(),
+    { resolveAttack } = await import("../module/apps/damage-application.mjs"),
+    { checkGuidance } = await import("../module/rolls/chat-guidance.mjs");
+  game.user.isGM = false;
+  const restored = JSON.parse(
+    JSON.stringify({
+      ...ctx.attack.flags.spycraft2,
+      coverRequest: { id: "pending-cover", state: "waiting", expiresAt: Date.now() + 60000 }
+    })
+  );
+  ctx.attack.flags.spycraft2 = restored;
+  assert.equal(await resolveAttack(ctx.attack), false);
+  assert.equal(checkGuidance(restored).title, "Waiting for the GC");
+  assert.match(checkGuidance(restored).note, /survives a reload/);
+});
 function start(c = check(), extra = {}) {
   const defense = 15,
     original = {

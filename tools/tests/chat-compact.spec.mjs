@@ -17,19 +17,22 @@ const card = `
     <div class="spycraft2 roll-controls"><button type="button" class="sc2-primary-action">Resolve vs Defense 11: hit</button></div>
   </li></ol>`;
 
-async function render(page, { codename = "", flavorExtra = "" } = {}) {
+async function render(
+  page,
+  { codename = "", flavorExtra = "", actorData = null, isAuthor = true, checkData = {} } = {}
+) {
   const html = card.replace("threat range 18–20.</span>", `threat range 18–20.${flavorExtra}</span>`);
   await page.setContent(`<style>${systemCss()}</style><div class="theme-light">${html}</div>`);
   await page.evaluate(
-    async ({ guidance, compact, codename }) => {
+    async ({ guidance, compact, codename, actorData, isAuthor, checkData }) => {
       window.game = {
         scenes: { get: () => null },
-        actors: { get: id => (id === "a1" ? { system: { codename } } : null) }
+        actors: { get: id => (id === "a1" ? (actorData ?? { system: { codename } }) : null) }
       };
       const message = {
-        isAuthor: true,
+        isAuthor,
         speaker: { actor: "a1" },
-        flags: { spycraft2: { checkKind: "attack", rawTotal: 21, actorUuid: "Actor.a1" } }
+        flags: { spycraft2: { checkKind: "attack", rawTotal: 21, actorUuid: "Actor.a1", ...checkData } }
       };
       const html = document.querySelector(".chat-message");
       (await import(guidance)).renderCheckGuidance(message, message.flags.spycraft2, html, { isGM: false });
@@ -40,7 +43,10 @@ async function render(page, { codename = "", flavorExtra = "" } = {}) {
     {
       guidance: uiModuleUrl("module/rolls/chat-guidance.mjs"),
       compact: uiModuleUrl("module/rolls/chat-compact.mjs"),
-      codename
+      codename,
+      actorData,
+      isAuthor,
+      checkData
     }
   );
 }
@@ -59,6 +65,9 @@ test("an attack card shows a short name and one header line, with the notes and 
   const hint = await page.getByRole("img", { name: /Spend any action dice first/ }).boundingBox();
   expect(Math.min(hint.width, hint.height)).toBeGreaterThanOrEqual(28);
   await expect(page.locator(".sc2-resolution-guide")).toHaveCount(0);
+  await expect(page.locator(".message-content > .sc2-leading-controls button")).toHaveText(
+    "Resolve vs Defense 11: hit"
+  );
   const details = page.locator(".sc2-card-details");
   await expect(details).toHaveCount(1);
   await expect(details.locator(".sc2-card-notes p")).toHaveText([
@@ -71,14 +80,65 @@ test("an attack card shows a short name and one header line, with the notes and 
   await expect(details.getByText("System:")).toBeVisible();
 });
 
+test("teammates see the settled outcome and the hand-set map comparison outside Details", async ({ page }) => {
+  await render(page, {
+    isAuthor: false,
+    checkData: {
+      successConfirmed: true,
+      attackResolution: {
+        hit: true,
+        byHand: { userName: "GC", cover: true, coverLabel: "One-half", mapCoverLabel: "None" }
+      }
+    }
+  });
+  await expect(page.locator(".sc2-guide-title")).toHaveText(/Hit/);
+  await expect(page.locator(".sc2-by-hand-note")).toBeVisible();
+  await expect(page.locator(".sc2-by-hand-note")).toContainText("Cover chosen: One-half; map showed None.");
+  await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
+});
+
+test("an attack card shows its net modifier and only a public checked Defense", async ({ page }) => {
+  await render(page, { checkData: { naturalDie: 15, attackResolution: { hit: true, defense: 14 } } });
+  await expect(page.locator(".sc2-attack-comparison")).toHaveText("Attack modifier +6 · Defense 14");
+  await render(page, {
+    checkData: { naturalDie: 15, attackResolution: { hit: true, defense: 14, defenseHidden: true } }
+  });
+  await expect(page.locator(".sc2-attack-comparison")).toHaveText("Attack modifier +6");
+});
+
+test("a standard NPC without treacherous has no unusable attack threat stamp", async ({ page }) => {
+  await render(page, {
+    actorData: {
+      type: "npc",
+      isOwner: true,
+      system: { npcType: "standard", npcProfile: { enabled: true, qualities: [] } }
+    },
+    flavorExtra: '<br><span class="spycraft2-threat">Threat: if it hits, a critical hit can be activated.</span>'
+  });
+  await expect(page.locator(".sc2-card-mark")).toHaveCount(0);
+  await expect(page.locator(".sc2-card-notes")).toContainText("Threat:");
+});
+
 test("the header uses the code name when the agent has one", async ({ page }) => {
   await render(page, { codename: "Rook" });
   await expect(page.locator(".message-sender")).toHaveText("Rook");
 });
 
-test("an error stays on the header line as a stamp, and opens Details", async ({ page }) => {
+test("an error stays on the header line as a short stamp, with Details closed", async ({ page }) => {
   await render(page, { flavorExtra: '<br>Missed.<br><span class="spycraft2-error">Error.</span>' });
   await expect(page.locator(".flavor-text .sc2-card-mark")).toHaveText("Error");
   await expect(page.locator(".flavor-text .sc2-card-mark")).toHaveClass(/spycraft2-error/);
-  await expect(page.locator(".sc2-card-details")).toHaveAttribute("open", "");
+  await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
+});
+
+test("a conditional error explanation stays behind Details instead of becoming a sentence-long stamp", async ({
+  page
+}) => {
+  await render(page, {
+    flavorExtra:
+      '<br><span class="spycraft2-error">Error: if it misses, the other side can make it a critical miss.</span>'
+  });
+  await expect(page.locator(".sc2-card-mark")).toHaveText("Error");
+  await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
+  await expect(page.locator(".sc2-card-notes")).toContainText("if it misses");
 });

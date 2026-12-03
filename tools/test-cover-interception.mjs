@@ -52,6 +52,31 @@ const row = (index, result = "penetrated", originalDamage = 10, remainingDamage 
 });
 const plan = (b, rows) => coverInterceptionPlan(b, rows, { id: "cover-review", confirmed: true });
 
+test("a checked numeric cover bonus survives save review without being rebuilt from its grade", () => {
+  const c = attack(18, { action: "burst" });
+  const b = coverInterceptionBasis(c, {
+    attackUuid: "ChatMessage.attack",
+    targetUuid: "Actor.target",
+    baseDefense: 12,
+    grade: 3,
+    coverBonus: 2
+  });
+  assert.equal(b.coveredDefense, 14);
+  assert.equal(b.potentialHits, 2);
+  assert.equal(b.directHits, 1);
+  const record = plan(b, [row(1, "direct", 10, 10), row(2, "penetrated", 12, 4)]);
+  assert.deepEqual(
+    coveredAttackOutcome(record).damage.map(row => [row.amount, row.direct]),
+    [
+      [10, true],
+      [4, false]
+    ]
+  );
+  const boosted = coveredAttackOutcome(record, { defense: 13 });
+  assert.equal(boosted.damage[0].direct, true);
+  assert.equal(record.basis.coverBonus, 2);
+});
+
 test("cover delivery uses original per-shot amounts and final NPC Defense without passing cover criticals through", () => {
   const c = attack(23, { action: "burst" }),
     b = basis(c, 4);

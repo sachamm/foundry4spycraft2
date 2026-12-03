@@ -287,6 +287,8 @@ export class WeaponData extends GearData {
       grantFinesse: new BooleanField(),
       destroyed: new BooleanField(),
       destroyedByRoll: str(),
+      errorState: str(),
+      errorStateByRoll: str(),
       damage: str("1d6"),
       error: int(1, { min: 0, max: 20 }),
       threat: int(20, { min: 0, max: 20 }),

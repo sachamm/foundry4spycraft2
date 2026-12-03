@@ -1,3 +1,4 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import {
   beginNpcHitDefense,
   npcHitDefenseOutcome,
@@ -285,7 +286,7 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
           unresolvedDelivery(live.npc, attack.uuid)
         )
           throw Error(loc`Undo any paid Defense dice before returning this attack for correction.`);
-        await attack.update({ "flags.spycraft2.-=npcDefensePending": null });
+        await attack.update({ ...Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]) });
         return null;
       },
       { messages: [attack] }

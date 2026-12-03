@@ -78,3 +78,26 @@ test("a pressed button keeps keyboard focus across a redraw, on the same row", a
   await redraw(page, part(12, "Vector"));
   await expect(page.locator('[data-item-id="b"] button')).toBeFocused();
 });
+
+test("a condition redraw retains unkeyed disclosures and their focused summary", async ({ page }) => {
+  await page.setContent(
+    "<section><details><summary>Condition tools</summary><button>Set condition</button></details><details><summary>Reference</summary><p>Reference text</p></details></section>"
+  );
+  await page.getByText("Condition tools", { exact: true }).click();
+  await page.getByText("Condition tools", { exact: true }).focus();
+  await page.evaluate(async url => {
+    const { KeepPlace } = await import(url);
+    const Sheet = KeepPlace(class {}),
+      sheet = new Sheet(),
+      prior = document.querySelector("section"),
+      fresh = prior.cloneNode(true);
+    fresh.querySelector("details").open = false;
+    const state = {};
+    sheet._preSyncPartState("main", fresh, prior, state);
+    prior.replaceWith(fresh);
+    sheet._syncPartState("main", fresh, prior, state);
+  }, url);
+  await expect(page.locator("details").first()).toHaveAttribute("open");
+  await expect(page.getByText("Condition tools", { exact: true })).toBeFocused();
+  await expect(page.locator("details").last()).not.toHaveAttribute("open");
+});

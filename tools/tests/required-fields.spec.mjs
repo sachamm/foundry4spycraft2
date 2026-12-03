@@ -9,6 +9,53 @@ const requestDialog = `<dialog open class="spycraft2 sc2-dialog"><form><div clas
   <label><input type="checkbox" name="homeTurf" /> Within my home turf</label>
   </div><footer class="form-footer"><button type="button" data-action="ok">Roll</button></footer></form></dialog>`;
 
+test("conditional text requirements follow choices, retain entries and start focus on the missing field", async ({
+  page
+}) => {
+  await page.setContent(`<button id="outside">Outside</button><dialog open class="sc2-dialog"><form>
+    <label><input type="checkbox" name="weaponWork" checked>Weapon work</label>
+    <details><summary>Target</summary><label>Model <input name="model" data-sc2-required-when="weaponWork=on"></label></details>
+    <footer class="form-footer"><button data-action="ok" autofocus>Roll</button><button type="button" data-action="cancel">Cancel</button></footer>
+    </form></dialog>`);
+  await page.evaluate(async url => {
+    const { themeSystemDialog } = await import(url);
+    window.tooltipDismissed = 0;
+    window.game = { tooltip: { deactivate: () => window.tooltipDismissed++ } };
+    themeSystemDialog({ element: document.querySelector("dialog") });
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  const field = page.locator('[name="model"]');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveJSProperty("required", true);
+  await expect(page.getByText("Model (required)", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.tooltipDismissed)).toBe(1);
+  await field.fill("Carbine");
+  await page.locator('[name="weaponWork"]').uncheck();
+  await expect(field).toHaveJSProperty("required", false);
+  await expect(field).toHaveValue("Carbine");
+  await expect(page.locator(".sc2-required-tag")).toBeHidden();
+  await page.locator('[name="weaponWork"]').check();
+  await expect(field).toHaveJSProperty("required", true);
+});
+
+test("Tab and Shift+Tab stay in a Yes/No dialog", async ({ page }) => {
+  await page.setContent(
+    `<button>Outside</button><dialog open><form><footer><button autofocus>Yes</button><button>No</button></footer></form></dialog><button>Behind</button>`
+  );
+  await page.evaluate(async url => {
+    const { focusWithinDialog } = await import(url);
+    focusWithinDialog(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  const yes = page.getByRole("button", { name: "Yes", exact: true }),
+    no = page.getByRole("button", { name: "No", exact: true });
+  await expect(yes).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(no).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(yes).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(no).toBeFocused();
+});
+
 test("required boxes open ticked and say so; a required field is tagged and outlined", async ({ page }) => {
   await page.setContent(requestDialog);
   await page.evaluate(async url => {

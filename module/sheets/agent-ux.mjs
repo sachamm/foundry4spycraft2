@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
+import { conditionStampSpec } from "../rules/condition-stamps.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -130,7 +132,7 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
       : "";
     const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
     const blocked = !open && classOpen && index > classAt;
-    const done = !open && !!step.tab && !blocked;
+    const done = !open && !blocked;
     return {
       key: step.key,
       number: index + 1,
@@ -140,6 +142,13 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
       error,
       overLabel,
       fixLabel,
+      badgeLabel: open?.over
+        ? loc`Over ${open.over}`
+        : open?.fixes === 1
+          ? loc`1 fix`
+          : open?.fixes
+            ? loc`${open.fixes} fixes`
+            : "",
       done,
       blocked,
       // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
@@ -203,7 +212,7 @@ export function combatToolVisibility(system = {}, stances = {}, { showAll = fals
 }
 
 /** Reveal the actual build field, including any collapsed ancestors, after navigation. */
-export function focusSetupTask(element, { tab, order, field: named } = {}) {
+export function focusSetupTask(element, { tab, order, field: named, skillLevel } = {}) {
   // A pane is the part of a tab that one build step works in; a tab without panes is its own pane.
   const section = element.querySelector(`[data-pane="${tab}"]`) ?? element.querySelector(`section[data-tab="${tab}"]`);
   if (!section) return;
@@ -246,16 +255,24 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   };
   // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
   const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
-  const exact = focusGroup
-    ? focusGroup === "generic"
-      ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
-        section.querySelector('[name="professionText"]:not([disabled])'))
-      : section.querySelector(
-          `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
-        )
-    : named
-      ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
-      : null;
+  const exact = String(named ?? "").startsWith("removeFeat:")
+    ? section.querySelector(`[data-item-id="${CSS.escape(named.slice(11))}"] [data-action="itemDelete"]`)
+    : named === "charismaPicks"
+      ? section.querySelector('[name^="system.gearPickLosses."]')
+      : focusGroup
+        ? focusGroup === "profession"
+          ? section.querySelector('[name="professionText"]:not([disabled])')
+          : focusGroup === "generic"
+            ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
+              section.querySelector('[name="professionText"]:not([disabled])'))
+            : section.querySelector(
+                `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
+              )
+        : String(named ?? "").startsWith("forte:")
+          ? section.querySelector('[data-action="addRow"][data-list="skillFortes"]')
+          : named
+            ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
+            : null;
   const candidates = exact
     ? [exact]
     : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
@@ -264,11 +281,26 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   // An empty choice or an empty text field is where the step still needs an answer.
   // Skill points go first where they still buy a rank: a class skill with room, then any skill with room.
   const room = control => control.dataset?.full !== "true";
-  const skillField =
-    tab === "skills" && !exact
-      ? (candidates.find(control => room(control) && control.closest?.("tr")?.classList.contains("class-at-level")) ??
-        candidates.find(room))
-      : null;
+  let skillField = null;
+  if (tab === "skills" && !exact) {
+    const eligible = candidates
+      .filter(room)
+      .sort(
+        (a, b) =>
+          Number(!!b.closest?.("tr")?.classList.contains("class-at-level")) -
+          Number(!!a.closest?.("tr")?.classList.contains("class-at-level"))
+      );
+    const level = String(skillLevel ?? element.dataset.sc2SkillLevel ?? "");
+    const previous =
+      element.dataset.sc2LastSkillLevel === level
+        ? eligible.findIndex(control => control.name === element.dataset.sc2NextSkill)
+        : -1;
+    skillField = eligible[(previous + 1) % eligible.length] ?? null;
+    if (skillField) {
+      element.dataset.sc2LastSkillLevel = level;
+      element.dataset.sc2NextSkill = skillField.name;
+    }
+  }
   const field =
     skillField ??
     candidates.find(control => control.tagName === "SELECT" && !control.value) ??
@@ -284,7 +316,7 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   for (let parent = field.parentElement; parent && parent !== section; parent = parent.parentElement) {
     if (parent.tagName === "DETAILS") parent.open = true;
   }
-  field.scrollIntoView({ block: "nearest" });
+  field.scrollIntoView({ block: "center" });
   field.focus({ preventScroll: true });
   // A number already in the field is selected, so typing replaces it (a 1 typed before a 0 is not 10).
   if (field.tagName === "INPUT" && ["number", "text", ""].includes(field.type ?? "")) field.select?.();
@@ -339,7 +371,17 @@ export function conditionStamps(system = {}) {
   return activeConditionLabels(system).map(raw => {
     const label = raw === "Flat Footed" ? "Flat-footed" : raw;
     const kind = raw.startsWith("Shaken") ? "shaken" : CONDITION_KINDS[raw];
-    return { label, tip: kind ? CONDITION_NOTES[kind]() : "" };
+    const spec = conditionStampSpec(label);
+    return {
+      label,
+      tip: kind
+        ? CONDITION_NOTES[kind]()
+        : ["Fatigued", "Exhausted"].includes(label)
+          ? loc`Fatigue can reduce Strength and Dexterity; their breakdowns show which penalties apply.`
+          : loc`Review its duration and effects at the table; clear the condition when it ends.`,
+      condition: spec?.id ?? null,
+      clearLabel: spec ? loc`Clear ${label}` : null
+    };
   });
 }
 
@@ -405,6 +447,86 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  element.dataset.sc2SkillLevel = String(context.skillLevel ?? "");
+  for (const field of element.querySelectorAll("[data-sc2-build-error]")) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-description");
+    delete field.dataset.sc2BuildError;
+  }
+  const errors = new Map();
+  const validationTasks = [
+    ...(context.system?.todo ?? []),
+    ...(context.system?.skillPurchaseIssues ?? [])
+      .filter(issue => issue.skill)
+      .map(issue => ({ error: true, skillLevel: issue.level, field: `skillpts.${issue.skill}`, text: issue.message }))
+  ];
+  for (const task of validationTasks) {
+    if (!task.error || (task.skillLevel && task.skillLevel !== context.skillLevel)) continue;
+    const fields = task.field
+      ? [...element.querySelectorAll(`[name="${CSS.escape(task.field)}"]`)]
+      : task.order === 9
+        ? [...element.querySelectorAll('[name^="system.abilities."][name$=".base"]')]
+        : [];
+    for (const field of fields) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-description", task.text);
+      field.dataset.sc2BuildError = "true";
+      errors.set(task.text, true);
+    }
+  }
+  const freshErrors = [...errors.keys()].filter(text => !state._validationMessages?.has(text));
+  state._validationMessages = new Set(errors.keys());
+  if (context.editMode && freshErrors.length) announce(freshErrors.slice(0, 3).join(" "));
+  if (!element.dataset.sc2ColumnTab) {
+    element.dataset.sc2ColumnTab = "true";
+    element.addEventListener("keydown", event => {
+      if (
+        event.key !== "Tab" ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.defaultPrevented ||
+        !element.classList.contains("edit-mode")
+      )
+        return;
+      const table = event.target.closest?.("table.abilities, table.skills-table, table.profs");
+      if (!table) return;
+      const visible = control => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0;
+      const selector = "input, select, textarea, button, a[href], [tabindex]";
+      const fields = [...table.querySelectorAll(selector)].filter(
+        control => control.closest("table") === table && visible(control)
+      );
+      const column = control =>
+        /^(skillpts\.|system\.abilities\.[^.]+\.base$)/.test(control.name ?? "")
+          ? -1
+          : /\.misc$/.test(control.name ?? "") || control.dataset.action === "grantMisc"
+            ? 100
+            : (control.closest("td, th")?.cellIndex ?? 0);
+      fields.sort((a, b) => column(a) - column(b));
+      const at = fields.indexOf(event.target);
+      if (at < 0) return;
+      let next = fields[at + (event.shiftKey ? -1 : 1)];
+      if (!next) {
+        const outside = [...element.ownerDocument.querySelectorAll(selector)].filter(
+          control =>
+            !table.contains(control) &&
+            visible(control) &&
+            table.compareDocumentPosition(control) & (event.shiftKey ? 2 : 4)
+        );
+        next = event.shiftKey ? outside.at(-1) : outside[0];
+      }
+      if (next) {
+        event.preventDefault();
+        next.focus();
+        next.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+  const next = element.querySelector(".sc2-next-setup button");
+  if (next)
+    (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+      if (next.isConnected && next.scrollHeight > next.clientHeight) next.dataset.tooltip = next.textContent.trim();
+    });
   state._open ??= {};
   state._forced ??= {};
   for (const details of element.querySelectorAll("details[data-key]")) {
@@ -419,6 +541,7 @@ export function enhanceAgentSheet(element, context, state) {
     if (!details.dataset.sc2Remembered) {
       details.dataset.sc2Remembered = "true";
       details.addEventListener("toggle", () => {
+        if (!details.isConnected) return;
         state._open[details.dataset.key] = details.open;
       });
     }

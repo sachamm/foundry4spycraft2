@@ -193,6 +193,7 @@ export function watchAgreements(dialog) {
       statements,
       user,
       actor: actorChosenIn(element) ?? actorForOpener(dialog._sc2Opener),
+      sourceMessageId: dialog._sc2Opener?.closest?.("[data-message-id]")?.dataset?.messageId ?? "",
       // A GC's own tools and a secret check stay between the GC and whoever took it.
       private: user?.isGM === true || !!element.querySelector?.('input[name="secret"]:checked')
     });
@@ -285,8 +286,16 @@ function awaitOutcome(record) {
   });
   // A step that changes a card already in the chat (a critical activated on its attack card) is shown there.
   const updateId = globalThis.Hooks?.on?.("updateChatMessage", (message, changed, options, userId) => {
-    if (userId === globalThis.game?.user?.id && message?.flags?.spycraft2 && !changed?.flags?.spycraft2?.agreedAtTable)
+    if (
+      record.sourceMessageId &&
+      message?.id === record.sourceMessageId &&
+      userId === globalThis.game?.user?.id &&
+      message?.flags?.spycraft2 &&
+      !changed?.flags?.spycraft2?.agreedAtTable
+    ) {
       carded = true;
+      card ??= message;
+    }
   });
   const settle = () => {
     if (!stillAsking()) return finish(true);

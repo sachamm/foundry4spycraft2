@@ -32,7 +32,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
         globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
         card.scrollIntoView?.({ block: "nearest" });
         step.focus({ preventScroll: true });
-        ui.notifications.info(loc`The save is rolled: settle it on its card.`);
+        ui.notifications.info(loc`The save is rolled: confirm it on its card.`);
         return existing;
       }
     }
@@ -51,7 +51,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
   if (input.confirmed !== true) {
     const esc = foundry.utils.escapeHTML;
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Resolve next damage save` },
+      window: { title: loc`Roll save` },
       rejectClose: false,
       content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`}</label><p>${loc`The recorded DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`}</p></div>`
     });
@@ -103,7 +103,6 @@ export async function rollPendingDamageSave(actor, options = {}) {
       throw new Error(loc`The save has no matching damage-event receipt.`);
     if (!actor.isOwner || !same(damageLedgerSnapshot(actor), expected))
       throw new Error(loc`The damage event changed after the save was posted. Preserve that result for review.`);
-    if (root.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret save.`);
     const updated = { ...record, saveMessageId: root.id, saveReceiptId: root.flags.spycraft2.damageSave.receiptId };
     try {
       await actor.update({ ["flags.spycraft2.damageEvents." + record.id]: updated });
@@ -112,6 +111,10 @@ export async function rollPendingDamageSave(actor, options = {}) {
     }
     if (!same(actor.flags?.spycraft2?.damageEvents?.[record.id], updated))
       throw new Error(loc`Review the posted save and its event binding before retrying.`);
+    if (root.blind && !game.user.isGM) {
+      globalThis.ui?.notifications?.info?.(loc`The secret save is with the GC. Its damage event remains linked.`);
+      return root;
+    }
     return currentDamageSaveMessage(actor, updated, game.messages ?? []);
   });
 }

@@ -31,14 +31,21 @@ export const ACTION_COSTS = Object.freeze({
   standOff: "free"
 });
 
-/** Aim taken from the Your turn strip still stands in this fight (it lasts until the target moves, p.352). */
+/** Aim remains against its target until that target moves or the Aim is withdrawn (p.356). */
 export const aimMarked = (flag, combat, targetUuid = "") =>
   !!flag &&
   !!combat?.started &&
   flag.combatId === combat.id &&
-  // Taken this round or the last, and on the same target once an aimed attack has named one.
-  Number(combat.round) - Number(flag.round ?? combat.round) <= 1 &&
   (!flag.targetUuid || !targetUuid || flag.targetUuid === targetUuid);
+
+/** Refunding an Aim pip withdraws its benefit; earlier refunds move the remaining pip positions along. */
+export function aimAfterActionRefund(flag, { combatId, round, combatantUuid, index = null }) {
+  const origin = flag?.actionOrigin;
+  if (!flag || flag.combatId !== combatId || flag.round !== round || origin?.combatantUuid !== combatantUuid)
+    return flag;
+  if (index === null || (index >= origin.firstPip && index < origin.firstPip + origin.cost)) return null;
+  return index < origin.firstPip ? { ...flag, actionOrigin: { ...origin, firstPip: origin.firstPip - 1 } } : flag;
+}
 
 /** Fire actions that take the whole turn (pp.355–361). */
 const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiveFire"]);

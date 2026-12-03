@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { toolShedSource, toolShedPlan, toolShedKitState } from "../rules/tool-shed.mjs";
 import { attributeActionBlock } from "../rules/attributes.mjs";
 import { restraintActionBlock } from "../rules/restraints.mjs";
@@ -105,7 +106,7 @@ export async function useToolShed(actor, options = {}) {
           saved.epoch === plan.record.epoch &&
           saved.fingerprint === plan.record.fingerprint
         )
-          await actor.update({ ["system.classGearGrants.-=" + id]: null });
+          await actor.update({ ...Object.fromEntries([deletionEntry("system.classGearGrants." + id)]) });
         throw error;
       }
     },

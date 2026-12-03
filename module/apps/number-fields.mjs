@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 /**
  * Number boxes on the system's sheets and dialogs.
  *
@@ -73,7 +74,14 @@ export function installNumberFieldHooks(doc = globalThis.document) {
       const value = Number(box.value),
         min = box.min === "" ? -Infinity : Number(box.min),
         max = box.max === "" ? Infinity : Number(box.max);
-      if (!Number.isFinite(value) || (value >= min && value <= max)) return;
+      if (Number.isFinite(value) && value >= min && value <= max) {
+        if (box.dataset.sc2NumberError) {
+          box.removeAttribute("aria-invalid");
+          box.removeAttribute("aria-description");
+          delete box.dataset.sc2NumberError;
+        }
+        return;
+      }
       const name = box.getAttribute("aria-label") || box.closest("label")?.textContent?.trim() || "";
       const range =
         Number.isFinite(min) && Number.isFinite(max)
@@ -81,9 +89,14 @@ export function installNumberFieldHooks(doc = globalThis.document) {
           : Number.isFinite(max)
             ? `≤ ${max}`
             : `≥ ${min}`;
-      globalThis.ui?.notifications?.warn?.(
-        name ? loc`${name}: ${value} is outside ${range}.` : loc`${value} is outside ${range} for this box.`
-      );
+      const message = name
+        ? loc`${name}: ${value} is outside ${range}.`
+        : loc`${value} is outside ${range} for this box.`;
+      box.setAttribute("aria-invalid", "true");
+      box.setAttribute("aria-description", message);
+      box.dataset.sc2NumberError = "true";
+      globalThis.ui?.notifications?.warn?.(message);
+      announce(message);
     },
     true
   );

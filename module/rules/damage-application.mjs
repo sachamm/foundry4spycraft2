@@ -20,6 +20,16 @@ import { damageResistancePlan, subdualTypeSource } from "./resistances.mjs";
 const whole = value => Number.isSafeInteger(value) && value >= 0;
 const int = value => Math.trunc(Number(value) || 0);
 
+/** The target's checked total already includes its exact cover bonus. */
+export function checkedDefenseInput(check, targetUuid = check?.attackContext?.targetActorUuid) {
+  const reported = check?.incomingDefense;
+  if (!targetUuid || reported?.targetUuid !== targetUuid || !whole(reported.total)) return null;
+  const grade = reported.cover ?? 0;
+  const bonus = reported.coverBonus ?? grade * 2;
+  if (!whole(grade) || grade > 4 || !whole(bonus) || bonus > grade * 2 || reported.total < bonus) return null;
+  return { targetUuid, defense: reported.total - bonus, cover: grade, coverBonus: bonus };
+}
+
 /**
  * An attack result against a Defense: equal or higher hits. A natural 20 does not hit by itself and a natural 1
  * does not miss by itself (pp.329–330).
@@ -92,7 +102,17 @@ export function byHandText(check) {
   const by = check?.attackResolution?.byHand;
   if (!by) return "";
   const what = by.defense && by.cover ? loc`the Defense and the cover` : by.defense ? loc`the Defense` : loc`the cover`;
-  return loc`${by.userName} set ${what} by hand.`;
+  const detail = [
+    by.defense && Number.isSafeInteger(by.defenseValue) && !check.attackResolution.defenseHidden
+      ? loc`Defense ${by.defenseValue}.`
+      : "",
+    by.cover && by.coverLabel
+      ? loc`Cover chosen: ${by.coverLabel}; map showed ${by.mapCoverLabel || loc`Not measured`}.`
+      : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return [loc`${by.userName} set ${what} by hand.`, detail].filter(Boolean).join(" ");
 }
 function settledNote(check) {
   const r = check?.attackResolution;
@@ -323,6 +343,67 @@ export function drForAttack(system = {}, attackKind = "other", weaponProficiency
   const fromArmor = melee ? system.dr?.melee : system.dr?.other;
   if (whole(fromArmor)) return fromArmor + extra;
   return (whole(system.qualityEffects?.damageReduction) ? system.qualityEffects.damageReduction : 0) + extra;
+}
+
+/** The same total as application uses, with parts that add up even on a legacy actor. */
+export function damageReductionBreakdown(system = {}, attackKind = "other", proficiency = "") {
+  const total = drForAttack(system, attackKind, proficiency),
+    parts = [];
+  const components = system.damageReductionComponents;
+  if (components && ["natural", "class", "armorMelee", "armorOther"].every(key => whole(components[key]))) {
+    const armored = armorTrainingDRForAttack(
+      {
+        ...system,
+        damageReductionComponents: { ...components, natural: 0, feat: 0 }
+      },
+      attackKind
+    );
+    parts.push(
+      components.natural > armored
+        ? { label: loc`Natural protection`, value: components.natural }
+        : { label: loc`Armor and class protection, including armor training`, value: armored }
+    );
+    if (components.feat) {
+      const names = [
+        system.superiorCoverState?.dr ? loc`Superior Cover` : "",
+        system.activeFeatNames?.includes("Too Ugly to Die") ? loc`Too Ugly to Die` : "",
+        system.deathRideDR ? loc`Death Ride` : ""
+      ].filter(Boolean);
+      parts.push({ label: names.join(", ") || loc`Feats and temporary protection`, value: components.feat });
+    }
+    if (["unarmed", "meleeWeapon"].includes(attackKind) && system.notTheFaceDR)
+      parts.push({ label: loc`Not the Face`, value: system.notTheFaceDR });
+    const specialist = specialistDRIncrement(system, attackKind, proficiency);
+    if (specialist) parts.push({ label: loc`Foibles`, value: specialist });
+  }
+  const remainder = total - parts.reduce((sum, part) => sum + part.value, 0);
+  if (remainder || !parts.length) parts.push({ label: loc`Other protection`, value: remainder });
+  return { total, parts };
+}
+
+/** All five attack categories; the rail must not fall back to the pre-training armor columns. */
+export function damageReductionSummary(system = {}) {
+  const labels = {
+    unarmed: loc`Unarmed`,
+    meleeWeapon: loc`Melee`,
+    hurledWeapon: loc`Hurled`,
+    rangedWeapon: loc`Ranged`,
+    other: loc`Other`
+  };
+  const entries = Object.entries(labels).map(([kind, label]) => ({
+    kind,
+    label,
+    ...damageReductionBreakdown(system, kind)
+  }));
+  return {
+    byAttack: Object.fromEntries(entries.map(entry => [entry.kind, entry.total])),
+    tip: entries
+      .map(
+        entry =>
+          loc`${entry.label}: DR ${entry.total} (${entry.parts.map(part => loc`${part.label}: ${part.value}`).join("; ")})`
+      )
+      .join("\n")
+  };
 }
 
 /** Acid bypasses worn armor, not natural, class or independent feat protection (p.333). */

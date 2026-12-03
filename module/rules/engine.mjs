@@ -123,6 +123,7 @@ import {
   armorTotals,
   loadTotals,
   possessionBudget,
+  gearSourceKind,
   armorGrantStatus,
   bigStickStatus,
   bigStickMatches
@@ -599,7 +600,12 @@ function collectBonusSources(state) {
       const selected = resolveFeatChoices(i, sys, items, cfg, activeFeatIds);
       warnings.push(...selected.warnings);
       if (selected.pending.length)
-        todo.push({ order: 42, tab: "feats", text: `${i.name}: ${selected.pending.join("; ")}.` });
+        todo.push({
+          order: 42,
+          tab: "feats",
+          field: `item:${i.id}:system.choice`,
+          text: `${i.name}: ${selected.pending.join("; ")}.`
+        });
       featChoiceBonuses.set(i.id, selected.bonuses);
       linkedSkillPairs.push(
         ...selected.linkedSkills.map(skills => ({ skills, level: featAcquisitionLevel(i.system) }))
@@ -1548,8 +1554,15 @@ function deriveOtherBonuses(state) {
   sys.proficiencyTotals = proficiency.totals;
   sys.proficiencyPicks = proficiency.picks;
   warnings.push(...proficiency.warnings);
-  for (const text of proficiency.warnings)
-    state.todo.push({ order: 50, tab: "training", error: true, always: true, text });
+  for (const text of proficiency.warnings) {
+    const unpaid = Object.entries(proficiency.totals).find(
+      ([key, value]) => value.unpaid && text.includes(cfg.proficiencies[key].label)
+    );
+    const field = unpaid
+      ? `system.proficiencies.${unpaid[0]}.${unpaid[1].unpaidProficiency ? "proficient" : "forte"}`
+      : undefined;
+    state.todo.push({ order: 50, tab: "training", error: true, always: true, field, text });
+  }
   sys.weaponSpecialist = weaponSpecialist(sys, items, cfg);
 
   const small = sys.aging.small;
@@ -2281,7 +2294,18 @@ function deriveFeatSlots(state) {
     const text = loc`${overflow - slots.any} more feat(s) taken than available.`;
     warnings.push(text);
     // An overspend is a step to put right: it keeps the feats step open.
-    todo.push({ order: 40, tab: "feats", error: true, over: overflow - slots.any, always: true, text });
+    const newest = [...featItems]
+      .reverse()
+      .find(item => !item.system.granted && !["temporary", "virtual"].includes(item.system.featKind));
+    todo.push({
+      order: 40,
+      tab: "feats",
+      error: true,
+      over: overflow - slots.any,
+      always: true,
+      field: newest ? `removeFeat:${newest.id}` : undefined,
+      text
+    });
   }
   const unusedTree = Object.entries(trees)
     .filter(([, v]) => v.slots > v.spent + (v.lent ?? 0))
@@ -2301,7 +2325,10 @@ function deriveFeatSlots(state) {
       order: 41,
       tab: "feats",
       weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
-      browse: { type: "feat", originType: "" },
+      browse: {
+        type: "feat",
+        originType: Object.entries(trees).find(([, value]) => value.slots > value.spent)?.[0] ?? ""
+      },
       text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
     });
 }
@@ -2359,7 +2386,7 @@ function deriveProficiencies(state) {
   for (const text of focuses.warnings) todo.push({ order: 51, tab: "training", error: true, always: true, text });
   for (const entry of focuses.pending) {
     const pending = typeof entry === "string" ? { tab: "training", text: entry } : entry;
-    todo.push({ order: 51, tab: pending.tab, text: pending.text });
+    todo.push({ order: 51, ...pending });
   }
   const focusLeft = Object.entries(sys.focusPicks)
     .filter(([, value]) => value.remaining > 0)
@@ -2557,7 +2584,37 @@ function deriveWealthAndGear(state) {
       error: true,
       over: unfundedPossessions,
       tab: "gear",
-      text: loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+      text:
+        wealthTotal > 0
+          ? loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+          : loc`No Wealth is available for these unfunded Possessions. Remove an item or choose another permitted source.`
+    });
+  const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
+  for (const item of unclassified) {
+    const text = loc`${item.name}: choose its Possession, mission pick or purchase source before play.`;
+    warnings.push(text);
+    todo.push({
+      order: 61,
+      always: true,
+      error: true,
+      tab: "gear",
+      field: `item:${item.id}:system.possessionSource`,
+      text
+    });
+  }
+  const approvalPending = items.filter(
+    item => gearSourceKind(item) === "possession" && !item.system.possessionApproved
+  );
+  if (approvalPending.length)
+    todo.push({
+      order: 62,
+      always: true,
+      tab: "gear",
+      field: "gearApproval",
+      text:
+        approvalPending.length === 1
+          ? loc`1 Possession awaits GC approval. Request its approval.`
+          : loc`${approvalPending.length} Possessions await GC approval. Request their approval.`
     });
   if (allocated > wealthTotal) {
     warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
@@ -2636,10 +2693,11 @@ function deriveWealthAndGear(state) {
   sys.chaPicksOwed = penalty;
   const lost = sys.gearPickLosses ?? {};
   const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
-  if (lostTotal !== penalty)
-    warnings.push(
-      loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`
-    );
+  if (lostTotal !== penalty) {
+    const text = loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
+    warnings.push(text);
+    todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
+  }
   for (const key of GEAR) {
     const value = lost[key] ?? 0,
       name = gearName(key);
@@ -2687,7 +2745,13 @@ function deriveWealthAndGear(state) {
     const configuration = ammunitionConfiguration(item.system);
     if (item.id) sys.ammunitionConfigurations[item.id] = configuration;
     if (configuration.applicable && (configuration.requiresChoice || configuration.needsReview))
-      todo.push({ order: 43, always: true, tab: "gear", text: `${item.name}: ${configuration.reason}` });
+      todo.push({
+        order: 43,
+        always: true,
+        tab: "gear",
+        field: `item:${item.id}:system.ammoCodeChoice`,
+        text: `${item.name}: ${configuration.reason}`
+      });
   }
   sys.reserveCapacity = Math.max(0, abil.wis.mod) + (hasProcure(sys) && currentReserves(sys)?.procureAtIntel ? 2 : 0);
   const reserveEntries = items.filter(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.reserve);
@@ -2887,7 +2951,7 @@ function settlePrerequisites(state) {
     for (const other of [...usable, ...sys.virtualFeats.map(other => ({ system: other }))])
       trees[other.system.tree] = (trees[other.system.tree] ?? 0) + 1;
     const acquisition = featAcquisition(f, sys.featAcquisitionSources, items, { campaignEffects: sys.campaignEffects }),
-      historical = historicalFeatEligibility(f.system),
+      historical = historicalFeatEligibility(f.system, { currentLevel: level }),
       exempt = f.system.granted && f.system.featKind !== "temporary";
     const context = {
       ...prerequisiteContext(

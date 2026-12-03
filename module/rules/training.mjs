@@ -151,7 +151,12 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
           norm(canonical(row.focus)) === norm(grant.focus)
       );
       if (index >= 0) claimed.add(index);
-      else pending.push(loc`${grant.name}: choose its granted forte in ${grant.focus || "the granted focus"}.`);
+      else
+        pending.push({
+          tab: "training",
+          field: `forte:${key}:${grant.focus ?? ""}`,
+          text: loc`${grant.name}: choose its granted forte in ${grant.focus || "the granted focus"}.`
+        });
     }
     const unrestricted = Math.max(0, reservedFortes - grants.length);
     const otherEligible = fortes.filter(
@@ -173,7 +178,11 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
       genericSpent: general
     };
     if (unrestricted > otherEligible)
-      pending.push(loc`${key}: choose ${unrestricted - otherEligible} granted forte(s) relating to the granted focus.`);
+      pending.push({
+        tab: "training",
+        field: `forte:${key}:`,
+        text: loc`${key}: choose ${unrestricted - otherEligible} granted forte(s) relating to the granted focus.`
+      });
   }
   const unscopedUsed = genericUsed;
   picks.generic = {

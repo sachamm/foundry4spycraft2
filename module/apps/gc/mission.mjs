@@ -43,7 +43,7 @@ import { loc } from "../../i18n.mjs";
 import { withUndo, postUndo } from "../undo.mjs";
 import { standingStatus, liquidationCheck } from "../../rules/standing.mjs";
 import { startUsagePeriod } from "../../services/periods.mjs";
-import { gcDiceStatus, initializeGCDice } from "../../services/gc-dice.mjs";
+import { gcDiceStatus, initializeGCDice, playerAttendanceHint } from "../../services/gc-dice.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
@@ -246,7 +246,7 @@ export async function beginSession() {
     ok: loc`Begin session`,
     fields: [
       raw(`<ol>${lines.map(line => `<li>${esc(line)}</li>`).join("")}</ol>
-    <label>${loc`Player characters present`} <input type="number" name="present" min="1" value="${Math.max(1, players)}" /></label>
+    <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="present" min="1" value="${Math.max(1, players)}" /></label>
     <p class="hint" data-gc-dice-total aria-live="polite">${esc(gcDiceTotal(players, caliber))}</p>`)
     ],
     validate: values => (!(Number(values.present) >= 1) ? loc`At least one player character must be present.` : ""),

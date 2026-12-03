@@ -174,7 +174,7 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
     ["Flat-footed", "Dazed", "Shaken II"]
   );
   assert.match(stamps[0].tip, /Defense/);
-  assert.equal(stamps[1].tip, "");
+  assert.match(stamps[1].tip, /duration and effects/);
   assert.match(stamps[2].tip, /action dice/);
   // Positive Dexterity and dodge bonuses are lost; a penalty stays; Uncanny Dodge keeps what it protects.
   const defense = { total: 18, dexterity: 3, dodgeBonuses: 2, dodgeLost: 0 };
@@ -243,8 +243,8 @@ test("a creation step says over budget only for overspending, and names other pr
   assert.equal(step.fixLabel, "1 to fix");
   assert.equal(step.tip, "Contact 1: enter a name with 1–200 characters.");
   assert.equal(ready, false);
-  // Steps with nothing waiting read as done; the automatic step is never claimed as done.
+  // Derived values are automatic and complete once the earlier class step is available.
   assert.ok(steps.filter(s => s.key !== "interests" && !s.automatic).every(s => s.done));
-  assert.equal(steps.find(s => s.automatic).done, false);
+  assert.equal(steps.find(s => s.automatic).done, true);
   assert.equal(buildCreationTrack([]).ready, true);
 });

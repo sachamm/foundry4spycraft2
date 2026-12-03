@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Token drags and arrow-key movement share the Standard Move allowance and spend actions. The scene ruler shows
+  green movement within one allowance and yellow beyond it; free or forced movement remains available.
+- Attack, cover, critical, Ready, damage-save and Undo workflows retain their decisions and original results across
+  clients. DR-stopped criticals explain the bruising rule and the GC override while preserving the paid activation.
+- Character setup and gear approval keep required choices, remaining picks and approval status visible. Dialogs,
+  chat steps and sheet controls improve keyboard focus, announcements, NPC save breakdowns and touch targets.
+- Foundry 14 update deletions use native operators with compatibility fallback.
+
 ## 0.9.0 — 2026-12-01
 
 - Dialogs mark what an action cannot go ahead without. Required tick boxes (a Request's rapid communication and

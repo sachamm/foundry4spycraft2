@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   taskPressureAttemptPlan,
   taskPressureResultPlan,
@@ -47,7 +48,9 @@ async function hold(a, transaction, error) {
 }
 async function writeTask(a, id, value) {
   const patch =
-    value === null ? { ["system.analysisTasks.-=" + id]: null } : { ["system.analysisTasks." + id]: copy(value) };
+    value === null
+      ? { ...Object.fromEntries([deletionEntry("system.analysisTasks." + id)]) }
+      : { ["system.analysisTasks." + id]: copy(value) };
   try {
     await a.update(patch);
   } catch (e) {
@@ -206,7 +209,10 @@ export async function reviewAnalysisTaskSettlement(a, { keep, reason = "", confi
         ...(a.flags?.spycraft2?.analysisTaskReviews ?? []),
         { taskId: t.id, messageUuid: t.messageUuid, keep, reason: reason.trim(), at: game.time?.worldTime ?? 0 }
       ];
-      await a.update({ "flags.spycraft2.analysisTaskReviews": history, "flags.spycraft2.-=analysisTaskReview": null });
+      await a.update({
+        "flags.spycraft2.analysisTaskReviews": history,
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.analysisTaskReview")])
+      });
       if (a.flags?.spycraft2?.analysisTaskReview) throw new Error(loc`The review could not be cleared.`);
       delete game.spycraft2?.pendingAnalysisTasks?.[a.uuid];
       return { reviewed: true, kept: keep };

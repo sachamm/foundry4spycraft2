@@ -127,6 +127,29 @@ test("Table 5.4 choices follow the attack family and the final error range", () 
   assert.equal(criticalHitChoices({ checkKind: "attack" }).length, 7);
 });
 
+test("critical choices follow the recorded target and retain the full canonical table for validation", () => {
+  const original = globalThis.fromUuidSync;
+  let target;
+  globalThis.fromUuidSync = () => target;
+  const check = { checkKind: "attack", attackResolution: { targetUuid: "Actor.target", hit: true } };
+  const ids = data => criticalHitChoices(data, { targetOnly: true }).map(row => row.id);
+  try {
+    target = { type: "npc", system: { npcType: "standard" } };
+    assert.deepEqual(ids(check), ["hit.saves1", "hit.saves2", "hit.saves3", "hit.saves4"]);
+    target = { type: "agent", system: { vitality: { value: 5 } } };
+    assert.deepEqual(ids(check), ["hit.wounds", "hit.ouch"]);
+    target.system.vitality.value = 0;
+    assert.deepEqual(ids(check), ["hit.ouchAtZero"]);
+    assert.deepEqual(
+      ids({ ...check, coverAwaiting: { basis: { directHits: 0 }, criticalTarget: { characterType: "object" } } }),
+      ["hit.saves1", "hit.saves2", "hit.saves3", "hit.saves4"]
+    );
+    assert.equal(criticalHitChoices(check).length, 7);
+  } finally {
+    globalThis.fromUuidSync = original;
+  }
+});
+
 test("a ready-made choice sets the effect and base cost for its own result kind only", () => {
   const check = { checkKind: "attack", weaponProficiency: "unarmed", error: 2 };
   const [, , dazed] = criticalEffectChoices(check, "failure");

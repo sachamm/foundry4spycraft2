@@ -1,4 +1,6 @@
 import { classFeatureLevels } from "../rules/class-features.mjs";
+import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { currentDamageSaveMessage } from "../rules/damage-saves.mjs";
 /**
  * Other damage types and survival saves in play (pp.333–340, 349). The rules are in module/rules/damage-types.mjs;
  * saves go through the hazard save hook (module/apps/hazards.mjs), stress and subdual through the damage ledger.
@@ -703,10 +705,11 @@ async function sufferElectrical(actor, { amount, source, hitContext }) {
     "electrical"
   );
   if (!applied.net) return post(actor, [applied.line]);
-  const lines = [
-    applied.line,
-    loc`If that Fortitude save fails, use "Failed save" on the sheet: nauseated for 1d6 rounds and Initiative Count −${Math.floor(applied.net / 2)}.`
-  ];
+  const lines = [applied.line];
+  if (actor.type !== "npc" || npcIsSpecial(actor))
+    lines.push(
+      loc`A failed Fortitude save applies nausea and queues its electrical Initiative Count loss from the save's result.`
+    );
   if (actor.type === "npc" && !npcIsSpecial(actor)) {
     const stress = typedStress("electrical", applied.net);
     if (stress.points) lines.push(await sufferStress(actor, stress.points, DAMAGE_TYPE_LABELS.electrical));
@@ -1242,3 +1245,31 @@ const resolvers = {
   }
 };
 for (const [kind, resolve] of Object.entries(resolvers)) hazardSaveResolvers.set(kind, resolve);
+
+rollPipeline.register({
+  id: "damageSaveSettlement",
+  kinds: ["save"],
+  order: 9776,
+  chatControls({ actor, message, check, user }) {
+    if (!actor?.isOwner || !check.damageSave || !check.resolved || check.superseded || (message.blind && !user?.isGM))
+      return null;
+    const record = actor.flags?.spycraft2?.damageEvents?.[check.damageSave.eventId];
+    if (!record || !["pending", "settling"].includes(record.state)) return null;
+    try {
+      if (currentDamageSaveMessage(actor, record, game.messages ?? [])?.id !== message.id) return null;
+    } catch {
+      return null;
+    }
+    return [
+      {
+        label: loc`Apply save`,
+        emphasis: "primary",
+        placement: "card",
+        run: async () => {
+          const { settlePendingDamageSave } = await import("./damage-settlement.mjs");
+          return settlePendingDamageSave(actor, { eventId: record.id, messageId: message.id });
+        }
+      }
+    ];
+  }
+});

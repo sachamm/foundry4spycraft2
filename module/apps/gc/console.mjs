@@ -37,6 +37,9 @@ import {
   VIEWS,
   VIEW_SECTIONS,
   applyConsoleButtonTips,
+  pinConsoleTurnBar,
+  explainUnavailableControls,
+  consoleWindowPosition,
   consoleView,
   consoleSections,
   effectLabel,
@@ -61,6 +64,10 @@ import {
 import { loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
+import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+
+let lastCardFeedback = null;
+const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { AbstractSidebarTab } = foundry.applications.sidebar;
@@ -131,7 +138,7 @@ const stepLabel = (kind, name) =>
  */
 function actingCombatant(target) {
   const wanted = target?.dataset?.combatant,
-    now = game.combat?.started ? game.combat.combatant : null;
+    now = combat.actingCombatantFor(game.combat);
   if (!now) {
     ui.notifications.warn(loc`No combatant is acting now; nothing was done.`);
     return false;
@@ -179,7 +186,12 @@ export function hotbarTool(button) {
   );
   // A button that reads a field beside it (the quick Add) has nothing to read from the hotbar.
   if (button?.closest?.(".gc-quick-add")) return false;
-  return !!button?.dataset?.action && data.every(key => /^sc2|^search/.test(key)) && !button.disabled;
+  return (
+    !!button?.dataset?.action &&
+    data.every(key => /^sc2|^search/.test(key)) &&
+    !button.disabled &&
+    button.getAttribute?.("aria-disabled") !== "true"
+  );
 }
 
 /**
@@ -271,7 +283,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       previousTurn: guard(() => combat.stepBackTurn(game.combat)),
       nextTurn: guard(() => {
         if (!game.combat?.started) return game.combat?.startCombat();
-        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn() : null;
+        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn({ spycraft2Checked: true }) : null;
       }),
       consoleWindow: guard(() => openGCConsole({ window: true })),
       addComplication: guard(() => mission.addComplication()),
@@ -359,7 +371,6 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         );
         // The readied character acts now: the map, the Console and (for the GC's own characters) the sheet turn to it.
         if (result) {
-          await turn.openCombatant(game.combat, readied.id, { sheet: !readied.actor?.hasPlayerOwner });
           if (this) this._focusRow = readied.id;
         }
         return result;
@@ -486,6 +497,8 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
   _onRender(context, options) {
     super._onRender(context, options);
     applyConsoleButtonTips(this.element);
+    pinConsoleTurnBar(this.element);
+    explainUnavailableControls(this.element);
     // A tooltip left up from before the redraw would sit over whatever is drawn in its place.
     globalThis.game?.tooltip?.deactivate?.();
     // A tool that needs nothing but its own press can be dragged to the hotbar, where it becomes a macro.
@@ -888,6 +901,7 @@ export function consoleContext() {
       begun: !!dice.current,
       at: sessionAt
     },
+    cardFeedback: lastCardFeedback?.turn === feedbackTurn(combatNow) ? lastCardFeedback.text : "",
     // Each tooltip says what the button changes, then its key, so the shortcuts are learnt where they are used.
     tips: {
       nextTurn: withKey(loc`Ends this turn and moves to the next combatant`, "nextTurn"),
@@ -1055,7 +1069,7 @@ export function consoleContext() {
       expected: starting,
       formula:
         dice.current && Number.isSafeInteger(dice.playersPresent)
-          ? loc`${dice.playersPresent} players present + 2 × Caliber ${ROMAN[(Number(dice.caliber) || m.caliber) - 1] ?? m.caliber}`
+          ? loc`${dice.playersPresent} player characters present + 2 × Caliber ${ROMAN[(Number(dice.caliber) || m.caliber) - 1] ?? m.caliber}`
           : loc`${team.length} agents on the team + 2 × Caliber ${ROMAN[m.caliber - 1] ?? m.caliber}`,
       // Set up for another Caliber and untouched since: one line and the button that brings it in step.
       stale:
@@ -1210,8 +1224,22 @@ export function registerGCConsoleTab() {
     return speaker.token ? acting.tokenId === speaker.token : !!speaker.actor && acting.actorId === speaker.actor;
   };
   for (const hook of ["createChatMessage", "updateChatMessage", "deleteChatMessage"])
-    Hooks.on(hook, message => {
-      if (game.user?.isGM && game.combat?.started && aboutFight(message)) refreshSoon();
+    Hooks.on(hook, (message, changed) => {
+      if (!game.user?.isGM || !game.combat?.started || !aboutFight(message)) return;
+      if (
+        hook === "updateChatMessage" &&
+        [...Object.keys(changed ?? {}), ...Object.keys(changed?.flags?.spycraft2 ?? {})].some(key =>
+          key.includes("damageApplied")
+        )
+      ) {
+        const entry = appliedDamageEntries(message.flags?.spycraft2).at(-1);
+        if (entry)
+          lastCardFeedback = {
+            turn: feedbackTurn(game.combat),
+            text: loc`Applied ${entry.damage} damage to ${entry.name}.`
+          };
+      }
+      refreshSoon();
     });
   // The GC's own targets decide whom Apply damage names, so a change of target redraws during a fight.
   Hooks.on("targetToken", user => {
@@ -1261,8 +1289,15 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     const popout = (await instance.renderPopout()) ?? instance.popout;
     // A fresh window goes where this GC last left it.
     const kept = readSetting("gcConsolePosition", {});
-    if (opened && Number.isFinite(kept?.left) && Number.isFinite(kept?.top))
-      popout?.setPosition?.({ left: kept.left, top: kept.top, width: kept.width, height: kept.height });
+    const view = popout?.element?.ownerDocument?.defaultView ?? globalThis.window;
+    if (opened && view)
+      popout?.setPosition?.(
+        consoleWindowPosition(
+          { width: view.innerWidth, height: view.innerHeight },
+          kept,
+          view.document.querySelector("#sidebar")?.getBoundingClientRect?.().left
+        )
+      );
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();

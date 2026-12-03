@@ -40,18 +40,105 @@ The reports are kept outside the repository, in the project's `reviews/` folder 
 
 ## Where it stands
 
+**Consolidated 2026-12-02:** overlapping open reports now share a work item. All original backlog IDs and review sources are retained; use the first ID when referring to a merged item. Mixed reports keep their distinct requirements in the matching workflow, with cross-references from any remaining row. Merging a report does not mean it is fixed. Historical closed/parked notes, live checks and open decisions below are unchanged.
+
+**Integration, 2026-12-03:** the completed backlog fixes are integrated with the upstream 0.9.0 release. New requests B-409 through B-414 remain open: rulebook tooltip references, optional owner approval, limited-use ability coverage, imported focus normalization and the two Common Items browser tasks. Previously completed rows stay removed.
+
+**Native checks, 2026-12-03:** an isolated Foundry 14.370 world passed schema/package preparation and first-load sample imports.
+The native token ruler rendered the green/yellow Speed boundary and positioned distance/action labels. Native keyboard/dragging
+movement methods shared one allowance, charged a second half action when crossing Speed, and left free/forced movement uncharged.
+A separate owning player client moved and recorded the action with no GC connected (B-287). A one-round knockout remained through
+the round boundary and ended when its originating Count returned (B-391). A failed electrical Fortitude save applied nausea
+and knockout together and queued its Count loss in the native world (B-304/B-363). Boost Defense and Athletics/Climb kept
+invalid entries open with an inline reason; a conditional required field took initial focus and Tab stayed inside its
+native dialog (B-274/B-360/B-408/B-280). A cover request survived a separate player client reload; repeated Resolve on
+both clients kept one GC question, and cancelling it updated both clients (B-281). The owning player readied an action from
+the sheet; the Console trigger kept token selection, displayed the held half action and notified that player. Alt+1 opened
+the readied agent's attack; spending its held action resumed the interrupted combatant without another charge
+(B-295/B-306/B-343/B-385; the token-selection part of B-389). At 1366×768 the native Console kept Next turn visible
+while scrolling beyond Combat, its outer wrapper could not scroll, and an unavailable action remained keyboard reachable
+with its reason shown and its handler blocked (B-344/B-345). With Fatigued and stress/subdual meters visible, the Play
+rail fit its 634 px native viewport. The Skills table was 542 px inside its 548 px pane with 76 px above it, so B-348 was
+already fixed. Next setup kept a 72 px height across short and long choices; meters keep each total/threshold together
+and setup jumps center the field (B-347/B-348/B-405). Other live checks below remain outstanding.
+
 A second pass the same day went back through the 43 parked rows: six became Done (B-050, B-258, B-261, B-265, B-266, B-269), one Dropped (B-213), and B-191 and B-156 were partly built. The rest stay parked because they need a design from Sacha, a running world, artwork, or a measurement; each note says which.
 
-On 2026-11-28 every row was worked through: checked against the code, then built, dropped or parked. The tables
-below are empty and take new work. What happened to each old row is in
+On 2026-11-28 every then-open row was worked through: checked against the code, then built, dropped or parked.
+Later reviews repopulated the open tables below. What happened to each old row is in
 [Closed on 2026-11-28, with notes](#closed-on-2026-11-28-with-notes). A row marked Parked there is still a true
 statement about the system and says what would reopen it; bring one back into a table when its time comes. What is
-owed now is the [live checks](#live-checks-owed) and the [open decisions](#decisions-the-reviewers-left-open).
+owed now includes the new B-409 through B-414 requests below, the [live checks](#live-checks-owed) and the
+[open decisions](#decisions-the-reviewers-left-open).
+
+**Latest validation, 2026-12-03:** 4,994 Node cases and 349 browser checks passed. Engine fixtures, pack/data checks,
+native schemas, package replacement/restoration and RollTables passed. ESLint and formatting passed; Stylelint kept
+its existing 32 warnings with no errors. The rulebook copy scan found no matching prose runs. The new upstream requests
+B-409 through B-414 remain open below. Unreproduced and unspecified old findings are identified below;
+physical-device and spoken screen-reader acceptance remain manual release checks.
 
 ## P0: wrong results, lost data, double payment
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
+
+Native error and damage cards measured 290 px and 316 px with the main action first. Error Details stayed closed, NPC weapon removal offered Remove weapon / Keep weapon, and cancelling a critical explained that no dice were spent (B-351/B-357/B-395; the error-card part of B-370). Frozen cover damage now shows the amount reaching the target and offers no roll-changing controls.
+
+Native setup navigation focused Profession, extra focuses, the new granted-forte field, a contact row and the ammunition configuration choice (B-396/B-370; navigation parts of B-380/B-389). Setup brings its sheet in front of browsers, flexible focus lists accept commas, and Derived shows completion when Class is available.
+
+Critical dialogs restrict ready-made effects to the recorded target kind and show their final adjusted price, including target role and Shaken/Jinx where applicable. Native activation displayed 3 dice for a base-1 effect against a +2 role. An empty ordinary pool disables paid activation with a reason while preserving free effects and eligible bonus dice (B-335/B-374). The full Node suite passed 4,966 tests after the setup and compact-card changes.
+
+A native owning player requested a critical from a separate client. Only the GC received its effect/payment dialog; duplicate requests stayed on one question. Cancellation preserved the pool, while GC approval spent exactly one die and updated the player card. Direct player self-approval is refused, and the request records the deciding GC (B-320).
+
+Native Burst and Autofire damage advanced from hit 1 to hit 2, offered Apply, then offered no further damage. Cover review accepted the two counted original rolls rather than every fired shot, retained the checked +2 bonus for grade-3 cover, settled one target hit and allowed Finish. The earlier multi-shot report is no longer reproducible (B-294/B-319); numeric cover bonuses now survive review, damage ledgers and NPC Defense adjustments (part of B-356/B-372/B-382).
+
+Quick/mob attacks now wait for an owning player's checked Defense and leave interactive cover review on the card. A native two-client check posted two attacks without a cover prompt, coalesced repeated Defense clicks, visibly refused a late answer and resolved the valid answer against its checked 11. Mob advancement waits on unresolved cards and rejects changed turns. Default Resolve also reuses checked Defense for a hidden opponent, with a warning that a hidden miss ends boosting (B-356/B-372/B-382/B-369).
+
+Hand-set values now remain on the card face, including the selected cover and map comparison, for GC-authored and relayed resolutions. The opening map value and an explicit edit marker prevent later movement from creating a false hand-set note. Browser verification also showed a teammate's public Hit word and map comparison outside closed Details (B-376; the public-outcome part of B-338).
+
+A persistent polite live region now announces current attack totals/outcomes, damage, Initiative Count, conditions, resource changes and newly due saves. Turn/Ready notices, waiting-card catch-up, browser result counts and Ready to play transitions use the same region. GC-only checked-Defense delivery and settled attacks are deduplicated; secret cards stay silent for players. Native two-client verification confirmed hit, vitality and Prone announcements and a live region surviving a complete sheet redraw (B-338/B-377; cue parts of B-336/B-399).
+
+Attack dialogs now preview the net modifier in both the action button and a spoken status line. Native verification changed −1 to +2 after a +3 circumstance and cancelled without rolling. Attack cards show the net modifier and public Defense; hidden Defense stays hidden. Melee dialogs measure an already-selected token and show Reach or an explicit unavailable-map line. Unchanged defaults no longer count as configured circumstances, and known opponents precede allies (B-336/B-399).
+
+Builder tables now Tab down their primary columns before Misc, with normal exits and reverse navigation. Native checks confirmed Strength to Dexterity, Game terms opening from the agent sheet, and direct navigation to full category labels in a controlled Charisma-loss fixture. Reminder counts use the singular correctly; compact overspend badges retain full accessible explanations, and Lifestyle appearance explains its four affected skills (B-366/B-367/B-381; naming parts of B-349).
+
+Unclassified physical gear now blocks Gear completion; pending Possessions instead name the GC approval step. Charisma pick losses remain setup errors, and classes without Wealth receive a permitted-source remedy. Native two-client verification refused player self-approval, preserved pending gear on cancellation, approved selected items, and restored pending state with Undo. Fresh requests replace old item proofs, including after deleted test items. Add gear opened its selected name field and announced the new item; Remove contact remained hidden in Play (B-297/B-337/B-364/B-401/B-388/B-397).
+
+Feat Add and setup reminders now ask for the required feat or ammunition choice directly; cancelling keeps the reminder. Native Add offered only paid/granted Weapon Focus proficiencies, focused the choice and closed the browser after Save. Exhausted picks disappear under Qualified only, whose empty state explains the hidden matches; the full list disables Add with its reason. Bonus-slot navigation preserves its tree, changing sources resets the tree, and overspend navigation points to the newest feat’s Remove control. Unpaid proficiency reminders identify their exact checkbox; pistol/revolver search respects the recorded kind. All 4,983 Node tests and 341 browser tests passed (B-334/B-279/B-286/B-400/B-342/B-380; tree-filter part of B-387).
+
+Dialogs now share one focus-return handler, recording pointer openers even when Foundry does not focus their buttons. It restores replacement controls on the same card or row and stops repairing after the user moves on. Native cancellation returned to the skill, damage-card and active NPC Attack openers; contact removal focused the following row, and Wealth arrow keys kept their field. Item deletion chooses the adjacent visible row. Attribute overspending, purchase-time rank limits and rejected ranges mark affected controls and announce their reasons; corrected fields clear those markings. Focused checks passed 33 Node and 34 browser tests (B-284/B-341/B-340).
+
+Builder headings now name their section without its buttons, and previews omit a repeated introductory title while retaining the description. Browsers stagger within the viewport; Browse kits starts on kits. Repeated Next skills visits another eligible purchase field without forcing a rank into a class skill left at zero. Versatility excludes Talent-granted class skills, and Contact picks and Wealth allocation counters state what they count. Native Gear tables fit their 542 px pane, badges stayed within their tiles, and browser hover/selection preserved row heights. All 346 browser tests passed; the full Node run exposed one incomplete DOM fixture, repaired and rechecked with 64 affected tests (B-349/B-350/B-361/B-387).
+
+Damage entry now focuses its amount first. Sheet redraws preserve unnamed disclosures and their summary focus; the native Set condition workflow retained both after Foundry focused its content wrapper. Bruise-only critical adjudication explicitly reports its effect on the paid critical, and melee Resolve shows Reach or an unavailable-map explanation. Cover contact names the character as the protected target rather than the cover. Native Attack, Resolve, cover-contact, cover-save and player Defense dialogs fit 1366×768. Player Defense leads with its attack-specific total including mapped cover and offers attacker-source controls only for readable candidates. Focused verification passed 164 Node tests and the affected browser checks (B-362/B-386/B-389/B-406).
+
+Damage saves now use Roll save, Confirm save and Apply save consistently for their successive steps. A recorded DC offers only its valid confirmation outcome; the completed card applies the result directly and refreshes on ledger changes. Native verification confirmed and applied a save entirely from its card, then bound a separate owning player’s secret save on both clients before handing it to the GC. Unrelated card updates cannot suppress an action’s standalone agreement note. The Console’s cover step also distinguishes the cover name from the protected target. Pipeline registration/order, graph and focused save tests pass; all 348 browser tests passed (B-378/B-393; Console wording follow-up for B-389).
+
+Dead or destroyed targets now clear stale damage/attack steps and End-turn warnings. Cards refresh when death changes, preserve paid-critical history, and visibly explain that no dice were returned. Unconscious and dying characters remain valid damage targets. Native verification and 258 focused Node tests passed; all 348 browser tests passed (B-402).
+
+All remaining update deletions now use `deletionEntry`, migrated in resource/service, character-document, gear/class-app and combat/clock families. Legacy fallback results remain equal; the 4,989-test Node suite passed after the document migration, followed by 247 gear/class tests and 242 combat/clock tests. An AST guard prevents new deprecated update keys, and native Foundry verified whole-counter and nested-field deletion without changing unrelated values (FV1-09).
+
+NPC Damage saves and applied hazard saves now link their Undo notes to their original result cards. Undo visibly marks those cards while retaining the original roll and consumed hazard outcome. Damage-application recovery also retains the save link. Native Foundry verified NPC restoration, hazard restoration and refusal to replay a consumed hazard; 250 focused Node tests passed. B-407 retains only its sheet-line reproduction question.
+
+Native follow-up verified Mission draft keep/load/delete, team-check roll buttons, docked Console scroll retention (350 px before and after), and Joint Action ordering for its one round and restoration afterward. Native UI verified eight agent/NPC tooltip controls and four card kinds, NPC breakdown privacy on a player client, saved light themes, the hidden player clock, Alt+C and the minimized NPC title. This exposed missing NPC save breakdowns and missing graded-NPC Play save buttons; both are now provided with prepared totals and appropriate base labels. Focused tests passed 33 checks (B-255/B-030/B-050/B-191/B-258 and related live checks).
+
+The native one-GC lifecycle now verifies Start mission advancing an injury once, Begin session creating the correct GC pool, Next scene and End mission counting the played scenes, and the character-sheet XP settlement recording 100 XP while refusing a repeat. The GC spend dialog also showed its cost before cancellation. All 348 browser tests passed with the NPC save controls.
+
+Native card verification covered GC boost Undo restoring both the result and pool, Show the card outlining its source, and the actual right-click GC ruling menu retaining its reason. Blast containment and covering-body fields retained entered values. Under Bloodbath, Decline spent one action die and its Undo restored both the die and the card decision (B-037/B-246/B-265/B-263).
+
+Native two-client First Aid verified a medic treating another player's agent through GC Allow. The medic could not directly write the patient; healing and the card's patient mark were correct after approval. A player without Query users received the explicit permission remedy (RW-404–RW-408).
+
+Native vehicle checks deployed catalog statistics, assigned a driver, tracked travel and refueling, and opened the control-check dialog. A chase between two vehicle actors completed a full round and consumed fuel. Seduction, infiltration and hacking each completed strategy selection, opposed results, advantages and the next round through native dialogs. Advanced combinations remain outside this smoke pass.
+
+Native player controls verified Alt+E advancing an owned turn, including the idle-turn second-press safeguard. The own-turn controls fit 1366×768. With Chat hidden, a Resolve notice appeared once, a recorded hit produced one new Roll damage notice, and neither chat redraw nor opening Chat repeated the notices. Combat led both the docked and windowed Console (NP1-21/UX1-25/DC1-03/DC1-04).
+
+Triumph now passed its native targeted-witness flow and exposed a nested Undo case: the outer action restored the NPC but had not linked its generated Damage save. `withUndo` now collects only newly created saves by this user for characters the step actually changed, including completed effects before a later failure. Native Triumph Undo restored the track and marked the original save. Focused tests passed 252 checks, including old-card, other-author and other-character exclusions (B-266; B-407 Undo follow-up).
+
+Native cancellation checks verified Apply damage leaving health untouched and restoring focus to its card, plus Attack restoring focus to its sheet opener. The main controls used action names. A temporary runtime translation fixture appeared in the Apply button and recorded-result guidance, then was restored (B-248/RW-173).
+
+The native NPC sheet package controls verified that changing Threat Level alone retained the current loadout, previewed and applied the suggested package, and then restored the fixed loadout. This complements the native schema check covering package replacement and restoration for all 20 core templates.
+
+Native physical canvas checks verified a 40 ft. drag on a character with Speed 35: the ruler was green through 35 ft., yellow over the final 5 ft., and read 40 / 35 ft. and two move actions. Dropping charged two actions. The actual Token HUD selected Free / forced; a wall-blocked drag then retained a finite ruler, stopped at the wall, and charged no additional action. The normal movement test disabled the GC's unconstrained-movement override and restored the test world's preferences afterward (B-332; wall-ruler check 41).
 
 ## P1: running the game
 
@@ -65,58 +152,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-322 | An unconscious NPC's turn is offered as normal: two half actions, and Alt+1 opens its attack. Mark it as unable to act and offer to skip | XG26-04 | S | live |
-| B-323 | The sheet's damage reduction line and the reduction applied disagree, and the receipt gives no figures; show one source with the feat's or temporary share | XG26-03 | S | live |
-| B-324 | A jam or dropped weapon from a critical miss is text only: the weapon stays usable and its row shows nothing | XG16-07, XP25-08 | M | live |
-| B-325 | Cover Fire accepts a target in melee (p.356), lists allies, and rolls the player's Will save on the GC's client | XG21-06, XG19-04, XG17-04 | M | live |
-| B-327 | The core tracker's Next Turn skips the unresolved-attack check the Console's button makes | FV26-06 | S | code |
-| B-328 | Alt+Enter: the GC cannot reach a player's waiting card on an NPC's turn, a declined critical is offered again in place of Roll damage, and the second press can take an older card over the newest waiting save | UX26-03, UX26-04, XG27-03 | S | live |
-| B-329 | A player's damage card has no one-press Apply after a critical or a cover review, and a bare "Not done." follows a save that applied | XG25-03, XG26-08, XG25-02 | S | live |
-| B-330 | The fatigued Count loss each round (p.326) is not queued, though wound loss is | XP27-08 | S | live |
-| B-331 | After a miss is boosted to meet the Defense, the card keeps the miss line and its margin, and the error banner returns after a recorded decline | XP27-09 | S | live |
-| B-332 | A token move in combat spends no half action | NP9-03 | M | live |
-| B-333 | Inferred misses on standalone damage cards should use the combat recorded on the roll cards; the CQB distance prefill should measure the current token | N26-01, E26-01, E27-01 | S | code |
-| B-271 | Firing into or out of melee (p.328) is never applied, even when the map line says adjacent | XG6-05 | M | live |
-| B-272 | Called Shot armor grade is the player's pick and nothing checks it against the target's armor | XG6-01 | S | live |
-| B-273 | Count shifts with no GC online are not queued: the Called Shot button says why and waits, a timed-out request is declined silently, and a button from an earlier round is offered again and refuses instead of naming the expired trigger | XP6-03, XP7-02, XG5-03, N8-02, G8-03 | S | live |
-| B-274 | Boost Defense refuses after its dialog closes; the check needs a documents-to-apps import the module graph forbids, so it wants a validate option routed through an existing import | earlier pass notes | S | code |
-| B-275 | An NPC's critical miss defaults the payer to GC dice, while players pay to activate an opponent's error (p.62); the cost field shows 1 after Jam | XG6-06 | S | live |
-| B-276 | Aim is not cleared when an action pip is given back, and Quick Attack does not re-check it | E6-01 | S | code |
-| B-277 | Autofire, Burst and Strafe sit under Fire action while Attack action still reads Single-Shot | XP6-04 | S | live |
-| B-278 | Fight-start GC dice set-up takes token ownership as attendance | G6-01 | S | code |
-| B-281 | A player's request to the GC loses its waiting state after a reload; a repeat Resolve stacks a second Cover struck dialog on the GC | FV1-10, FV7-02 | S | live |
-| B-282 | A Trained Only weapon is offered untrained; Roll does nothing and the line cites the wrong page | XP7-05 | S | live |
-| B-286 | The surplus-feat step lands on Browse feats rather than the feat to remove | UX8-03 | S | live |
-| B-287 | A player's token drag or arrow move can be dropped with no GC online and no message | NP8-07 | M | live |
-| B-288 | A GC or player who joins after a card is posted gets no waiting-card notice | DS8-05 | S | live |
-| B-289 | An Enter scheduled from a select still presses Roll after Cancel closes the dialog | U8-02 | S | code |
-| B-290 | Aim always uses the first equipped weapon; Aim per weapon row, and the attack dialog should preselect the aimed target | XP8-04, XP7-09 | M | live |
-| B-291 | Spending an action die after Resolve turns the card back to unresolved instead of resolving it again | NP8-05 | S | live |
-| B-292 | The rail's DR summary leaves out ranged and hurled DR; Players present has no tooltip | XG8-05, XG8-09 | XS | live |
-| B-294 | A burst at a target behind cover: the shot label stays at shot 1, Count the shots asks for Defense again, and Damage the cover first refuses until every shot is rolled | XG9-06, XP9-03 | M | live |
-| B-295 | When a readied action goes off, the Console stays on the acting combatant instead of the readied one | XG9-07 | S | live |
-| B-296 | A feat taken before its prerequisite keeps its blocking error after the skill reaches the rank | XP9-05 | S | code |
-| B-297 | A gear item with no pick marked still lets Gear show done and Ready to play light | XP9-06, NP2-07 | S | live |
-| B-298 | Stepper tiles change height as badges come and go, moving the tabs under the pointer | DS9-04 | XS | live |
-| B-299 | A batch damage apply relayed to the GC reports one outcome; partial and failed targets need their own | G9-02 | M | code |
-| B-300 | The level-up class browser focuses search and no longer lists the owned class first | XG6-16 | S | live |
-| B-304 | Electrical and other typed damage on a standard NPC rolls no Damage save | XG10-06 | M | live |
-| B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
-| B-307 | A failed Cover Fire save records no –4 and offers no final-attack step; both are only text on the card | XG17-04 | M | live |
-| B-309 | The Console's per-card Apply button gives no amount or toast, and moves the fixed buttons down a row | DS17-02, DS17-07 | S | live |
-| B-310 | An NPC with Autofire Basics pays a full action for Cover Fire from the Console, with no half-action question | XG16-01 | S | live |
-| B-312 | A player's hit with no GC online leaves an NPC flat-footed, with nothing queued for when a GC joins | XP18-01 | S | live |
-| B-313 | The Cover Fire card gives the GC no button for the opponent's Will save, and the Console shows no pending save | XP18-03 | S | live |
-| B-314 | Cover Fire checks range against the attack's first target, offers the shooter's allies, and keeps opponents already in melee | E19-01, XG19-04, XP19-03 | M | live |
-| B-315 | The Console's next-step line says no card waits while the newest card's main step is Activate critical miss | FV19-04 | S | live |
-| B-316 | Map nameplates carry no token number, so "Guard #2" in a list cannot be matched to a token on the map | UX19-04 | S | live |
-| B-317 | The critical-miss dialog preselects the GC as payer and shows the critical-hit damage box on a miss | FV18-06, XG18-04 | S | live |
-| B-318 | A player's damage card offers no one-press Apply when the attack's target is out of their sight, even with a GC online; the damage report would also need to stop naming that target | XG19-06 | M | live |
-| B-319 | Autofire with one counted hit offers damage cards for every shot, none with Apply, and the cover step refuses until all are rolled | XP20-01 | M | live |
-| B-320 | A player's critical activation goes through on the player's own GC-agreement tick instead of a request to the GC | XG20-01, XG19-02 | M | live |
-| B-321 | The mob dialog previews pairings for members beyond Reach and offers a filled Roll that rolls nothing | DS20-04 | S | live |
-| B-284 | Focus return after dialogs is in place (focus-return.mjs); a deleted row should hand focus to the next row, and a wealth box loses focus after an arrow key | UX1-27, UX5-04, UX6-08 | S | live |
-| B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 
 ### Console structure and stability
 
@@ -162,18 +197,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-412 | Imported skill focuses can count toward the pick total without appearing selected in Training: an imported `Northern America (incl. Greenland)` does not match the canonical `Northern America (including Greenland)`, so Cultures shows 2/2 with only Western Europe checked. Normalize known aliases consistently on import, derivation and selection; deduplicate canonical names, preserve unknown entries for explicit review rather than silently charging or discarding them, and ensure pick totals, skill effects and checkboxes agree. Audit other focus groups for the same mismatch. Add regression tests covering this spelling variant, duplicates, unknown names and re-import. | Sacha, 2026-12-02 | M | code |
 | B-411 | Audit every limited-use ability (class abilities, origin abilities, feats, NPC abilities and other limited-use benefits) against its rulebook usage limits and ensure each has a persistent record of uses, an accessible way to spend or manually record and correct a use, and replenishment at the correct trigger (round, scene, session, mission, day, or other rule-specific condition). Reuse the shared use-counter and usage-period machinery; automatically record successful automated uses and reset on authoritative period changes where possible, and provide manual controls for table-adjudicated uses or resets. Respect shared pools, variable limits, character-specific conditions and non-replenishing uses; show remaining uses and reset conditions, prevent double spending/resetting, preserve state across reloads, and test use, undo/correction and reset behavior for PC and NPC owners as applicable. This is a functional coverage audit, distinct from B-146's parked counter-format cleanup. | Sacha, 2026-12-02 | L | request |
 | B-410 | Add a GC-configurable world setting to let PC owners tick approval checkboxes on their own characters and items (including Possession approval), without requiring the GC to click. Audit other GC-only approval checkboxes for the same treatment where appropriate; enforce the setting in both UI and document validation, record who approved, and keep existing GC-only behavior when disabled. Do not grant GC privileges or access to unowned documents. Distinguish this from Trust the table (dialog declarations) and automatic relay approval. | Sacha, 2026-12-02 | M | request |
-| B-334 | A feat with a choice (a weapon focus) is not asked when added, accepts a proficiency the agent lacks, and its setup step points behind the open browser | NP27-01, NP27-02 | S | live |
-| B-335 | The critical hit dialog shows the critical-miss section and presets for the wrong target kind, does not state the die cost, and is offered at 0 dice | NP27-06, XP26-04, XP26-07 | M | live |
-| B-336 | The sheet gives no cue for Roll Initiative, an attack on the agent or damage taken; the Roll button and card face do not show the net modifier or the Defense faced | NP27-04, NP22-09, NP24-04, NP20-07 | M | live |
-| B-337 | Unmarked gear still reads Ready to play, while a marked Possession waiting on GC approval reads as a build warning the player cannot clear | XP27-01, XP23-02 | M | live |
-| B-338 | Outcomes are not spoken: attack totals with hit or miss, damage, prone, Ready to play, your turn and a waiting Defense on join, browser result counts | UX22-03, UX22-05, UX21-05, UX21-01, UX26-09, UX27-08 | S | live |
-| B-339 | Alt+C does nothing from number and text boxes; keys typed before a browser's search box mounts are lost; focus waits a second after Add or Esc | UX11-01, UX25-01, UX25-07, XG26-12 | S | live |
-| B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
-| B-341 | Focus falls to the page body or an older card after an NPC attack, Roll damage, Defense Close, a cover confirm, and the Ready and skill dialogs | UX24-02, UX19-10, UX25-06, XP24-07, XP26-10 | S | live |
-| B-342 | The feat browser's Qualified only filter answers "Nothing matches." when it hides the match; weapon search ignores the category; "not paid" lands on the wrong proficiency row | XP24-09, XP23-03, XP27-04, XG27-09 | S | live |
-| B-343 | The player's strip has no Ready or Delay and does not say the GC sets them | XP27-07 | S | live |
-| B-279 | Feat browser's Add stays live with every slot full; the overspend step should focus the newest feat's remove button | NP5-04 | S | live |
-| B-280 | Hover help can be left over a dialog after a redraw; it needs a fix seen to hold live | UX5-08, NP6-09, XP5-05 | S | live |
 
 ## P2: polish
 
@@ -181,72 +204,22 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-344 | The popped-out Console scrolls in two nested boxes, so its sticky turn bar leaves view; it opens over the hostile tokens | DS27-02, DS27-06, DS25-09 | S |
-| B-345 | Console controls use native `disabled` with reasons in tooltips only; the readied trigger text is tooltip-only | UX27-02, UX27-03, FV24-06 | S |
-| B-346 | The Defense and Cover struck dialogs name no attacker or target; the Defense result's parts do not add up to the figure shown, and Defense has no breakdown tooltip | FV20-10, FV20-04, DS27-08, XP26-05 | S |
 
 ### Agent sheet, builder and browser
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-347 | In Play the rail scrolls once a condition and subdual damage show (711 px needed in 634 at 1366x768); condition stamps have no tooltip | DS27-03, DS27-13, NP27-10 | S |
-| B-348 | The Skills table is 580 px in a 548 px panel, so the Cap column is cut, and 200 px of prose sit above it | DS27-04 | S |
-| B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
-| B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All; the fortes box does not split commas; a browser stays open when its last slot fills | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
-| B-351 | Threat banner on an NPC that cannot use it; damage cards 437 to 495 px tall with the primary last; a settled cover damage card still reads as rolled with live controls | DS26-07, DS26-09, DS27-07, DS27-09 | S |
-| B-353 | The red condition stamps in the rail (nauseated, crouched, prone and so on) cannot be cleared from the sheet. Make each stamp a button that removes that condition, with the condition named in its label and a chat or undo line like other sheet changes | Sacha, 2026-12-01 | S |
-| B-354 | The card shortcut passes over a player's request to the GC, is swallowed straight after Enter while a dialog closes, and is blocked by an open result dialog | XG28-04, XG26-05, XG29-04, XG28-09 | S |
-| B-355 | After a critical miss is activated the card face, the weapon and the next attack say nothing of the chosen effect, and the Count loss is not queued; the GC can spend a player's die on it with no word to the player | XP28-03, XP29-03, XP29-04 | M |
-| B-356 | Finish is refused on a card that hit the cover; a mob attack opens the cover question before the player's Defense check and a stale answer moves the turn on | UX28-04, XG28-05, XG28-06 | S |
-| B-357 | Escape closes the critical question silently; a hit still shows the critical-miss fold | XG27-07, FV29-05 | S |
-| B-359 | A turn that comes up again after a used readied action reads Your turn with 0 actions; Next turn has no second-press guard on an untouched player turn | FV28-05, UX28-08 | S |
-| B-360 | A refusal on the Athletics Climb dialog closes it; dialogs open with focus on submit rather than the first empty required field; tooltips stay on top of dialogs; Tab leaves a Yes/No dialog | FV28-10, UX28-05, NP28-04, XG28-12 | S |
-| B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
-| B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
-| B-363 | Electrical damage: the failed save card applies the knockout but leaves nausea and the Count loss to a sheet button | XG28-08 | S |
-| B-364 | Gear not marked as a Possession, pick or purchase still passes as Ready to play; a player has no button to ask the GC to approve a Possession | XP27-01, N29-01 | S |
-| B-366 | Game terms is only on the GC Console; Next setup step can focus a control under an open browser; a full browser stays open | NP29-05, NP29-01, NP26-02 | S |
-| B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
-| B-368 | A mob's second roll waits behind the first member's cover question; a Console Delay that passes nobody says nothing; the dead are still offered as targets | XG29-03, FV29-04, XG26-04 | S |
-| B-369 | Player against player with Defense hidden: Resolve can ignore the Defense check the target sent; nothing warns that resolving a hidden miss ends boosting | E29-01, N29-02 | M |
-| B-370 | An error attack card is 756 px tall with a sentence as its stamp; the ammunition step lands on the weapon name | DS29-05, XP29-05 | S |
-| B-371 | A critical miss an opponent pays for: the GC spends a player's die with no question, notice or name on the card | UX30-03, DS30-03, NP30-03, XP29-03 | S |
-| B-372 | A mob's shot asks the GC about cover and the player for Defense at once, and the later answer is dropped silently; a settled quick NPC attack still prompts for Defense | XG30-04, DS30-04 | M |
-| B-373 | A readied action that triggered leaves its owner an empty second turn that round | XG30-01, FV28-05 | S |
-| B-374 | The critical dialog shows the base cost, not the cost after the target's role | FV30-04 | S |
-| B-375 | Shortcut order: the GC's second press can pass over a player's waiting Apply or a timed request; two damage cards from one burst are walked newest first; a save in both chat views | UX30-05, XP30-06, XP30-04, XG30-02, N30-01 | S |
-| B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
-| B-377 | One spoken line for a Defense check reaching the GC and for an attack settled against a player's character; other players see no outcome word on a teammate's card | UX30-07, XG30-06, DS30-06 | S |
-| B-378 | A settled save is applied in a second step on the sheet; a secret save is not tied to its card until the GC rolls it from the tile; an unrelated card update can hide the line for an action with no card | XG30-05, FV33-01, U30-01 | S |
-| B-379 | Defeated and unconscious characters still count for the melee penalty and target lists; an unconscious agent's attack dialog opens before the refusal; the out-of-reach refusal is silent | NP30-04, XG30-08, UX30-06, XP30-08 | S |
-| B-380 | A player's Apply reads as applying though it sends a request, and the GC gets two filled buttons for it; the feat browser forgets the slot's tree; Derived has no tick; Contacts step focuses Add instead of adding a row | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
-| B-381 | Attribute table Tab order passes through Misc; "1 reminders"; tile badges cut at 1366 px; Bonus −2 from Lifestyle is unexplained; a second Enter in the Origins browser is lost | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
-| B-382 | A checked cover bonus is rebuilt from the grade on the way to the GC's cover review, which can turn a hit into a cover strike | G31-01 | M |
-| B-383 | Declining an NPC's threat by keyboard loops: the shortcut reopens Activate, and the give-up question focuses Back | XG31-01 | S |
-| B-384 | Begin combat can offer the GC dice set-up although the session's pool exists, with a different head count | XP31-03 | S |
-| B-385 | A GC's critical miss tells the attacker nothing and the weapon shows no dud state; a triggered readied action is dropped by Next turn without a word; the console refuses Alt+1 on an unowned agent's turn | XP31-04, XG31-04, XG31-03, XP27-06 | S |
-| B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
-| B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
-| B-388 | A feat's weapon choice is made in the full item editor with every proficiency listed; unmarked gear passes as Ready and a no-wealth class is told to raise Possessions | NP31-03, NP31-02, XP31-02 | S |
-| B-389 | A triggered readied action selects the token and darkens the GC's map; "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
-| B-391 | A knockout lasting one round ends at the round change, before its character's turn is lost | XG32-02 | S |
-| B-392 | An NPC's error gives the target's player no critical-miss control; a paid critical is dropped when damage reduction stops the damage; a dudded weapon is not flagged | XP32-04, XP32-05, XP31-04 | S |
-| B-393 | The save step goes by several names across tile, card and dialogs; the confirm dialog offers both outcomes but accepts one | DS32-02, DS33-13, XG33-08 | S |
-| B-394 | Typed keys are lost while the origins, classes or Add level browser opens | XG26-14, XG30-11 | S |
-| B-395 | An NPC error card opens its Details and is 681 px tall; the Incoming attack result dialog blocks the shortcut; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
-| B-396 | Focus steps for Profession and Extra focuses land in the wrong list; a readied action triggering gives its player no toast; an unconscious agent's strip offers every action | UX32-01, UX32-03, XP32-06, NP32-03 | S |
-| B-397 | Weapon search by a kind word returns a whole category; Add gear makes a blank row silently; Remove contact shows outside Edit | NP32-06, NP32-08, NP32-07 | S |
-| B-398 | The GC's shortcut does not reach Roll save or Apply save for an agent the GC runs; a declined threat has no keyboard path; the GC's own off-turn mob cards need two presses | FV33-04, XG32-01, XG31-01, XG30-02 | S |
-| B-399 | Applied damage that makes a save due gives the player no cue; the melee attack dialog has no map line; Special circumstances counts defaults nobody set; allies are listed before opponents | UX33-03, XG33-01, DS33-15 | S |
-| B-400 | A feat's or weapon's required choice lands on the item name and needs the whole item sheet; the feat browser stays on a filled slot and lists every feat at no picks left | DS33-02, XP33-01, DS33-01, NP31-03, XP32-07 | M |
-| B-401 | With a Charisma loss on one gear pick the Next-step panel goes while a build warning remains, and the Gear tile reads done | XP33-02 | S |
-| B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word; a critical miss paid by an agent tells the payer nothing | XP30-04, XG33-04 | S |
-| B-403 | Ready, its trigger and Delay are told to the GC only; the Delay dialog's lowest Count gives no reason (p.356) | XP29-07, XP30-08, XG33-05 | S |
-| B-404 | An Aim tick stays after the shot it served; Aim needs a marked token where Attack picks one; the turn strip keeps its count after the turn ended | NP33-02, NP33-04, DS33-14 | S |
-| B-405 | Rail meter splits its figure from its threshold over two lines; the Next step button changes height and alignment with its text; a step jump leaves its control on the bottom edge; focus after a removal can be scrolled out of view | DS33-08, DS33-06, DS33-07, DS33-03 | S |
-| B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know; the subdual receipt does not say DR counted double | DS33-11, XP33-04 | S |
-| B-407 | A damage line on one character's sheet names the other party; the console's nested scroll areas can push Next turn off screen; undone save cards stay unmarked | DS33-10, XG33-06, XG32-04 | S |
-| B-408 | Many dialogs still check their entry only after they close, so a refusal drops what was chosen (the Request or Gear check now holds open; the rest want a `validate`); text boxes the rules need are not all marked `required`, and required boxes were marked only where the rule refuses outright, not where one option needs them | Sacha 2026-12-01 | M |
+
+B-392 follows p.332: fully stopped hits lose their accompanying effects, including critical effects. The dialog now
+explains the bruising default, names Keep critical as a GC override and points to the paid activation's Undo.
+Its receipt records which rule or override applied. Native checks verified cancellation without damage, the default
+bruise with zero automatic failed saves, and the override with two. All retained the original two-die paid activation.
+
+B-407's save-card Undo and Console scrolling were fixed above (B-344). Its remaining label report was not reproducible:
+two simultaneous native agent sheets kept their own damage-button names, card actor/weapon UUIDs and pending stress
+meters; damage changed the intended target's health. Bravo's damage did not borrow Alpha's attack. Code, Git/PR history
+and the connected project history supplied no more specific line. The old label report is closed as unreproduced,
+not as an additional code fix; reopen with the actual line and steps if it recurs. Sources: DS33-10, XG33-06, XG32-04.
 
 ### Strings
 
@@ -277,47 +250,48 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| FV1-09 | About 45 update patches still write `-=` keys, which Foundry 14 warns about and v16 drops. Undo and `recordReplacementPatch` now use `deletionEntry` / `replacementEntry` in `rules/record-patch.mjs`; move the rest onto them, one file family at a time. | Foundry-expert council, 2026-11-28 | M |
 
 ## Live checks owed
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Bonus breakdown tooltips in a running world: hover an attribute, a save, a skill and a weapon's Attack button on
-  an agent and an NPC, then the result on an attack, skill, save and damage card; check the lines add up to the
-  figure shown, that the tooltip does not cover the button being pressed, and that a player sees no parts on an
-  NPC's card. (B-255)
-- Built from the parked rows on 2026-11-28, none seen in a running world yet: Joint Action from the console's
-  Initiative tools (the tracker's order for the one round, and back afterwards); Mission drafts (keep, load, delete);
-  the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the
-  blast dialog; injury healing moving on at Start mission; a team check from Ask for a skill check; Decline the
-  critical hit under Bloodbath and its Undo. (B-191, B-050, B-266, B-265, B-258, B-263)
-- The console keeps its scroll position across a redraw when it is docked in a live sidebar. (B-030)
-- Council of 2026-11-28, layout pass: as a player with the chat log hidden, attack and check that "Your card is
-  waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E and Alt+C as a
-  player; the GC Console with Combat first in the docked sidebar and the window; the Play tab's Your turn at
-  1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
-- Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
-  closing, the main button's name, and the Spend dice cost line. (B-248, B-042)
-- Undo of a GC boost on an NPC's card, the GC ruling from a card's right-click menu, and Show the card on an Undo
-  note. (B-037, B-246)
-- The five from the old to-do file: the clock hidden when "Show the clock to players" is off; First Aid on another
-  player's agent from the medic's own client; the save dialog from the player's button; a blast across a wall and its
-  outline; a player without "Query users" getting a clear message. (RW-404 to RW-408)
-- Never seen in Foundry: the combat sweep's new sheet links and dialogs, a hazard save card's "Apply this save's
-  result" for each kind, the Anticipate box, the ready-made critical effects, each new chat button of the main-loop
-  work, the reload line on agent and NPC sheets, the shot fields on the weapon sheet, the grapple benefit dialog, the
-  stress and subdual fields on a special NPC's sheet. (RW-290, RW-349)
-- The last localisation pass with a runtime translation. (RW-173)
-- From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
-  result" after a confirmed result (13e); feat source default in the browser (24c); the minimised NPC title (39c);
-  a wall-blocked drag showing a valid ruler (41); the page error when the GM saves a colour scheme.
-- From the code council: UX-02, UX-03, J8, header buttons (CSS-01).
-- From this council: a real player client for request approval; GC threat activation; Threat Level packages; agent XP
-  settlement after a mission; canvas drag and the token HUD; light theme (the test world forces dark); Begin session,
-  Next scene and End mission in a one-GC world, since four GCs shared this one.
-- Still untested live in any review: vehicles, chases with vehicles, social and intrusion subsystems, more than one GC
-  by design, touch devices, a screen reader, Foundry's mobile layout.
+- Native verification closed the old to-do checks: an owning player's Fortitude button opened its Save dialog and cancellation returned focus; a blast drew grid-aligned rings and defaulted the actor beyond a wall to blocked and unticked. (RW-404 to RW-408)
+- Native combat-sweep links opened and cancelled contagion, fire, typed damage, survival, Anticipate, Stand Off,
+  Tire, Coup de Grace, Ready cancellation and Grapple dialogs. Rest recovered vitality; opposed-card comparison
+  confirmed the winner and loser. A damage report retained its Save button after cancellation, then posted its
+  requested save with Apply on that card. An untargeted blast opened its manual-distance table. In two clients,
+  a player never wrote an unowned target's health: GC refusal preserved it and GC approval applied the damage.
+  These close the old combat-sweep/main-loop checks alongside the native checks recorded above.
+  Native Apply-save checks consumed all 17 supported kinds, including
+  contagion recovery, fire/acid tracking, cover-fire penalties, scarring, bang/flash, explosive saves, vacuum, typed injury,
+  survival, Stand Off, Coup de Grace, Ready cancellation, massive damage and stress thresholds. Applied cards no longer
+  offered Apply. The earned grapple benefit chooser opened and cancelled correctly. Native checks also opened the NPC Anticipate opponent/result dialog, reloaded
+  firearms from both agent and NPC rows, saved the weapon's loaded-shot field with spare shots visible, and saved
+  stress and subdual through a special NPC's fields. (RW-290, RW-349)
+- Native critical checks cancelled and retried activation without spending, then approved one wounds preset with one
+  charge. A ready-made firearm Dud charged the GC once and changed the weapon state. A confirmed attack offered no
+  further Confirm result (13e). Critical activation stopped when linked damage was rolled: printed p.62 requires the
+  decision before the roll, correcting the old review's "until damage is applied" wording (13d).
+- Native incoming Defense showed Anticipate's opponent checkbox and added its recorded +3 dodge (13 to 16).
+  The GC Console's four combat references posted encounter, deviation, gas and surface results. A browser with
+  unused bonus-feat sources defaulted to Career/origin/other feat choice (24c).
+- History resolves two carried references: UX-02 was consolidated into B-016 (combat/scene identity), fixed in
+  `3b81e734`; UX-03 into B-040 (dialog controls, sizing and focus), fixed in `97137b56` and checked again in the native
+  dialog passes above. These are duplicate checks. The unidentified J8 reference is parked below.
+- The header-buttons check (CSS-01) found native 24×24 px controls. Spycraft headers now use the existing 36 px control
+  token without changing header height. Native landscape touch opened the controls menu and closed the sheet;
+  regression coverage and all 349 browser checks passed.
+- Two native GC clients raced for one remaining GC die: exactly one payment callback ran and both clients converged
+  on zero. A native 1366×1024 landscape touch client tapped Save/Cancel and Skills/Play, restored focus and kept the
+  sheet/actions in its viewport. Phones are outside the style guide's supported scope (9.2), so the old phone-layout
+  check is withdrawn. Chromium's native accessibility tree exposed the Save/damage names, h1/h2/h3 hierarchy and
+  polite status announcement. This verifies the programmatic requirements, not spoken output from an assistive app.
+
+### Manual release acceptance
+
+Physical tablet behavior and a screen reader's spoken/Braille output require human acceptance on those devices.
+Broader multi-GC play and vehicle/conflict strategy, advantage, damage and mounted-weapon combinations also remain
+playtest coverage, not identified failing cases. The native checks above cover their stated workflows only.
 
 ## Closed on 2026-11-28, with notes
 
@@ -440,6 +414,7 @@ were judged not worth doing, and "Parked" rows are still true but wait for the r
 
 | Item | Sources | Why |
 | --- | --- | --- |
+| Unidentified legacy code-council check | J8 | Only this identifier survived the consolidation in `98bd0130`; no requirement or reproduction exists in tracked history, the workspace reports or connected project history. Nothing testable can be inferred. Reopen with the original finding or an observable failure. |
 | One `_prepareContext` per sheet part; Play tab as several parts | WEB-05, H2 | The gain does not follow, since a document update renders every part. Reopen with a measurement on a level-10 agent. |
 | GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
 | Token roots with `light-dark()`; `@layer` | C5, C7 | Invisible to users and fragile in mixed-theme setups. |

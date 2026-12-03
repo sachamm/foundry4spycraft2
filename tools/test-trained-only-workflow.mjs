@@ -164,12 +164,20 @@ function actor(trained = true, qualities = "FIN, TRO") {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("Actor blocks an untrained TRO attack before RNG or posting despite a forged training flag, then records the trained source", async () => {
+test("Actor blocks an untrained TRO attack before its dialog, RNG or posting despite a forged training flag, then records the trained source", async t => {
   let a = actor(false);
   posts = [];
   rolls = 0;
   hook = async () => {};
-  await a.rollAttack(a.items[0], { trained: true });
+  const input = foundry.applications.api.DialogV2.input;
+  t.after(() => {
+    foundry.applications.api.DialogV2.input = input;
+  });
+  foundry.applications.api.DialogV2.input = async () => {
+    throw Error("Untrained TRO must not open an attack dialog");
+  };
+  await a.rollAttack(a.items[0], { trained: true, askContext: true });
+  foundry.applications.api.DialogV2.input = input;
   assert.equal(rolls, 0);
   assert.equal(posts.length, 0);
   a = actor();

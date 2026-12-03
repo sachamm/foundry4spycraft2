@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { isCareerZeroCreation, featAcquisitionLevel } from "../rules/career-zero.mjs";
 import { captureCandidateBasis } from "../rules/candidate.mjs";
@@ -28,7 +29,7 @@ function removeOldObjectKeys(patch, path, before, after) {
   )
     return;
   for (const key of Object.keys(before))
-    if (!Object.hasOwn(after, key)) patch[path + ".-=" + key] = null;
+    if (!Object.hasOwn(after, key)) Object.assign(patch, Object.fromEntries([deletionEntry(path + "." + key)]));
     else removeOldObjectKeys(patch, path + "." + key, before[key], after[key]);
 }
 

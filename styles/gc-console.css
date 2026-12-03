@@ -1,7 +1,14 @@
 /* The Game Control console in the sidebar, and the game clock. */
 /* Game Control console */
 .spycraft2.gc-console .window-content {
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: clip;
+}
+.gc-console-body button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .gc-console-body h2 {
   margin: 0.8em 0 0.3em;

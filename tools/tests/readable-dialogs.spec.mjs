@@ -1,6 +1,32 @@
 import { test, expect } from "@playwright/test";
 import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 
+test("a named fire action replaces the ordinary attack declaration and switching back restores it", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
+    <label>Attack action <select name="attackAction"><option value="standard">Standard Attack (Single-Shot for firearms)</option><option value="other" selected>Other attack</option></select></label>
+    <label>Fire action <select name="fireAction"><option value="">One attack</option><option value="burst">Burst</option><option value="autofire">Autofire</option><option value="strafe">Strafe</option><option value="coverFire">Cover Fire</option></select></label>
+    </div></form></dialog>`);
+  await page.evaluate(async url => {
+    const { linkFireActionChoice } = await import(url);
+    linkFireActionChoice(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/attack-dialog-ux.mjs"));
+  const attack = page.locator('[name="attackAction"]');
+  for (const action of ["burst", "autofire", "strafe", "coverFire"]) {
+    await page.locator('[name="fireAction"]').selectOption(action);
+    await expect(attack).toBeHidden();
+    await expect(attack).toBeDisabled();
+    expect(await page.locator("form").evaluate(form => Object.fromEntries(new FormData(form)))).toEqual({
+      fireAction: action
+    });
+  }
+  await page.locator('[name="fireAction"]').selectOption("");
+  await expect(attack).toBeVisible();
+  await expect(attack).toBeEnabled();
+  await expect(attack).toHaveValue("other");
+});
+
 test("attack groups are searchable without losing collapsed or filtered declarations", async ({ page }) => {
   await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>

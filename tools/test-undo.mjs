@@ -39,6 +39,61 @@ const makeActor = (system, flags = {}) => {
   return actor;
 };
 
+test("Undo marks only the linked save for the restored character and preserves its consumed result", async () => {
+  const keptMessages = game.messages;
+  const keptCombats = game.combats;
+  const keptFromUuid = globalThis.fromUuid;
+  const actor = makeActor({ damageTrack: { accumulated: 0 } });
+  const before = snapshot(actor);
+  actor.system.damageTrack.accumulated = 8;
+  const entry = undoEntry(actor, before, snapshot(actor));
+  const cards = new Map(
+    ["save", "other"].map(id => [
+      id,
+      {
+        id,
+        isAuthor: true,
+        flags: { spycraft2: { actorUuid: id === "save" ? actor.uuid : "Actor.other", hazardSave: { resolved: true } } },
+        async update(patch) {
+          this.flags.spycraft2.resultUndone = patch["flags.spycraft2.resultUndone"];
+        }
+      }
+    ])
+  );
+  try {
+    game.combats = [];
+    game.messages = cards;
+    globalThis.fromUuid = async () => actor;
+    const note = {
+      id: "undo-save",
+      flags: {
+        spycraft2: {
+          undo: {
+            entries: [entry],
+            resultCards: [
+              { messageId: "save", actorUuid: actor.uuid },
+              { messageId: "other", actorUuid: actor.uuid }
+            ]
+          }
+        }
+      },
+      async update() {
+        this.flags.spycraft2.undo.done = true;
+      }
+    };
+    await applyUndo(note);
+    assert.equal(actor.system.damageTrack.accumulated, 0);
+    assert.equal(cards.get("save").flags.spycraft2.resultUndone, true);
+    assert.equal(cards.get("save").flags.spycraft2.hazardSave.resolved, true);
+    assert.equal(cards.get("other").flags.spycraft2.resultUndone, undefined);
+    assert.equal(await applyUndo(note), null);
+  } finally {
+    game.messages = keptMessages;
+    game.combats = keptCombats;
+    globalThis.fromUuid = keptFromUuid;
+  }
+});
+
 test("only what a step changed is kept, with arrays and null as whole values", () => {
   assert.deepEqual(flatten({ a: { b: 1, c: [1, 2], d: null }, e: "x" }), {
     "a.b": 1,
@@ -344,6 +399,63 @@ test("a player's note restores only that player's characters and character paths
   );
   assert.equal(trustedRecord(record, { isGM: true }), record, "a GC's own note is taken as written");
   delete globalThis.fromUuidSync;
+});
+
+test("nested NPC saves follow their outer Undo, including effects completed before a later failure", async t => {
+  const { withUndo } = await import("../module/apps/undo.mjs");
+  const original = { messages: game.messages, ChatMessage: globalThis.ChatMessage, fromUuid: globalThis.fromUuid };
+  t.after(() => {
+    game.messages = original.messages;
+    globalThis.ChatMessage = original.ChatMessage;
+    globalThis.fromUuid = original.fromUuid;
+  });
+  for (const fails of [false, true]) {
+    const actor = makeActor({ damageTrack: { accumulated: 0 } });
+    const messages = new Map();
+    game.messages = messages;
+    const save = (id, actorUuid = actor.uuid, author = game.user.id) => ({
+      id,
+      author: { id: author },
+      isAuthor: author === game.user.id,
+      flags: { spycraft2: { actorUuid, npcDamageSave: { kind: "stress", damage: 8 } } },
+      async update(change) {
+        this.flags.spycraft2.resultUndone = change["flags.spycraft2.resultUndone"];
+      }
+    });
+    messages.set("old", save("old"));
+    globalThis.ChatMessage = {
+      getWhisperRecipients: () => [],
+      async create(data) {
+        const note = {
+          id: "nested-undo",
+          ...data,
+          async update() {
+            this.flags.spycraft2.undo.done = true;
+          }
+        };
+        messages.set(note.id, note);
+        return note;
+      }
+    };
+    const run = withUndo([actor], "Nested stress", async () => {
+      actor.system.damageTrack.accumulated = 8;
+      messages.set("nested", save("nested"));
+      messages.set("other-author", save("other-author", actor.uuid, "other"));
+      messages.set("other-actor", save("other-actor", "Actor.other"));
+      if (fails) throw Error("later effect failed");
+      return true;
+    });
+    if (fails) await assert.rejects(run, /later effect failed/);
+    else assert.equal(await run, true);
+    const note = messages.get("nested-undo");
+    assert.deepEqual(note.flags.spycraft2.undo.resultCards, [{ messageId: "nested", actorUuid: actor.uuid }]);
+    globalThis.fromUuid = async () => actor;
+    await applyUndo(note);
+    assert.equal(actor.system.damageTrack.accumulated, 0);
+    assert.equal(messages.get("nested").flags.spycraft2.resultUndone, true);
+    for (const id of ["old", "other-author", "other-actor"])
+      assert.equal(messages.get(id).flags.spycraft2.resultUndone, undefined);
+  }
 });
 
 test("a step that fails part way still leaves a note for what it wrote, then reports the failure", async () => {

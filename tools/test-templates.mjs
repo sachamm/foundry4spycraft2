@@ -191,6 +191,8 @@ test("Your turn sits under the round tracker and attacks with the weapon in hand
   const context = {
     startedCharacterCombat: true,
     ownTurn: true,
+    canEndTurn: true,
+    endTurnLabel: "End turn",
     turnHeading: "Your turn",
     roundActions: [{ index: 0, spent: false, tip: "" }],
     turnAttack: { id: "w1", label: "Attack: Pistol", ariaLabel: "Roll attack with Pistol +6", tip: [] },
@@ -203,4 +205,14 @@ test("Your turn sits under the round tracker and attacks with the weapon in hand
   assert.match(html, /<h3>Your turn<\/h3>/);
   assert.match(html, /data-action="rollAttack"\s+data-item-id="w1"[^>]*>Attack: Pistol</);
   assert.match(html, /sc2-primary-action sc2-action"\s+data-action="endTurn"/);
+  context.turnUnable = true;
+  context.turnHeading = "Unable to act";
+  const down = env.render(`${SYSTEM}actor/play/dashboard.hbs`, context, { root: context });
+  const strip = down.slice(down.indexOf('class="quick-actions'), down.indexOf('class="ability-strip"'));
+  assert.match(strip, /Unable to act/);
+  assert.match(strip, /data-action="endTurn"/);
+  assert.doesNotMatch(
+    strip,
+    /data-action="(?:rollAttack|takeAim|takeTotalDefense|setMovementCondition|checkCombatMovement)"/
+  );
 });

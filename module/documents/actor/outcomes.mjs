@@ -1,6 +1,6 @@
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
+import { systemDialog, formValues } from "../../apps/dialog-theme.mjs";
 import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { withJinxReservation } from "../../apps/jinx.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
@@ -12,7 +12,7 @@ import {
   unrolledPaymentFundingInput
 } from "../../apps/action-die-benefits.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
-import { applyPaidCheckBoost } from "../../apps/paid-check-boost.mjs";
+import { applyPaidCheckBoost, recheckBoostedAttack } from "../../apps/paid-check-boost.mjs";
 import { getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
@@ -66,6 +66,7 @@ import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
 import { loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { same } from "../../rules/equal.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
 function criticalPresetContent(check) {
@@ -74,7 +75,7 @@ function criticalPresetContent(check) {
       choices.length
         ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${(c.baseCost ?? c.cost) === 1 ? loc`Base 1 die` : loc`Base ${c.baseCost ?? c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
         : "";
-  const hits = check.threatConfirmed ? criticalHitChoices(check) : [],
+  const hits = check.threatConfirmed ? criticalHitChoices(check, { targetOnly: true }) : [],
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
   if (!hits.length && !misses.length) return "";
   // With a single ready-made effect on offer it is chosen already; the GC only changes it to describe another.
@@ -89,7 +90,7 @@ function criticalPresetContent(check) {
 /** The one ready-made effect a result offers, when there is exactly one. */
 export function criticalOnlyPreset(check) {
   const all = [
-    ...(check.threatConfirmed ? criticalHitChoices(check) : []),
+    ...(check.threatConfirmed ? criticalHitChoices(check, { targetOnly: true }) : []),
     ...(check.errorConfirmed ? criticalMissChoices(check) : [])
   ];
   return all.length === 1 ? all[0] : null;
@@ -317,7 +318,10 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      return queueResources([this], work, { messages: [message] });
+      return queueResources([this], work, { messages: [message] }).then(async result => {
+        if (result) await recheckBoostedAttack(message);
+        return result;
+      });
     }
 
     async boostWithGenerous(message, options = {}) {
@@ -547,23 +551,75 @@ export const ActorOutcomes = Base =>
           }
         );
       };
-      return queueResources([this, donor], work, { messages: [message] });
+      return queueResources([this, donor], work, { messages: [message] }).then(async result => {
+        if (result) await recheckBoostedAttack(message);
+        return result;
+      });
     }
 
-    /** Apply only destruction belonging to this roll; unrelated manual damage is preserved. */
+    /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
     async syncRollErrorEffect(check, messageId) {
       const weapon = check.weaponUuid && typeof fromUuidSync !== "undefined" ? fromUuidSync(check.weaponUuid) : null;
-      if (!weapon || !check.improvised || check.checkKind !== "attack") return null;
+      if (!weapon || check.checkKind !== "attack") return null;
+      const previousError = { state: weapon.system.errorState ?? "", source: weapon.system.errorStateByRoll ?? "" };
+      const preset = check.criticalFailure ? (check.criticalActivation?.preset ?? "") : "";
+      const state = preset.startsWith("miss.") ? preset.split(".").at(-1) : "";
+      let changedError = false;
+      if (weaponErrorState({ errorState: state })) {
+        if (previousError.state && previousError.source !== messageId)
+          throw new Error(
+            loc`This weapon already needs recovery from another attack. Resolve that before changing its state.`
+          );
+        await weapon.update({ "system.errorState": state, "system.errorStateByRoll": messageId });
+        changedError = true;
+      } else if (previousError.source === messageId) {
+        await weapon.update({ "system.errorState": "", "system.errorStateByRoll": "" });
+        changedError = true;
+      }
+      const restoreError = changedError
+        ? () =>
+            weapon.update({
+              "system.errorState": previousError.state,
+              "system.errorStateByRoll": previousError.source
+            })
+        : null;
+      const previousAim = this.flags?.spycraft2?.aim;
+      const loseAim = changedError && ["dud", "jam"].includes(state) && !!previousAim;
+      if (loseAim) {
+        try {
+          await this.update({ "flags.spycraft2.aim": null });
+        } catch (error) {
+          await restoreError?.();
+          await this.update(this.actorRecordRestorePatch("flags.spycraft2.aim", previousAim));
+          throw error;
+        }
+      }
+      const restoreState =
+        changedError || loseAim
+          ? async () => {
+              await restoreError?.();
+              if (loseAim) await this.update(this.actorRecordRestorePatch("flags.spycraft2.aim", previousAim));
+            }
+          : null;
+      if (!check.improvised) return restoreState;
       const before = { destroyed: !!weapon.system.destroyed, destroyedByRoll: weapon.system.destroyedByRoll ?? "" };
       const tracks = before.destroyedByRoll === messageId,
         shouldDestroy = !!check.errorConfirmed && !check.criticalFailure;
-      if (shouldDestroy && (!before.destroyed || tracks))
-        await weapon.update({ "system.destroyed": true, "system.destroyedByRoll": messageId });
-      else if (!shouldDestroy && tracks)
-        await weapon.update({ "system.destroyed": false, "system.destroyedByRoll": "" });
-      else return null;
-      return () =>
-        weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+      try {
+        if (shouldDestroy && (!before.destroyed || tracks))
+          await weapon.update({ "system.destroyed": true, "system.destroyedByRoll": messageId });
+        else if (!shouldDestroy && tracks)
+          await weapon.update({ "system.destroyed": false, "system.destroyedByRoll": "" });
+        else return restoreState;
+      } catch (error) {
+        await restoreState?.();
+        await weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+        throw error;
+      }
+      return async () => {
+        await restoreState?.();
+        await weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+      };
     }
 
     async useCunningPlan(message, options = {}) {
@@ -619,7 +675,7 @@ export const ActorOutcomes = Base =>
       let succeeded = options.succeeded,
         difficultyClass = options.difficultyClass;
       if (typeof succeeded !== "boolean") {
-        // A damage save has its DC and result on record: the dialog starts on what they say, and the GC can change it.
+        // A damage save offers only the outcome supported by its recorded DC and final result.
         const save = message.flags.spycraft2.damageSave,
           total = Number(message.flags.spycraft2.effectiveTotal);
         const savePreset =
@@ -629,9 +685,9 @@ export const ActorOutcomes = Base =>
               : "failure"
             : "";
         const input = await systemDialog.input({
-          window: { title: loc`Confirm the check's outcome` },
+          window: { title: message.flags.spycraft2.damageSave ? loc`Confirm save` : loc`Confirm the check's outcome` },
           rejectClose: false,
-          content: `${message.flags.spycraft2.damageSave ? `<p>${loc`Recorded damage-event save DC ${Number(message.flags.spycraft2.damageSave.dc)}; final result ${Number(message.flags.spycraft2.effectiveTotal)}.`}</p>` : ""}<label>${loc`GC-confirmed result`} <select name="outcome" required><option value="">${loc`Choose…`}</option><option value="success"${savePreset === "success" ? " selected" : ""}>${loc`Succeeded`}</option><option value="failure"${savePreset === "failure" ? " selected" : ""}>${loc`Failed`}</option></select></label>${automaticSkillSuccessSources(this.system, message.flags.spycraft2).length > 0 ? `<label>${loc`GC-confirmed DC / final opposing result (required for a class automatic-success fallback)`} <input type="number" name="difficultyClass" step="1" /></label>` : ""}<p>${loc`A natural range is not an automatic success or failure. Negative skill, Knowledge and attack results operate like errors (pp.96–97,330).`}</p>`
+          content: `${message.flags.spycraft2.damageSave ? `<p>${loc`Recorded damage-event save DC ${Number(message.flags.spycraft2.damageSave.dc)}; final result ${Number(message.flags.spycraft2.effectiveTotal)}.`}</p>` : ""}<label>${loc`GC-confirmed result`} <select name="outcome" required><option value="">${loc`Choose…`}</option>${savePreset !== "failure" ? `<option value="success"${savePreset === "success" ? " selected" : ""}>${loc`Succeeded`}</option>` : ""}${savePreset !== "success" ? `<option value="failure"${savePreset === "failure" ? " selected" : ""}>${loc`Failed`}</option>` : ""}</select></label>${automaticSkillSuccessSources(this.system, message.flags.spycraft2).length > 0 ? `<label>${loc`GC-confirmed DC / final opposing result (required for a class automatic-success fallback)`} <input type="number" name="difficultyClass" step="1" /></label>` : ""}<p>${loc`A natural range is not an automatic success or failure. Negative skill, Knowledge and attack results operate like errors (pp.96–97,330).`}</p>`
         });
         if (!input) return null;
         if (!["success", "failure"].includes(input.outcome)) {
@@ -794,13 +850,15 @@ export const ActorOutcomes = Base =>
 
     /** The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow. */
     async activateCritical(message, options = {}) {
+      if (!game.user?.isGM) return refuse(loc`Ask the GC to review and activate this critical from its card.`);
       assertDamageNotStarted(this, message, { allowCover: true });
       if (message.flags?.spycraft2?.npcDefensePending)
         return refuse(loc`Finish the NPC Defense decision before critical activation.`);
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       const expected = rollEvidence(message.flags.spycraft2);
-      let input = options;
+      const { preferredPayerUuid, ...activationOptions } = options;
+      let input = activationOptions;
       if (!Object.keys(input).length) {
         // Payers and pools come from the agents in this fight or on this scene; every owned agent only when none are.
         const owned = [...(game.actors ?? [])].filter(a => a.type === "agent" && a.uuid !== this.uuid && a.isOwner),
@@ -967,6 +1025,48 @@ export const ActorOutcomes = Base =>
             };
             preset?.addEventListener("change", showCost);
             showCost();
+            const price = form?.querySelector?.(".sc2-critical-price");
+            const showPrice = () => {
+              if (!price || !criticalForm) return;
+              try {
+                const values = formValues(criticalForm);
+                const applied = applyCriticalChoice(check, {
+                  ...values,
+                  baseCost: Number(values.baseCost),
+                  effect: values.effect || loc`Chosen effect`,
+                  effectConfirmed: true,
+                  beforeDamage: true
+                });
+                const gcPays = applied.payerId === "gc";
+                const chosen = gcPays ? null : applied.kind === "failure" ? game.actors?.get(applied.payerId) : this;
+                let plan = criticalPlan(this.system, check, {
+                  ...applied,
+                  samePayer: gcPays ? this.type === "npc" : chosen?.uuid === this.uuid,
+                  available: Number.MAX_SAFE_INTEGER,
+                  campaignEffects: currentCampaignRules().effects
+                });
+                if (!plan.blocked)
+                  plan = jinxCostPlan(gcPays ? {} : { ...chosen?.system, usagePeriods: chosen?.usagePeriods }, plan, {
+                    jinx: values.jinx === true,
+                    payerUuid: gcPays ? "GC" : chosen?.uuid,
+                    actingActorUuid: this.uuid
+                  });
+                const quote =
+                  !plan.blocked && chosen
+                    ? shakenActionDieCost(chosen.actionDiceFundingSystem, { baseCost: plan.cost })
+                    : plan;
+                price.textContent = plan.blocked
+                  ? plan.reason
+                  : quote.blocked
+                    ? quote.reason
+                    : loc`Final cost: ${quote.cost ?? plan.cost} action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+              } catch (error) {
+                price.textContent = error.message;
+              }
+            };
+            form?.addEventListener("input", showPrice);
+            form?.addEventListener("change", showPrice);
+            showPrice();
             // Choosing who pays is the declaration that they may: both conditions start ticked and can be unticked.
             const payer = form?.querySelector?.('[name="payerId"]');
             payer?.addEventListener("change", () => {
@@ -991,15 +1091,20 @@ export const ActorOutcomes = Base =>
         ${criticalPresetContent(check)}
         <label>${loc`Or describe the effect`} <textarea name="effect"></textarea></label>
         <label>${loc`Base action-die cost from the applicable effect`} <input type="number" name="baseCost" min="1" value="1" /></label>
-          ${check.checkKind === "attack" ? `<label><input type="checkbox" name="criticalInjuryConfirmed" data-sc2-choice /> ${loc`The custom effect inflicts a critical injury`}</label><p class="hint">${loc`Ready-made injury effects apply campaign costs automatically; use this box for a custom injury effect.`}</p>` : ""}
+        <p class="sc2-critical-price" role="status" aria-live="polite"></p>
+          ${check.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="criticalInjuryConfirmed" data-sc2-choice /> ${loc`The custom effect inflicts a critical injury`}</label><p class="hint">${loc`Ready-made injury effects apply campaign costs automatically; use this box for a custom injury effect.`}</p>` : ""}
         <label><input data-sc2-agreed type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
         ${message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
-        <details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
-        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && this.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${payers.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
+        ${
+          check.errorConfirmed
+            ? `<details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
+        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && this.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${payers.map(a => `<option value="${a.id}"${a.uuid === preferredPayerUuid ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
         <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
         <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
         <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>
-        </details>
+        </details>`
+            : ""
+        }
         <details><summary>${loc`Pay from bonus dice or several wallets`}</summary>
         <label>${loc`Funding from the paying character`} <select name="funding"><option value="">${loc`Ordinary action dice / GC action dice`}</option>${threatPoolOptions}</select></label>
         <label>${loc`Shaken surcharge funding`} <select name="feeFunding"><option value="same">${loc`Base source if unrestricted, otherwise ordinary dice`}</option><option value="">${loc`Paying character's ordinary dice`}</option>${poolOptions}</select></label>
@@ -1021,7 +1126,12 @@ export const ActorOutcomes = Base =>
           .join("")}</details>
         <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and class abilities that change a critical's cost are applied automatically. Jinx lowers the paying opponent's cost by 1 (minimum 0) and uses their own session allowance. A Shaken payer adds the surcharge after that, even if the cost reaches 0; surcharge dice are not rolled. The GC can pay from other players' characters or from the GC action dice. Apply the recorded effect at the table.`}</p></details></div>`
         });
-        if (!input) return null;
+        if (!input) {
+          globalThis.ui?.notifications?.info?.(
+            loc`No critical activated. The card remains open; no action dice were spent.`
+          );
+          return null;
+        }
         input.splitFunding = splitFrom(input);
       }
       try {
@@ -1135,6 +1245,33 @@ export const ActorOutcomes = Base =>
             if (plan.blocked) return refuseStep(plan.reason);
           }
         }
+        const quotedPayment =
+          !useGC && payer.uuid !== this.uuid
+            ? shakenActionDieCost(payer.actionDiceFundingSystem, { baseCost: plan.cost })
+            : null;
+        if (
+          Number.isSafeInteger(plan.maximumCost) &&
+          quotedPayment &&
+          !quotedPayment.blocked &&
+          quotedPayment.cost > plan.maximumCost
+        )
+          throw new Error(
+            loc`The complete payment exceeds the campaign's ${plan.maximumCost}-die limit for this skill error.`
+          );
+        if (quotedPayment?.cost > 0 && game.user?.isGM && !input.opponentPaymentConfirmed) {
+          const agreed = await systemDialog.confirm({
+            window: { title: loc`Spend another character's action dice` },
+            content: `<p>${loc`Spend ${quotedPayment.cost ?? plan.cost} of ${foundry.utils.escapeHTML(payer.name)}'s action dice to activate this critical effect on ${foundry.utils.escapeHTML(this.name)}?`}</p>`,
+            yes: { label: loc`Spend the dice` },
+            no: { label: loc`Keep the dice`, default: true },
+            rejectClose: false
+          });
+          if (!agreed) return null;
+          if (rollEvidence(message.flags.spycraft2) !== expected)
+            return refuseStep(
+              loc`The result changed while payment was being confirmed. Review the card and try again.`
+            );
+        }
         const paymentReceiptId =
           globalThis.foundry?.utils?.randomID?.() ??
           "critical-" + (this._criticalReceiptSequence = (this._criticalReceiptSequence ?? 0) + 1);
@@ -1192,6 +1329,10 @@ export const ActorOutcomes = Base =>
               ...(plan.jinx ? { jinx: { ...plan.jinx, use: structuredClone(jinxReservation.record) } } : {}),
               kind: plan.kind,
               payerUuid: useGC ? "GC" : payer.uuid,
+              payerName: useGC ? loc`GC action dice` : payer.name,
+              initiativeContext: this.participatingCombat?.started
+                ? { id: this.participatingCombat.id, round: this.participatingCombat.round }
+                : null,
               cost: paidPlan.cost,
               baseCost: plan.baseCost,
               ...(payment?.surcharge ? { adjustedBaseCost: plan.cost, surcharge: payment.surcharge } : {}),
@@ -1297,6 +1438,29 @@ export const ActorOutcomes = Base =>
               throw failure;
             }
             throw error;
+          }
+          if (!useGC && payer.uuid !== this.uuid) {
+            const owners = [...(game.users ?? [])]
+              .filter(
+                user =>
+                  user.isGM || payer.testUserPermission?.(user, "OWNER") || this.testUserPermission?.(user, "OWNER")
+              )
+              .map(user => user.id);
+            if (owners.length) {
+              try {
+                await ChatMessage.create({
+                  speaker: ChatMessage.getSpeaker({ actor: payer }),
+                  whisper: owners,
+                  content: `<div class="spycraft2 chat-note"><p>${
+                    paidPlan.cost === 1
+                      ? loc`${foundry.utils.escapeHTML(payer.name)} spent 1 action die on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
+                      : loc`${foundry.utils.escapeHTML(payer.name)} spent ${paidPlan.cost} action dice on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
+                  }</p></div>`
+                });
+              } catch (error) {
+                console.warn("Field Agent's Handbook | Critical payment notice failed.", error);
+              }
+            }
           }
           return paidPlan;
         };

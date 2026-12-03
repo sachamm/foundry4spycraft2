@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * Opposed checks (p.91): compare a posted check with the other side's result and confirm who won.
  *
@@ -151,7 +152,7 @@ export async function compareOpposed(message, options = {}) {
   try {
     await actor.confirmCheckOutcome(message, { succeeded: outcome === "first", difficultyClass: total });
   } catch (error) {
-    await message.update({ "flags.spycraft2.-=opposed": null });
+    await message.update({ ...Object.fromEntries([deletionEntry("flags.spycraft2.opposed")]) });
     return refuse(error.message);
   }
   // The other side's check, when this user can settle it too.

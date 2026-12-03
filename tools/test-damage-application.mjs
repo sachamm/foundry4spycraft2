@@ -10,6 +10,8 @@ import {
   wearOffPlan,
   damageProfile,
   drForAttack,
+  damageReductionBreakdown,
+  damageReductionSummary,
   dyingPlan,
   appliedDamageEntries,
   criticalDamageDefaults,
@@ -177,6 +179,38 @@ test("damage reduction that stops a hit bruises, and big hits call for a Fortitu
   assert.match(lines.join(" "), /Vitality –4, now 0/);
   assert.match(lines.join(" "), /Wounds –3, now 9/);
   assert.match(lines.join(" "), /fatigued/);
+});
+
+test("the rail and damage application use the same trained DR with named parts that sum to it", () => {
+  const system = {
+    damageReductionComponents: { natural: 2, class: 3, armorMelee: 4, armorOther: 1, feat: 2 },
+    armorFeatRules: { meleeWeaponDR: 2, rangedWeaponDR: 1 },
+    superiorCoverState: { dr: 2 },
+    notTheFaceDR: 1,
+    dr: { melee: 9, other: 6 },
+    armorDRByAttack: { unarmed: 10, meleeWeapon: 12, hurledWeapon: 10, rangedWeapon: 7, other: 6 }
+  };
+  const summary = damageReductionSummary(system);
+  assert.deepEqual(summary.byAttack, system.armorDRByAttack);
+  assert.match(summary.tip, /Superior Cover: 2/);
+  assert.match(summary.tip, /Not the Face: 1/);
+  for (const kind of Object.keys(summary.byAttack)) {
+    const breakdown = damageReductionBreakdown(system, kind);
+    assert.equal(breakdown.total, drForAttack(system, kind));
+    assert.equal(
+      breakdown.parts.reduce((sum, part) => sum + part.value, 0),
+      breakdown.total
+    );
+  }
+  const natural = {
+    ...system,
+    damageReductionComponents: { ...system.damageReductionComponents, natural: 20 },
+    armorDRByAttack: { rangedWeapon: 22 }
+  };
+  assert.deepEqual(
+    damageReductionBreakdown(natural, "rangedWeapon").parts.map(part => part.value),
+    [20, 2]
+  );
 });
 
 test("damage reduction is read from the column the attack uses", () => {

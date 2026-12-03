@@ -7,6 +7,71 @@ import { loc } from "../../i18n.mjs";
 
 export const VIEWS = ["prep", "play", "wrap"];
 
+/** The turn bar belongs to the scrolling Console, so it remains available beyond the Combat section. */
+export function pinConsoleTurnBar(root) {
+  const body = root?.matches?.(".gc-console-body") ? root : root?.querySelector?.(".gc-console-body");
+  const bar = body?.querySelector?.(".gc-turn-bar");
+  if (bar && bar.parentElement !== body) body.prepend(bar);
+}
+
+/** A fresh Console sits beside the sidebar; saved positions stay inside the current viewport. */
+export function consoleWindowPosition(
+  { width: screenWidth, height: screenHeight },
+  saved = {},
+  sidebarLeft = screenWidth - 300
+) {
+  const margin = 8,
+    width = Math.min(Number(saved.width) || 480, Math.max(240, screenWidth - 2 * margin)),
+    height = Math.min(Number(saved.height) || 800, Math.max(200, screenHeight - 2 * margin));
+  return {
+    width,
+    height,
+    left: Math.max(
+      margin,
+      Math.min(Number.isFinite(saved.left) ? saved.left : sidebarLeft - width - margin, screenWidth - width - margin)
+    ),
+    top: Math.max(margin, Math.min(Number.isFinite(saved.top) ? saved.top : margin, screenHeight - height - margin))
+  };
+}
+
+/** Keep unavailable actions reachable and explain them beside their row, without allowing their handler to run. */
+export function explainUnavailableControls(root, notify = reason => globalThis.ui?.notifications?.info?.(reason)) {
+  for (const note of root?.querySelectorAll?.(".gc-unavailable-reason") ?? []) note.remove();
+  const rows = new Map();
+  for (const button of root?.querySelectorAll?.(
+    'button[disabled][data-action], button[aria-disabled="true"][data-action]'
+  ) ?? []) {
+    const reason =
+      button.getAttribute("aria-description") || button.dataset.tooltip || loc`This action is unavailable now.`;
+    button.disabled = false;
+    button.setAttribute("aria-disabled", "true");
+    button.setAttribute("aria-description", reason);
+    const row = button.closest(".controls, .gc-turn-bar") ?? button;
+    if (!rows.has(row)) rows.set(row, new Set());
+    rows.get(row).add(reason);
+  }
+  for (const [row, reasons] of rows) {
+    const note = root.ownerDocument.createElement("p");
+    note.className = "gc-note gc-unavailable-reason";
+    note.textContent = [...reasons].join(" ");
+    row.after(note);
+  }
+  if (root?.dataset && !root.dataset.sc2UnavailableGuard) {
+    root.dataset.sc2UnavailableGuard = "true";
+    root.addEventListener(
+      "click",
+      event => {
+        const button = event.target?.closest?.('button[aria-disabled="true"]');
+        if (!button || !root.contains(button)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        notify(button.getAttribute("aria-description") || button.dataset.tooltip);
+      },
+      { capture: true }
+    );
+  }
+}
+
 /** The view in use: the GC's choice for the current state, or the one that state calls for. */
 export function consoleView(state, stored = null, key = null) {
   if (stored && stored.state === state && (stored.key ?? null) === key && VIEWS.includes(stored.view))
