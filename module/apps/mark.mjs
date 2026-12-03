@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { markSource, markPlan, markRecordValid, markDisclosurePlan } from "../rules/mark.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
@@ -86,7 +87,7 @@ export async function useMark(actor, options = {}) {
         if (posted) return record;
         if (actor.flags.spycraft2?.markObservations?.[id])
           try {
-            await actor.update({ ["flags.spycraft2.markObservations.-=" + id]: null });
+            await actor.update({ ...Object.fromEntries([deletionEntry("flags.spycraft2.markObservations." + id)]) });
           } catch {
             ui.notifications.warn(
               loc`The Mark declaration may still exist; its use remains spent. Ask the GC to review its history and counter.`
@@ -187,7 +188,7 @@ export async function correctMark(actor, id, options = {}) {
     };
     try {
       await actor.update({
-        ["flags.spycraft2.markObservations.-=" + id]: null,
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.markObservations." + id)]),
         "flags.spycraft2.markCorrections": [...history, entry]
       });
     } catch (error) {
