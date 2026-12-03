@@ -8,6 +8,7 @@
  */
 import { noteAnnouncedCard } from "./keybindings.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
+import { coverFireResponseControls } from "./combat-actions.mjs";
 import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
 import {
   applyDamage,
@@ -98,6 +99,10 @@ function respondent(uuid, check, user) {
  */
 export function targetResponseControls({ message, check, user }) {
   if (!check || check.superseded) return [];
+  if (check.coverFire) {
+    if (globalThis.fromUuidSync?.(check.actorUuid)?.isOwner) return [];
+    return coverFireResponseControls({ message, check, user });
+  }
   if (check.checkKind === "attack") {
     const critical = opponentCriticalControls({ actor: fromUuidSync(check.actorUuid), message, check, user });
     if (critical.length) return critical;

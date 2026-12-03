@@ -18,7 +18,8 @@ export const skillConditionCheckPenalty = (system, ability) =>
   cheapShotPenalty(system, ability) + conditionRollPenalties(system).skill + conditionSkillPenalty(system, ability);
 export const skillConditionCheckPenaltyEntries = (system, ability) => [
   { label: loc`Cheap Shot`, value: cheapShotPenalty(system, ability) },
-  { label: loc`Sickened`, value: conditionRollPenalties(system).skill },
+  { label: loc`Sickened`, value: system.conditionContext?.sickened ? -2 : 0 },
+  { label: loc`Cover Fire`, value: system.conditionContext?.coverFire ? -4 : 0 },
   ...conditionSkillPenaltyEntries(system, ability)
 ];
 export function substituteConditionedBonus(source, result, normal, preservedSkill, preservedCheck) {

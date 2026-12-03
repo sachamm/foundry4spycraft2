@@ -32,6 +32,13 @@ export function actorConditionContext(actor) {
     context = Object.fromEntries(Object.entries(aliases).map(([key, ids]) => [key, ids.some(id => statuses.has(id))]));
   if (actor?.type === "npc" && ["dead", "unconscious"].includes(actor.system?.damageTrack?.state))
     context[actor.system.damageTrack.state] = true;
+  if (
+    [...(actor?.effects ?? [])].some(
+      effect =>
+        effect.flags?.spycraft2?.coverFire && !effect.disabled && effect.active !== false && !effect.duration?.expired
+    )
+  )
+    context.coverFire = true;
   return context;
 }
 

@@ -41,7 +41,7 @@ import {
   hazardResolution,
   reviewHazardResolution
 } from "./hazard-resolution-records.mjs";
-import { setCondition, woundConditions } from "./wound-conditions.mjs";
+import { setCondition, woundConditions, conditionDuration } from "./wound-conditions.mjs";
 import { lethalHitPlan, lethalHitLines } from "../rules/damage-application.mjs";
 import { currentInjuryEffects } from "../rules/gc/campaign.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -794,6 +794,20 @@ export async function resolveHazardSave(actor, message) {
       }
     } else if (save.kind === "coverFire") {
       const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
+      if (
+        outcome.failed &&
+        ![...(actor.effects ?? [])].some(effect => effect.flags?.spycraft2?.coverFire === message.uuid)
+      ) {
+        await actor.createEmbeddedDocuments("ActiveEffect", [
+          {
+            name: loc`Cover Fire: −4 attack and skill checks`,
+            img: "icons/svg/downgrade.svg",
+            statuses: [],
+            duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: null },
+            flags: { spycraft2: { coverFire: message.uuid, timed: true } }
+          }
+        ]);
+      }
       await post(actor, [
         !outcome.failed
           ? loc`Cover Fire: the save succeeds; no penalty.`

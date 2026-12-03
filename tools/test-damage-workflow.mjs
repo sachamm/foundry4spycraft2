@@ -139,6 +139,100 @@ const reset = () => {
   warnings.length = 0;
 };
 
+test("Cover Fire leaves an online player's Will save to that player and reuses its posted result", async () => {
+  reset();
+  const { rollCoverFireSave, coverFireSaveOf, pendingCoverFire } = await import("../module/apps/combat-actions.mjs");
+  const shooter = character("CoverShooter", {}, { type: "npc" }),
+    target = character("CoverTarget", {});
+  const before = { user: game.user, users: game.users, messages: game.messages };
+  const player = { id: "cover-player", name: "Player", active: true, isGM: false };
+  target.testUserPermission = user => user.id === player.id;
+  const source = card("coverRequest", {
+    actorUuid: shooter.uuid,
+    checkKind: "coverFire",
+    coverFire: { targetUuid: target.uuid, targetName: target.name, dc: 18, weaponUuid: "Item.rifle" }
+  });
+  game.users = [player];
+  game.messages = [source];
+  game.user = { id: "gc", isGM: true };
+  let rolls = 0,
+    options;
+  target.rollSave = async (key, input) => {
+    rolls++;
+    options = input;
+    assert.equal(key, "will");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const result = card("coverSave", {
+      actorUuid: target.uuid,
+      checkKind: "save",
+      rawTotal: 10,
+      effectiveTotal: 10,
+      hazardSave: input.hazardSave
+    });
+    game.messages.push(result);
+    return result;
+  };
+  try {
+    assert.ok(!(await rollCoverFireSave(source)));
+    assert.equal(rolls, 0, "the GC cannot roll an online player's save");
+    game.user = player;
+    shooter.isOwner = false;
+    const { targetResponseControls } = await import("../module/apps/target-response.mjs");
+    assert.equal(
+      targetResponseControls({ message: source, check: source.flags.spycraft2, user: player })[0].key,
+      "coverFireSave"
+    );
+    const [first, second] = await Promise.all([rollCoverFireSave(source), rollCoverFireSave(source)]);
+    assert.equal(first, second);
+    assert.equal(rolls, 1);
+    assert.equal(options.hazardSave.coverFireUuid, source.uuid);
+    assert.equal(options.hazardSave.dc, 18);
+    assert.equal(coverFireSaveOf(source), first);
+    assert.equal(await rollCoverFireSave(source), first);
+    assert.equal(rolls, 1);
+    assert.match(pendingCoverFire(shooter), /Will save to apply/);
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    game.messages = before.messages;
+  }
+});
+
+test("a failed Cover Fire save applies a timed attack and skill penalty once, without penalizing saves or damage", async () => {
+  reset();
+  const { actorConditionContext } = await import("../module/rules/condition-context.mjs");
+  const { conditionRollPenalties } = await import("../module/rules/attributes.mjs");
+  const target = character("CoverPenalty", {});
+  target.createEmbeddedDocuments = async (_kind, rows) => {
+    const effects = rows.map((row, index) => ({ ...row, id: `cover${index}`, active: true }));
+    target.effects.push(...effects);
+    return effects;
+  };
+  const save = card("coverPenaltySave", {
+    actorUuid: target.uuid,
+    checkKind: "save",
+    effectiveTotal: 12,
+    successConfirmed: false,
+    resolved: true,
+    hazardSave: { kind: "coverFire", dc: 18, attackerName: "Shooter" }
+  });
+  await resolveHazardSave(target, save);
+  assert.equal(save.flags.spycraft2.hazardSave.resolved, true);
+  assert.equal(target.effects.length, 1);
+  const context = actorConditionContext(target),
+    penalties = conditionRollPenalties({ conditionContext: context });
+  assert.equal(penalties.attack, -4);
+  assert.equal(penalties.skill, -4);
+  assert.equal(penalties.save, 0);
+  assert.equal(penalties.damage, 0);
+  assert.equal(target.effects[0].duration.value, 1);
+  assert.equal(target.effects[0].flags.spycraft2.timed, true);
+  await resolveHazardSave(target, save);
+  assert.equal(target.effects.length, 1);
+  target.effects[0].duration.expired = true;
+  assert.equal(actorConditionContext(target).coverFire, undefined);
+});
+
 test("Blockbuster hazard saves snapshot PC protection and ignore secondary effects after policy ends", async () => {
   const { sufferTypedDamage } = await import("../module/apps/damage-types.mjs");
   const settings = game.settings;

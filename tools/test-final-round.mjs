@@ -62,7 +62,7 @@ function actor({ nauseated = false, known = false } = {}) {
         for (const key of keys.slice(0, -1)) object = object[key] ??= {};
         const last = keys.at(-1);
         if (last.startsWith("-=")) delete object[last.slice(2)];
-        else object[last] = structuredClone(value);
+        else object[last.replace(/^==/, "")] = structuredClone(value);
       }
       this.refresh();
       return this;
@@ -117,6 +117,83 @@ function actor({ nauseated = false, known = false } = {}) {
     );
   return a;
 }
+test("Cover Fire's paid final attack claims its save once and shares the Nauseated round allowance", async () => {
+  const { takeCoverFireFinalAttack } = await import("../module/apps/combat-actions.mjs");
+  const a = actor({ nauseated: true, known: true });
+  a.participatingCombat = { id: "combat", started: true, round: 2, turn: 0 };
+  a.system.actionDice.value = 3;
+  const target = {
+    uuid: "Actor.coverTarget",
+    name: "Target",
+    documentName: "Actor",
+    type: "agent",
+    isOwner: true,
+    statuses: new Set(),
+    system: {}
+  };
+  const source = {
+    uuid: "ChatMessage.coverSource",
+    flags: {
+      spycraft2: {
+        actorUuid: a.uuid,
+        coverFire: {
+          targetUuid: target.uuid,
+          weaponUuid: a.items[0].uuid,
+          dc: 20,
+          context: { id: "combat", round: 2, turn: 0 }
+        }
+      }
+    }
+  };
+  const save = {
+    uuid: "ChatMessage.coverSave",
+    flags: {
+      spycraft2: {
+        actorUuid: target.uuid,
+        effectiveTotal: 10,
+        hazardSave: { kind: "coverFire", dc: 20, coverFireUuid: source.uuid, resolved: true }
+      }
+    }
+  };
+  game.messages.push(source, save);
+  const resolve = globalThis.fromUuid,
+    sync = globalThis.fromUuidSync;
+  const actors = game.actors;
+  game.actors = [a, target];
+  const documents = [a, target, source, save, a.items[0]];
+  globalThis.fromUuidSync = uuid => documents.find(document => document.uuid === uuid) ?? sync?.(uuid);
+  globalThis.fromUuid = async uuid => documents.find(document => document.uuid === uuid) ?? resolve?.(uuid);
+  a.payActionDiceBenefitLocked = async (cost, perform) => {
+    a.system.actionDice.value -= cost;
+    try {
+      return await perform();
+    } catch (error) {
+      a.system.actionDice.value += cost;
+      throw error;
+    }
+  };
+  const roll = a.rollCheck;
+  a.rollCheck = async (...args) => {
+    const result = await roll(...args);
+    if (result) result.uuid = `ChatMessage.${result.id}`;
+    return result;
+  };
+  try {
+    const result = await takeCoverFireFinalAttack(source, { askContext: false, targetAnimal: false });
+    assert.ok(result);
+    assert.equal(result.flags.spycraft2.finalAttack.source, "coverFire");
+    assert.equal(a.system.actionDice.value, 2);
+    assert.equal(a.system.resourceUses.finalAttackRound.used, 1);
+    await assert.rejects(takeCoverFireFinalAttack(source, { askContext: false }), /already supplied/);
+    assert.equal(a.system.actionDice.value, 2);
+    assert.equal(await a.take("opportunist"), null);
+  } finally {
+    globalThis.fromUuid = resolve;
+    globalThis.fromUuidSync = sync;
+    game.actors = actors;
+  }
+});
+
 test("shared spec requires baseline only for unknown Nauseated history, retains prior healthy counts and supports ordinary new-round resets", () => {
   assert.equal(finalAttackRoundSpec({ conditionContext: { nauseated: true } }).requiresEpochReceipt, true);
   assert.equal(finalAttackRoundSpec({}).limit, Number.MAX_SAFE_INTEGER);

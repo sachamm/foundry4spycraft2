@@ -4,6 +4,16 @@ import { outcomeLabel } from "../rules/outcome-labels.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
 export function checkGuidance(check) {
+  if (check?.coverFire)
+    return {
+      title: check.coverFire.saveResolved
+        ? loc`Will save applied`
+        : check.coverFire.saveUuid
+          ? loc`Will save to apply`
+          : loc`Will save pending`,
+      tone: "neutral",
+      note: loc`The target's owner rolls and applies the Will save. Any earned final attack follows on this card.`
+    };
   if (!["attack", "skill", "ability", "save", "knowledge", "damage"].includes(check.checkKind)) return null;
   if (check.superseded)
     return { title: loc`Replaced result`, note: loc`Use the newer roll to continue.`, tone: "neutral" };

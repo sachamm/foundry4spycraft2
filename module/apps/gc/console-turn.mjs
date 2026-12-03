@@ -4,6 +4,7 @@
  */
 import { sortedWeapons } from "../../rules/item-order.mjs";
 import { actorOutOfFight } from "../../rules/condition-context.mjs";
+import { pendingCoverFire } from "../combat-actions.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
@@ -179,6 +180,7 @@ export function actingBlock(combat) {
     defense: actor.system?.defense?.total ?? null,
     health: healthLine(actor),
     conditions: conditionNames(actor).join(", "),
+    pendingCoverFire: pendingCoverFire(actor),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
     // A full action needs two half actions left, as Ready does.
