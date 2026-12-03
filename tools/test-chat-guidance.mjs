@@ -40,3 +40,13 @@ test("a result cap that bit is named with its page, apart from an action die's c
   );
   assert.equal(checkGuidance({ rawTotal: 16, effectiveTotal: 25, cap: 40, capped: false }).capped, "");
 });
+
+test("queued condition removal remains visible after reload and distinguishes a request that needs review", () => {
+  const hit = { checkKind: "attack", rawTotal: 18, attackResolution: { hit: true } };
+  assert.match(checkGuidance({ ...hit, flatFootedEnd: { state: "waiting" } }).conditionFollowUp, /queued for the GC/);
+  assert.match(
+    checkGuidance({ ...hit, flatFootedEnd: { state: "review", reason: "The round changed." } }).conditionFollowUp,
+    /needs GC review: The round changed/
+  );
+  assert.equal(checkGuidance({ ...hit, flatFootedEnd: { state: "complete" } }).conditionFollowUp, "");
+});

@@ -424,6 +424,76 @@ test("an attack is settled against the target's listed Defense and its outcome c
   assert.deepEqual(attacker.confirmed.at(-1), { succeeded: false, difficultyClass: 19 });
 });
 
+test("an offline player's hit resumes flat-footed removal once, while newer conditions, rounds and corrected hits need review", async () => {
+  const { flushFlatFootedEnds } = await import("../module/apps/flat-footed-delivery.mjs");
+  const previous = {
+    user: game.user,
+    users: game.users,
+    combat: game.combat,
+    combats: game.combats,
+    messages: game.messages
+  };
+  try {
+    for (const change of ["none", "condition", "round", "hit"]) {
+      reset();
+      const attacker = character(`OfflineHit${change}`, { activeFeatNames: [] });
+      const guard = character(
+        `OfflineTarget${change}`,
+        { defense: { total: 15 }, npcType: "special" },
+        {
+          type: "npc",
+          isOwner: false,
+          visible: true
+        }
+      );
+      guard.statuses.add("flat-footed");
+      guard.effects = [
+        {
+          id: "original",
+          statuses: new Set(["flat-footed"]),
+          active: true,
+          toObject: () => ({ _id: "original", statuses: ["flat-footed"] })
+        }
+      ];
+      let removals = 0;
+      guard.deleteEmbeddedDocuments = async () => {
+        removals++;
+        guard.effects = [];
+        guard.statuses.delete("flat-footed");
+      };
+      const attack = card(`offline-hit-${change}`, {
+        actorUuid: attacker.uuid,
+        checkKind: "attack",
+        rawTotal: 18,
+        effectiveTotal: 18
+      });
+      game.user = { id: "player", isGM: false, targets: [] };
+      game.users = { activeGM: null };
+      game.combat = { uuid: "Combat.offline", round: 1, started: true, combatants: [] };
+      game.combats = [game.combat];
+      game.messages = [attack];
+      assert.equal((await resolveAttack(attack, { targetUuid: guard.uuid })).hit, true);
+      assert.equal(guard.statuses.has("flat-footed"), true);
+      assert.equal(attack.flags.spycraft2.flatFootedEnd.state, "waiting");
+      attack.flags = JSON.parse(JSON.stringify(attack.flags));
+      if (change === "condition") guard.effects[0].id = "new-source";
+      if (change === "round") game.combat.round++;
+      if (change === "hit") attack.flags.spycraft2.attackResolution.hit = false;
+      game.user = { id: "gc", isGM: true, targets: [] };
+      game.users.activeGM = game.user;
+      await Promise.all([flushFlatFootedEnds(), flushFlatFootedEnds()]);
+      assert.equal(removals, change === "none" ? 1 : 0, JSON.stringify(attack.flags.spycraft2.flatFootedEnd));
+      assert.equal(attack.flags.spycraft2.flatFootedEnd.state, change === "none" ? "complete" : "review");
+      // A subsequent condition (including a restored one) cannot be removed by this completed delivery.
+      guard.statuses.add("flat-footed");
+      await flushFlatFootedEnds();
+      assert.equal(guard.statuses.has("flat-footed"), true);
+    }
+  } finally {
+    Object.assign(game, previous);
+  }
+});
+
 test("an attack that cannot be confirmed keeps no resolution, and a resolved one is left alone", async () => {
   reset();
   const attacker = character(

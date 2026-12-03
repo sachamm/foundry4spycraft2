@@ -88,7 +88,13 @@ export function checkGuidance(check) {
   // A cap is named, so the change it made is not taken for an action die's (p.88).
   const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : check.cap,
     capped = check.capped && Number.isFinite(cap) ? loc`Result capped at ${cap} (p.88).` : "";
-  return { title, note, tone, change, capped };
+  const conditionFollowUp =
+    check.flatFootedEnd?.state === "waiting"
+      ? loc`Flat-footed removal queued for the GC.`
+      : check.flatFootedEnd?.state === "review"
+        ? loc`Flat-footed removal needs GC review: ${check.flatFootedEnd.reason}`
+        : "";
+  return { title, note, tone, change, capped, conditionFollowUp };
 }
 
 const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-half", neutral: "fa-flag-checkered" };
@@ -138,6 +144,13 @@ export function renderCheckGuidance(message, check, html, user) {
   hint.dataset.tooltip = guidance.note;
   title.append(" ", hint);
   box.append(title);
+  if (guidance.conditionFollowUp) {
+    const followUp = document.createElement("p");
+    followUp.className = "hint sc2-condition-follow-up";
+    followUp.setAttribute("role", "status");
+    followUp.textContent = guidance.conditionFollowUp;
+    box.append(followUp);
+  }
   if (check.criticalActivation?.effect) {
     const effect = document.createElement("p");
     effect.className = "sc2-critical-effect";

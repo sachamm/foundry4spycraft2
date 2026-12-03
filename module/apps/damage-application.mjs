@@ -3,6 +3,7 @@ import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -628,15 +629,19 @@ export async function settleAttackResolution(
     }
   // A successful attack ends its target's flat-footedness (p.342).
   // A target the player does not own has it cleared by the GC's client, which checks the card's recorded hit.
-  if (outcome.hit && target?.statuses?.has("flat-footed"))
+  if (outcome.hit && (target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted")))
     try {
       if (target.isOwner)
         await withUndo([target], loc`Hit ends ${tokenName(target)}'s flat-footedness`, () =>
           setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
         );
-      else if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
-    } catch {
-      /* supplied by another source, or no GC to carry it: left for the GC */
+      else if (await queueFlatFootedEnd(message, target)) {
+        if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
+        else
+          globalThis.ui?.notifications?.info?.(loc`Flat-footed removal queued for the GC. It will survive a reload.`);
+      }
+    } catch (error) {
+      globalThis.ui?.notifications?.warn?.(loc`The GC must review flat-footed removal: ${error.message}`);
     }
   if (npcDefenseReviewId)
     await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]));
@@ -671,17 +676,8 @@ async function resolveCoverAttack(message, attacker, options = {}) {
 // A hit ends its target's flat-footedness (p.342): the GC's client clears it when the card records that hit.
 registerRelay("endFlatFooted", {
   async run({ messageUuid }) {
-    const message = messageUuid ? await fromUuid(messageUuid) : null,
-      resolution = message?.flags?.spycraft2?.attackResolution;
-    if (!resolution?.hit || !resolution.targetUuid) throw new Error(loc`That attack card shows no hit.`);
-    const target = await fromUuid(resolution.targetUuid);
-    const actor = target?.actor ?? target;
-    if (!actor?.statuses?.has?.("flat-footed")) return false;
-    // Left with an Undo card, so a hit the GC later corrects puts the condition back as it was.
-    await withUndo([actor], loc`Hit ends ${actor.name}'s flat-footedness`, () =>
-      setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
-    );
-    return true;
+    const message = messageUuid ? await fromUuid(messageUuid) : null;
+    return deliverFlatFootedEnd(message);
   }
 });
 
