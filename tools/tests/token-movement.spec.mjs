@@ -1,8 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import Handlebars from "handlebars";
 import { systemCss } from "../lib/system-css.mjs";
 const source = readFileSync(new URL("../../module/apps/token-movement.mjs", import.meta.url), "utf8");
 const ruler = source.slice(source.indexOf("function color("), source.indexOf("export function installTokenMovement"));
+const renderLabel = Handlebars.compile(
+  readFileSync(new URL("../../templates/hud/movement-label.hbs", import.meta.url), "utf8")
+);
 
 for (const theme of ["light", "dark"])
   test(`movement ruler splits the cost boundary and labels actions in ${theme}`, async ({ page }) => {
@@ -21,7 +25,7 @@ for (const theme of ["light", "dark"])
       _preparePath() {}
       _shouldRenderWaypoint() { return false; }
       _getSegmentStyle() { return { width: 4 }; }
-      _getWaypointLabelContext() { return {}; }
+      _getWaypointLabelContext() { return { position: { x: 620, y: 50 }, cssClass: "destination" }; }
     }
     class Ray { constructor(a, b) { this.A = a; this.B = b; } }
     const ruler = new (movementRulerClass(Base))();
@@ -37,13 +41,14 @@ for (const theme of ["light", "dark"])
       for (const [name, value] of Object.entries({ x1: point.previous.x, x2: point.x, y1: 50, y2: 50, stroke: "#" + style.color.toString(16).padStart(6, "0"), "stroke-width": style.width })) segment.setAttribute(name, value);
       document.querySelector("svg").append(segment);
     }
-    const label = document.createElement("span");
-    label.className = "spycraft2 sc2-movement-label";
-    label.textContent = ruler._getWaypointLabelContext(path.at(-1), {}).sc2MovementLabel;
-    document.querySelector("#label").append(label);
+    window.labelContext = ruler._getWaypointLabelContext(path.at(-1), {});
     window.split = path[1].x;
   `
     });
+    const context = await page.evaluate(() => window.labelContext);
+    expect(context.position).toEqual({ x: 620, y: 50 });
+    await page.locator("#label").evaluate((element, html) => (element.innerHTML = html), renderLabel(context));
+    await expect(page.locator(".waypoint-label.destination.sc2-movement-label")).toBeVisible();
     expect(await page.evaluate(() => window.split)).toBe(220);
     const colors = await page.locator("svg line").evaluateAll(lines => lines.map(line => line.getAttribute("stroke")));
     expect(colors).toEqual(theme === "light" ? ["#2c6440", "#8a6410"] : ["#6fbf8a", "#d8b25a"]);

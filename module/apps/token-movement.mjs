@@ -275,8 +275,10 @@ export function movementRulerClass(Base) {
       return tint == null ? style : { ...style, color: tint };
     }
     _getWaypointLabelContext(point, state) {
+      const context = super._getWaypointLabelContext(point, state);
+      if (!context) return context;
       return {
-        ...super._getWaypointLabelContext(point, state),
+        ...context,
         sc2MovementLabel: point.sc2Free
           ? loc`Free / forced`
           : point.sc2Feet == null

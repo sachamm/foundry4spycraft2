@@ -221,3 +221,22 @@ test("ruler includes prior arrow steps but does not double count their visible h
   ruler._preparePath(history);
   assert.equal(history.at(-1).sc2Feet, 40);
 });
+
+test("ruler labels retain the native positioning context and respect suppressed origin labels", t => {
+  const { token } = setup(t);
+  class NativeLabelContract extends BaseRuler {
+    _getWaypointLabelContext(point) {
+      if (!point.previous) return undefined;
+      return { position: { x: point.center.x, y: point.center.y + 16 }, cssClass: "planned last" };
+    }
+  }
+  const ruler = new (movementRulerClass(NativeLabelContract))();
+  ruler.token = { document: token };
+  const path = pathFor(60);
+  ruler._preparePath(path);
+  assert.equal(ruler._getWaypointLabelContext(path[0], {}), undefined);
+  const context = ruler._getWaypointLabelContext(path.at(-1), {});
+  assert.deepEqual(context.position, { x: 120, y: 16 });
+  assert.equal(context.cssClass, "planned last");
+  assert.match(context.sc2MovementLabel, /60 \/ 30 ft/);
+});
