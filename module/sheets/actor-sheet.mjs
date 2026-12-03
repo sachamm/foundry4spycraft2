@@ -1,6 +1,7 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
 import { openGlossary } from "../apps/glossary.mjs";
+import { requestPossessionApproval, pendingPossessions, gearApprovalWaiting } from "../apps/gear-approval.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
@@ -1389,7 +1390,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       removeRow: SpycraftAgentSheet.#onRemoveRow,
       skillLevel: SpycraftAgentSheet.#onSkillLevel,
       syncGrants: SpycraftAgentSheet.#onSyncGrants,
-      openGlossary: () => openGlossary()
+      openGlossary: () => openGlossary(),
+      requestPossessionApproval() {
+        return requestPossessionApproval(this.actor);
+      }
     }
   };
 
@@ -1555,6 +1559,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Setup checklist · ${setupGuide.count} reminders`,
       gameTermsLabel: loc`Game terms`,
       reviewCharismaPicksLabel: loc`Choose Charisma pick losses`,
+      pendingPossessions: pendingPossessions(actor).length,
+      possessionApprovalLabel: game.user.isGM ? loc`Review Possession approvals` : loc`Request Possession approval`,
+      possessionApprovalStatus: gearApprovalWaiting(actor)
+        ? loc`Waiting for the GC's approval.`
+        : loc`These Possessions need GC approval before play.`,
       lifestyleAppearanceHint: loc`Lifestyle's appearance modifier is already included in Cultures, Impress, Networking and Profession. A negative value is a penalty.`,
       track: buildCreationTrack(sys.todo, {
         firstClassMissing: !(Number(sys.level) >= 1),
@@ -2862,6 +2871,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (tab === "main") this._open.origins = true;
     await this.render();
     this.bringToFront?.();
+    if (focus && target.dataset.field === "gearApproval") return requestPossessionApproval(this.actor);
     if (focus && String(target.dataset.field ?? "").startsWith("item:")) {
       const [, id, field] = target.dataset.field.split(":");
       return this.actor.items.get(id)?.sheet.render({ force: true, focusField: field });
@@ -3075,11 +3085,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     return item.update({ "system.equipped": !item.system.equipped });
   }
-  static #onCreateItem(event, target) {
+  static async #onCreateItem(event, target) {
     const type = target.dataset.type;
-    return this.actor.createEmbeddedDocuments("Item", [
+    await this.whenSaved();
+    const items = await this.actor.createEmbeddedDocuments("Item", [
       { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
     ]);
+    if (items[0]) {
+      const text = ["weapon", "armor", "gear", "vehicle"].includes(type)
+        ? loc`Added ${items[0].name}. Name it and choose its gear source in the item window.`
+        : loc`Added ${items[0].name}. Complete its details in the item window.`;
+      ui.notifications.info(text);
+      announce(text);
+      await items[0].sheet.render({ force: true, focusField: "name" });
+    }
+    return items;
   }
   static #onToggleFocus(event, target) {
     // Quick ticks queue: each takes its place before waiting, then builds on the list the one before it saved.

@@ -891,6 +891,32 @@ export function weaponDamage(
   };
 }
 
+/** The source already accounted for by the matching gear workflow, or an item still needing a choice. */
+export function gearSourceKind(item, items = []) {
+  const system = item.system ?? {};
+  if (!["weapon", "armor", "gear", "vehicle"].includes(item.type)) return "other";
+  if (system.possessionSource) return "possession";
+  if (system.pick) return "mission";
+  if (system.reserveAcquisition) return "acquired";
+  const ammunition = item.flags?.spycraft2?.sampleAmmunition;
+  if (
+    ammunition?.includedStockpiles === 1 &&
+    ammunition.weaponId &&
+    items.some(
+      weapon =>
+        weapon.type === "weapon" &&
+        (weapon.id ?? weapon._id) === ammunition.weaponId &&
+        weapon.system?.ammoCodeChoice === ammunition.code
+    )
+  )
+    return "included";
+  if (system.classGearGrant || system.armorMissionGrant || system.bigStickMissionPick || system.missionCaliberGrant)
+    return "grant";
+  if (system.common || system.ammunitionOnly) return "common";
+  if (item.type === "weapon" && system.proficiency === "unarmed" && !Number(system.caliber)) return "innate";
+  return "unclassified";
+}
+
 /** Possessions, pp.216–217: each slot allows one pick of any category up to its Caliber. */
 export function possessionBudget(items, allowance = "", system = {}) {
   const roman = { I: 1, II: 2, III: 3, IV: 4, V: 5 },

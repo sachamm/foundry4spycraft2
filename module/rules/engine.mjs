@@ -123,6 +123,7 @@ import {
   armorTotals,
   loadTotals,
   possessionBudget,
+  gearSourceKind,
   armorGrantStatus,
   bigStickStatus,
   bigStickMatches
@@ -2557,7 +2558,37 @@ function deriveWealthAndGear(state) {
       error: true,
       over: unfundedPossessions,
       tab: "gear",
-      text: loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+      text:
+        wealthTotal > 0
+          ? loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+          : loc`No Wealth is available for these unfunded Possessions. Remove an item or choose another permitted source.`
+    });
+  const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
+  for (const item of unclassified) {
+    const text = loc`${item.name}: choose its Possession, mission pick or purchase source before play.`;
+    warnings.push(text);
+    todo.push({
+      order: 61,
+      always: true,
+      error: true,
+      tab: "gear",
+      field: `item:${item.id}:system.possessionSource`,
+      text
+    });
+  }
+  const approvalPending = items.filter(
+    item => gearSourceKind(item) === "possession" && !item.system.possessionApproved
+  );
+  if (approvalPending.length)
+    todo.push({
+      order: 62,
+      always: true,
+      tab: "gear",
+      field: "gearApproval",
+      text:
+        approvalPending.length === 1
+          ? loc`1 Possession awaits GC approval. Request its approval.`
+          : loc`${approvalPending.length} Possessions await GC approval. Request their approval.`
     });
   if (allocated > wealthTotal) {
     warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
@@ -2636,10 +2667,11 @@ function deriveWealthAndGear(state) {
   sys.chaPicksOwed = penalty;
   const lost = sys.gearPickLosses ?? {};
   const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
-  if (lostTotal !== penalty)
-    warnings.push(
-      loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`
-    );
+  if (lostTotal !== penalty) {
+    const text = loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
+    warnings.push(text);
+    todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
+  }
   for (const key of GEAR) {
     const value = lost[key] ?? 0,
       name = gearName(key);

@@ -93,13 +93,14 @@ Attack dialogs now preview the net modifier in both the action button and a spok
 
 Builder tables now Tab down their primary columns before Misc, with normal exits and reverse navigation. Native checks confirmed Strength to Dexterity, Game terms opening from the agent sheet, and direct navigation to full category labels in a controlled Charisma-loss fixture. Reminder counts use the singular correctly; compact overspend badges retain full accessible explanations, and Lifestyle appearance explains its four affected skills (B-366/B-367/B-381; naming parts of B-349).
 
+Unclassified physical gear now blocks Gear completion; pending Possessions instead name the GC approval step. Charisma pick losses remain setup errors, and classes without Wealth receive a permitted-source remedy. Native two-client verification refused player self-approval, preserved pending gear on cancellation, approved selected items, and restored pending state with Undo. Fresh requests replace old item proofs, including after deleted test items. Add gear opened its selected name field and announced the new item; Remove contact remained hidden in Play (B-297/B-337/B-364/B-401/B-388/B-397).
+
 ## P1: running the game
 
 ### Combat from the console
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-297 / B-337 / B-364 / B-401 / B-388 | Gear readiness: an item with no Possession, mission pick or purchase classification must block Gear done and Ready to play. Distinguish a Possession waiting for GC approval from a build error the player can clear, and offer a request for that approval. A Charisma gear-pick loss must keep the setup panel and Gear warning active; a no-wealth class must not be told to raise Possessions. | XP9-06, NP2-07, XP27-01, XP23-02, N29-01, XP33-02, NP31-03, NP31-02, XP31-02 | M | live |
 | B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
 
 ### Console structure and stability
@@ -166,7 +167,6 @@ Builder tables now Tab down their primary columns before Misc, with normal exits
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
-| B-397 | Add gear creates a blank row silently; Remove contact shows outside Edit. Weapon-kind search is covered by B-342. | NP32-06, NP32-08, NP32-07 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
 | B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know. | DS33-11, XP33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
