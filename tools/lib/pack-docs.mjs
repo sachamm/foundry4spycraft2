@@ -23,6 +23,8 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export function buildPacks() {
   const generated = {};
   const read = f => JSON.parse(readFileSync(join(ROOT, "src/data", f), "utf8"));
+  generated["module/data/rule-references.mjs"] =
+    `// GENERATED from src/data/rule-references.json by tools/build-packs.mjs.\nexport const RULE_REFERENCES = ${JSON.stringify(read("rule-references.json"), null, 1)};\n`;
   const core = read("core.json");
   const npcRules = read("npcs.json");
   generated["module/rules/npc-tables.mjs"] =

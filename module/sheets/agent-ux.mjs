@@ -4,6 +4,7 @@
 import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { conditionStampSpec } from "../rules/condition-stamps.mjs";
+import { rulePages, withReference } from "../rules/references.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -374,11 +375,14 @@ export function conditionStamps(system = {}) {
     const spec = conditionStampSpec(label);
     return {
       label,
-      tip: kind
-        ? CONDITION_NOTES[kind]()
-        : ["Fatigued", "Exhausted"].includes(label)
-          ? loc`Fatigue can reduce Strength and Dexterity; their breakdowns show which penalties apply.`
-          : loc`Review its duration and effects at the table; clear the condition when it ends.`,
+      tip: withReference(
+        kind
+          ? CONDITION_NOTES[kind]()
+          : ["Fatigued", "Exhausted"].includes(label)
+            ? loc`Fatigue can reduce Strength and Dexterity; their breakdowns show which penalties apply.`
+            : loc`Review its duration and effects at the table; clear the condition when it ends.`,
+        rulePages("conditions", label)
+      ),
       condition: spec?.id ?? null,
       clearLabel: spec ? loc`Clear ${label}` : null
     };

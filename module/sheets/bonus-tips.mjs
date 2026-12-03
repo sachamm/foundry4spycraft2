@@ -4,6 +4,7 @@
  */
 import { loc } from "../i18n.mjs";
 import { readSetting } from "../settings.mjs";
+import { pageReference, skillPages } from "../rules/references.mjs";
 import { signed } from "../handlebars-helpers.mjs";
 import {
   abilityBreakdown,
@@ -60,12 +61,14 @@ export const weaponAttackTip = attack =>
 export function skillTip(system, key, abilities) {
   const skill = system.skillTotals?.[key];
   const several = abilities.length > 1;
-  return abilities.flatMap(ability => {
+  const rows = abilities.flatMap(ability => {
     const total = skill?.totals?.find(row => row.ability === ability)?.total;
     const rows = bonusTip(skillBreakdown(system, key, ability), total);
     if (several) rows.at(-1)[0] = loc`Total with ${ability.toUpperCase()}`;
     return rows;
   });
+  const reference = pageReference(skillPages(key));
+  return [...rows, ...(reference ? [[reference, null, "plain"]] : [])];
 }
 
 /** An NPC's skill button: its graded bonus, and the reminder that the roll adds the attribute. */

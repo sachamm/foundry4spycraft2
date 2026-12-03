@@ -16,6 +16,7 @@ import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
+import { itemPages, classAbilityPages } from "../rules/references.mjs";
 import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
 import {
@@ -1809,6 +1810,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       origin.picks = chosenPicks(origin.fields);
       // The tooltip shows to anyone, so it leaves out the secret blocks an owner sees in the description.
       origin.tip = ruleTip({
+        pages: itemPages(origin.item),
         kind: game.i18n.localize(`SPYCRAFT.Origin.${origin.item.system.originType}`),
         summary: await enrich(origin.item.system.description, origin.item, { secrets: false }),
         picks: origin.picks
@@ -1927,10 +1929,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         skillOptions: Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name])),
         abilities: (ci.system.abilities ?? [])
           .filter(a => a.level <= lvl)
-          .map(a => ({
-            ...a,
-            text: renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } })
-          })),
+          .map(a => {
+            const text = renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } });
+            return {
+              ...a,
+              text,
+              tip: ruleTip({ kind: a.name, summary: text, pages: classAbilityPages(ident, a.name) })
+            };
+          }),
         choices: orderedClassChoices(ci)
           .map(({ slot, index: idx }) => ({
             idx,
@@ -2030,6 +2036,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     await Promise.all(
       context.feats.map(async feat => {
         feat.tip = ruleTip({
+          pages: itemPages(feat.item),
           kind: feat.tipKind,
           summary: await enrich(feat.item.system.description, feat.item, { secrets: false })
         });
@@ -2053,7 +2060,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
       r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
     );
-    context.coreAbilities = sys.coreAbilities ?? [];
+    context.coreAbilities = (sys.coreAbilities ?? []).map(row => ({
+      ...row,
+      tip: ruleTip({
+        kind: row.name,
+        summary: row.description,
+        pages: classAbilityPages(classItems.find(item => item.name === row.className)?.system.identifier, row.name)
+      })
+    }));
     // A rolled injury is a row with its effect and care; only a record that needs the GC stays a review line.
     context.criticalInjuries = criticalInjuryRows(this.actor);
     context.criticalInjuryReviews = criticalInjuryReviews(this.actor).filter(
@@ -2431,6 +2445,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
+    await Promise.all(
+      [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles].map(async row => {
+        row.tip = ruleTip({
+          kind: row.item.name,
+          summary: await enrich(row.item.system.description, row.item, { secrets: false }),
+          pages: itemPages(row.item)
+        });
+      })
+    );
 
     context.enrichedBiography = await enrich(sys.biography, actor, { rollData });
     return context;
