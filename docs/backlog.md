@@ -61,7 +61,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-329 / B-318 / B-309 | Damage Apply: retain one-press Apply after a critical or cover review and when a player's target is out of sight with a GC online; keep hidden target names out of that player's report. Label a relayed Apply as a request, and give the GC one primary approval button. Show the amount and completion feedback on the Console's per-card Apply without moving its fixed controls. A save that applied must not end with a bare 'Not done.' | XG25-03, XG26-08, XG25-02, XG19-06, DS17-02, DS17-07, DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | M | live |
 | B-330 | The fatigued Count loss each round (p.326) is not queued, though wound loss is | XP27-08 | S | live |
 | B-331 | After a miss is boosted to meet the Defense, the card keeps the miss line and its margin, and the error banner returns after a recorded decline | XP27-09 | S | live |
 | B-332 | A token move in combat spends no half action | NP9-03 | M | live |

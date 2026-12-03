@@ -104,9 +104,9 @@ export const tokenInView = actor => {
 const canSee = actor =>
   actor?.isOwner === true || game.user?.isGM === true || actor?.visible === true || tokenInView(actor);
 /** Post a report. `pendingSave` makes it a card with a button that rolls the save it calls for. */
-export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [] } = {}) =>
+export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [], hideTargetName = false } = {}) =>
   ChatMessage.create({
-    speaker: ChatMessage.getSpeaker({ actor }),
+    speaker: hideTargetName ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
     content: `<div class="spycraft2 chat-note">${lines
       .filter(Boolean)
       .map(line => `<p>${line}</p>`)
@@ -1558,6 +1558,10 @@ export async function applyDamage(message, options = {}) {
     input = { ...input, reviewType: true };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
+  if (!target && !game.user?.isGM && input.targetUuid === recordedDamageTargetUuid(check) && gcAvailable()) {
+    const { reviewType: _review, ...fields } = input;
+    return askGC("applyDamage", { messageId: message.id, input: { ...fields, hideTargetName: true } });
+  }
   if (!target || !TARGET_TYPES.includes(target.type)) return refuse(loc`Choose a target.`);
   try {
     const grapple = await validateGrappleDamageDelivery(message, target.uuid);
@@ -1899,12 +1903,20 @@ export async function applyDamage(message, options = {}) {
       lines.push(
         loc`Foibles supplies 1 class damage reduction against this weapon; natural quality defenses, armor piercing and damage-type rules still apply (p.49).`
       );
+    if (input.hideTargetName) {
+      const names = [...new Set([tokenName(target), target.name].filter(Boolean))].sort((a, b) => b.length - a.length);
+      for (let i = 0; i < lines.length; i++)
+        for (const name of names)
+          lines[i] = String(lines[i] ?? "")
+            .split(esc(name))
+            .join(loc`the target`);
+    }
     const report = reportText(lines),
       inline =
         !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
     let reportCard = null;
     if (!inline && lines.filter(Boolean).length)
-      reportCard = await postDamageReport(target, lines, { pendingSave, rolls });
+      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
     if (failed) return null;
     const entryId = foundry.utils.randomID();
     const marked = await markCard(
@@ -1912,7 +1924,7 @@ export async function applyDamage(message, options = {}) {
       "damageAppliedEntry",
       {
         targetUuid: target.uuid,
-        name: target.name,
+        name: input.hideTargetName ? loc`the target` : tokenName(target),
         damage,
         kind,
         ...(ouch ? { ouch: true, net: result.net } : {}),
@@ -1920,7 +1932,8 @@ export async function applyDamage(message, options = {}) {
       },
       { quiet: true, entryId }
     );
-    if (inline && !marked) reportCard = await postDamageReport(target, lines, { pendingSave, rolls });
+    if (inline && !marked)
+      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
     const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
     // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
     const through = Number.isFinite(result?.net) ? result.net : landed,
@@ -2488,10 +2501,23 @@ rollPipeline.register({
       (named.isOwner || gcAvailable())
     )
       controls.push({
-        label: loc`Apply ${amount} to ${targetLabel(named)}`,
+        label: named.isOwner
+          ? loc`Apply ${amount} to ${targetLabel(named)}`
+          : loc`Ask GC: apply ${amount} to ${targetLabel(named)}`,
         hint: assumes,
         emphasis: "primary",
         run: () => applyDamage(message, quickApplyInput(message, named.uuid))
+      });
+    if (recordedHidden && gcAvailable() && !applied.length && attack?.attackResolution?.hit !== false)
+      controls.push({
+        label: loc`Ask GC: apply ${amount} to the attack's target`,
+        hint: assumes,
+        emphasis: "primary",
+        run: () =>
+          applyDamage(message, {
+            ...quickApplyInput(message, recordedDamageTargetUuid(check)),
+            hideTargetName: true
+          })
       });
     // The hit's target is someone else's and no GC is online to apply it: the card says it waits, and choosing
     // another target is not offered as the next step, so the damage is never steered onto the player's own agent.
@@ -2590,7 +2616,18 @@ export function installCoverLabelRefresh() {
   // through): those cards are drawn again whenever the attack card's cover state changes.
   Hooks.on("updateChatMessage", (message, changed) => {
     const flags = changed?.flags?.spycraft2;
-    if (!flags || !("coverInterception" in flags || "coverAwaiting" in flags || "-=coverAwaiting" in flags)) return;
+    if (
+      !flags ||
+      ![
+        "coverInterception",
+        "coverAwaiting",
+        "-=coverAwaiting",
+        "criticalSuccess",
+        "criticalActivation",
+        "criticalShotApplied"
+      ].some(key => key in flags)
+    )
+      return;
     for (const other of [...(game.messages ?? [])].slice(-50)) {
       if (other.flags?.spycraft2?.sourceAttack?.uuid !== message.uuid) continue;
       try {

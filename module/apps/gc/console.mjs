@@ -61,6 +61,10 @@ import {
 import { loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
+import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+
+let lastCardFeedback = null;
+const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { AbstractSidebarTab } = foundry.applications.sidebar;
@@ -888,6 +892,7 @@ export function consoleContext() {
       begun: !!dice.current,
       at: sessionAt
     },
+    cardFeedback: lastCardFeedback?.turn === feedbackTurn(combatNow) ? lastCardFeedback.text : "",
     // Each tooltip says what the button changes, then its key, so the shortcuts are learnt where they are used.
     tips: {
       nextTurn: withKey(loc`Ends this turn and moves to the next combatant`, "nextTurn"),
@@ -1210,8 +1215,22 @@ export function registerGCConsoleTab() {
     return speaker.token ? acting.tokenId === speaker.token : !!speaker.actor && acting.actorId === speaker.actor;
   };
   for (const hook of ["createChatMessage", "updateChatMessage", "deleteChatMessage"])
-    Hooks.on(hook, message => {
-      if (game.user?.isGM && game.combat?.started && aboutFight(message)) refreshSoon();
+    Hooks.on(hook, (message, changed) => {
+      if (!game.user?.isGM || !game.combat?.started || !aboutFight(message)) return;
+      if (
+        hook === "updateChatMessage" &&
+        [...Object.keys(changed ?? {}), ...Object.keys(changed?.flags?.spycraft2 ?? {})].some(key =>
+          key.includes("damageApplied")
+        )
+      ) {
+        const entry = appliedDamageEntries(message.flags?.spycraft2).at(-1);
+        if (entry)
+          lastCardFeedback = {
+            turn: feedbackTurn(game.combat),
+            text: loc`Applied ${entry.damage} damage to ${entry.name}.`
+          };
+      }
+      refreshSoon();
     });
   // The GC's own targets decide whom Apply damage names, so a change of target redraws during a fight.
   Hooks.on("targetToken", user => {

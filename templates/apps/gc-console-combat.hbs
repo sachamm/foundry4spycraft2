@@ -47,6 +47,7 @@
           aria-keyshortcuts="{{@root.shortcuts.cardPrimary}}"{{/if}}>{{localize "SPYCRAFT.Console.CardNextStep"}}</button>{{/unless}}{{#unless defeated}}
         <button type="button" data-action="actingDelay" data-combatant="{{id}}" {{#if delayOut}}disabled data-tooltip="{{delayOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.DelayHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.Delay"}}</button>
         <button type="button" data-action="actingReady" data-combatant="{{id}}" {{#if readyOut}}disabled data-tooltip="{{readyOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.ReadyHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.Ready"}}</button>{{/unless}}</p>
+      {{#if @root.cardFeedback}}<p class="gc-note" role="status">{{@root.cardFeedback}}</p>{{/if}}
       {{#unless defeated}}<details class="gc-more">
         <summary>{{localize "SPYCRAFT.Console.TurnActions"}}</summary>
         <p class="controls"><button type="button" data-action="actingSpend" data-kind="half" data-combatant="{{id}}"

@@ -216,7 +216,15 @@ test("a failed Cover Fire save applies a timed attack and skill penalty once, wi
     resolved: true,
     hazardSave: { kind: "coverFire", dc: 18, attackerName: "Shooter" }
   });
-  await resolveHazardSave(target, save);
+  save.isOwner = true;
+  const apply = rollPipeline
+    .chatControls({ message: save, check: save.flags.spycraft2, actor: target, user: game.user, checkKind: "save" })
+    .find(control => control.id === "hazardSaveControl");
+  assert.deepEqual(
+    await apply.run(),
+    { cardStatus: "Save result applied." },
+    "applying a failed save reports completion, rather than false/Not done"
+  );
   assert.equal(save.flags.spycraft2.hazardSave.resolved, true);
   assert.equal(target.effects.length, 1);
   const context = actorConditionContext(target),
@@ -3270,6 +3278,63 @@ test("the grapple's Undo note does not take in changes made while the benefit di
   assert.equal(winner.system.vitality.value, 5);
   const note = undoNotes.at(-1)?.flags.spycraft2.undo;
   assert.ok(!note || !JSON.stringify(note.entries).includes('"vitality"'), "the vitality loss is not on the note");
+});
+
+test("a hidden named target retains a one-press GC request and its damage report uses a private label", async () => {
+  reset();
+  const target = character("Secret adversary", {
+    vitality: { value: 20, max: 20 },
+    wounds: { value: 12, max: 12 },
+    dr: {}
+  });
+  const attacker = character("Attacker", {});
+  target.isOwner = false;
+  target.visible = false;
+  const damage = card("hidden-damage", {
+    actorUuid: attacker.uuid,
+    checkKind: "damage",
+    effectiveTotal: 5,
+    sourceAttack: { uuid: "ChatMessage.hidden-attack", targetUuid: target.uuid }
+  });
+  const previous = { user: game.user, users: game.users };
+  const queries = [];
+  game.user = { id: "player", isGM: false, targets: [] };
+  game.users = {
+    activeGM: {
+      query: async (_type, request) => {
+        queries.push(request);
+        return { value: true };
+      }
+    }
+  };
+  try {
+    const control = rollPipeline
+      .chatControls({
+        message: damage,
+        check: damage.flags.spycraft2,
+        actor: attacker,
+        user: game.user,
+        checkKind: "damage"
+      })
+      .find(c => c.id === "applyDamageControl" && c.emphasis === "primary");
+    assert.equal(control.label, "Ask GC: apply 5 to the attack's target");
+    registry.delete(target.uuid);
+    await control.run();
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0].data.input.targetUuid, target.uuid);
+    assert.equal(queries[0].data.input.hideTargetName, true);
+    game.user = previous.user;
+    registry.set(target.uuid, target);
+    target.isOwner = true;
+    await applyDamage(damage, queries[0].data.input);
+    assert.equal(target.system.vitality.value, 15);
+    const entry = appliedDamageEntries(damage.flags.spycraft2)[0];
+    assert.equal(entry.name, "the target");
+    assert.equal(JSON.stringify(entry.report).includes(target.name), false);
+  } finally {
+    Object.assign(game, previous);
+    registry.set(target.uuid, target);
+  }
 });
 
 test("an outcome on a whispered damage card keeps a card of its own", async () => {

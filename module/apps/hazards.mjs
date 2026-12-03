@@ -841,6 +841,14 @@ rollPipeline.register({
         : null;
     // Only someone who can update the card applies it: the GC, or the player who rolled it.
     if (!game.user?.isGM && !message.isOwner) return null;
-    return [{ label: loc`Apply this save's result`, run: () => resolveHazardSave(actor, message) }];
+    return [
+      {
+        label: loc`Apply this save's result`,
+        run: async () => {
+          const result = await resolveHazardSave(actor, message);
+          return message.flags?.spycraft2?.hazardSave?.resolved ? { cardStatus: loc`Save result applied.` } : result;
+        }
+      }
+    ];
   }
 });
