@@ -121,6 +121,8 @@ Native two-client First Aid verified a medic treating another player's agent thr
 
 Native vehicle checks deployed catalog statistics, assigned a driver, tracked travel and refueling, and opened the control-check dialog. A chase between two vehicle actors completed a full round and consumed fuel. Seduction, infiltration and hacking each completed strategy selection, opposed results, advantages and the next round through native dialogs. Advanced combinations remain outside this smoke pass.
 
+Native player controls verified Alt+E advancing an owned turn, including the idle-turn second-press safeguard. The own-turn controls fit 1366×768. With Chat hidden, a Resolve notice appeared once, a recorded hit produced one new Roll damage notice, and neither chat redraw nor opening Chat repeated the notices. Combat led both the docked and windowed Console (NP1-21/UX1-25/DC1-03/DC1-04).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -217,10 +219,6 @@ Do these when touching the area. The council's conditions still apply: equality 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
 - Remaining check from the parked rows: the Triumph button on an attack card with opponents targeted. (B-266)
-- Council of 2026-11-28, layout pass: as a player with the chat log hidden, attack and check that "Your card is
-  waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E as a
-  player; the GC Console with Combat first in the docked sidebar and the window; the Play tab's Your turn at
-  1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
   closing, and the main button's name. (B-248)
 - Remaining checks from the old to-do file: the save dialog from the player's button; a blast across a wall and its outline. (RW-404 to RW-408)
