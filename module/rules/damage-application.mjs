@@ -102,7 +102,17 @@ export function byHandText(check) {
   const by = check?.attackResolution?.byHand;
   if (!by) return "";
   const what = by.defense && by.cover ? loc`the Defense and the cover` : by.defense ? loc`the Defense` : loc`the cover`;
-  return loc`${by.userName} set ${what} by hand.`;
+  const detail = [
+    by.defense && Number.isSafeInteger(by.defenseValue) && !check.attackResolution.defenseHidden
+      ? loc`Defense ${by.defenseValue}.`
+      : "",
+    by.cover && by.coverLabel
+      ? loc`Cover chosen: ${by.coverLabel}; map showed ${by.mapCoverLabel || loc`Not measured`}.`
+      : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return [loc`${by.userName} set ${what} by hand.`, detail].filter(Boolean).join(" ");
 }
 function settledNote(check) {
   const r = check?.attackResolution;

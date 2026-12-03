@@ -395,11 +395,14 @@ async function resolveAttackOnce(message, options = {}) {
         const pick = form?.elements?.targetUuid,
           grade = form?.elements?.cover,
           live = form?.elements?.coverLive,
+          edited = form?.elements?.coverEdited,
+          mapValue = form?.elements?.coverMap,
           note = form?.querySelector?.(".sc2-cover-note");
         if (!pick || !grade || !live) return;
         live.value = "1";
         // A grade picked by hand says so, in place of the map's note; a new target is measured afresh.
         grade.addEventListener("change", () => {
+          if (edited) edited.value = "1";
           if (note) note.textContent = loc`(set by hand)`;
         });
         pick.addEventListener("change", () => {
@@ -411,6 +414,8 @@ async function resolveAttackOnce(message, options = {}) {
             seen = null;
           }
           grade.value = String(Math.min(4, seen ?? 0));
+          if (mapValue) mapValue.value = Number.isSafeInteger(seen) ? String(Math.min(4, seen)) : "";
+          if (edited) edited.value = "";
           if (note)
             note.textContent = Number.isSafeInteger(seen)
               ? seen >= 4
@@ -419,7 +424,7 @@ async function resolveAttackOnce(message, options = {}) {
               : "";
         });
       },
-      content: `<div class="spycraft2-roll-options"><input type="hidden" name="coverLive" value="" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options"><input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="${Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""}" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
         choices.actors,
         selected,
         actor => {
@@ -495,13 +500,28 @@ async function resolveAttackOnce(message, options = {}) {
   }
   // Worked out on the player's own client; a request the GC's client settles (a shot into cover) brings it along.
   const byHand = typedHere
-    ? byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover })
+    ? byHandNote({
+        attacker,
+        target,
+        message,
+        typedDefense: !entered,
+        defenseValue: baseDefense,
+        cover: input.cover,
+        edited: input.coverEdited,
+        mapValue: input.coverMap
+      })
     : game.user?.isGM && input.byHand && typeof input.byHand === "object"
       ? {
           byHand: {
             defense: input.byHand.defense === true,
             cover: input.byHand.cover === true,
-            userName: String(input.byHand.userName ?? "").slice(0, 80)
+            userName: String(input.byHand.userName ?? "").slice(0, 80),
+            ...(Number.isSafeInteger(input.byHand.defenseValue) ? { defenseValue: input.byHand.defenseValue } : {}),
+            ...Object.fromEntries(
+              ["coverLabel", "mapCoverLabel"]
+                .filter(key => typeof input.byHand[key] === "string")
+                .map(key => [key, input.byHand[key].slice(0, 80)])
+            )
           }
         }
       : {};
@@ -1350,17 +1370,34 @@ export async function lethalOnSpecial(target, hit, source) {
  * What a player set by hand when settling an attack against a character that is not theirs: a typed Defense, or a
  * cover grade other than the map's. The card then says so, since the GC did not make that call.
  */
-function byHandNote({ attacker, target, message, typedDefense, cover }) {
-  if (game.user?.isGM || !target || target.isOwner) return {};
-  let seen = null;
-  try {
-    seen = coverBetween(attacker, target, { tokenId: message.speaker?.token });
-  } catch {
-    seen = null;
-  }
-  const coverSet = cover !== undefined && cover !== "" && Number(cover) !== Math.min(4, seen ?? 0);
+function byHandNote({ attacker, target, message, typedDefense, defenseValue, cover, edited, mapValue }) {
+  if (!target) return {};
+  let seen = mapValue === "" ? null : Number(mapValue);
+  if (mapValue === undefined)
+    try {
+      seen = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+    } catch {
+      seen = null;
+    }
+  const coverSet =
+    edited !== undefined
+      ? edited === "1" && (seen === null || Number(cover) !== seen)
+      : cover !== undefined && cover !== "" && Number(cover) !== Math.min(4, seen ?? 0);
   if (!typedDefense && !coverSet) return {};
-  return { byHand: { defense: typedDefense, cover: coverSet, userName: game.user?.name ?? "" } };
+  return {
+    byHand: {
+      defense: typedDefense,
+      cover: coverSet,
+      userName: game.user?.name ?? loc`GC`,
+      ...(typedDefense ? { defenseValue } : {}),
+      ...(coverSet
+        ? {
+            coverLabel: COVER_GRADES[Number(cover)],
+            mapCoverLabel: Number.isSafeInteger(seen) ? COVER_GRADES[Math.min(4, seen)] : loc`Not measured`
+          }
+        : {})
+    }
+  };
 }
 
 /* -------------------------------------------- */

@@ -17,19 +17,22 @@ const card = `
     <div class="spycraft2 roll-controls"><button type="button" class="sc2-primary-action">Resolve vs Defense 11: hit</button></div>
   </li></ol>`;
 
-async function render(page, { codename = "", flavorExtra = "", actorData = null } = {}) {
+async function render(
+  page,
+  { codename = "", flavorExtra = "", actorData = null, isAuthor = true, checkData = {} } = {}
+) {
   const html = card.replace("threat range 18–20.</span>", `threat range 18–20.${flavorExtra}</span>`);
   await page.setContent(`<style>${systemCss()}</style><div class="theme-light">${html}</div>`);
   await page.evaluate(
-    async ({ guidance, compact, codename, actorData }) => {
+    async ({ guidance, compact, codename, actorData, isAuthor, checkData }) => {
       window.game = {
         scenes: { get: () => null },
         actors: { get: id => (id === "a1" ? (actorData ?? { system: { codename } }) : null) }
       };
       const message = {
-        isAuthor: true,
+        isAuthor,
         speaker: { actor: "a1" },
-        flags: { spycraft2: { checkKind: "attack", rawTotal: 21, actorUuid: "Actor.a1" } }
+        flags: { spycraft2: { checkKind: "attack", rawTotal: 21, actorUuid: "Actor.a1", ...checkData } }
       };
       const html = document.querySelector(".chat-message");
       (await import(guidance)).renderCheckGuidance(message, message.flags.spycraft2, html, { isGM: false });
@@ -41,7 +44,9 @@ async function render(page, { codename = "", flavorExtra = "", actorData = null 
       guidance: uiModuleUrl("module/rolls/chat-guidance.mjs"),
       compact: uiModuleUrl("module/rolls/chat-compact.mjs"),
       codename,
-      actorData
+      actorData,
+      isAuthor,
+      checkData
     }
   );
 }
@@ -73,6 +78,23 @@ test("an attack card shows a short name and one header line, with the notes and 
   await details.locator("summary").click();
   await expect(details.getByText("Point blank: +1")).toBeVisible();
   await expect(details.getByText("System:")).toBeVisible();
+});
+
+test("teammates see the settled outcome and the hand-set map comparison outside Details", async ({ page }) => {
+  await render(page, {
+    isAuthor: false,
+    checkData: {
+      successConfirmed: true,
+      attackResolution: {
+        hit: true,
+        byHand: { userName: "GC", cover: true, coverLabel: "One-half", mapCoverLabel: "None" }
+      }
+    }
+  });
+  await expect(page.locator(".sc2-guide-title")).toHaveText(/Hit/);
+  await expect(page.locator(".sc2-by-hand-note")).toBeVisible();
+  await expect(page.locator(".sc2-by-hand-note")).toContainText("Cover chosen: One-half; map showed None.");
+  await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
 });
 
 test("a standard NPC without treacherous has no unusable attack threat stamp", async ({ page }) => {

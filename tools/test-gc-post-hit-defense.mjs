@@ -62,6 +62,36 @@ test("default Resolve uses a hidden opponent's checked Defense rather than its s
   assert.equal(result.defenseHidden, true);
 });
 
+test("GC hand-set notes retain the map value shown at opening and ignore unedited cover after movement", async () => {
+  const { resolveAttack } = await import("../module/apps/damage-application.mjs"),
+    { systemDialog } = await import("../module/apps/dialog-theme.mjs");
+  const input = systemDialog.input;
+  try {
+    for (const edited of ["", "1"]) {
+      const ctx = appContext();
+      ctx.npc.type = "agent";
+      ctx.npc.statuses.clear();
+      systemDialog.input = async () => ({
+        targetUuid: ctx.npc.uuid,
+        defense: "",
+        cover: "0",
+        coverLive: "1",
+        coverEdited: edited,
+        coverMap: "3"
+      });
+      const result = await resolveAttack(ctx.attack, { ask: true });
+      if (!edited) assert.equal(result.byHand, null);
+      else {
+        assert.equal(result.byHand.cover, true);
+        assert.equal(result.byHand.mapCoverLabel, "Three-quarters (3/4)");
+        assert.equal(result.byHand.coverLabel, "None");
+      }
+    }
+  } finally {
+    systemDialog.input = input;
+  }
+});
+
 test("repeated Resolve shares one cover question and cancellation permits a later attempt", async () => {
   const ctx = appContext(),
     { resolveAttack } = await import("../module/apps/damage-application.mjs"),

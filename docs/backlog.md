@@ -85,6 +85,8 @@ Native Burst and Autofire damage advanced from hit 1 to hit 2, offered Apply, th
 
 Quick/mob attacks now wait for an owning player's checked Defense and leave interactive cover review on the card. A native two-client check posted two attacks without a cover prompt, coalesced repeated Defense clicks, visibly refused a late answer and resolved the valid answer against its checked 11. Mob advancement waits on unresolved cards and rejects changed turns. Default Resolve also reuses checked Defense for a hidden opponent, with a warning that a hidden miss ends boosting (B-356/B-372/B-382/B-369).
 
+Hand-set values now remain on the card face, including the selected cover and map comparison, for GC-authored and relayed resolutions. The opening map value and an explicit edit marker prevent later movement from creating a false hand-set note. Browser verification also showed a teammate's public Hit word and map comparison outside closed Details (B-376; the public-outcome part of B-338).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -135,7 +137,7 @@ Quick/mob attacks now wait for an owning player's checked Defense and leave inte
 | --- | --- | --- | --- | --- |
 | B-334 / B-279 / B-286 / B-400 | Feat and weapon setup choices: ask for a required choice when adding the item, restrict a feat's weapon choice to eligible trained proficiencies, and open/focus the actual choice instead of the item name or full editor. Bring the setup control in front of an open browser. Disable Add and stop listing unbuyable feats when no slot remains, advance or close a filled browser, and focus the newest feat's Remove button for an overspend instead of Browse feats. | NP27-01, NP27-02, NP5-04, UX8-03, DS33-02, XP33-01, DS33-01, NP31-03, XP32-07, NP31-02, XP31-02, UX26-05, UX26-12, UX26-06, NP26-02, NP25-02, NP29-05, NP29-01 | M | live |
 | B-336 | The sheet gives no cue for Roll Initiative, an attack on the agent or damage taken; the Roll button and card face do not show the net modifier or the Defense faced | NP27-04, NP22-09, NP24-04, NP20-07 | M | live |
-| B-338 / B-377 | Outcome announcements: speak attack totals with hit/miss, damage, prone, Ready to play, your turn, waiting Defense on join and browser result counts. Announce a Defense check reaching the GC and an attack settled against a player's character once each. Other players must see an outcome word on a teammate's card. | UX22-03, UX22-05, UX21-05, UX21-01, UX26-09, UX27-08, UX30-07, XG30-06, DS30-06 | S | live |
+| B-338 / B-377 | Outcome announcements: speak attack totals with hit/miss, damage, prone, Ready to play, your turn, waiting Defense on join and browser result counts. Announce a Defense check reaching the GC and an attack settled against a player's character once each. Teammate outcome words are fixed; the remaining work is announcements. | UX22-03, UX22-05, UX21-05, UX21-01, UX26-09, UX27-08, UX30-07, XG30-06, DS30-06 | S | live |
 | B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
 | B-342 | The feat browser's Qualified only filter says 'Nothing matches' when it hides a match; weapon search must distinguish a kind from a whole category; 'not paid' must focus the correct proficiency row. | XP24-09, XP23-03, XP27-04, XG27-09, NP32-06, NP32-08, NP32-07 | S | live |
 
@@ -156,7 +158,6 @@ Quick/mob attacks now wait for an owning player's checked Defense and leave inte
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-366 | Game terms is only on the GC Console. Focusing setup choices in front of a browser and leaving a filled slot are covered by B-334. | NP29-05, NP29-01, NP26-02 | S |
 | B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
-| B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-380 | The feat browser forgets the slot's tree. Derived completion and creating/focusing a Contact row are fixed. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
 | B-381 | Attribute-table Tab order passes through Misc; '1 reminders' is not pluralized; tile badges are cut at 1366 px; Bonus −2 from Lifestyle is unexplained. Browser Enter handling is covered by B-339. | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |

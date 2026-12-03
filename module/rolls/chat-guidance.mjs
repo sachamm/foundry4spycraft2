@@ -127,7 +127,7 @@ export function checkGuidance(check, { afterCover } = {}) {
       : check.flatFootedEnd?.state === "review"
         ? loc`Flat-footed removal needs GC review: ${check.flatFootedEnd.reason}`
         : "";
-  return { title, note, tone, change, capped, conditionFollowUp };
+  return { title, note, tone, change, capped, conditionFollowUp, byHand };
 }
 
 const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-half", neutral: "fa-flag-checkered" };
@@ -135,7 +135,14 @@ const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-h
 export function renderCheckGuidance(message, check, html, user) {
   if (message.isContentVisible === false || (message.blind && !user.isGM)) return;
   const manages = message.isAuthor || user.isGM;
-  if (!manages && !check.criticalActivation) return;
+  if (
+    !manages &&
+    !check.criticalActivation &&
+    !check.attackResolution &&
+    typeof check.successConfirmed !== "boolean" &&
+    check.checkKind !== "damage"
+  )
+    return;
   let afterCover;
   if (check.checkKind === "damage" && check.sourceAttack?.uuid)
     try {
@@ -149,13 +156,25 @@ export function renderCheckGuidance(message, check, html, user) {
       /* An incomplete review keeps its existing waiting guidance. */
     }
   // Onlookers see the chosen public effect, without the roller's private comparisons or modifiers.
+  const recorded = checkGuidance(check, { afterCover });
   const guidance = manages
-    ? checkGuidance(check, { afterCover })
-    : {
-        title: outcomeLabel(check, check.criticalFailure ? "criticalFailure" : "criticalSuccess"),
-        tone: check.criticalFailure ? "bad" : "good",
-        note: loc`The activated effect and its payer are shown below.`
-      };
+    ? recorded
+    : recorded
+      ? {
+          title: recorded.title,
+          tone: recorded.tone,
+          byHand: recorded.byHand,
+          note: check.criticalActivation
+            ? loc`The activated effect and its payer are shown below.`
+            : loc`The recorded outcome is shown on this card.`
+        }
+      : check.criticalActivation
+        ? {
+            title: outcomeLabel(check, check.criticalFailure ? "criticalFailure" : "criticalSuccess"),
+            tone: check.criticalFailure ? "bad" : "good",
+            note: loc`The activated effect and its payer are shown below.`
+          }
+        : null;
   const content = html.querySelector(".message-content");
   if (!guidance || !content?.prepend || content.querySelector(".sc2-result-guide")) return;
   const box = document.createElement("section");
@@ -189,6 +208,12 @@ export function renderCheckGuidance(message, check, html, user) {
   hint.dataset.tooltip = guidance.note;
   title.append(" ", hint);
   box.append(title);
+  if (guidance.byHand) {
+    const hand = document.createElement("p");
+    hand.className = "hint sc2-by-hand-note";
+    hand.textContent = guidance.byHand;
+    box.append(hand);
+  }
   if (guidance.conditionFollowUp) {
     const followUp = document.createElement("p");
     followUp.className = "hint sc2-condition-follow-up";
