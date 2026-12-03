@@ -39,6 +39,8 @@ import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { loc } from "../i18n.mjs";
 import { grappleCardFacts } from "../rules/grapple-check.mjs";
 import { withUndo } from "./undo.mjs";
+import { measureAttack, measureInto } from "./map.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 
 const post = (actor, lines, flags = null) =>
   ChatMessage.create({
@@ -154,13 +156,44 @@ export function coverFireTargetLabel(target) {
   return scene ? loc`${target.name} (token on ${scene})` : loc`${target.name} (token)`;
 }
 
+/** Use the chosen opponent's token, rather than the first target in the attack dialog. */
+export function coverFireTargetIssue(actor, item, target, input = {}, { requireFacts = false } = {}) {
+  const turns = game.combat?.turns ?? [];
+  const own = turns.find(row => row.actor?.uuid === actor.uuid),
+    other = turns.find(row => row.actor?.uuid === target?.uuid);
+  if (target && (actorOutOfFight(target) || other?.isDefeated))
+    return loc`Choose an opponent who is still able to act.`;
+  const ownToken = own?.token ?? actor.token ?? actor.getActiveTokens?.()?.[0]?.document;
+  const targetToken = other?.token ?? target?.token ?? target?.getActiveTokens?.()?.[0]?.document;
+  if (target?.uuid === actor.uuid || ownToken?.disposition * targetToken?.disposition > 0)
+    return loc`Cover Fire targets an opponent. Choose someone on the other side.`;
+  let measured = null;
+  try {
+    const token = other?.token?.object ?? target?.getActiveTokens?.()?.[0] ?? target?.token?.object;
+    if (token) measured = measureAttack(actor, {}, token);
+  } catch {
+    /* Without a map the dialog asks for the missing facts. */
+  }
+  if (measured?.targetEngaged)
+    return loc`Cover Fire cannot target an opponent in melee (p.356). Choose another opponent.`;
+  const distance =
+      measured?.distanceFeet ??
+      (input.distanceFeet === "" || input.distanceFeet == null ? null : Number(input.distanceFeet)),
+    maximum = actor.weaponAttack(item, input).maximumRange;
+  if (maximum && Number.isFinite(distance) && distance > Math.floor(maximum / 2))
+    return loc`Cover Fire reaches half the weapon's maximum range: ${Math.floor(maximum / 2)} ft.`;
+  if (requireFacts && !measured) {
+    if (!Number.isFinite(distance) || distance < 0)
+      return loc`Enter the distance to the chosen opponent; the map cannot measure it.`;
+    if (input.targetNotInMelee !== true)
+      return loc`Confirm that the chosen opponent is not in melee; the map cannot determine it.`;
+  }
+  return "";
+}
+
 /** Cover Fire: no attack check; the chosen opponent makes a Will save. */
 export async function coverFire(actor, item, input = {}) {
-  const preview = actor.weaponAttack(item, input),
-    dc = coverFireDC(actor.system.attack?.ranged ?? 0),
-    distance = Number(input.distanceFeet);
-  if (preview.maximumRange && Number.isFinite(distance) && distance > Math.floor(preview.maximumRange / 2))
-    return refuse(loc`Cover Fire reaches half the weapon's maximum range: ${Math.floor(preview.maximumRange / 2)} ft.`);
+  const dc = coverFireDC(actor.system.attack?.ranged ?? 0);
   const shots = weaponHasUnlimitedAmmunition(item) ? null : whole(input.shotsRemaining);
   if (shots !== null && shots < COVER_FIRE.shots) return refuse(loc`Cover Fire takes 5 shots.`);
   // In a fight the list holds the fight's characters and the map's targets, not every sheet in the world.
@@ -175,9 +208,10 @@ export async function coverFire(actor, item, input = {}) {
   // The fight's opponents are listed even when the player cannot open their sheets, by the names the fight shows;
   // a hidden combatant stays off the list for a player, as in the other target pickers.
   const everyone = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid),
-    targets = fighting.size
+    candidates = fighting.size
       ? observedAttackTargetChoices(actor).filter(row => fighting.has(row.uuid))
       : everyone.map(a => ({ uuid: a.uuid, name: coverFireTargetLabel(a) })),
+    targets = candidates.filter(row => !coverFireTargetIssue(actor, item, globalThis.fromUuidSync?.(row.uuid))),
     targeted = [...(game.user?.targets ?? [])],
     // The attack dialog's own target comes first, then a single map target.
     selected =
@@ -186,10 +220,23 @@ export async function coverFire(actor, item, input = {}) {
   const chosen = await systemDialog.input({
     window: { title: loc`Cover Fire` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label></div>`
+    render: measureInto(actor),
+    validate: async values => {
+      const target = values.targetActorUuid ? await fromUuid(values.targetActorUuid) : null;
+      if (values.targetActorUuid && !targets.some(row => row.uuid === target?.uuid))
+        return {
+          reason: loc`Choose a listed opponent or let the GC name an unlisted target.`,
+          field: "targetActorUuid"
+        };
+      const reason = coverFireTargetIssue(actor, item, target, values, { requireFacts: true });
+      return reason ? { reason, field: "distanceFeet" } : true;
+    },
+    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Distance to this opponent (ft.)`} <input name="distanceFeet" type="number" min="0" value="${selected === input.targetActorUuid && Number.isFinite(Number(input.distanceFeet)) ? esc(input.distanceFeet) : ""}" required /></label><label><input type="checkbox" name="targetNotInMelee" data-sc2-choice /> ${loc`Opponent is not in melee (when no map measurement is available)`}</label></div>`
   });
   if (!chosen) return null;
-  const target = chosen.targetUuid ? await fromUuid(chosen.targetUuid) : null;
+  const target = chosen.targetActorUuid ? await fromUuid(chosen.targetActorUuid) : null;
+  const issue = coverFireTargetIssue(actor, item, target, chosen, { requireFacts: true });
+  if (issue) return refuse(issue);
   await post(actor, [
     loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
   ]);

@@ -631,7 +631,10 @@ export async function attackWith(actor, itemId, event = null, combatant = null) 
   let message;
   const quick = skipDialog(event) && quickAttackHasTarget(actor);
   try {
-    message = await actor.rollAttack(item, quick ? quickAttackOptions(actor, item) : { askContext: true });
+    message = await actor.rollAttack(item, {
+      ...(quick ? quickAttackOptions(actor, item) : { askContext: true }),
+      ...(combatant ? { turnHalfActionsLeft: halfActionsLeft(combatant) } : {})
+    });
   } finally {
     if (switched) {
       canvas?.tokens?.releaseAll?.();

@@ -1659,6 +1659,21 @@ test("a paid error's Count loss catches up once from its card and stays in its r
   }
 });
 
+test("the Console passes the acting NPC's action budget so Autofire Basics can offer half-action Cover Fire", async () => {
+  const { attackWith } = await import("../module/apps/gc/console-turn.mjs");
+  let options;
+  const actor = makeActor("budget", "npc", npcSystem(), {
+    items: { get: () => ({ id: "rifle", type: "weapon" }) },
+    rollAttack: async (_item, input) => {
+      options = input;
+      return null;
+    }
+  });
+  const fight = makeCombat([["budget", actor, 15, false]]);
+  await attackWith(actor, "rifle", null, fight.combatant);
+  assert.equal(options.turnHalfActionsLeft, 2);
+});
+
 test("a down combatant has no console attacks or readied action, even without the defeated mark", async () => {
   const { actingBlock, attackWith, readiedRows } = await import("../module/apps/gc/console-turn.mjs");
   for (const state of ["unconscious", "dead", "dying", "sleeping"]) {
