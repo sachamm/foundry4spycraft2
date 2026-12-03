@@ -10,9 +10,10 @@ import {
   enhanceAttackDialog,
   holdUntilValid,
   keepOnScreen,
-  linkFireActionChoice
+  linkFireActionChoice,
+  linkCalledShotArmor
 } from "../../apps/attack-dialog-ux.mjs";
-import { calledShotPlan } from "../../rules/called-shot.mjs";
+import { calledShotPlan, calledShotTargetArmor } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { reachContextInput } from "../../apps/reach.mjs";
@@ -84,6 +85,16 @@ globalThis.Hooks?.on?.("createChatMessage", message => {
   if (!message.author || message.author.isGM) return;
   whisperTargetRole(role, check.threat ?? check.attackContext?.threat);
 });
+
+function calledShotArmorForTarget(uuid = "") {
+  const marked = [...(globalThis.game?.user?.targets ?? [])];
+  const selected = uuid
+    ? (globalThis.fromUuidSync?.(uuid) ?? marked.find(token => token.actor?.uuid === uuid))
+    : marked.length === 1
+      ? marked[0]
+      : null;
+  return calledShotTargetArmor((selected?.actor ?? selected)?.system);
+}
 
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
 function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
@@ -236,6 +247,7 @@ export const ActorAttackRolls = Base =>
             // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
             // so the choices made are not lost.
             const root = dialog?.element ?? event?.target;
+            linkCalledShotArmor(root, calledShotArmorForTarget);
             // The main button names what it does: Cover and Suppressive Fire make no attack check.
             const fireSelect = root?.querySelector?.('select[name="fireAction"]'),
               okButton = root?.querySelector?.('button[data-action="ok"]');
@@ -338,7 +350,8 @@ export const ActorAttackRolls = Base =>
                 calledShotAdjacent: on(values.calledShotAdjacent),
                 attackAction: values.attackAction ?? "standard",
                 ranged: cqbRangedWeapon(item.system),
-                aimed: on(values.aimed)
+                aimed: on(values.aimed),
+                targetArmor: calledShotArmorForTarget(values.targetActorUuid ?? "")
               });
               if (called?.blocked) return called.reason;
               try {
@@ -479,6 +492,8 @@ export const ActorAttackRolls = Base =>
           throw Error(loc`The explicitly selected attack target changed or is no longer an observed character.`);
       };
       validateDeclaredTarget();
+      const calledArmor = options.calledShot ? calledShotArmorForTarget(declaredTargetUuid ?? "") : null;
+      if (options.calledShot) options = { ...options, calledShotTargetArmor: calledArmor };
       let feintBonusProof = null,
         sideStanceProof = null;
       const feintContext = () => ({ ...options, feintBonusProof, sideStanceProof });
@@ -569,6 +584,11 @@ export const ActorAttackRolls = Base =>
       });
       const validateAttackContext = async () => {
         validateDeclaredTarget();
+        if (
+          options.calledShot &&
+          JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)
+        )
+          throw Error(loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`);
         await validateCharacterTarget(options.characterTarget);
         await options.validateAttackContext?.();
         await validateCharacterTarget(options.characterTarget);

@@ -134,6 +134,40 @@ function actor() {
   return a;
 }
 
+test("Called Shot rechecks the map target's armor before rolling and detects changes during RNG", async t => {
+  const { onRefusal } = await import("../module/error-notices.mjs");
+  const notices = [];
+  t.after(onRefusal(message => notices.push(message)));
+  const a = actor(),
+    target = {
+      uuid: "Actor.enemy",
+      type: "npc",
+      system: { armor: { armorType: "F", adjustments: [{ slot: "helmet" }] } }
+    };
+  const before = game.user.targets;
+  game.user.targets = new Set([{ actor: target }]);
+  t.after(() => {
+    game.user.targets = before;
+  });
+  const options = {
+    distanceFeet: 10,
+    attackAction: "standard",
+    targetOpponentConfirmed: true,
+    targetAnimal: false,
+    aimed: true,
+    calledShot: "none"
+  };
+  assert.equal(await a.rollAttack(a.items[0], options), false);
+  const valid = { ...options, calledShot: "full", calledShotHelmet: true };
+  const attack = await a.rollAttack(a.items[0], valid);
+  assert.ok(attack?.options, notices.join("; "));
+  assert.equal(attack.options.attackContext.calledShot.attackPenalty, -10);
+  a.hook = () => {
+    target.system.armor = null;
+  };
+  await assert.rejects(a.rollAttack(a.items[0], valid), /worn armor changed/);
+});
+
 test("an unconscious actor is refused before its attack dialog or roll", async () => {
   const a = actor();
   a.name = "Agent";

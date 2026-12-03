@@ -19,6 +19,7 @@ import { actorOutOfFight } from "../rules/condition-context.mjs";
  * target's own player.
  */
 import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
+import { calledShotArmorConflict } from "../rules/called-shot.mjs";
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -418,6 +419,8 @@ export async function resolveAttack(message, options = {}) {
   // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
   if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
+  const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
+  if (calledArmorProblem) return refuse(calledArmorProblem);
   const defense = baseDefense + (cover?.bonus ?? 0);
   let outcome;
   try {
@@ -554,6 +557,8 @@ export async function settleAttackResolution(
     defense = resolution.defense,
     before = check.attackResolution ?? null,
     beforeBoost = check.gcPostHitDefense;
+  const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
+  if (calledArmorProblem) return refuse(calledArmorProblem);
   const completingCover =
     !!coverReviewId &&
     game.user?.isGM &&
@@ -1680,6 +1685,10 @@ export async function applyDamage(message, options = {}) {
   // The settled target counts: one corrected at Resolve is the one the shot was called against.
   const calledAt = attack?.attackResolution?.targetUuid || attack?.attackContext?.targetActorUuid || "";
   const calledShot = !!attack?.attackContext?.calledShot && (!calledAt || calledAt === target.uuid);
+  if (calledShot) {
+    const problem = calledShotArmorConflict(attack, target.uuid, target.system);
+    if (problem) return refuse(problem);
+  }
   let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
   const armorDR = baseDR;
   if (calledShot)

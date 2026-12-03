@@ -4,6 +4,29 @@ import { briefOption, configuredOptions, organizeOptions } from "./dialog-sectio
 export { holdUntilValid } from "./dialog-kit.mjs";
 export { keepOnScreen } from "./hold-until-valid.mjs";
 
+/** A known target supplies Called Shot coverage; manual targets retain the table's declaration. */
+export function linkCalledShotArmor(element, readArmor) {
+  const choice = element?.querySelector?.('[name="calledShot"]');
+  const helmet = element?.querySelector?.('[name="calledShotHelmet"]');
+  const target = element?.querySelector?.('[name="targetActorUuid"]');
+  if (!choice || !helmet) return;
+  const note = choice.ownerDocument.createElement("p");
+  note.className = "hint";
+  note.dataset.calledShotArmor = "true";
+  note.textContent = loc`Armor and helmet follow the selected target’s worn gear.`;
+  choice.closest("label")?.after(note);
+  const sync = () => {
+    const armor = choice.value ? readArmor(target?.value ?? "") : null;
+    note.hidden = !armor;
+    if (armor) {
+      choice.value = armor.armor;
+      helmet.checked = armor.helmet;
+    }
+  };
+  for (const field of [choice, helmet, target]) field?.addEventListener("change", sync);
+  sync();
+}
+
 /** A named fire action determines its attack kind; retain the ordinary declaration for switching back. */
 export function linkFireActionChoice(element) {
   const attack = element?.querySelector?.('[name="attackAction"]'),

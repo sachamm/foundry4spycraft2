@@ -11,6 +11,35 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+test("Called Shot coverage follows a known target and preserves manual declarations for unknown targets", async ({
+  page
+}) => {
+  await page.setContent(`<form><select name="targetActorUuid"><option value="full">Guard</option><option value="none">Unarmored</option><option value="manual">Manual</option></select>
+    <label>Called Shot<select name="calledShot"><option value="">No Called Shot</option><option value="none">None</option><option value="partial">Partial</option><option value="full">Full</option></select></label>
+    <label><input type="checkbox" name="calledShotHelmet" />Helmet</label></form>`);
+  await page.addScriptTag({
+    type: "module",
+    content: `import { linkCalledShotArmor } from ${JSON.stringify(uiModuleUrl("module/apps/attack-dialog-ux.mjs"))}; window.linkCalledShotArmor = linkCalledShotArmor;`
+  });
+  await page.waitForFunction(() => typeof window.linkCalledShotArmor === "function");
+  await page.evaluate(() =>
+    window.linkCalledShotArmor(document.querySelector("form"), id =>
+      id === "manual" ? null : { armor: id, helmet: id === "full" }
+    )
+  );
+  await page.locator('[name="calledShot"]').selectOption("partial");
+  await expect(page.locator('[name="calledShot"]')).toHaveValue("full");
+  await expect(page.locator('[name="calledShotHelmet"]')).toBeChecked();
+  await expect(page.locator("[data-called-shot-armor]")).toBeVisible();
+  await page.locator('[name="targetActorUuid"]').selectOption("none");
+  await expect(page.locator('[name="calledShot"]')).toHaveValue("none");
+  await expect(page.locator('[name="calledShotHelmet"]')).not.toBeChecked();
+  await page.locator('[name="targetActorUuid"]').selectOption("manual");
+  await page.locator('[name="calledShot"]').selectOption("partial");
+  await expect(page.locator('[name="calledShot"]')).toHaveValue("partial");
+  await expect(page.locator("[data-called-shot-armor]")).toBeHidden();
+});
+
 for (const theme of ["light", "dark"])
   test(`condition stamps name their clear action and work by keyboard in ${theme}`, async ({ page }) => {
     const { conditionStamps } = await import("../../module/sheets/agent-ux.mjs");
@@ -83,8 +112,10 @@ const inline = source =>
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
+    .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
     .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")))
-    .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")));
+    .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")))
+    .replace('"../rules/condition-stamps.mjs"', JSON.stringify(uiModuleUrl("module/rules/condition-stamps.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });
