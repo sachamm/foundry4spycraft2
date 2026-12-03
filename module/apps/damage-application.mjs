@@ -2,6 +2,7 @@ import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -126,8 +127,16 @@ const post = postDamageReport;
  */
 export function targetChoices({ exclude = "", offScene = "always", include = [] } = {}) {
   const actors = new Map();
-  const allowed = actor => TARGET_TYPES.includes(actor?.type) && actor.uuid !== exclude;
-  const targeted = values(game.user?.targets).filter(token => allowed(token.actor));
+  const defeated = new Set(
+    [game.combat, ...values(game.combats)]
+      .filter(c => c?.started)
+      .flatMap(c => (c.turns ?? []).filter(t => t.isDefeated).map(t => t.actor?.uuid))
+  );
+  const allowed = (actor, explicit = false) =>
+    TARGET_TYPES.includes(actor?.type) &&
+    actor.uuid !== exclude &&
+    (explicit || (!actorOutOfFight(actor) && !defeated.has(actor.uuid)));
+  const targeted = values(game.user?.targets).filter(token => allowed(token.actor, true));
   for (const token of targeted) actors.set(token.actor.uuid, token.actor);
   // The target an attack card already names stays choosable, seen or not: the attack was made against it.
   for (const uuid of include.filter(Boolean)) {
@@ -137,7 +146,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
     } catch {
       actor = null;
     }
-    if (allowed(actor) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
+    if (allowed(actor, true) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
   }
   const add = (actor, shown = false) => {
     if (allowed(actor) && (shown || canSee(actor)) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);

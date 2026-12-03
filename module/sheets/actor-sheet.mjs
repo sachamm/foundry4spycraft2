@@ -202,6 +202,7 @@ import {
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
 import { costsAction, halfActionsLeft } from "../apps/gc/combat.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -2183,13 +2184,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
       actor.participatingCombat?.started === true && actor.participatingCombat.combatant?.actor?.uuid === actor.uuid;
+    context.turnUnable = actorOutOfFight(actor);
     // The strip's heading says whose turn it is: "Your turn" only on this agent's own.
     const acting = actor.participatingCombat?.started ? actor.participatingCombat.combatant : null;
-    context.turnHeading = context.ownTurn
-      ? loc`Your turn`
-      : acting
-        ? loc`Now acting: ${combatantName(acting)}`
-        : loc`Actions`;
+    context.turnHeading = context.turnUnable
+      ? loc`Unable to act`
+      : context.ownTurn
+        ? loc`Your turn`
+        : acting
+          ? loc`Now acting: ${combatantName(acting)}`
+          : loc`Actions`;
     // A readied action is said on the strip: waiting for its trigger, due now, or used.
     const ownRow = actor.participatingCombat?.started
       ? actor.participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)

@@ -134,6 +134,24 @@ function actor() {
   return a;
 }
 
+test("an unconscious actor is refused before its attack dialog or roll", async () => {
+  const a = actor();
+  a.name = "Agent";
+  a.statuses = new Set(["unconscious"]);
+  const input = foundry.applications.api.DialogV2.input;
+  foundry.applications.api.DialogV2.input = async () => {
+    throw Error("The attack dialog must not open");
+  };
+  a.rollCheck = async () => {
+    throw Error("No attack may be rolled");
+  };
+  try {
+    assert.equal(await a.rollAttack(a.items[0]), false);
+  } finally {
+    foundry.applications.api.DialogV2.input = input;
+  }
+});
+
 test("map-inferred melee flags reach the quick attack and down opponents no longer threaten it", async () => {
   const { quickAttackOptions } = await import("../module/apps/remembered-choices.mjs");
   const { applyMeasurement, measureAttack } = await import("../module/apps/map.mjs");
@@ -183,6 +201,9 @@ test("map-inferred melee flags reach the quick attack and down opponents no long
       targetActor.statuses = new Set([status]);
       assert.equal(quickAttackOptions(a, a.items[0]).quickEntered.firingOutOfMelee, false, status);
     }
+    targetActor.statuses.clear();
+    target.document.combatant = { isDefeated: true };
+    assert.equal(quickAttackOptions(a, a.items[0]).quickEntered.firingOutOfMelee, false, "defeated on the tracker");
   } finally {
     globalThis.canvas = previous.canvas;
     game.user.targets = previous.targets;

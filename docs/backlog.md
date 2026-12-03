@@ -169,8 +169,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-374 | The critical dialog shows the base cost, not the cost after the target's role | FV30-04 | S |
 | B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
-| B-379 / B-368 | Defeated and unconscious characters must not appear in ordinary target lists. Refuse an unconscious agent's attack before opening its dialog, and show the reason for an out-of-reach refusal. B-368's mob cover sequencing is covered by B-356, and its feedback for a Delay that passes nobody by B-295. | NP30-04, XG30-08, UX30-06, XP30-08, XG29-03, FV29-04, XG26-04 | M |
-| B-380 | The feat browser forgets the slot's tree; Derived has no tick; the Contacts setup step focuses Add instead of adding a row. Apply/request wording and duplicate primary approval buttons are covered by B-329. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
+| B-380 | The feat browser forgets the slot's tree; Derived has no tick; the Contacts setup step focuses Add instead of adding a row. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
 | B-381 | Attribute-table Tab order passes through Misc; '1 reminders' is not pluralized; tile badges are cut at 1366 px; Bonus −2 from Lifestyle is unexplained. Browser Enter handling is covered by B-339. | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
 | B-385 | Alt+1 from the Console refuses on an unowned agent's turn. The loss of a triggered readied action is covered by B-295. | XP31-04, XG31-04, XG31-03, XP27-06 | S |
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
@@ -178,8 +177,8 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-389 | A triggered readied action selects the token and darkens the GC's map; "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
 | B-391 | A knockout lasting one round ends at the round change, before its character's turn is lost | XG32-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
-| B-395 | An NPC error card opens its Details and is 681 px tall; the Incoming attack result dialog blocks the shortcut; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
-| B-396 | Setup steps for Profession and Extra focuses land in the wrong list; an unconscious agent's strip offers every action. The readied-action player notice is covered by B-295. | UX32-01, UX32-03, XP32-06, NP32-03 | S |
+| B-395 | An NPC error card opens its Details and is 681 px tall; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
+| B-396 | Setup steps for Profession and Extra focuses land in the wrong list. The readied-action player notice is covered by B-295. | UX32-01, UX32-03, XP32-06, NP32-03 | S |
 | B-397 | Add gear creates a blank row silently; Remove contact shows outside Edit. Weapon-kind search is covered by B-342. | NP32-06, NP32-08, NP32-07 | S |
 | B-399 | Applied damage that makes a save due gives the player no cue; the melee attack dialog has no map line; Special circumstances counts defaults nobody set; allies are listed before opponents | UX33-03, XG33-01, DS33-15 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |

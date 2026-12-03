@@ -3280,6 +3280,40 @@ test("the grapple's Undo note does not take in changes made while the benefit di
   assert.ok(!note || !JSON.stringify(note.entries).includes('"vitality"'), "the vitality loss is not on the note");
 });
 
+test("ordinary target suggestions omit down and defeated characters, retaining deliberately selected targets", async () => {
+  const { targetChoices } = await import("../module/apps/damage-application.mjs");
+  const { attackCharacterTargetChoices, observedAttackTargetChoices } =
+    await import("../module/apps/character-target.mjs");
+  const up = character("Standing", {}),
+    down = character("Down", {}),
+    defeated = character("Defeated", {});
+  down.statuses.add("unconscious");
+  const previous = { actors: game.actors, combat: game.combat, combats: game.combats, targets: game.user.targets };
+  game.actors = [up, down, defeated];
+  game.combat = { started: true, turns: [{ actor: up }, { actor: down }, { actor: defeated, isDefeated: true }] };
+  game.combats = [game.combat];
+  game.user.targets = [];
+  const uuids = rows => rows.map(a => a.uuid);
+  try {
+    assert.deepEqual(uuids(targetChoices().actors), [up.uuid]);
+    assert.deepEqual(uuids(attackCharacterTargetChoices()), [up.uuid]);
+    assert.deepEqual(uuids(observedAttackTargetChoices()), [up.uuid]);
+    game.user.targets = [{ actor: down }];
+    assert.ok(uuids(targetChoices().actors).includes(down.uuid));
+    assert.ok(uuids(attackCharacterTargetChoices()).includes(down.uuid));
+    assert.ok(uuids(observedAttackTargetChoices()).includes(down.uuid));
+    game.user.targets = [];
+    assert.ok(
+      uuids(targetChoices({ include: [down.uuid] }).actors).includes(down.uuid),
+      "a recorded hit is preserved for deliberate review"
+    );
+  } finally {
+    game.user.targets = previous.targets;
+    delete previous.targets;
+    Object.assign(game, previous);
+  }
+});
+
 test("a hidden named target retains a one-press GC request and its damage report uses a private label", async () => {
   reset();
   const target = character("Secret adversary", {

@@ -102,6 +102,7 @@ function wallBetween(from, to, type) {
 }
 const sightBlocked = (from, to) => wallBetween(from, to, "sight");
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
 
 /**
  * The cover from walls between an attacker's token and a target's token on this scene (p.345), as a grade 0–4, or null
@@ -138,7 +139,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
   const partners = canvas.tokens.placeables.filter(token => {
     if (token === attacker || token === target || token.document.hidden) return false;
     if (token.document.disposition !== attacker.document.disposition) return false;
-    if (actorOutOfFight(token.actor)) return false;
+    if (tokenUnable(token)) return false;
     const box = boxOf(token);
     // Each partner flanks from its own CQB Range, not the attacker's (p.341).
     const partnerCqb = token.actor?.system?.cqbRange ?? 30;
@@ -175,7 +176,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         !token.document.hidden &&
         // A friendly and a hostile token are opponents; a neutral one is not.
         token.document.disposition * attacker.document.disposition < 0 &&
-        !actorOutOfFight(token.actor) &&
+        !tokenUnable(token) &&
         adjacent(a, boxOf(token))
     ),
     // The target is in melee when an opponent of its own stands next to it, the attacker included (p.328).
@@ -184,7 +185,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         token !== target &&
         !token.document.hidden &&
         token.document.disposition * target.document.disposition < 0 &&
-        !actorOutOfFight(token.actor) &&
+        !tokenUnable(token) &&
         adjacent(boxOf(token), t)
     ),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),

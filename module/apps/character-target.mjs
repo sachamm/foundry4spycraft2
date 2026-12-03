@@ -3,6 +3,7 @@ import { finesseMeleeWeapon } from "../rules/finesse.mjs";
 import { loc } from "../i18n.mjs";
 import { tokenNumber } from "./token-labels.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { formDialog, raw as rawHtml } from "./dialog-kit.mjs";
 const canRead = a =>
   !!a &&
@@ -10,6 +11,12 @@ const canRead = a =>
     globalThis.game?.user?.isGM === true ||
     a.testUserPermission?.(game.user, "OBSERVER") === true);
 const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.isArray(c) ? c : []);
+const defeatedActors = () =>
+  new Set(
+    [game.combat, ...values(game.combats)]
+      .filter(c => c?.started)
+      .flatMap(c => (c.turns ?? []).filter(t => t.isDefeated).map(t => t.actor?.uuid))
+  );
 const data = a => ({
   uuid: a.uuid,
   type: a.type,
@@ -22,12 +29,16 @@ export const cleaveTargetRequired = (actor, weapon) =>
   ["Cleave Mastery", "Cleave Supremacy"].some(name => actor.system.activeFeatNames?.includes(name));
 export function attackCharacterTargetChoices() {
   const actors = new Map();
+  const defeated = defeatedActors();
+  const up = a => !actorOutOfFight(a) && !defeated.has(a?.uuid);
   for (const token of values(game.user?.targets))
     if (["agent", "npc"].includes(token.actor?.type) && canRead(token.actor)) actors.set(token.actor.uuid, token.actor);
   for (const c of values(game.combats))
     for (const t of c.turns ?? [])
-      if (["agent", "npc"].includes(t.actor?.type) && canRead(t.actor)) actors.set(t.actor.uuid, t.actor);
-  for (const a of values(game.actors)) if (["agent", "npc"].includes(a.type) && canRead(a)) actors.set(a.uuid, a);
+      if (["agent", "npc"].includes(t.actor?.type) && canRead(t.actor) && up(t.actor))
+        actors.set(t.actor.uuid, t.actor);
+  for (const a of values(game.actors))
+    if (["agent", "npc"].includes(a.type) && canRead(a) && up(a)) actors.set(a.uuid, a);
   return [...actors.values()];
 }
 export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fixedTargetName } = {}) {
@@ -135,12 +146,14 @@ export function knownCharacterTargetInput(uuid, input = {}, characterType = "") 
 export function observedAttackTargetChoices(actor) {
   const rows = new Map(),
     isGM = globalThis.game?.user?.isGM === true;
-  const add = (a, name, token = null) => {
+  const defeated = defeatedActors();
+  const add = (a, name, token = null, explicit = false) => {
     if (!a || !["agent", "npc"].includes(a.type) || a.uuid === actor?.uuid || rows.has(a.uuid)) return;
+    if (!explicit && (actorOutOfFight(a) || defeated.has(a.uuid))) return;
     rows.set(a.uuid, { uuid: a.uuid, name: name || a.name || "", number: tokenNumber(token ?? a) });
   };
   for (const token of values(game.user?.targets))
-    add(token.actor, token.name ?? token.document?.name, token.document ?? token);
+    add(token.actor, token.name ?? token.document?.name, token.document ?? token, true);
   for (const token of values(globalThis.canvas?.scene?.tokens)) {
     const inView = isGM || (token.hidden !== true && token.object?.visible !== false);
     if (inView || canRead(token.actor)) add(token.actor, token.name, token);
