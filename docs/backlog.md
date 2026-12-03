@@ -157,6 +157,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
+| B-410 | Add a GC-configurable world setting to let PC owners tick approval checkboxes on their own characters and items (including Possession approval), without requiring the GC to click. Audit other GC-only approval checkboxes for the same treatment where appropriate; enforce the setting in both UI and document validation, record who approved, and keep existing GC-only behavior when disabled. Do not grant GC privileges or access to unowned documents. Distinguish this from Trust the table (dialog declarations) and automatic relay approval. | Sacha, 2026-12-02 | M | request |
 | B-334 | A feat with a choice (a weapon focus) is not asked when added, accepts a proficiency the agent lacks, and its setup step points behind the open browser | NP27-01, NP27-02 | S | live |
 | B-335 | The critical hit dialog shows the critical-miss section and presets for the wrong target kind, does not state the die cost, and is offered at 0 dice | NP27-06, XP26-04, XP26-07 | M | live |
 | B-336 | The sheet gives no cue for Roll Initiative, an attack on the agent or damage taken; the Roll button and card face do not show the net modifier or the Defense faced | NP27-04, NP22-09, NP24-04, NP20-07 | M | live |
