@@ -850,6 +850,7 @@ export const ActorOutcomes = Base =>
 
     /** The GC can resolve an owned opponent's payment; cross-client authority remains a separate workflow. */
     async activateCritical(message, options = {}) {
+      if (!game.user?.isGM) return refuse(loc`Ask the GC to review and activate this critical from its card.`);
       assertDamageNotStarted(this, message, { allowCover: true });
       if (message.flags?.spycraft2?.npcDefensePending)
         return refuse(loc`Finish the NPC Defense decision before critical activation.`);

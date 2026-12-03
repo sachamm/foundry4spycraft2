@@ -244,6 +244,7 @@ const damageStarted = message =>
 
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
+  if (actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
   if (check.criticalDeclined && !check.errorConfirmed) return null;

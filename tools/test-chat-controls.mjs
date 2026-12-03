@@ -184,7 +184,7 @@ test("confirmation, critical activation and a required bonus die appear in their
   const got = labels(message({ naturalDie: 20, threat: 20, threatConfirmed: true, requiredBonusPoolId: "pool" }));
   assert.deepEqual(got, [
     "card:Spend required class bonus die",
-    "card:Activate critical success…",
+    "card:Ask GC to activate critical success…",
     "card:Spend action dice…",
     "card:Generous teammate die",
     "card:Compare with an opposing check",
@@ -221,7 +221,7 @@ test("an empty pool disables a paid critical while a zero-cost laser effect rema
   const controls = patch =>
     rollPipeline.chatControls({
       actor,
-      user: game.user,
+      user: { isGM: true },
       message: message(patch),
       check: message(patch).flags.spycraft2,
       checkKind: "attack"
@@ -483,7 +483,7 @@ test("button text is translated by contributor id and falls back to the contribu
       .map(c => [c.id, c.label])
   );
   // A button whose text depends on the check (which critical, which dice) is written with loc in the source instead.
-  const varies = new Set(["criticalControl", "boostControl"]);
+  const varies = new Set(["criticalControl", "boostControl", "gcNpcDiceControl"]);
   for (const [id, label] of Object.entries(shown)) if (!varies.has(id)) assert.equal(strings[id], label, id);
 });
 

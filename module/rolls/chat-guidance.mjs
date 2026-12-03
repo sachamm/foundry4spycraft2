@@ -19,6 +19,17 @@ export function checkGuidance(check, { afterCover } = {}) {
   if (check.superseded)
     return { title: loc`Replaced result`, note: loc`Use the newer roll to continue.`, tone: "neutral" };
   if (!Number.isFinite(check.rawTotal)) return null;
+  if (
+    !check.criticalSuccess &&
+    !check.criticalFailure &&
+    check.criticalRequest?.state === "waiting" &&
+    check.criticalRequest.expiresAt > Date.now()
+  )
+    return {
+      tone: "pending",
+      title: loc`Critical with the GC`,
+      note: loc`The GC chooses and approves the effect before any action dice are spent.`
+    };
   if (coverRequestPending(check))
     return {
       tone: "pending",

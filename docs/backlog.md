@@ -79,6 +79,8 @@ Native setup navigation focused Profession, extra focuses, the new granted-forte
 
 Critical dialogs restrict ready-made effects to the recorded target kind and show their final adjusted price, including target role and Shaken/Jinx where applicable. Native activation displayed 3 dice for a base-1 effect against a +2 role. An empty ordinary pool disables paid activation with a reason while preserving free effects and eligible bonus dice (B-335/B-374). The full Node suite passed 4,966 tests after the setup and compact-card changes.
 
+A native owning player requested a critical from a separate client. Only the GC received its effect/payment dialog; duplicate requests stayed on one question. Cancellation preserved the pool, while GC approval spent exactly one die and updated the player card. Direct player self-approval is refused, and the request records the deciding GC (B-320).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -87,7 +89,6 @@ Critical dialogs restrict ready-made effects to the recorded target kind and sho
 | --- | --- | --- | --- | --- |
 | B-294 / B-319 | Burst and Autofire damage/cover: advance the shot label beyond shot 1, reuse the checked Defense when counting hits, create damage cards only for counted hits with Apply available, and let Damage the cover first proceed for those hits without requiring rolls for every fired shot. | XG9-06, XP9-03, XP20-01 | M | live |
 | B-297 / B-337 / B-364 / B-401 / B-388 | Gear readiness: an item with no Possession, mission pick or purchase classification must block Gear done and Ready to play. Distinguish a Possession waiting for GC approval from a build error the player can clear, and offer a request for that approval. A Charisma gear-pick loss must keep the setup panel and Gear warning active; a no-wealth class must not be told to raise Possessions. | XP9-06, NP2-07, XP27-01, XP23-02, N29-01, XP33-02, NP31-03, NP31-02, XP31-02 | M | live |
-| B-320 | A player's critical activation goes through on the player's own GC-agreement tick instead of a request to the GC | XG20-01, XG19-02 | M | live |
 | B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
 
 ### Console structure and stability

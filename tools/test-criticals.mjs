@@ -122,6 +122,20 @@ function message(patch = {}) {
     }
   };
 }
+test("a player's own GC-agreement claim cannot activate or pay for a critical", async () => {
+  const user = game.user;
+  const actor = new SpycraftActor(),
+    msg = message();
+  game.user = { id: "player", isGM: false };
+  try {
+    assert.equal(await actor.activateCritical(msg, success), false);
+    assert.equal(actor.system.actionDice.value, 4);
+    assert.equal(msg.flags.spycraft2.criticalSuccess, undefined);
+  } finally {
+    game.user = user;
+  }
+});
+
 test("document activation pays dice once, records the effect and prevents repeated activation", async () => {
   const actor = new SpycraftActor(),
     msg = message();
