@@ -1117,6 +1117,55 @@ test("fluid initiative: record events, immediate actions, end-of-round applicati
   assert.equal((await combat.applyEndOfRound(fight, 1)).length, 0, "nothing is applied twice");
 });
 
+test("persistent fatigue queues once each round, respects recovery and GC corrections, and exhaustion uses the cap", async () => {
+  combat.registerAutomaticFluidSetting();
+  const actor = { ...actors.get("a1"), statuses: new Set(["fatigued"]) };
+  const fight = makeCombat([["fatigue", actor, 40, true]]),
+    entry = fight.combatants.get("fatigue");
+  await combat.queueRoundFatigue(fight);
+  await combat.queueRoundFatigue(fight);
+  assert.deepEqual(
+    entry.flags.spycraft2.fluid.modifiers.map(row => row.id),
+    ["fatigued"]
+  );
+  await combat.applyEndOfRound(fight, 1);
+  assert.equal(entry.initiative, 37);
+  await combat.applyEndOfRound(fight, 1);
+  assert.equal(entry.initiative, 37, "the same ended round is never applied twice");
+  fight.round = 2;
+  await combat.queueRoundFatigue(fight);
+  await combat.applyEndOfRound(fight, 2);
+  assert.equal(entry.initiative, 34, "remaining fatigued costs Count in the next round too");
+  fight.round = 3;
+  await combat.queueRoundFatigue(fight);
+  await combat.removeFluidEvent(entry, 0);
+  await combat.queueRoundFatigue(fight);
+  await combat.applyEndOfRound(fight, 3);
+  assert.equal(entry.initiative, 34, "a GC's removed penalty stays removed for that round");
+  actor.statuses.clear();
+  actor.statuses.add("exhausted");
+  fight.round = 4;
+  await combat.queueRoundFatigue(fight);
+  await combat.recordFluidEvent(entry, "finalAttack");
+  await combat.applyEndOfRound(fight, 4);
+  assert.equal(entry.initiative, 24, "exhaustion and another loss share the round's −10 limit");
+  actor.statuses.clear();
+  fight.round = 5;
+  await combat.queueRoundFatigue(fight);
+  await combat.applyEndOfRound(fight, 5);
+  assert.equal(entry.initiative, 24, "recovery stops the next round's penalty");
+  actor.statuses.add("fatigued");
+  fight.round = 6;
+  settings.set("spycraft2.autoFluidEvents", false);
+  try {
+    await combat.queueRoundFatigue(fight);
+    await combat.applyEndOfRound(fight, 6);
+    assert.equal(entry.initiative, 24, "the automatic-event setting is honored");
+  } finally {
+    settings.delete("spycraft2.autoFluidEvents");
+  }
+});
+
 test("fluid initiative: Delay uses up the round's limit, and a mistaken event can be taken back", async () => {
   const fight = makeCombat([["c-a1", actors.get("a1"), 30, true]]);
   const hero = fight.combatants.get("c-a1");

@@ -55,6 +55,7 @@ import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
 import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
+import { actorConditionContext } from "../../rules/condition-context.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
@@ -397,6 +398,30 @@ export async function recordAutomaticFluidEvent(actor, id) {
   return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}). The GC can take it back if it should not count.`;
 }
 
+/** Persistent fatigue is an event in every round it affects, including the first round after a reconnect. */
+export async function queueRoundFatigue(combat) {
+  if (!combat?.started || readSetting("autoFluidEvents", true) === false) return;
+  for (const combatant of combat.combatants ?? []) {
+    if (!combatant.isOwner || !Number.isFinite(combatant.initiative)) continue;
+    const state = fluid(combatant);
+    if (state.round !== null && state.round !== combat.round) continue;
+    const context = actorConditionContext(combatant.actor);
+    for (const id of ["fatigued", "exhausted"]) {
+      if (!context[id] || state.dismissedConditions?.includes(id) || state.modifiers.some(entry => entry.id === id))
+        continue;
+      await queueResources(
+        [combatant.actor],
+        async () => {
+          const current = fluidForRound(combatant, combat.round);
+          if (!current.dismissedConditions?.includes(id) && !current.modifiers.some(entry => entry.id === id))
+            await recordFluidEventLocked(combatant, id);
+        },
+        { messages: [combat] }
+      );
+    }
+  }
+}
+
 export function registerAutomaticFluidSetting() {
   game.settings.register("spycraft2", "autoFluidEvents", {
     name: locKey`Record fluid initiative from damage`,
@@ -453,7 +478,13 @@ export async function removeFluidEvent(combatant, index, expected = null) {
       if (!entry || (expected && (entry.id !== expected.id || entry.amount !== expected.amount)))
         throw Error(loc`That event is no longer recorded.`);
       await fresh.update({
-        "flags.spycraft2.fluid": { ...state, modifiers: state.modifiers.filter((_, at) => at !== index) }
+        "flags.spycraft2.fluid": {
+          ...state,
+          modifiers: state.modifiers.filter((_, at) => at !== index),
+          ...(["fatigued", "exhausted"].includes(entry.id)
+            ? { dismissedConditions: [...new Set([...(state.dismissedConditions ?? []), entry.id])] }
+            : {})
+        }
       });
       return entry;
     },
@@ -762,16 +793,23 @@ async function endOfRoundWork(combat, endedRound) {
         const state = fluid(combatant);
         if ((state.round !== null && state.round !== endedRound) || !Number.isFinite(combatant.initiative)) return;
         // Counts given up to Delay this round use up the same ±10 limit (p.324).
-        const result = endOfRound(combatant.initiative, state.round === endedRound ? state.modifiers : [], {
+        let modifiers = state.round === endedRound ? state.modifiers : [];
+        if (readSetting("autoFluidEvents", true) !== false) {
+          const context = actorConditionContext(combatant.actor);
+          for (const id of ["fatigued", "exhausted"])
+            if (context[id] && !(state.round === endedRound && state.dismissedConditions?.includes(id)))
+              modifiers = addFluidModifier(modifiers, fluidModifier(id)).list;
+        }
+        const result = endOfRound(combatant.initiative, modifiers, {
           alreadyApplied: state.round === endedRound ? -(Number(state.delayed) || 0) : 0
         });
         const pieces = result.rows.map(row => `${row.label} ${row.amount > 0 ? "+" : ""}${row.amount}`);
         if (!result.delta && !result.reeling && !result.mustPress) {
-          if (state.modifiers.length || state.delayed || state.pressed)
-            await combatant.update({
-              "flags.spycraft2.fluid": { round: null, modifiers: [], delayed: 0, pressed: false },
-              ...settledCountEvents(combatant, endedRound)
-            });
+          await combatant.update({
+            "flags.spycraft2.fluid": { round: null, modifiers: [], delayed: 0, pressed: false },
+            "flags.spycraft2.fluidSettlement": { round: endedRound, result, state: "complete" },
+            ...settledCountEvents(combatant, endedRound)
+          });
           return;
         }
         await combatant.update({
@@ -1216,7 +1254,10 @@ export async function catchUpCriticalMiss(message) {
 export function installFluidInitiativeHooks() {
   const catchUp = () => {
     if (!isLeadGM()) return;
-    for (const combat of game.combats ?? []) catchUpFlatFooted(combat).catch(() => null);
+    for (const combat of game.combats ?? []) {
+      catchUpFlatFooted(combat).catch(() => null);
+      queueRoundFatigue(combat).catch(error => ui.notifications.warn(error.message));
+    }
     for (const message of game.messages ?? []) catchUpCriticalMiss(message).catch(() => null);
   };
   if (game.ready) catchUp();
@@ -1257,6 +1298,10 @@ export function installFluidInitiativeHooks() {
     recordAutomaticFluidEvent(actor, kind)
       .then(line => line && ui.notifications?.info?.(line))
       .catch(() => null);
+  });
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (isLeadGM() && changed?.round === 1 && !(options?.direction < 0))
+      queueRoundFatigue(combat).catch(error => ui.notifications.warn(error.message));
   });
   // Everyone starts a fight flat-footed unless he joins it deliberately after it begins (p.323).
   // The start is read from the combat's own update, which every client sees: the lead GM marks the fight whoever
@@ -1378,6 +1423,7 @@ export function installFluidInitiativeHooks() {
           if (combat.turn !== 0) await combat.update({ turn: 0 });
         }
       });
+      await queueRoundFatigue(combat);
       ui.combat?.render();
     } catch (error) {
       ui.notifications.warn(loc`Fluid initiative needs review: ${error.message}`);
