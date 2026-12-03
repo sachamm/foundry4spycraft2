@@ -31,12 +31,7 @@ const browserSource = data(
     )
     .replace('"../i18n.mjs"', JSON.stringify(i18n))
 );
-const tooltips = data(
-  read("module/apps/ui-tooltips.mjs")
-    .replace('"../i18n.mjs"', JSON.stringify(i18n))
-    .replace('"./ui-button-catalog.mjs"', JSON.stringify(data(read("module/apps/ui-button-catalog.mjs"))))
-    .replace('"./ui-verb-icons.mjs"', JSON.stringify(data(read("module/apps/ui-verb-icons.mjs"))))
-);
+const tooltips = uiModuleUrl("module/apps/ui-tooltips.mjs");
 
 test("unchanged select and text defaults do not count as configured circumstances", async ({ page }) => {
   await page.setContent(

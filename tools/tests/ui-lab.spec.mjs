@@ -1,18 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const manifest = JSON.parse(read("system.json"));
 // The lab loads the stylesheets exactly as the manifest orders them.
 const css = manifest.styles.map(path => read(path).replace(/@import[^;]+;/g, "")).join("\n");
-const i18n = `data:text/javascript;base64,${Buffer.from(read("module/i18n.mjs")).toString("base64")}`;
-const data = source => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-const tooltips = data(
-  read("module/apps/ui-tooltips.mjs")
-    .replace('"../i18n.mjs"', JSON.stringify(i18n))
-    .replace('"./ui-button-catalog.mjs"', JSON.stringify(data(read("module/apps/ui-button-catalog.mjs"))))
-    .replace('"./ui-verb-icons.mjs"', JSON.stringify(data(read("module/apps/ui-verb-icons.mjs"))))
-);
+const tooltips = uiModuleUrl("module/apps/ui-tooltips.mjs");
 
 async function openLab(page, width = 980) {
   await page.setViewportSize({ width, height: 900 });
