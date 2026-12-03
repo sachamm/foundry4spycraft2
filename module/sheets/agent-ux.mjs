@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { loc } from "../i18n.mjs";
+import { conditionStampSpec } from "../rules/condition-stamps.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -339,7 +340,13 @@ export function conditionStamps(system = {}) {
   return activeConditionLabels(system).map(raw => {
     const label = raw === "Flat Footed" ? "Flat-footed" : raw;
     const kind = raw.startsWith("Shaken") ? "shaken" : CONDITION_KINDS[raw];
-    return { label, tip: kind ? CONDITION_NOTES[kind]() : "" };
+    const spec = conditionStampSpec(label);
+    return {
+      label,
+      tip: kind ? CONDITION_NOTES[kind]() : "",
+      condition: spec?.id ?? null,
+      clearLabel: spec ? loc`Clear ${label}` : null
+    };
   });
 }
 

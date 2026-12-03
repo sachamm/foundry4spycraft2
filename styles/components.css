@@ -507,6 +507,14 @@
 .spycraft2 .sc2-stamp.good {
   color: var(--sc2-good);
 }
+.spycraft2 button.sc2-stamp {
+  min-height: 24px;
+  height: auto;
+  width: auto;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
 
 /* Pips: things you hold and spend. */
 .spycraft2 .sc2-pips {

@@ -1,5 +1,6 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
+import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
@@ -825,6 +826,26 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       escapeRestraint() {
         return this.actor.rollSkill("athletics", "str", { initialCheck: "restraint-escape" });
+      },
+      async clearConditionStamp(event, target) {
+        const stamps = [...(this.element?.querySelectorAll('[data-action="clearConditionStamp"]') ?? [])];
+        const index = stamps.indexOf(target),
+          doc = target.ownerDocument;
+        const result = await clearConditionStamp(this.actor, target.dataset.condition);
+        if (result?.changed) {
+          await this.render();
+          const refocus = () => {
+            if (doc.activeElement !== doc.body && doc.activeElement?.isConnected) return;
+            const remaining = this.element?.querySelectorAll('[data-action="clearConditionStamp"]');
+            (
+              remaining?.[Math.min(index, remaining.length - 1)] ??
+              this.element?.querySelector(".sheet-rail .mode-toggle")
+            )?.focus();
+          };
+          refocus();
+          laterUnlessMoved(doc, refocus, [150]);
+        }
+        return result;
       },
       // Dropping prone or standing up is the character's own half action (pp.356, 358): the dashboard button does it
       // in one press and marks the time; other conditions open their review.

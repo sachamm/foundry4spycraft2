@@ -12,6 +12,44 @@ const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", im
 const css = systemCss();
 
 for (const theme of ["light", "dark"])
+  test(`condition stamps name their clear action and work by keyboard in ${theme}`, async ({ page }) => {
+    const { conditionStamps } = await import("../../module/sheets/agent-ux.mjs");
+    const system = { conditionContext: { nauseated: true, crouched: true, prone: true } };
+    const render = editable =>
+      createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", {
+        actor: { name: "Agent" },
+        system,
+        editable,
+        activeConditions: ["Nauseated", "Crouched", "Prone"],
+        conditionStamps: conditionStamps(system)
+      });
+    await page.setContent(
+      `<body class="theme-${theme}"><style>${css}</style><form class="spycraft2">${render(true)}</form>`
+    );
+    await page.evaluate(() => {
+      window.cleared = [];
+      document.addEventListener("click", event => {
+        const button = event.target.closest('[data-action="clearConditionStamp"]');
+        if (button) {
+          window.cleared.push(button.dataset.condition);
+          button.remove();
+        }
+      });
+    });
+    const nausea = page.getByRole("button", { name: "Clear Nauseated", exact: true });
+    expect((await nausea.boundingBox()).height).toBeGreaterThanOrEqual(24);
+    await nausea.focus();
+    await page.keyboard.press("Enter");
+    await expect(nausea).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear Prone", exact: true }).focus();
+    await page.keyboard.press("Space");
+    expect(await page.evaluate(() => window.cleared)).toEqual(["nauseated", "prone"]);
+    await page.setContent(`<form class="spycraft2">${render(false)}</form>`);
+    await expect(page.locator('[data-action="clearConditionStamp"]')).toHaveCount(0);
+    await expect(page.locator(".rail-conditions .sc2-stamp")).toHaveCount(3);
+  });
+
+for (const theme of ["light", "dark"])
   test(`the Athletics grapple section remains visible for ordinary grapplers and other Athletics uses in ${theme}`, async ({
     page
   }) => {

@@ -33,9 +33,11 @@
   {{#if activeConditions.length}}<div
     class="rail-conditions"
     role="status"
-    aria-label="{{localize 'SPYCRAFT.Template.ActorAgentMain.CurrentConditions'}}">{{#each conditionStamps}}<span
-    class="sc2-stamp"{{#if tip}}
-    data-tooltip="{{tip}}" tabindex="0"{{/if}}>{{label}}</span>{{/each}}</div>{{/if}}
+    aria-label="{{localize 'SPYCRAFT.Template.ActorAgentMain.CurrentConditions'}}">{{#each conditionStamps}}{{#if condition}}{{#if ../editable}}<button
+    type="button" class="sc2-stamp" data-action="clearConditionStamp" data-condition="{{condition}}"
+    aria-label="{{clearLabel}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{label}}</button>{{else}}<span
+    class="sc2-stamp"{{#if tip}} data-tooltip="{{tip}}" tabindex="0"{{/if}}>{{label}}</span>{{/if}}{{else}}<span
+    class="sc2-stamp"{{#if tip}} data-tooltip="{{tip}}" tabindex="0"{{/if}}>{{label}}</span>{{/if}}{{/each}}</div>{{/if}}
 
   {{#if system.standingStatus.burned}}<div class="rail-conditions" role="status">{{#if system.standingStatus.liquidation}}<span
     class="sc2-stamp" data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentMain.LiquidationHint'}}" tabindex="0">{{localize "SPYCRAFT.Template.ActorAgentMain.Liquidation"}}</span>{{else}}<span
