@@ -603,6 +603,76 @@ test("a standard character's damage reduction counts double against subdual dama
   assert.equal(standardReduction("subdual", { ...hit, damage: 3 }).stopped, true);
 });
 
+test("DR-stopped criticals explain the bruising default, retain the paid activation and honor the GC override", async () => {
+  const originalConfirm = foundry.applications.api.DialogV2.confirm;
+  try {
+    for (const keep of [null, false, true]) {
+      reset();
+      const actor = character(
+        `Stopped-critical-${keep}`,
+        {
+          npcType: "standard",
+          damageSave: 30,
+          vitality: { value: 0, max: 0 },
+          dr: { other: 8 }
+        },
+        { type: "npc" }
+      );
+      const attack = card(`paid-critical-${keep}`, {
+        actorUuid: "Actor.Attacker",
+        checkKind: "attack",
+        criticalSuccess: true,
+        criticalActivation: { cost: 2, baseCost: 2, preset: "hit.saves2" }
+      });
+      const message = card(`stopped-critical-${keep}`, {
+        actorUuid: "Actor.Attacker",
+        checkKind: "damage",
+        effectiveTotal: 4,
+        sourceAttack: { uuid: attack.uuid, targetUuid: actor.uuid }
+      });
+      let question;
+      foundry.applications.api.DialogV2.confirm = async options => {
+        question = options;
+        return keep;
+      };
+      const result = await applyDamage(message, {
+        targetUuid: actor.uuid,
+        damage: 4,
+        kind: "lethal",
+        critical: true,
+        criticalDice: 2
+      });
+      assert.equal(question.no.default, true);
+      assert.match(question.content, /fully stopped hit loses its special effects/);
+      assert.match(question.content, /p\.332/);
+      assert.match(question.content, /paid activation stays on the attack card/);
+      assert.match(question.yes.label, /GC override/);
+      assert.equal(attack.flags.spycraft2.criticalSuccess, true);
+      assert.equal(attack.flags.spycraft2.criticalActivation.cost, 2);
+      const saves = posted.filter(m => m.flags?.spycraft2?.npcDamageSave);
+      if (keep === null) {
+        assert.equal(result, null);
+        assert.equal(message.flags.spycraft2.damageApplicationStarted, undefined);
+        assert.equal(actor.system.damageTrack, undefined);
+        assert.equal(saves.length, 0);
+        continue;
+      }
+      assert.equal(saves.length, 1);
+      assert.equal(saves[0].flags.spycraft2.npcDamageSave.kind, "subdual");
+      assert.equal(saves[0].flags.spycraft2.npcDamageSave.damage, 1);
+      assert.equal(actor.system.damageTrack.last.failures, keep ? 2 : 0);
+      assert.equal(actor.system.damageTrack.state, keep ? "unconscious" : "active");
+      assert.ok(
+        appliedDamageEntries(message.flags.spycraft2).some(entry =>
+          entry.report?.some(line => line.includes(keep ? "GC override:" : "Bruise only (p.332):"))
+        )
+      );
+    }
+  } finally {
+    foundry.applications.api.DialogV2.confirm = originalConfirm;
+  }
+});
+
 test("attacks spend counted shots and Reload draws on the reserve", async () => {
   reset();
   const owner = character("Kevin", {});

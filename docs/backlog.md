@@ -71,7 +71,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 **Latest validation, 2026-12-03:** 4,993 Node cases and 348 browser checks passed. Engine fixtures, pack/data checks,
 native schemas, package replacement/restoration and RollTables passed. ESLint and formatting passed; Stylelint kept
 its existing 32 warnings with no errors. The rulebook copy scan found no matching prose runs. The remaining open
-bugs below need the stopped-hit critical ruling or an identifiable sheet-label reproduction; manual device and
+bug below needs an identifiable sheet-label reproduction; manual device and
 screen-reader checks remain listed separately.
 
 ## P0: wrong results, lost data, double payment
@@ -195,8 +195,12 @@ Native physical canvas checks verified a 40 ft. drag on a character with Speed 3
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-392 | Decide whether a paid critical's extra failed Damage saves survive a hit reduced to subdual bruising (pp.329, 332). Both per-hit GC choices are available and explained; the default policy awaits Sacha's answer. | XP32-04, XP32-05, XP31-04 | S |
 | B-407 | A damage line on one character's sheet names the other party (exact line/reproduction requested). Save-card Undo marking is fixed; Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
+
+B-392 follows p.332: fully stopped hits lose their accompanying effects, including critical effects. The dialog now
+explains the bruising default, names Keep critical as a GC override and points to the paid activation's Undo.
+Its receipt records which rule or override applied. Native checks verified cancellation without damage, the default
+bruise with zero automatic failed saves, and the override with two. All retained the original two-die paid activation.
 
 ### Strings
 

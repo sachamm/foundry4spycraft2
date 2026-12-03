@@ -1879,8 +1879,8 @@ export async function applyDamage(message, options = {}) {
     armorPiercingAll,
     critical
   };
-  // A critical hit that a standard NPC's damage reduction stops leaves one bruising point: whether that bruise still
-  // carries the critical is the GC's call, asked here before anything is written so a refusal leaves nothing behind.
+  // DR cancels accompanying effects when it stops a hit, including a critical (p.332). The GC may override that
+  // default for the bruise; ask before writing anything and retain the original paid activation either way.
   let bruiseCritical = null;
   if (
     critical &&
@@ -1896,8 +1896,8 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`} ${loc`Keeping the critical adds ${criticalDice} automatic failed save(s) on top of the ordinary Damage save.`}</p>`,
-      yes: { label: loc`Keep the critical` },
+      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`}</p><p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} automatic failed save(s) on top of the ordinary Damage save.`}</p><p>${loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.`}</p>`,
+      yes: { label: loc`Keep critical (GC override)` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false
     });
@@ -2028,8 +2028,8 @@ export async function applyDamage(message, options = {}) {
           if (bruiseCritical !== null)
             lines.push(
               bruiseCritical
-                ? loc`The GC kept the paid critical's automatic failed saves.`
-                : loc`The GC chose Bruise only: this paid critical adds no automatic failed saves.`
+                ? loc`GC override: the paid critical's automatic failed saves were kept despite DR.`
+                : loc`Bruise only (p.332): DR cancels the critical's automatic failed saves. Its paid activation remains on the attack card.`
             );
           landed = 1;
         } else if (reduced.net < 1) {
