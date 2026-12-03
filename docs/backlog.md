@@ -107,6 +107,8 @@ Damage saves now use Roll save, Confirm save and Apply save consistently for the
 
 Dead or destroyed targets now clear stale damage/attack steps and End-turn warnings. Cards refresh when death changes, preserve paid-critical history, and visibly explain that no dice were returned. Unconscious and dying characters remain valid damage targets. Native verification and 258 focused Node tests passed; all 348 browser tests passed (B-402).
 
+All remaining update deletions now use `deletionEntry`, migrated in resource/service, character-document, gear/class-app and combat/clock families. Legacy fallback results remain equal; the 4,989-test Node suite passed after the document migration, followed by 247 gear/class tests and 242 combat/clock tests. An AST guard prevents new deprecated update keys, and native Foundry verified whole-counter and nested-field deletion without changing unrelated values (FV1-09).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -197,7 +199,6 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| FV1-09 | About 45 update patches still write `-=` keys, which Foundry 14 warns about and v16 drops. Undo and `recordReplacementPatch` now use `deletionEntry` / `replacementEntry` in `rules/record-patch.mjs`; move the rest onto them, one file family at a time. | Foundry-expert council, 2026-11-28 | M |
 
 ## Live checks owed
 

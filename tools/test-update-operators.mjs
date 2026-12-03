@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { parse } from "espree";
 import { resourceCounterRestorePatch } from "../module/rules/limited-uses.mjs";
 import { brightIdeaMigrationPlan } from "../module/rules/bright-idea.mjs";
 import { reserveRollbackPatch } from "../module/rules/reserve-transactions.mjs";
@@ -9,6 +11,35 @@ class ForcedDeletion {
     return new ForcedDeletion();
   }
 }
+
+test("system update keys use deletion operators rather than deprecated key prefixes", async () => {
+  async function inspect(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = new URL(entry.name + (entry.isDirectory() ? "/" : ""), directory);
+      if (entry.isDirectory()) await inspect(path);
+      else if (entry.name.endsWith(".mjs")) {
+        const source = await readFile(path, "utf8");
+        const tree = parse(source, { ecmaVersion: "latest", sourceType: "module", range: true });
+        function walk(node) {
+          if (!node || typeof node !== "object") return;
+          const key =
+            node.type === "Property"
+              ? node.key
+              : node.type === "AssignmentExpression" && node.left.type === "MemberExpression" && node.left.computed
+                ? node.left.property
+                : null;
+          if (key) assert.ok(!source.slice(...key.range).includes("-="), path.pathname);
+          for (const child of Object.values(node)) {
+            if (Array.isArray(child)) child.forEach(walk);
+            else if (child && typeof child === "object") walk(child);
+          }
+        }
+        walk(tree);
+      }
+    }
+  }
+  await inspect(new URL("../module/", import.meta.url));
+});
 function apply(document, patch, native) {
   for (const [path, value] of Object.entries(patch)) {
     if (native) assert.ok(!path.includes("-="), "native updates must use operators");

@@ -719,11 +719,13 @@ export async function settleAttackResolution(
         });
     } catch (error) {
       await message.update({
-        ...(before ? { "flags.spycraft2.attackResolution": before } : { "flags.spycraft2.-=attackResolution": null }),
+        ...(before
+          ? { "flags.spycraft2.attackResolution": before }
+          : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
         ...(npcDefenseReviewId
           ? beforeBoost
             ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
-            : { "flags.spycraft2.-=gcPostHitDefense": null }
+            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
           : {})
       });
       return refuse(error.message);

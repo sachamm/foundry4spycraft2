@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { terrainCoverContent } from "./terrain-cover.mjs";
 import { superiorCoverPlan, superiorCoverReviewPlan } from "../rules/superior-cover.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
@@ -37,7 +38,7 @@ async function inputFor(actor, review) {
 }
 async function save(actor, patch, proof) {
   if (actor.system.superiorCover?.terrainCover && !patch["system.superiorCover"]?.terrainCover)
-    patch = { ...patch, "system.superiorCover.-=terrainCover": null };
+    patch = { ...patch, ...Object.fromEntries([deletionEntry("system.superiorCover.terrainCover")]) };
   try {
     await actor.update(patch);
   } catch (error) {

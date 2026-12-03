@@ -1,3 +1,4 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
 /**
  * Combat tracker support for Spycraft's order of combat (pp.323–324):
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
@@ -218,7 +219,7 @@ export async function jointActionDialog() {
       before = { order: (combat.turns ?? []).map(c => c.id), turn: combat.turn ?? 0 };
     for (const c of ending)
       await c.update({
-        "flags.spycraft2.-=jointAction": null,
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.jointAction")]),
         ...(underWay
           ? {
               "flags.spycraft2.actions": setActionsUsed(

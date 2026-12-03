@@ -1,3 +1,4 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Running NPCs at the table: skill checks, standard-NPC Damage saves and disposition (pp.331–332, 452, 457–458). */
 import { withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
@@ -586,7 +587,10 @@ export async function resetDamageTrack(actor, { heal = null } = {}) {
     for (const combat of game.combats ?? [])
       for (const combatant of combat.combatants ?? [])
         if (combatant.actor === actor && combatant.defeated && combatant.flags?.spycraft2?.defeatedByDamageSave)
-          await combatant.update({ defeated: false, "flags.spycraft2.-=defeatedByDamageSave": null });
+          await combatant.update({
+            defeated: false,
+            ...Object.fromEntries([deletionEntry("flags.spycraft2.defeatedByDamageSave")])
+          });
   if (heal === null)
     for (const id of ["dead", "unconscious"])
       if (actor.statuses?.has(id)) {
