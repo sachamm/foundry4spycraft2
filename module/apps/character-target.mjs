@@ -2,6 +2,7 @@ import { characterTargetPlan, characterTargetsEqual } from "../rules/character-t
 import { finesseMeleeWeapon } from "../rules/finesse.mjs";
 import { loc } from "../i18n.mjs";
 import { tokenNumber } from "./token-labels.mjs";
+import { opponentsFirst } from "./target-order.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { formDialog, raw as rawHtml } from "./dialog-kit.mjs";
@@ -166,16 +167,18 @@ export function observedAttackTargetChoices(actor) {
   const totals = new Map(),
     seen = new Map();
   for (const row of rows.values()) totals.set(row.name, (totals.get(row.name) ?? 0) + 1);
-  return [...rows.values()].map(({ number, ...row }) => {
-    // The token's own number, as the tracker and Console show it, even when only one of its name is in this list;
-    // list order only when there is no token.
-    if (number && !row.name.endsWith(` ${number}`)) return { ...row, name: `${row.name} ${number}` };
-    if (totals.get(row.name) < 2) return row;
-    if (number) return { ...row, name: `${row.name} ${number}` };
-    const n = (seen.get(row.name) ?? 0) + 1;
-    seen.set(row.name, n);
-    return { ...row, name: `${row.name} #${n}` };
-  });
+  return opponentsFirst([...rows.values()], actor, row => globalThis.fromUuidSync?.(row.uuid)).map(
+    ({ number, ...row }) => {
+      // The token's own number, as the tracker and Console show it, even when only one of its name is in this list;
+      // list order only when there is no token.
+      if (number && !row.name.endsWith(` ${number}`)) return { ...row, name: `${row.name} ${number}` };
+      if (totals.get(row.name) < 2) return row;
+      if (number) return { ...row, name: `${row.name} ${number}` };
+      const n = (seen.get(row.name) ?? 0) + 1;
+      seen.set(row.name, n);
+      return { ...row, name: `${row.name} #${n}` };
+    }
+  );
 }
 
 /** Optional actual target for attacks that do not require Cleave classification. */

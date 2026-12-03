@@ -6,7 +6,7 @@ import { actorOutOfFight } from "../../rules/condition-context.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
+import { systemDialog, formValues } from "../../apps/dialog-theme.mjs";
 import {
   enhanceAttackDialog,
   holdUntilValid,
@@ -270,21 +270,56 @@ export const ActorAttackRolls = Base =>
               okButton = root?.querySelector?.('button[data-action="ok"]');
             const okText =
               okButton?.querySelector?.(".sc2-button-content") ?? okButton?.querySelector?.("span") ?? okButton;
+            const previewLine = document.createElement("p");
+            previewLine.className = "hint sc2-attack-preview";
+            previewLine.setAttribute("aria-live", "polite");
+            root.querySelector(".sc2-attack-quick")?.append(previewLine);
             const relabel = () => {
               if (!okText) return;
               const action = fireSelect?.value;
+              let modifier = "";
+              if (!["coverFire", "suppressiveFire"].includes(action))
+                try {
+                  const values = formValues(root.querySelector("form"));
+                  const read = rollPipeline.read(
+                    { dialog: "attack", actor: this, item, needsCQB, entered: values },
+                    {}
+                  );
+                  const preview = this.weaponAttack(item, {
+                    ...options,
+                    ...read,
+                    ...measuredShotInput(this, item, needsCQB, values)
+                  });
+                  const net =
+                    preview.total +
+                    (Number(read.situationalModifier) || 0) -
+                    (options.finalAttack?.source === "trip" ? 4 : 0);
+                  if (Number.isFinite(net)) modifier = `${net >= 0 ? "+" : ""}${net}`;
+                  previewLine.textContent = preview.blocked
+                    ? preview.reason
+                    : modifier
+                      ? loc`Attack modifier ${modifier}`
+                      : "";
+                } catch (error) {
+                  previewLine.textContent = error.message;
+                }
+              else previewLine.textContent = "";
               const text =
                 action === "coverFire"
                   ? loc`Lay Cover Fire with ${item.name}`
                   : action === "suppressiveFire"
                     ? loc`Lay Suppressive Fire with ${item.name}`
-                    : loc`Roll ${item.name} attack`;
+                    : modifier
+                      ? loc`Roll ${item.name} attack (${modifier})`
+                      : loc`Roll ${item.name} attack`;
               okText.textContent = text;
               // Its accessible name and hover help say the same.
               for (const attribute of ["aria-label", "data-tooltip"])
                 if (okButton?.hasAttribute?.(attribute)) okButton.setAttribute(attribute, text);
             };
             fireSelect?.addEventListener?.("change", relabel);
+            root?.addEventListener("input", relabel);
+            root?.addEventListener("change", relabel);
             relabel();
             // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
             // so its bonus never reaches a target it was not taken at (p.352).

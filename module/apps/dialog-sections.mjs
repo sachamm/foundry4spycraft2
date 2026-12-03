@@ -6,7 +6,7 @@ const searches = new WeakMap();
 
 export function configuredOptions(root) {
   return [...root.querySelectorAll("input[name], select[name], textarea[name]")].filter(control => {
-    if (control.disabled) return false;
+    if (control.disabled || control.hasAttribute("data-sc2-agreed")) return false;
     if (["checkbox", "radio"].includes(control.type)) return control.checked;
     // A number counts once it differs from the value the dialog started with (Volleys 1 and the shots in the
     // weapon are not choices); an empty-start field counts once it holds something other than 0.
@@ -16,8 +16,11 @@ export function configuredOptions(root) {
         control.value !== (control.defaultValue ?? "") &&
         ((control.defaultValue ?? "") !== "" || Number(control.value) !== 0)
       );
-    if (control.tagName === "SELECT") return control.selectedIndex > 0;
-    return control.type !== "hidden" && !!control.value.trim();
+    if (control.tagName === "SELECT")
+      return (
+        control.value !== ([...control.options].find(option => option.defaultSelected) ?? control.options[0])?.value
+      );
+    return control.type !== "hidden" && !!control.value.trim() && control.value !== (control.defaultValue ?? "");
   }).length;
 }
 

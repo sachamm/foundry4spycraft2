@@ -9,6 +9,7 @@ const feedback = data(read("module/sheets/save-feedback.mjs").replace('"../i18n.
 const attackUX = uiModuleUrl("module/apps/attack-dialog-ux.mjs");
 const browserSource = data(
   read("module/apps/browser.mjs")
+    .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/career-zero.mjs"', JSON.stringify(uiModuleUrl("module/rules/career-zero.mjs")))
     .replace('import { enrich } from "../sheets/enrich.mjs";', 'const enrich = async html => html ?? "";')
     .replace(
@@ -36,6 +37,19 @@ const tooltips = data(
     .replace('"./ui-button-catalog.mjs"', JSON.stringify(data(read("module/apps/ui-button-catalog.mjs"))))
     .replace('"./ui-verb-icons.mjs"', JSON.stringify(data(read("module/apps/ui-verb-icons.mjs"))))
 );
+
+test("unchanged select and text defaults do not count as configured circumstances", async ({ page }) => {
+  await page.setContent(
+    `<form><select name="mode"><option value="other">Other</option><option value="standard" selected>Standard</option></select><input name="source" value="Existing source" /><input name="volley" type="number" value="1" /><input name="agreed" data-sc2-agreed type="checkbox" checked /></form>`
+  );
+  await page.evaluate(async url => {
+    const { configuredOptions } = await import(url);
+    window.countCircumstances = () => configuredOptions(document.querySelector("form"));
+  }, uiModuleUrl("module/apps/dialog-sections.mjs"));
+  expect(await page.evaluate(() => window.countCircumstances())).toBe(0);
+  await page.locator("select").selectOption("other");
+  expect(await page.evaluate(() => window.countCircumstances())).toBe(1);
+});
 
 test("sheet tabs and legacy NPC/catalog actions support keyboard use exactly once", async ({ page }) => {
   await page.setContent(`<main class="spycraft2 application" id="keyboard-test">

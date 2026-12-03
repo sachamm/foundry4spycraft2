@@ -2,6 +2,7 @@ import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
+import { opponentsFirst } from "./target-order.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
@@ -177,7 +178,10 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
   );
   if (offScene === "always" || !actors.size)
     for (const actor of values(game.actors)) if (!copied.has(actor.id)) add(actor);
-  return { actors: [...actors.values()], selected: targeted.length === 1 ? targeted[0].actor.uuid : "" };
+  return {
+    actors: opponentsFirst([...actors.values()], exclude ? globalThis.fromUuidSync?.(exclude) : null),
+    selected: targeted.length === 1 ? targeted[0].actor.uuid : ""
+  };
 }
 
 /** The Defense a target's sheet shows now, or null when it has none. */

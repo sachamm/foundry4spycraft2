@@ -89,6 +89,8 @@ Hand-set values now remain on the card face, including the selected cover and ma
 
 A persistent polite live region now announces current attack totals/outcomes, damage, Initiative Count, conditions, resource changes and newly due saves. Turn/Ready notices, waiting-card catch-up, browser result counts and Ready to play transitions use the same region. GC-only checked-Defense delivery and settled attacks are deduplicated; secret cards stay silent for players. Native two-client verification confirmed hit, vitality and Prone announcements and a live region surviving a complete sheet redraw (B-338/B-377; cue parts of B-336/B-399).
 
+Attack dialogs now preview the net modifier in both the action button and a spoken status line. Native verification changed −1 to +2 after a +3 circumstance and cancelled without rolling. Attack cards show the net modifier and public Defense; hidden Defense stays hidden. Melee dialogs measure an already-selected token and show Reach or an explicit unavailable-map line. Unchanged defaults no longer count as configured circumstances, and known opponents precede allies (B-336/B-399).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -138,7 +140,6 @@ A persistent polite live region now announces current attack totals/outcomes, da
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
 | B-334 / B-279 / B-286 / B-400 | Feat and weapon setup choices: ask for a required choice when adding the item, restrict a feat's weapon choice to eligible trained proficiencies, and open/focus the actual choice instead of the item name or full editor. Bring the setup control in front of an open browser. Disable Add and stop listing unbuyable feats when no slot remains, advance or close a filled browser, and focus the newest feat's Remove button for an overspend instead of Browse feats. | NP27-01, NP27-02, NP5-04, UX8-03, DS33-02, XP33-01, DS33-01, NP31-03, XP32-07, NP31-02, XP31-02, UX26-05, UX26-12, UX26-06, NP26-02, NP25-02, NP29-05, NP29-01 | M | live |
-| B-336 | The Roll button and card face do not show the net modifier or the Defense faced. Initiative, incoming attack and damage cues are fixed. | NP27-04, NP22-09, NP24-04, NP20-07 | M | live |
 | B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
 | B-342 | The feat browser's Qualified only filter says 'Nothing matches' when it hides a match; weapon search must distinguish a kind from a whole category; 'not paid' must focus the correct proficiency row. | XP24-09, XP23-03, XP27-04, XG27-09, NP32-06, NP32-08, NP32-07 | S | live |
 
@@ -167,7 +168,6 @@ A persistent polite live region now announces current attack totals/outcomes, da
 | B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-397 | Add gear creates a blank row silently; Remove contact shows outside Edit. Weapon-kind search is covered by B-342. | NP32-06, NP32-08, NP32-07 | S |
-| B-399 | A save-due cue is now spoken to the owning player; the melee attack dialog has no map line; Special circumstances counts defaults nobody set; allies are listed before opponents | UX33-03, XG33-01, DS33-15 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
 | B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know. | DS33-11, XP33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |

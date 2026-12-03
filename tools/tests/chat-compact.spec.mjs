@@ -97,6 +97,15 @@ test("teammates see the settled outcome and the hand-set map comparison outside 
   await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
 });
 
+test("an attack card shows its net modifier and only a public checked Defense", async ({ page }) => {
+  await render(page, { checkData: { naturalDie: 15, attackResolution: { hit: true, defense: 14 } } });
+  await expect(page.locator(".sc2-attack-comparison")).toHaveText("Attack modifier +6 · Defense 14");
+  await render(page, {
+    checkData: { naturalDie: 15, attackResolution: { hit: true, defense: 14, defenseHidden: true } }
+  });
+  await expect(page.locator(".sc2-attack-comparison")).toHaveText("Attack modifier +6");
+});
+
 test("a standard NPC without treacherous has no unusable attack threat stamp", async ({ page }) => {
   await render(page, {
     actorData: {

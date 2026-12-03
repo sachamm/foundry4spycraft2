@@ -165,6 +165,8 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     targetName: numberedName(target.name, target.document),
     targetActorUuid: target.actor?.uuid ?? "",
     distanceFeet: distance,
+    melee,
+    ...(melee ? { reachFeet, withinReach: withinReach(a, t, reachFeet) } : {}),
     adjacent: isAdjacent,
     // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
     // A token on another side is an opponent; next to one, the attacker is in melee.
@@ -276,14 +278,15 @@ export function measurementLine(m) {
     m.adjacent ? loc`adjacent` : loc`not adjacent`,
     m.flanked ? loc`flanking with ${m.flankers.join(", ")}` : loc`not flanking`,
     COVER_LABEL[m.coverId](),
+    ...(m.melee ? [m.withinReach ? loc`within Reach ${m.reachFeet} ft.` : loc`beyond Reach ${m.reachFeet} ft.`] : []),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
     // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
-    ...(m.engaged && m.targetEngaged && m.adjacent
+    ...(!m.melee && m.engaged && m.targetEngaged && m.adjacent
       ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
-      : m.engaged
+      : !m.melee && m.engaged
         ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
         : []),
-    ...(m.targetEngaged && !m.adjacent
+    ...(!m.melee && m.targetEngaged && !m.adjacent
       ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
       : []),
     ...(m.inLine?.length
@@ -397,21 +400,36 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
 export function measureInto(actor, reach = {}) {
   return (event, dialog) => {
     const element = dialog?.element ?? event?.target;
+    const select = element?.querySelector?.('[name="targetActorUuid"]');
+    const showUnknown = () => {
+      if (!reach.melee || !element?.querySelector || element.querySelector(".spycraft2-map-measure")) return;
+      const doc = element.ownerDocument ?? globalThis.document;
+      if (!doc) return;
+      const note = doc.createElement("p");
+      note.className = "spycraft2-map-measure hint";
+      note.textContent = loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
+      (element.querySelector(".spycraft2-roll-options") ?? element).prepend(note);
+    };
     try {
-      const measurement = measureAttack(actor, reach);
+      const picked = select?.value ? globalThis.fromUuidSync?.(select.value) : null;
+      const token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
+      const measurement = measureAttack(actor, reach, token);
       if (measurement) applyMeasurement(element, measurement);
+      else showUnknown();
     } catch (error) {
       console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
     }
     // A target picked from the list is measured too, not only one targeted on the map.
-    const select = element?.querySelector?.('[name="targetActorUuid"]');
     select?.addEventListener?.("change", () => {
       try {
         const picked = select.value ? globalThis.fromUuidSync?.(select.value) : null,
           token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
         const measurement = token ? measureAttack(actor, reach, token) : null;
         if (measurement) applyMeasurement(element, measurement);
-        else clearMeasurement(element);
+        else {
+          clearMeasurement(element);
+          showUnknown();
+        }
       } catch (error) {
         console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
       }

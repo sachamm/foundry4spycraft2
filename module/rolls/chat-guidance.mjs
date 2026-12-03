@@ -208,6 +208,22 @@ export function renderCheckGuidance(message, check, html, user) {
   hint.dataset.tooltip = guidance.note;
   title.append(" ", hint);
   box.append(title);
+  if (check.checkKind === "attack") {
+    const natural = check.rawNaturalDie ?? check.naturalDie;
+    const modifier = Number.isFinite(natural) && Number.isFinite(check.rawTotal) ? check.rawTotal - natural : null;
+    const comparison = document.createElement("p");
+    comparison.className = "hint sc2-attack-comparison";
+    const parts = [
+      Number.isFinite(modifier) ? loc`Attack modifier ${modifier >= 0 ? "+" : ""}${modifier}` : "",
+      Number.isFinite(check.attackResolution?.defense) && !check.attackResolution.defenseHidden
+        ? loc`Defense ${check.attackResolution.defense}`
+        : ""
+    ].filter(Boolean);
+    if (parts.length) {
+      comparison.textContent = parts.join(" · ");
+      box.append(comparison);
+    }
+  }
   if (guidance.byHand) {
     const hand = document.createElement("p");
     hand.className = "hint sc2-by-hand-note";
