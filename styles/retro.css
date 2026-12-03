@@ -23,6 +23,8 @@
   border-bottom: 0;
 }
 .spycraft2.application .window-header button {
+  min-width: var(--sc2-control);
+  min-height: var(--sc2-control);
   color: var(--sc2-on-bar);
   background-color: transparent;
   border-color: transparent;

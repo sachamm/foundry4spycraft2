@@ -68,10 +68,11 @@ Later reviews repopulated the open tables below. What happened to each old row i
 statement about the system and says what would reopen it; bring one back into a table when its time comes. What is
 owed now is the [live checks](#live-checks-owed) and the [open decisions](#decisions-the-reviewers-left-open).
 
-**Latest validation, 2026-12-03:** 4,993 Node cases and 348 browser checks passed. Engine fixtures, pack/data checks,
+**Latest validation, 2026-12-03:** 4,994 Node cases and 349 browser checks passed. Engine fixtures, pack/data checks,
 native schemas, package replacement/restoration and RollTables passed. ESLint and formatting passed; Stylelint kept
-its existing 32 warnings with no errors. The rulebook copy scan found no matching prose runs. The remaining open
-manual device and screen-reader checks remain listed separately.
+its existing 32 warnings with no errors. The rulebook copy scan found no matching prose runs. There are no active
+bug rows left. Unreproduced and unspecified old findings are identified below; physical-device and spoken
+screen-reader acceptance remain manual release checks.
 
 ## P0: wrong results, lost data, double payment
 
@@ -262,11 +263,21 @@ Short passes in a running world. Delete a line when it has been seen working, or
   unused bonus-feat sources defaulted to Career/origin/other feat choice (24c).
 - History resolves two carried references: UX-02 was consolidated into B-016 (combat/scene identity), fixed in
   `3b81e734`; UX-03 into B-040 (dialog controls, sizing and focus), fixed in `97137b56` and checked again in the native
-  dialog passes above. These are duplicate checks. J8 and header buttons (CSS-01) still have no detailed requirement:
-  their only occurrence across tracked history is the consolidated check line introduced by `98bd0130`.
+  dialog passes above. These are duplicate checks. The unidentified J8 reference is parked below.
+- The header-buttons check (CSS-01) found native 24×24 px controls. Spycraft headers now use the existing 36 px control
+  token without changing header height. Native landscape touch opened the controls menu and closed the sheet;
+  regression coverage and all 349 browser checks passed.
 - Two native GC clients raced for one remaining GC die: exactly one payment callback ran and both clients converged
-  on zero. Broader multi-GC play, touch devices, a screen reader and Foundry's mobile layout still need live checks.
-  The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
+  on zero. A native 1366×1024 landscape touch client tapped Save/Cancel and Skills/Play, restored focus and kept the
+  sheet/actions in its viewport. Phones are outside the style guide's supported scope (9.2), so the old phone-layout
+  check is withdrawn. Chromium's native accessibility tree exposed the Save/damage names, h1/h2/h3 hierarchy and
+  polite status announcement. This verifies the programmatic requirements, not spoken output from an assistive app.
+
+### Manual release acceptance
+
+Physical tablet behavior and a screen reader's spoken/Braille output require human acceptance on those devices.
+Broader multi-GC play and vehicle/conflict strategy, advantage, damage and mounted-weapon combinations also remain
+playtest coverage, not identified failing cases. The native checks above cover their stated workflows only.
 
 ## Closed on 2026-11-28, with notes
 
@@ -389,6 +400,7 @@ were judged not worth doing, and "Parked" rows are still true but wait for the r
 
 | Item | Sources | Why |
 | --- | --- | --- |
+| Unidentified legacy code-council check | J8 | Only this identifier survived the consolidation in `98bd0130`; no requirement or reproduction exists in tracked history, the workspace reports or connected project history. Nothing testable can be inferred. Reopen with the original finding or an observable failure. |
 | One `_prepareContext` per sheet part; Play tab as several parts | WEB-05, H2 | The gain does not follow, since a document update renders every part. Reopen with a measurement on a level-10 agent. |
 | GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
 | Token roots with `light-dark()`; `@layer` | C5, C7 | Invisible to users and fragile in mixed-theme setups. |

@@ -19,6 +19,25 @@ test("unlabelled numeric table fields get row and column context without overrid
   await expect(page.getByRole("textbox", { name: "codename", exact: true })).toBeVisible();
 });
 
+test("system window headers retain their height with 36px touch targets", async ({ page }) => {
+  await page.setContent(
+    `<style>*{box-sizing:border-box}.window-header{display:flex;height:36px;align-items:center}.window-header button{width:24px;height:24px;padding:0}</style>
+    <style>${css}</style><section class="spycraft2 application" style="width:560px"><header class="window-header">
+    <button aria-label="Toggle Controls">⋮</button><button aria-label="Copy Document UUID">↗</button><button aria-label="Close Window">×</button>
+    </header></section>`
+  );
+  const header = await page.locator(".window-header").boundingBox();
+  expect(header.height).toBe(36);
+  for (const name of ["Toggle Controls", "Copy Document UUID", "Close Window"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    const rect = await button.boundingBox();
+    expect(rect.width).toBeGreaterThanOrEqual(36);
+    expect(rect.height).toBeGreaterThanOrEqual(36);
+    expect(rect.y).toBeGreaterThanOrEqual(header.y);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(header.y + header.height);
+  }
+});
+
 test("automation guides are keyboard operable, preserve data and explain confirmation and GC ownership", async ({
   page
 }) => {
