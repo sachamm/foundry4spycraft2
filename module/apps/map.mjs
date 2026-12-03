@@ -357,7 +357,7 @@ export function applyMeasurement(element, m) {
     form.querySelector?.(".spycraft2-map-measure")?.remove();
     const note = document.createElement("p");
     note.className = "spycraft2-map-measure hint";
-    note.textContent = `${measurementLine(m)}. ${loc`Change anything the map has wrong.`}`;
+    note.textContent = `${measurementLine(m).replace(/\.$/, "")}. ${loc`Change anything the map has wrong.`}`;
     holder.prepend(note);
   }
   return true;

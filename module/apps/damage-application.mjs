@@ -951,6 +951,7 @@ rollPipeline.register({
           controls.push({
             label: loc`GC: review the cover damage rolled`,
             placement: "card",
+            gcStep: true,
             run: () => reviewDamageHitDialog(actor, message)
           });
         controls.push({
@@ -959,6 +960,7 @@ rollPipeline.register({
               ? loc`GC: confirm cover contact`
               : loc`GC: finish cover saves and target hits`,
           placement: "card",
+          gcStep: true,
           ...(rolled >= pending.basis.potentialHits || check.successConfirmed !== true ? { emphasis: "primary" } : {}),
           run: () => resolveAttack(message)
         });

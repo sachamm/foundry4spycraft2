@@ -316,6 +316,8 @@ export function pressNextStep(selector, { event } = {}) {
   // A connected player presses their own card: the GC's key leaves it to them, and takes it only on a second press.
   const theirs = card => {
     const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
+    // A step only the GC can take (a cover review) is the GC's whoever wrote the card.
+    if (card.querySelector?.("button[data-gc-step]:not([disabled])")) return false;
     return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
   };
   const damage = damageButtons(

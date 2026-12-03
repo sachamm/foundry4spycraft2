@@ -496,6 +496,8 @@ function button(control) {
   }
   element.dataset.rollControl = control.id;
   if (control.key) element.dataset.rollKey = control.key;
+  // A step only the GC can take: the GC's card shortcut never leaves it for the card's player.
+  if (control.gcStep) element.dataset.gcStep = "true";
   // A control that is not legal now is shown disabled with its reason (style guide 8.6), and does nothing.
   if (control.disabled) {
     element.disabled = true;
