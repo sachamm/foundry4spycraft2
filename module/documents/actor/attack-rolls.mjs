@@ -3,6 +3,7 @@ import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../.
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorOutOfFight } from "../../rules/condition-context.mjs";
+import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -155,6 +156,10 @@ export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
       if (actorOutOfFight(this)) return refuse(loc`${this.name} cannot attack while unconscious or out of the fight.`);
+      if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
+        const training = this.weaponAttack(item, options);
+        if (training?.trainedOnly?.trainedOnly && training.trained === false) return refuse(trainedOnlyAttackReason());
+      }
       const errorState = weaponErrorState(item?.system);
       if (errorState) return refuse(loc`${item.name}: ${errorState.reason}`);
       // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.

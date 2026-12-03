@@ -1,6 +1,7 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
+import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
@@ -2152,6 +2153,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     for (const row of context.weapons) {
       row.errorState = weaponErrorState(row.item.system);
       row.untrained = row.attack?.trained === false;
+      row.trainingRequiredLabel = row.untrained && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : "";
+      row.attackUnavailable = row.errorState?.reason || (row.trainingRequiredLabel ? trainedOnlyAttackReason() : "");
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
       row.notEquipped = row.item.system?.equipped === false;
       row.attackTip = weaponAttackTip(row.attack);
@@ -2186,7 +2189,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           id: inHand.item.id,
           label: loc`Attack: ${inHand.item.name}`,
           ariaLabel: loc`Roll attack with ${inHand.item.name} ${signedNumber(inHand.attack?.total)}`,
-          tip: inHand.attackTip
+          tip: inHand.attackTip,
+          unavailable: inHand.attackUnavailable,
+          trainingRequiredLabel: inHand.trainingRequiredLabel
         }
       : null;
     // Play: the skills the character is trained in, one click from a roll.
@@ -3295,7 +3300,12 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           ...row,
           errorState: weaponErrorState(row.item.system),
           facts: weaponFacts(row.attack),
-          attackTip: weaponAttackTip(row.attack)
+          attackTip: weaponAttackTip(row.attack),
+          attackUnavailable:
+            weaponErrorState(row.item.system)?.reason ||
+            (row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? trainedOnlyAttackReason() : ""),
+          trainingRequiredLabel:
+            row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : ""
         })),
       playLabels: playLabels(),
       featPlay: npcFeatPlay(sys.featEffects),

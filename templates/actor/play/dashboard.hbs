@@ -12,7 +12,7 @@
         class="sc2-action"
         data-action="rollAttack"
         data-item-id="{{id}}"
-        aria-label="{{ariaLabel}}" {{sc2tip tip}}>{{label}}</button> {{/with}}{{#with turnAim}}<button type="button"
+        aria-label="{{ariaLabel}}" {{#if unavailable}}aria-disabled="true" aria-description="{{unavailable}}" data-tooltip="{{unavailable}}"{{else}}{{sc2tip tip}}{{/if}}>{{label}}</button>{{#if trainingRequiredLabel}} <span class="sc2-untrained" role="status">{{trainingRequiredLabel}}</span>{{/if}} {{/with}}{{#with turnAim}}<button type="button"
         class="sc2-action"
         data-action="takeAim"
         aria-pressed="{{taken}}"{{#if unavailable}} aria-disabled="true" aria-description="{{unavailable}}" data-tooltip="{{unavailable}}"{{/if}}>{{label}}</button> {{/with}}<button type="button"

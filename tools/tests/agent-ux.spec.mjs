@@ -11,6 +11,35 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+for (const template of ["agent-gear", "parts/weapon-row"])
+  test(`Trained Only ${template} attack stays focusable with a reason and leaves damage available`, async ({
+    page
+  }) => {
+    const { trainedOnlyAttackReason } = await import("../../module/rules/trained-only.mjs");
+    const row = {
+      item: { id: "trained-only", name: "Trained Only weapon", system: { damage: "1d6" } },
+      attack: { trained: false, total: -2 },
+      untrained: true,
+      attackUnavailable: trainedOnlyAttackReason(),
+      trainingRequiredLabel: "Training required"
+    };
+    const markup = createEnvironment().render(
+      `systems/spycraft2/templates/actor/${template}.hbs`,
+      template === "agent-gear" ? { weapons: [row], system: {} } : row
+    );
+    await page.setContent(`<style>${css}</style><form class="spycraft2 sheet agent">${markup}</form>`);
+    const attack = page.locator('[data-action="rollAttack"]');
+    await expect(attack).toHaveAttribute("aria-disabled", "true");
+    await expect(attack).toHaveAttribute(
+      "aria-description",
+      /train this weapon’s operating proficiency.*printed p.302/
+    );
+    await attack.focus();
+    await expect(attack).toBeFocused();
+    await expect(page.getByText("Training required", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-action="rollDamage"]')).toBeEnabled();
+  });
+
 test("Called Shot coverage follows a known target and preserves manual declarations for unknown targets", async ({
   page
 }) => {
