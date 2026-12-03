@@ -1424,6 +1424,49 @@ function boostMessage(a, { fail = null, kind = "skill" } = {}) {
   a.syncRollErrorEffect = async () => null;
   return m;
 }
+test("a paid attack boost rechecks the recorded Defense after its wallet lock is released", async () => {
+  const a = actor();
+  a.system.actionDice.value = 2;
+  const m = boostMessage(a, { kind: "attack" });
+  Object.assign(m.flags.spycraft2, {
+    successConfirmed: false,
+    errorActivationDeclined: true,
+    attackResolution: {
+      targetUuid: "Actor.target",
+      targetName: "Target",
+      defense: 14,
+      total: 12,
+      hit: false,
+      hits: 0,
+      margin: -2
+    }
+  });
+  m.update = async patch => {
+    for (const [path, value] of Object.entries(patch)) {
+      const keys = path.split(".");
+      let at = m;
+      for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+      at[keys.at(-1)] = clone(value);
+    }
+  };
+  const previous = { fromUuid: globalThis.fromUuid, fromUuidSync: globalThis.fromUuidSync };
+  const target = { uuid: "Actor.target", type: "agent", statuses: new Set() };
+  globalThis.fromUuidSync = uuid => (uuid === a.uuid ? a : uuid === target.uuid ? target : null);
+  globalThis.fromUuid = async uuid => fromUuidSync(uuid);
+  try {
+    await a.boostCheck(m, { count: 1 });
+    assert.equal(a.system.actionDice.value, 1);
+    assert.equal(m.flags.spycraft2.successConfirmed, true);
+    assert.equal(m.flags.spycraft2.attackResolution.hit, true);
+    assert.equal(m.flags.spycraft2.attackResolution.margin, 1);
+    assert.equal(m.flags.spycraft2.attackResolution.total, 15);
+    assert.equal(m.flags.spycraft2.errorActivationDeclined, true);
+    assert.doesNotMatch(m.flavor ?? "", /Miss|Error\./);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("ordinary and typed boosts keep exactly one payment when their target receipt commits before an error", async () => {
   for (const typed of [false, true]) {
     const a = actor();

@@ -27,6 +27,7 @@ import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-def
 import { acquireDeclaredDC, validateDeclaredDC, declaredDCControls } from "./declared-skill-dc.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
 import { askGC, gcAvailable, registerRelay } from "../gc-relay.mjs";
+import { recheckBoostedAttack } from "../damage-application.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
 const npcCheckKind = check =>
@@ -113,6 +114,7 @@ export async function gcBoostCard(message, actor) {
       gcBoosts: [...(check.gcBoosts ?? []), result.die.total]
     })
   });
+  await recheckBoostedAttack(message);
   // The die goes back to the pool and the card to its earlier total, while the roll is still unsettled.
   try {
     await postUndo(loc`GC boost on ${actor.name}'s roll: +${result.die.total}`, [], {

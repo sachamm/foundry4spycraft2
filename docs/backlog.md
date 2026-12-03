@@ -61,7 +61,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-331 | After a miss is boosted to meet the Defense, the card keeps the miss line and its margin, and the error banner returns after a recorded decline | XP27-09 | S | live |
 | B-332 | A token move in combat spends no half action | NP9-03 | M | live |
 | B-333 | Inferred misses on standalone damage cards should use the combat recorded on the roll cards; the CQB distance prefill should measure the current token | N26-01, E26-01, E27-01 | S | code |
 | B-271 | Firing into or out of melee (p.328) is never applied, even when the map line says adjacent | XG6-05 | M | live |
@@ -76,7 +75,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-287 | A player's token drag or arrow move can be dropped with no GC online and no message | NP8-07 | M | live |
 | B-288 | A GC or player who joins after a card is posted gets no waiting-card notice | DS8-05 | S | live |
 | B-289 | An Enter scheduled from a select still presses Roll after Cancel closes the dialog | U8-02 | S | code |
-| B-291 | Spending an action die after Resolve turns the card back to unresolved instead of resolving it again | NP8-05 | S | live |
 | B-292 | Players present has no tooltip. | XG8-05, XG8-09 | XS | live |
 | B-294 / B-319 | Burst and Autofire damage/cover: advance the shot label beyond shot 1, reuse the checked Defense when counting hits, create damage cards only for counted hits with Apply available, and let Damage the cover first proceed for those hits without requiring rolls for every fired shot. | XG9-06, XP9-03, XP20-01 | M | live |
 | B-295 / B-359 / B-373 / B-403 | Ready and Delay: when a readied action triggers, bring its owner into the Console's acting context and notify its player; do not leave an empty second turn or label 0 actions as Your turn. Warn when Next turn drops a triggered action, and require a second press to skip an untouched player turn. Tell the owner about Ready, its trigger and Delay; explain the lowest legal Delay Count (p.356), and report a Delay that passes nobody. | XG9-07, FV28-05, UX28-08, XG30-01, XP29-07, XP30-08, XG33-05, XP31-04, XG31-04, XG31-03, XP27-06, UX32-01, UX32-03, XP32-06, NP32-03, XG29-03, FV29-04, XG26-04 | M | live |

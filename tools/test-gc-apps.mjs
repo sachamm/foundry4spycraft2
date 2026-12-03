@@ -771,6 +771,73 @@ test("the GC boost API refuses passive and fixed-result NPC cards before payment
     assert.deepEqual([...settings], before);
   }
 });
+test("a GC boost refreshes an NPC miss against its recorded Defense and preserves a declined error", async () => {
+  const { gcBoostCard } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
+  const previous = {
+    confirm: guard.confirmCheckOutcome,
+    sync: guard.syncRollErrorEffect,
+    fromUuidSync: globalThis.fromUuidSync
+  };
+  globalThis.fromUuidSync = uuid => (uuid === guard.uuid ? guard : null);
+  const pool = settings.get("spycraft2.gcActionDice"),
+    queuedDice = [...diceQueue];
+  await initializeGCDice({ playersPresent: 2, caliber: 1, replaceExisting: true });
+  guard.confirmCheckOutcome = ActorOutcomes(class {}).prototype.confirmCheckOutcome;
+  guard.syncRollErrorEffect = async () => null;
+  const message = {
+    id: "gc-boost-miss",
+    uuid: "ChatMessage.gc-boost-miss",
+    flags: {
+      spycraft2: {
+        actorUuid: guard.uuid,
+        checkKind: "attack",
+        rawTotal: 12,
+        effectiveTotal: 12,
+        naturalDie: 1,
+        error: 1,
+        errorConfirmed: true,
+        errorActivationDeclined: true,
+        successConfirmed: false,
+        attackResolution: { targetUuid: "", defense: 14, total: 12, hit: false, hits: 0, margin: -2 }
+      }
+    },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.split(".");
+        let at = this;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        at[keys.at(-1)] = structuredClone(value);
+      }
+    }
+  };
+  const before = gcDiceStatus().value;
+  const { checkFlavor } = await import("../module/rules/outcomes.mjs");
+  assert.doesNotMatch(
+    checkFlavor(message.flags.spycraft2),
+    /spycraft2-error/,
+    "redrawing a still-failed result does not revive its declined error banner"
+  );
+  dice(3);
+  try {
+    await gcBoostCard(message, guard);
+    assert.equal(gcDiceStatus().value, before - 1);
+    assert.equal(message.flags.spycraft2.attackResolution.hit, true);
+    assert.equal(message.flags.spycraft2.attackResolution.margin, 1);
+    assert.equal(message.flags.spycraft2.attackResolution.total, 15);
+    assert.equal(message.flags.spycraft2.successConfirmed, true);
+    assert.equal(message.flags.spycraft2.errorActivationDeclined, true);
+    assert.doesNotMatch(message.flavor, /Miss|spycraft2-error/);
+  } finally {
+    guard.confirmCheckOutcome = previous.confirm;
+    guard.syncRollErrorEffect = previous.sync;
+    globalThis.fromUuidSync = previous.fromUuidSync;
+    if (pool === undefined) settings.delete("spycraft2.gcActionDice");
+    else settings.set("spycraft2.gcActionDice", pool);
+    diceQueue = queuedDice;
+  }
+});
+
 test("Comedy of Errors widens an NPC's error range on its lowest attribute (p.406)", async () => {
   const abilities = guard.system.abilities;
   guard.system.abilities = Object.fromEntries(

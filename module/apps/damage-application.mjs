@@ -495,6 +495,40 @@ export async function resolveAttack(message, options = {}) {
   return settleAttackResolution(message, attacker, target, resolution);
 }
 
+/** A paid boost keeps the checked Defense and target, and runs the usual hit effects after the payment releases its locks. */
+export async function recheckBoostedAttack(message) {
+  const check = message.flags?.spycraft2,
+    prior = check?.attackResolution;
+  if (
+    check?.checkKind !== "attack" ||
+    !prior ||
+    prior.total === check.effectiveTotal ||
+    check.resolved ||
+    check.superseded ||
+    check.coverAwaiting ||
+    check.npcDefensePending
+  )
+    return null;
+  const attacker = fromUuidSync(check.actorUuid);
+  if (!attacker?.isOwner || !Number.isSafeInteger(prior.defense)) return null;
+  const outcome = attackOutcome({
+    total: check.effectiveTotal,
+    defense: prior.defense,
+    fireAction: check.attackContext?.fireAction,
+    feats: attacker.system?.activeFeatNames ?? []
+  });
+  if (prior.cover?.grade === 4) Object.assign(outcome, { hit: false, hits: 0 });
+  const resolution = {
+    ...prior,
+    ...outcome,
+    total: check.effectiveTotal,
+    hitsCover: !!prior.cover && !outcome.hit && check.effectiveTotal >= prior.defense - prior.cover.bonus
+  };
+  const target = prior.targetUuid ? await fromUuid(prior.targetUuid) : null;
+  const review = await beginNpcDefenseReview(message, attacker, target, resolution);
+  return review ?? settleAttackResolution(message, attacker, target, resolution);
+}
+
 /** Attack cards whose cover question this client has sent to the GC and not yet heard back on. */
 const coverAsked = new Set();
 

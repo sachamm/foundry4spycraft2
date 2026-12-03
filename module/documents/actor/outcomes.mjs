@@ -13,6 +13,7 @@ import {
 } from "../../apps/action-die-benefits.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
 import { applyPaidCheckBoost } from "../../apps/paid-check-boost.mjs";
+import { recheckBoostedAttack } from "../../apps/damage-application.mjs";
 import { getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
@@ -318,7 +319,10 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      return queueResources([this], work, { messages: [message] });
+      return queueResources([this], work, { messages: [message] }).then(async result => {
+        if (result) await recheckBoostedAttack(message);
+        return result;
+      });
     }
 
     async boostWithGenerous(message, options = {}) {
@@ -548,7 +552,10 @@ export const ActorOutcomes = Base =>
           }
         );
       };
-      return queueResources([this, donor], work, { messages: [message] });
+      return queueResources([this, donor], work, { messages: [message] }).then(async result => {
+        if (result) await recheckBoostedAttack(message);
+        return result;
+      });
     }
 
     /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
