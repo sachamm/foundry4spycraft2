@@ -11,6 +11,10 @@ The **Sample Level-1 Agents** compendium contains 16 fully built agents covering
 
 The built-in **Operation Glass Wake** Adventure compendium prepares a first session for four level-1 agents: three staged encounters, four pregens, five NPCs, private GM notes, a player briefing and a mission-setup macro. Open **Compendium Packs → The Field Agent's Handbook → Operation Glass Wake**, open the adventure and choose **Import Adventure**. Then read **Start Here — Import and Mission Setup** in the imported GM journal. The macro asks before preparing an inactive TL 1 / Caliber II mission and refuses to replace an existing mission record; review and start it through GC Console, then initialize session resources. Import is optional and leaves the active scene unchanged. Reimporting can replace this adventure's previously imported documents after Foundry's overwrite prompt. No separate add-on module is needed.
 
+## Token movement
+
+During combat, ordinary token drags and arrow steps share the character’s current Speed allowance. Beginning each additional Standard Move marks one half action. The drag ruler shows total counted feet and move actions: green through the first Speed allowance, yellow beyond it. Terrain costs use Foundry’s measurement. Choose **Free / forced (no action)** in the token’s movement actions for a forced reposition, a bonus step, or movement already paid for by another action (such as Run or Total Defense). Scripted position updates do not declare a Standard Move. The GC can correct action marks in the turn controls.
+
 ## Development setup
 
 Foundry loads systems from `{userData}/Data/systems/<id>`. Run this from the repository root to symlink this checkout there so edits show up after a reload:

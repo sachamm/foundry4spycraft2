@@ -61,7 +61,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-332 | A token move in combat spends no half action | NP9-03 | M | live |
 | B-272 | Called Shot armor grade is the player's pick and nothing checks it against the target's armor | XG6-01 | S | live |
 | B-273 | Count shifts with no GC online are not queued: the Called Shot button says why and waits, a timed-out request is declined silently, and a button from an earlier round is offered again and refuses instead of naming the expired trigger | XP6-03, XP7-02, XG5-03, N8-02, G8-03 | S | live |
 | B-274 / B-360 / B-408 / B-280 | Dialog validation and keyboard focus: validate before closing so refusals retain entries (including Boost Defense and Athletics Climb), following the Request/Gear check's hold-open pattern. Route Boost Defense validation through an existing import without violating the module graph. Mark all rules-required text fields, including requirements conditional on an option. Start on the first empty required field rather than submit, trap Tab in Yes/No dialogs, and dismiss stale hover help above dialogs (live verification required). | earlier pass notes, FV28-10, UX28-05, NP28-04, XG28-12, Sacha 2026-12-01, UX5-08, NP6-09, XP5-05 | M | code / live |

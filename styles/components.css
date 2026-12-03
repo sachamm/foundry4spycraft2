@@ -1,6 +1,15 @@
 /* Shared components. Text carries data; pictograms carry verbs.
  * Loaded after the base and dossier styles, and built on styles/tokens.css. */
 
+.sc2-movement-label {
+  color: var(--sc2-ink);
+  background: var(--sc2-surface);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
 /* One rule for the hidden attribute: a component's own display value never brings a hidden element back. */
 :is(.spycraft2, .spycraft2-roll-options, .sc2-card) [hidden],
 .spycraft2[hidden] {
