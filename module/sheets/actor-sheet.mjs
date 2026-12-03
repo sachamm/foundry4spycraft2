@@ -3097,9 +3097,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #onCreateItem(event, target) {
     const type = target.dataset.type;
+    const common = type === "gear" && target.dataset.common === "true";
     await this.whenSaved();
     const items = await this.actor.createEmbeddedDocuments("Item", [
-      { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
+      {
+        name: common
+          ? loc`New Common Item`
+          : game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }),
+        type,
+        ...(common
+          ? { system: { common: true, caliber: 0, pick: "", source: "Custom Common Item — Spycraft 2.0 pp.212–213" } }
+          : {})
+      }
     ]);
     if (items[0]) {
       const text = ["weapon", "armor", "gear", "vehicle"].includes(type)

@@ -1,0 +1,1427 @@
+{
+  "_note": "Bare equipment labels reviewed against pp.211–215. Individual tools grant no kit bonus. Unlisted variants remain GC-adjudicated custom items. Dates are intentionally unspecified unless supported by a catalogue source.",
+  "items": [
+    {
+      "id": "lighter",
+      "name": "Lighter",
+      "sourcePage": 211
+    },
+    {
+      "id": "fatigues",
+      "name": "Fatigues",
+      "sourcePage": 212
+    },
+    {
+      "id": "tactical-headset-radio-basic",
+      "name": "Tactical/headset radio, basic",
+      "sourcePage": 212
+    },
+    {
+      "id": "torch",
+      "name": "Torch",
+      "sourcePage": 212,
+      "bundleSize": 5
+    },
+    {
+      "id": "altimeter",
+      "name": "Altimeter",
+      "sourcePage": 213
+    },
+    {
+      "id": "air-conditioner",
+      "name": "Air conditioner",
+      "sourcePage": 213
+    },
+    {
+      "id": "art-supplies",
+      "name": "Art supplies",
+      "sourcePage": 213
+    },
+    {
+      "id": "blanket",
+      "name": "Blanket",
+      "sourcePage": 213
+    },
+    {
+      "id": "cane",
+      "name": "Cane",
+      "sourcePage": 213
+    },
+    {
+      "id": "camera-tripod",
+      "name": "Camera tripod",
+      "sourcePage": 213
+    },
+    {
+      "id": "camelback",
+      "name": "Camelback",
+      "sourcePage": 213
+    },
+    {
+      "id": "caving-ladder",
+      "name": "Caving ladder",
+      "sourcePage": 213
+    },
+    {
+      "id": "chemical-body-warmer",
+      "name": "Chemical body warmer",
+      "sourcePage": 213
+    },
+    {
+      "id": "av-feed",
+      "name": "AV feed",
+      "sourcePage": 213
+    },
+    {
+      "id": "black-box",
+      "name": "Black box",
+      "sourcePage": 213
+    },
+    {
+      "id": "cd-burner",
+      "name": "CD burner",
+      "sourcePage": 213
+    },
+    {
+      "id": "dvd-rom-burner",
+      "name": "DVD-ROM burner",
+      "sourcePage": 213
+    },
+    {
+      "id": "fax-machine",
+      "name": "Fax machine",
+      "sourcePage": 213
+    },
+    {
+      "id": "modem",
+      "name": "Modem",
+      "sourcePage": 213
+    },
+    {
+      "id": "printer",
+      "name": "Printer",
+      "sourcePage": 213
+    },
+    {
+      "id": "projector",
+      "name": "Projector",
+      "sourcePage": 213
+    },
+    {
+      "id": "scanner",
+      "name": "Scanner",
+      "sourcePage": 213
+    },
+    {
+      "id": "attache-case",
+      "name": "Attaché case",
+      "sourcePage": 213
+    },
+    {
+      "id": "luggage",
+      "name": "Luggage",
+      "sourcePage": 213
+    },
+    {
+      "id": "courier-pouch",
+      "name": "Courier pouch",
+      "sourcePage": 213
+    },
+    {
+      "id": "crowbar",
+      "name": "Crowbar",
+      "sourcePage": 213
+    },
+    {
+      "id": "dead-drop-spike",
+      "name": "Dead drop spike",
+      "sourcePage": 213
+    },
+    {
+      "id": "depth-gauge",
+      "name": "Depth gauge",
+      "sourcePage": 213
+    },
+    {
+      "id": "dice",
+      "name": "Dice",
+      "sourcePage": 213
+    },
+    {
+      "id": "document-shredder",
+      "name": "Document shredder",
+      "sourcePage": 213
+    },
+    {
+      "id": "entrenching-tool",
+      "name": "Entrenching tool",
+      "sourcePage": 213
+    },
+    {
+      "id": "face-paint",
+      "name": "Face paint",
+      "sourcePage": 213
+    },
+    {
+      "id": "flare",
+      "name": "Flare",
+      "sourcePage": 213
+    },
+    {
+      "id": "geiger-counter",
+      "name": "Geiger counter",
+      "sourcePage": 213
+    },
+    {
+      "id": "glass-cutter",
+      "name": "Glass cutter",
+      "sourcePage": 213
+    },
+    {
+      "id": "glow-stick",
+      "name": "Glow stick",
+      "sourcePage": 213
+    },
+    {
+      "id": "clear-goggles",
+      "name": "Clear goggles",
+      "sourcePage": 213
+    },
+    {
+      "id": "heater",
+      "name": "Heater",
+      "sourcePage": 213
+    },
+    {
+      "id": "ionized-water",
+      "name": "Ionized water",
+      "sourcePage": 213
+    },
+    {
+      "id": "load-bearing-gear",
+      "name": "Load-bearing gear",
+      "sourcePage": 213
+    },
+    {
+      "id": "magnifying-glass",
+      "name": "Magnifying glass",
+      "sourcePage": 213
+    },
+    {
+      "id": "matches",
+      "name": "Matches",
+      "sourcePage": 213
+    },
+    {
+      "id": "metal-detector",
+      "name": "Metal detector",
+      "sourcePage": 213
+    },
+    {
+      "id": "microphone-standard",
+      "name": "Microphone, standard",
+      "sourcePage": 213
+    },
+    {
+      "id": "microscope",
+      "name": "Microscope",
+      "sourcePage": 213
+    },
+    {
+      "id": "mp3-player",
+      "name": "MP3 player",
+      "sourcePage": 213
+    },
+    {
+      "id": "mre",
+      "name": "MRE",
+      "sourcePage": 213
+    },
+    {
+      "id": "musical-instrument",
+      "name": "Musical instrument",
+      "sourcePage": 213
+    },
+    {
+      "id": "netting",
+      "name": "Netting",
+      "sourcePage": 213
+    },
+    {
+      "id": "camouflage-netting",
+      "name": "Camouflage netting",
+      "sourcePage": 213
+    },
+    {
+      "id": "oven-cleaner",
+      "name": "Oven cleaner",
+      "sourcePage": 213
+    },
+    {
+      "id": "padlock",
+      "name": "Padlock",
+      "sourcePage": 213
+    },
+    {
+      "id": "pda",
+      "name": "PDA",
+      "sourcePage": 213
+    },
+    {
+      "id": "pocket-knife",
+      "name": "Pocket knife",
+      "sourcePage": 213
+    },
+    {
+      "id": "radiation-monitor",
+      "name": "Radiation monitor",
+      "sourcePage": 213
+    },
+    {
+      "id": "portable-ram",
+      "name": "Portable ram",
+      "sourcePage": 213
+    },
+    {
+      "id": "rc-car",
+      "name": "RC car",
+      "sourcePage": 213
+    },
+    {
+      "id": "rope",
+      "name": "Rope",
+      "sourcePage": 213
+    },
+    {
+      "id": "chain",
+      "name": "Chain",
+      "sourcePage": 213
+    },
+    {
+      "id": "rollerblades",
+      "name": "Rollerblades",
+      "sourcePage": 213
+    },
+    {
+      "id": "seismometer",
+      "name": "Seismometer",
+      "sourcePage": 213
+    },
+    {
+      "id": "signal-mirror",
+      "name": "Signal mirror",
+      "sourcePage": 213
+    },
+    {
+      "id": "skates",
+      "name": "Skates",
+      "sourcePage": 213
+    },
+    {
+      "id": "skis",
+      "name": "Skis",
+      "sourcePage": 213
+    },
+    {
+      "id": "snowshoes",
+      "name": "Snowshoes",
+      "sourcePage": 213
+    },
+    {
+      "id": "sleeping-bag",
+      "name": "Sleeping bag",
+      "sourcePage": 213
+    },
+    {
+      "id": "slim-jim",
+      "name": "Slim jim",
+      "sourcePage": 213
+    },
+    {
+      "id": "chewing-gum",
+      "name": "Chewing gum",
+      "sourcePage": 213
+    },
+    {
+      "id": "cigar",
+      "name": "Cigar",
+      "sourcePage": 213
+    },
+    {
+      "id": "cigarette",
+      "name": "Cigarette",
+      "sourcePage": 213
+    },
+    {
+      "id": "lollipop",
+      "name": "Lollipop",
+      "sourcePage": 213
+    },
+    {
+      "id": "publicly-available-book",
+      "name": "Publicly available book",
+      "sourcePage": 213
+    },
+    {
+      "id": "snorkel",
+      "name": "Snorkel",
+      "sourcePage": 213
+    },
+    {
+      "id": "snowboard",
+      "name": "Snowboard",
+      "sourcePage": 213
+    },
+    {
+      "id": "sports-equipment",
+      "name": "Sports equipment",
+      "sourcePage": 213
+    },
+    {
+      "id": "surfboard",
+      "name": "Surfboard",
+      "sourcePage": 213
+    },
+    {
+      "id": "swimming-fins",
+      "name": "Swimming fins",
+      "sourcePage": 213
+    },
+    {
+      "id": "swimming-mask",
+      "name": "Swimming mask",
+      "sourcePage": 213
+    },
+    {
+      "id": "swiss-army-knife",
+      "name": "Swiss Army knife",
+      "sourcePage": 213
+    },
+    {
+      "id": "telescope-low-magnification",
+      "name": "Telescope, low-magnification",
+      "sourcePage": 213
+    },
+    {
+      "id": "tent",
+      "name": "Tent",
+      "sourcePage": 213
+    },
+    {
+      "id": "video-game-system",
+      "name": "Video game system",
+      "sourcePage": 213
+    },
+    {
+      "id": "watch",
+      "name": "Watch",
+      "sourcePage": 213
+    },
+    {
+      "id": "water-filtration-tablets",
+      "name": "Water filtration tablets",
+      "sourcePage": 213
+    },
+    {
+      "id": "weight-belt",
+      "name": "Weight belt",
+      "sourcePage": 213
+    },
+    {
+      "id": "barbed-wire",
+      "name": "Barbed wire",
+      "sourcePage": 213
+    },
+    {
+      "id": "concertina-wire",
+      "name": "Concertina wire",
+      "sourcePage": 213
+    },
+    {
+      "id": "razor-wire",
+      "name": "Razor wire",
+      "sourcePage": 213
+    },
+    {
+      "id": "zip-ties",
+      "name": "Zip ties",
+      "sourcePage": 213,
+      "bundleSize": 20
+    },
+    {
+      "id": "cd",
+      "name": "CD",
+      "sourcePage": 213
+    },
+    {
+      "id": "dvd",
+      "name": "DVD",
+      "sourcePage": 213
+    },
+    {
+      "id": "film-roll",
+      "name": "Film roll",
+      "sourcePage": 213
+    },
+    {
+      "id": "video-tape",
+      "name": "Video tape",
+      "sourcePage": 213
+    },
+    {
+      "id": "paper",
+      "name": "Paper",
+      "sourcePage": 213
+    },
+    {
+      "id": "jewelers-loupe",
+      "name": "Jeweler’s loupe",
+      "sourcePage": 213
+    },
+    {
+      "id": "tweezers",
+      "name": "Tweezers",
+      "sourcePage": 213
+    },
+    {
+      "id": "calipers",
+      "name": "Calipers",
+      "sourcePage": 213
+    },
+    {
+      "id": "tape-measure",
+      "name": "Tape measure",
+      "sourcePage": 213
+    },
+    {
+      "id": "uv-flashlight",
+      "name": "UV flashlight",
+      "sourcePage": 213
+    },
+    {
+      "id": "magnet",
+      "name": "Magnet",
+      "sourcePage": 213
+    },
+    {
+      "id": "sketch-pad",
+      "name": "Sketch pad",
+      "sourcePage": 213
+    },
+    {
+      "id": "pencils",
+      "name": "Pencils",
+      "sourcePage": 213
+    },
+    {
+      "id": "latex-gloves",
+      "name": "Latex gloves",
+      "sourcePage": 213
+    },
+    {
+      "id": "digital-scale",
+      "name": "Digital scale",
+      "sourcePage": 213
+    },
+    {
+      "id": "halogen-lamp",
+      "name": "Halogen lamp",
+      "sourcePage": 213
+    },
+    {
+      "id": "drop-cloth",
+      "name": "Drop cloth",
+      "sourcePage": 213
+    },
+    {
+      "id": "airtight-storage-bags",
+      "name": "Airtight storage bags",
+      "sourcePage": 213
+    },
+    {
+      "id": "auction-catalogue",
+      "name": "Auction catalogue",
+      "sourcePage": 213
+    },
+    {
+      "id": "art-history-textbook",
+      "name": "Art history textbook",
+      "sourcePage": 213
+    },
+    {
+      "id": "sketchbook",
+      "name": "Sketchbook",
+      "sourcePage": 213
+    },
+    {
+      "id": "vellum-tablet",
+      "name": "Vellum tablet",
+      "sourcePage": 213
+    },
+    {
+      "id": "protractor",
+      "name": "Protractor",
+      "sourcePage": 213
+    },
+    {
+      "id": "triangular-scale",
+      "name": "Triangular scale",
+      "sourcePage": 213
+    },
+    {
+      "id": "bow-dividers",
+      "name": "Bow dividers",
+      "sourcePage": 213
+    },
+    {
+      "id": "straightedge",
+      "name": "Straightedge",
+      "sourcePage": 213
+    },
+    {
+      "id": "plastic-triangle",
+      "name": "Plastic triangle",
+      "sourcePage": 213
+    },
+    {
+      "id": "pens",
+      "name": "Pens",
+      "sourcePage": 213
+    },
+    {
+      "id": "eraser",
+      "name": "Eraser",
+      "sourcePage": 213
+    },
+    {
+      "id": "shading-tools",
+      "name": "Shading tools",
+      "sourcePage": 213
+    },
+    {
+      "id": "drafting-table",
+      "name": "Drafting table",
+      "sourcePage": 213
+    },
+    {
+      "id": "whiteboard",
+      "name": "Whiteboard",
+      "sourcePage": 213
+    },
+    {
+      "id": "airbrush",
+      "name": "Airbrush",
+      "sourcePage": 213
+    },
+    {
+      "id": "model-building-supplies",
+      "name": "Model-building supplies",
+      "sourcePage": 213
+    },
+    {
+      "id": "black-light",
+      "name": "Black light",
+      "sourcePage": 213
+    },
+    {
+      "id": "test-tube-stand",
+      "name": "Test tube stand",
+      "sourcePage": 213
+    },
+    {
+      "id": "balance",
+      "name": "Balance",
+      "sourcePage": 213
+    },
+    {
+      "id": "beaker",
+      "name": "Beaker",
+      "sourcePage": 213
+    },
+    {
+      "id": "measuring-cylinder",
+      "name": "Measuring cylinder",
+      "sourcePage": 213
+    },
+    {
+      "id": "alcohol-lamp",
+      "name": "Alcohol lamp",
+      "sourcePage": 213
+    },
+    {
+      "id": "digital-multimeter",
+      "name": "Digital multimeter",
+      "sourcePage": 213
+    },
+    {
+      "id": "thermometer",
+      "name": "Thermometer",
+      "sourcePage": 213
+    },
+    {
+      "id": "dish",
+      "name": "Dish",
+      "sourcePage": 213
+    },
+    {
+      "id": "funnel",
+      "name": "Funnel",
+      "sourcePage": 213
+    },
+    {
+      "id": "paper-towels",
+      "name": "Paper towels",
+      "sourcePage": 213
+    },
+    {
+      "id": "trash-bags",
+      "name": "Trash bags",
+      "sourcePage": 213
+    },
+    {
+      "id": "cleaning-chemicals",
+      "name": "Cleaning chemicals",
+      "sourcePage": 213
+    },
+    {
+      "id": "super-glue",
+      "name": "Super glue",
+      "sourcePage": 213
+    },
+    {
+      "id": "spray-bottle",
+      "name": "Spray bottle",
+      "sourcePage": 213
+    },
+    {
+      "id": "carpet-knife",
+      "name": "Carpet knife",
+      "sourcePage": 214
+    },
+    {
+      "id": "body-bag",
+      "name": "Body bag",
+      "sourcePage": 214
+    },
+    {
+      "id": "baling-wire",
+      "name": "Baling wire",
+      "sourcePage": 214
+    },
+    {
+      "id": "handheld-vacuum-cleaner",
+      "name": "Handheld vacuum cleaner",
+      "sourcePage": 214
+    },
+    {
+      "id": "charcoal-briquettes",
+      "name": "Charcoal briquettes",
+      "sourcePage": 214
+    },
+    {
+      "id": "portable-shower",
+      "name": "Portable shower",
+      "sourcePage": 214
+    },
+    {
+      "id": "climbing-harness",
+      "name": "Climbing harness",
+      "sourcePage": 214
+    },
+    {
+      "id": "finger-tape",
+      "name": "Finger tape",
+      "sourcePage": 214
+    },
+    {
+      "id": "rock-shoes",
+      "name": "Rock shoes",
+      "sourcePage": 214
+    },
+    {
+      "id": "foot-spikes",
+      "name": "Foot spikes",
+      "sourcePage": 214
+    },
+    {
+      "id": "carabiner",
+      "name": "Carabiner",
+      "sourcePage": 214
+    },
+    {
+      "id": "belayer",
+      "name": "Belayer",
+      "sourcePage": 214
+    },
+    {
+      "id": "climbing-cam",
+      "name": "Climbing cam",
+      "sourcePage": 214
+    },
+    {
+      "id": "quickdraw",
+      "name": "Quickdraw",
+      "sourcePage": 214
+    },
+    {
+      "id": "ascender",
+      "name": "Ascender",
+      "sourcePage": 214
+    },
+    {
+      "id": "cordlette",
+      "name": "Cordlette",
+      "sourcePage": 214
+    },
+    {
+      "id": "chalk-bag",
+      "name": "Chalk bag",
+      "sourcePage": 214
+    },
+    {
+      "id": "piton",
+      "name": "Piton",
+      "sourcePage": 214
+    },
+    {
+      "id": "hammer",
+      "name": "Hammer",
+      "sourcePage": 214
+    },
+    {
+      "id": "crampons",
+      "name": "Crampons",
+      "sourcePage": 214
+    },
+    {
+      "id": "ice-axe",
+      "name": "Ice axe",
+      "sourcePage": 214
+    },
+    {
+      "id": "sledgehammer",
+      "name": "Sledgehammer",
+      "sourcePage": 214
+    },
+    {
+      "id": "power-drill",
+      "name": "Power drill",
+      "sourcePage": 214
+    },
+    {
+      "id": "power-saw",
+      "name": "Power saw",
+      "sourcePage": 214
+    },
+    {
+      "id": "nail-gun",
+      "name": "Nail gun",
+      "sourcePage": 214
+    },
+    {
+      "id": "caulking-gun",
+      "name": "Caulking gun",
+      "sourcePage": 214
+    },
+    {
+      "id": "shovel",
+      "name": "Shovel",
+      "sourcePage": 214
+    },
+    {
+      "id": "hard-hat",
+      "name": "Hard hat",
+      "sourcePage": 214
+    },
+    {
+      "id": "tool-belt",
+      "name": "Tool belt",
+      "sourcePage": 214
+    },
+    {
+      "id": "trowel",
+      "name": "Trowel",
+      "sourcePage": 214
+    },
+    {
+      "id": "stud-finder",
+      "name": "Stud finder",
+      "sourcePage": 214
+    },
+    {
+      "id": "sandpaper",
+      "name": "Sandpaper",
+      "sourcePage": 214
+    },
+    {
+      "id": "building-supplies",
+      "name": "Building supplies",
+      "sourcePage": 214
+    },
+    {
+      "id": "paint",
+      "name": "Paint",
+      "sourcePage": 214
+    },
+    {
+      "id": "paintbrush",
+      "name": "Paintbrush",
+      "sourcePage": 214
+    },
+    {
+      "id": "sawhorse",
+      "name": "Sawhorse",
+      "sourcePage": 214
+    },
+    {
+      "id": "wire-cutter",
+      "name": "Wire cutter",
+      "sourcePage": 214
+    },
+    {
+      "id": "wire-crimper",
+      "name": "Wire crimper",
+      "sourcePage": 214
+    },
+    {
+      "id": "wire-stripper",
+      "name": "Wire stripper",
+      "sourcePage": 214
+    },
+    {
+      "id": "needle-nose-pliers",
+      "name": "Needle-nose pliers",
+      "sourcePage": 214
+    },
+    {
+      "id": "masking-tape",
+      "name": "Masking tape",
+      "sourcePage": 214
+    },
+    {
+      "id": "electrical-tape",
+      "name": "Electrical tape",
+      "sourcePage": 214
+    },
+    {
+      "id": "grease-pencil",
+      "name": "Grease pencil",
+      "sourcePage": 214
+    },
+    {
+      "id": "marker-flag",
+      "name": "Marker flag",
+      "sourcePage": 214
+    },
+    {
+      "id": "makeup",
+      "name": "Makeup",
+      "sourcePage": 214
+    },
+    {
+      "id": "liquid-latex",
+      "name": "Liquid latex",
+      "sourcePage": 214
+    },
+    {
+      "id": "spirit-gum",
+      "name": "Spirit gum",
+      "sourcePage": 214
+    },
+    {
+      "id": "surgical-tape",
+      "name": "Surgical tape",
+      "sourcePage": 214
+    },
+    {
+      "id": "false-facial-hair",
+      "name": "False facial hair",
+      "sourcePage": 214
+    },
+    {
+      "id": "makeup-brush",
+      "name": "Makeup brush",
+      "sourcePage": 214
+    },
+    {
+      "id": "makeup-sponge",
+      "name": "Makeup sponge",
+      "sourcePage": 214
+    },
+    {
+      "id": "facial-cleanser",
+      "name": "Facial cleanser",
+      "sourcePage": 214
+    },
+    {
+      "id": "colored-contact-lenses",
+      "name": "Colored contact lenses",
+      "sourcePage": 214
+    },
+    {
+      "id": "wig",
+      "name": "Wig",
+      "sourcePage": 214
+    },
+    {
+      "id": "hair-net",
+      "name": "Hair net",
+      "sourcePage": 214
+    },
+    {
+      "id": "soap",
+      "name": "Soap",
+      "sourcePage": 214
+    },
+    {
+      "id": "hand-towel",
+      "name": "Hand towel",
+      "sourcePage": 214
+    },
+    {
+      "id": "hair-dye",
+      "name": "Hair dye",
+      "sourcePage": 214
+    },
+    {
+      "id": "fake-blood",
+      "name": "Fake blood",
+      "sourcePage": 214
+    },
+    {
+      "id": "screwdriver",
+      "name": "Screwdriver",
+      "sourcePage": 214
+    },
+    {
+      "id": "soldering-iron",
+      "name": "Soldering iron",
+      "sourcePage": 214
+    },
+    {
+      "id": "solder",
+      "name": "Solder",
+      "sourcePage": 214
+    },
+    {
+      "id": "epoxy-glue",
+      "name": "Epoxy glue",
+      "sourcePage": 214
+    },
+    {
+      "id": "voltage-meter",
+      "name": "Voltage meter",
+      "sourcePage": 214
+    },
+    {
+      "id": "circuit-tester",
+      "name": "Circuit tester",
+      "sourcePage": 214
+    },
+    {
+      "id": "compressed-air-duster",
+      "name": "Compressed air duster",
+      "sourcePage": 214
+    },
+    {
+      "id": "electronic-spare-components",
+      "name": "Electronic spare components",
+      "sourcePage": 214
+    },
+    {
+      "id": "electrostatic-mat",
+      "name": "Electrostatic mat",
+      "sourcePage": 214
+    },
+    {
+      "id": "adhesive-bandage",
+      "name": "Adhesive bandage",
+      "sourcePage": 214
+    },
+    {
+      "id": "gauze",
+      "name": "Gauze",
+      "sourcePage": 214
+    },
+    {
+      "id": "compression-bandage",
+      "name": "Compression bandage",
+      "sourcePage": 214
+    },
+    {
+      "id": "blister-pad",
+      "name": "Blister pad",
+      "sourcePage": 214
+    },
+    {
+      "id": "splint",
+      "name": "Splint",
+      "sourcePage": 214
+    },
+    {
+      "id": "tourniquet",
+      "name": "Tourniquet",
+      "sourcePage": 214
+    },
+    {
+      "id": "safety-pin",
+      "name": "Safety pin",
+      "sourcePage": 214
+    },
+    {
+      "id": "cotton-swab",
+      "name": "Cotton swab",
+      "sourcePage": 214
+    },
+    {
+      "id": "antiseptic",
+      "name": "Antiseptic",
+      "sourcePage": 214
+    },
+    {
+      "id": "cpr-mask",
+      "name": "CPR mask",
+      "sourcePage": 214
+    },
+    {
+      "id": "stethoscope",
+      "name": "Stethoscope",
+      "sourcePage": 214
+    },
+    {
+      "id": "shears",
+      "name": "Shears",
+      "sourcePage": 214
+    },
+    {
+      "id": "forceps",
+      "name": "Forceps",
+      "sourcePage": 214
+    },
+    {
+      "id": "surgical-needle",
+      "name": "Surgical needle",
+      "sourcePage": 214
+    },
+    {
+      "id": "suturing-thread",
+      "name": "Suturing thread",
+      "sourcePage": 214
+    },
+    {
+      "id": "burn-gel",
+      "name": "Burn gel",
+      "sourcePage": 214
+    },
+    {
+      "id": "disposable-syringe",
+      "name": "Disposable syringe",
+      "sourcePage": 214
+    },
+    {
+      "id": "stuffed-animal",
+      "name": "Stuffed animal",
+      "sourcePage": 214
+    },
+    {
+      "id": "medical-reporting-form",
+      "name": "Medical reporting form",
+      "sourcePage": 214
+    },
+    {
+      "id": "backboard",
+      "name": "Backboard",
+      "sourcePage": 214
+    },
+    {
+      "id": "cervical-collar",
+      "name": "Cervical collar",
+      "sourcePage": 214
+    },
+    {
+      "id": "filter-mask",
+      "name": "Filter mask",
+      "sourcePage": 214
+    },
+    {
+      "id": "chalk",
+      "name": "Chalk",
+      "sourcePage": 214
+    },
+    {
+      "id": "permanent-marker",
+      "name": "Permanent marker",
+      "sourcePage": 214
+    },
+    {
+      "id": "calculator",
+      "name": "Calculator",
+      "sourcePage": 214
+    },
+    {
+      "id": "distilled-water",
+      "name": "Distilled water",
+      "sourcePage": 214
+    },
+    {
+      "id": "laser-pointer",
+      "name": "Laser pointer",
+      "sourcePage": 214
+    },
+    {
+      "id": "scalpel",
+      "name": "Scalpel",
+      "sourcePage": 214
+    },
+    {
+      "id": "box-cutter",
+      "name": "Box cutter",
+      "sourcePage": 214
+    },
+    {
+      "id": "scissors",
+      "name": "Scissors",
+      "sourcePage": 214
+    },
+    {
+      "id": "ruler",
+      "name": "Ruler",
+      "sourcePage": 214
+    },
+    {
+      "id": "glass-vial",
+      "name": "Glass vial",
+      "sourcePage": 214
+    },
+    {
+      "id": "microscope-slide",
+      "name": "Microscope slide",
+      "sourcePage": 214
+    },
+    {
+      "id": "plastic-bag",
+      "name": "Plastic bag",
+      "sourcePage": 214
+    },
+    {
+      "id": "barricade-tape",
+      "name": "Barricade tape",
+      "sourcePage": 214
+    },
+    {
+      "id": "string",
+      "name": "String",
+      "sourcePage": 214
+    },
+    {
+      "id": "disinfectant",
+      "name": "Disinfectant",
+      "sourcePage": 214
+    },
+    {
+      "id": "fingerprint-tools",
+      "name": "Fingerprint tools",
+      "sourcePage": 214
+    },
+    {
+      "id": "blank-forms",
+      "name": "Blank forms",
+      "sourcePage": 214
+    },
+    {
+      "id": "plastic-tarp",
+      "name": "Plastic tarp",
+      "sourcePage": 214
+    },
+    {
+      "id": "ink-pad",
+      "name": "Ink pad",
+      "sourcePage": 214
+    },
+    {
+      "id": "blank-stamp",
+      "name": "Blank stamp",
+      "sourcePage": 214
+    },
+    {
+      "id": "stencil",
+      "name": "Stencil",
+      "sourcePage": 214
+    },
+    {
+      "id": "laminator",
+      "name": "Laminator",
+      "sourcePage": 214
+    },
+    {
+      "id": "shrink-wrapper",
+      "name": "Shrink wrapper",
+      "sourcePage": 214
+    },
+    {
+      "id": "display-case",
+      "name": "Display case",
+      "sourcePage": 214
+    },
+    {
+      "id": "casting-supplies",
+      "name": "Casting supplies",
+      "sourcePage": 214
+    },
+    {
+      "id": "lockpick",
+      "name": "Lockpick",
+      "sourcePage": 215
+    },
+    {
+      "id": "shim",
+      "name": "Shim",
+      "sourcePage": 215
+    },
+    {
+      "id": "penlight",
+      "name": "Penlight",
+      "sourcePage": 215
+    },
+    {
+      "id": "keyhole-saw",
+      "name": "Keyhole saw",
+      "sourcePage": 215
+    },
+    {
+      "id": "ball-peen-hammer",
+      "name": "Ball-peen hammer",
+      "sourcePage": 215
+    },
+    {
+      "id": "metal-file",
+      "name": "Metal file",
+      "sourcePage": 215
+    },
+    {
+      "id": "key-blank",
+      "name": "Key blank",
+      "sourcePage": 215
+    },
+    {
+      "id": "lock-sample",
+      "name": "Lock sample",
+      "sourcePage": 215
+    },
+    {
+      "id": "tool-box",
+      "name": "Tool box",
+      "sourcePage": 215
+    },
+    {
+      "id": "car-jack",
+      "name": "Car jack",
+      "sourcePage": 215
+    },
+    {
+      "id": "wrench",
+      "name": "Wrench",
+      "sourcePage": 215
+    },
+    {
+      "id": "socket-set",
+      "name": "Socket set",
+      "sourcePage": 215
+    },
+    {
+      "id": "pliers",
+      "name": "Pliers",
+      "sourcePage": 215
+    },
+    {
+      "id": "pressure-gauge",
+      "name": "Pressure gauge",
+      "sourcePage": 215
+    },
+    {
+      "id": "machine-oil",
+      "name": "Machine oil",
+      "sourcePage": 215
+    },
+    {
+      "id": "wax",
+      "name": "Wax",
+      "sourcePage": 215
+    },
+    {
+      "id": "rubber-gasket",
+      "name": "Rubber gasket",
+      "sourcePage": 215
+    },
+    {
+      "id": "tubing",
+      "name": "Tubing",
+      "sourcePage": 215
+    },
+    {
+      "id": "clamp",
+      "name": "Clamp",
+      "sourcePage": 215
+    },
+    {
+      "id": "tap-and-die-set",
+      "name": "Tap and die set",
+      "sourcePage": 215
+    },
+    {
+      "id": "jerry-can",
+      "name": "Jerry can",
+      "sourcePage": 215
+    },
+    {
+      "id": "timing-light",
+      "name": "Timing light",
+      "sourcePage": 215
+    },
+    {
+      "id": "hot-glue-gun",
+      "name": "Hot glue gun",
+      "sourcePage": 215
+    },
+    {
+      "id": "air-blower",
+      "name": "Air blower",
+      "sourcePage": 215
+    },
+    {
+      "id": "paint-sprayer",
+      "name": "Paint sprayer",
+      "sourcePage": 215
+    },
+    {
+      "id": "bench-vise",
+      "name": "Bench vise",
+      "sourcePage": 215
+    },
+    {
+      "id": "block-and-tackle",
+      "name": "Block and tackle",
+      "sourcePage": 215
+    },
+    {
+      "id": "surgical-mask",
+      "name": "Surgical mask",
+      "sourcePage": 215
+    },
+    {
+      "id": "sterile-drape",
+      "name": "Sterile drape",
+      "sourcePage": 215
+    },
+    {
+      "id": "suction-bulb",
+      "name": "Suction bulb",
+      "sourcePage": 215
+    },
+    {
+      "id": "spare-batteries",
+      "name": "Spare batteries",
+      "sourcePage": 213
+    }
+  ]
+}

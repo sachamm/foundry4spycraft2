@@ -2864,6 +2864,15 @@ function deriveWealthAndGear(state) {
       warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its recorded location.`);
   }
   sys.commonItems = { count: sys.abilities.wis.value, perMission: Math.max(1, Math.ceil(sys.abilities.wis.value / 3)) };
+  // Common Items use their own allowance; quantity includes printed multi-item bundles (pp.213, 217).
+  sys.commonItems.used = items
+    .filter(i => i.type === "gear" && i.system.common && !i.system.reserve && !i.system.reserveAcquisition)
+    .reduce(
+      (n, i) =>
+        n + Math.ceil(Math.max(0, Number(i.system.quantity ?? 1)) / Math.max(1, Number(i.system.bundleSize ?? 1))),
+      0
+    );
+  sys.commonItems.remaining = sys.commonItems.count - sys.commonItems.used;
 }
 
 /** Step 13: experience. */

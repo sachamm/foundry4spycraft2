@@ -2079,6 +2079,9 @@
     "PossessionsPicksPaid": "Possessions picks paid",
     "Carried": "Carried",
     "CommonItem": "Common Item"
+   },
+   "ActorPartsGearHeading": {
+    "AddCustomCommonItem": "Add custom Common Item"
    }
   },
   "Action": {
