@@ -226,11 +226,12 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Remaining checks from the old to-do file: the save dialog from the player's button; a blast across a wall and its outline. (RW-404 to RW-408)
+- Native verification closed the old to-do checks: an owning player's Fortitude button opened its Save dialog and cancellation returned focus; a blast drew grid-aligned rings and defaulted the actor beyond a wall to blocked and unticked. (RW-404 to RW-408)
 - Never seen in Foundry: the combat sweep's new sheet links and dialogs, a hazard save card's "Apply this save's
-  result" for each kind, the Anticipate box, the ready-made critical effects, each new chat button of the main-loop
-  work, the reload line on agent and NPC sheets, the shot fields on the weapon sheet, the grapple benefit dialog, the
-  stress and subdual fields on a special NPC's sheet. (RW-290, RW-349)
+  result" for each kind, the ready-made critical effects, each new chat button of the main-loop
+  work and the grapple benefit dialog. Native checks opened the NPC Anticipate opponent/result dialog, reloaded
+  firearms from both agent and NPC rows, saved the weapon's loaded-shot field with spare shots visible, and saved
+  stress and subdual through a special NPC's fields. (RW-290, RW-349)
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
   result" after a confirmed result (13e); feat source default in the browser (24c).
 - Original code-council detail is needed for UX-02, UX-03, J8 and header buttons (CSS-01): these identifiers occur only here in this checkout.
