@@ -4,6 +4,7 @@ import { enrich } from "../sheets/enrich.mjs";
 import { describe } from "../rules/prerequisites.mjs";
 import { VEHICLE_RULES } from "../rules/tables.mjs";
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
 import { clockYear } from "./game-clock.mjs";
@@ -629,6 +630,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender(context, options) {
     super._onRender(context, options);
+    if (context.rows)
+      announce(context.rows.length === 1 ? loc`1 result.` : loc`${context.rows.length} results.`, {
+        key: `browser:${this.id}:${JSON.stringify(this.filters)}:${context.rows.length}`
+      });
     this._stopOpeningInput();
     // A results-only redraw gets the same button treatment as a full one, so every row has one height.
     if (options?.parts && !options.parts.includes("filters")) enhanceTooltips(this.element);

@@ -32,6 +32,7 @@ import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs"
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
+import { installAnnouncements } from "./module/announcements.mjs";
 import { renderCheckControls, primaryCardStep } from "./module/rolls/chat-controls.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
 import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
@@ -279,6 +280,7 @@ Hooks.once("init", () => {
   installNpcImport();
   installCheckRequests();
   installTargetNotices();
+  installAnnouncements();
   CONFIG.Combatant.documentClass = shakenCombatantClass(CONFIG.Combatant.documentClass);
   installShakenInitiativeHooks();
   installCombatStanceHooks();

@@ -5,6 +5,7 @@
 import { combatantName } from "./token-labels.mjs";
 import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { actionBudget } from "../rules/action-budget.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 
@@ -49,6 +50,7 @@ export function announceInitiativeAction(combatant, changed) {
     text = loc`${combatantName(combatant)} delayed to Initiative Count ${changed.initiative}.`;
   if (!text) return false;
   ui.notifications.info(text);
+  announce(text);
   return true;
 }
 
@@ -56,7 +58,9 @@ export function announceTurn(combat, changed) {
   if (!("turn" in (changed ?? {})) && !("round" in (changed ?? {}))) return false;
   const enabled = readSetting("turnNotice", true) !== false;
   if (!enabled || !isMyTurn(combat)) return false;
-  ui.notifications.info(loc`Your turn: ${combatantName(combat.combatant)}.`);
+  const text = loc`Your turn: ${combatantName(combat.combatant)}.`;
+  ui.notifications.info(text);
+  announce(text, { key: `turn:${combat.id}:${combat.round}:${combat.turn}:${combat.combatant.id}` });
   combat.combatant.actor?.sheet?.element?.querySelector?.(".round-tracker")?.classList.add("sc2-your-turn");
   return true;
 }

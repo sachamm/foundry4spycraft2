@@ -8,6 +8,7 @@
  */
 import { noteAnnouncedCard } from "./keybindings.mjs";
 import { refuse } from "../error-notices.mjs";
+import { announce } from "../announcements.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
 import { coverFireResponseControls } from "./combat-actions.mjs";
 import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
@@ -253,6 +254,7 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   // The card shortcut then presses this card, whoever's turn it is (a mob member is not the acting combatant).
   noteAnnouncedCard(message.id);
   globalThis.ui?.notifications?.info(text);
+  announce(text, { key: `incoming:${message.id}` });
   return text;
 }
 

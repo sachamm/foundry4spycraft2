@@ -4,6 +4,7 @@
  * still be found once the card has gone from view.
  */
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { noteAnnouncedCard, shortcutLabel } from "./keybindings.mjs";
 
@@ -75,7 +76,10 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
 export function installPendingCardCue({ primaryStep } = {}) {
   const catchUp = () => {
     const text = startupPendingCardNotice(game.messages ?? [], { user: game.user, primaryStep });
-    if (text) ui.notifications.info(text);
+    if (text) {
+      ui.notifications.info(text);
+      announce(text);
+    }
   };
   // After migrations and actor preparation; no chat tab or already-rendered card is required.
   Hooks.once("spycraft2.ready", catchUp);
@@ -105,7 +109,10 @@ export function installPendingCardCue({ primaryStep } = {}) {
         shown: chatLogShown(),
         isFresh: fresh.has(message.id)
       });
-      if (text) ui.notifications.info(text);
+      if (text) {
+        ui.notifications.info(text);
+        announce(text);
+      }
     }, 0)
   );
 }

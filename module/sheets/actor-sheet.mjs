@@ -1,4 +1,5 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
+import { announce } from "../announcements.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
@@ -2423,6 +2424,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     // A sheet reopened after a collapsed restore draws at a usable height.
     repairCollapsedSheet(this, "agent");
+    if (this._setupWasReady === false && context.track?.ready) announce(loc`${this.actor.name}: Ready to play.`);
+    this._setupWasReady = context.track?.ready;
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
