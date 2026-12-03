@@ -2887,7 +2887,7 @@ function settlePrerequisites(state) {
     for (const other of [...usable, ...sys.virtualFeats.map(other => ({ system: other }))])
       trees[other.system.tree] = (trees[other.system.tree] ?? 0) + 1;
     const acquisition = featAcquisition(f, sys.featAcquisitionSources, items, { campaignEffects: sys.campaignEffects }),
-      historical = historicalFeatEligibility(f.system),
+      historical = historicalFeatEligibility(f.system, { currentLevel: level }),
       exempt = f.system.granted && f.system.featKind !== "temporary";
     const context = {
       ...prerequisiteContext(

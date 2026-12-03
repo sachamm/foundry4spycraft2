@@ -319,7 +319,7 @@ test("Magic Touch raises BAB only for Ranged Combat prerequisites; it never chan
     }
   }
 });
-test("feat evaluation and acquisition snapshots receive the ranged-tree context without waiving failed historical checks or other trees", () => {
+test("feat evaluation uses ranged-tree context while current-level repairs preserve failed checks from earlier levels", () => {
   const feat = {
       id: "ranged",
       name: "QA Ranged BAB prerequisite",
@@ -342,7 +342,12 @@ test("feat evaluation and acquisition snapshots receive the ranged-tree context 
       }
     }
   };
-  assert.equal(native(5, [failed]).featStatus.ranged.ok, false);
+  assert.equal(native(5, [failed]).featStatus.ranged.ok, true, "level 8 is still being built");
+  assert.equal(
+    native(6, [failed]).featStatus.ranged.ok,
+    false,
+    "a failed level-8 acquisition stays historical at level 9"
+  );
   const a = new SpycraftActor();
   a.system = native(5);
   a.items = sourceClasses();

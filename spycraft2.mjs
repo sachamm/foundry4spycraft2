@@ -473,6 +473,13 @@ function refreshFortuneRecipients(source) {
 }
 Hooks.on("updateActor", (actor, changed, options) => {
   if (options?.spycraft2Migration) return;
+  if (
+    (changed.system || Object.keys(changed).some(key => key.startsWith("system."))) &&
+    primaryWriterFor(actor)?.id === game.user?.id
+  )
+    actor
+      .refreshCurrentFeatAcquisitions?.()
+      .catch(error => console.warn("Field Agent's Handbook | Feat eligibility refresh failed", error));
   if (changed.system?.progression || Object.hasOwn(changed, "system.progression")) refreshFortuneRecipients(actor);
 });
 Hooks.on("deleteActor", refreshFortuneRecipients);
@@ -480,6 +487,10 @@ for (const event of ["createItem", "updateItem", "deleteItem"])
   Hooks.on(event, (item, ...rest) => {
     // A migration writes many items at once and changes no class levels a teammate reads.
     if (rest.some(arg => arg?.spycraft2Migration)) return;
+    if (item.parent?.documentName === "Actor" && primaryWriterFor(item.parent)?.id === game.user?.id)
+      item.parent
+        .refreshCurrentFeatAcquisitions?.()
+        .catch(error => console.warn("Field Agent's Handbook | Feat eligibility refresh failed", error));
     if (item.type === "class" && item.parent?.documentName === "Actor") refreshFortuneRecipients(item.parent);
   });
 

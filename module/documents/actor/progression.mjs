@@ -4,7 +4,7 @@ import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { rollCareerVitality, reviewCareerVitality } from "../../apps/vitality.mjs";
 import { deferredSkillDeadline } from "../../rules/deferred-skills.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
-import { featAcquisition, captureFeatAcquisition } from "../../rules/feat-acquisition.mjs";
+import { featAcquisition, captureFeatAcquisition, historicalFeatEligibility } from "../../rules/feat-acquisition.mjs";
 import { isCareerZeroCreation, featAcquisitionLevel } from "../../rules/career-zero.mjs";
 import { checkPrerequisites, prerequisitesUseSkills } from "../../rules/prerequisites.mjs";
 import { prerequisiteContext, computeAgent } from "../../rules/engine.mjs";
@@ -477,6 +477,41 @@ export const ActorProgression = Base =>
       return cls;
     }
 
+    refreshCurrentFeatAcquisitions() {
+      if (this.type !== "agent" || !this.isOwner) return Promise.resolve(0);
+      if (
+        !this.items.some(
+          item =>
+            item.type === "feat" &&
+            (!item.system.granted || item.system.featKind === "temporary") &&
+            item.system.acquisitionCheck?.ok === false &&
+            this.system.featStatus?.[item.id]?.ok === true &&
+            featAcquisitionLevel(item.system) === this.system.level
+        )
+      )
+        return Promise.resolve(0);
+      return queueResources([this], () => this._refreshCurrentFeatAcquisitions(), { background: true });
+    }
+
+    async _refreshCurrentFeatAcquisitions() {
+      let repaired = 0;
+      for (const feat of this.items.filter(
+        item => item.type === "feat" && (!item.system.granted || item.system.featKind === "temporary")
+      )) {
+        if (
+          feat.system.acquisitionCheck?.ok !== false ||
+          this.system.featStatus?.[feat.id]?.ok !== true ||
+          !historicalFeatEligibility(feat.system, { currentLevel: this.system.level }).current
+        )
+          continue;
+        const snapshot = captureFeatAcquisition(this, feat.system, feat.id);
+        if (!snapshot.ok) continue;
+        await feat.update({ "system.acquisitionCheck": snapshot });
+        repaired++;
+      }
+      return repaired;
+    }
+
     async _addClassLevel(classData) {
       if (this.flags?.spycraft2?.drained?.levels)
         return refuseStep(
@@ -604,6 +639,8 @@ export const ActorProgression = Base =>
       const freshAdvancement = advancementPlan(this.system, CONFIG.SPYCRAFT, advancementContext());
       if (!same(advancement, freshAdvancement))
         return refuseStep(loc`The mission, XP or advancement permission changed. Review the level again.`);
+      // Seal repairs to this level's selections before it becomes historical.
+      await this._refreshCurrentFeatAcquisitions();
       await this.update({ "system.progression": progression });
       await this.syncGrantedFeats();
       for (const feat of this.items.filter(
