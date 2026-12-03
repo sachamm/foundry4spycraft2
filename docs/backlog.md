@@ -115,6 +115,8 @@ Native follow-up verified Mission draft keep/load/delete, team-check roll button
 
 The native one-GC lifecycle now verifies Start mission advancing an injury once, Begin session creating the correct GC pool, Next scene and End mission counting the played scenes, and the character-sheet XP settlement recording 100 XP while refusing a repeat. The GC spend dialog also showed its cost before cancellation. All 348 browser tests passed with the NPC save controls.
 
+Native card verification covered GC boost Undo restoring both the result and pool, Show the card outlining its source, and the actual right-click GC ruling menu retaining its reason. Blast containment and covering-body fields retained entered values. Under Bloodbath, Decline spent one action die and its Undo restored both the die and the card decision (B-037/B-246/B-265/B-263).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -210,15 +212,13 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Remaining checks from the parked rows: the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the blast dialog; Decline the critical hit under Bloodbath and its Undo. (B-266, B-265, B-258, B-263)
+- Remaining check from the parked rows: the Triumph button on an attack card with opponents targeted. (B-266)
 - Council of 2026-11-28, layout pass: as a player with the chat log hidden, attack and check that "Your card is
   waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E as a
   player; the GC Console with Combat first in the docked sidebar and the window; the Play tab's Your turn at
   1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
-  closing, the main button's name, (B-248).
-- Undo of a GC boost on an NPC's card, the GC ruling from a card's right-click menu, and Show the card on an Undo
-  note. (B-037, B-246)
+  closing, and the main button's name. (B-248)
 - The five from the old to-do file: First Aid on another
   player's agent from the medic's own client; the save dialog from the player's button; a blast across a wall and its
   outline; a player without "Query users" getting a clear message. (RW-404 to RW-408)
