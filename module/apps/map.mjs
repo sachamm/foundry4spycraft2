@@ -348,6 +348,8 @@ export function clearMeasurement(element) {
       if (measured === "true") control.checked = false;
     } else if (control.value === measured) control.value = "";
     control.dataset.sc2Measured = "";
+    // Counts and summaries listening on the form update as they would for a change made by hand.
+    control.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
   return true;
 }

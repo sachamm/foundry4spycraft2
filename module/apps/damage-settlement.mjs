@@ -164,6 +164,8 @@ export async function settlePendingDamageSave(actor, options = {}) {
           save = record.kind === "stress" ? loc`Will` : loc`Fortitude`;
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
+          // The system's own card for this step: the table-agreement record goes on it rather than in a second line.
+          flags: { spycraft2: { saveApplied: record.id } },
           // Whoever could see the save sees its line, and nobody else.
           ...(message.whisper?.length
             ? { whisper: [...message.whisper] }
