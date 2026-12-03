@@ -11495,6 +11495,7 @@
    "ToResolveMoraleChecks_1l3dyxl": "–{0} to Resolve/Morale checks.",
    "ToThisCheck_1auykv2": "{0}: +{1} to this {2} check.",
    "To_1lcbftv": "{0} {1} to {2}",
+   "TokenNumbersCouldNotBeSaved_1vmia81": "Token numbers could not be saved. Review the scene before adding more copies.",
    "TokenOn_1lk9ntf": "{0} (token on {1})",
    "TokenSCouldNotBeLinked_0660m3j": "{0} token(s) could not be linked to a character.",
    "TokenSCouldNotBeLinked_0f5dp6t": "{0} token(s) could not be linked and still hold their own changes. Reload the world to try again; the console has the details.",
