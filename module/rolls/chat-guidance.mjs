@@ -42,6 +42,12 @@ export function checkGuidance(check, { afterCover } = {}) {
       title: loc`GC Defense decision`,
       note: loc`The NPC was hit. The GC may raise its Defense before final settlement. Damage and on-hit effects wait; this attack result is fixed.`
     };
+  if (!check.attackResolution && check.defenseResponsePending?.state === "waiting")
+    return {
+      tone: "pending",
+      title: loc`Waiting for checked Defense`,
+      note: loc`The target's player checks Defense from this attack card before cover or damage is settled.`
+    };
   if (check.npcDefenseReroll && !check.attackResolution)
     return {
       tone: "pending",

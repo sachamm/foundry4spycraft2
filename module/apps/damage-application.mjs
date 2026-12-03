@@ -30,6 +30,7 @@ import { npcDefenseRerollOutcome } from "../rules/gc/post-hit-defense.mjs";
 import { enhanceDamageDialog } from "./dialog-sections.mjs";
 import {
   attackKindOf,
+  checkedDefenseInput,
   appliedDamageEntries,
   reportText,
   attackOutcome,
@@ -336,6 +337,7 @@ async function resolveAttackOnce(message, options = {}) {
   assertDamageNotStarted(attacker, message);
   // What the card held when this began: a resolution someone else puts on it while the dialog is open is not overwritten.
   const openedOn = JSON.stringify(check.attackResolution ?? null);
+  const openedDefense = JSON.stringify(check.incomingDefense ?? null);
   if (check.gcPostHitDefense) return refuse(loc`This attack already has a finalized GC Defense decision.`);
   if (check.resolved || check.superseded) return refuse(loc`This attack has already been resolved or replaced.`);
   if (check.npcDefenseReroll) {
@@ -354,6 +356,15 @@ async function resolveAttackOnce(message, options = {}) {
   // Whether the values came from this user's own dialog, not from a Defense check its target reported.
   let typedHere = false;
   const declared = check.attackContext?.targetActorUuid || "";
+  if (
+    options.ask !== true &&
+    !check.attackResolution &&
+    (input.defense === undefined || input.defense === "") &&
+    input.cover === undefined
+  ) {
+    const reported = checkedDefenseInput(check, input.targetUuid || declared);
+    if (reported) input = { ...input, ...reported };
+  }
   if (input.defense === undefined && input.targetUuid === undefined) {
     // The attacker is never its own target, and people who are not on the scene are listed only as a fallback.
     const targeted = targetChoices({ exclude: attacker.uuid, offScene: "fallback" }).selected;
@@ -420,7 +431,7 @@ async function resolveAttackOnce(message, options = {}) {
           `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
       ).join(
         ""
-      )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p></div>`
+      )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p><p class="hint">${loc`Resolving a miss against hidden Defense ends attack boosting.`}</p></div>`
     });
     if (!input) return null;
     typedHere = true;
@@ -558,6 +569,10 @@ async function resolveAttackOnce(message, options = {}) {
     }
   }
   const now = message.flags?.spycraft2?.attackResolution ?? null;
+  if (JSON.stringify(message.flags?.spycraft2?.incomingDefense ?? null) !== openedDefense)
+    return refuse(
+      loc`The target sent a different Defense while Resolve was open. Review the updated card and resolve again.`
+    );
   if (JSON.stringify(now) !== openedOn)
     return refuse(
       now?.hit
@@ -804,7 +819,29 @@ export async function resolveQuickAttack(message) {
     if (!game.user?.isGM || game.settings.get("spycraft2", "quickNpcResolve") === false) return message;
     if (check.attackContext?.fireAction?.action === "strafe") return message;
     const known = declaredTarget(check);
-    if (known) await resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" });
+    if (known) {
+      const reported = checkedDefenseInput(check, known.actor.uuid);
+      const players = typeof game.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
+      const playerAnswers =
+        known.actor.type === "agent" &&
+        players.some(user => user.active && !user.isGM && known.actor.testUserPermission?.(user, "OWNER"));
+      if (playerAnswers && !reported) {
+        await message.update({
+          "flags.spycraft2.defenseResponsePending": { targetUuid: known.actor.uuid, state: "waiting" }
+        });
+        return message;
+      }
+      let cover = reported?.cover ?? 0;
+      if (!reported)
+        try {
+          cover = coverBetween(fromUuidSync(check.actorUuid), known.actor, { tokenId: message.speaker?.token }) ?? 0;
+        } catch {
+          /* Settle unavailable geometry from the card. */
+        }
+      // A quick or mob roll posts its next step rather than blocking later members on an interactive cover question.
+      if (cover > 0) return message;
+      await resolveAttack(message, reported ?? { targetUuid: known.actor.uuid, defense: "" });
+    }
   } catch (error) {
     console.warn("Field Agent's Handbook | The quick attack was left for its card.", error);
   }
@@ -967,6 +1004,9 @@ rollPipeline.register({
         controls.push({
           // The viewer can already read this Defense, so the button says how the roll stands against it.
           label,
+          ...(check.defenseResponsePending?.state === "waiting"
+            ? { disabled: loc`The target's player must send this attack's checked Defense first.` }
+            : {}),
           hint:
             grade >= 4
               ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
@@ -1025,7 +1065,7 @@ rollPipeline.register({
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
             : known
               ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-              : {}),
+              : { hint: loc`Resolving a miss against hidden Defense ends attack boosting.` }),
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
           ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),

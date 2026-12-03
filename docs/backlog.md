@@ -83,6 +83,8 @@ A native owning player requested a critical from a separate client. Only the GC 
 
 Native Burst and Autofire damage advanced from hit 1 to hit 2, offered Apply, then offered no further damage. Cover review accepted the two counted original rolls rather than every fired shot, retained the checked +2 bonus for grade-3 cover, settled one target hit and allowed Finish. The earlier multi-shot report is no longer reproducible (B-294/B-319); numeric cover bonuses now survive review, damage ledgers and NPC Defense adjustments (part of B-356/B-372/B-382).
 
+Quick/mob attacks now wait for an owning player's checked Defense and leave interactive cover review on the card. A native two-client check posted two attacks without a cover prompt, coalesced repeated Defense clicks, visibly refused a late answer and resolved the valid answer against its checked 11. Mob advancement waits on unresolved cards and rejects changed turns. Default Resolve also reuses checked Defense for a hidden opponent, with a warning that a hidden miss ends boosting (B-356/B-372/B-382/B-369).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -150,12 +152,10 @@ Native Burst and Autofire damage advanced from hit 1 to hit 2, offered Apply, th
 | --- | --- | --- | --- |
 | B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
 | B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All. Comma-separated fortes are fixed. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
-| B-356 / B-372 / B-382 | Cover-resolution sequencing: for a mob, obtain the player's Defense before cover review; do not stall the next attack behind the first member's cover question. Prevent parallel cover/Defense prompts, silent discarded answers and stale answers advancing the turn. Do not request Defense again after a quick NPC attack is settled. Finish after cover and preservation of the checked numeric cover bonus are fixed. | UX28-04, XG28-05, XG28-06, XG30-04, DS30-04, G31-01, XG29-03, FV29-04, XG26-04 | M |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-366 | Game terms is only on the GC Console. Focusing setup choices in front of a browser and leaving a filled slot are covered by B-334. | NP29-05, NP29-01, NP26-02 | S |
 | B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
-| B-369 | Player against player with Defense hidden: Resolve can ignore the Defense check the target sent; nothing warns that resolving a hidden miss ends boosting | E29-01, N29-02 | M |
 | B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-380 | The feat browser forgets the slot's tree. Derived completion and creating/focusing a Contact row are fixed. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |

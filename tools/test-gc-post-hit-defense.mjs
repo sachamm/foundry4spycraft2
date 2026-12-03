@@ -29,6 +29,39 @@ const check = (total = 18) => ({
   attackContext: {}
 });
 
+test("quick attacks wait for the owning player's Defense and then reuse its checked figure", async () => {
+  const ctx = appContext(),
+    { resolveQuickAttack } = await import("../module/apps/damage-application.mjs");
+  ctx.attacker.type = "npc";
+  ctx.npc.type = "agent";
+  ctx.npc.statuses.clear();
+  ctx.npc.testUserPermission = () => true;
+  game.users = [{ id: "player", active: true, isGM: false }];
+  ctx.attack.flags.spycraft2.attackContext.targetActorUuid = ctx.npc.uuid;
+  await resolveQuickAttack(ctx.attack);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.defenseResponsePending.state, "waiting");
+  ctx.attack.flags.spycraft2.incomingDefense = { targetUuid: ctx.npc.uuid, total: 20, cover: 0 };
+  await resolveQuickAttack(ctx.attack);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution.defense, 20);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution.hit, false);
+});
+
+test("default Resolve uses a hidden opponent's checked Defense rather than its sheet value", async () => {
+  const ctx = appContext(),
+    { resolveAttack } = await import("../module/apps/damage-application.mjs");
+  ctx.npc.type = "agent";
+  ctx.npc.isOwner = false;
+  game.user = { id: "attacker-player", isGM: false };
+  ctx.npc.statuses.clear();
+  ctx.attack.flags.spycraft2.attackContext.targetActorUuid = ctx.npc.uuid;
+  ctx.attack.flags.spycraft2.incomingDefense = { targetUuid: ctx.npc.uuid, total: 20, cover: 0 };
+  const result = await resolveAttack(ctx.attack);
+  assert.equal(result.defense, 20);
+  assert.equal(result.hit, false);
+  assert.equal(result.defenseHidden, true);
+});
+
 test("repeated Resolve shares one cover question and cancellation permits a later attempt", async () => {
   const ctx = appContext(),
     { resolveAttack } = await import("../module/apps/damage-application.mjs"),

@@ -20,6 +20,16 @@ import { damageResistancePlan, subdualTypeSource } from "./resistances.mjs";
 const whole = value => Number.isSafeInteger(value) && value >= 0;
 const int = value => Math.trunc(Number(value) || 0);
 
+/** The target's checked total already includes its exact cover bonus. */
+export function checkedDefenseInput(check, targetUuid = check?.attackContext?.targetActorUuid) {
+  const reported = check?.incomingDefense;
+  if (!targetUuid || reported?.targetUuid !== targetUuid || !whole(reported.total)) return null;
+  const grade = reported.cover ?? 0;
+  const bonus = reported.coverBonus ?? grade * 2;
+  if (!whole(grade) || grade > 4 || !whole(bonus) || bonus > grade * 2 || reported.total < bonus) return null;
+  return { targetUuid, defense: reported.total - bonus, cover: grade, coverBonus: bonus };
+}
+
 /**
  * An attack result against a Defense: equal or higher hits. A natural 20 does not hit by itself and a natural 1
  * does not miss by itself (pp.329–330).

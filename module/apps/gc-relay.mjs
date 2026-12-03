@@ -22,6 +22,7 @@ import { loc, locKey } from "../i18n.mjs";
 import { validBlastExposureReview } from "../rules/blast-exposure.mjs";
 import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
+import { rollEvidence } from "../rules/outcomes.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -366,6 +367,17 @@ registerRelay("markCard", {
       actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
     if (!message || !Object.hasOwn(MARKS, key) || !MARKS[key](value))
       throw new Error(loc`That card cannot be marked this way.`);
+    if (
+      key === "incomingDefense" &&
+      (check.resolved ||
+        check.superseded ||
+        check.attackResolution ||
+        check.coverAwaiting ||
+        (value.evidence !== undefined && value.evidence !== rollEvidence(check)))
+    )
+      throw Error(
+        loc`This attack changed or was settled while Defense was open. The late answer was not applied; review the current card.`
+      );
     // The player whose own character took the damage may record that on the attacker's card: the damage itself, and
     // that the attack's critical shot is used up (the damage card must come from this attack and name that character).
     let damaged =
@@ -390,6 +402,8 @@ registerRelay("markCard", {
       throw new Error(loc`Only the character's own player can mark that card.`);
     if (key === "damageApplicationStarted") return markDamageApplicationStart(message, value);
     await message.update(markUpdate(message, key, value, entryId));
+    if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
+      await message.update({ "flags.spycraft2.defenseResponsePending.state": "complete" });
     return true;
   }
 });

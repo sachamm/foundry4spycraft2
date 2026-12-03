@@ -7,6 +7,7 @@
  * agent's sheet offers; nothing is settled here.
  */
 import { noteAnnouncedCard } from "./keybindings.mjs";
+import { refuse } from "../error-notices.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
 import { coverFireResponseControls } from "./combat-actions.mjs";
 import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
@@ -23,20 +24,37 @@ import { tokenName } from "./damage-application.mjs";
 import { coverBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
+import { rollEvidence } from "../rules/outcomes.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
 const playerPresent = actor =>
   [...(globalThis.game?.users ?? [])].some(
     user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER")
   );
+const defenseChecks = new Map();
+function oneDefenseCheck(message, work) {
+  const key = message.uuid ?? message.id;
+  if (defenseChecks.has(key)) return defenseChecks.get(key);
+  const pending = Promise.resolve()
+    .then(work)
+    .finally(() => defenseChecks.delete(key));
+  defenseChecks.set(key, pending);
+  return pending;
+}
 
 /**
  * Put the Defense a target's player worked out on the attack card, where the attacker's Resolve button uses it. A
  * player cannot change a card someone else posted, so the GC's client writes it.
  */
-export async function reportIncomingDefense(message, target, plan) {
+export async function reportIncomingDefense(
+  message,
+  target,
+  plan,
+  { evidence = rollEvidence(message.flags?.spycraft2) } = {}
+) {
   if (!plan || !Number.isSafeInteger(plan.total)) return plan;
   const value = {
+    evidence,
     targetUuid: target.uuid,
     total: plan.total,
     cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
@@ -155,26 +173,32 @@ export function targetResponseControls({ message, check, user }) {
               hint: loc`${shown} is the target: work out Defense against this attack`,
               ...(ownsAttacker ? {} : { emphasis: "primary" })
             }),
-        run: () => {
-          // The walls the map shows between the two tokens start as the scenery cover (p.345).
-          let sceneryCover = null;
-          try {
-            const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
-            sceneryCover = coverBetween(attacker, target, { tokenId: message.speaker?.token });
-          } catch {
-            sceneryCover = null;
-          }
-          return checkIncomingDefense(target, {
-            ...incomingFacts(check),
-            attackerName: (() => {
+        run: () =>
+          oneDefenseCheck(message, () => {
+            if (message.flags.spycraft2.attackResolution || message.flags.spycraft2.resolved)
+              return refuse(
+                loc`This attack is already settled. Its checked Defense cannot be changed from an older button.`
+              );
+            const evidence = rollEvidence(message.flags.spycraft2);
+            // The walls the map shows between the two tokens start as the scenery cover (p.345).
+            let sceneryCover = null;
+            try {
               const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
-              return attacker?.visible || attacker?.isOwner ? tokenName(attacker) : loc`Unknown attacker`;
-            })(),
-            ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
-            ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
-            reportsToCard: true
-          }).then(plan => reportIncomingDefense(message, target, plan));
-        }
+              sceneryCover = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+            } catch {
+              sceneryCover = null;
+            }
+            return checkIncomingDefense(target, {
+              ...incomingFacts(check),
+              attackerName: (() => {
+                const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
+                return attacker?.visible || attacker?.isOwner ? tokenName(attacker) : loc`Unknown attacker`;
+              })(),
+              ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
+              ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
+              reportsToCard: true
+            }).then(plan => reportIncomingDefense(message, target, plan, { evidence }));
+          })
       }
     ];
   }

@@ -775,6 +775,9 @@ export function mobAttackBlocked(combat, group) {
  */
 export async function mobAttackDialog(combat, key = null) {
   if (!combat?.started) return refuse(loc`Start the combat first.`);
+  const openedTurn = JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]);
+  const sameTurn = () =>
+    combat.started && JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]) === openedTurn;
   const groups = mobGroups(combat);
   if (!groups.length) return refuse(loc`No group of two or more standard NPCs of one kind is in this fight.`);
   // A group that has since fallen below two members is not replaced by another one.
@@ -879,6 +882,8 @@ export async function mobAttackDialog(combat, key = null) {
     }
   });
   if (!input) return null;
+  if (!sameTurn())
+    return refuse(loc`The turn changed while the mob attack was open. Open it again for the current turn.`);
   const targets = foes.filter(combatant => input[`target-${combatant.id}`]);
   if (!targets.length) return refuse(loc`Tick at least one target.`);
   const weapon = weapons.find(entry => entry.id === input.weapon) ?? weapons[0],
@@ -888,11 +893,16 @@ export async function mobAttackDialog(combat, key = null) {
   const before = [...(game.user?.targets ?? [])].map(token => token.id),
     selected = [...(canvas?.tokens?.controlled ?? [])].map(token => token.id);
   const attacked = [],
+    waiting = [],
     leftOut = weapon.without.map(member => loc`${member.name} (no ${weapon.name})`);
   try {
     // The GC's own target must not stand in for a ticked one whose token is not on this map.
     for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
     for (const [attacker, target] of shareTargets(armed, targets)) {
+      if (!sameTurn()) {
+        leftOut.push(loc`Turn changed: remaining members did not attack`);
+        break;
+      }
       const actor = attacker.actor,
         item = weapon.items.get(attacker.id);
       // A member or target removed while the dialog was open is passed over and counts as not rolled.
@@ -918,6 +928,13 @@ export async function mobAttackDialog(combat, key = null) {
         await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
       else await spendTurnAction(attacker, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
       await resolveQuickAttack(message);
+      const check = message.flags?.spycraft2;
+      if (
+        !check?.attackResolution ||
+        check.npcDefensePending ||
+        (check.coverAwaiting && check.coverInterception?.state !== "complete")
+      )
+        waiting.push(message.id);
       attacked.push(loc`${combatantName(attacker)} → ${combatantName(target)}`);
     }
   } finally {
@@ -939,7 +956,11 @@ export async function mobAttackDialog(combat, key = null) {
         .join(" ")
     );
   // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
-  if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
+  if (input.advance && (!sameTurn() || waiting.length))
+    ui.notifications.info(
+      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards before advancing.`
+    );
+  else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
   else if (input.advance)
     ui.notifications.info(
       loc`${attacked.length} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
