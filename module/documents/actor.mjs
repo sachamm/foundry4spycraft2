@@ -26,6 +26,7 @@ import { creationPolicyRecord, creationRole } from "../rules/creation-policy.mjs
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
 import { loc } from "../i18n.mjs";
+import { normalizedFocusImport, normalizedFocusSystem, normalizedFocusUpdate } from "../rules/focus-names.mjs";
 
 /** The names each NPC had before its latest renames, newest first, kept on this client only. */
 const recentNames = new Map();
@@ -95,6 +96,8 @@ export class SpycraftActor extends ActorRolls(
   async _preCreate(data, options, user) {
     if ((await super._preCreate(data, options, user)) === false) return false;
     const updates = {};
+    if ((data.type ?? this.type) === "agent" && data.system?.focuses)
+      updates.system = normalizedFocusSystem(this._source?.system ?? data.system, CONFIG.SPYCRAFT);
     if (Array.isArray(data.items)) {
       const items = data.items.filter(item => !isResourceLock(item));
       if (items.length !== data.items.length) {
@@ -183,8 +186,9 @@ export class SpycraftActor extends ActorRolls(
   async importFromJSON(json) {
     let text = json;
     try {
-      const fixed = linkedImport(JSON.parse(json), this.type);
-      if (fixed) text = JSON.stringify(fixed);
+      const data = JSON.parse(json),
+        linked = linkedImport(data, this.type) ?? data;
+      text = JSON.stringify(normalizedFocusImport(linked, CONFIG.SPYCRAFT, data.type ?? this.type));
     } catch {
       // Not JSON: Foundry reports that itself.
     }
@@ -194,6 +198,7 @@ export class SpycraftActor extends ActorRolls(
   /** An NPC's prototype token follows a rename while it still carries the old name. */
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
+    if (this.type === "agent") normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);
     if (
       this.type === "agent" &&
       changed.system &&

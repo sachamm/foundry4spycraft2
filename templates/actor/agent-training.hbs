@@ -96,6 +96,7 @@
         <div class="focus-list">
           {{#each options}}<label><input type="checkbox" data-action="toggleFocus" data-skill="{{../skill}}" data-value="{{name}}" {{checked checked}} {{#if granted}}disabled{{/if}} /> {{name}}</label>{{/each}}
         </div>
+        {{#if review.length}}<div class="bad" role="status"><p>{{reviewLabel}}</p>{{#each review}}<p>{{name}} <button type="button" class="sc2-action" data-action="toggleFocus" data-skill="{{../skill}}" data-value="{{name}}" aria-label="{{removeLabel}}">{{removeLabel}}</button></p>{{/each}}</div>{{/if}}
       {{/each}}
       <h3>{{localize "SPYCRAFT.ProfessionFocuses"}} <span class="points">{{system.focusPicks.profession.used}} / {{system.focusPicks.profession.available}}</span></h3>
       <textarea name="professionText" rows="2" placeholder="{{localize 'SPYCRAFT.FocusExample.profession'}}" aria-label="{{localize 'SPYCRAFT.ProfessionFocuses'}}">{{professionText}}</textarea>

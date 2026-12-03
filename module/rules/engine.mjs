@@ -2373,6 +2373,7 @@ function deriveProficiencies(state) {
     activeFeatIds
   });
   sys.focusTotals = focuses.totals;
+  sys.focusReview = focuses.review;
   // Flawless Identity (p.209): the identity in use adds its Profession focus.
   sys.activeIdentityState = activeIdentity(sys);
   if (sys.activeIdentityState && sys.focusTotals?.profession)

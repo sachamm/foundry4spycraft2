@@ -8,6 +8,8 @@ import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
+import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
+import { focusGroupRows } from "./focus-rows.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
@@ -2144,16 +2146,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       unpaidLabel: loc`not paid`,
       unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
     }));
-    context.focusGroups = ["cultures", "drive", "science"].map(skill => ({
-      skill,
-      label: cfg.skills[skill].name,
-      picks: sys.focusPicks?.[skill],
-      options: cfg.focuses[skill].map(name => ({
-        name,
-        checked: (sys.focusTotals?.[skill] ?? sys.focuses[skill]).includes(name),
-        granted: sys.forcedFocuses?.[skill]?.includes(name)
-      }))
-    }));
+    context.focusGroups = focusGroupRows(sys, cfg);
     context.professionText = sys.focuses.profession.join("\n");
     // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
     const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
@@ -3131,16 +3124,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #toggleFocusNow(target) {
     const { skill, value } = target.dataset;
-    const aliases = CONFIG.SPYCRAFT.tables.focusAliases ?? {};
-    const list = new Set(this.actor.system.focuses[skill].map(value => aliases[value] ?? value));
-    if (list.has(value)) list.delete(value);
+    const cfg = CONFIG.SPYCRAFT,
+      chosen = focusName(skill, value, cfg);
+    const list = new Set(focusSelections(skill, this.actor.system.focuses[skill], cfg));
+    if (list.has(chosen)) list.delete(chosen);
     else {
+      if (!knownFocus(skill, chosen, cfg)) return refuse(loc`Choose a focus from the skill's printed list.`);
       const picks = this.actor.system.focusPicks;
       if (picks.generic.reservedAvailable && picks[skill].remaining <= 0 && picks.generic.unscopedRemaining <= 0) {
         this.render();
         return refuse(loc`Use the temporary Depth of Study control on Training to spend its source-scoped picks.`);
       }
-      list.add(value);
+      list.add(chosen);
     }
     return this.actor.update({ [`system.focuses.${skill}`]: [...list] });
   }
