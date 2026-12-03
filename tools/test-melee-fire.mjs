@@ -197,7 +197,7 @@ test("map-inferred melee flags reach the quick attack and down opponents no long
     const roll = await a.rollAttack(a.items[0], options);
     assert.equal(roll.options.attackContext.meleeFire.attackPenalty, -8);
     assert.equal(roll.options.error, 5);
-    for (const status of ["dead", "dying", "unconscious", "sleeping"]) {
+    for (const status of ["dead", "dying", "unconscious", "sleeping", "sleep", "asleep"]) {
       targetActor.statuses = new Set([status]);
       assert.equal(quickAttackOptions(a, a.items[0]).quickEntered.firingOutOfMelee, false, status);
     }
