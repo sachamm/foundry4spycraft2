@@ -585,7 +585,7 @@ function settledCue(actor, meters) {
       };
     return {
       ...meter,
-      cue: finished ? loc`Apply save` : loc`Settle save`,
+      cue: finished ? loc`Apply save` : loc`Confirm save`,
       ...(finished ? { action: "settlePendingDamageSave" } : {}),
       tooltip: finished
         ? loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is finished: click to apply its result.`

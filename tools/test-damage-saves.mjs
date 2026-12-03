@@ -147,12 +147,12 @@ test("the GC's card shortcut reaches a managed agent's unrolled save and then it
   try {
     assert.equal(pressNextStep("button"), true);
     await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(titles, ["Resolve next damage save"]);
+    assert.deepEqual(titles, ["Roll save"]);
     const save = await rollPendingDamageSave(a, { confirmed: true });
     save.flags.spycraft2.resolved = true;
     assert.equal(pressNextStep("button"), true);
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(titles.at(-1), "Apply the save's result");
+    assert.equal(titles.at(-1), "Apply save");
   } finally {
     globalThis.document = previousDocument;
     foundry.applications.api.DialogV2.input = input;
@@ -351,4 +351,31 @@ test("finishing a damage save requires its correct confirmed result even without
   await a.finishCheck(m);
   assert.equal(m.flags.spycraft2.successConfirmed, false);
   assert.equal(m.flags.spycraft2.resolved, true);
+});
+
+test("a player secret save binds its posted result before handing it to the GC", async () => {
+  const a = actor();
+  game.user = { id: "player", isGM: false };
+  a.rollSave = async (key, options) => {
+    const message = {
+      id: "secret",
+      uuid: "ChatMessage.secret",
+      blind: true,
+      flags: {
+        spycraft2: {
+          actorUuid: a.uuid,
+          checkKind: "save",
+          checkId: key,
+          damageSave: options.damageSave,
+          effectiveTotal: 10
+        }
+      }
+    };
+    game.messages.push(message);
+    return message;
+  };
+  const message = await rollPendingDamageSave(a, { confirmed: true });
+  assert.equal(message.blind, true);
+  assert.equal(a.flags.spycraft2.damageEvents.event1.saveMessageId, message.id);
+  assert.equal(a.flags.spycraft2.damageEvents.event1.saveReceiptId, message.flags.spycraft2.damageSave.receiptId);
 });

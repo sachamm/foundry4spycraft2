@@ -103,6 +103,8 @@ Builder headings now name their section without its buttons, and previews omit a
 
 Damage entry now focuses its amount first. Sheet redraws preserve unnamed disclosures and their summary focus; the native Set condition workflow retained both after Foundry focused its content wrapper. Bruise-only critical adjudication explicitly reports its effect on the paid critical, and melee Resolve shows Reach or an unavailable-map explanation. Cover contact names the character as the protected target rather than the cover. Native Attack, Resolve, cover-contact, cover-save and player Defense dialogs fit 1366×768. Player Defense leads with its attack-specific total including mapped cover and offers attacker-source controls only for readable candidates. Focused verification passed 164 Node tests and the affected browser checks (B-362/B-386/B-389/B-406).
 
+Damage saves now use Roll save, Confirm save and Apply save consistently for their successive steps. A recorded DC offers only its valid confirmation outcome; the completed card applies the result directly and refreshes on ledger changes. Native verification confirmed and applied a save entirely from its card, then bound a separate owning player’s secret save on both clients before handing it to the GC. Unrelated card updates cannot suppress an action’s standalone agreement note. The Console’s cover step also distinguishes the cover name from the protected target. Pipeline registration/order, graph and focused save tests pass; all 348 browser tests passed (B-378/B-393; Console wording follow-up for B-389).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -161,7 +163,6 @@ Damage entry now focuses its amount first. Sheet redraws preserve unnamed disclo
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |

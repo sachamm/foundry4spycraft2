@@ -452,7 +452,7 @@ core("finishControl", 9180, ctx => {
     return [
       {
         ...control,
-        label: loc`Settle the save`,
+        label: loc`Confirm save`,
         labelKey: "SPYCRAFT.RollControl.settleSave",
         emphasis: "primary",
         hint: loc`Confirm whether the save passed, then close this card`

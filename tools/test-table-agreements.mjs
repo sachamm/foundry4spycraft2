@@ -354,3 +354,22 @@ test("every tick box that only says the GC agreed is marked as an agreement", ()
   }
   assert.deepEqual(unmarked, []);
 });
+
+test("an unrelated card update cannot suppress the line for an action with no card", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 10000 });
+  const { dialog, posted, press, fire } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  fire(
+    "updateChatMessage",
+    { id: "unrelated", flags: { spycraft2: {} } },
+    { flags: { spycraft2: { resolved: true } } },
+    {},
+    "u1"
+  );
+  t.mock.timers.tick(2501);
+  await Promise.resolve();
+  assert.equal(posted.length, 1);
+  assert.match(posted[0].content, /taken by Sacha/);
+});

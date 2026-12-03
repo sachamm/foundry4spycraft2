@@ -33,13 +33,15 @@ export async function settlePendingDamageSave(actor, options = {}) {
   if (!record) return null;
   const message = currentDamageSaveMessage(actor, record, game.messages ?? []);
   if (!message) throw new Error(loc`Roll the pending save, confirm its outcome and finish it in chat first.`);
+  if (options.messageId && options.messageId !== message.id)
+    throw new Error(loc`Use the current save card to apply this result.`);
   if (message.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret result.`);
   const expected = damageLedgerSnapshot(actor);
   let input = options;
   if (input.confirmed !== true) {
     const esc = foundry.utils.escapeHTML;
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Apply the save's result` },
+      window: { title: loc`Apply save` },
       rejectClose: false,
       content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`} ${
         typeof message.flags?.spycraft2?.successConfirmed === "boolean"
@@ -198,3 +200,19 @@ export async function settlePendingDamageSave(actor, options = {}) {
     await applyElectricalOutcome(actor, message);
   return result;
 }
+
+globalThis.Hooks?.on?.("updateActor", (actor, changed) => {
+  if (
+    !changed?.system?.accumulatedDamage &&
+    !changed?.flags?.spycraft2?.damageEvents &&
+    !Object.keys(changed ?? {}).some(
+      key => key.startsWith("system.accumulatedDamage") || key.startsWith("flags.spycraft2.damageEvents")
+    )
+  )
+    return;
+  for (const message of game.messages ?? []) {
+    const check = message.flags?.spycraft2;
+    if (check?.actorUuid === actor.uuid && check.damageSave)
+      Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+  }
+});

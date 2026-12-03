@@ -342,7 +342,7 @@ function applyStepLabel(combatant) {
     attack = null;
   }
   if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
-    return loc`Damage the cover first: ${pending.name}`;
+    return loc`Damage the cover first: ${attack.coverAwaiting.criticalName || loc`Cover`} (protecting ${pending.name})`;
   const check = pending.card.flags.spycraft2;
   const amount =
     coverOutcomeOf(pending.card)?.amount ?? Math.max(0, Math.trunc(check.effectiveTotal ?? check.rawTotal ?? 0));

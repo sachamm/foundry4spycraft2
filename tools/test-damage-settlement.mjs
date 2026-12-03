@@ -465,3 +465,21 @@ test("ordinary saves cannot activate critical results while One in a Million ret
     true
   );
 });
+
+test("a confirmed save offers Apply save on its own card and rejects a stale card identity", async () => {
+  await import("../module/apps/damage-types.mjs");
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const { a, m } = pending();
+  await assert.rejects(settlePendingDamageSave(a, { ...confirm, messageId: "older-card" }), /current save card/);
+  const context = { actor: a, message: m, check: m.flags.spycraft2, user: game.user, checkKind: "save" };
+  const control = rollPipeline.chatControls(context).find(control => control.label === "Apply save");
+  assert.ok(control);
+  foundry.applications = { api: { DialogV2: { input: async () => confirm } } };
+  await control.run();
+  assert.equal(a.flags.spycraft2.damageEvents.event1.state, "settled");
+  assert.deepEqual(a.system.accumulatedDamage.pending, []);
+  assert.equal(
+    rollPipeline.chatControls(context).some(control => control.label === "Apply save"),
+    false
+  );
+});

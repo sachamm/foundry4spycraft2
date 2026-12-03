@@ -247,7 +247,10 @@ export function installFocusReturn(doc = globalThis.document) {
   Hooks.on("renderChatMessageHTML", afterRedraw);
   Hooks.on("updateCombat", afterRedraw);
   Hooks.on("renderDialogV2", (app, element, context, options) => {
-    if (lastOutside && !opened.has(app)) opened.set(app, lastOutside);
+    if (lastOutside && !opened.has(app)) {
+      opened.set(app, lastOutside);
+      app._sc2Opener = lastOutside.element;
+    }
   });
   Hooks.on("closeDialogV2", app => {
     const record = opened.get(app);
