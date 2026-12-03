@@ -243,8 +243,8 @@ test("a creation step says over budget only for overspending, and names other pr
   assert.equal(step.fixLabel, "1 to fix");
   assert.equal(step.tip, "Contact 1: enter a name with 1–200 characters.");
   assert.equal(ready, false);
-  // Steps with nothing waiting read as done; the automatic step is never claimed as done.
+  // Derived values are automatic and complete once the earlier class step is available.
   assert.ok(steps.filter(s => s.key !== "interests" && !s.automatic).every(s => s.done));
-  assert.equal(steps.find(s => s.automatic).done, false);
+  assert.equal(steps.find(s => s.automatic).done, true);
   assert.equal(buildCreationTrack([]).ready, true);
 });

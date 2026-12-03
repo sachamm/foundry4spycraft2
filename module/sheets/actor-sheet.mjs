@@ -2444,20 +2444,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // A new contact or subplot row takes the focus on its first field.
     if (this._focusNewRow) {
       const key = this._focusNewRow;
+      const suffix = this._focusNewRowField;
       this._focusNewRow = null;
+      this._focusNewRowField = null;
       const fields = this.element.querySelectorAll(
-        `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
+        suffix
+          ? `[name^="${key}."][name$=".${suffix}"]`
+          : `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
       );
       const fresh = fields[fields.length - 1];
       fresh?.focus();
       // A redraw from the name saved just before can land after this one and put the focus back on that row, where
       // the next name typed would replace the one just entered: the new row keeps it.
       const doc = this.element.ownerDocument,
-        sameList = `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`;
+        sameList = suffix
+          ? `[name^="${key}."][name$=".${suffix}"]`
+          : `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`;
       laterUnlessMoved(doc, () => {
-        const now = this.element?.querySelectorAll(
-          `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
-        );
+        const now = this.element?.querySelectorAll(sameList);
         const target = now?.[now.length - 1],
           active = doc.activeElement;
         if (target && target !== active && (!active || active === doc.body || active.matches?.(sameList)))
@@ -2604,7 +2608,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         continue;
       } else if (k === "professionText" || k === "fortesText") {
         flat[`system.focuses.${k === "professionText" ? "profession" : "fortes"}`] = String(v)
-          .split(/\n+/)
+          .split(/[\n,;]+/)
           .map(s => s.trim())
           .filter(Boolean);
       } else continue;
@@ -2841,6 +2845,43 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this._open.todo = false;
     if (tab === "main") this._open.origins = true;
     await this.render();
+    this.bringToFront?.();
+    if (focus && String(target.dataset.field ?? "").startsWith("item:")) {
+      const [, id, field] = target.dataset.field.split(":");
+      return this.actor.items.get(id)?.sheet.render({ force: true, focusField: field });
+    }
+    if (focus && tab === "training" && Number(target.dataset.order) === 53) {
+      const empty = [...this.element.querySelectorAll('[name^="contacts."][name$=".name"]')].find(
+        field => !field.value.trim()
+      );
+      if (empty) {
+        empty.scrollIntoView({ block: "center" });
+        empty.focus();
+        return;
+      }
+      return SpycraftAgentSheet.#onAddRow.call(this, event, { dataset: { list: "contacts" } });
+    }
+    if (focus && String(target.dataset.field ?? "").startsWith("forte:")) {
+      const [, skill, ownedFocus] = target.dataset.field.split(":");
+      await this.whenSaved();
+      const index = this.actor.system.skillFortes.findIndex(
+        row => row.skill === skill && (!ownedFocus || row.focus === ownedFocus) && !row.forte.trim()
+      );
+      if (index >= 0) {
+        const field = this.element.querySelector(`[name="skillFortes.${index}.${ownedFocus ? "forte" : "focus"}"]`);
+        field?.scrollIntoView({ block: "center" });
+        field?.focus();
+        return;
+      }
+      this._focusNewRow = "skillFortes";
+      this._focusNewRowField = ownedFocus ? "forte" : "focus";
+      return this.actor.update({
+        "system.skillFortes": [
+          ...this.actor.system.skillFortes.map(row => ({ ...row })),
+          { skill, focus: ownedFocus, forte: "" }
+        ]
+      });
+    }
     if (focus) focusSetupTask(this.element, target.dataset);
   }
   static async #onSetupTask(event, target) {

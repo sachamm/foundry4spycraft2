@@ -131,7 +131,7 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
       : "";
     const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
     const blocked = !open && classOpen && index > classAt;
-    const done = !open && !!step.tab && !blocked;
+    const done = !open && !blocked;
     return {
       key: step.key,
       number: index + 1,
@@ -248,15 +248,19 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
   const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
   const exact = focusGroup
-    ? focusGroup === "generic"
-      ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
-        section.querySelector('[name="professionText"]:not([disabled])'))
-      : section.querySelector(
-          `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
-        )
-    : named
-      ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
-      : null;
+    ? focusGroup === "profession"
+      ? section.querySelector('[name="professionText"]:not([disabled])')
+      : focusGroup === "generic"
+        ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
+          section.querySelector('[name="professionText"]:not([disabled])'))
+        : section.querySelector(
+            `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
+          )
+    : String(named ?? "").startsWith("forte:")
+      ? section.querySelector('[data-action="addRow"][data-list="skillFortes"]')
+      : named
+        ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
+        : null;
   const candidates = exact
     ? [exact]
     : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(

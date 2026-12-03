@@ -2359,7 +2359,7 @@ function deriveProficiencies(state) {
   for (const text of focuses.warnings) todo.push({ order: 51, tab: "training", error: true, always: true, text });
   for (const entry of focuses.pending) {
     const pending = typeof entry === "string" ? { tab: "training", text: entry } : entry;
-    todo.push({ order: 51, tab: pending.tab, text: pending.text });
+    todo.push({ order: 51, ...pending });
   }
   const focusLeft = Object.entries(sys.focusPicks)
     .filter(([, value]) => value.remaining > 0)
@@ -2687,7 +2687,13 @@ function deriveWealthAndGear(state) {
     const configuration = ammunitionConfiguration(item.system);
     if (item.id) sys.ammunitionConfigurations[item.id] = configuration;
     if (configuration.applicable && (configuration.requiresChoice || configuration.needsReview))
-      todo.push({ order: 43, always: true, tab: "gear", text: `${item.name}: ${configuration.reason}` });
+      todo.push({
+        order: 43,
+        always: true,
+        tab: "gear",
+        field: `item:${item.id}:system.ammoCodeChoice`,
+        text: `${item.name}: ${configuration.reason}`
+      });
   }
   sys.reserveCapacity = Math.max(0, abil.wis.mod) + (hasProcure(sys) && currentReserves(sys)?.procureAtIntel ? 2 : 0);
   const reserveEntries = items.filter(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.reserve);

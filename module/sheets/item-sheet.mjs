@@ -117,6 +117,14 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    if (options.focusField) {
+      const field = this.element.querySelector(`[name="${CSS.escape(options.focusField)}"]`);
+      for (let parent = field?.parentElement; parent && parent !== this.element; parent = parent.parentElement)
+        if (parent.tagName === "DETAILS") parent.open = true;
+      this.bringToFront?.();
+      field?.scrollIntoView({ block: "center" });
+      field?.focus({ preventScroll: true });
+    }
     const zone = this.element.querySelector(".gadget-drop");
     if (!zone || !this.isEditable) return;
     zone.addEventListener("dragover", event => event.preventDefault());

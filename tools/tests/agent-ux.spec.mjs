@@ -401,6 +401,29 @@ test("combat disclosures retain independent open states across a complete sheet 
   await expect.poll(() => page.evaluate(() => window.preferences._open["combat-review"])).toBe(false);
 });
 
+test("Profession and flexible focus setup land in their own lists", async ({ page }) => {
+  await page.setContent(`<div class="agent"><section data-tab="training">
+    <input type="checkbox" data-action="toggleFocus" data-skill="cultures" />
+    <textarea name="professionText"></textarea><textarea name="fortesText"></textarea>
+    <button type="button" data-action="addRow" data-list="skillFortes">Add forte</button>
+  </section></div>`);
+  await load(page, sheetUX, "focusSetupTask");
+  for (const [field, name] of [
+    ["focus:profession", "professionText"],
+    ["focus:generic", "fortesText"]
+  ]) {
+    await page.evaluate(
+      field => window.focusSetupTask(document.querySelector(".agent"), { tab: "training", field }),
+      field
+    );
+    await expect(page.locator(`[name="${name}"]`)).toBeFocused();
+  }
+  await page.evaluate(() =>
+    window.focusSetupTask(document.querySelector(".agent"), { tab: "training", field: "forte:drive:Standard" })
+  );
+  await expect(page.getByRole("button", { name: "Add forte" })).toBeFocused();
+});
+
 test("setup navigation opens the correct collapsed controls without focusing the skill search or changing resources", async ({
   page
 }) => {

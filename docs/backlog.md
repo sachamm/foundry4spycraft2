@@ -75,6 +75,8 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 Native error and damage cards measured 290 px and 316 px with the main action first. Error Details stayed closed, NPC weapon removal offered Remove weapon / Keep weapon, and cancelling a critical explained that no dice were spent (B-351/B-357/B-395; the error-card part of B-370). Frozen cover damage now shows the amount reaching the target and offers no roll-changing controls.
 
+Native setup navigation focused Profession, extra focuses, the new granted-forte field, a contact row and the ammunition configuration choice (B-396/B-370; navigation parts of B-380/B-389). Setup brings its sheet in front of browsers, flexible focus lists accept commas, and Derived shows completion when Class is available.
+
 ## P1: running the game
 
 ### Combat from the console
@@ -144,24 +146,22 @@ Native error and damage cards measured 290 px and 316 px with the main action fi
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
 | B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
-| B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All; the fortes box does not split commas. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
+| B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All. Comma-separated fortes are fixed. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
 | B-356 / B-372 / B-382 | Cover-resolution sequencing: allow Finish on an attack that hit cover. For a mob, obtain the player's Defense before cover review; do not stall the next attack behind the first member's cover question. Prevent parallel cover/Defense prompts, silent discarded answers and stale answers advancing the turn. Do not request Defense again after a quick NPC attack is settled. Preserve the checked numeric cover bonus through GC review instead of rebuilding it from the grade. | UX28-04, XG28-05, XG28-06, XG30-04, DS30-04, G31-01, XG29-03, FV29-04, XG26-04 | M |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-366 | Game terms is only on the GC Console. Focusing setup choices in front of a browser and leaving a filled slot are covered by B-334. | NP29-05, NP29-01, NP26-02 | S |
 | B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
 | B-369 | Player against player with Defense hidden: Resolve can ignore the Defense check the target sent; nothing warns that resolving a hidden miss ends boosting | E29-01, N29-02 | M |
-| B-370 | The ammunition setup step lands on the weapon name. The error-card height, stamp and closed Details are fixed. | DS29-05, XP29-05 | S |
 | B-374 | The critical dialog shows the base cost, not the cost after the target's role | FV30-04 | S |
 | B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
-| B-380 | The feat browser forgets the slot's tree; Derived has no tick; the Contacts setup step focuses Add instead of adding a row. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
+| B-380 | The feat browser forgets the slot's tree. Derived completion and creating/focusing a Contact row are fixed. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
 | B-381 | Attribute-table Tab order passes through Misc; '1 reminders' is not pluralized; tile badges are cut at 1366 px; Bonus −2 from Lifestyle is unexplained. Browser Enter handling is covered by B-339. | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
-| B-389 | "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
+| B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
-| B-396 | Setup steps for Profession and Extra focuses land in the wrong list. The readied-action player notice is covered by B-295. | UX32-01, UX32-03, XP32-06, NP32-03 | S |
 | B-397 | Add gear creates a blank row silently; Remove contact shows outside Edit. Weapon-kind search is covered by B-342. | NP32-06, NP32-08, NP32-07 | S |
 | B-399 | Applied damage that makes a save due gives the player no cue; the melee attack dialog has no map line; Special circumstances counts defaults nobody set; allies are listed before opponents | UX33-03, XG33-01, DS33-15 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
