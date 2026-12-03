@@ -253,36 +253,8 @@ export function trustConfirmations(element, { asGC = false } = {}) {
   return boxes.length;
 }
 
-/** The control that had the keyboard before a dialog took it, so closing the dialog can hand it back. */
-let lastOutsideFocus = null;
-const inDialog = element => !!element?.closest?.("dialog, .application.dialog, .sc2-dialog");
-
-/** Remember which control opened a system dialog (the `renderDialogV2` hook, after theming). */
-export function rememberOpener(dialog) {
-  if (!dialog?.element?.classList?.contains("sc2-dialog") || dialog._sc2Opener !== undefined) return;
-  dialog._sc2Opener = lastOutsideFocus;
-}
-
-/**
- * When a system dialog closes, the keyboard goes back to the control that opened it if that control is still on the
- * page, and any hover help left up by the press is taken down (the `closeDialogV2` hook).
- */
-export function returnFocusToOpener(dialog) {
-  if (!dialog?.element?.classList?.contains("sc2-dialog")) return false;
-  globalThis.game?.tooltip?.deactivate?.();
-  const opener = dialog._sc2Opener;
-  if (!opener?.isConnected || opener.disabled) return false;
-  // After the close has finished moving focus, so the hand-back is the last word.
-  (globalThis.requestAnimationFrame ?? (run => run()))(() => {
-    if (opener.isConnected && !inDialog(globalThis.document?.activeElement)) opener.focus?.({ preventScroll: true });
-  });
-  return true;
-}
-
 export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", themeSystemDialog);
-  Hooks.on("renderDialogV2", rememberOpener);
-  Hooks.on("closeDialogV2", returnFocusToOpener);
   Hooks.on("closeDialogV2", recordAgreementsOnClose);
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   globalThis.document?.addEventListener?.(
@@ -295,13 +267,6 @@ export function installDialogThemeHooks() {
       app?.setPosition?.({ height: "auto" });
     },
     { capture: true }
-  );
-  globalThis.document?.addEventListener?.(
-    "focusin",
-    event => {
-      if (!inDialog(event.target)) lastOutsideFocus = event.target;
-    },
-    { capture: true, passive: true }
   );
 }
 

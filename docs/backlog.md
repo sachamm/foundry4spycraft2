@@ -97,13 +97,14 @@ Unclassified physical gear now blocks Gear completion; pending Possessions inste
 
 Feat Add and setup reminders now ask for the required feat or ammunition choice directly; cancelling keeps the reminder. Native Add offered only paid/granted Weapon Focus proficiencies, focused the choice and closed the browser after Save. Exhausted picks disappear under Qualified only, whose empty state explains the hidden matches; the full list disables Add with its reason. Bonus-slot navigation preserves its tree, changing sources resets the tree, and overspend navigation points to the newest feat’s Remove control. Unpaid proficiency reminders identify their exact checkbox; pistol/revolver search respects the recorded kind. All 4,983 Node tests and 341 browser tests passed (B-334/B-279/B-286/B-400/B-342/B-380; tree-filter part of B-387).
 
+Dialogs now share one focus-return handler, recording pointer openers even when Foundry does not focus their buttons. It restores replacement controls on the same card or row and stops repairing after the user moves on. Native cancellation returned to the skill, damage-card and active NPC Attack openers; contact removal focused the following row, and Wealth arrow keys kept their field. Item deletion chooses the adjacent visible row. Attribute overspending, purchase-time rank limits and rejected ranges mark affected controls and announce their reasons; corrected fields clear those markings. Focused checks passed 33 Node and 34 browser tests (B-284/B-341/B-340).
+
 ## P1: running the game
 
 ### Combat from the console
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
 
 ### Console structure and stability
 
@@ -144,7 +145,6 @@ Feat Add and setup reminders now ask for the required feat or ammunition choice 
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
 
 ## P2: polish
 

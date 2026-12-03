@@ -12,7 +12,7 @@ const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
 
 /** The Remove or Delete control last pressed: its row is gone (or going), so its place is not one to come back to. */
 let pressedDestructive = null;
-const destructive = element => /^(remove|delete)/i.test(element?.dataset?.action ?? "");
+const destructive = element => /^(remove|delete)|^itemDelete$/i.test(element?.dataset?.action ?? "");
 
 /** What counts as one list of rows on a sheet. */
 const GROUP = "ul, ol, tbody, fieldset";
@@ -139,6 +139,7 @@ export function restore(record, doc) {
         : null;
     const row = (sameList ? found : neighbour)?.closest?.("li, tr, fieldset, [data-item-id]") ?? null;
     const safe =
+      row?.querySelector?.('[data-action="itemEdit"]') ??
       row?.querySelector?.("input:not([type='hidden']), select, textarea") ??
       (list !== undefined ? app.querySelector(`[data-action="addRow"][data-list="${CSS.escape(list)}"]`) : null) ??
       // The matching Add of a Remove whose last row is gone ("removeLevel" hands on to "addLevel").
@@ -150,6 +151,7 @@ export function restore(record, doc) {
       app.querySelector(".window-content") ??
       app;
     if (!safe.matches("button, input, select, textarea, a[href], [tabindex]")) safe.tabIndex = -1;
+    safe.scrollIntoView?.({ block: "nearest" });
     return safe.focus({ preventScroll: true });
   }
   // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
@@ -171,7 +173,7 @@ export function installFocusReturn(doc = globalThis.document) {
     "focusin",
     event => {
       const element = event.target;
-      if (element && element !== doc.body && !inDialog(element)) lastOutside = describe(element) ?? lastOutside;
+      if (element && element !== doc.body && !inDialog(element)) lastOutside = describe(element);
     },
     true
   );
@@ -205,6 +207,15 @@ export function installFocusReturn(doc = globalThis.document) {
   const moveOn = () => (pressed = null);
   doc.addEventListener("pointerdown", moveOn, true);
   doc.addEventListener("keydown", moveOn, true);
+  // Foundry may prevent a pointer press from focusing its button before opening the dialog.
+  doc.addEventListener(
+    "pointerdown",
+    event => {
+      const control = event.target?.closest?.("button, [role='button'], a[data-action]");
+      if (!inDialog(event.target)) lastOutside = control ? describe(control) : null;
+    },
+    true
+  );
   doc.addEventListener(
     "click",
     event => {
@@ -212,7 +223,10 @@ export function installFocusReturn(doc = globalThis.document) {
       if (control && destructive(control)) pressedDestructive = { element: control, at: Date.now() };
       if (!control || inDialog(control)) return;
       const record = describe(control);
-      if (record) pressed = { record, at: Date.now(), windows: windowsOpened };
+      if (record) {
+        lastOutside = record;
+        pressed = { record, at: Date.now(), windows: windowsOpened };
+      }
     },
     true
   );
@@ -229,15 +243,14 @@ export function installFocusReturn(doc = globalThis.document) {
   Hooks.on("renderChatMessageHTML", afterRedraw);
   Hooks.on("updateCombat", afterRedraw);
   Hooks.on("renderDialogV2", (app, element, context, options) => {
-    if (options?.isFirstRender && lastOutside && !opened.has(app)) opened.set(app, lastOutside);
+    if (lastOutside && !opened.has(app)) opened.set(app, lastOutside);
   });
   Hooks.on("closeDialogV2", app => {
     const record = opened.get(app);
     opened.delete(app);
     // After the dialog's own close work and any redraw it set off.
-    setTimeout(() => requestAnimationFrame(() => restore(record, doc)), 0);
-    // A save the dialog started can redraw the sheet a little later, dropping the focus again.
-    setTimeout(() => restore(record, doc), 400);
+    // A save may redraw again after closing. A later click or key cancels these repairs.
+    laterUnlessMoved(doc, () => restore(record, doc), [16, 150, 400]);
   });
 }
 

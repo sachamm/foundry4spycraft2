@@ -100,20 +100,6 @@ test("a stock Confirm button takes the dialog's title; a named button or a long 
   assert.equal(nameMainButton(dialog("A title that runs on far too long to sit on a button", "Confirm")), "");
 });
 
-test("closing a system dialog hands the keyboard back to the control that opened it (B-248)", async () => {
-  const { returnFocusToOpener } = await import("../module/apps/dialog-theme.mjs");
-  let focused = 0;
-  const system = { contains: name => name === "sc2-dialog" };
-  const opener = { isConnected: true, focus: () => focused++ };
-  globalThis.document = { activeElement: null, createElement: () => ({}) };
-  assert.equal(returnFocusToOpener({ element: { classList: system }, _sc2Opener: opener }), true);
-  assert.equal(focused, 1);
-  // A control the redraw removed, or another module's dialog, is left alone.
-  assert.equal(returnFocusToOpener({ element: { classList: system }, _sc2Opener: { isConnected: false } }), false);
-  assert.equal(returnFocusToOpener({ element: { classList: { contains: () => false } }, _sc2Opener: opener }), false);
-  assert.equal(focused, 1);
-});
-
 test("an option dialog that answers null when closed gets a Cancel button; one with its own buttons does not (B-248)", async () => {
   const { withCancel } = await import("../module/apps/dialog-theme.mjs");
   assert.deepEqual(

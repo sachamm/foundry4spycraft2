@@ -285,6 +285,7 @@ const i18n = readFileSync(new URL("../../module/i18n.mjs", import.meta.url), "ut
 const inline = source =>
   source
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
+    .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
@@ -754,4 +755,84 @@ test("focus a redraw takes away lands on the same control in the new drawing, ne
       `<li data-item-id="a"><button data-action="reload">Reload</button></li><li data-item-id="b"><button data-action="reload">Reload</button></li>`;
   });
   await expect(page.locator('#sheet [data-item-id="b"] button')).toBeFocused();
+});
+
+test("attribute and rank errors mark their fields, speak once and clear after correction", async ({ page }) => {
+  await page.setContent(
+    '<div class="spycraft2 agent"><input name="system.abilities.str.base" /><input name="skillpts.athletics" /></div>'
+  );
+  await page.evaluate(async url => {
+    const { enhanceAgentSheet } = await import(url);
+    window.validateSheet = enhanceAgentSheet;
+    window.validationState = {};
+    window.validationContext = {
+      editMode: true,
+      skillLevel: 1,
+      system: {
+        todo: [{ order: 9, error: true, text: "Attribute budget exceeded." }],
+        skillPurchaseIssues: [{ level: 1, skill: "athletics", message: "Athletics exceeds its rank limit." }]
+      }
+    };
+    enhanceAgentSheet(document.querySelector(".agent"), window.validationContext, window.validationState);
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  await expect(page.locator('[name="system.abilities.str.base"]')).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator('[name="skillpts.athletics"]')).toHaveAttribute(
+    "aria-description",
+    "Athletics exceeds its rank limit."
+  );
+  await expect(page.locator("#sc2-announcements")).toContainText("Attribute budget exceeded.");
+  await page.evaluate(() => {
+    window.validationContext.system = { todo: [], skillPurchaseIssues: [] };
+    window.validateSheet(document.querySelector(".agent"), window.validationContext, window.validationState);
+  });
+  await expect(page.locator('[name="skillpts.athletics"]')).not.toHaveAttribute("aria-invalid");
+});
+
+test("a range refusal marks the number and speaks its reason, then accepts a corrected value", async ({ page }) => {
+  await page.setContent(
+    '<div class="spycraft2"><label>Wealth <input type="number" name="wealth" min="0" max="10" value="2" /></label><button>Next</button></div>'
+  );
+  await page.evaluate(async url => {
+    const { installNumberFieldHooks } = await import(url);
+    installNumberFieldHooks();
+  }, uiModuleUrl("module/apps/number-fields.mjs"));
+  const field = page.locator("[name=wealth]");
+  await field.fill("12");
+  await field.press("Tab");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#sc2-announcements")).toContainText("12 is outside 0 to 10");
+  await field.fill("3");
+  await field.press("Tab");
+  await expect(field).not.toHaveAttribute("aria-invalid");
+});
+
+test("a pointer opener supersedes an older card even when the press never focuses its button", async ({ page }) => {
+  await page.setContent(
+    '<div data-message-id="older"><button data-action="resolve">Older Resolve</button></div><div data-message-id="current"><button data-action="resolve">Current Resolve</button></div>'
+  );
+  await page.evaluate(async url => {
+    const hooks = new Map();
+    window.Hooks = {
+      on: (name, callback) => {
+        const list = hooks.get(name) ?? [];
+        list.push(callback);
+        hooks.set(name, list);
+      }
+    };
+    window.fireFocusHook = (name, ...args) => hooks.get(name)?.forEach(callback => callback(...args));
+    const { installFocusReturn } = await import(url);
+    installFocusReturn();
+    document.querySelector('[data-message-id="older"] button').focus();
+    const opener = document.querySelector('[data-message-id="current"] button');
+    opener.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document.body.insertAdjacentHTML("beforeend", "<dialog open><input /></dialog>");
+    window.focusDialog = {};
+    window.fireFocusHook("renderDialogV2", window.focusDialog, null, null, {});
+    document.querySelector("dialog input").focus();
+    document.querySelector("dialog").remove();
+    document.querySelector('[data-message-id="current"]').innerHTML =
+      '<button data-action="resolve">Current Resolve</button>';
+    window.fireFocusHook("closeDialogV2", window.focusDialog);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByRole("button", { name: "Current Resolve", exact: true })).toBeFocused();
 });

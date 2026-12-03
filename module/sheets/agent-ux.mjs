@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { conditionStampSpec } from "../rules/condition-stamps.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
@@ -431,6 +432,35 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  for (const field of element.querySelectorAll("[data-sc2-build-error]")) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-description");
+    delete field.dataset.sc2BuildError;
+  }
+  const errors = new Map();
+  const validationTasks = [
+    ...(context.system?.todo ?? []),
+    ...(context.system?.skillPurchaseIssues ?? [])
+      .filter(issue => issue.skill)
+      .map(issue => ({ error: true, skillLevel: issue.level, field: `skillpts.${issue.skill}`, text: issue.message }))
+  ];
+  for (const task of validationTasks) {
+    if (!task.error || (task.skillLevel && task.skillLevel !== context.skillLevel)) continue;
+    const fields = task.field
+      ? [...element.querySelectorAll(`[name="${CSS.escape(task.field)}"]`)]
+      : task.order === 9
+        ? [...element.querySelectorAll('[name^="system.abilities."][name$=".base"]')]
+        : [];
+    for (const field of fields) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-description", task.text);
+      field.dataset.sc2BuildError = "true";
+      errors.set(task.text, true);
+    }
+  }
+  const freshErrors = [...errors.keys()].filter(text => !state._validationMessages?.has(text));
+  state._validationMessages = new Set(errors.keys());
+  if (context.editMode && freshErrors.length) announce(freshErrors.slice(0, 3).join(" "));
   if (!element.dataset.sc2ColumnTab) {
     element.dataset.sc2ColumnTab = "true";
     element.addEventListener("keydown", event => {

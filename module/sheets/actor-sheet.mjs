@@ -3054,6 +3054,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (!item) return null;
     const type = item.type,
       id = item.id;
+    const order = [...this.element.querySelectorAll("[data-item-id]")]
+      .map(row => row.dataset.itemId)
+      .filter(other => this.actor.items.get(other)?.type === type);
+    const index = order.indexOf(id);
     const deleted = await removeSheetItem(item);
     // The confirm dialog took the focus and the row is gone: the keyboard goes to the next row of that kind, else to
     // the way to add one, rather than falling to the page.
@@ -3064,11 +3068,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!root?.isConnected || (active && active !== document.body && active.isConnected)) return;
         const drawn = selector =>
           [...root.querySelectorAll(selector)].find(element => element.getClientRects?.().length > 0);
-        const next = this.actor.items.find(other => other.type === type);
+        const neighbours = order.filter(other => other !== id && this.actor.items.has(other));
+        const nextId = neighbours[Math.min(Math.max(0, index), neighbours.length - 1)];
         const place =
-          (next ? drawn(`[data-item-id="${CSS.escape(next.id)}"] [data-action="itemEdit"]`) : null) ??
+          (nextId ? drawn(`[data-item-id="${CSS.escape(nextId)}"] [data-action="itemEdit"]`) : null) ??
           drawn(`[data-action="browse"][data-type="${CSS.escape(type)}"]:not([disabled])`) ??
           drawn(".tab.active [data-action='browse']:not([disabled]), .tab.active [data-action^='add']:not([disabled])");
+        place?.scrollIntoView?.({ block: "nearest" });
         place?.focus?.({ preventScroll: true });
       }, 150);
     return deleted;
@@ -3172,6 +3178,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         field.name.startsWith(`${key}.${Math.min(index, rows.length - 1)}.`)
       );
       const next = fields[0] ?? this.element?.querySelector?.(`[data-action="addRow"][data-list="${key}"]`);
+      next?.scrollIntoView?.({ block: "nearest" });
       next?.focus();
     }, [60, 400]);
   }
