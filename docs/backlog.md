@@ -238,9 +238,13 @@ Short passes in a running world. Delete a line when it has been seen working, or
   charge. A ready-made firearm Dud charged the GC once and changed the weapon state. A confirmed attack offered no
   further Confirm result (13e). Critical activation stopped when linked damage was rolled: printed p.62 requires the
   decision before the roll, correcting the old review's "until damage is applied" wording (13d).
-- From the 2026-11-22 live review: feat source default in the browser (24c).
+- Native incoming Defense showed Anticipate's opponent checkbox and added its recorded +3 dodge (13 to 16).
+  The GC Console's four combat references posted encounter, deviation, gas and surface results. A browser with
+  unused bonus-feat sources defaulted to Career/origin/other feat choice (24c).
 - Original code-council detail is needed for UX-02, UX-03, J8 and header buttons (CSS-01): these identifiers occur only here in this checkout.
-- Still untested live: coordinated multi-GC operation, touch devices, a screen reader, and Foundry's mobile layout. The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
+- Two native GC clients raced for one remaining GC die: exactly one payment callback ran and both clients converged
+  on zero. Broader multi-GC play, touch devices, a screen reader and Foundry's mobile layout still need live checks.
+  The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
 
 ## Closed on 2026-11-28, with notes
 
