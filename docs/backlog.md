@@ -53,7 +53,9 @@ native dialog (B-274/B-360/B-408/B-280). A cover request survived a separate pla
 both clients kept one GC question, and cancelling it updated both clients (B-281). The owning player readied an action from
 the sheet; the Console trigger kept token selection, displayed the held half action and notified that player. Alt+1 opened
 the readied agent's attack; spending its held action resumed the interrupted combatant without another charge
-(B-295/B-306/B-343/B-385; the token-selection part of B-389). Other live checks below remain outstanding.
+(B-295/B-306/B-343/B-385; the token-selection part of B-389). At 1366×768 the native Console kept Next turn visible
+while scrolling beyond Combat, its outer wrapper could not scroll, and an unavailable action remained keyboard reachable
+with its reason shown and its handler blocked (B-344/B-345). Other live checks below remain outstanding.
 
 A second pass the same day went back through the 43 parked rows: six became Done (B-050, B-258, B-261, B-265, B-266, B-269), one Dropped (B-213), and B-191 and B-156 were partly built. The rest stay parked because they need a design from Sacha, a running world, artwork, or a measurement; each note says which.
 
@@ -131,8 +133,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-344 | The popped-out Console has nested scroll areas that can push its sticky turn bar and Next turn off screen; it also opens over hostile tokens. | DS27-02, DS27-06, DS25-09, DS33-10, XG33-06, XG32-04 | S |
-| B-345 | Console controls use native `disabled` with reasons in tooltips only; the readied trigger text is tooltip-only | UX27-02, UX27-03, FV24-06 | S |
 
 ### Agent sheet, builder and browser
 

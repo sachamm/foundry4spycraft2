@@ -1155,6 +1155,23 @@ const makeCombat = list => {
   return fight;
 };
 
+test("Console placement opens beside the sidebar and repairs a position saved on a larger screen", async () => {
+  const { consoleWindowPosition } = await import("../module/apps/gc/console-view.mjs");
+  const viewport = { width: 1366, height: 768 };
+  const fresh = consoleWindowPosition(viewport, {}, 1066);
+  assert.equal(fresh.left + fresh.width, 1058);
+  assert.ok(fresh.top + fresh.height <= viewport.height);
+  const moved = consoleWindowPosition(viewport, { left: 2400, top: 1400, width: 640, height: 1000 }, 1066);
+  assert.ok(moved.left + moved.width <= viewport.width);
+  assert.ok(moved.top + moved.height <= viewport.height);
+  assert.deepEqual(consoleWindowPosition(viewport, { left: 40, top: 50, width: 480, height: 600 }, 1066), {
+    left: 40,
+    top: 50,
+    width: 480,
+    height: 600
+  });
+});
+
 test("triggered Ready becomes the Console's acting character, warns before loss and spends only the held half action", async () => {
   const turn = await import("../module/apps/gc/console-turn.mjs");
   const fight = makeCombat([

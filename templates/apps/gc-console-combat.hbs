@@ -82,7 +82,7 @@
           class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}} <span
           class="gc-row-count"><span aria-hidden="true">{{countValue}}</span><span class="sc2-visually-hidden">{{count}}</span></span></button></li>{{/each}}
     </ul>
-    {{#if combat.readied.length}}<p class="controls gc-readied">{{#each combat.readied}}<button type="button" data-action="triggerReadied" data-id="{{id}}" data-tooltip="{{hint}}">{{label}}</button>{{/each}}</p>{{/if}}
+    {{#if combat.readied.length}}<div class="gc-readied">{{#each combat.readied}}<p class="controls"><button type="button" data-action="triggerReadied" data-id="{{id}}" data-tooltip="{{hint}}">{{label}}</button></p>{{#if trigger}}<p class="gc-note">{{trigger}}</p>{{/if}}{{/each}}</div>{{/if}}
     {{#if combat.started}}
     <details class="gc-more">
       <summary>{{localize "SPYCRAFT.Console.InitiativeTools"}}</summary>

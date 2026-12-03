@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests",
   testMatch: [
+    "console-visibility.spec.mjs",
     "token-movement.spec.mjs",
     "agent-ux.spec.mjs",
     "sheet-scrolling.spec.mjs",

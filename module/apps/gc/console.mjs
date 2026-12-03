@@ -37,6 +37,9 @@ import {
   VIEWS,
   VIEW_SECTIONS,
   applyConsoleButtonTips,
+  pinConsoleTurnBar,
+  explainUnavailableControls,
+  consoleWindowPosition,
   consoleView,
   consoleSections,
   effectLabel,
@@ -183,7 +186,12 @@ export function hotbarTool(button) {
   );
   // A button that reads a field beside it (the quick Add) has nothing to read from the hotbar.
   if (button?.closest?.(".gc-quick-add")) return false;
-  return !!button?.dataset?.action && data.every(key => /^sc2|^search/.test(key)) && !button.disabled;
+  return (
+    !!button?.dataset?.action &&
+    data.every(key => /^sc2|^search/.test(key)) &&
+    !button.disabled &&
+    button.getAttribute?.("aria-disabled") !== "true"
+  );
 }
 
 /**
@@ -489,6 +497,8 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
   _onRender(context, options) {
     super._onRender(context, options);
     applyConsoleButtonTips(this.element);
+    pinConsoleTurnBar(this.element);
+    explainUnavailableControls(this.element);
     // A tooltip left up from before the redraw would sit over whatever is drawn in its place.
     globalThis.game?.tooltip?.deactivate?.();
     // A tool that needs nothing but its own press can be dragged to the hotbar, where it becomes a macro.
@@ -1279,8 +1289,15 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     const popout = (await instance.renderPopout()) ?? instance.popout;
     // A fresh window goes where this GC last left it.
     const kept = readSetting("gcConsolePosition", {});
-    if (opened && Number.isFinite(kept?.left) && Number.isFinite(kept?.top))
-      popout?.setPosition?.({ left: kept.left, top: kept.top, width: kept.width, height: kept.height });
+    const view = popout?.element?.ownerDocument?.defaultView ?? globalThis.window;
+    if (opened && view)
+      popout?.setPosition?.(
+        consoleWindowPosition(
+          { width: view.innerWidth, height: view.innerHeight },
+          kept,
+          view.document.querySelector("#sidebar")?.getBoundingClientRect?.().left
+        )
+      );
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();

@@ -156,6 +156,7 @@ export function readiedRows(combat) {
         trigger = combatant.flags.spycraft2.readied.trigger ?? "";
       return {
         id: combatant.id,
+        trigger,
         label: loc`Readied action triggered: ${name}`,
         hint: trigger
           ? loc`"${trigger}". ${name} acts now, dropping to the acting Count if that is lower. Leaves an Undo note.`
