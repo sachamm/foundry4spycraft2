@@ -119,6 +119,8 @@ Native card verification covered GC boost Undo restoring both the result and poo
 
 Native two-client First Aid verified a medic treating another player's agent through GC Allow. The medic could not directly write the patient; healing and the card's patient mark were correct after approval. A player without Query users received the explicit permission remedy (RW-404–RW-408).
 
+Native vehicle checks deployed catalog statistics, assigned a driver, tracked travel and refueling, and opened the control-check dialog. A chase between two vehicle actors completed a full round and consumed fuel. Seduction, infiltration and hacking each completed strategy selection, opposed results, advantages and the next round through native dialogs. Advanced combinations remain outside this smoke pass.
+
 ## P1: running the game
 
 ### Combat from the console
@@ -231,8 +233,7 @@ Short passes in a running world. Delete a line when it has been seen working, or
   result" after a confirmed result (13e); feat source default in the browser (24c); a wall-blocked drag showing a valid ruler (41).
 - From the code council: UX-02, UX-03, J8, header buttons (CSS-01).
 - From this council: Threat Level packages; canvas drag and the token HUD.
-- Still untested live in any review: vehicles, chases with vehicles, social and intrusion subsystems, more than one GC
-  by design, touch devices, a screen reader, Foundry's mobile layout.
+- Still untested live: coordinated multi-GC operation, touch devices, a screen reader, and Foundry's mobile layout. The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
 
 ## Closed on 2026-11-28, with notes
 
