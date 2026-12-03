@@ -113,6 +113,8 @@ NPC Damage saves and applied hazard saves now link their Undo notes to their ori
 
 Native follow-up verified Mission draft keep/load/delete, team-check roll buttons, docked Console scroll retention (350 px before and after), and Joint Action ordering for its one round and restoration afterward. Native UI verified eight agent/NPC tooltip controls and four card kinds, NPC breakdown privacy on a player client, saved light themes, the hidden player clock, Alt+C and the minimized NPC title. This exposed missing NPC save breakdowns and missing graded-NPC Play save buttons; both are now provided with prepared totals and appropriate base labels. Focused tests passed 33 checks (B-255/B-030/B-050/B-191/B-258 and related live checks).
 
+The native one-GC lifecycle now verifies Start mission advancing an injury once, Begin session creating the correct GC pool, Next scene and End mission counting the played scenes, and the character-sheet XP settlement recording 100 XP while refusing a repeat. The GC spend dialog also showed its cost before cancellation. All 348 browser tests passed with the NPC save controls.
+
 ## P1: running the game
 
 ### Combat from the console
@@ -208,13 +210,13 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Remaining checks from the parked rows: the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the blast dialog; injury healing moving on at Start mission; Decline the critical hit under Bloodbath and its Undo. (B-266, B-265, B-258, B-263)
+- Remaining checks from the parked rows: the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the blast dialog; Decline the critical hit under Bloodbath and its Undo. (B-266, B-265, B-258, B-263)
 - Council of 2026-11-28, layout pass: as a player with the chat log hidden, attack and check that "Your card is
   waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E as a
   player; the GC Console with Combat first in the docked sidebar and the window; the Play tab's Your turn at
   1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
-  closing, the main button's name, and the Spend dice cost line. (B-248, B-042)
+  closing, the main button's name, (B-248).
 - Undo of a GC boost on an NPC's card, the GC ruling from a card's right-click menu, and Show the card on an Undo
   note. (B-037, B-246)
 - The five from the old to-do file: First Aid on another
@@ -228,9 +230,7 @@ Short passes in a running world. Delete a line when it has been seen working, or
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
   result" after a confirmed result (13e); feat source default in the browser (24c); a wall-blocked drag showing a valid ruler (41).
 - From the code council: UX-02, UX-03, J8, header buttons (CSS-01).
-- From this council: Threat Level packages; agent XP
-  settlement after a mission; canvas drag and the token HUD; Begin session,
-  Next scene and End mission in a one-GC world, since four GCs shared this one.
+- From this council: Threat Level packages; canvas drag and the token HUD.
 - Still untested live in any review: vehicles, chases with vehicles, social and intrusion subsystems, more than one GC
   by design, touch devices, a screen reader, Foundry's mobile layout.
 
