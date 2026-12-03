@@ -39,6 +39,61 @@ const makeActor = (system, flags = {}) => {
   return actor;
 };
 
+test("Undo marks only the linked save for the restored character and preserves its consumed result", async () => {
+  const keptMessages = game.messages;
+  const keptCombats = game.combats;
+  const keptFromUuid = globalThis.fromUuid;
+  const actor = makeActor({ damageTrack: { accumulated: 0 } });
+  const before = snapshot(actor);
+  actor.system.damageTrack.accumulated = 8;
+  const entry = undoEntry(actor, before, snapshot(actor));
+  const cards = new Map(
+    ["save", "other"].map(id => [
+      id,
+      {
+        id,
+        isAuthor: true,
+        flags: { spycraft2: { actorUuid: id === "save" ? actor.uuid : "Actor.other", hazardSave: { resolved: true } } },
+        async update(patch) {
+          this.flags.spycraft2.resultUndone = patch["flags.spycraft2.resultUndone"];
+        }
+      }
+    ])
+  );
+  try {
+    game.combats = [];
+    game.messages = cards;
+    globalThis.fromUuid = async () => actor;
+    const note = {
+      id: "undo-save",
+      flags: {
+        spycraft2: {
+          undo: {
+            entries: [entry],
+            resultCards: [
+              { messageId: "save", actorUuid: actor.uuid },
+              { messageId: "other", actorUuid: actor.uuid }
+            ]
+          }
+        }
+      },
+      async update() {
+        this.flags.spycraft2.undo.done = true;
+      }
+    };
+    await applyUndo(note);
+    assert.equal(actor.system.damageTrack.accumulated, 0);
+    assert.equal(cards.get("save").flags.spycraft2.resultUndone, true);
+    assert.equal(cards.get("save").flags.spycraft2.hazardSave.resolved, true);
+    assert.equal(cards.get("other").flags.spycraft2.resultUndone, undefined);
+    assert.equal(await applyUndo(note), null);
+  } finally {
+    game.messages = keptMessages;
+    game.combats = keptCombats;
+    globalThis.fromUuid = keptFromUuid;
+  }
+});
+
 test("only what a step changed is kept, with arrays and null as whole values", () => {
   assert.deepEqual(flatten({ a: { b: 1, c: [1, 2], d: null }, e: "x" }), {
     "a.b": 1,

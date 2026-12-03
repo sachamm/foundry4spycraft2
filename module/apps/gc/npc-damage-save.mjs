@@ -226,7 +226,7 @@ export async function npcDamageSave(actor, input = null) {
       forced > 0 && result.total >= result.dc
         ? ` ${loc`The critical hit made ${forced} save(s) fail automatically.`}`
         : "";
-  await roll.toMessage({
+  const saveCard = await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
     flags: {
       spycraft2: {
@@ -259,6 +259,7 @@ export async function npcDamageSave(actor, input = null) {
   }
   return {
     ...result,
+    ...(saveCard?.id ? { saveMessageId: saveCard.id } : {}),
     damage: Number(input.damage),
     ...(resistance ? { resistance } : {}),
     ...(typedResistance ? { typedResistance } : {})

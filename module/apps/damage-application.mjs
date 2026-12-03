@@ -2198,12 +2198,16 @@ export async function applyDamage(message, options = {}) {
     if (!failed) {
       await finishDamageApplication(application, true, {
         undoEntry: entry,
-        label: appliedLabel
+        label: appliedLabel,
+        ...(result?.saveMessageId ? { resultCards: [{ messageId: result.saveMessageId, actorUuid: target.uuid }] } : {})
       });
       completed = true;
       if (entry)
         await postUndo(appliedLabel, [entry], {
           damageCard: { messageId: message.id, targetUuid: target.uuid, entryId },
+          ...(result?.saveMessageId
+            ? { resultCards: [{ messageId: result.saveMessageId, actorUuid: target.uuid }] }
+            : {}),
           ...(pendingSave && reportCard?.id ? { closeSaves: [reportCard.id] } : {}),
           damageApplicationUndo: damageApplicationUndo(application)
         });
@@ -2893,6 +2897,7 @@ export async function reviewTargetDamageDialog(message) {
   if (input.decision === "keep" && row.undoEntry)
     return postUndo(row.label ?? loc`Reviewed damage application`, [row.undoEntry], {
       damageCard: { messageId: message.id, targetUuid: actor.uuid },
+      resultCards: row.resultCards,
       damageApplicationUndo: { actorUuid: actor.uuid, key, attempt: row.attempt }
     });
   return true;

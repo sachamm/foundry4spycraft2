@@ -771,62 +771,67 @@ export async function resolveHazardSave(actor, message) {
   save = check.hazardSave;
   succeeded = check.successConfirmed;
   // Undo restores effects while the original outcome stays consumed; retry never rolls secondary dice anew.
-  return withUndo([actor], loc`${save.label || loc`Save result`}: ${actor.name}`, async () => {
-    if (hazardSaveResolvers.has(save.kind))
-      await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);
-    else if (save.kind === "contagion") await resolveContagionSave(actor, message, save, succeeded);
-    else if (save.kind === "fire") {
-      if (succeeded) await post(actor, [loc`The save succeeds: the character does not catch fire.`]);
-      else {
-        if (save.fireSourceId) readFireSource(hazardState(actor.system), save.fireSourceId);
-        await writeHazards(
-          actor,
-          ignitePlan(hazardState(actor.system), {
-            damage: save.damage,
-            ap: save.ap,
-            worldTime: now(),
-            sourceId: save.fireSourceId
-          })
-        );
+  return withUndo(
+    [actor],
+    loc`${save.label || loc`Save result`}: ${actor.name}`,
+    async () => {
+      if (hazardSaveResolvers.has(save.kind))
+        await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);
+      else if (save.kind === "contagion") await resolveContagionSave(actor, message, save, succeeded);
+      else if (save.kind === "fire") {
+        if (succeeded) await post(actor, [loc`The save succeeds: the character does not catch fire.`]);
+        else {
+          if (save.fireSourceId) readFireSource(hazardState(actor.system), save.fireSourceId);
+          await writeHazards(
+            actor,
+            ignitePlan(hazardState(actor.system), {
+              damage: save.damage,
+              ap: save.ap,
+              worldTime: now(),
+              sourceId: save.fireSourceId
+            })
+          );
+          await post(actor, [
+            loc`The save fails: the character is on fire and takes ${save.damage} fire damage as each round begins.`
+          ]);
+        }
+      } else if (save.kind === "coverFire") {
+        const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
+        if (
+          outcome.failed &&
+          ![...(actor.effects ?? [])].some(effect => effect.flags?.spycraft2?.coverFire === message.uuid)
+        ) {
+          await actor.createEmbeddedDocuments("ActiveEffect", [
+            {
+              name: loc`Cover Fire: −4 attack and skill checks`,
+              img: "icons/svg/downgrade.svg",
+              statuses: [],
+              duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: "turnStart" },
+              flags: { spycraft2: { coverFire: message.uuid, timed: true } }
+            }
+          ]);
+        }
         await post(actor, [
-          loc`The save fails: the character is on fire and takes ${save.damage} fire damage as each round begins.`
+          !outcome.failed
+            ? loc`Cover Fire: the save succeeds; no penalty.`
+            : outcome.finalAttack
+              ? loc`Cover Fire: the save fails by 5 or more. –4 to attack and skill checks for a round, and ${esc(save.attackerName ?? loc`the attacker`)} may spend an action die on a final attack.`
+              : loc`Cover Fire: the save fails. –4 to attack and skill checks for a round.`
         ]);
+      } else if (save.kind === "scar") {
+        const state = hazardState(actor.system);
+        if (save.fireSourceId) await markFireSourceScarring(actor, save);
+        else if (state.fire) await writeHazards(actor, scarChecked(state));
+        if (succeeded) await post(actor, [loc`The save succeeds: no scarring.`]);
+        else {
+          const result = await sufferAttributeLoss(actor, { ability: "cha", permanent: "all" }, 1, loc`Fire scarring`);
+          await post(actor, [loc`The save fails: scarring.`, ...result.lines]);
+        }
       }
-    } else if (save.kind === "coverFire") {
-      const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
-      if (
-        outcome.failed &&
-        ![...(actor.effects ?? [])].some(effect => effect.flags?.spycraft2?.coverFire === message.uuid)
-      ) {
-        await actor.createEmbeddedDocuments("ActiveEffect", [
-          {
-            name: loc`Cover Fire: −4 attack and skill checks`,
-            img: "icons/svg/downgrade.svg",
-            statuses: [],
-            duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: "turnStart" },
-            flags: { spycraft2: { coverFire: message.uuid, timed: true } }
-          }
-        ]);
-      }
-      await post(actor, [
-        !outcome.failed
-          ? loc`Cover Fire: the save succeeds; no penalty.`
-          : outcome.finalAttack
-            ? loc`Cover Fire: the save fails by 5 or more. –4 to attack and skill checks for a round, and ${esc(save.attackerName ?? loc`the attacker`)} may spend an action die on a final attack.`
-            : loc`Cover Fire: the save fails. –4 to attack and skill checks for a round.`
-      ]);
-    } else if (save.kind === "scar") {
-      const state = hazardState(actor.system);
-      if (save.fireSourceId) await markFireSourceScarring(actor, save);
-      else if (state.fire) await writeHazards(actor, scarChecked(state));
-      if (succeeded) await post(actor, [loc`The save succeeds: no scarring.`]);
-      else {
-        const result = await sufferAttributeLoss(actor, { ability: "cha", permanent: "all" }, 1, loc`Fire scarring`);
-        await post(actor, [loc`The save fails: scarring.`, ...result.lines]);
-      }
-    }
-    return finishHazardResolution(actor, message, lease);
-  });
+      return finishHazardResolution(actor, message, lease);
+    },
+    { resultCards: [{ messageId: message.id, actorUuid: actor.uuid }] }
+  );
 }
 
 rollPipeline.register({

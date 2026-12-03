@@ -109,6 +109,8 @@ Dead or destroyed targets now clear stale damage/attack steps and End-turn warni
 
 All remaining update deletions now use `deletionEntry`, migrated in resource/service, character-document, gear/class-app and combat/clock families. Legacy fallback results remain equal; the 4,989-test Node suite passed after the document migration, followed by 247 gear/class tests and 242 combat/clock tests. An AST guard prevents new deprecated update keys, and native Foundry verified whole-counter and nested-field deletion without changing unrelated values (FV1-09).
 
+NPC Damage saves and applied hazard saves now link their Undo notes to their original result cards. Undo visibly marks those cards while retaining the original roll and consumed hazard outcome. Damage-application recovery also retains the save link. Native Foundry verified NPC restoration, hazard restoration and refusal to replay a consumed hazard; 250 focused Node tests passed. B-407 retains only its sheet-line reproduction question.
+
 ## P1: running the game
 
 ### Combat from the console
@@ -168,7 +170,7 @@ All remaining update deletions now use `deletionEntry`, migrated in resource/ser
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
-| B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
+| B-407 | A damage line on one character's sheet names the other party (exact line/reproduction requested). Save-card Undo marking is fixed; Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
 
 ### Strings
 

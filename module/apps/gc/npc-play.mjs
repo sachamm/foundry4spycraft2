@@ -574,7 +574,14 @@ export async function npcDamageSaveWithUndo(actor, input = null) {
     input = await askNpcDamageSaveInput(actor);
     if (!input) return null;
   }
-  return withUndo([actor], loc`Damage save: ${actor?.name ?? ""}`, () => npcDamageSave(actor, input));
+  return withUndo(
+    [actor],
+    loc`Damage save: ${actor?.name ?? ""}`,
+    () => npcDamageSave(actor, input),
+    result => ({
+      resultCards: result?.saveMessageId ? [{ messageId: result.saveMessageId, actorUuid: actor.uuid }] : []
+    })
+  );
 }
 
 export async function resetDamageTrack(actor, { heal = null } = {}) {
