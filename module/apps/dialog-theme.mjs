@@ -130,14 +130,28 @@ export function addCancelButton(dialog) {
 export function enterFromSelect(element) {
   if (!element?.addEventListener || element.dataset.sc2EnterSelect) return;
   element.dataset.sc2EnterSelect = "true";
-  let changedAt = 0;
+  let changedAt = 0,
+    answered = 0;
+  element.addEventListener(
+    "click",
+    event => {
+      const button = event.target?.closest?.("button");
+      if (button?.dataset?.action || button?.type === "submit") answered++;
+    },
+    true
+  );
   element.addEventListener("change", event => event.target?.tagName === "SELECT" && (changedAt = Date.now()), true);
   element.addEventListener("keydown", event => {
     const select = event.target;
+    if (event.key === "Escape") {
+      answered++;
+      return;
+    }
     if (event.key !== "Enter" || select?.tagName !== "SELECT" || event.altKey || event.ctrlKey || event.metaKey) return;
     const pressedAt = Date.now();
+    const answerAtPress = answered;
     setTimeout(() => {
-      if (changedAt >= pressedAt - 50) return;
+      if (element.isConnected === false || answered !== answerAtPress || changedAt >= pressedAt - 50) return;
       element.querySelector('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')?.click();
     }, 50);
   });
