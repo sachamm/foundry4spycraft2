@@ -227,15 +227,18 @@ Do these when touching the area. The council's conditions still apply: equality 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
 - Native verification closed the old to-do checks: an owning player's Fortitude button opened its Save dialog and cancellation returned focus; a blast drew grid-aligned rings and defaulted the actor beyond a wall to blocked and unticked. (RW-404 to RW-408)
-- Still needing a bounded native check: the combat sweep's new sheet links and dialogs, the ready-made critical effects,
+- Still needing a bounded native check: the combat sweep's new sheet links and dialogs,
   and each new chat button of the main-loop work. Native Apply-save checks consumed all 17 supported kinds, including
   contagion recovery, fire/acid tracking, cover-fire penalties, scarring, bang/flash, explosive saves, vacuum, typed injury,
   survival, Stand Off, Coup de Grace, Ready cancellation, massive damage and stress thresholds. Applied cards no longer
   offered Apply. The earned grapple benefit chooser opened and cancelled correctly. Native checks also opened the NPC Anticipate opponent/result dialog, reloaded
   firearms from both agent and NPC rows, saved the weapon's loaded-shot field with spare shots visible, and saved
   stress and subdual through a special NPC's fields. (RW-290, RW-349)
-- From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
-  result" after a confirmed result (13e); feat source default in the browser (24c).
+- Native critical checks cancelled and retried activation without spending, then approved one wounds preset with one
+  charge. A ready-made firearm Dud charged the GC once and changed the weapon state. A confirmed attack offered no
+  further Confirm result (13e). Critical activation stopped when linked damage was rolled: printed p.62 requires the
+  decision before the roll, correcting the old review's "until damage is applied" wording (13d).
+- From the 2026-11-22 live review: feat source default in the browser (24c).
 - Original code-council detail is needed for UX-02, UX-03, J8 and header buttons (CSS-01): these identifiers occur only here in this checkout.
 - Still untested live: coordinated multi-GC operation, touch devices, a screen reader, and Foundry's mobile layout. The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
 
