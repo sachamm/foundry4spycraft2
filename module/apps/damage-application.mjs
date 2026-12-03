@@ -2719,6 +2719,7 @@ rollPipeline.register({
       if (game.user?.isGM)
         controls.push({
           label: loc`Damage the cover first`,
+          gcStep: true,
           hint: loc`Cover: ${attack.coverAwaiting.criticalName || loc`unrecorded cover`}. Protecting ${attack.attackResolution?.targetName || loc`the target`}: settle the cover's save, then apply what gets through.`,
           emphasis: "primary",
           run: () => resolveAttack(attackMessage)

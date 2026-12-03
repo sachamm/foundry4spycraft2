@@ -281,6 +281,8 @@ core("criticalControl", 9130, ctx => {
     message,
     periods: actor.usagePeriods
   });
+  // A miss is activated by the other side: on a player's card that is the GC's step.
+  if (!check.threatConfirmed && controls[0]) controls[0].gcStep = true;
   if (funding) {
     controls[0].disabled = funding;
     delete controls[0].emphasis;
