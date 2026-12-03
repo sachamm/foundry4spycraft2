@@ -1051,12 +1051,16 @@ export const ActorOutcomes = Base =>
           ${check.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="criticalInjuryConfirmed" data-sc2-choice /> ${loc`The custom effect inflicts a critical injury`}</label><p class="hint">${loc`Ready-made injury effects apply campaign costs automatically; use this box for a custom injury effect.`}</p>` : ""}
         <label><input data-sc2-agreed type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
         ${message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}
-        <details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
+        ${
+          check.errorConfirmed
+            ? `<details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
         <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && this.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${payers.map(a => `<option value="${a.id}"${a.uuid === preferredPayerUuid ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
         <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
         <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
         <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>
-        </details>
+        </details>`
+            : ""
+        }
         <details><summary>${loc`Pay from bonus dice or several wallets`}</summary>
         <label>${loc`Funding from the paying character`} <select name="funding"><option value="">${loc`Ordinary action dice / GC action dice`}</option>${threatPoolOptions}</select></label>
         <label>${loc`Shaken surcharge funding`} <select name="feeFunding"><option value="same">${loc`Base source if unrestricted, otherwise ordinary dice`}</option><option value="">${loc`Paying character's ordinary dice`}</option>${poolOptions}</select></label>
@@ -1078,7 +1082,12 @@ export const ActorOutcomes = Base =>
           .join("")}</details>
         <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and class abilities that change a critical's cost are applied automatically. Jinx lowers the paying opponent's cost by 1 (minimum 0) and uses their own session allowance. A Shaken payer adds the surcharge after that, even if the cost reaches 0; surcharge dice are not rolled. The GC can pay from other players' characters or from the GC action dice. Apply the recorded effect at the table.`}</p></details></div>`
         });
-        if (!input) return null;
+        if (!input) {
+          globalThis.ui?.notifications?.info?.(
+            loc`No critical activated. The card remains open; no action dice were spent.`
+          );
+          return null;
+        }
         input.splitFunding = splitFrom(input);
       }
       try {

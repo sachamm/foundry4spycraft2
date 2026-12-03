@@ -63,7 +63,8 @@ import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "
 /** The viewer rolled this check (or is the GC) and it carries a result. */
 const ownsResult = ({ message, check, user }) => Number.isFinite(check.rawTotal) && (message.isAuthor || user.isGM);
 /** Damage that has been applied is settled: boosting or confirming it any further would change nothing. */
-const settledDamage = check => check.checkKind === "damage" && appliedDamageEntries(check).length > 0;
+const settledDamage = check =>
+  check.checkKind === "damage" && (appliedDamageEntries(check).length > 0 || !!check.coverDamageFrozen);
 const open = ctx => ownsResult(ctx) && !ctx.check.resolved && !ctx.check.npcDefensePending && !settledDamage(ctx.check);
 const resolved = ctx => ownsResult(ctx) && !!ctx.check.resolved && !ctx.check.npcDefensePending;
 const card = (label, run, emphasis) => [{ label, run, placement: "card", ...(emphasis ? { emphasis } : {}) }];
@@ -388,7 +389,15 @@ const coverReviewOpen = check => {
 
 core("finishControl", 9180, ctx => {
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
-  if (!open(ctx) || awaitingAttackResolution(ctx.check) || coverReviewOpen(ctx.check)) return null;
+  if (
+    !ownsResult(ctx) ||
+    ctx.check.resolved ||
+    ctx.check.npcDefensePending ||
+    (ctx.check.checkKind === "damage" && appliedDamageEntries(ctx.check).length) ||
+    awaitingAttackResolution(ctx.check) ||
+    coverReviewOpen(ctx.check)
+  )
+    return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.

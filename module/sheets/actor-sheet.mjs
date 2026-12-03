@@ -531,6 +531,20 @@ function aimUnavailable(actor, combat, cost = "half") {
 /** Lapsed readied actions whose player has been told at the Attack button, by fight, character and round. */
 const lapseTold = new Set();
 
+/** Keep Foundry's deletion callback and document guards, with explicit action names on the sheet's question. */
+function removeSheetItem(item) {
+  if (!item) return null;
+  const weapon = item.type === "weapon";
+  return item.deleteDialog({
+    classes: ["spycraft2", "sc2-dialog"],
+    window: { title: loc`Remove ${item.name}` },
+    content: `<p>${foundry.utils.escapeHTML(loc`Remove ${item.name} from this character?`)}</p>`,
+    yes: { label: weapon ? loc`Remove weapon` : loc`Remove item`, default: false },
+    no: { label: weapon ? loc`Keep weapon` : loc`Keep item`, default: true },
+    rejectClose: false
+  });
+}
+
 /** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
 function settledCue(actor, meters) {
   if (!meters.some(meter => meter.pending)) return meters;
@@ -2961,7 +2975,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (!item) return null;
     const type = item.type,
       id = item.id;
-    const deleted = await item.deleteDialog();
+    const deleted = await removeSheetItem(item);
     // The confirm dialog took the focus and the row is gone: the keyboard goes to the next row of that kind, else to
     // the way to add one, rather than falling to the page.
     if (deleted && !this.actor.items.get(id))
@@ -3681,7 +3695,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     return this._item(target)?.sheet.render(true);
   }
   static #onItemDelete(event, target) {
-    return this._item(target)?.deleteDialog();
+    return removeSheetItem(this._item(target));
   }
 }
 

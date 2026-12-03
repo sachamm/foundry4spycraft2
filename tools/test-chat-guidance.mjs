@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { checkGuidance as guidance } from "../module/rolls/chat-guidance.mjs";
 const checkGuidance = check => guidance({ checkKind: "skill", ...check });
 
+test("a completed cover result replaces the damage-rolled headline with what can reach the target", () => {
+  const damage = { checkKind: "damage", rawTotal: 12, coverDamageFrozen: "review" };
+  assert.equal(guidance(damage, { afterCover: 0 }).title, "Cover held");
+  assert.match(guidance(damage, { afterCover: 0 }).note, /No damage reaches/);
+  assert.equal(guidance(damage, { afterCover: 5 }).title, "5 damage after cover");
+});
+
 test("guidance never converts a high die or a threat into a confirmed success", () => {
   for (const extra of [{}, { threatConfirmed: true }, { errorConfirmed: true }]) {
     const result = checkGuidance({ rawTotal: 30, checkKind: "attack", ...extra });

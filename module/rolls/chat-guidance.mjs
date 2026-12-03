@@ -1,10 +1,10 @@
 import { loc } from "../i18n.mjs";
 import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
-import { coverRequestPending } from "../rules/cover-interception.mjs";
+import { coverRequestPending, coveredAttackOutcome } from "../rules/cover-interception.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
-export function checkGuidance(check) {
+export function checkGuidance(check, { afterCover } = {}) {
   if (check?.coverFire)
     return {
       title: check.coverFire.saveResolved
@@ -39,6 +39,15 @@ export function checkGuidance(check) {
     };
   if (check.checkKind === "damage") {
     const applied = appliedDamageEntries(check).length;
+    if (!applied && Number.isFinite(afterCover))
+      return {
+        tone: afterCover === 0 ? "neutral" : "pending",
+        title: afterCover === 0 ? loc`Cover held` : loc`${afterCover} damage after cover`,
+        note:
+          afterCover === 0
+            ? loc`The cover stopped this shot. No damage reaches the protected target.`
+            : loc`Apply only the damage remaining after the cover's save.`
+      };
     return applied
       ? {
           tone: "neutral",
@@ -110,9 +119,21 @@ export function renderCheckGuidance(message, check, html, user) {
   if (message.isContentVisible === false || (message.blind && !user.isGM)) return;
   const manages = message.isAuthor || user.isGM;
   if (!manages && !check.criticalActivation) return;
+  let afterCover;
+  if (check.checkKind === "damage" && check.sourceAttack?.uuid)
+    try {
+      const attack = globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2;
+      if (attack?.coverInterception?.state === "complete")
+        afterCover =
+          coveredAttackOutcome(attack.coverInterception.record, {
+            defense: attack.attackResolution.defense
+          }).damage.find(row => row.damageUuid === message.uuid)?.amount ?? 0;
+    } catch {
+      /* An incomplete review keeps its existing waiting guidance. */
+    }
   // Onlookers see the chosen public effect, without the roller's private comparisons or modifiers.
   const guidance = manages
-    ? checkGuidance(check)
+    ? checkGuidance(check, { afterCover })
     : {
         title: outcomeLabel(check, check.criticalFailure ? "criticalFailure" : "criticalSuccess"),
         tone: check.criticalFailure ? "bad" : "good",

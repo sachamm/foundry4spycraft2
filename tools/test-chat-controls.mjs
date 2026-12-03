@@ -860,6 +860,12 @@ test("Open my character sheet takes the assigned character, else the only agent 
   assert.equal(myCharacter({ isGM: true }, [vector]), null, "a GC owns every agent");
 });
 
+test("damage frozen for a cover save offers no stale boost, reroll or confirmation", () => {
+  actor = makeActor();
+  const shown = labels(message({ checkKind: "damage", coverDamageFrozen: "cover-review", effectiveTotal: 12 }));
+  assert.ok(!shown.some(label => /Spend action dice|Generous|Confirm result|Re-roll/.test(label)), shown.join("; "));
+});
+
 test("a miss settled against a hidden Defense ends the player's boosting, with the reason shown", () => {
   actor = makeActor();
   const resolution = { hit: false, defenseHidden: true, targetUuid: "Actor.npc", defense: 18 };

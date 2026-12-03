@@ -6,6 +6,8 @@
  */
 import { loc } from "../i18n.mjs";
 import { resolutionGuide } from "../apps/resolution-guide.mjs";
+import { outcomeLabel } from "../rules/outcome-labels.mjs";
+import { spendProfile } from "../rules/gc/npc-state.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
 
@@ -110,6 +112,14 @@ export function compactChatCard(message, html) {
   }
   if (!content || content.querySelector(":scope > .sc2-card-details")) return;
   const doc = content.ownerDocument;
+  const primary = [...html.querySelectorAll("button.sc2-primary-action")];
+  if (primary.length) {
+    const leading = doc.createElement("div");
+    leading.className = "spycraft2 roll-controls sc2-leading-controls";
+    leading.append(...primary);
+    content.append(leading);
+    for (const row of html.querySelectorAll(".roll-controls")) if (!row.children.length) row.remove();
+  }
   const details = doc.createElement("details");
   details.className = "spycraft2 sc2-card-details";
   const summary = doc.createElement("summary");
@@ -118,21 +128,33 @@ export function compactChatCard(message, html) {
   body.className = "sc2-card-notes";
   const flavor = html.querySelector(".message-header .flavor-text");
   const notes = flavor ? takeFlavorNotes(flavor, body) : 0;
-  // An error, threat or critical stays in sight on the header line, and a card with one opens its Details.
-  const marks = [...body.querySelectorAll(".spycraft2-error, .spycraft2-threat, strong")].filter(mark =>
-    /error|threat|critical/i.test(mark.textContent)
-  );
+  const actor = speakerActor(message);
+  let threatAllowed = check.actionDiceAllowed !== false;
+  if (actor?.type === "npc" && actor.isOwner) {
+    try {
+      const profile = spendProfile(actor);
+      threatAllowed &&=
+        profile.type === "special" || (check.checkKind === "attack" ? profile.treacherous : profile.prodigy);
+    } catch {
+      /* An incomplete NPC keeps its existing public notes. */
+    }
+  }
+  // Keep outcome words in sight; the full explanation remains in closed Details, including on an error.
+  const marks = check.criticalFailure
+    ? [{ label: outcomeLabel(check, "criticalFailure"), bad: true }]
+    : check.criticalSuccess
+      ? [{ label: outcomeLabel(check, "criticalSuccess"), bad: false }]
+      : [
+          ...(body.querySelector(".spycraft2-error") ? [{ label: loc`Error`, bad: true }] : []),
+          ...(body.querySelector(".spycraft2-threat") && threatAllowed ? [{ label: loc`Threat`, bad: false }] : [])
+        ];
   if (flavor && marks.length && !flavor.querySelector(".sc2-card-mark")) {
-    for (const mark of marks.slice(0, 2)) {
-      const badge = doc.createElement("b"),
-        bad = mark.classList.contains("spycraft2-error") || /error|failure|miss/i.test(mark.textContent);
+    for (const { label, bad } of marks) {
+      const badge = doc.createElement("b");
       badge.className = `sc2-card-mark ${bad ? "spycraft2-error" : "spycraft2-threat"}`;
-      badge.textContent = mark.textContent.replace(/\.$/, "");
+      badge.textContent = label;
       flavor.append(doc.createTextNode(" "), badge);
     }
-    // The same test that makes the stamp red opens Details, so a critical miss is explained as well.
-    if (marks.some(mark => mark.classList.contains("spycraft2-error") || /error|failure|miss/i.test(mark.textContent)))
-      details.open = true;
   }
   details.append(summary, body);
   const guide = doc.createElement("div");
