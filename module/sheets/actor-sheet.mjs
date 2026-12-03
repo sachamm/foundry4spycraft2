@@ -8,11 +8,17 @@ import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
+import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
+import { focusGroupRows } from "./focus-rows.mjs";
+import { canApprove, approvalHistory } from "../approvals.mjs";
+import { abilityCounterRows, refreshCounterDay } from "./ability-counter-rows.mjs";
+import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
+import { itemPages, classAbilityPages } from "../rules/references.mjs";
 import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
 import {
@@ -595,6 +601,9 @@ function settledCue(actor, meters) {
 }
 
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
+  refreshForClock() {
+    return refreshCounterDay(this);
+  }
   /** Career level whose skill points are being edited on the Skills tab. */
   _skillLevel = null;
 
@@ -1206,6 +1215,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       useLimitedAbility(event, target) {
         return this.actor.useManualLimitedAbility(target.dataset.resource);
       },
+      configureAbilityCounter(event, target) {
+        return configureAbilityCounter(this.actor, target.dataset.counter);
+      },
+      recordTableLimitedUse(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
+      },
+      resetCustomAbilityPeriod(event, target) {
+        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
+      },
       recordHintResponse(event, target) {
         return this.actor.recordHintResponse({ source: target.dataset.resource });
       },
@@ -1437,6 +1455,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       templates: [
         `${TPL}/agent-feats.hbs`,
         `${TPL}/agent-classes.hbs`,
+        `${TPL}/parts/ability-counters.hbs`,
         `${TPL}/play/gc-review.hbs`,
         `${TPL}/parts/use-counter.hbs`
       ],
@@ -1806,6 +1825,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       origin.picks = chosenPicks(origin.fields);
       // The tooltip shows to anyone, so it leaves out the secret blocks an owner sees in the description.
       origin.tip = ruleTip({
+        pages: itemPages(origin.item),
         kind: game.i18n.localize(`SPYCRAFT.Origin.${origin.item.system.originType}`),
         summary: await enrich(origin.item.system.description, origin.item, { secrets: false }),
         picks: origin.picks
@@ -1924,10 +1944,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         skillOptions: Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name])),
         abilities: (ci.system.abilities ?? [])
           .filter(a => a.level <= lvl)
-          .map(a => ({
-            ...a,
-            text: renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } })
-          })),
+          .map(a => {
+            const text = renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } });
+            return {
+              ...a,
+              text,
+              tip: ruleTip({ kind: a.name, summary: text, pages: classAbilityPages(ident, a.name) })
+            };
+          }),
         choices: orderedClassChoices(ci)
           .map(({ slot, index: idx }) => ({
             idx,
@@ -2027,6 +2051,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     await Promise.all(
       context.feats.map(async feat => {
         feat.tip = ruleTip({
+          pages: itemPages(feat.item),
           kind: feat.tipKind,
           summary: await enrich(feat.item.system.description, feat.item, { secrets: false })
         });
@@ -2050,7 +2075,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
       r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
     );
-    context.coreAbilities = sys.coreAbilities ?? [];
+    context.coreAbilities = (sys.coreAbilities ?? []).map(row => ({
+      ...row,
+      tip: ruleTip({
+        kind: row.name,
+        summary: row.description,
+        pages: classAbilityPages(classItems.find(item => item.name === row.className)?.system.identifier, row.name)
+      })
+    }));
     // A rolled injury is a row with its effect and care; only a record that needs the GC stays a review line.
     context.criticalInjuries = criticalInjuryRows(this.actor);
     context.criticalInjuryReviews = criticalInjuryReviews(this.actor).filter(
@@ -2093,6 +2125,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.limitedUses = uses
       .filter(spec => !spec.hidden || spec.counterReview)
       .map(spec => ({ ...spec, control: classAbilityControl(spec.workflow) }));
+    context.abilityCounterRows = abilityCounterRows(actor);
     context.combatReviewNeeded = !!(
       context.usagePeriodReview.needsReview ||
       actor.flags.spycraft2?.missionXPReview?.needsReview ||
@@ -2104,6 +2137,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.brightIdeaLegacy = brightStatus.needsReview;
     context.brightIdeaLegacyMalformed = brightStatus.legacyUsed === null;
     context.isGM = game.user.isGM;
+    context.canApprove = canApprove(actor);
+    context.approvalHistory = approvalHistory(actor);
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;
@@ -2144,16 +2179,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       unpaidLabel: loc`not paid`,
       unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
     }));
-    context.focusGroups = ["cultures", "drive", "science"].map(skill => ({
-      skill,
-      label: cfg.skills[skill].name,
-      picks: sys.focusPicks?.[skill],
-      options: cfg.focuses[skill].map(name => ({
-        name,
-        checked: (sys.focusTotals?.[skill] ?? sys.focuses[skill]).includes(name),
-        granted: sys.forcedFocuses?.[skill]?.includes(name)
-      }))
-    }));
+    context.focusGroups = focusGroupRows(sys, cfg);
     context.professionText = sys.focuses.profession.join("\n");
     // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
     const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
@@ -2435,6 +2461,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
+    await Promise.all(
+      [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles].map(async row => {
+        row.tip = ruleTip({
+          kind: row.item.name,
+          summary: await enrich(row.item.system.description, row.item, { secrets: false }),
+          pages: itemPages(row.item)
+        });
+      })
+    );
 
     context.enrichedBiography = await enrich(sys.biography, actor, { rollData });
     return context;
@@ -3104,9 +3139,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #onCreateItem(event, target) {
     const type = target.dataset.type;
+    const common = type === "gear" && target.dataset.common === "true";
     await this.whenSaved();
     const items = await this.actor.createEmbeddedDocuments("Item", [
-      { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
+      {
+        name: common
+          ? loc`New Common Item`
+          : game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }),
+        type,
+        ...(common
+          ? { system: { common: true, caliber: 0, pick: "", source: "Custom Common Item — Spycraft 2.0 pp.212–213" } }
+          : {})
+      }
     ]);
     if (items[0]) {
       const text = ["weapon", "armor", "gear", "vehicle"].includes(type)
@@ -3131,16 +3175,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #toggleFocusNow(target) {
     const { skill, value } = target.dataset;
-    const aliases = CONFIG.SPYCRAFT.tables.focusAliases ?? {};
-    const list = new Set(this.actor.system.focuses[skill].map(value => aliases[value] ?? value));
-    if (list.has(value)) list.delete(value);
+    const cfg = CONFIG.SPYCRAFT,
+      chosen = focusName(skill, value, cfg);
+    const list = new Set(focusSelections(skill, this.actor.system.focuses[skill], cfg));
+    if (list.has(chosen)) list.delete(chosen);
     else {
+      if (!knownFocus(skill, chosen, cfg)) return refuse(loc`Choose a focus from the skill's printed list.`);
       const picks = this.actor.system.focusPicks;
       if (picks.generic.reservedAvailable && picks[skill].remaining <= 0 && picks.generic.unscopedRemaining <= 0) {
         this.render();
         return refuse(loc`Use the temporary Depth of Study control on Training to spend its source-scoped picks.`);
       }
-      list.add(value);
+      list.add(chosen);
     }
     return this.actor.update({ [`system.focuses.${skill}`]: [...list] });
   }
@@ -3234,6 +3280,9 @@ export function npcNeedsSetup(actor) {
 }
 
 export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
+  refreshForClock() {
+    return refreshCounterDay(this);
+  }
   /** A local view preference. Null until first render, when an NPC with nothing built yet opens in setup. */
   _editMode = null;
 
@@ -3393,6 +3442,21 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         },
         () => loc`Reload`
       ),
+      useLimitedAbility(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource);
+      },
+      reviewLimitedUseCounter(event, target) {
+        return this.actor.reviewLimitedUseCounter(target.dataset.resource);
+      },
+      configureAbilityCounter(event, target) {
+        return configureAbilityCounter(this.actor, target.dataset.counter);
+      },
+      recordTableLimitedUse(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
+      },
+      resetCustomAbilityPeriod(event, target) {
+        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
+      },
       resupplyWeapon(event, target) {
         return resupplyWeapon(this._item(target));
       },
@@ -3449,6 +3513,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         `${TPL}/parts/gear-heading.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,
         `${TPL}/npc-graded-play.hbs`,
+        `${TPL}/parts/ability-counters.hbs`,
         `${TPL}/npc-builder.hbs`,
         "systems/spycraft2/templates/parts/editor.hbs"
       ],
@@ -3465,6 +3530,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       // Prefix for element ids: a token's copy of an actor shares the actor's id, but not the sheet's.
       appId: this.id,
       system: sys,
+      abilityCounterRows: abilityCounterRows(this.actor),
       editMode: this.isEditable && this._editMode,
       shakenInitiativeReviews: this.actor.shakenInitiativeReviews,
       isGM: game.user.isGM,

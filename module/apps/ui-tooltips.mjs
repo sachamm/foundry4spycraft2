@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { BUTTON_ICONS } from "./ui-button-catalog.mjs";
 import { verbIcon } from "./ui-verb-icons.mjs";
+import { controlPages, pageReference, withReference } from "../rules/references.mjs";
 
 const fields = () => ({
   attackAction: loc`Attack action`,
@@ -195,7 +196,19 @@ export function tooltipText({ name = "", action = "", label = "", type = "", min
     max !== ""
   )
     text += ` (${min}–${max})`;
-  return text;
+  return withReference(text, controlPages({ action }));
+}
+
+/** Preserve authored mechanics and HTML breakdowns; add only a verified citation for this rule control. */
+export function referenceTooltip(control) {
+  const pages = controlPages(control.dataset ?? {}),
+    reference = pageReference(pages);
+  if (!reference) return;
+  let text = control.getAttribute("data-tooltip") ?? control.getAttribute("title") ?? labelFor(control);
+  if (/^SPYCRAFT\.[\w.]+$/.test(text)) text = globalThis.game?.i18n?.localize?.(text) ?? text;
+  if (text) control.setAttribute("data-tooltip", withReference(text, pages));
+  const html = control.getAttribute("data-tooltip-html");
+  if (html && !html.includes(reference)) control.setAttribute("data-tooltip-html", `${html}<br>${reference}`);
 }
 
 export function buttonIconKind(action = "", label = "", data = {}) {
@@ -452,6 +465,7 @@ export function enhanceTooltips(root) {
         if (control.hasAttribute(attr)) control.setAttribute(attr, compactTooltip(control.getAttribute(attr)));
       }
     }
+    referenceTooltip(control);
     // Foundry owns hover help; a native title would show a second tooltip.
     if (control.hasAttribute("title")) {
       if (!control.hasAttribute("data-tooltip") && !control.hasAttribute("data-tooltip-html"))
@@ -495,6 +509,7 @@ export function enhanceTooltips(root) {
     if (!control.matches("input, select, textarea") && repeatsVisibleLabel(control, text)) continue;
     control.setAttribute("data-tooltip", text);
     control.setAttribute(GENERATED, "");
+    referenceTooltip(control);
     // Field guidance remains available to assistive technology without a native hover popup.
     if (!control.hasAttribute("aria-description")) control.setAttribute("aria-description", text);
   }

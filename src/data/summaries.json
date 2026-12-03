@@ -417,7 +417,7 @@
         "Uncanny Dodge": "Progressive danger sense: keep Dex to Defense when flat-footed (I), never flanked (II), bonuses vs. traps and surprise attacks (III), halve Initiative Count losses (IV), never flat-footed (V).",
         "Rugged": "Your Constitution rises by 1.",
         "The Notebook": "Once per session (twice at 20th), reduce the Challenges needed in a Complex Task by your action dice.",
-        "Lifeline": "Once per session, when damage would take you or a teammate next to you below 0 vitality, you can reduce it so vitality stops at 0."
+        "Lifeline": "A number of times per session equal to your Explorer level, prevent qualifying lethal damage from lowering vitality or wounds below 0. Apply the required flat-footed or sprawled condition."
       },
       "options": {}
     },

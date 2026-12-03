@@ -199,7 +199,7 @@ test("unchanged binding fields and a subsequent explicit confirmation preserve c
   assert.equal(Object.hasOwn(same, "system.contactThemeConfirmed"), false);
   a.system.contactThemeConfirmed = false;
   const confirm = { "system.contactThemeConfirmed": true };
-  await a._preUpdate(confirm, {});
+  await a._preUpdate(confirm, {}, { id: "gc", name: "GC", isGM: true });
   assert.equal(confirm["system.contactThemeConfirmed"], true);
 });
 test("editing a contact binding through a full item form retains the earlier prerequisite snapshot when acquisition fields are unchanged", async () => {
@@ -290,7 +290,7 @@ test("a separate fresh GC review resolves the committed pending criteria, while 
   applyItemChange(a, changed);
   assert.equal(a.system.acquisitionCheck.needsReview, true);
   const confirm = { "system.historicalPrerequisitesConfirmed": true };
-  await a._preUpdate(confirm, {});
+  await a._preUpdate(confirm, {}, { id: "gc", name: "GC", isGM: true });
   applyItemChange(a, confirm);
   assert.equal(a.system.acquisitionCheck.ok, true);
   assert.equal(a.system.acquisitionCheck.manual, true);

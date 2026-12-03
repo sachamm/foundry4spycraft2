@@ -46,6 +46,7 @@ import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
+import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
 import { choiceKey, rememberChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
 import { measureInto, meleeReach } from "../../apps/map.mjs";
 import { esc } from "../../html.mjs";
@@ -563,6 +564,42 @@ export const ActorAttackRolls = Base =>
         ? { ...atk.sideStance, attemptId: foundry.utils.randomID() }
         : atk.sideStance;
       if (atk.blocked) return refuse(atk.reason);
+      let limitedTrickUse = null;
+      if (["vitalize", "hurricaneKick"].includes(atk.unarmedTrick?.key)) {
+        if (atk.unarmedTrick.key === "vitalize" && options.vitalizeTeammateConfirmed !== true) {
+          const confirmation = await systemDialog.input({
+            window: { title: loc`Vitalize target` },
+            rejectClose: false,
+            content: `<div class="spycraft2-roll-options"><p>${loc`Vitalize is limited to one attempt per teammate per scene.`}</p><label><input name="confirmed" type="checkbox" required /> ${loc`The selected target is my teammate`}</label></div>`
+          });
+          if (!confirmation?.confirmed) return null;
+          options = { ...options, vitalizeTeammateConfirmed: true };
+        }
+        limitedTrickUse = limitedAttackUse(this.system, this.usagePeriods, {
+          ...options,
+          unarmedTrick: atk.unarmedTrick.key
+        });
+        if (limitedTrickUse.kind === "vitalize" && limitedTrickUse.targetActorUuid === this.uuid)
+          throw Error(loc`Vitalize targets a teammate rather than yourself.`);
+        if (limitedTrickUse.kind === "hurricaneKick") {
+          if (!this.participatingCombat?.started)
+            throw Error(loc`Start this character's combat before declaring Hurricane Kick.`);
+          if (
+            limitedTrickUse.first &&
+            !game.user?.isGM &&
+            Number.isFinite(options.turnHalfActionsLeft) &&
+            options.turnHalfActionsLeft < 2
+          )
+            return refuse(loc`The first Hurricane Kick attack requires the full action for all five Kicks.`);
+        }
+      }
+      const attackUseRequests = [
+        ...(limitedTrickUse?.uses ?? []),
+        ...(options.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []),
+        ...(options.millionDollarSkill && options.allOrNothing
+          ? [{ id: "allOrNothing", workflow: "allOrNothing" }]
+          : [])
+      ];
       // A melee attack only reaches an opponent within Reach (p.327). The map says when the target is further away:
       // a player is stopped, and the GC may go ahead after confirming.
       if (!atk.ranged && w.isMelee && !options.freeFinalAttack) {
@@ -726,7 +763,7 @@ export const ActorAttackRolls = Base =>
             },
             {
               workflow: "millionDollarSkill",
-              additionalUses: options.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []
+              additionalUses: attackUseRequests
             }
           );
       }
@@ -766,6 +803,8 @@ export const ActorAttackRolls = Base =>
         { total: atk.total - tripPenalty + situational },
         {
           planModifiers: atk.planModifiers,
+          additionalUses: attackUseRequests,
+          limitedTrickUse,
           breakdown: breakdownRows([
             ...weaponAttackBreakdown(atk),
             { label: loc`Trip final attack`, value: -tripPenalty },

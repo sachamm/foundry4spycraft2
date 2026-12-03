@@ -96,6 +96,7 @@
         <div class="focus-list">
           {{#each options}}<label><input type="checkbox" data-action="toggleFocus" data-skill="{{../skill}}" data-value="{{name}}" {{checked checked}} {{#if granted}}disabled{{/if}} /> {{name}}</label>{{/each}}
         </div>
+        {{#if review.length}}<div class="bad" role="status"><p>{{reviewLabel}}</p>{{#each review}}<p>{{name}} <button type="button" class="sc2-action" data-action="toggleFocus" data-skill="{{../skill}}" data-value="{{name}}" aria-label="{{removeLabel}}">{{removeLabel}}</button></p>{{/each}}</div>{{/if}}
       {{/each}}
       <h3>{{localize "SPYCRAFT.ProfessionFocuses"}} <span class="points">{{system.focusPicks.profession.used}} / {{system.focusPicks.profession.available}}</span></h3>
       <textarea name="professionText" rows="2" placeholder="{{localize 'SPYCRAFT.FocusExample.profession'}}" aria-label="{{localize 'SPYCRAFT.ProfessionFocuses'}}">{{professionText}}</textarea>
@@ -123,10 +124,12 @@
             <select name="contacts.{{@index}}.rank" data-dtype="Number">{{selectOptions ../contactGrades selected=rank}}</select>
             <input type="text" name="contacts.{{@index}}.notes" value="{{notes}}" placeholder="{{localize 'SPYCRAFT.Notes'}}" />
             <button type="button" class="sc2-action" data-action="removeRow" data-list="contacts" data-index="{{@index}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveContact'}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveContact'}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-            {{#if @root.hasContactFeatUpgrades}}<details class="contact-upgrade" data-key="networkingContact{{@index}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentTraining.NewNetworkingContactThemedFeatUpgrade"}}</summary><p>{{localize "SPYCRAFT.Template.ActorAgentTraining.OnlyANewContactGainedAfter"}}</p><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.NetworkingMilestone"}} <select name="contacts.{{@index}}.networkingMilestone" data-dtype="Number">{{selectOptions @root.contactMilestones selected=networkingMilestone}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.ContactFeat"}} <select name="contacts.{{@index}}.networkingFeat">{{selectOptions @root.contactFeatOptions selected=networkingFeat}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.MatchingTheme"}} <input name="contacts.{{@index}}.networkingTheme" maxlength="200" value="{{networkingTheme}}" /></label><label><input name="contacts.{{@index}}.networkingFeatConfirmed" type="checkbox" {{checked networkingFeatConfirmed}} /> {{localize "SPYCRAFT.Template.ActorAgentTraining.GCConfirmsThisNewContactWas"}}</label></details>{{/if}}</li>
+            {{#if @root.hasContactFeatUpgrades}}<details class="contact-upgrade" data-key="networkingContact{{@index}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentTraining.NewNetworkingContactThemedFeatUpgrade"}}</summary><p>{{localize "SPYCRAFT.Template.ActorAgentTraining.OnlyANewContactGainedAfter"}}</p><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.NetworkingMilestone"}} <select name="contacts.{{@index}}.networkingMilestone" data-dtype="Number">{{selectOptions @root.contactMilestones selected=networkingMilestone}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.ContactFeat"}} <select name="contacts.{{@index}}.networkingFeat">{{selectOptions @root.contactFeatOptions selected=networkingFeat}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.MatchingTheme"}} <input name="contacts.{{@index}}.networkingTheme" maxlength="200" value="{{networkingTheme}}" /></label><label><input name="contacts.{{@index}}.networkingFeatConfirmed" type="checkbox" {{checked networkingFeatConfirmed}} {{#unless @root.canApprove}}disabled{{/unless}} /> {{localize "SPYCRAFT.Template.ActorAgentTraining.GCConfirmsThisNewContactWas"}}</label></details>{{/if}}</li>
         {{/each}}
       </ul>
     </div>
   </div>
   </div>
 </div>
+
+{{#if approvalHistory.length}}<details><summary>{{localize "SPYCRAFT.Approvals.Record"}}</summary>{{#each approvalHistory}}<p>{{field}}: {{text}}</p>{{/each}}</details>{{/if}}

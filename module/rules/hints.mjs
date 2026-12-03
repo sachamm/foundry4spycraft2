@@ -1,6 +1,7 @@
 import { classFeatureLevels } from "./class-features.mjs";
 import { actionDiceGain } from "./action-dice.mjs";
 import { loc } from "../i18n.mjs";
+import { originRuleName } from "./rule-name.mjs";
 /** Free hints: origins pp.21,23,25; Snoop Intuition p.47. */
 export function hintSources(system, items = []) {
   const sources = [];
@@ -10,7 +11,7 @@ export function hintSources(system, items = []) {
     ["Spiritualist", "specialty", 1],
     ["Stranger", "specialty", 1]
   ]) {
-    if (items.some(item => item.type === "origin" && item.name === name && item.system?.originType === type))
+    if (items.some(item => item.type === "origin" && originRuleName(item) === name && item.system?.originType === type))
       sources.push({
         id: `hint${name}`,
         name: loc`${name}: free hint`,

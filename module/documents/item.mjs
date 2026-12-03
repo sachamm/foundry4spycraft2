@@ -12,6 +12,7 @@ import {
 } from "../rules/feat-acquisition.mjs";
 import { loc } from "../i18n.mjs";
 import { equipsAsFirstWeapon } from "../rules/creation-defaults.mjs";
+import { approvalUpdate, creationApprovals } from "../approvals.mjs";
 /**
  * Identifies this browser session. The same user can be logged in from several clients at once, so comparing user ids
  * is not enough to make sure only the client that made a change follows it up.
@@ -37,6 +38,8 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preCreate(data, options, user) {
     if ((await super._preCreate(data, options, user)) === false) return false;
+    const approvals = creationApprovals(this, data, user);
+    if (approvals.flags !== data.flags) this.updateSource({ flags: approvals.flags });
     options.spycraft2Client = CLIENT_ID;
     // An item moved from a token's own copy to its character (module/apps/token-links.mjs) is the same item, not a new
     // pick: it keeps its equipped state and the acquisition check saved when it was first taken.
@@ -98,6 +101,7 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
+    approvalUpdate(this, changed, user);
     options.spycraft2Client = CLIENT_ID;
     // A feat copied from a token's own copy to its character (module/apps/token-links.mjs) brings its state as it was:
     // its GC approvals and acquisition check are kept, not reset as they would be for an edit.

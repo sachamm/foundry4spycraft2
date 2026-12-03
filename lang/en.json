@@ -25,7 +25,7 @@
    "ExtraMissionRemaining": "Unassigned extra Caliber I mission items: {count}.",
    "PersonalSource": "Personal gear source",
    "Approved": "The GC approved this Possession",
-   "ApprovedGCOnly": "Only the GC can mark a Possession approved.",
+   "ApprovedGCOnly": "The GC can enable owner approvals in world settings.",
    "PickCount": "Possessions picks",
    "ExtraFrom": "Big Budget extra Caliber I Possession from",
    "ExtraHint": "Choose a funded Wealth Possession of the same gear category that supplies this extra pick."
@@ -802,7 +802,7 @@
     "RecordFullStudyRound": "Record full study round",
     "RecordCompletedSearch": "Record completed search",
     "DeclareFreeAction": "Declare free action",
-    "Use": "Use",
+    "Use": "Record use",
     "UseTheRollSRerollControl": "Use the roll's reroll control",
     "DeclareAttackFortitudeSave": "Declare attack / Fortitude save",
     "SkillsUseTheirRollDialog": "; skills use their roll dialog",
@@ -2079,6 +2079,9 @@
     "PossessionsPicksPaid": "Possessions picks paid",
     "Carried": "Carried",
     "CommonItem": "Common Item"
+   },
+   "ActorPartsGearHeading": {
+    "AddCustomCommonItem": "Add custom Common Item"
    }
   },
   "Action": {
@@ -2120,6 +2123,7 @@
   "Text": {
    "APlayerWhoHitsACharacter_00l5597": "A player who hits a character they do not own, or treats another player's agent, sends the result to the GC's client to apply. When off, each one waits for Allow on a card in the GC's chat. When on, a request that does not fit its card (damage raised above the roll, or a card the player did not post) still waits for Allow.",
    "AdvanceTheClockEachCombatRound_07owtjr": "Advance the clock each combat round",
+   "AllowPCOwnersToTickTheir_1wum5z6": "Allow PC owners to tick their own Possession, feat and contact approval boxes. Each change records its author. This grants no GC tools and is separate from Trust the table and automatic relay approval.",
    "AltGOpensTheGCConsole_1mzfhnr": "Alt+G opens the GC Console as a window beside the chat log, instead of in the chat's place in the sidebar.",
    "ApplyPlayersRequestsWithoutAsking_1mikvyn": "Apply players' requests without asking",
    "ApplyRecordedTable52Modifiers_13queou": "Apply recorded Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).",
@@ -2155,6 +2159,7 @@
    "OpensTheSheetOfTheCharacter_01edojs": "Opens the sheet of the character you play, or brings it to the front.",
    "OpensTheSheetOfTheCombatant_0pjrtm7": "Opens the sheet of the combatant whose turn it is.",
    "OptionalLinguisticsChecks_16jqdy0": "Optional Linguistics checks",
+   "OwnersMayConfirmTheirPCApprovals_1vnryu1": "Owners may confirm their PC approvals",
    "PostACardWithItsButton_1xy6doc": "Post a card with its button when a burning character's turn begins and, at the end of each round, for every dying character in the fight.",
    "PressTheNextStepOnThe_0arnwu4": "Press the next step on the newest card",
    "PressesWaitingRequestsSavesAndDamage_0gp7ycx": "Presses waiting requests, saves and damage before the acting combatant's next step, then your own newest waiting card. Taking over a connected player's card needs a second press within twelve seconds.",
@@ -2227,6 +2232,16 @@
    "CompleteDrunkSleep": "Confirm completed Drunk recovery",
    "BeginUnconsciousSleep": "Begin sleep after repeated exhaustion",
    "CompleteUnconsciousSleep": "Confirm completed unconsciousness recovery"
+  },
+  "Approvals": {
+   "Record": "Approval record"
+  },
+  "AbilityCounters": {
+   "Title": "Use records and corrections",
+   "Help": "Use roll controls for automatic counts. Record table-resolved uses here; the GC can correct a count with a reason. A counter grants no effect.",
+   "Track": "Track another limited benefit",
+   "Review": "Saved use history needs GC review.",
+   "Automatic": "Use its roll or ability control; the GC can record or correct table-resolved uses here."
   }
  }
 }

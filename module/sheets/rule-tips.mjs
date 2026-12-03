@@ -4,6 +4,7 @@
  * open the sheet sees the same rules the owner sees on the item.
  */
 
+import { pageReference } from "../rules/references.mjs";
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", times: "×" };
 
 /**
@@ -42,17 +43,19 @@ const escape = text =>
  * @param {{label: string, value: string}[]} [pick.picks] choices made for it, shown one per line
  * @returns {{text: string, html: string}|null} plain text for `data-tooltip` and markup for `data-tooltip-html`
  */
-export function ruleTip({ kind, summary, picks = [] }) {
+export function ruleTip({ kind, summary, picks = [], pages = [] }) {
   const body = summaryText(summary);
   const rows = picks.filter(row => row?.value);
   if (!body && !rows.length) return null;
   const lead = [kind, body].filter(Boolean).join(": ");
-  const lines = rows.map(row => `${row.label}: ${row.value}`);
+  const reference = pageReference(pages);
+  const lines = [...rows.map(row => `${row.label}: ${row.value}`), ...(reference ? [reference] : [])];
   return {
     text: [lead, ...lines].join(" · "),
     html: [
       `<strong>${escape(kind)}</strong>${body ? ` ${escape(body)}` : ""}`,
-      ...rows.map(row => `${escape(row.label)}: <b>${escape(row.value)}</b>`)
+      ...rows.map(row => `${escape(row.label)}: <b>${escape(row.value)}</b>`),
+      ...(reference ? [escape(reference)] : [])
     ].join("<br>")
   };
 }

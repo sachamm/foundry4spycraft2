@@ -55,6 +55,9 @@ const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiv
  * Fire, Pummel, an untrained Disarm and any untrained attack, otherwise a half action.
  */
 export function attackActionCost(result) {
+  const counted = result?.flags?.spycraft2?.limitedTrickUse;
+  if (counted?.kind === "hurricaneKick" && Number.isSafeInteger(counted.attack))
+    return counted.attack === 1 ? "full" : null;
   const context = result?.flags?.spycraft2?.attackContext ?? {};
   const fire = result?.fireAction ?? context.fireAction?.action ?? context.fireAction;
   // A feat's once-a-round use can make a full-action fire a half action (Autofire Basics' Cover Fire).
