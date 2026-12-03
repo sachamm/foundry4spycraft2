@@ -128,6 +128,37 @@ function actor(kind = "stress") {
   };
   return a;
 }
+test("the GC's card shortcut reaches a managed agent's unrolled save and then its finished result off turn", async () => {
+  const { pressNextStep } = await import("../module/apps/keybindings.mjs");
+  const a = actor();
+  a.name = "Managed agent";
+  const previousDocument = globalThis.document;
+  globalThis.document = { querySelector: () => ({ querySelectorAll: () => [] }) };
+  game.actors = [a];
+  game.users = [];
+  game.combat = { started: true, combatant: { name: "Guard", actor: { id: "guard" } } };
+  const titles = [];
+  const input = foundry.applications.api.DialogV2.input;
+  foundry.applications.api.DialogV2.input = async options => {
+    titles.push(options.window.title);
+    return null;
+  };
+  ui.notifications.info = () => {};
+  try {
+    assert.equal(pressNextStep("button"), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(titles, ["Resolve next damage save"]);
+    const save = await rollPendingDamageSave(a, { confirmed: true });
+    save.flags.spycraft2.resolved = true;
+    assert.equal(pressNextStep("button"), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(titles.at(-1), "Apply the save's result");
+  } finally {
+    globalThis.document = previousDocument;
+    foundry.applications.api.DialogV2.input = input;
+  }
+});
+
 test("the Actor save retains the frozen event DC, uses its normal modifier and binds exactly one original result", async () => {
   const a = actor(),
     before = structuredClone(a.system.accumulatedDamage),

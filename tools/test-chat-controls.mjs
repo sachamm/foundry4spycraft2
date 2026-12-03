@@ -350,6 +350,17 @@ test("the GC spends the session pool from an NPC's card; the NPC's own threat is
     .chatControls({ message: threatCard, check: threatCard.flags.spycraft2, actor, user: gc, checkKind: "attack" })
     .find(c => c.label === "Activate threat (GC dice)");
   assert.match(activate.disabled, /treacherous/);
+  const declined = message({ checkKind: "attack", threatConfirmed: true, criticalDeclined: { cost: 1 } });
+  assert.equal(
+    labels(declined, gc).some(label => label.includes("Activate")),
+    false,
+    "a recorded decline cannot reopen Activate through the shortcut"
+  );
+  const miss = message({ checkKind: "attack", errorConfirmed: true });
+  const missStep = rollPipeline
+    .chatControls({ message: miss, check: miss.flags.spycraft2, actor, user: gc, checkKind: "attack" })
+    .find(control => control.label.includes("Activate critical miss"));
+  assert.equal(missStep.emphasis, "primary", "the Console's card step can reach an available critical-miss activation");
   assert.equal(
     threat.some(label => label.startsWith("card:Activate critical")),
     false
@@ -493,6 +504,144 @@ test("the console's next step presses only the acting combatant's newest card an
     assert.deepEqual(notes, ["Pressed “Roll damage” on Guard (Rook)’s card."]);
     assert.equal(pressActorCard({ name: "Driver", tokenId: "t5", actor: { id: "driver" } }, "button"), false);
     assert.equal(notes.at(-1), "No card of Driver is waiting for a next step.");
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("card shortcuts share a timeline, prioritize saves and Apply, and apply burst hits in order", async () => {
+  const { pressNextStep, pressNewestCard, pressActorCard, noteAnnouncedCard } =
+    await import("../module/apps/keybindings.mjs");
+  const previous = { document, game, ui: globalThis.ui, fromUuidSync: globalThis.fromUuidSync };
+  const pressed = [],
+    messages = new Map();
+  const gm = { id: "gc", isGM: true },
+    player = { id: "player", isGM: false, active: true };
+  const card = (id, timestamp, check = {}, author = gm, speaker = { actor: "guard" }, label = id) => {
+    messages.set(id, { id, uuid: `ChatMessage.${id}`, timestamp, author, speaker, flags: { spycraft2: check } });
+    const button = {
+      disabled: false,
+      textContent: label,
+      classList: { contains: () => true },
+      click: () => pressed.push(id)
+    };
+    return {
+      dataset: { messageId: id },
+      querySelector: () => null,
+      querySelectorAll: selector => (selector.includes("targetCheckDefense") ? [] : [button])
+    };
+  };
+  let sidebar = [],
+    popout = [];
+  const guard = { name: "Guard", actor: { id: "guard", isOwner: true } };
+  globalThis.document = { querySelector: () => ({ querySelectorAll: () => sidebar }) };
+  globalThis.ui = { notifications: { info() {} }, chat: { popout: { element: { querySelectorAll: () => popout } } } };
+  globalThis.game = {
+    user: gm,
+    actors: [],
+    users: [],
+    messages,
+    combat: { id: "fight", round: 1, started: true, combatant: guard }
+  };
+  globalThis.fromUuidSync = () => ({ isOwner: true });
+  noteAnnouncedCard(null);
+  try {
+    const old = card("old", 1),
+      latest = card("latest", 8);
+    sidebar = [old, latest];
+    popout = [old];
+    assert.equal(pressNewestCard("button"), true);
+    assert.equal(pressed.pop(), "latest", "an older popout does not beat the newer sidebar card");
+    const save1 = card("save1", 3, { damageSave: {}, actorUuid: "Actor.a" });
+    const save2 = card("save2", 6, { pendingSave: {}, actorUuid: "Actor.a" });
+    sidebar = [old, save1, latest];
+    popout = [save2];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "save2", "the newest owed save precedes the acting NPC's newer card");
+    const request = card("request", 2, { relayAsk: true }, player);
+    sidebar = [old, request, latest];
+    popout = [];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "request", "a player's request during an NPC turn is reached in one press");
+    const hit1 = card("hit1", 4, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 1 } });
+    const hit2 = card("hit2", 5, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 2 } });
+    sidebar = [hit1, latest];
+    popout = [hit2];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "hit1", "Apply comes before a newer attack, with the first burst hit first");
+    assert.equal(pressActorCard(guard, "button"), true);
+    assert.equal(pressed.pop(), "latest");
+    sidebar = [hit1];
+    popout = [hit2];
+    assert.equal(pressActorCard(guard, "button"), true);
+    assert.equal(pressed.pop(), "hit1", "the Console uses the same burst order across both views");
+    const offturn = card("offturn", 9, {}, gm, { actor: "other" });
+    sidebar = [offturn];
+    popout = [];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "offturn", "the GC's off-turn card needs one press");
+    game.user = player;
+    noteAnnouncedCard("old");
+    sidebar = [old, save1];
+    popout = [save2];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "save2", "an older announced card does not hide the newest pending save");
+  } finally {
+    noteAnnouncedCard(null);
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("an informational Defense outcome can remain open while the next card is pressed", async () => {
+  const { pressNextStep } = await import("../module/apps/keybindings.mjs");
+  const previous = { document, game, ui: globalThis.ui, foundry: globalThis.foundry };
+  let pressed = 0,
+    focused = 0;
+  class DialogV2 {
+    rendered = true;
+    element = { classList: { contains: cls => cls === "sc2-outcome-dialog" }, contains: () => false };
+    bringToFront() {
+      focused++;
+    }
+  }
+  const dialog = new DialogV2();
+  globalThis.foundry = { applications: { api: { DialogV2 }, instances: new Map([["outcome", dialog]]) } };
+  globalThis.document = {
+    querySelector: () => ({
+      querySelectorAll: () => [
+        {
+          dataset: { messageId: "next" },
+          querySelectorAll: selector =>
+            selector.includes("targetCheckDefense")
+              ? []
+              : [
+                  {
+                    textContent: "Next",
+                    click() {
+                      pressed++;
+                    }
+                  }
+                ]
+        }
+      ]
+    })
+  };
+  globalThis.game = { user: { isGM: false }, actors: [], messages: new Map() };
+  globalThis.ui = { notifications: { info() {} } };
+  try {
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed, 1);
+    dialog.element.classList.contains = () => false;
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed, 1, "an unanswered choice dialog still blocks a second action");
+    assert.equal(focused, 1);
+    dialog.element.contains = () => true;
+    assert.equal(
+      pressNextStep("button", { event: { target: {} } }),
+      false,
+      "Enter answering an open dialog is left to that dialog"
+    );
+    assert.equal(pressed, 1);
   } finally {
     Object.assign(globalThis, previous);
   }

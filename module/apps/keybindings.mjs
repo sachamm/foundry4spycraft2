@@ -28,6 +28,41 @@ const chatRoots = () => {
   const roots = [document.querySelector("#chat"), globalThis.ui?.chat?.popout?.element].filter(Boolean);
   return roots.length ? roots : [document];
 };
+const cardMessage = card => globalThis.game?.messages?.get?.(card.dataset?.messageId);
+/** Read both views as one timeline. A duplicate view never changes a card's place in the queue. */
+function chatCards() {
+  return chatRoots()
+    .flatMap(root => [...(root?.querySelectorAll?.("[data-message-id]") ?? [])])
+    .sort((a, b) => (Number(cardMessage(a)?.timestamp) || 0) - (Number(cardMessage(b)?.timestamp) || 0));
+}
+const newestChatButton = (selector, keep) => newestCardButton({ querySelectorAll: chatCards }, selector, keep);
+/** A burst's already rolled hits are applied in shot order before its attack rolls another hit. */
+function damageButtons(selector, keep = () => true) {
+  const cards = chatCards()
+    .filter(card => {
+      const check = cardMessage(card)?.flags?.spycraft2;
+      return (
+        check?.checkKind === "damage" &&
+        !check.resolved &&
+        !check.superseded &&
+        appliedDamageEntries(check).length === 0 &&
+        keep(card)
+      );
+    })
+    .reverse();
+  const source = card => cardMessage(card)?.flags?.spycraft2?.sourceAttack;
+  const groups = new Map();
+  for (const card of cards) {
+    const key = source(card)?.uuid ?? card.dataset.messageId;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(card);
+  }
+  return [...groups.values()].flatMap(group =>
+    group
+      .sort((a, b) => (source(a)?.hitIndex ?? 0) - (source(b)?.hitIndex ?? 0))
+      .flatMap(card => [...card.querySelectorAll(selector)].filter(button => !button.disabled))
+  );
+}
 /** The button's own words and the card's speaker, for the notice that says what was pressed. */
 function describePress(button) {
   const id = button.closest?.("[data-message-id]")?.dataset.messageId,
@@ -49,10 +84,7 @@ export function pressNewestCard(
   const mine = card => (authorOf(card)?.id ?? authorOf(card)) === game.user?.id;
   // A card a player posted: what a player waits on the GC for.
   const players = card => !!authorOf(card)?.id && !authorOf(card).isGM;
-  const buttons = chatRoots()
-    .map(root => newestCardButton(root, selector, mineOnly ? mine : playersOnly ? players : undefined))
-    .filter(Boolean);
-  const button = buttons.at(-1) ?? null;
+  const button = newestChatButton(selector, mineOnly ? mine : playersOnly ? players : undefined);
   if (!button) {
     if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
@@ -74,8 +106,8 @@ function pressWaitingRequest() {
   };
   // Both chat views are read together, the oldest request first: a popped-out log does not jump the queue.
   const stamp = card => Number(globalThis.game?.messages?.get?.(card.dataset?.messageId)?.timestamp) || 0;
-  const asked = chatRoots()
-    .flatMap(root => [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(waiting))
+  const asked = chatCards()
+    .filter(waiting)
     .sort((a, b) => stamp(a) - stamp(b));
   {
     for (const card of asked) {
@@ -123,18 +155,16 @@ function pressWaitingRequest() {
       appliedDamageEntries(flags).length === 0
     );
   };
-  for (const root of chatRoots()) {
-    for (const card of [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(unapplied)) {
-      const step = [...card.querySelectorAll("button.sc2-primary-action[data-roll-control]")].find(
-        button => !button.disabled
-      );
-      if (!step) continue;
-      const { label, who } = describePress(step);
-      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
-      showPressed(step);
-      step.click();
-      return true;
-    }
+  for (const card of chatCards().filter(unapplied)) {
+    const step = [...card.querySelectorAll("button.sc2-primary-action[data-roll-control]")].find(
+      button => !button.disabled
+    );
+    if (!step) continue;
+    const { label, who } = describePress(step);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(step);
+    step.click();
+    return true;
   }
   return false;
 }
@@ -165,7 +195,12 @@ function openDialog() {
   const DialogV2 = globalThis.foundry?.applications?.api?.DialogV2;
   if (!DialogV2) return null;
   const open = [...(globalThis.foundry.applications.instances?.values?.() ?? [])].filter(
-    app => app instanceof DialogV2 && app.rendered
+    app =>
+      app instanceof DialogV2 &&
+      app.rendered &&
+      !(app.constructor.RENDER_STATES?.CLOSING !== undefined && app.state === app.constructor.RENDER_STATES.CLOSING) &&
+      !app.element?.classList?.contains("sc2-outcome-dialog") &&
+      !app.element?.classList?.contains("closing")
   );
   // The dialog being worked in, else the one on top.
   const active = globalThis.document?.activeElement;
@@ -176,9 +211,11 @@ function openDialog() {
   );
 }
 
-export function pressNextStep(selector) {
+export function pressNextStep(selector, { event } = {}) {
   const waiting = openDialog();
   if (waiting) {
+    // An Enter aimed at a dialog is its own answer, including while its close animation begins.
+    if (event && waiting.element?.contains?.(event.target)) return false;
     waiting.bringToFront?.();
     // Focus already in the dialog stays where it is; otherwise its first field takes it.
     if (!waiting.element?.contains?.(globalThis.document?.activeElement))
@@ -188,16 +225,13 @@ export function pressNextStep(selector) {
     ui.notifications.info(loc`Finish or close the open dialog first.`);
     return true;
   }
-  // On a player's own turn their own card comes before anything announced earlier.
-  const turnOf = globalThis.game?.combat?.started ? game.combat.combatant : null;
-  if (!globalThis.game?.user?.isGM && turnOf?.actor?.isOwner && pressActorCard(turnOf, selector, { quiet: true }))
-    return true;
+  // Requests and results awaiting the GC must not be hidden by the NPC currently taking its turn.
+  if (globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
   // A player just told "Your card is waiting" gets that card pressed.
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
-  if (announced) {
-    const button = chatRoots()
-      .map(root => newestCardButton(root, selector, card => card.dataset?.messageId === announced))
-      .find(Boolean);
+  const pressAnnounced = () => {
+    if (!announced) return false;
+    const button = newestChatButton(selector, card => card.dataset?.messageId === announced);
     if (button) {
       showPressed(button);
       button.click();
@@ -214,14 +248,15 @@ export function pressNextStep(selector) {
       ui.notifications.info(loc`Your waiting card is not shown in the chat log. Open the chat log and scroll to it.`);
       return true;
     }
-  }
+    return false;
+  };
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
-  // On a player's own turn their own card comes first: an older attack still open on them does not jump the queue.
   const ownTurn = !globalThis.game?.user?.isGM && !!acting?.actor?.isOwner;
-  if (ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
   // A save a damage report asks for waits on nobody's turn: the newest one this user can roll goes first.
   const owedSave = card => {
     const check = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
+    if (check?.coverFire && !check.coverFire.saveResolved)
+      return globalThis.fromUuidSync?.(check.coverFire.targetUuid)?.isOwner === true;
     // A damage save already rolled waits to be settled: that step counts as well.
     const settle = !!check?.damageSave && !check.resolved && !check.superseded;
     if (!settle && (!check?.pendingSave || check.pendingSave.rolled)) return false;
@@ -230,12 +265,8 @@ export function pressNextStep(selector) {
   // So does a Defense check this user's character owes an attack: the card is found whoever's turn it is, with no
   // need for a fresh notice (a reconnect loses it).
   const saveButton =
-    chatRoots()
-      .map(root => newestCardButton(root, selector, owedSave))
-      .find(Boolean) ??
-    chatRoots()
-      .map(root => newestCardButton(root, 'button.sc2-primary-action[data-roll-control="targetCheckDefense"]'))
-      .find(Boolean);
+    newestChatButton(selector, owedSave) ??
+    newestChatButton('button.sc2-primary-action[data-roll-control="targetCheckDefense"]');
   if (saveButton) {
     const { label, who } = describePress(saveButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
@@ -244,8 +275,14 @@ export function pressNextStep(selector) {
     return true;
   }
   // A stress or subdual save not yet rolled has no card: it waits on the player's own sheet, so roll it from there.
-  const mine = globalThis.game?.user?.isGM ? null : myCharacter(game.user, [...(game.actors ?? [])]);
-  if (mine?.type === "agent" && mine.isOwner) {
+  const agents = globalThis.game?.user?.isGM
+    ? [...(game.actors ?? [])].filter(
+        actor =>
+          actor.type === "agent" &&
+          ![...(game.users ?? [])].some(user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER"))
+      )
+    : [myCharacter(game.user, [...(game.actors ?? [])])];
+  for (const mine of agents.filter(actor => actor?.type === "agent" && actor.isOwner)) {
     // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
     let unrolled = false,
       finished = false;
@@ -275,6 +312,21 @@ export function pressNextStep(selector) {
     const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
     return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
   };
+  const damage = damageButtons(
+    selector,
+    card =>
+      !theirs(card) &&
+      (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
+  )[0];
+  if (damage) {
+    const { label, who } = describePress(damage);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(damage);
+    damage.click();
+    return true;
+  }
+  if (pressAnnounced()) return true;
+  if (ownTurn && pressActorCard(acting, selector, { quiet: true })) return true;
   if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
@@ -287,6 +339,8 @@ export function pressNextStep(selector) {
       ui.notifications.info(loc`No card of yours is waiting for a next step.`);
     return true;
   }
+  // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation.
+  if (pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) return true;
   // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
   // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
   if (pressWaitingRequest()) return true;
@@ -339,20 +393,27 @@ export function pressActorCard(combatant, selector, { quiet = false, keep = () =
     const speaker = message?.speaker ?? {};
     return (tokenId && speaker.token === tokenId) || (!speaker.token && actorId && speaker.actor === actorId);
   };
-  for (const root of chatRoots()) {
+  {
     // Only the newest card about this combatant: an older card's step, still live after its damage card was
     // settled, is never pressed a second time from here.
-    const cards = [...(root.querySelectorAll?.("[data-message-id]") ?? [])].filter(about).reverse().slice(0, 1);
+    const timeline = chatCards();
+    const cards = timeline.filter(about).reverse().slice(0, 1);
     // A damage card that is done hands on to its attack card, which may have another hit to roll.
     const newest = cards[0] && globalThis.game?.messages?.get?.(cards[0].dataset?.messageId);
     const source = newest?.flags?.spycraft2?.checkKind === "damage" ? newest.flags.spycraft2.sourceAttack?.uuid : null;
     const attackCard = source
-      ? [...(root.querySelectorAll?.("[data-message-id]") ?? [])].find(
-          card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.uuid === source
-        )
+      ? timeline.find(card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.uuid === source)
       : null;
-    if (attackCard && cards[0] && ![...cards[0].querySelectorAll(selector)].some(button => !button.disabled))
-      cards.push(attackCard);
+    if (source) {
+      const siblings = timeline.filter(card => cardMessage(card)?.flags?.spycraft2?.sourceAttack?.uuid === source);
+      siblings.sort(
+        (a, b) =>
+          (cardMessage(a).flags.spycraft2.sourceAttack.hitIndex ?? 0) -
+          (cardMessage(b).flags.spycraft2.sourceAttack.hitIndex ?? 0)
+      );
+      cards.splice(0, cards.length, ...siblings);
+      if (attackCard) cards.push(attackCard);
+    }
     for (const card of cards) {
       const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
       if (!button || !keep(card)) continue;
@@ -689,10 +750,10 @@ const bindings = ({ openConsole }) => [
   [
     "cardPrimary",
     locKey`Press the next step on the newest card`,
-    locKey`During a fight, presses the main button of the acting combatant's newest card (a second press within three seconds takes your own newest card when they have none); outside a fight, of the newest card that has one.`,
+    locKey`Presses waiting requests, saves and damage before the acting combatant's next step, then your own newest waiting card. Taking over a connected player's card needs a second press within twelve seconds.`,
     [{ key: "Enter", modifiers: ["Alt"] }],
     false,
-    () => (pressNextStep("button.sc2-primary-action[data-roll-control]"), true)
+    context => pressNextStep("button.sc2-primary-action[data-roll-control]", context)
   ],
   [
     "spendDice",

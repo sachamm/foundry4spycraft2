@@ -311,6 +311,7 @@ export async function checkIncomingDefense(actor, known = {}) {
   if (deliveryId) plan.deliveryId = deliveryId;
   const shown = foundry.applications.api.DialogV2.input({
     window: { title: loc`Incoming attack — result` },
+    classes: ["sc2-outcome-dialog"],
     position: { width: 560 },
     ok: { label: loc`Close` },
     rejectClose: false,

@@ -267,7 +267,7 @@ core("criticalControl", 9130, ctx => {
   const controls = card(
     label,
     () => actor.activateCritical(message),
-    check.threatConfirmed && check.checkKind === "attack" ? "primary" : undefined
+    check.checkKind === "attack" ? "primary" : undefined
   );
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))

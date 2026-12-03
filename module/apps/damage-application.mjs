@@ -978,8 +978,8 @@ async function confirmGiveUpThreat() {
   return !!(await systemDialog.confirm({
     window: { title: loc`Roll damage` },
     content: `<p>${loc`This attack threatened a critical hit. Rolling damage now gives the critical up. Roll damage anyway?`}</p>`,
-    yes: { label: loc`Roll damage` },
-    no: { label: loc`Back to the card`, default: true },
+    yes: { label: loc`Roll damage`, default: true },
+    no: { label: loc`Back to the card` },
     rejectClose: false
   }));
 }
