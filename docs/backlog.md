@@ -241,7 +241,10 @@ Short passes in a running world. Delete a line when it has been seen working, or
 - Native incoming Defense showed Anticipate's opponent checkbox and added its recorded +3 dodge (13 to 16).
   The GC Console's four combat references posted encounter, deviation, gas and surface results. A browser with
   unused bonus-feat sources defaulted to Career/origin/other feat choice (24c).
-- Original code-council detail is needed for UX-02, UX-03, J8 and header buttons (CSS-01): these identifiers occur only here in this checkout.
+- History resolves two carried references: UX-02 was consolidated into B-016 (combat/scene identity), fixed in
+  `3b81e734`; UX-03 into B-040 (dialog controls, sizing and focus), fixed in `97137b56` and checked again in the native
+  dialog passes above. These are duplicate checks. J8 and header buttons (CSS-01) still have no detailed requirement:
+  their only occurrence across tracked history is the consolidated check line introduced by `98bd0130`.
 - Two native GC clients raced for one remaining GC die: exactly one payment callback ran and both clients converged
   on zero. Broader multi-GC play, touch devices, a screen reader and Foundry's mobile layout still need live checks.
   The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
