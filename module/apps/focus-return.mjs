@@ -63,6 +63,7 @@ export function describe(element) {
     index: loose ? [...app.querySelectorAll(loose)].indexOf(element) : -1,
     appId: card ? "" : app.id,
     messageId: card?.dataset?.messageId ?? "",
+    summary: element.tagName === "SUMMARY" ? element.textContent.trim() : "",
     exact: within + (name ? `[name="${CSS.escape(name)}"]` : exact),
     loose,
     // The list it sits in, by its classes: a row of another list with the same action is not its neighbour.
@@ -99,7 +100,8 @@ export function restore(record, doc) {
   if (!record) return;
   const active = doc.activeElement;
   // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
-  if (active && active !== doc.body && active.isConnected !== false) return;
+  const placeholder = active?.classList?.contains("window-content") || (record.appId && active?.id === record.appId);
+  if (active && active !== doc.body && active.isConnected !== false && !placeholder) return;
   // An open dialog owns the keyboard: a redraw behind it never takes the focus (an Enter meant for the dialog would
   // press whatever got it). The dialog gets the focus back instead.
   const dialog = [...(doc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
@@ -158,6 +160,8 @@ export function restore(record, doc) {
   const usable = element =>
     element && !element.disabled && !element.closest?.("[hidden], [inert], .deleting") ? element : null;
   const target =
+    (record.summary &&
+      [...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary)) ||
     (record.exact && usable(app.querySelector(record.exact))) ||
     (record.loose && usable(nearest(app, record))) ||
     app.querySelector(".window-content") ||

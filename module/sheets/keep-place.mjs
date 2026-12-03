@@ -6,6 +6,11 @@
 
 const TEXT_TYPES = new Set(["text", "search", "url", "tel", "password", "email", "number"]);
 const escape = value => globalThis.CSS?.escape?.(String(value)) ?? String(value).replace(/["\\]/g, "\\$&");
+const disclosureStates = root =>
+  [...(root?.querySelectorAll?.("details:not([data-key])") ?? [])].map(details => ({
+    title: details.querySelector("summary")?.textContent?.trim() ?? "",
+    open: details.open
+  }));
 
 /** A selector for a control that has no id or name: its action and the data that tells it from its neighbours. */
 function controlSelector(control) {
@@ -30,6 +35,8 @@ function controlSelector(control) {
 export function capturePlace(prior, committed = null) {
   const active = prior?.ownerDocument?.activeElement;
   if (!active || !prior.contains(active)) return null;
+  if (active.tagName === "SUMMARY")
+    return { selector: "details > summary", summary: active.textContent.trim(), focusOnly: true };
   const typing =
     active.tagName === "TEXTAREA" ||
     (active.tagName === "INPUT" && TEXT_TYPES.has(active.type)) ||
@@ -67,7 +74,11 @@ export function capturePlace(prior, committed = null) {
 export function restorePlace(fresh, place) {
   if (!place || !fresh?.querySelectorAll) return;
   const matches = [...fresh.querySelectorAll(place.selector)];
-  const target = place.focusOnly ? (matches[place.index] ?? matches[0]) : matches[0];
+  const target = place.summary
+    ? matches.find(summary => summary.textContent.trim() === place.summary)
+    : place.focusOnly
+      ? (matches[place.index] ?? matches[0])
+      : matches[0];
   if (!target || target.disabled) return;
   if (!place.focusOnly) {
     target.value = place.value;
@@ -121,10 +132,17 @@ export const KeepPlace = Base =>
     _preSyncPartState(partId, newElement, priorElement, state) {
       super._preSyncPartState?.(partId, newElement, priorElement, state);
       state.sc2Place = capturePlace(priorElement, this._committedField);
+      state.sc2Details = disclosureStates(priorElement);
     }
 
     _syncPartState(partId, newElement, priorElement, state) {
       super._syncPartState?.(partId, newElement, priorElement, state);
+      const kept = [...(state.sc2Details ?? [])];
+      for (const details of newElement?.querySelectorAll?.("details:not([data-key])") ?? []) {
+        const title = details.querySelector("summary")?.textContent?.trim() ?? "";
+        const index = kept.findIndex(row => row.title === title);
+        if (index >= 0) details.open = kept.splice(index, 1)[0].open;
+      }
       restorePlace(newElement, state.sc2Place);
     }
   };

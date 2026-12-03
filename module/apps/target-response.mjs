@@ -191,6 +191,7 @@ export function targetResponseControls({ message, check, user }) {
             }
             return checkIncomingDefense(target, {
               ...incomingFacts(check),
+              attackerUuid: check.actorUuid,
               attackerName: (() => {
                 const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
                 return attacker?.visible || attacker?.isOwner ? tokenName(attacker) : loc`Unknown attacker`;

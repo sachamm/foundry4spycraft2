@@ -541,6 +541,7 @@ export function enhanceAgentSheet(element, context, state) {
     if (!details.dataset.sc2Remembered) {
       details.dataset.sc2Remembered = "true";
       details.addEventListener("toggle", () => {
+        if (!details.isConnected) return;
         state._open[details.dataset.key] = details.open;
       });
     }

@@ -472,3 +472,28 @@ test("preview uses the selected current Safe Attack source and records the GC co
     assert.equal(warnings.length, 1);
   }
 });
+
+test("the player Defense question leads with mapped cover and hides unreadable attacker sources", async () => {
+  setup(null);
+  game.user.isGM = false;
+  attacker.uuid = "Actor.hidden";
+  attacker.isOwner = false;
+  attacker.testUserPermission = () => false;
+  try {
+    assert.equal(
+      await checkIncomingDefense(target, {
+        attackerUuid: attacker.uuid,
+        attackerName: "Unknown attacker",
+        ranged: true,
+        sceneryCover: 2
+      }),
+      null
+    );
+    assert.match(dialogs[0].content, /Defense for this attack 19 including cover from the map/);
+    assert.doesNotMatch(dialogs[0].content, /name="coverAttacker"|name="precisionAttacker"|name="coverDistance"/);
+  } finally {
+    delete attacker.uuid;
+    delete attacker.isOwner;
+    delete attacker.testUserPermission;
+  }
+});

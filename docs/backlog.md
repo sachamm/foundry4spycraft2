@@ -101,6 +101,8 @@ Dialogs now share one focus-return handler, recording pointer openers even when 
 
 Builder headings now name their section without its buttons, and previews omit a repeated introductory title while retaining the description. Browsers stagger within the viewport; Browse kits starts on kits. Repeated Next skills visits another eligible purchase field without forcing a rank into a class skill left at zero. Versatility excludes Talent-granted class skills, and Contact picks and Wealth allocation counters state what they count. Native Gear tables fit their 542 px pane, badges stayed within their tiles, and browser hover/selection preserved row heights. All 346 browser tests passed; the full Node run exposed one incomplete DOM fixture, repaired and rechecked with 64 affected tests (B-349/B-350/B-361/B-387).
 
+Damage entry now focuses its amount first. Sheet redraws preserve unnamed disclosures and their summary focus; the native Set condition workflow retained both after Foundry focused its content wrapper. Bruise-only critical adjudication explicitly reports its effect on the paid critical, and melee Resolve shows Reach or an unavailable-map explanation. Cover contact names the character as the protected target rather than the cover. Native Attack, Resolve, cover-contact, cover-save and player Defense dialogs fit 1366×768. Player Defense leads with its attack-specific total including mapped cover and offers attacker-source controls only for readable candidates. Focused verification passed 164 Node tests and the affected browser checks (B-362/B-386/B-389/B-406).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -159,13 +161,9 @@ Builder headings now name their section without its buttons, and previews omit a
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
-| B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
-| B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
-| B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know. | DS33-11, XP33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
 
 ### Strings

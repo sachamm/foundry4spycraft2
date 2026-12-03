@@ -957,7 +957,7 @@ test("first cover contact identifies the attacker and protected target before an
       }),
       null
     );
-    assert.match(dialog.content, /CoverDialogShooter → CoverDialogTarget/);
+    assert.match(dialog.content, /CoverDialogShooter → cover protecting CoverDialogTarget/);
     assert.match(dialog.window.title, /CoverDialogTarget/);
     assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
   } finally {

@@ -853,3 +853,21 @@ test("repeated Next skills visits another eligible field when the previous class
   await expect(page.locator('[name="skillpts.bluff"]')).toBeFocused();
   await expect(page.locator('[name="skillpts.athletics"]')).toHaveValue("0");
 });
+
+test("closing a condition question restores its replaced summary after Foundry focuses window content", async ({
+  page
+}) => {
+  await page.setContent(
+    '<div class="application" id="actor"><section class="window-content" tabindex="-1"><details open><summary>Condition reference</summary><p>Rules notes</p></details></section></div>'
+  );
+  await page.evaluate(async url => {
+    const { describe, restore } = await import(url);
+    const prior = document.querySelector("summary"),
+      record = describe(prior),
+      content = document.querySelector(".window-content");
+    content.innerHTML = "<details open><summary>Condition reference</summary><p>Updated notes</p></details>";
+    content.focus();
+    restore(record, document);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByText("Condition reference", { exact: true })).toBeFocused();
+});

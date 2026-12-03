@@ -3,6 +3,7 @@ import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { opponentsFirst } from "./target-order.mjs";
+import { meleeReach } from "./map.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
@@ -381,6 +382,15 @@ async function resolveAttackOnce(message, options = {}) {
   if (input.defense === undefined && input.targetUuid === undefined) {
     const choices = targetChoices({ exclude: attacker.uuid, offScene: "fallback", include: [declared] }),
       selected = (declared !== attacker.uuid && declared) || choices.selected;
+    const reachLine = uuid => {
+      if (check.attackContext?.ranged !== false) return "";
+      const feet =
+        5 + (check.attackContext?.reach?.extraReachFeet ?? 0) + (check.attackContext?.duelingReach === true ? 5 : 0);
+      const measured = meleeReach(attacker, feet, uuid);
+      return measured
+        ? loc`${measured.targetName}: ${measured.distanceFeet} ft. away; ${measured.within ? loc`within` : loc`beyond`} Reach ${feet} ft.`
+        : loc`Reach ${feet} ft.; map measurement unavailable. The GC checks the distance.`;
+    };
     let mapCover = null;
     try {
       const chosen = selected ? fromUuidSync(selected) : null;
@@ -410,6 +420,8 @@ async function resolveAttackOnce(message, options = {}) {
           if (note) note.textContent = loc`(set by hand)`;
         });
         pick.addEventListener("change", () => {
+          const reach = form.querySelector(".sc2-resolve-reach");
+          if (reach) reach.textContent = reachLine(pick.value);
           let seen = null;
           try {
             const chosen = pick.value ? fromUuidSync(pick.value) : null;
@@ -428,7 +440,7 @@ async function resolveAttackOnce(message, options = {}) {
               : "";
         });
       },
-      content: `<div class="spycraft2-roll-options"><input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="${Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""}" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${check.attackContext?.ranged === false ? `<p class="hint sc2-resolve-reach" aria-live="polite">${esc(reachLine(selected))}</p>` : ""}<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="${Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""}" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
         choices.actors,
         selected,
         actor => {
@@ -1856,7 +1868,7 @@ export async function applyDamage(message, options = {}) {
   };
   // A critical hit that a standard NPC's damage reduction stops leaves one bruising point: whether that bruise still
   // carries the critical is the GC's call, asked here before anything is written so a refusal leaves nothing behind.
-  let bruiseCritical = false;
+  let bruiseCritical = null;
   if (
     critical &&
     target.type !== "vehicle" &&
@@ -2000,6 +2012,12 @@ export async function applyDamage(message, options = {}) {
           lines.push(
             loc`${esc(tokenName(target))}: DR stops the original hit; one subdual bruising point is resolved with resistance.`
           );
+          if (bruiseCritical !== null)
+            lines.push(
+              bruiseCritical
+                ? loc`The GC kept the paid critical's automatic failed saves.`
+                : loc`The GC chose Bruise only: this paid critical adds no automatic failed saves.`
+            );
           landed = 1;
         } else if (reduced.net < 1) {
           lines.push(loc`${esc(tokenName(target))} takes no damage.`);
@@ -2660,7 +2678,7 @@ rollPipeline.register({
       if (game.user?.isGM)
         controls.push({
           label: loc`Damage the cover first`,
-          hint: loc`The shot struck cover before the target: settle the cover's save, then apply what gets through`,
+          hint: loc`Cover: ${attack.coverAwaiting.criticalName || loc`unrecorded cover`}. Protecting ${attack.attackResolution?.targetName || loc`the target`}: settle the cover's save, then apply what gets through.`,
           emphasis: "primary",
           run: () => resolveAttack(attackMessage)
         });
