@@ -3485,7 +3485,8 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       saves: Object.entries(CONFIG.SPYCRAFT.saves).map(([key, s]) => ({
         key,
         label: game.i18n.localize(s.label),
-        ...sys.saves[key]
+        ...sys.saves[key],
+        tip: saveTip(sys, key, s.ability)
       })),
       weapons: sortedWeapons(this.actor.items)
         .map(w => ({

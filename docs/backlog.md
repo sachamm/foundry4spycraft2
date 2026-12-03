@@ -111,6 +111,8 @@ All remaining update deletions now use `deletionEntry`, migrated in resource/ser
 
 NPC Damage saves and applied hazard saves now link their Undo notes to their original result cards. Undo visibly marks those cards while retaining the original roll and consumed hazard outcome. Damage-application recovery also retains the save link. Native Foundry verified NPC restoration, hazard restoration and refusal to replay a consumed hazard; 250 focused Node tests passed. B-407 retains only its sheet-line reproduction question.
 
+Native follow-up verified Mission draft keep/load/delete, team-check roll buttons, docked Console scroll retention (350 px before and after), and Joint Action ordering for its one round and restoration afterward. Native UI verified eight agent/NPC tooltip controls and four card kinds, NPC breakdown privacy on a player client, saved light themes, the hidden player clock, Alt+C and the minimized NPC title. This exposed missing NPC save breakdowns and missing graded-NPC Play save buttons; both are now provided with prepared totals and appropriate base labels. Focused tests passed 33 checks (B-255/B-030/B-050/B-191/B-258 and related live checks).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -206,25 +208,16 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Bonus breakdown tooltips in a running world: hover an attribute, a save, a skill and a weapon's Attack button on
-  an agent and an NPC, then the result on an attack, skill, save and damage card; check the lines add up to the
-  figure shown, that the tooltip does not cover the button being pressed, and that a player sees no parts on an
-  NPC's card. (B-255)
-- Built from the parked rows on 2026-11-28, none seen in a running world yet: Joint Action from the console's
-  Initiative tools (the tracker's order for the one round, and back afterwards); Mission drafts (keep, load, delete);
-  the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the
-  blast dialog; injury healing moving on at Start mission; a team check from Ask for a skill check; Decline the
-  critical hit under Bloodbath and its Undo. (B-191, B-050, B-266, B-265, B-258, B-263)
-- The console keeps its scroll position across a redraw when it is docked in a live sidebar. (B-030)
+- Remaining checks from the parked rows: the Triumph button on an attack card with opponents targeted; the contained-space and covering-body fields on the blast dialog; injury healing moving on at Start mission; Decline the critical hit under Bloodbath and its Undo. (B-266, B-265, B-258, B-263)
 - Council of 2026-11-28, layout pass: as a player with the chat log hidden, attack and check that "Your card is
-  waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E and Alt+C as a
+  waiting for you" appears once per step and not when the Chat tab is open or the log reloads; Alt+E as a
   player; the GC Console with Combat first in the docked sidebar and the window; the Play tab's Your turn at
   1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
   closing, the main button's name, and the Spend dice cost line. (B-248, B-042)
 - Undo of a GC boost on an NPC's card, the GC ruling from a card's right-click menu, and Show the card on an Undo
   note. (B-037, B-246)
-- The five from the old to-do file: the clock hidden when "Show the clock to players" is off; First Aid on another
+- The five from the old to-do file: First Aid on another
   player's agent from the medic's own client; the save dialog from the player's button; a blast across a wall and its
   outline; a player without "Query users" getting a clear message. (RW-404 to RW-408)
 - Never seen in Foundry: the combat sweep's new sheet links and dialogs, a hazard save card's "Apply this save's
@@ -233,11 +226,10 @@ Short passes in a running world. Delete a line when it has been seen working, or
   stress and subdual fields on a special NPC's sheet. (RW-290, RW-349)
 - The last localisation pass with a runtime translation. (RW-173)
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
-  result" after a confirmed result (13e); feat source default in the browser (24c); the minimised NPC title (39c);
-  a wall-blocked drag showing a valid ruler (41); the page error when the GM saves a colour scheme.
+  result" after a confirmed result (13e); feat source default in the browser (24c); a wall-blocked drag showing a valid ruler (41).
 - From the code council: UX-02, UX-03, J8, header buttons (CSS-01).
-- From this council: a real player client for request approval; GC threat activation; Threat Level packages; agent XP
-  settlement after a mission; canvas drag and the token HUD; light theme (the test world forces dark); Begin session,
+- From this council: Threat Level packages; agent XP
+  settlement after a mission; canvas drag and the token HUD; Begin session,
   Next scene and End mission in a one-GC world, since four GCs shared this one.
 - Still untested live in any review: vehicles, chases with vehicles, social and intrusion subsystems, more than one GC
   by design, touch devices, a screen reader, Foundry's mobile layout.
