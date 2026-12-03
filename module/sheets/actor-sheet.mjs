@@ -10,6 +10,7 @@ import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
+import { canApprove, approvalHistory } from "../approvals.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
@@ -2106,6 +2107,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.brightIdeaLegacy = brightStatus.needsReview;
     context.brightIdeaLegacyMalformed = brightStatus.legacyUsed === null;
     context.isGM = game.user.isGM;
+    context.canApprove = canApprove(actor);
+    context.approvalHistory = approvalHistory(actor);
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;

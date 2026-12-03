@@ -37,6 +37,7 @@ import { batteryState, gadgetState, repairPlan } from "../rules/gear-play-rules.
 import { parseStandingCost } from "../rules/standing.mjs";
 import { qualityReference } from "../rules/vehicle-play-rules.mjs";
 import { loc } from "../i18n.mjs";
+import { canApprove, approvalHistory } from "../approvals.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -180,6 +181,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     Object.assign(context, {
       item,
       isGM: game.user?.isGM === true,
+      canApprove: canApprove(item),
+      approvalHistory: approvalHistory(item),
       // Prefix for element ids, so two open sheets never share one.
       appId: this.id,
       system: sys,

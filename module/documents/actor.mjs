@@ -27,6 +27,7 @@ import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
 import { loc } from "../i18n.mjs";
 import { normalizedFocusImport, normalizedFocusSystem, normalizedFocusUpdate } from "../rules/focus-names.mjs";
+import { approvalUpdate, creationApprovals } from "../approvals.mjs";
 
 /** The names each NPC had before its latest renames, newest first, kept on this client only. */
 const recentNames = new Map();
@@ -96,8 +97,9 @@ export class SpycraftActor extends ActorRolls(
   async _preCreate(data, options, user) {
     if ((await super._preCreate(data, options, user)) === false) return false;
     const updates = {};
-    if ((data.type ?? this.type) === "agent" && data.system?.focuses)
-      updates.system = normalizedFocusSystem(this._source?.system ?? data.system, CONFIG.SPYCRAFT);
+    const approvals = creationApprovals(this, data, user);
+    if (approvals.flags !== data.flags) data.flags = updates.flags = approvals.flags;
+    if (approvals.items) data.items = updates.items = approvals.items;
     if (Array.isArray(data.items)) {
       const items = data.items.filter(item => !isResourceLock(item));
       if (items.length !== data.items.length) {
@@ -179,6 +181,8 @@ export class SpycraftActor extends ActorRolls(
       const defaults = npcTokenDefaults(given, (data.system ?? this.system)?.npcType);
       if (defaults) updates.prototypeToken = { ...(this._source?.prototypeToken ?? given), ...defaults };
     }
+    if (type === "agent" && data.system?.focuses)
+      updates.system = normalizedFocusSystem(updates.system ?? this._source?.system ?? data.system, CONFIG.SPYCRAFT);
     if (Object.keys(updates).length) this.updateSource(updates, { recursive: false });
   }
 
@@ -198,6 +202,7 @@ export class SpycraftActor extends ActorRolls(
   /** An NPC's prototype token follows a rename while it still carries the old name. */
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
+    approvalUpdate(this, changed, user);
     if (this.type === "agent") normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);
     if (
       this.type === "agent" &&

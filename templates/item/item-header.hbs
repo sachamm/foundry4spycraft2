@@ -14,3 +14,5 @@
 </header>
 {{#if summary.length}}<div class="item-summary">{{#each summary}}<div class="sc2-field"><span class="sc2-caption">{{caption}}</span><b class="sc2-value">{{value}}</b></div>{{/each}}</div>{{/if}}
 </div>
+
+{{#if approvalHistory.length}}<details><summary>{{localize "SPYCRAFT.Approvals.Record"}}</summary>{{#each approvalHistory}}<p>{{field}}: {{text}}</p>{{/each}}</details>{{/if}}
