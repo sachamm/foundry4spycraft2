@@ -533,11 +533,16 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const named = row => (term && !row.name.toLowerCase().includes(term) ? 1 : 0);
     rows.sort(
       (a, b) =>
+        (this.itemType === "class" && !term ? Number(b.owned) - Number(a.owned) : 0) ||
         named(a) - named(b) ||
         a.sortGroup.localeCompare(b.sortGroup) ||
         a.sortRank - b.sortRank ||
         a.name.localeCompare(b.name)
     );
+    if (this.itemType === "class" && !this._initialClassPicked) {
+      this._initialClassPicked = true;
+      if (!this.selected && !term) this.selected = rows.find(row => row.owned)?.uuid ?? null;
+    }
     const chosen = rows.find(row => row.uuid === this.selected) ?? null;
     for (const row of rows) row.selected = row === chosen;
     let preview = null;
@@ -607,8 +612,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       if (!pointed) search.select();
       pointed = false;
     });
-    // A keyboard user starts typing at once: the search box takes the focus when the browser opens.
-    search.focus({ preventScroll: true });
+    // Another level begins on an owned class; new-class and other browsers begin with search.
+    if (
+      this.itemType === "class" &&
+      !this.filters.search.trim() &&
+      context.rows?.some(row => row.owned && row.selected)
+    )
+      focusEntry(html, this.selected);
+    else search.focus({ preventScroll: true });
     // A row can be dragged onto a sheet or the sidebar like a compendium entry.
     html.addEventListener("dragstart", ev => {
       const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;

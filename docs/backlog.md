@@ -75,7 +75,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-296 | A feat taken before its prerequisite keeps its blocking error after the skill reaches the rank | XP9-05 | S | code |
 | B-297 / B-337 / B-364 / B-401 / B-388 | Gear readiness: an item with no Possession, mission pick or purchase classification must block Gear done and Ready to play. Distinguish a Possession waiting for GC approval from a build error the player can clear, and offer a request for that approval. A Charisma gear-pick loss must keep the setup panel and Gear warning active; a no-wealth class must not be told to raise Possessions. | XP9-06, NP2-07, XP27-01, XP23-02, N29-01, XP33-02, NP31-03, NP31-02, XP31-02 | M | live |
 | B-299 | A batch damage apply relayed to the GC reports one outcome; partial and failed targets need their own | G9-02 | M | code |
-| B-300 | The level-up class browser focuses search and no longer lists the owned class first | XG6-16 | S | live |
 | B-304 / B-363 | Typed damage: roll the required Damage save for a standard NPC receiving electrical or other typed damage. An electrical failed-save card must apply nausea and queue Count loss as well as the knockout, without a separate sheet step. | XG10-06, XG28-08 | M | live |
 | B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
 | B-312 | A player's hit with no GC online leaves an NPC flat-footed, with nothing queued for when a GC joins | XP18-01 | S | live |

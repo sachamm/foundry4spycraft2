@@ -39,6 +39,43 @@ async function rows(effects, filters = {}) {
   }
 }
 
+test("the class browser lists and previews an owned class first for another level, while searches retain relevance", async () => {
+  const previous = { packs: game.packs, fromUuid: globalThis.fromUuid, ux: foundry.applications.ux };
+  const entries = ["Assassin", "Soldier", "Explorer"].map(name => ({
+    uuid: name,
+    _id: name,
+    name,
+    system: { expert: false, vitalityDie: 10, skillPoints: 6, description: "" }
+  }));
+  game.packs = { get: () => ({ getIndex: async () => entries }) };
+  globalThis.fromUuid = async uuid => entries.find(entry => entry.uuid === uuid);
+  foundry.applications.ux = { TextEditor: { implementation: { enrichHTML: async text => text } } };
+  const actor = { items: [{ type: "class", name: "Soldier" }], system: { level: 3, classLevels: { soldier: 3 } } };
+  try {
+    const browser = new SpycraftBrowser({ actor, itemType: "class" });
+    const initial = await browser._prepareContext({});
+    assert.deepEqual(
+      initial.rows.map(row => row.name),
+      ["Soldier", "Assassin", "Explorer"]
+    );
+    assert.equal(initial.preview.name, "Soldier");
+    assert.equal(initial.rows[0].selected, true);
+    browser.filters.search = "assassin";
+    const searched = await browser._prepareContext({});
+    assert.deepEqual(
+      searched.rows.map(row => row.name),
+      ["Assassin"]
+    );
+    assert.equal(searched.preview, null, "typing a search does not select a different class without a press");
+    const firstClass = new SpycraftBrowser({ actor: { ...actor, items: [] }, itemType: "class" });
+    assert.equal((await firstClass._prepareContext({})).preview, null);
+  } finally {
+    game.packs = previous.packs;
+    globalThis.fromUuid = previous.fromUuid;
+    foundry.applications.ux = previous.ux;
+  }
+});
+
 test("without Historical, gear newer than the clock's year is hidden", async () => {
   assert.deepEqual(
     (await rows({})).map(r => r.name),
