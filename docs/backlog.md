@@ -154,7 +154,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-389 | A triggered readied action selects the token and darkens the GC's map; "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
-| B-391 | A knockout lasting one round ends at the round change, before its character's turn is lost | XG32-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-395 | An NPC error card opens its Details and is 681 px tall; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
 | B-396 | Setup steps for Profession and Extra focuses land in the wrong list. The readied-action player notice is covered by B-295. | UX32-01, UX32-03, XP32-06, NP32-03 | S |

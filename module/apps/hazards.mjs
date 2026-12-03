@@ -803,7 +803,7 @@ export async function resolveHazardSave(actor, message) {
             name: loc`Cover Fire: −4 attack and skill checks`,
             img: "icons/svg/downgrade.svg",
             statuses: [],
-            duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: null },
+            duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: "turnStart" },
             flags: { spycraft2: { coverFire: message.uuid, timed: true } }
           }
         ]);

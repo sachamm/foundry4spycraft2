@@ -235,6 +235,7 @@ test("a failed Cover Fire save applies a timed attack and skill penalty once, wi
   assert.equal(penalties.save, 0);
   assert.equal(penalties.damage, 0);
   assert.equal(target.effects[0].duration.value, 1);
+  assert.equal(target.effects[0].duration.expiry, "turnStart");
   assert.equal(target.effects[0].flags.spycraft2.timed, true);
   await resolveHazardSave(target, save);
   assert.equal(target.effects.length, 1);

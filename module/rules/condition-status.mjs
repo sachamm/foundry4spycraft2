@@ -35,9 +35,21 @@ export async function setConditionStatus(
           name: globalThis.game?.i18n?.localize(status.name) ?? label,
           img: status.img,
           statuses: [id],
-          // A time limit is the effect's own duration: Foundry counts it down and marks it expired, and the game
-          // clock then lifts the condition (module/apps/game-clock.mjs).
-          ...(timed ? { duration: { value: duration.value, units: duration.units, expiry: null } } : {}),
+          // In combat, a round completes when the originating Count returns, rather than at the round boundary.
+          // Foundry records that Count in effect.start and gates expiry on its turnStart event.
+          ...(timed
+            ? {
+                duration: {
+                  value: duration.value,
+                  units: duration.units,
+                  expiry: Object.hasOwn(duration, "expiry")
+                    ? duration.expiry
+                    : duration.units === "rounds"
+                      ? "turnStart"
+                      : null
+                }
+              }
+            : {}),
           flags: { spycraft2: { conditionOperation: operation, ...(timed ? { timed: true } : {}) } }
         }
       ]);
