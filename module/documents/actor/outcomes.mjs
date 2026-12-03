@@ -12,8 +12,7 @@ import {
   unrolledPaymentFundingInput
 } from "../../apps/action-die-benefits.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
-import { applyPaidCheckBoost } from "../../apps/paid-check-boost.mjs";
-import { recheckBoostedAttack } from "../../apps/damage-application.mjs";
+import { applyPaidCheckBoost, recheckBoostedAttack } from "../../apps/paid-check-boost.mjs";
 import { getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
