@@ -2,6 +2,7 @@
 import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
+import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import {
   missionSettlementDefaults,
   reviewCrossroadsMissionXP,
@@ -515,25 +516,56 @@ export const ActorActionDice = Base =>
           return JSON.stringify(c ? { id: c.id, round: c.round } : null);
         },
         expectedRound = roundSignature();
+      const context = (values = input) => {
+        const c = this.participatingCombat;
+        return {
+          combat: c ? { id: c.id, round: c.round, started: c.started } : null,
+          options: { ...values, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
+        };
+      };
+      const validate = values => {
+        const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+          bonusPoolId: values.bonusPoolId ?? "",
+          periods: this.usagePeriods
+        });
+        if (funding.blocked) return funding.reason;
+        const now = context(values),
+          plan = defenseBoostPlan(funding.system, now.combat, now.options);
+        if (plan.blocked)
+          return {
+            reason: plan.reason,
+            field: !values.atStartOfRound
+              ? "atStartOfRound"
+              : !values.replaceExisting
+                ? "replaceExisting"
+                : "bonusPoolId"
+          };
+        try {
+          actionDieBenefitQuote(this, {
+            baseCost: 1,
+            bonusPoolId: values.bonusPoolId ?? "",
+            ...surchargeFundingInput(values),
+            purpose: "Defense boost",
+            benefit: "defenseBoost"
+          });
+        } catch (error) {
+          return error.message;
+        }
+        return null;
+      };
       if (!Object.keys(input).length) {
         input = await systemDialog.input({
           window: { title: loc`Boost Defense for rolled rounds` },
           rejectClose: false,
+          validate,
           content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox"${roundStart ? " checked" : ""} /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
         });
         if (!input) return null;
       }
-      const context = () => {
-          const c = this.participatingCombat;
-          return {
-            combat: c ? { id: c.id, round: c.round, started: c.started } : null,
-            options: { ...input, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
-          };
-        },
-        funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
-          bonusPoolId: input.bonusPoolId ?? "",
-          periods: this.usagePeriods
-        });
+      const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+        bonusPoolId: input.bonusPoolId ?? "",
+        periods: this.usagePeriods
+      });
       if (funding.blocked) return refuse(funding.reason);
       const first = context(),
         plan = defenseBoostPlan(funding.system, first.combat, first.options);

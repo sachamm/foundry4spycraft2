@@ -231,6 +231,35 @@ test("document Defense boosts store combat and expiry, reject stacking, and rest
   game.combat = null;
 });
 
+test("Defense dialog validates the round declaration and dice before it closes or spends anything", async () => {
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs"),
+    old = systemDialog.input;
+  const actor = new SpycraftActor();
+  actor.actionDiceFundingControl = () => "";
+  actor.actionDiceSurchargeControl = () => "";
+  game.combat = { ...combat, combatants: [{ actor: { uuid: actor.uuid } }] };
+  let checks = 0;
+  systemDialog.input = async options => {
+    assert.match(options.validate({}).reason, /start.*round/i);
+    assert.equal(options.validate({ atStartOfRound: true }), null);
+    actor.system.actionDice.value = 0;
+    assert.match(
+      String(options.validate({ atStartOfRound: true })?.reason ?? options.validate({ atStartOfRound: true })),
+      /die|dice/i
+    );
+    checks++;
+    return null;
+  };
+  try {
+    assert.equal(await actor.boostDefenseWithActionDie(), null);
+    assert.equal(checks, 1);
+    assert.equal(actor.system.defenseBoost, undefined);
+  } finally {
+    systemDialog.input = old;
+    game.combat = null;
+  }
+});
+
 test("healing and per-round counters follow the actor’s participating combat, not whichever encounter is being viewed", async () => {
   const actor = new SpycraftActor();
   game.settings = { get: () => ({ round: "manual" }) };

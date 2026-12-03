@@ -62,6 +62,7 @@ export function themeSystemDialog(dialog) {
   )
     return;
   element.classList.add("spycraft2", "sc2-dialog");
+  globalThis.game?.tooltip?.deactivate?.();
   // A dialog opened with Foundry's stock 400px takes the style guide's 560px, as one opened through systemDialog does.
   if (dialog.position?.width === 400 && !dialog._sc2Widened) {
     dialog._sc2Widened = true;
@@ -81,6 +82,51 @@ export function themeSystemDialog(dialog) {
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
+  focusWithinDialog(element);
+}
+
+/** Start on the first missing requirement and keep keyboard navigation inside the active dialog. */
+export function focusWithinDialog(element) {
+  if (!element?.addEventListener || element.dataset.sc2FocusWithin) return;
+  element.dataset.sc2FocusWithin = "true";
+  const controls = () =>
+    [...element.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]')].filter(
+      control =>
+        !control.disabled &&
+        control.tabIndex >= 0 &&
+        !control.closest("[hidden], [inert]") &&
+        control.getClientRects().length
+    );
+  element.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const entries = controls(),
+      first = entries[0],
+      last = entries.at(-1);
+    if (!first) return;
+    const active = element.ownerDocument.activeElement;
+    if (event.shiftKey ? active === first || !entries.includes(active) : active === last || !entries.includes(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
+  const missing = [...element.querySelectorAll("[required]")].find(
+    control => !control.disabled && !control.closest("[hidden], [inert]") && control.validity?.valueMissing
+  );
+  const preferred =
+    missing ??
+    controls().find(control => control.matches("input, select, textarea")) ??
+    element.querySelector("[autofocus]");
+  if (!preferred) return;
+  for (const control of element.querySelectorAll("[autofocus]")) control.removeAttribute("autofocus");
+  preferred.setAttribute("autofocus", "");
+  if (missing)
+    for (let fold = missing.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+  (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+    if (!element.isConnected) return;
+    const activeDialog = element.ownerDocument.activeElement?.closest("dialog, .sc2-dialog");
+    if (activeDialog && activeDialog !== element) return;
+    preferred.focus({ preventScroll: true });
+  });
 }
 
 /** A footer button that already lets the person back out. */

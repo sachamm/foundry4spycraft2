@@ -203,6 +203,67 @@ export const ActorSkillRolls = Base =>
       let input = options;
       let askedHere = false;
       const memoryKey = choiceKey("skill", this, key);
+      // Use the same current rules before closing the dialog and again before posting the check.
+      const planFor = (values, check, gear) =>
+        resolveSkillCheck(this.system, key, check, {
+          ...this.sensoryContext(values),
+          ...feintTargetInput(values, this),
+          ...tripAttackTargetInput(values, this, { key, check }),
+          ...tripDefenseTargetInput(values, this, { key, check }),
+          ...targetSkillContext(values, key),
+          ...dispositionSkillContext({ ...values, combatPersuasion: options.combatPersuasion }, key, this),
+          ...detectionObserverContext(values),
+          gearItem: gear,
+          weaponWorkItem: values.weaponWork === true ? this.items?.get?.(values.weaponWorkItemId) : null,
+          grappleConversionWeapon: this.items?.get?.(values.grappleConversionWeaponId),
+          gearCategory: equipmentCategory(gear),
+          optionalRules,
+          ability: values.ability ?? ability
+        });
+      const validate = raw => {
+        const values = rollPipeline.read({ dialog: "skill", actor: this, key }, raw),
+          check = checks.find(c => c.id === values.check),
+          gear = values.gearItem ? this.items?.get?.(values.gearItem) : null;
+        if (!check) return { reason: loc`Choose a skill check.`, field: "check" };
+        if (options.combatPersuasion && (check.id !== "persuasion" || key !== "impress"))
+          return { reason: loc`Combat persuasion requires an Impress/Persuasion check.`, field: "check" };
+        if (
+          values.gearItem &&
+          (!gear ||
+            !["weapon", "armor", "gear"].includes(gear.type) ||
+            isResourceLock(gear) ||
+            gear.system.reserve ||
+            gear.system.destroyed ||
+            gear.system.quantity === 0 ||
+            possessionUnavailable(gear.system))
+        )
+          return { reason: loc`Choose available gear being used for this check.`, field: "gearItem" };
+        if (
+          values.weaponWork === true &&
+          values.weaponWorkItemId &&
+          this.items?.get?.(values.weaponWorkItemId)?.type !== "weapon"
+        )
+          return {
+            reason: loc`Choose a target weapon/model or confirm its specifications again.`,
+            field: "weaponWorkItemId"
+          };
+        if (check.id === "restraint-escape") {
+          if (restraintRollSource.sources.length > 1 && values.grappleAllSourcesConfirmed !== true)
+            return {
+              reason: loc`Confirm which restraint sources belong to this grapple before rolling.`,
+              field: "grappleAllSourcesConfirmed"
+            };
+          if (this.system.size !== restraintRollSize) return loc`Size changed while choosing this grapple check.`;
+          if (JSON.stringify(restraintSourceSnapshot(this)) !== JSON.stringify(restraintRollSource))
+            return loc`The grapple sources changed while choosing this check.`;
+        }
+        try {
+          const result = planFor(values, check, gear);
+          return result?.blocked ? result.blockedReason : null;
+        } catch (error) {
+          return error.message;
+        }
+      };
       if (!input.check && input.quick) {
         // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
         const saved = rememberedChoices(memoryKey) ?? {};
@@ -229,6 +290,7 @@ export const ActorSkillRolls = Base =>
           window: { title: skill.name },
           position: { width: 560 },
           rejectClose: false,
+          validate,
           ok: { label: loc`Roll check` },
           render: (event, dialog) => {
             if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
@@ -292,22 +354,7 @@ export const ActorSkillRolls = Base =>
       )
         throw new Error(loc`The grapple sources changed while choosing this check.`);
       // The check as the rules resolve it for what was entered, with the gear currently in hand.
-      const plan = gear =>
-        resolveSkillCheck(this.system, key, check, {
-          ...this.sensoryContext(input),
-          ...feintTargetInput(input, this),
-          ...tripAttackTargetInput(input, this, { key, check }),
-          ...tripDefenseTargetInput(input, this, { key, check }),
-          ...targetSkillContext(input, key),
-          ...dispositionSkillContext({ ...input, combatPersuasion: options.combatPersuasion }, key, this),
-          ...detectionObserverContext(input),
-          gearItem: gear,
-          weaponWorkItem: workTarget(),
-          grappleConversionWeapon: this.items?.get?.(input.grappleConversionWeaponId),
-          gearCategory: equipmentCategory(gear),
-          optionalRules,
-          ability: input.ability ?? ability
-        });
+      const plan = gear => planFor(input, check, gear);
       let result = plan(gearItem);
       if (!result) return null;
       if (result.blocked) {
