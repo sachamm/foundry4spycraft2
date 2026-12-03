@@ -1,3 +1,4 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
 import { checkFocus } from "../../rules/check-identity.mjs";
@@ -635,7 +636,8 @@ export const ActorSkillRolls = Base =>
                   return message;
                 }
               }
-              if (this.system.bonusActionDice?.[id]) await this.update({ [`system.bonusActionDice.-=${id}`]: null });
+              if (this.system.bonusActionDice?.[id])
+                await this.update({ ...Object.fromEntries([deletionEntry(`system.bonusActionDice.${id}`)]) });
               throw error;
             }
           },
@@ -746,10 +748,12 @@ export const ActorSkillRolls = Base =>
           });
         } catch (error) {
           await this.update({
-            ...(before ? { "flags.spycraft2.finalDeduction": before } : { "flags.spycraft2.-=finalDeduction": null }),
+            ...(before
+              ? { "flags.spycraft2.finalDeduction": before }
+              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.finalDeduction")]) }),
             ...(plan.starting
               ? previousUse === undefined
-                ? { "system.resourceUses.-=finalDeduction": null }
+                ? { ...Object.fromEntries([deletionEntry("system.resourceUses.finalDeduction")]) }
                 : { "system.resourceUses.finalDeduction": previousUse }
               : {})
           });
