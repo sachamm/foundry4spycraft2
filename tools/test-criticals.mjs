@@ -157,7 +157,9 @@ test("posted skill cards can resolve a campaign DC with frozen policy and preser
     warning = text;
   };
   globalThis.foundry = {
-    applications: { api: { DialogV2: { input: async () => ({ baseDC: "20", confirmed: true }) } } }
+    applications: {
+      api: { DialogV2: { input: async () => ({ baseDC: "20", confirmed: true }), confirm: async () => true } }
+    }
   };
   try {
     const actor = new SpycraftActor();
@@ -230,6 +232,7 @@ test("opponent payment charges only that actor, rejects missing ownership, and s
     b = new SpycraftActor();
   b.uuid = "Actor.opponent";
   const options = {
+    opponentPaymentConfirmed: true,
     kind: "failure",
     baseCost: 1,
     effect: "Failed check effect",

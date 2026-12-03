@@ -318,6 +318,8 @@ async function recordFluidEventLocked(combatant, id, input = {}) {
     state = fluidForRound(combatant, round);
   const count = combatant.initiative;
   if (!Number.isFinite(count)) throw new Error(loc`Roll Initiative first.`);
+  if (input.sourceUuid && state.modifiers.some(entry => entry.sourceUuid === input.sourceUuid))
+    return { count, pending: state.modifiers.reduce((sum, entry) => sum + entry.amount, 0), already: true };
   if (id === "delay") {
     const result = delay(count, Number(input.times) || 1, {
       initiativeBonus: bonusOf(combatant),
@@ -355,6 +357,7 @@ async function recordFluidEventLocked(combatant, id, input = {}) {
     weapon: input.weapon ?? "",
     intBonus: Math.max(0, combatant.actor?.system?.abilities?.int?.mod ?? 0)
   });
+  if (typeof input.sourceUuid === "string" && input.sourceUuid) modifier.sourceUuid = input.sourceUuid;
   const added = addFluidModifier(state.modifiers, modifier);
   if (!added.added) throw new Error(added.reason);
   await combatant.update({ "flags.spycraft2.fluid": { ...state, modifiers: added.list } });
@@ -1188,13 +1191,37 @@ async function clearOnFirstAction(combatant) {
 /** Fights whose start has already made everyone flat-footed: the pass runs once per fight. */
 const flatFootedFights = new Set();
 
+/** Recover a paid error's Count loss from its durable card, including after a GC reconnects. */
+export async function catchUpCriticalMiss(message) {
+  const check = message?.flags?.spycraft2,
+    activation = check?.criticalActivation;
+  if (!check?.criticalFailure || activation?.kind !== "failure" || !(activation.cost > 0)) return false;
+  if (readSetting("autoFluidEvents", true) === false) return false;
+  const context = activation.initiativeContext ?? check.rollCombat;
+  const combat = [...(game.combats ?? []), game.combat].find(entry => entry?.id === context?.id && entry.started);
+  if (!combat || combat.round !== context.round) return false;
+  const combatant = [...combat.combatants].find(entry => entry.actor?.uuid === check.actorUuid);
+  if (!combatant || (!message.uuid && !message.id)) return false;
+  return recordFluidEvent(combatant, "criticalMiss", {
+    times: activation.cost,
+    sourceUuid: message.uuid ?? message.id
+  });
+}
+
 export function installFluidInitiativeHooks() {
   const catchUp = () => {
     if (!isLeadGM()) return;
     for (const combat of game.combats ?? []) catchUpFlatFooted(combat).catch(() => null);
+    for (const message of game.messages ?? []) catchUpCriticalMiss(message).catch(() => null);
   };
   if (game.ready) catchUp();
   else Hooks.once("ready", catchUp);
+  Hooks.on("updateChatMessage", message => {
+    if (isLeadGM()) catchUpCriticalMiss(message).catch(error => ui.notifications.warn(error.message));
+  });
+  Hooks.on("userConnected", user => {
+    if (user?.isGM) catchUp();
+  });
   // A readied action set, triggered or used changes what the owner's sheet offers off-turn (Reload): redraw it.
   Hooks.on("updateCombatant", (combatant, changed) => {
     const flags = changed?.flags?.spycraft2 ?? {};

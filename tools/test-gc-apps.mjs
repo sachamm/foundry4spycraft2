@@ -1602,6 +1602,54 @@ test("the console picks Prep, Play or Wrap-up from the state and keeps the GC's 
   );
 });
 
+test("only an attacked agent's owner is offered the opponent critical-miss request", async () => {
+  const { opponentCriticalPayer } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const previous = globalThis.fromUuidSync;
+  const payer = { uuid: "Actor.player", type: "agent", testUserPermission: user => user.id === "owner" };
+  globalThis.fromUuidSync = uuid => (uuid === payer.uuid ? payer : null);
+  const check = { errorConfirmed: true, attackResolution: { targetUuid: payer.uuid } };
+  try {
+    assert.equal(opponentCriticalPayer(check, { id: "owner" }), payer);
+    assert.equal(opponentCriticalPayer(check, { id: "bystander" }), null);
+    assert.equal(opponentCriticalPayer({ ...check, criticalFailure: true }, { id: "owner" }), null);
+    assert.equal(opponentCriticalPayer({ ...check, resolved: true }, { id: "owner" }), null);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("a paid error's Count loss catches up once from its card and stays in its recorded fight and round", async () => {
+  const { catchUpCriticalMiss } = await import("../module/apps/gc/combat.mjs");
+  const fight = makeCombat([["guard", guard, 15, false]]);
+  const before = { combat: game.combat, combats: game.combats };
+  game.combat = fight;
+  game.combats = [fight];
+  const message = {
+    uuid: "ChatMessage.error",
+    flags: {
+      spycraft2: {
+        actorUuid: guard.uuid,
+        criticalFailure: true,
+        criticalActivation: { kind: "failure", cost: 2, initiativeContext: { id: fight.id, round: fight.round } }
+      }
+    }
+  };
+  try {
+    await catchUpCriticalMiss(message);
+    await catchUpCriticalMiss(message);
+    const modifiers = fight.combatant.flags.spycraft2.fluid.modifiers;
+    assert.equal(modifiers.length, 1);
+    assert.equal(modifiers[0].amount, -4);
+    assert.equal(modifiers[0].sourceUuid, message.uuid);
+    fight.round++;
+    assert.equal(await catchUpCriticalMiss(message), false);
+    assert.equal(modifiers.length, 1);
+  } finally {
+    game.combat = before.combat;
+    game.combats = before.combats;
+  }
+});
+
 test("a down combatant has no console attacks or readied action, even without the defeated mark", async () => {
   const { actingBlock, attackWith, readiedRows } = await import("../module/apps/gc/console-turn.mjs");
   for (const state of ["unconscious", "dead", "dying", "sleeping"]) {

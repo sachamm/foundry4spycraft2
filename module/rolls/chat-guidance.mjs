@@ -84,8 +84,17 @@ export function checkGuidance(check) {
 const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-half", neutral: "fa-flag-checkered" };
 
 export function renderCheckGuidance(message, check, html, user) {
-  if (message.isContentVisible === false || (message.blind && !user.isGM) || !(message.isAuthor || user.isGM)) return;
-  const guidance = checkGuidance(check);
+  if (message.isContentVisible === false || (message.blind && !user.isGM)) return;
+  const manages = message.isAuthor || user.isGM;
+  if (!manages && !check.criticalActivation) return;
+  // Onlookers see the chosen public effect, without the roller's private comparisons or modifiers.
+  const guidance = manages
+    ? checkGuidance(check)
+    : {
+        title: outcomeLabel(check, check.criticalFailure ? "criticalFailure" : "criticalSuccess"),
+        tone: check.criticalFailure ? "bad" : "good",
+        note: loc`The activated effect and its payer are shown below.`
+      };
   const content = html.querySelector(".message-content");
   if (!guidance || !content?.prepend || content.querySelector(".sc2-result-guide")) return;
   const box = document.createElement("section");
@@ -119,6 +128,21 @@ export function renderCheckGuidance(message, check, html, user) {
   hint.dataset.tooltip = guidance.note;
   title.append(" ", hint);
   box.append(title);
+  if (check.criticalActivation?.effect) {
+    const effect = document.createElement("p");
+    effect.className = "sc2-critical-effect";
+    effect.textContent = check.criticalActivation.effect;
+    box.append(effect);
+    if (check.criticalActivation.payerName) {
+      const payment = document.createElement("p");
+      payment.className = "hint";
+      payment.textContent =
+        check.criticalActivation.cost === 1
+          ? loc`${check.criticalActivation.payerName} paid 1 action die.`
+          : loc`${check.criticalActivation.payerName} paid ${check.criticalActivation.cost} action dice.`;
+      box.append(payment);
+    }
+  }
   if (guidance.capped) {
     const cap = document.createElement("p");
     cap.className = "hint sc2-guide-cap";

@@ -21,6 +21,7 @@ import { manageNpcPackages } from "../apps/npc-packages.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
 import { weaponFacts } from "./play-rows.mjs";
+import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
 import { originRuleName } from "../rules/rule-name.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
@@ -171,7 +172,7 @@ import {
   confirmGiveUpThreat
 } from "../apps/damage-application.mjs";
 import { woundState, damageReductionSummary } from "../rules/damage-application.mjs";
-import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
+import { reloadWeapon, resupplyWeapon, weaponAmmunition, clearWeaponError } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
 import { planAmmunitionStockpile } from "../apps/ammunition-planner.mjs";
 import { ammunitionConfiguration, compatibleAmmunition } from "../rules/ammunition.mjs";
@@ -363,6 +364,15 @@ export function turnCostReason(actor, need) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
   return halfActionsLeft(combat.combatant) < need ? (TURN_COSTS.find(([, n]) => n === need)?.[2]() ?? "") : "";
+}
+async function clearErrorFromRow(event, target) {
+  const item = this._item(target),
+    state = weaponErrorState(item?.system);
+  if (!state) return null;
+  const reason =
+    state.cost && (offTurnReloadReason(this.actor) || turnCostReason(this.actor, state.cost === "full" ? 2 : 1));
+  if (reason) return refuse(reason);
+  return clearWeaponError(item);
 }
 /** Why a player cannot drop prone or stand up now, or "": it is their own half action, taken on their turn. */
 export function postureReason(actor) {
@@ -1164,6 +1174,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       restoreRules() {
         return reviewActorRules(this.actor, { restore: true });
       },
+      clearWeaponError: costsAction(
+        result => result?.cost,
+        clearErrorFromRow,
+        () => loc`Weapon recovery`
+      ),
       reloadWeapon: costsAction(
         "half",
         async function (event, target) {
@@ -2114,6 +2129,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       caliber: cfg.calibers[w.system.caliber]
     }));
     for (const row of context.weapons) {
+      row.errorState = weaponErrorState(row.item.system);
       row.untrained = row.attack?.trained === false;
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
       row.notEquipped = row.item.system?.equipped === false;
@@ -3130,6 +3146,11 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       npcRemoveRow: SpycraftNpcSheet.#onRemoveRow,
       rollAbility: SpycraftNpcSheet.#onRollAbility,
       rollSave: SpycraftNpcSheet.#onRollSave,
+      clearWeaponError: costsAction(
+        result => result?.cost,
+        clearErrorFromRow,
+        () => loc`Weapon recovery`
+      ),
       reloadWeapon: costsAction(
         "half",
         async function (event, target) {
@@ -3246,7 +3267,12 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           attack: this.actor.weaponAttack(w),
           shots: weaponShots(w)
         }))
-        .map(row => ({ ...row, facts: weaponFacts(row.attack), attackTip: weaponAttackTip(row.attack) })),
+        .map(row => ({
+          ...row,
+          errorState: weaponErrorState(row.item.system),
+          facts: weaponFacts(row.attack),
+          attackTip: weaponAttackTip(row.attack)
+        })),
       playLabels: playLabels(),
       featPlay: npcFeatPlay(sys.featEffects),
       damageSaveHealthModes: {

@@ -26,6 +26,7 @@ import { npcDefenseDeliveryControls } from "./npc-defense.mjs";
 import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-defense.mjs";
 import { acquireDeclaredDC, validateDeclaredDC, declaredDCControls } from "./declared-skill-dc.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
+import { askGC, gcAvailable, registerRelay } from "../gc-relay.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
 const npcCheckKind = check =>
@@ -263,5 +264,54 @@ rollPipeline.register({
         });
     }
     return controls.length ? controls : null;
+  }
+});
+
+export function opponentCriticalPayer(check, user = globalThis.game?.user) {
+  if (!check?.errorConfirmed || check.criticalFailure || check.resolved || check.superseded) return null;
+  const targetUuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;
+  if (!targetUuid) return null;
+  const payer = globalThis.fromUuidSync?.(targetUuid);
+  return payer?.type === "agent" && payer.testUserPermission?.(user, "OWNER") ? payer : null;
+}
+
+async function requestActors(data, user) {
+  const message = await fromUuid(data.messageUuid),
+    check = message?.flags?.spycraft2;
+  const actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+  const payer = opponentCriticalPayer(check, user);
+  if (actor?.type !== "npc" || !payer || payer.uuid !== data.payerUuid)
+    throw new Error(loc`This NPC's error is no longer waiting for an opponent to activate it.`);
+  return { actor, payer, message };
+}
+
+registerRelay("opponentCritical", {
+  async describe(data, user) {
+    const { actor, payer } = await requestActors(data, user);
+    return loc`${esc(payer.name)} asks to activate ${esc(actor.name)}'s critical miss using their own action dice. Choose the effect and review the cost.`;
+  },
+  async run(data, user) {
+    const { actor, payer, message } = await requestActors(data, user);
+    return actor.activateCritical(message, { preferredPayerUuid: payer.uuid });
+  }
+});
+
+rollPipeline.register({
+  id: "opponentCriticalControl",
+  order: 9130.1,
+  kinds: ["attack"],
+  chatControls({ actor, check, message, user }) {
+    if (user?.isGM || actor?.type !== "npc") return null;
+    const payer = opponentCriticalPayer(check, user);
+    if (!payer) return null;
+    return [
+      {
+        label: loc`Ask the GC to activate this critical miss…`,
+        placement: "card",
+        key: "opponentCritical",
+        ...(gcAvailable() ? {} : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
+        run: () => askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid })
+      }
+    ];
   }
 });

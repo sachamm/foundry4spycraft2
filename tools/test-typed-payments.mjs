@@ -693,6 +693,7 @@ test("a new settlement review replaces old resolved metadata rather than inherit
 });
 
 const criticalOptions = {
+  opponentPaymentConfirmed: true,
   kind: "success",
   baseCost: 1,
   effect: "Confirmed critical effect",
@@ -700,6 +701,116 @@ const criticalOptions = {
   beforeDamage: true,
   bonusPoolId: "mp"
 };
+test("weapon error state and lost Aim are restored if the critical card cannot be written", async () => {
+  const a = actor(),
+    actualSync = a.syncRollErrorEffect,
+    b = new SpycraftActor();
+  b.uuid = "Actor.opponent";
+  const m = criticalMessage(a, { failure: true, fail: "before" });
+  a.syncRollErrorEffect = actualSync;
+  a.flags.spycraft2 = { aim: { weaponId: "rifle", targetUuid: b.uuid } };
+  const aim = clone(a.flags.spycraft2.aim);
+  const weapon = {
+    system: { errorState: "", errorStateByRoll: "" },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) this.system[path.slice(7)] = value;
+    }
+  };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = () => weapon;
+  m.flags.spycraft2.weaponUuid = "Actor.typed.Item.rifle";
+  m.flags.spycraft2.error = 1;
+  try {
+    await assert.rejects(
+      a.activateCritical(m, {
+        ...criticalOptions,
+        kind: "failure",
+        payer: b,
+        opponent: true,
+        lineOfSight: true,
+        preset: "miss.firearm.jam"
+      }),
+      /critical post failed/
+    );
+    assert.equal(weapon.system.errorState, "");
+    assert.deepEqual(a.flags.spycraft2.aim, aim);
+    assert.equal(b.system.bonusActionDice.mp.remaining, 4);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("declining another character's critical payment keeps its dice and the card unchanged", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  const dialog = foundry.applications.api.DialogV2,
+    oldConfirm = dialog.confirm;
+  let confirmations = 0;
+  dialog.confirm = async () => {
+    confirmations++;
+    return false;
+  };
+  try {
+    assert.equal(
+      await a.activateCritical(m, {
+        ...criticalOptions,
+        kind: "failure",
+        payer: b,
+        opponent: true,
+        lineOfSight: true,
+        opponentPaymentConfirmed: false
+      }),
+      null
+    );
+    assert.equal(confirmations, 1);
+    assert.equal(b.system.bonusActionDice.mp.remaining, 4);
+    assert.equal(m.flags.spycraft2.criticalFailure, undefined);
+  } finally {
+    dialog.confirm = oldConfirm;
+  }
+});
+
+test("opponent payment names its payer on the card and tells the participating owners", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  a.name = "Attacker";
+  b.name = "Paying agent";
+  b.uuid = "Actor.opponent";
+  b.testUserPermission = user => user.id === "payer-owner";
+  a.testUserPermission = user => user.id === "attacker-owner";
+  const users = game.users;
+  game.users = [{ id: "payer-owner" }, { id: "attacker-owner" }];
+  try {
+    await a.activateCritical(m, { ...criticalOptions, kind: "failure", payer: b, opponent: true, lineOfSight: true });
+    assert.equal(m.flags.spycraft2.criticalActivation.payerName, b.name);
+    assert.deepEqual(posts.at(-1).whisper, ["payer-owner", "attacker-owner"]);
+    assert.match(posts.at(-1).content, /Paying agent spent 1 action die on Attacker/);
+  } finally {
+    game.users = users;
+  }
+});
+
+test("a recorded dud has an undoable half-action recovery without reloading ammunition", async () => {
+  actor();
+  const { clearWeaponError } = await import("../module/apps/ammunition-use.mjs");
+  const weapon = {
+    uuid: "Actor.typed.Item.rifle",
+    name: "Rifle",
+    isOwner: true,
+    system: { errorState: "dud", errorStateByRoll: "ChatMessage.error", shotsLoaded: 3 },
+    async update(patch) {
+      for (const [key, value] of Object.entries(patch)) this.system[key.slice(7)] = value;
+    }
+  };
+  const result = await clearWeaponError(weapon);
+  assert.equal(result.cost, "half");
+  assert.equal(weapon.system.errorState, "");
+  assert.equal(weapon.system.shotsLoaded, 3);
+  assert.ok(posts.some(message => message.flags?.spycraft2?.undo?.entries.some(entry => entry.uuid === weapon.uuid)));
+});
 function criticalMessage(a, { failure = false, fail = null } = {}) {
   const m = {
     uuid: "ChatMessage.typedCritical",
