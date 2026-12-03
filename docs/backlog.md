@@ -227,9 +227,11 @@ Do these when touching the area. The council's conditions still apply: equality 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
 - Native verification closed the old to-do checks: an owning player's Fortitude button opened its Save dialog and cancellation returned focus; a blast drew grid-aligned rings and defaulted the actor beyond a wall to blocked and unticked. (RW-404 to RW-408)
-- Never seen in Foundry: the combat sweep's new sheet links and dialogs, a hazard save card's "Apply this save's
-  result" for each kind, the ready-made critical effects, each new chat button of the main-loop
-  work and the grapple benefit dialog. Native checks opened the NPC Anticipate opponent/result dialog, reloaded
+- Still needing a bounded native check: the combat sweep's new sheet links and dialogs, the ready-made critical effects,
+  and each new chat button of the main-loop work. Native Apply-save checks consumed all 17 supported kinds, including
+  contagion recovery, fire/acid tracking, cover-fire penalties, scarring, bang/flash, explosive saves, vacuum, typed injury,
+  survival, Stand Off, Coup de Grace, Ready cancellation, massive damage and stress thresholds. Applied cards no longer
+  offered Apply. The earned grapple benefit chooser opened and cancelled correctly. Native checks also opened the NPC Anticipate opponent/result dialog, reloaded
   firearms from both agent and NPC rows, saved the weapon's loaded-shot field with spare shots visible, and saved
   stress and subdual through a special NPC's fields. (RW-290, RW-349)
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
