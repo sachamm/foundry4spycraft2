@@ -32,7 +32,7 @@ import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs"
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
-import { renderCheckControls } from "./module/rolls/chat-controls.mjs";
+import { renderCheckControls, primaryCardStep } from "./module/rolls/chat-controls.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
 import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
 import {
@@ -255,7 +255,7 @@ Hooks.once("init", () => {
   installCharacterOwnership();
   installTokenLinks();
   installTurnCue();
-  installPendingCardCue();
+  installPendingCardCue({ primaryStep: primaryCardStep });
   installCoverLabelRefresh();
   // A tooltip whose control was redrawn or closed would stay on screen over other controls: it goes with it.
   for (const hook of ["closeApplicationV2", "renderApplicationV2"])

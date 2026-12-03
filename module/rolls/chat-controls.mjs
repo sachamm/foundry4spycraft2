@@ -517,6 +517,30 @@ export const byEmphasis = controls =>
     )
     .map(entry => entry.control);
 
+/** The viewer's next available step, using the same controls as the rendered card. No document writes. */
+export function primaryCardStep(message, user = globalThis.game?.user) {
+  const check = message?.flags?.spycraft2;
+  if (
+    !user ||
+    !check?.actorUuid ||
+    !check.checkKind ||
+    check.superseded ||
+    message.visible === false ||
+    message.isContentVisible === false ||
+    (check.secretFromPlayer && !user.isGM)
+  )
+    return null;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  const response = targetResponseControls({ message, check, user });
+  const own = actor?.isOwner
+    ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
+    : [];
+  const control = byEmphasis([...response, ...own]).find(
+    control => control.emphasis === "primary" && !control.disabled
+  );
+  return control ? localizedLabel(control) : null;
+}
+
 function row(controls) {
   const element = document.createElement("div");
   element.className = "spycraft2 roll-controls";

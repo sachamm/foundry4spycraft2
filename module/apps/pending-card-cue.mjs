@@ -12,6 +12,31 @@ const SELECTOR = "button.sc2-primary-action[data-roll-control]";
 const fresh = new Set();
 /** The steps already announced, by message and button, so a redraw of the same card says nothing new. */
 const announced = new Set();
+const stepLabel = label => label?.trim().replace(/(?:…|\.{3}|\.)$/, "");
+
+/** One catch-up notice for existing cards, including a Defense response on somebody else's attack. */
+export function startupPendingCardNotice(messages, { user, primaryStep } = {}) {
+  if (!user || typeof primaryStep !== "function") return null;
+  const waiting = [];
+  for (const [index, message] of [...messages].entries()) {
+    if (!message?.id || message.visible === false) continue;
+    try {
+      const label = stepLabel(primaryStep(message, user));
+      if (!label || announced.has(`${message.id}:${label}`)) continue;
+      waiting.push({ message, label, index });
+    } catch (error) {
+      console.debug("Field Agent's Handbook | Could not inspect a waiting card", message.id, error);
+    }
+  }
+  if (!waiting.length) return null;
+  waiting.sort((a, b) => (b.message.timestamp ?? 0) - (a.message.timestamp ?? 0) || b.index - a.index);
+  for (const { message, label } of waiting) announced.add(`${message.id}:${label}`);
+  const next = waiting[0];
+  noteAnnouncedCard(next.message.id);
+  return waiting.length === 1
+    ? loc`A card is waiting for you: ${next.label}. Open Chat to continue.`
+    : loc`${waiting.length} cards are waiting for you. Latest: ${next.label}. Open Chat to review them.`;
+}
 
 /** Whether the chat log can be seen now: the sidebar's Chat tab is open, or the log is in its own window. */
 export function chatLogShown(doc = globalThis.document) {
@@ -37,7 +62,7 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
   if (check?.checkKind === "damage" && appliedDamageEntries(check).length > 0) return null;
   const button = [...(html?.querySelectorAll?.(SELECTOR) ?? [])].find(candidate => !candidate.disabled);
   // A label that already ends in an ellipsis or a stop is not given a second one by the sentence around it.
-  const label = button?.textContent?.trim().replace(/(?:…|\.{3}|\.)$/, "");
+  const label = stepLabel(button?.textContent);
   if (!label || announced.has(`${message.id}:${label}`)) return null;
   announced.add(`${message.id}:${label}`);
   noteAnnouncedCard(message.id);
@@ -47,7 +72,16 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
     : loc`Your card is waiting for you: ${label}. Find it in the Chat tab.`;
 }
 
-export function installPendingCardCue() {
+export function installPendingCardCue({ primaryStep } = {}) {
+  const catchUp = () => {
+    const text = startupPendingCardNotice(game.messages ?? [], { user: game.user, primaryStep });
+    if (text) ui.notifications.info(text);
+  };
+  // After migrations and actor preparation; no chat tab or already-rendered card is required.
+  Hooks.once("spycraft2.ready", catchUp);
+  Hooks.on("userConnected", (user, connected) => {
+    if (connected && user?.id === game.user?.id) catchUp();
+  });
   Hooks.on("createChatMessage", message => fresh.add(message.id));
   Hooks.on("updateChatMessage", message => fresh.add(message.id));
   // A damage save's card and its sheet tile tell one story: the open sheet is redrawn when the card changes.

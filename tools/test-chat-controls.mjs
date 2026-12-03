@@ -77,6 +77,30 @@ const labels = (msg, user = game.user) =>
     .chatControls({ message: msg, check: msg.flags.spycraft2, actor, user, checkKind: msg.flags.spycraft2.checkKind })
     .map(c => `${c.placement}:${c.label}`);
 
+test("startup next-step discovery finds a player's incoming Defense without ownership of the attack", async t => {
+  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const prior = globalThis.fromUuidSync;
+  t.after(() => {
+    globalThis.fromUuidSync = prior;
+  });
+  const source = makeActor({ isOwner: false, name: "Attacker" });
+  const target = makeActor({ uuid: "Actor.defender", name: "Defender" });
+  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : source);
+  const attack = message(
+    { checkKind: "attack", effectiveTotal: 18, attackContext: { targetActorUuid: target.uuid } },
+    { isAuthor: false }
+  );
+  assert.match(primaryCardStep(attack, game.user), /Check Defense for Defender/);
+  attack.flags.spycraft2.incomingDefense = { targetUuid: target.uuid, total: 20 };
+  assert.equal(primaryCardStep(attack, game.user), null, "a Defense already sent does not wait on its player");
+  delete attack.flags.spycraft2.incomingDefense;
+  attack.flags.spycraft2.secretFromPlayer = true;
+  assert.equal(primaryCardStep(attack, game.user), null);
+  delete attack.flags.spycraft2.secretFromPlayer;
+  attack.isContentVisible = false;
+  assert.equal(primaryCardStep(attack, game.user), null);
+});
+
 test("an automatic origin Resource with no check total offers only delivery and can finish an interrupted receipt", async () => {
   const { localizedLabel } = await import("../module/rolls/chat-controls.mjs");
   actor = makeActor();
