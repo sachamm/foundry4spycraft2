@@ -55,6 +55,12 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 ## P1: running the game
 
+### Rules-reference tooltips
+
+| ID | Item | Sources | Effort | Evidence |
+| --- | --- | --- | --- | --- |
+| B-409 | Add verified printed Spycraft 2.0 rulebook page references to tooltips wherever they help players or the GC look up a rule (including skills, feats, class abilities, combat actions, conditions and gear rules). Use consistent p./pp. formatting; omit references for purely interface-related help and do not guess page numbers. Keep tooltip summaries original. | Sacha, 2026-12-02 | M | request |
+
 ### Combat from the console
 
 | ID | Item | Sources | Effort | Evidence |
