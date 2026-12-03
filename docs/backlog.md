@@ -42,6 +42,8 @@ The reports are kept outside the repository, in the project's `reviews/` folder 
 
 **Consolidated 2026-12-02:** overlapping open reports now share a work item. All original backlog IDs and review sources are retained; use the first ID when referring to a merged item. Mixed reports keep their distinct requirements in the matching workflow, with cross-references from any remaining row. Merging a report does not mean it is fixed. Historical closed/parked notes, live checks and open decisions below are unchanged.
 
+**Integration, 2026-12-03:** the completed backlog fixes are integrated with the upstream 0.9.0 release. New requests B-409 through B-414 remain open: rulebook tooltip references, optional owner approval, limited-use ability coverage, imported focus normalization and the two Common Items browser tasks. Previously completed rows stay removed.
+
 **Native checks, 2026-12-03:** an isolated Foundry 14.370 world passed schema/package preparation and first-load sample imports.
 The native token ruler rendered the green/yellow Speed boundary and positioned distance/action labels. Native keyboard/dragging
 movement methods shared one allowance, charged a second half action when crossing Speed, and left free/forced movement uncharged.
@@ -66,13 +68,14 @@ On 2026-11-28 every then-open row was worked through: checked against the code, 
 Later reviews repopulated the open tables below. What happened to each old row is in
 [Closed on 2026-11-28, with notes](#closed-on-2026-11-28-with-notes). A row marked Parked there is still a true
 statement about the system and says what would reopen it; bring one back into a table when its time comes. What is
-owed now is the [live checks](#live-checks-owed) and the [open decisions](#decisions-the-reviewers-left-open).
+owed now includes the new B-409 through B-414 requests below, the [live checks](#live-checks-owed) and the
+[open decisions](#decisions-the-reviewers-left-open).
 
 **Latest validation, 2026-12-03:** 4,994 Node cases and 349 browser checks passed. Engine fixtures, pack/data checks,
 native schemas, package replacement/restoration and RollTables passed. ESLint and formatting passed; Stylelint kept
-its existing 32 warnings with no errors. The rulebook copy scan found no matching prose runs. There are no active
-bug rows left. Unreproduced and unspecified old findings are identified below; physical-device and spoken
-screen-reader acceptance remain manual release checks.
+its existing 32 warnings with no errors. The rulebook copy scan found no matching prose runs. The new upstream requests
+B-409 through B-414 remain open below. Unreproduced and unspecified old findings are identified below;
+physical-device and spoken screen-reader acceptance remain manual release checks.
 
 ## P0: wrong results, lost data, double payment
 
@@ -139,6 +142,12 @@ Native physical canvas checks verified a 40 ft. drag on a character with Speed 3
 
 ## P1: running the game
 
+### Rules-reference tooltips
+
+| ID | Item | Sources | Effort | Evidence |
+| --- | --- | --- | --- | --- |
+| B-409 | Add verified printed Spycraft 2.0 rulebook page references to tooltips wherever they help players or the GC look up a rule (including skills, feats, class abilities, combat actions, conditions and gear rules). Use consistent p./pp. formatting; omit references for purely interface-related help and do not guess page numbers. Keep tooltip summaries original. | Sacha, 2026-12-02 | M | request |
+
 ### Combat from the console
 
 | ID | Item | Sources | Effort | Evidence |
@@ -183,6 +192,11 @@ Native physical canvas checks verified a 40 ft. drag on a character with Speed 3
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
+| B-413 | Audit the Gear browser and compendia for missing Common Items (player reports that Flashlight cannot be found). Ensure all identifiable Common Items from the rules and existing NPC/sample-agent common-item catalogues are available to PCs as searchable, selectable gear records. Consolidate duplicates, preserve period availability and source references, support ordinary custom Common Items where the rules permit, and verify that selecting them consumes the Common Item allowance rather than a Caliber I–V pick or Personal Possession. Add catalogue completeness and acquisition regression tests. | Sacha, 2026-12-02 | M | player report |
+| B-414 | Add an explicit Common Items option to the Gear browser's Caliber filter, alongside the existing options. It must show Common Items only (not every Caliber 0 or unclassified record), work with search, category and era filters, and allow the user to clear the selection. Test filtering and acquisition, including Flashlight. | Sacha, 2026-12-02 | S | request |
+| B-412 | Imported skill focuses can count toward the pick total without appearing selected in Training: an imported `Northern America (incl. Greenland)` does not match the canonical `Northern America (including Greenland)`, so Cultures shows 2/2 with only Western Europe checked. Normalize known aliases consistently on import, derivation and selection; deduplicate canonical names, preserve unknown entries for explicit review rather than silently charging or discarding them, and ensure pick totals, skill effects and checkboxes agree. Audit other focus groups for the same mismatch. Add regression tests covering this spelling variant, duplicates, unknown names and re-import. | Sacha, 2026-12-02 | M | code |
+| B-411 | Audit every limited-use ability (class abilities, origin abilities, feats, NPC abilities and other limited-use benefits) against its rulebook usage limits and ensure each has a persistent record of uses, an accessible way to spend or manually record and correct a use, and replenishment at the correct trigger (round, scene, session, mission, day, or other rule-specific condition). Reuse the shared use-counter and usage-period machinery; automatically record successful automated uses and reset on authoritative period changes where possible, and provide manual controls for table-adjudicated uses or resets. Respect shared pools, variable limits, character-specific conditions and non-replenishing uses; show remaining uses and reset conditions, prevent double spending/resetting, preserve state across reloads, and test use, undo/correction and reset behavior for PC and NPC owners as applicable. This is a functional coverage audit, distinct from B-146's parked counter-format cleanup. | Sacha, 2026-12-02 | L | request |
+| B-410 | Add a GC-configurable world setting to let PC owners tick approval checkboxes on their own characters and items (including Possession approval), without requiring the GC to click. Audit other GC-only approval checkboxes for the same treatment where appropriate; enforce the setting in both UI and document validation, record who approved, and keep existing GC-only behavior when disabled. Do not grant GC privileges or access to unowned documents. Distinguish this from Trust the table (dialog declarations) and automatic relay approval. | Sacha, 2026-12-02 | M | request |
 
 ## P2: polish
 

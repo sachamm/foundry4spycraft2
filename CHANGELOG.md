@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Token drags and arrow-key movement share the Standard Move allowance and spend actions. The scene ruler shows
+  green movement within one allowance and yellow beyond it; free or forced movement remains available.
+- Attack, cover, critical, Ready, damage-save and Undo workflows retain their decisions and original results across
+  clients. DR-stopped criticals explain the bruising rule and the GC override while preserving the paid activation.
+- Character setup and gear approval keep required choices, remaining picks and approval status visible. Dialogs,
+  chat steps and sheet controls improve keyboard focus, announcements, NPC save breakdowns and touch targets.
+- Foundry 14 update deletions use native operators with compatibility fallback.
+
+## 0.9.0 — 2026-12-01
+
 - Dialogs mark what an action cannot go ahead without. Required tick boxes (a Request's rapid communication and
   minute of contact, being past the Intel Phase, the half or free action a step takes) open ticked and say
   "(required)"; required text boxes are outlined and say "(required)". A dialog missing one, or whose entry would be
@@ -86,8 +96,6 @@
 - Creation review now keeps invalid base attributes and unassigned attribute increases in the setup checklist.
   Later vitality gains must be whole results within the class die; invalid saved gains need review and no longer
   inflate maximum vitality. Saved choices remain available for correction.
-## 0.8.8
-
 - **Weapon years from the weapon tables (world update, schema 8).** Weapons in the compendium now carry the year
   printed in the weapon tables (pp.250–271). A weapon in the world or on a character that still holds the year the
   0.8.0 update gave it takes the corrected year; a year someone typed in is kept.
