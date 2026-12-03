@@ -12,6 +12,7 @@ export default defineConfig({
     "vehicle-sheets.spec.mjs",
     "npc-packages.spec.mjs",
     "ui-tooltips.spec.mjs",
+    "approval-header.spec.mjs",
     "ui-lab.spec.mjs",
     "ux-improvements.spec.mjs",
     "readable-dialogs.spec.mjs",
