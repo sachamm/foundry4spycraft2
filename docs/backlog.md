@@ -123,6 +123,8 @@ Native vehicle checks deployed catalog statistics, assigned a driver, tracked tr
 
 Native player controls verified Alt+E advancing an owned turn, including the idle-turn second-press safeguard. The own-turn controls fit 1366×768. With Chat hidden, a Resolve notice appeared once, a recorded hit produced one new Roll damage notice, and neither chat redraw nor opening Chat repeated the notices. Combat led both the docked and windowed Console (NP1-21/UX1-25/DC1-03/DC1-04).
 
+Triumph now passed its native targeted-witness flow and exposed a nested Undo case: the outer action restored the NPC but had not linked its generated Damage save. `withUndo` now collects only newly created saves by this user for characters the step actually changed, including completed effects before a later failure. Native Triumph Undo restored the track and marked the original save. Focused tests passed 252 checks, including old-card, other-author and other-character exclusions (B-266; B-407 Undo follow-up).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -218,7 +220,6 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Remaining check from the parked rows: the Triumph button on an attack card with opponents targeted. (B-266)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
   closing, and the main button's name. (B-248)
 - Remaining checks from the old to-do file: the save dialog from the player's button; a blast across a wall and its outline. (RW-404 to RW-408)

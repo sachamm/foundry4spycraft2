@@ -228,6 +228,11 @@ export function restoreUpdate(entry) {
   return update;
 }
 
+const resultMessages = () => {
+  const messages = globalThis.game?.messages;
+  return messages?.contents ?? (Array.isArray(messages) ? messages : messages?.values ? [...messages.values()] : []);
+};
+
 /**
  * Run a step that may write to these characters, then leave an Undo note if it changed any of them.
  * @param {object[]} actors
@@ -239,6 +244,7 @@ export function restoreUpdate(entry) {
 export async function withUndo(actors, label, work, extra = {}) {
   const list = (actors ?? []).filter(actor => actor?.uuid);
   const before = list.map(snapshot);
+  const earlierMessages = new Set(resultMessages().map(message => message.id));
   let result,
     failure = null;
   try {
@@ -251,7 +257,19 @@ export async function withUndo(actors, label, work, extra = {}) {
     // A step that failed part way still leaves a note for what it did write, without the extras it never reached.
     const more = failure ? {} : typeof extra === "function" ? extra(result) : extra;
     const named = failure ? loc`${label} (stopped part way)` : label;
-    if (entries.length || more?.gcDice || more?.missionCaliber) await postUndo(named, entries, more ?? {});
+    // A nested effect can roll and apply a standard NPC's save without returning its card to the outer step.
+    const saves = resultMessages()
+      .filter(
+        message =>
+          !earlierMessages.has(message.id) &&
+          message.flags?.spycraft2?.npcDamageSave &&
+          (message.isAuthor === true || message.author?.id === game.user?.id) &&
+          entries.some(entry => entry.uuid === message.flags.spycraft2.actorUuid)
+      )
+      .map(message => ({ messageId: message.id, actorUuid: message.flags.spycraft2.actorUuid }));
+    const cards = [...new Map([...(more?.resultCards ?? []), ...saves].map(card => [card.messageId, card])).values()];
+    if (entries.length || more?.gcDice || more?.missionCaliber)
+      await postUndo(named, entries, { ...more, ...(cards.length ? { resultCards: cards } : {}) });
   } catch (error) {
     console.warn("Field Agent's Handbook | No Undo note could be left for this step.", error);
   }
