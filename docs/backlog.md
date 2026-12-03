@@ -77,6 +77,8 @@ Native error and damage cards measured 290 px and 316 px with the main action fi
 
 Native setup navigation focused Profession, extra focuses, the new granted-forte field, a contact row and the ammunition configuration choice (B-396/B-370; navigation parts of B-380/B-389). Setup brings its sheet in front of browsers, flexible focus lists accept commas, and Derived shows completion when Class is available.
 
+Critical dialogs restrict ready-made effects to the recorded target kind and show their final adjusted price, including target role and Shaken/Jinx where applicable. Native activation displayed 3 dice for a base-1 effect against a +2 role. An empty ordinary pool disables paid activation with a reason while preserving free effects and eligible bonus dice (B-335/B-374). The full Node suite passed 4,966 tests after the setup and compact-card changes.
+
 ## P1: running the game
 
 ### Combat from the console
@@ -128,7 +130,6 @@ Native setup navigation focused Profession, extra focuses, the new granted-forte
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
 | B-334 / B-279 / B-286 / B-400 | Feat and weapon setup choices: ask for a required choice when adding the item, restrict a feat's weapon choice to eligible trained proficiencies, and open/focus the actual choice instead of the item name or full editor. Bring the setup control in front of an open browser. Disable Add and stop listing unbuyable feats when no slot remains, advance or close a filled browser, and focus the newest feat's Remove button for an overspend instead of Browse feats. | NP27-01, NP27-02, NP5-04, UX8-03, DS33-02, XP33-01, DS33-01, NP31-03, XP32-07, NP31-02, XP31-02, UX26-05, UX26-12, UX26-06, NP26-02, NP25-02, NP29-05, NP29-01 | M | live |
-| B-335 | The critical hit dialog shows the critical-miss section and presets for the wrong target kind, does not state the die cost, and is offered at 0 dice | NP27-06, XP26-04, XP26-07 | M | live |
 | B-336 | The sheet gives no cue for Roll Initiative, an attack on the agent or damage taken; the Roll button and card face do not show the net modifier or the Defense faced | NP27-04, NP22-09, NP24-04, NP20-07 | M | live |
 | B-338 / B-377 | Outcome announcements: speak attack totals with hit/miss, damage, prone, Ready to play, your turn, waiting Defense on join and browser result counts. Announce a Defense check reaching the GC and an attack settled against a player's character once each. Other players must see an outcome word on a teammate's card. | UX22-03, UX22-05, UX21-05, UX21-01, UX26-09, UX27-08, UX30-07, XG30-06, DS30-06 | S | live |
 | B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
@@ -153,7 +154,6 @@ Native setup navigation focused Profession, extra focuses, the new granted-forte
 | B-366 | Game terms is only on the GC Console. Focusing setup choices in front of a browser and leaving a filled slot are covered by B-334. | NP29-05, NP29-01, NP26-02 | S |
 | B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
 | B-369 | Player against player with Defense hidden: Resolve can ignore the Defense check the target sent; nothing warns that resolving a hidden miss ends boosting | E29-01, N29-02 | M |
-| B-374 | The critical dialog shows the base cost, not the cost after the target's role | FV30-04 | S |
 | B-376 | The hand-set note sits in closed Details, names no map value and is missing when the GC's client writes the resolution; a target that moves during Resolve can be marked as set by hand | UX30-04, DS30-02, XG30-03, XP30-05, NP30-06, G30-02 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-380 | The feat browser forgets the slot's tree. Derived completion and creating/focusing a Contact row are fixed. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |

@@ -1,6 +1,6 @@
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
+import { systemDialog, formValues } from "../../apps/dialog-theme.mjs";
 import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { withJinxReservation } from "../../apps/jinx.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
@@ -75,7 +75,7 @@ function criticalPresetContent(check) {
       choices.length
         ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${(c.baseCost ?? c.cost) === 1 ? loc`Base 1 die` : loc`Base ${c.baseCost ?? c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
         : "";
-  const hits = check.threatConfirmed ? criticalHitChoices(check) : [],
+  const hits = check.threatConfirmed ? criticalHitChoices(check, { targetOnly: true }) : [],
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
   if (!hits.length && !misses.length) return "";
   // With a single ready-made effect on offer it is chosen already; the GC only changes it to describe another.
@@ -90,7 +90,7 @@ function criticalPresetContent(check) {
 /** The one ready-made effect a result offers, when there is exactly one. */
 export function criticalOnlyPreset(check) {
   const all = [
-    ...(check.threatConfirmed ? criticalHitChoices(check) : []),
+    ...(check.threatConfirmed ? criticalHitChoices(check, { targetOnly: true }) : []),
     ...(check.errorConfirmed ? criticalMissChoices(check) : [])
   ];
   return all.length === 1 ? all[0] : null;
@@ -1024,6 +1024,48 @@ export const ActorOutcomes = Base =>
             };
             preset?.addEventListener("change", showCost);
             showCost();
+            const price = form?.querySelector?.(".sc2-critical-price");
+            const showPrice = () => {
+              if (!price || !criticalForm) return;
+              try {
+                const values = formValues(criticalForm);
+                const applied = applyCriticalChoice(check, {
+                  ...values,
+                  baseCost: Number(values.baseCost),
+                  effect: values.effect || loc`Chosen effect`,
+                  effectConfirmed: true,
+                  beforeDamage: true
+                });
+                const gcPays = applied.payerId === "gc";
+                const chosen = gcPays ? null : applied.kind === "failure" ? game.actors?.get(applied.payerId) : this;
+                let plan = criticalPlan(this.system, check, {
+                  ...applied,
+                  samePayer: gcPays ? this.type === "npc" : chosen?.uuid === this.uuid,
+                  available: Number.MAX_SAFE_INTEGER,
+                  campaignEffects: currentCampaignRules().effects
+                });
+                if (!plan.blocked)
+                  plan = jinxCostPlan(gcPays ? {} : { ...chosen?.system, usagePeriods: chosen?.usagePeriods }, plan, {
+                    jinx: values.jinx === true,
+                    payerUuid: gcPays ? "GC" : chosen?.uuid,
+                    actingActorUuid: this.uuid
+                  });
+                const quote =
+                  !plan.blocked && chosen
+                    ? shakenActionDieCost(chosen.actionDiceFundingSystem, { baseCost: plan.cost })
+                    : plan;
+                price.textContent = plan.blocked
+                  ? plan.reason
+                  : quote.blocked
+                    ? quote.reason
+                    : loc`Final cost: ${quote.cost ?? plan.cost} action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+              } catch (error) {
+                price.textContent = error.message;
+              }
+            };
+            form?.addEventListener("input", showPrice);
+            form?.addEventListener("change", showPrice);
+            showPrice();
             // Choosing who pays is the declaration that they may: both conditions start ticked and can be unticked.
             const payer = form?.querySelector?.('[name="payerId"]');
             payer?.addEventListener("change", () => {
@@ -1048,6 +1090,7 @@ export const ActorOutcomes = Base =>
         ${criticalPresetContent(check)}
         <label>${loc`Or describe the effect`} <textarea name="effect"></textarea></label>
         <label>${loc`Base action-die cost from the applicable effect`} <input type="number" name="baseCost" min="1" value="1" /></label>
+        <p class="sc2-critical-price" role="status" aria-live="polite"></p>
           ${check.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="criticalInjuryConfirmed" data-sc2-choice /> ${loc`The custom effect inflicts a critical injury`}</label><p class="hint">${loc`Ready-made injury effects apply campaign costs automatically; use this box for a custom injury effect.`}</p>` : ""}
         <label><input data-sc2-agreed type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>
         ${message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>` : ""}

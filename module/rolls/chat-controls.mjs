@@ -17,6 +17,7 @@ import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
+import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "./chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
@@ -270,6 +271,14 @@ core("criticalControl", 9130, ctx => {
     () => actor.activateCritical(message),
     check.checkKind === "attack" ? "primary" : undefined
   );
+  const funding = criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
+    message,
+    periods: actor.usagePeriods
+  });
+  if (funding) {
+    controls[0].disabled = funding;
+    delete controls[0].emphasis;
+  }
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))
     controls.push({

@@ -18,9 +18,10 @@ import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { loc } from "../../i18n.mjs";
-import { criticalHitChoices, presetForTarget } from "../../rules/critical-effects.mjs";
+import { criticalHitChoices, presetForTarget, applyCriticalChoice } from "../../rules/critical-effects.mjs";
+import { criticalPlan } from "../../rules/criticals.mjs";
 import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
-import { systemDialog } from "../dialog-theme.mjs";
+import { systemDialog, formValues } from "../dialog-theme.mjs";
 import { esc } from "../../html.mjs";
 import { npcDefenseDeliveryControls } from "./npc-defense.mjs";
 import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-defense.mjs";
@@ -156,13 +157,43 @@ export async function gcActivateThreat(message, actor, options = {}) {
   const check = message.flags.spycraft2;
   let input = options;
   if (!Object.keys(input).length) {
-    const choices = criticalHitChoices(check);
+    const choices = criticalHitChoices(check, { targetOnly: true });
     // Starts on the effect that fits the target the attack was settled against, as the agents' dialog does.
     const fits = check.coverAwaiting?.basis.directHits === 0 ? null : presetForTarget(check, choices);
     input = await systemDialog.input({
       window: { title: loc`Activate NPC critical result` },
       rejectClose: false,
       ok: { label: loc`Activate chosen effect` },
+      render: (event, dialog) => {
+        const form = (dialog?.element ?? event?.target)?.querySelector("form");
+        if (!form) return;
+        const price = document.createElement("p");
+        price.setAttribute("role", "status");
+        price.setAttribute("aria-live", "polite");
+        const showPrice = () => {
+          const values = formValues(form);
+          const applied = applyCriticalChoice(check, {
+            ...values,
+            kind: "success",
+            baseCost: Number(values.baseCost ?? 1),
+            effect: values.effect || loc`Chosen effect`
+          });
+          const plan = criticalPlan(actor.system, check, {
+            ...applied,
+            samePayer: true,
+            effectConfirmed: true,
+            beforeDamage: true,
+            available: Number.MAX_SAFE_INTEGER
+          });
+          price.textContent = plan.blocked
+            ? plan.reason
+            : loc`Final cost: ${plan.cost} GC action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+        };
+        form.querySelector(".spycraft2-roll-options")?.append(price);
+        form.addEventListener("input", showPrice);
+        form.addEventListener("change", showPrice);
+        showPrice();
+      },
       // Refused inside the dialog, on the field to change, so the choice is not lost.
       validate: values =>
         choices.length

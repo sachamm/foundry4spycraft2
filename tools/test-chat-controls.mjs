@@ -216,6 +216,26 @@ test("confirmation, critical activation and a required bonus die appear in their
   assert.equal(after.includes("card:Spend required class bonus die"), false);
 });
 
+test("an empty pool disables a paid critical while a zero-cost laser effect remains available", () => {
+  actor = makeActor({ system: { actionDice: { value: 0 }, activeFeatNames: [] } });
+  const controls = patch =>
+    rollPipeline.chatControls({
+      actor,
+      user: game.user,
+      message: message(patch),
+      check: message(patch).flags.spycraft2,
+      checkKind: "attack"
+    });
+  const patch = { checkKind: "attack", threatConfirmed: true };
+  const paid = controls(patch).find(control => control.label.includes("Activate critical"));
+  assert.match(paid.disabled, /No action dice remain/);
+  assert.equal(paid.emphasis, undefined);
+  const free = controls({ ...patch, attackContext: { damageType: "laser" } }).find(control =>
+    control.label.includes("Activate critical")
+  );
+  assert.equal(free.disabled, undefined);
+});
+
 test("a reroll is offered only for a rolled check with an eligible ability left", () => {
   actor = makeActor({ limitedUseStatus: [{ id: "x", remaining: 0 }] });
   assert.equal(labels(message({})).includes("card:Reroll with ability"), false);

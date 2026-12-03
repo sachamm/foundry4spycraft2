@@ -7,6 +7,7 @@ import { loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
+export { formValues } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
