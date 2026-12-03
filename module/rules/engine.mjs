@@ -600,7 +600,12 @@ function collectBonusSources(state) {
       const selected = resolveFeatChoices(i, sys, items, cfg, activeFeatIds);
       warnings.push(...selected.warnings);
       if (selected.pending.length)
-        todo.push({ order: 42, tab: "feats", text: `${i.name}: ${selected.pending.join("; ")}.` });
+        todo.push({
+          order: 42,
+          tab: "feats",
+          field: `item:${i.id}:system.choice`,
+          text: `${i.name}: ${selected.pending.join("; ")}.`
+        });
       featChoiceBonuses.set(i.id, selected.bonuses);
       linkedSkillPairs.push(
         ...selected.linkedSkills.map(skills => ({ skills, level: featAcquisitionLevel(i.system) }))
@@ -1549,8 +1554,15 @@ function deriveOtherBonuses(state) {
   sys.proficiencyTotals = proficiency.totals;
   sys.proficiencyPicks = proficiency.picks;
   warnings.push(...proficiency.warnings);
-  for (const text of proficiency.warnings)
-    state.todo.push({ order: 50, tab: "training", error: true, always: true, text });
+  for (const text of proficiency.warnings) {
+    const unpaid = Object.entries(proficiency.totals).find(
+      ([key, value]) => value.unpaid && text.includes(cfg.proficiencies[key].label)
+    );
+    const field = unpaid
+      ? `system.proficiencies.${unpaid[0]}.${unpaid[1].unpaidProficiency ? "proficient" : "forte"}`
+      : undefined;
+    state.todo.push({ order: 50, tab: "training", error: true, always: true, field, text });
+  }
   sys.weaponSpecialist = weaponSpecialist(sys, items, cfg);
 
   const small = sys.aging.small;
@@ -2282,7 +2294,18 @@ function deriveFeatSlots(state) {
     const text = loc`${overflow - slots.any} more feat(s) taken than available.`;
     warnings.push(text);
     // An overspend is a step to put right: it keeps the feats step open.
-    todo.push({ order: 40, tab: "feats", error: true, over: overflow - slots.any, always: true, text });
+    const newest = [...featItems]
+      .reverse()
+      .find(item => !item.system.granted && !["temporary", "virtual"].includes(item.system.featKind));
+    todo.push({
+      order: 40,
+      tab: "feats",
+      error: true,
+      over: overflow - slots.any,
+      always: true,
+      field: newest ? `removeFeat:${newest.id}` : undefined,
+      text
+    });
   }
   const unusedTree = Object.entries(trees)
     .filter(([, v]) => v.slots > v.spent + (v.lent ?? 0))
@@ -2302,7 +2325,10 @@ function deriveFeatSlots(state) {
       order: 41,
       tab: "feats",
       weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
-      browse: { type: "feat", originType: "" },
+      browse: {
+        type: "feat",
+        originType: Object.entries(trees).find(([, value]) => value.slots > value.spent)?.[0] ?? ""
+      },
       text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
     });
 }

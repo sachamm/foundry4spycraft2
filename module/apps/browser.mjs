@@ -161,7 +161,11 @@ const SEARCH_WORDS = {
 };
 
 /** Whether a row matches the search: its name, summary, group or facts hold the words, or an everyday name for them. */
-export function matchesSearch(search, fields) {
+export function matchesSearch(search, fields, kind = null) {
+  const categoryWord = { pistol: "pistol", pistols: "pistol", revolver: "revolver", revolvers: "revolver" }[
+    search.trim().toLowerCase()
+  ];
+  if (kind?.category && categoryWord) return kind.label.toLowerCase().includes(categoryWord);
   const text = fields
     .filter(Boolean)
     .map(field => String(field).toLowerCase())
@@ -170,6 +174,22 @@ export function matchesSearch(search, fields) {
   if (!term || text.includes(term)) return true;
   const alias = SEARCH_WORDS[term];
   return !!alias && text.includes(alias);
+}
+
+/** A catalog add must have a current, unused way to pay for this tree. */
+export function featSlotReason(actor, tree, source = "") {
+  if (!actor?.system?.feats?.any) return "";
+  if (source) {
+    const available = actor.system.featAcquisitionSources?.some(entry => entry.id === source);
+    const used = actor.items.some(
+      item => item.type === "feat" && !item.system.granted && item.system.acquisitionSource === source
+    );
+    return available && !used ? "" : loc`This bonus-feat source is no longer available.`;
+  }
+  const allowance = actor.system.feats.trees?.[tree];
+  return (allowance && allowance.slots > allowance.spent) || actor.system.feats.any.remaining > 0
+    ? ""
+    : loc`No feat pick remains for this tree. Choose an available feat source or remove a feat first.`;
 }
 
 /**
@@ -196,16 +216,16 @@ export function weaponGroupOptions(weaponGroups, selected = "") {
 }
 
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
-  constructor({ actor, itemType = "feat", originType = null, ...options } = {}) {
+  constructor({ actor, itemType = "feat", originType = null, featTree = "", acquisitionSource = "", ...options } = {}) {
     super(options);
     this.actor = actor;
     this.itemType = itemType;
     // With a character open, start with what that character may take; the box is one click from the full list.
     this.filters = {
       search: "",
-      group: originType ?? "",
+      group: featTree || originType || "",
       qualifiedOnly: !!actor,
-      acquisitionSource: "",
+      acquisitionSource,
       showFuture: false,
       caliber: "",
       restricted: ""
@@ -418,7 +438,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       year = dated ? clockYear() : null,
       effects = campaignRules(),
       caliber = Number(this.filters.caliber) || 0;
-    let later = 0;
+    let later = 0,
+      hiddenUnqualified = 0;
 
     const freeSources =
       this.itemType === "feat"
@@ -539,16 +560,33 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const gadget = era.gadget && era.available ? loc`Gadget, Caliber ${cfg.calibers[era.caliber]}` : "";
       let summary = this.summaries.get(e.uuid);
       if (summary === undefined) this.summaries.set(e.uuid, (summary = plainText(s.description)));
-      if (search && !matchesSearch(search, [e.name, summary, groupLabel, searchGroup, extra])) continue;
+      if (
+        search &&
+        !matchesSearch(
+          search,
+          [e.name, summary, groupLabel, searchGroup, extra],
+          this.itemType === "weapon" ? weaponKind(s) : null
+        )
+      )
+        continue;
       const check =
-        this.actor && (req || this.filters.acquisitionSource)
+        this.actor && (req || this.itemType === "feat" || this.filters.acquisitionSource)
           ? this.actor.checkPrerequisites(req, {
               classEntry: this.itemType === "class",
               acquisitionSource: this.filters.acquisitionSource,
               featTree: s.tree
             })
           : { ok: true, unmet: [] };
-      if (this.filters.qualifiedOnly && !check.ok) continue;
+      const slotReason =
+        this.itemType === "feat" ? featSlotReason(this.actor, s.tree, this.filters.acquisitionSource) : "";
+      if (slotReason) {
+        check.ok = false;
+        check.unmet = [...check.unmet, slotReason];
+      }
+      if (this.filters.qualifiedOnly && !check.ok) {
+        hiddenUnqualified++;
+        continue;
+      }
       rows.push({
         uuid: e.uuid,
         id: e._id,
@@ -560,7 +598,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         summary,
         owned: owned.has(e.name.toLowerCase()),
         locked:
-          (UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) && owned.has(e.name.toLowerCase()),
+          !!slotReason ||
+          ((UNIQUE.has(this.itemType) || (this.itemType === "feat" && !s.repeatable)) &&
+            owned.has(e.name.toLowerCase())),
+        lockedReason: slotReason || game.i18n.localize("SPYCRAFT.Browser.OwnedHint"),
         // What pressing Add does to something already owned: a class gains a level, anything else is added again.
         ...(owned.has(e.name.toLowerCase())
           ? {
@@ -612,6 +653,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       acquisitionSources,
       showAcquisitionSources: this.itemType === "feat" && freeSources.length > 0,
       rows,
+      emptyReason: hiddenUnqualified
+        ? hiddenUnqualified === 1
+          ? loc`1 matching entry is hidden by Qualified only. Turn it off to see its unmet requirements or unavailable feat pick.`
+          : loc`${hiddenUnqualified} matching entries are hidden by Qualified only. Turn it off to see their unmet requirements or unavailable feat picks.`
+        : game.i18n.localize("SPYCRAFT.Browser.Empty"),
       filters: this.filters,
       hasPrereqs: ["feat", "class"].includes(this.itemType),
       groups: Object.fromEntries(Object.entries(groups).sort((a, b) => a[1].localeCompare(b[1]))),
@@ -773,7 +819,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     search.addEventListener("keydown", choose);
     html.querySelector("[name=acquisitionSource]")?.addEventListener("change", ev => {
       this.filters.acquisitionSource = ev.target.value;
-      this.renderResults();
+      const source = this.actor?.system.featAcquisitionSources?.find(entry => entry.id === ev.target.value);
+      this.filters.group = source?.tree && source.tree !== "any" ? source.tree : "";
+      this.selected = null;
+      this.render();
     });
     html.querySelector("[name=group]")?.addEventListener("change", ev => {
       this.filters.group = ev.target.value;
@@ -824,7 +873,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     ) {
       return refuse(game.i18n.format(`SPYCRAFT.Browser.Owned.${doc.type}`, { name: doc.name, actor: this.actor.name }));
     }
-    // A feat whose prerequisites are not met, or with no pick left to pay for it, is asked about first.
+    if (doc.type === "feat") {
+      const reason = featSlotReason(this.actor, doc.system.tree, this.filters.acquisitionSource);
+      if (reason) return refuse(reason);
+    }
+    // A feat whose prerequisites are not met is asked about first.
     if (doc.type === "feat" && !(await confirmFeatAdd(this.actor, doc, this.filters.acquisitionSource))) return null;
     if (doc.type === "class") {
       const added = await this.actor.addClassLevel(doc);
@@ -863,15 +916,24 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         );
       // An add that overspends a budget is said at once, not with a plain success notice.
       const newError = (this.actor.system.todo ?? []).find(t => t.error && !errorsBefore.has(t.text));
+      if (made?.length && ["feat", "weapon"].includes(doc.type)) {
+        if (newError) ui.notifications.warn(loc`${doc.name} added to ${this.actor.name}, but: ${newError.text}`);
+        else
+          ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
+        await this.closeAfterAdd();
+        const { promptItemChoice } = await import("./item-choices.mjs");
+        await promptItemChoice(made[0]);
+        return made;
+      }
       if (made?.length && newError) {
         ui.notifications.warn(loc`${doc.name} added to ${this.actor.name}, but: ${newError.text}`);
-        if (doc.type === "origin") return this.closeAfterAdd();
+        if (["origin", "feat"].includes(doc.type)) return this.closeAfterAdd();
         return this.render();
       }
     }
     ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
     // A talent or specialty is a single choice, so the browser closes once it is made.
-    if (doc.type === "origin") return this.closeAfterAdd();
+    if (["origin", "feat"].includes(doc.type)) return this.closeAfterAdd();
     this.render();
   }
 
@@ -887,6 +949,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
  */
 export async function confirmFeatAdd(actor, doc, acquisitionSource = "") {
   if (!actor || doc?.type !== "feat") return true;
+  const slotReason = featSlotReason(actor, doc.system.tree, acquisitionSource);
+  if (slotReason && !game.user?.isGM) return refuse(slotReason);
   // Loaded here: the browser module stands alone elsewhere (the layout harness loads it by itself).
   const ask = async (title, lines) => {
     const { systemDialog } = await import("./dialog-theme.mjs");

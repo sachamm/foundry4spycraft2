@@ -254,8 +254,9 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   };
   // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
   const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
-  const exact =
-    named === "charismaPicks"
+  const exact = String(named ?? "").startsWith("removeFeat:")
+    ? section.querySelector(`[data-item-id="${CSS.escape(named.slice(11))}"] [data-action="itemDelete"]`)
+    : named === "charismaPicks"
       ? section.querySelector('[name^="system.gearPickLosses."]')
       : focusGroup
         ? focusGroup === "profession"

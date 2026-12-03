@@ -95,6 +95,8 @@ Builder tables now Tab down their primary columns before Misc, with normal exits
 
 Unclassified physical gear now blocks Gear completion; pending Possessions instead name the GC approval step. Charisma pick losses remain setup errors, and classes without Wealth receive a permitted-source remedy. Native two-client verification refused player self-approval, preserved pending gear on cancellation, approved selected items, and restored pending state with Undo. Fresh requests replace old item proofs, including after deleted test items. Add gear opened its selected name field and announced the new item; Remove contact remained hidden in Play (B-297/B-337/B-364/B-401/B-388/B-397).
 
+Feat Add and setup reminders now ask for the required feat or ammunition choice directly; cancelling keeps the reminder. Native Add offered only paid/granted Weapon Focus proficiencies, focused the choice and closed the browser after Save. Exhausted picks disappear under Qualified only, whose empty state explains the hidden matches; the full list disables Add with its reason. Bonus-slot navigation preserves its tree, changing sources resets the tree, and overspend navigation points to the newest feat’s Remove control. Unpaid proficiency reminders identify their exact checkbox; pistol/revolver search respects the recorded kind. All 4,983 Node tests and 341 browser tests passed (B-334/B-279/B-286/B-400/B-342/B-380; tree-filter part of B-387).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -142,9 +144,7 @@ Unclassified physical gear now blocks Gear completion; pending Possessions inste
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-334 / B-279 / B-286 / B-400 | Feat and weapon setup choices: ask for a required choice when adding the item, restrict a feat's weapon choice to eligible trained proficiencies, and open/focus the actual choice instead of the item name or full editor. Bring the setup control in front of an open browser. Disable Add and stop listing unbuyable feats when no slot remains, advance or close a filled browser, and focus the newest feat's Remove button for an overspend instead of Browse feats. | NP27-01, NP27-02, NP5-04, UX8-03, DS33-02, XP33-01, DS33-01, NP31-03, XP32-07, NP31-02, XP31-02, UX26-05, UX26-12, UX26-06, NP26-02, NP25-02, NP29-05, NP29-01 | M | live |
 | B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
-| B-342 | The feat browser's Qualified only filter says 'Nothing matches' when it hides a match; weapon search must distinguish a kind from a whole category; 'not paid' must focus the correct proficiency row. | XP24-09, XP23-03, XP27-04, XG27-09, NP32-06, NP32-08, NP32-07 | S | live |
 
 ## P2: polish
 
@@ -162,9 +162,8 @@ Unclassified physical gear now blocks Gear completion; pending Possessions inste
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
-| B-380 | The feat browser forgets the slot's tree. Derived completion and creating/focusing a Contact row are fixed. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
-| B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
+| B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height. The source-specific tree reset is fixed | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |

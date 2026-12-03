@@ -2738,7 +2738,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
       data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
       if (typeof source === "string" && source) data.system.acquisitionSource = source;
-      return this.actor.createEmbeddedDocuments("Item", [data]);
+      const made = await this.actor.createEmbeddedDocuments("Item", [data]);
+      const { promptItemChoice } = await import("../apps/item-choices.mjs");
+      if (made?.[0]) await promptItemChoice(made[0]);
+      return made;
     }
     if (item.type === "origin" && item.parent !== this.actor) {
       // The old talent or specialty goes only once the new one is on the sheet, so a failed drop loses nothing.
@@ -2752,7 +2755,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         );
       return made;
     }
-    return super._onDropItem(event, item);
+    const made = await super._onDropItem(event, item);
+    if (item.type === "weapon") {
+      const { promptItemChoice } = await import("../apps/item-choices.mjs");
+      await promptItemChoice(Array.isArray(made) ? made[0] : made);
+    }
+    return made;
   }
 
   /* -------------------------------------------- */
@@ -2874,6 +2882,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (focus && target.dataset.field === "gearApproval") return requestPossessionApproval(this.actor);
     if (focus && String(target.dataset.field ?? "").startsWith("item:")) {
       const [, id, field] = target.dataset.field.split(":");
+      if (["system.choice", "system.ammoCodeChoice"].includes(field)) {
+        const { promptItemChoice } = await import("../apps/item-choices.mjs");
+        return promptItemChoice(this.actor.items.get(id));
+      }
       return this.actor.items.get(id)?.sheet.render({ force: true, focusField: field });
     }
     if (focus && tab === "training" && Number(target.dataset.order) === 53) {

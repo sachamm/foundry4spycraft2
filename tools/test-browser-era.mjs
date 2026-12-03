@@ -240,3 +240,66 @@ test("the browser search matches a weapon's group and everyday names for it", as
   assert.equal(matchesSearch("rifle", row), false);
   assert.equal(matchesSearch("ppk", row), true);
 });
+
+test("feat catalog hides exhausted picks and explains Qualified only, including feats without prerequisites", async () => {
+  const previous = game.packs;
+  const actor = {
+    name: "Agent",
+    items: [],
+    system: {
+      feats: { any: { remaining: 0 }, trees: { basicCombat: { slots: 1, spent: 1 } } },
+      featAcquisitionSources: []
+    },
+    checkPrerequisites: () => ({ ok: true, unmet: [] })
+  };
+  game.packs = {
+    get: () => ({
+      getIndex: async () => [
+        { uuid: "f1", _id: "f1", name: "First feat", system: { tree: "basicCombat" } },
+        { uuid: "f2", _id: "f2", name: "Second feat", system: { tree: "rangedCombat" } }
+      ]
+    })
+  };
+  try {
+    const browser = new SpycraftBrowser({ actor, itemType: "feat", featTree: "basicCombat" });
+    assert.equal(browser.filters.group, "basicCombat");
+    let context = await browser._prepareContext({});
+    assert.equal(context.rows.length, 0);
+    assert.match(context.emptyReason, /1 matching entry is hidden by Qualified only/);
+    browser.filters.qualifiedOnly = false;
+    context = await browser._prepareContext({});
+    assert.equal(context.rows.length, 1);
+    assert.equal(context.rows[0].locked, true);
+    assert.match(context.rows[0].lockedReason, /No feat pick remains/);
+    actor.system.feats.any.remaining = 1;
+    browser.filters.qualifiedOnly = true;
+    context = await browser._prepareContext({});
+    assert.equal(context.rows[0].locked, false);
+  } finally {
+    game.packs = previous;
+  }
+});
+
+test("feat slot checks distinguish an unused bonus source from a spent one", async () => {
+  const { featSlotReason } = await import("../module/apps/browser.mjs");
+  const actor = {
+    system: { feats: { any: { remaining: 0 }, trees: {} }, featAcquisitionSources: [{ id: "bonus" }] },
+    items: []
+  };
+  assert.equal(featSlotReason(actor, "basicCombat", "bonus"), "");
+  actor.items.push({ type: "feat", system: { acquisitionSource: "bonus" } });
+  assert.match(featSlotReason(actor, "basicCombat", "bonus"), /no longer available/);
+  assert.match(featSlotReason(actor, "basicCombat"), /No feat pick/);
+});
+
+test("known pistol and revolver kinds do not expand to the whole Handgun category", async () => {
+  const { matchesSearch } = await import("../module/apps/browser.mjs");
+  const { weaponKind } = await import("../module/rules/item-order.mjs");
+  const pistol = weaponKind({ proficiency: "handgun", weaponCategory: "servicePistol" });
+  const revolver = weaponKind({ proficiency: "handgun", weaponCategory: "backupRevolver" });
+  assert.equal(matchesSearch("pistol", ["Handgun"], pistol), true);
+  assert.equal(matchesSearch("pistol", ["Handgun"], revolver), false);
+  assert.equal(matchesSearch("revolver", ["Handgun"], pistol), false);
+  assert.equal(matchesSearch("revolver", ["Handgun"], revolver), true);
+  assert.equal(matchesSearch("handgun", ["Handgun"], revolver), true);
+});
