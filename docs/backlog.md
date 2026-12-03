@@ -127,6 +127,8 @@ Triumph now passed its native targeted-witness flow and exposed a nested Undo ca
 
 Native cancellation checks verified Apply damage leaving health untouched and restoring focus to its card, plus Attack restoring focus to its sheet opener. The main controls used action names. A temporary runtime translation fixture appeared in the Apply button and recorded-result guidance, then was restored (B-248/RW-173).
 
+The native NPC sheet package controls verified that changing Threat Level alone retained the current loadout, previewed and applied the suggested package, and then restored the fixed loadout. This complements the native schema check covering package replacement and restoration for all 20 core templates.
+
 ## P1: running the game
 
 ### Combat from the console
@@ -222,8 +224,6 @@ Do these when touching the area. The council's conditions still apply: equality 
 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
-- Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
-  closing, and the main button's name. (B-248)
 - Remaining checks from the old to-do file: the save dialog from the player's button; a blast across a wall and its outline. (RW-404 to RW-408)
 - Never seen in Foundry: the combat sweep's new sheet links and dialogs, a hazard save card's "Apply this save's
   result" for each kind, the Anticipate box, the ready-made critical effects, each new chat button of the main-loop
@@ -231,8 +231,8 @@ Short passes in a running world. Delete a line when it has been seen working, or
   stress and subdual fields on a special NPC's sheet. (RW-290, RW-349)
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
   result" after a confirmed result (13e); feat source default in the browser (24c); a wall-blocked drag showing a valid ruler (41).
-- From the code council: UX-02, UX-03, J8, header buttons (CSS-01).
-- From this council: Threat Level packages; canvas drag and the token HUD.
+- Original code-council detail is needed for UX-02, UX-03, J8 and header buttons (CSS-01): these identifiers occur only here in this checkout.
+- From this council: canvas drag and the token HUD.
 - Still untested live: coordinated multi-GC operation, touch devices, a screen reader, and Foundry's mobile layout. The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
 
 ## Closed on 2026-11-28, with notes
