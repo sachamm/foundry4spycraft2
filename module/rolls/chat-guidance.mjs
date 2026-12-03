@@ -166,7 +166,7 @@ export function renderCheckGuidance(message, check, html, user) {
           byHand: recorded.byHand,
           note: check.criticalActivation
             ? loc`The activated effect and its payer are shown below.`
-            : loc`The recorded outcome is shown on this card.`
+            : loc`The final outcome is shown on this card.`
         }
       : check.criticalActivation
         ? {
