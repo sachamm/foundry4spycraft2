@@ -11,6 +11,119 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+test("Next setup keeps its height for long choices and exposes the full clipped label", async ({ page }) => {
+  await page.setContent(
+    `<style>${css}</style><div class="spycraft2 sheet agent"><div class="sc2-next-setup" style="width:240px"><span>Next setup step</span><button>Fix Dexterity</button></div></div>`
+  );
+  const button = page.getByRole("button");
+  const before = (await button.boundingBox()).height;
+  const label =
+    "Review this feat's required weapon choice and the prerequisites for the newest level before completing the character's remaining setup choices.";
+  await button.evaluate((el, text) => (el.textContent = text), label);
+  await page.evaluate(async url => {
+    const { enhanceAgentSheet } = await import(url);
+    enhanceAgentSheet(document.querySelector(".spycraft2"), { editMode: true }, {});
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  expect((await button.boundingBox()).height).toBe(before);
+  await expect(button).toHaveAttribute("data-tooltip", label);
+  await expect(button).toHaveAccessibleName(label);
+});
+
+test("a setup jump centers its field inside the scrolling pane", async ({ page }) => {
+  await page.setContent(
+    `<section data-tab="skills" style="height:200px;overflow:auto"><div style="height:600px"></div><label>Skill points<input name="skillpts.test" value="2"></label><div style="height:300px"></div></section>`
+  );
+  await page.evaluate(async url => {
+    const { focusSetupTask } = await import(url);
+    focusSetupTask(document.body, { tab: "skills", field: "skillpts.test" });
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  const input = page.getByLabel("Skill points"),
+    pane = page.locator("section");
+  await expect(input).toBeFocused();
+  const fieldBox = await input.boundingBox(),
+    paneBox = await pane.boundingBox();
+  expect(Math.abs(fieldBox.y + fieldBox.height / 2 - paneBox.y - paneBox.height / 2)).toBeLessThan(4);
+});
+
+test("Play rail fits condition and non-lethal meters in 634px without splitting their values", async ({ page }) => {
+  const context = {
+    editable: true,
+    editMode: false,
+    actor: { name: "Rail Agent" },
+    system: {
+      codename: "ALPHA",
+      level: 1,
+      xp: 0,
+      vitality: { value: 10, max: 10 },
+      wounds: { value: 10, max: 10 },
+      speed: 30,
+      defense: { total: 12 },
+      initiative: { total: 3 },
+      actionDice: { die: 4, value: 2 }
+    },
+    talent: { id: "talent", name: "Fit" },
+    specialty: { id: "specialty", name: "Hunter" },
+    xpNext: 1000,
+    setupGuide: { count: 1, next: { text: "Review a build choice", tab: "feats", order: 42 } },
+    warnings: ["One build warning"],
+    playLabels: { nextSetup: "Next setup step" },
+    activeConditions: ["Fatigued"],
+    conditionStamps: [
+      {
+        label: "Fatigued",
+        condition: "fatigued",
+        clearLabel: "Clear Fatigued",
+        tip: "Fatigue penalties affect Strength and Dexterity."
+      }
+    ],
+    damageReduction: {
+      tip: "No damage reduction",
+      byAttack: { meleeWeapon: 0, unarmed: 0, hurledWeapon: 0, rangedWeapon: 0, other: 0 }
+    },
+    nonLethalMeters: [
+      {
+        label: "Stress",
+        total: 2,
+        threshold: 16,
+        action: "checkAccumulatedDamage",
+        tooltip: "Check stress thresholds"
+      },
+      {
+        label: "Subdual",
+        total: 4,
+        threshold: 13,
+        action: "checkAccumulatedDamage",
+        tooltip: "Check subdual thresholds"
+      }
+    ],
+    flatFootedDefense: 10,
+    defenseBoost: { available: true },
+    saves: ["fort", "ref", "will"].map(key => ({
+      key,
+      label: { fort: "Fortitude", ref: "Reflex", will: "Will" }[key],
+      total: 2
+    })),
+    actionDicePips: [true, true, false]
+  };
+  const rail = createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", context, {
+    root: context
+  });
+  await page.setContent(
+    `<style>*{box-sizing:border-box}body{margin:0}.application{width:860px;height:716px;display:flex;flex-direction:column}.window-header{height:40px;flex:0 0 40px}.window-content{flex:1;min-height:0;padding:10px}button{font:inherit}${css}</style><div class="application spycraft2 sheet actor agent play-mode"><header class="window-header">Agent</header><form class="window-content">${rail}<nav class="sheet-tabs">Play</nav><section class="tab active">Actions</section></form></div>`
+  );
+  const sidebar = page.locator(".sheet-rail");
+  const size = await sidebar.evaluate(el => ({ height: el.clientHeight, scroll: el.scrollHeight }));
+  expect(size.height).toBe(634);
+  expect(size.scroll).toBeLessThanOrEqual(size.height + 1);
+  await expect(sidebar.locator(".sc2-next-setup")).toBeHidden();
+  await expect(sidebar.locator(".rail-conditions .sc2-stamp")).toHaveAttribute(
+    "data-tooltip",
+    /Strength and Dexterity/
+  );
+  for (const value of await sidebar.locator(".sc2-meter-value").all())
+    expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+});
+
 for (const theme of ["light", "dark"])
   test(`weapon Aim buttons identify their own cost and weapon by keyboard in ${theme}`, async ({ page }) => {
     const rows = ["trained", "untrained"].map(id => ({

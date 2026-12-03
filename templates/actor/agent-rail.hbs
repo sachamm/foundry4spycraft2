@@ -25,7 +25,7 @@
   </div>
 
   {{!-- The next build step sits at the top of the rail, so it is in view on a small screen. --}}
-  {{#if setupGuide.next}}{{#if editable}}<div class="sc2-next-setup">
+  {{#if setupGuide.next}}{{#if editable}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
     {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}>{{text}}</button>{{/with}}
   </div>{{/if}}{{/if}}
@@ -55,7 +55,7 @@
     <label class="res sc2-meter wounds"><span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.WoundsWhat'}}">{{localize "SPYCRAFT.Wounds"}} <i class="fa-solid fa-circle-question" aria-hidden="true"></i></span>
       <input type="number" name="system.wounds.value" value="{{system.wounds.value}}" /> <span class="sc2-meter-max" {{sc2tip tips.wounds}}>/ {{system.wounds.max}}</span>
       <progress max="{{system.wounds.max}}" value="{{system.wounds.value}}" aria-hidden="true"></progress></label>
-    {{#if nonLethalMeters.length}}<div class="sc2-nonlethal" role="status">{{#each nonLethalMeters}}<button type="button" class="sc2-nonlethal-meter{{#if pending}} pending{{/if}} sc2-action" data-action="{{action}}" data-tooltip="{{tooltip}}" aria-label="{{tooltip}}"><span class="sc2-caption">{{label}}</span> <b>{{total}}</b> / {{threshold}}{{#if pending}} <span class="sc2-nonlethal-cue">{{cue}}</span>{{/if}}<progress max="{{threshold}}" value="{{total}}" aria-hidden="true"></progress></button>{{/each}}</div>{{/if}}
+    {{#if nonLethalMeters.length}}<div class="sc2-nonlethal" role="status">{{#each nonLethalMeters}}<button type="button" class="sc2-nonlethal-meter{{#if pending}} pending{{/if}} sc2-action" data-action="{{action}}" data-tooltip="{{tooltip}}" aria-label="{{tooltip}}"><span class="sc2-caption">{{label}}</span> <span class="sc2-meter-value"><b>{{total}}</b> / {{threshold}}</span>{{#if pending}} <span class="sc2-nonlethal-cue">{{cue}}</span>{{/if}}<progress max="{{threshold}}" value="{{total}}" aria-hidden="true"></progress></button>{{/each}}</div>{{/if}}
   </div>
 
   <div class="rail-block rail-fields">
@@ -122,7 +122,7 @@
 {{#if setupGuide.next}}{{#if editable}}<button type="button"
   class="sc2-chip setup-chip play-only"
   data-action="toggleEditMode"
-  data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}</button>{{/if}}{{/if}}
+  data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}{{#if warnings.length}} · {{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}{{/if}}</button>{{/if}}{{/if}}
 {{#if setupGuide.next}}
 <details class="todo edit-only" data-key="todo" {{#if open.todo}}open{{/if}}>
   <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i> {{localize "SPYCRAFT.Rail.SetupChecklist" count=setupGuide.count}}</summary>
@@ -140,10 +140,12 @@
 <p class="setup-clear edit-only">{{localize "SPYCRAFT.Template.ActorAgentHeader.NoSetupRemindersCheckAnyCharacter"}}</p>
 {{/if}}
 {{#if warnings.length}}
+{{#unless setupGuide.next}}
 <button type="button"
   class="sc2-chip setup-chip play-only"
   data-action="toggleEditMode"
   data-tooltip="{{localize 'SPYCRAFT.Rail.WarningsHint'}}">{{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}</button>
+{{/unless}}
 {{!-- With no step left, the warnings are what remains, so they open under their own key and a list closed while
 steps were waiting does not keep them shut. --}}
 <details class="warnings edit-only" data-key="{{#if setupGuide.next}}warnings{{else}}warnings-only{{/if}}" {{#if setupGuide.next}}{{#if open.warnings}}open{{/if}}{{else}}open{{/if}}>

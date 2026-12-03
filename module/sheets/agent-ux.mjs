@@ -285,7 +285,7 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   for (let parent = field.parentElement; parent && parent !== section; parent = parent.parentElement) {
     if (parent.tagName === "DETAILS") parent.open = true;
   }
-  field.scrollIntoView({ block: "nearest" });
+  field.scrollIntoView({ block: "center" });
   field.focus({ preventScroll: true });
   // A number already in the field is selected, so typing replaces it (a 1 typed before a 0 is not 10).
   if (field.tagName === "INPUT" && ["number", "text", ""].includes(field.type ?? "")) field.select?.();
@@ -343,7 +343,11 @@ export function conditionStamps(system = {}) {
     const spec = conditionStampSpec(label);
     return {
       label,
-      tip: kind ? CONDITION_NOTES[kind]() : "",
+      tip: kind
+        ? CONDITION_NOTES[kind]()
+        : ["Fatigued", "Exhausted"].includes(label)
+          ? loc`Fatigue can reduce Strength and Dexterity; their breakdowns show which penalties apply.`
+          : loc`Review its duration and effects at the table; clear the condition when it ends.`,
       condition: spec?.id ?? null,
       clearLabel: spec ? loc`Clear ${label}` : null
     };
@@ -412,6 +416,11 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  const next = element.querySelector(".sc2-next-setup button");
+  if (next)
+    (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+      if (next.isConnected && next.scrollHeight > next.clientHeight) next.dataset.tooltip = next.textContent.trim();
+    });
   state._open ??= {};
   state._forced ??= {};
   for (const details of element.querySelectorAll("details[data-key]")) {

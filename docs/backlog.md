@@ -55,7 +55,10 @@ the sheet; the Console trigger kept token selection, displayed the held half act
 the readied agent's attack; spending its held action resumed the interrupted combatant without another charge
 (B-295/B-306/B-343/B-385; the token-selection part of B-389). At 1366×768 the native Console kept Next turn visible
 while scrolling beyond Combat, its outer wrapper could not scroll, and an unavailable action remained keyboard reachable
-with its reason shown and its handler blocked (B-344/B-345). Other live checks below remain outstanding.
+with its reason shown and its handler blocked (B-344/B-345). With Fatigued and stress/subdual meters visible, the Play
+rail fit its 634 px native viewport. The Skills table was 542 px inside its 548 px pane with 76 px above it, so B-348 was
+already fixed. Next setup kept a 72 px height across short and long choices; meters keep each total/threshold together
+and setup jumps center the field (B-347/B-348/B-405). Other live checks below remain outstanding.
 
 A second pass the same day went back through the 43 parked rows: six became Done (B-050, B-258, B-261, B-265, B-266, B-269), one Dropped (B-213), and B-191 and B-156 were partly built. The rest stay parked because they need a design from Sacha, a running world, artwork, or a measurement; each note says which.
 
@@ -138,8 +141,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-347 | In Play the rail scrolls once a condition and subdual damage show (711 px needed in 634 at 1366x768); condition stamps have no tooltip | DS27-03, DS27-13, NP27-10 | S |
-| B-348 | The Skills table is 580 px in a 548 px panel, so the Cap column is cut, and 200 px of prose sit above it | DS27-04 | S |
 | B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
 | B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All; the fortes box does not split commas. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
 | B-351 | Threat banner on an NPC that cannot use it; damage cards 437 to 495 px tall with the primary last; a settled cover damage card still reads as rolled with live controls | DS26-07, DS26-09, DS27-07, DS27-09 | S |
@@ -165,7 +166,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-397 | Add gear creates a blank row silently; Remove contact shows outside Edit. Weapon-kind search is covered by B-342. | NP32-06, NP32-08, NP32-07 | S |
 | B-399 | Applied damage that makes a save due gives the player no cue; the melee attack dialog has no map line; Special circumstances counts defaults nobody set; allies are listed before opponents | UX33-03, XG33-01, DS33-15 | S |
 | B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
-| B-405 | Rail meters split their figure from the threshold across lines; Next step changes height/alignment with its text, and a setup jump leaves its control at the bottom edge. Focus after a removal, including scrolling the next row into view, is covered by B-284. | DS33-08, DS33-06, DS33-07, DS33-03 | S |
 | B-406 | The player's Defense dialog leads with the bare figure when map cover raises it and offers attacker options a player cannot know. | DS33-11, XP33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
 

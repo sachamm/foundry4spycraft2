@@ -906,6 +906,12 @@
 .spycraft2 .sc2-next-setup button {
   white-space: normal;
   text-align: left;
+  height: calc(2 * var(--sc2-control));
+  min-height: calc(2 * var(--sc2-control));
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .spycraft2 .sc2-next-setup button.sc2-over {
   border-color: var(--sc2-danger);

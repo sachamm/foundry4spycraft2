@@ -174,7 +174,7 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
     ["Flat-footed", "Dazed", "Shaken II"]
   );
   assert.match(stamps[0].tip, /Defense/);
-  assert.equal(stamps[1].tip, "");
+  assert.match(stamps[1].tip, /duration and effects/);
   assert.match(stamps[2].tip, /action dice/);
   // Positive Dexterity and dodge bonuses are lost; a penalty stays; Uncanny Dodge keeps what it protects.
   const defense = { total: 18, dexterity: 3, dodgeBonuses: 2, dodgeLost: 0 };

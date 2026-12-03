@@ -43,6 +43,29 @@
   flex-direction: column;
   gap: var(--sc2-space-3);
 }
+.spycraft2.sheet.agent.play-mode .sheet-rail {
+  gap: var(--sc2-space-1);
+}
+.spycraft2.sheet.agent.play-mode .rail-id .agent-name {
+  grid-column: 2;
+  grid-row: 1;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .agent-codename {
+  grid-column: 2;
+  grid-row: 2;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .mode-toggle {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: start;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .portrait {
+  grid-row: 1 / span 3;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .origin > button {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+}
 .spycraft2.sheet.agent .rail-id {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
@@ -93,12 +116,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px;
+  padding: var(--sc2-space-1);
   background: var(--sc2-danger-tint);
 }
 .spycraft2.sheet.agent .rail-block.resources {
   display: grid;
-  gap: var(--sc2-space-2);
+  gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .rail-block .sc2-meter {
   grid-template-columns: 1fr auto auto;
@@ -114,10 +137,10 @@
 .spycraft2.sheet.agent .rail-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .rail-fields .sc2-field {
-  min-height: 52px;
+  min-height: calc(var(--sc2-control) + var(--sc2-space-2));
   padding: 4px 6px;
 }
 .spycraft2.sheet.agent .rail-fields .rail-defense-note {
@@ -148,7 +171,7 @@
   gap: 2px;
 }
 .spycraft2.sheet.agent .res-actions .rail-more {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
 }
 .spycraft2.sheet.agent .res-actions .rail-more[open] {
   display: flex;
@@ -695,6 +718,9 @@
   text-decoration: underline;
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter .sc2-caption {
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-meter-value {
   white-space: nowrap;
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter.pending b {
