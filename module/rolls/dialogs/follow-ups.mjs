@@ -83,7 +83,7 @@ export const FOLLOW_UP_DIALOGS = {
         ({ options }) =>
           options?.knownDistanceFeet === null || options?.knownDistanceFeet === undefined
             ? ""
-            : `<p class="hint">${loc`Filled in from your last attack on this target with this weapon.`}</p>`
+            : `<p class="hint">${options.knownDistanceFromMap ? loc`Measured from your current token to the target.` : loc`Filled in from your last attack on this target with this weapon.`}</p>`
       ],
       [90, () => "</div>"]
     ]

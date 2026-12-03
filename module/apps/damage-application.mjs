@@ -2080,7 +2080,7 @@ export function missConcern(message, targetUuid, messages = game.messages) {
       // this card.
       // Another weapon's attack, or another fight's, says nothing about this card's damage.
       if (c.weaponUuid && check.weaponUuid && c.weaponUuid !== check.weaponUuid) return false;
-      if (c.combatId && check.combatId && c.combatId !== check.combatId) return false;
+      if ((c.rollCombat?.id ?? c.combatId ?? null) !== (check.rollCombat?.id ?? check.combatId ?? null)) return false;
       if (aimedAt(c)) return aimedAt(c) === targetUuid;
       return at < 0 || index < at;
     })?.m;

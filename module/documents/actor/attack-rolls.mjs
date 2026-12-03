@@ -1022,12 +1022,13 @@ export const ActorAttackRolls = Base =>
       }
       const cqbPreview = cqbRangePlan(this.system, item.system, options, "damage");
       if (cqbPreview.active && cqbPreview.basics && !cqbPreview.known) {
-        // Damage rolled from the weapon row has no attack card behind it: the newest attack with this weapon offers
-        // its distance as the starting value, for the player to keep or change.
+        // Standalone damage starts with the current controlled token's distance. Without a map, a same-fight
+        // attack with this weapon offers its recorded distance for the player to keep or change.
         // Only an attack on the character targeted now counts: a range kept from another target would be wrong here.
         // With several targets, or none, nothing is assumed.
         const marked = [...(game.user?.targets ?? [])];
         const aimed = marked.length === 1 ? (marked[0]?.actor?.uuid ?? "") : "";
+        const measurement = aimed ? meleeReach(this, 5, aimed) : null;
         const newest = !aimed
           ? null
           : [...(game.messages ?? [])].reverse().find(m => {
@@ -1036,13 +1037,20 @@ export const ActorAttackRolls = Base =>
                 c?.checkKind === "attack" &&
                 c.actorUuid === this.uuid &&
                 c.weaponUuid === item.uuid &&
+                (c.rollCombat?.id ?? c.combatId ?? null) ===
+                  (this.participatingCombat?.started ? this.participatingCombat.id : null) &&
                 (c.attackResolution?.targetUuid || c.attackContext?.targetActorUuid) === aimed
               );
             });
         const input = await askFollowUp(systemDialog, "cqbDamageDistance", {
           actor: this,
           item,
-          options: { ...options, knownDistanceFeet: newest ? recordedAttackDistance(newest.flags.spycraft2) : null }
+          options: {
+            ...options,
+            knownDistanceFeet:
+              measurement?.distanceFeet ?? (newest ? recordedAttackDistance(newest.flags.spycraft2) : null),
+            knownDistanceFromMap: !!measurement
+          }
         });
         if (!input) return null;
         const n = input.distanceFeet;

@@ -3367,6 +3367,34 @@ test("a later attack on someone else does not hide an earlier miss on the chosen
   assert.equal(missConcern(damage, "Actor.c", log), null);
 });
 
+test("miss inference compares recorded roll combats and ignores whichever fight the client views now", async () => {
+  const { missConcern } = await import("../module/apps/damage-application.mjs");
+  const damage = {
+    id: "d",
+    flags: { spycraft2: { actorUuid: "Actor.me", checkKind: "damage", rollCombat: { id: "own" } } }
+  };
+  const attack = (id, fight, hit) => ({
+    id,
+    flags: {
+      spycraft2: {
+        actorUuid: "Actor.me",
+        checkKind: "attack",
+        rollCombat: { id: fight },
+        attackResolution: { targetUuid: "Actor.target", hit }
+      }
+    }
+  });
+  const log = [attack("same-hit", "own", true), damage, attack("other-miss", "elsewhere", false)];
+  assert.equal(missConcern(damage, "Actor.target", log), null);
+  log.push(attack("same-miss", "own", false));
+  assert.match(missConcern(damage, "Actor.target", log), /missed/);
+  damage.flags.spycraft2.rollCombat = null;
+  assert.equal(missConcern(damage, "Actor.target", log), null, "a roll outside combat does not inherit a fight's miss");
+  delete damage.flags.spycraft2.rollCombat;
+  damage.flags.spycraft2.combatId = "own";
+  assert.match(missConcern(damage, "Actor.target", log), /missed/, "legacy combat IDs remain usable");
+});
+
 test("a miss with another weapon says nothing about a damage card rolled with this one", async () => {
   const { missConcern } = await import("../module/apps/damage-application.mjs");
   const attack = (id, weaponUuid, hit) => ({

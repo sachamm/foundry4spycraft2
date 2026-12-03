@@ -62,7 +62,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
 | B-332 | A token move in combat spends no half action | NP9-03 | M | live |
-| B-333 | Inferred misses on standalone damage cards should use the combat recorded on the roll cards; the CQB distance prefill should measure the current token | N26-01, E26-01, E27-01 | S | code |
 | B-271 | Firing into or out of melee (p.328) is never applied, even when the map line says adjacent | XG6-05 | M | live |
 | B-272 | Called Shot armor grade is the player's pick and nothing checks it against the target's armor | XG6-01 | S | live |
 | B-273 | Count shifts with no GC online are not queued: the Called Shot button says why and waits, a timed-out request is declined silently, and a button from an earlier round is offered again and refuses instead of naming the expired trigger | XP6-03, XP7-02, XG5-03, N8-02, G8-03 | S | live |
