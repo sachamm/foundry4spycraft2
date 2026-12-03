@@ -219,6 +219,56 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   assert.match(cards[2].content, /Damage raised from 5 to 9\./);
   settings.relayAutoApprove = false;
   assert.deepEqual(ran, [{ n: 2 }, { n: 3 }, { n: 4 }, { n: 5, raised: true }]);
+  const outcomes = [
+    { label: "First", status: "applied", report: ["Vitality reduced by 2."] },
+    { label: "Second", status: "review", reason: "Interrupted <write>" },
+    { label: "Third", status: "notApplied", reason: "Target unavailable" }
+  ];
+  let batches = 0;
+  registerRelay("applyDamageMany", {
+    describe: () => "Allow batch?",
+    run: () => {
+      batches++;
+      return { done: ["First"], missed: ["Second", "Third"], outcomes };
+    }
+  });
+  const batch = await answer(true, () =>
+    handleRelay({
+      action: "applyDamageMany",
+      userId: "owner",
+      data: { messageId: "batch", inputs: [{ targetUuid: "first" }, { targetUuid: "second" }] }
+    })
+  );
+  assert.deepEqual(batch.value.outcomes, outcomes);
+  assert.match(cards.at(-1).content, /Applied to First.*Vitality reduced by 2/);
+  assert.match(cards.at(-1).content, /Second needs GC review.*Interrupted &lt;write>/);
+  assert.match(cards.at(-1).content, /Not applied to Third/);
+  assert.equal((cards.at(-1).content.match(/<li>/g) ?? []).length, 3);
+  const { settleAppliedRequests } = await import("../module/apps/gc-relay.mjs");
+  damageCards.batch = { id: "batch", flags: { spycraft2: {} } };
+  const previousCards = cards.length;
+  const pending = handleRelay({
+    action: "applyDamageMany",
+    userId: "owner",
+    data: {
+      messageId: "batch",
+      inputs: [{ targetUuid: "first" }, { targetUuid: "hidden", hideTargetName: true }]
+    }
+  });
+  while (cards.length === previousCards) await new Promise(resolve => setTimeout(resolve, 0));
+  damageCards.batch.flags.spycraft2.damageAppliedBy = {
+    one: { targetUuid: "first", name: "First", damage: 5, kind: "lethal" },
+    two: { targetUuid: "hidden", name: "Private NPC", damage: 5, kind: "lethal" }
+  };
+  game.user.isGM = true;
+  settleAppliedRequests(damageCards.batch);
+  game.user.isGM = false;
+  const completed = await pending;
+  assert.equal(batches, 1, "applying the pending targets directly does not repeat the batch");
+  assert.deepEqual(completed.value.done, ["First", "the target"]);
+  assert.ok(completed.value.outcomes.every(row => row.status === "alreadyApplied"));
+  assert.doesNotMatch(JSON.stringify(completed), /Private NPC/);
+  delete damageCards.batch;
 });
 
 test("a relayed request claiming to come from a GC is refused: a GC's client never relays", async () => {

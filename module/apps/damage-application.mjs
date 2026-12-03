@@ -19,6 +19,7 @@ import { actorOutOfFight } from "../rules/condition-context.mjs";
  * target's own player.
  */
 import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
+import { settleDamageBatch, damageBatchLines } from "./damage-batch.mjs";
 import { calledShotArmorConflict } from "../rules/called-shot.mjs";
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
@@ -2153,10 +2154,14 @@ registerRelay("applyDamageMany", {
       throw new Error(loc`The damage card or its targets are no longer there.`);
     const rows = [];
     for (const input of inputs) {
-      const target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
-      if (!target) throw new Error(loc`A target of this damage is no longer there.`);
+      let target = null;
+      try {
+        target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
+      } catch {
+        /* Unavailable targets stay in the review. */
+      }
       rows.push(
-        `${esc(tokenName(target))}: ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")}${input.critical === true ? loc` (a critical hit)` : ""}`
+        `${target ? esc(tokenName(target)) : esc(loc`Unavailable target`)}: ${esc(Number(input?.damage) || 0)} ${esc(input?.kind ?? "lethal")}${input?.critical === true ? loc` (a critical hit)` : ""}`
       );
     }
     return `${loc`${esc(user.name)} applies damage to ${inputs.length} targets. Allow it?`}<br>${rows.join("<br>")}`;
@@ -2164,14 +2169,7 @@ registerRelay("applyDamageMany", {
   async run({ messageId, inputs = [] }) {
     const message = game.messages.get(messageId);
     if (!message) throw new Error(loc`The damage card is no longer there.`);
-    const done = [],
-      missed = [];
-    for (const input of inputs) {
-      const target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
-      const result = target ? await applyDamage(message, { ...input, targetUuid: input.targetUuid }) : false;
-      (result ? done : missed).push(target ? targetLabel(target) : loc`a missing target`);
-    }
-    return { done, missed };
+    return applyDamageInputs(message, inputs);
   }
 });
 
@@ -2279,8 +2277,9 @@ export async function applyBlast(message, options = {}) {
       armorPiercingAll: input.armorPiercingAll === true,
       blast: true
     }));
-  const { done, missed } = await applyDamageBatch(message, inputs);
+  const { done, missed, outcomes } = await applyDamageBatch(message, inputs);
   await postBatchSummary(message, done, missed, {
+    outcomes,
     blocked: review.targets.filter(row => row.route === "blocked").map(row => names.get(row.uuid))
   });
   return done;
@@ -2291,51 +2290,90 @@ export async function applyBlast(message, options = {}) {
  * the GC as ONE request, so the GC answers a single Allow card instead of one per target and the player waits once.
  * @returns {Promise<{done: string[], missed: string[]}>} target labels the damage reached, and did not
  */
+function applyDamageInputs(message, inputs) {
+  return settleDamageBatch(inputs, {
+    resolveTarget: uuid => fromUuid(uuid),
+    applyTarget: input => applyDamage(message, input),
+    labelTarget: targetLabel,
+    receiptFor: target =>
+      Object.values(damageApplications(target)).find(row => row?.messageId === message.id && row.state !== "undone"),
+    reportFor: target =>
+      appliedDamageEntries(message.flags?.spycraft2 ?? {}).findLast(entry => entry.targetUuid === target.uuid)
+        ?.report ?? []
+  });
+}
 export async function applyDamageBatch(message, inputs) {
   const done = [],
     missed = [],
+    outcomes = [],
+    local = [],
     relayed = [];
   for (const input of inputs) {
-    const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
-    if (target && !target.isOwner && !game.user?.isGM && gcAvailable()) {
-      relayed.push(input);
-      continue;
-    }
+    let target = null;
     try {
-      const result = await applyDamage(message, input);
-      (result ? done : missed).push(target ? targetLabel(target) : input.targetUuid);
-    } catch (error) {
-      missed.push(target ? targetLabel(target) : input.targetUuid);
-      ui.notifications.warn(error.message);
+      target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
+    } catch {
+      /* The settlement records this target's lookup failure independently. */
     }
+    if ((!target || !target.isOwner) && !game.user?.isGM && gcAvailable()) relayed.push(input);
+    else local.push(input);
   }
+  const settled = await applyDamageInputs(message, local);
+  done.push(...settled.done);
+  missed.push(...settled.missed);
+  outcomes.push(...settled.outcomes);
   if (relayed.length) {
     try {
       if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${relayed.length} target(s).`);
       const answer = await askGC("applyDamageMany", { messageId: message.id, inputs: relayed });
       done.push(...(answer?.done ?? []));
       missed.push(...(answer?.missed ?? []));
+      outcomes.push(...(answer?.outcomes ?? []));
     } catch (error) {
-      refuse(error.message);
+      const reason = relayed.some(input => input?.hideTargetName)
+        ? loc`The GC did not confirm the batch’s final damage results. Review each target’s damage record before retrying.`
+        : error.message;
+      refuse(reason);
       for (const input of relayed) {
-        const target = fromUuidSync(input.targetUuid);
-        missed.push(target ? targetLabel(target) : input.targetUuid);
+        let target = null;
+        try {
+          target = fromUuidSync(input?.targetUuid);
+        } catch {
+          /* A missing target still gets an outcome. */
+        }
+        const label = input?.hideTargetName
+          ? loc`the target`
+          : target
+            ? targetLabel(target)
+            : loc`an unavailable target`;
+        missed.push(label);
+        outcomes.push({
+          targetUuid: input?.targetUuid ?? null,
+          label,
+          status: "review",
+          reason,
+          report: []
+        });
       }
     }
   }
-  return { done, missed };
+  return { done, missed, outcomes };
 }
 
 /** One line per outcome after a multi-target apply; a target the damage did not reach is always named. */
-async function postBatchSummary(message, done, missed, { blocked = [] } = {}) {
+async function postBatchSummary(message, done, missed, { blocked = [], outcomes = [] } = {}) {
   if (done.length + missed.length < 2 && !missed.length && !blocked.length) return;
   const lines = [
-    ...(done.length > 1
-      ? [loc`Damage applied to ${done.length} targets: ${done.join(", ")}.`]
-      : done.length
-        ? [loc`Damage applied to ${done[0]}.`]
-        : []),
-    ...(missed.length ? [loc`Not applied to: ${missed.join(", ")}. Check the warnings and apply those by hand.`] : []),
+    ...(outcomes.length
+      ? damageBatchLines({ outcomes })
+      : done.length > 1
+        ? [loc`Damage applied to ${done.length} targets: ${done.join(", ")}.`]
+        : done.length
+          ? [loc`Damage applied to ${done[0]}.`]
+          : []),
+    ...(!outcomes.length && missed.length
+      ? [loc`Not applied to: ${missed.join(", ")}. Check the warnings and apply those by hand.`]
+      : []),
     ...(blocked.length ? [loc`Cover stopped the blast for: ${blocked.join(", ")}.`] : [])
   ];
   await ChatMessage.create({
@@ -2403,12 +2441,12 @@ export const targetedForDamage = () =>
  * @param {Actor[]} targets
  */
 export async function applyDamageToEach(message, targets) {
-  const { done, missed } = await applyDamageBatch(
+  const { done, missed, outcomes } = await applyDamageBatch(
     message,
     targets.map(target => quickApplyInput(message, target.uuid))
   );
   // The summary names any target the damage did not reach, so a refusal is never reported as applied.
-  await postBatchSummary(message, done, missed);
+  await postBatchSummary(message, done, missed, { outcomes });
   return done;
 }
 

@@ -61,6 +61,7 @@ const {
   applyDamage,
   applyBlast,
   applyDamageToEach,
+  targetLabel,
   defenseOf,
   rollReportedSave,
   nonLethalTotals,
@@ -2864,7 +2865,8 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   game.user.targets = [];
   await each.run();
   assert.deepEqual([guard.system.vitality.value, second.system.vitality.value], [6, 13]);
-  assert.match(posted.at(-1).content, /Damage applied to 2 targets: Guard/);
+  assert.match(posted.at(-1).content, /Applied to Guard .*Vitality –7, now 6/);
+  assert.match(posted.at(-1).content, /Applied to Guard2 .*Vitality –7, now 13/);
   await applyDamageToEach(loose, [guard, second]);
   assert.deepEqual(
     [guard.system.vitality.value, second.system.vitality.value],
@@ -2876,8 +2878,55 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   const crate = document({ uuid: "Actor.Crate", name: "Crate", type: "loot", isOwner: true, system: {}, flags: {} });
   registry.set(crate.uuid, crate);
   const done = await applyDamageToEach(loose, [second, crate]);
-  assert.deepEqual(done, []);
-  assert.match(posted.at(-1).content, /Not applied to:.*Crate/);
+  assert.deepEqual(done, [targetLabel(second)]);
+  assert.match(posted.at(-1).content, /Already applied to Guard2/);
+  assert.match(posted.at(-1).content, /Not applied to Crate/);
+});
+
+test("the real GC batch relay retains successful targets around an interrupted target", async t => {
+  reset();
+  const { handleRelay } = await import("../module/apps/gc-relay.mjs");
+  const before = { user: game.user, users: game.users, messages: game.messages };
+  t.after(() => Object.assign(game, before));
+  const player = { id: "batch-player", name: "Player", isGM: false };
+  game.user = { id: "gc", isGM: true, targets: [] };
+  game.users = Object.assign([player], { activeGM: game.user, get: id => (id === player.id ? player : null) });
+  const attacker = character("BatchAttacker", {});
+  const targets = ["BatchFirst", "BatchInterrupted", "BatchLast"].map(name =>
+    character(name, {
+      vitality: { value: 20, max: 20 },
+      wounds: { value: 12, max: 12 },
+      dr: {}
+    })
+  );
+  const update = targets[1].update;
+  targets[1].update = async function (patch) {
+    if (Object.hasOwn(patch, "system.vitality.value")) throw Error("Resource write failed");
+    return update.call(this, patch);
+  };
+  const damage = card("batch-relay", { actorUuid: attacker.uuid, checkKind: "damage", effectiveTotal: 5 });
+  damage.author = player;
+  game.messages = Object.assign([damage], { get: id => registry.get(`ChatMessage.${id}`) });
+  const response = await handleRelay({
+    action: "applyDamageMany",
+    userId: player.id,
+    data: {
+      messageId: damage.id,
+      inputs: targets.map(target => ({ targetUuid: target.uuid, damage: 5, kind: "lethal" }))
+    }
+  });
+  assert.equal(response.error, undefined);
+  assert.deepEqual(
+    targets.map(target => target.system.vitality.value),
+    [15, 20, 15]
+  );
+  assert.deepEqual(
+    response.value.outcomes.map(row => row.status),
+    ["applied", "review", "applied"]
+  );
+  assert.equal(response.value.done.length, 2);
+  assert.equal(response.value.missed.length, 1);
+  assert.match(response.value.outcomes[1].label, /BatchInterrupted/);
 });
 
 test("wound loss from applied damage records its end-of-round Initiative change", async () => {
