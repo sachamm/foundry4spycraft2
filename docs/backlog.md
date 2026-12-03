@@ -125,6 +125,8 @@ Native player controls verified Alt+E advancing an owned turn, including the idl
 
 Triumph now passed its native targeted-witness flow and exposed a nested Undo case: the outer action restored the NPC but had not linked its generated Damage save. `withUndo` now collects only newly created saves by this user for characters the step actually changed, including completed effects before a later failure. Native Triumph Undo restored the track and marked the original save. Focused tests passed 252 checks, including old-card, other-author and other-character exclusions (B-266; B-407 Undo follow-up).
 
+Native cancellation checks verified Apply damage leaving health untouched and restoring focus to its card, plus Attack restoring focus to its sheet opener. The main controls used action names. A temporary runtime translation fixture appeared in the Apply button and recorded-result guidance, then was restored (B-248/RW-173).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -227,7 +229,6 @@ Short passes in a running world. Delete a line when it has been seen working, or
   result" for each kind, the Anticipate box, the ready-made critical effects, each new chat button of the main-loop
   work, the reload line on agent and NPC sheets, the shot fields on the weapon sheet, the grapple benefit dialog, the
   stress and subdual fields on a special NPC's sheet. (RW-290, RW-349)
-- The last localisation pass with a runtime translation. (RW-173)
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
   result" after a confirmed result (13e); feat source default in the browser (24c); a wall-blocked drag showing a valid ruler (41).
 - From the code council: UX-02, UX-03, J8, header buttons (CSS-01).
