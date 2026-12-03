@@ -647,6 +647,60 @@ test("an informational Defense outcome can remain open while the next card is pr
   }
 });
 
+test("Open my sheet works from text, number and multiline fields while roll shortcuts remain outside typing", async () => {
+  const { registerKeybindings } = await import("../module/apps/keybindings.mjs");
+  const previous = { document: globalThis.document, game: globalThis.game, ui: globalThis.ui };
+  const listeners = new Map();
+  let opened = 0,
+    consumed = 0;
+  const mine = {
+    type: "agent",
+    isOwner: true,
+    sheet: {
+      render: async () => {
+        opened++;
+      }
+    }
+  };
+  globalThis.document = { addEventListener: (kind, run) => listeners.set(kind, run) };
+  globalThis.game = {
+    actors: [mine],
+    user: { isGM: false, character: mine },
+    keybindings: {
+      register() {},
+      get: (_scope, id) =>
+        id === "mySheet" ? [{ key: "KeyC", modifiers: ["Alt"] }] : [{ key: "Enter", modifiers: ["Alt"] }]
+    }
+  };
+  globalThis.ui = { notifications: { info() {}, warn() {} } };
+  try {
+    registerKeybindings({});
+    const press = (target, code = "KeyC") =>
+      listeners.get("keydown")({
+        target,
+        code,
+        altKey: true,
+        preventDefault: () => {
+          consumed++;
+        },
+        stopPropagation() {}
+      });
+    for (const target of [
+      { tagName: "INPUT", type: "text" },
+      { tagName: "INPUT", type: "number" },
+      { tagName: "TEXTAREA" }
+    ])
+      press(target);
+    assert.equal(opened, 3);
+    assert.equal(consumed, 3);
+    press({ tagName: "INPUT", type: "text" }, "Enter");
+    assert.equal(consumed, 3, "a card roll is not invoked under text entry");
+    await new Promise(resolve => setImmediate(resolve));
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("the GC boost shortcut takes the card under the pointer, else the newest card this user posted", async () => {
   const { boostCardButton } = await import("../module/apps/keybindings.mjs");
   const card = (id, buttons) => ({ dataset: { messageId: id }, querySelectorAll: () => buttons });

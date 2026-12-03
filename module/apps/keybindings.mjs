@@ -847,13 +847,19 @@ function installChoiceControlShortcuts(handlers) {
   document.addEventListener(
     "keydown",
     event => {
-      if (event.repeat || !choiceControl(event.target) || !(event.altKey || event.ctrlKey || event.metaKey)) return;
+      const choice = choiceControl(event.target);
+      const typing =
+        event.target?.tagName === "TEXTAREA" ||
+        event.target?.isContentEditable ||
+        (event.target?.tagName === "INPUT" && TEXT_INPUTS.has(String(event.target.type).toLowerCase()));
+      if (event.repeat || (!choice && !typing) || !(event.altKey || event.ctrlKey || event.metaKey)) return;
       const held = new Set(
         [event.altKey && "Alt", event.ctrlKey && "Control", event.shiftKey && "Shift", event.metaKey && "Meta"].filter(
           Boolean
         )
       );
       for (const { id, restricted, onDown } of handlers) {
+        if (!choice && id !== "mySheet") continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(

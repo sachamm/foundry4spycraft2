@@ -229,9 +229,61 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .filter(key => opener?.dataset?.[key])
       .map(key => `[data-${key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}="${CSS.escape(opener.dataset[key])}"]`)
       .join("");
+    this._openingInput = { text: "", enters: 0, escape: false };
+    const doc = globalThis.document;
+    this._openingDocument = doc;
+    this._captureOpeningInput = event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      const active = doc.activeElement;
+      if (active && active !== doc.body && active !== doc.documentElement && active !== this.opener) return;
+      const pending = this._openingInput;
+      if (!pending) return;
+      if (event.key.length === 1) pending.text += event.key;
+      else if (event.key === "Backspace") pending.text = pending.text.slice(0, -1);
+      else if (event.key === "Enter") pending.enters = Math.min(2, pending.enters + 1);
+      else if (event.key === "Escape") pending.escape = true;
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    doc?.addEventListener?.("keydown", this._captureOpeningInput, { capture: true });
+  }
+
+  _stopOpeningInput() {
+    this._openingDocument?.removeEventListener?.("keydown", this._captureOpeningInput, { capture: true });
+  }
+
+  async render(...args) {
+    try {
+      return await super.render(...args);
+    } catch (error) {
+      this._stopOpeningInput();
+      this._openingInput = null;
+      throw error;
+    }
+  }
+
+  async _replayOpeningInput(search, applySearch, choose) {
+    this._stopOpeningInput();
+    const pending = this._openingInput;
+    this._openingInput = null;
+    if (!pending) return;
+    if (pending.escape) return this.close();
+    if (pending.text) {
+      search.focus({ preventScroll: true });
+      if (!pending.staged) search.value = pending.text;
+      search.setSelectionRange?.(search.value.length, search.value.length);
+      this.typedSinceSelect = true;
+      await applySearch(search);
+    }
+    if (pending.enters) await choose({ target: search, key: "Enter", preventDefault() {} });
+    if (pending.enters > 1)
+      this.element.querySelector('.browser-preview .preview-actions [data-action="add"]:not([disabled])')?.click();
   }
 
   _onClose(options) {
+    this._stopOpeningInput();
+    this._openingInput = null;
     super._onClose(options);
     const focus = element => {
       if (element?.isConnected && typeof element.focus === "function") {
@@ -577,6 +629,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender(context, options) {
     super._onRender(context, options);
+    this._stopOpeningInput();
     // A results-only redraw gets the same button treatment as a full one, so every row has one height.
     if (options?.parts && !options.parts.includes("filters")) enhanceTooltips(this.element);
     const html = this.element;
@@ -604,6 +657,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const search = html.querySelector("[name=search]");
     if (!search || search.dataset.sc2Wired) return;
     search.dataset.sc2Wired = "true";
+    if (this._openingInput?.text) {
+      search.value = this._openingInput.text;
+      this._openingInput.staged = true;
+    }
     // Focus brought back to the search (by Tab, Escape or after Add) selects its words, so typing replaces them
     // rather than being put in front of them. A click places the caret where it lands.
     let pointed = false;
@@ -620,6 +677,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     )
       focusEntry(html, this.selected);
     else search.focus({ preventScroll: true });
+    if (this._openingInput?.text) search.setSelectionRange?.(search.value.length, search.value.length);
     // A row can be dragged onto a sheet or the sidebar like a compendium entry.
     html.addEventListener("dragstart", ev => {
       const uuid = ev.target.closest?.(".browser-list [data-uuid]")?.dataset.uuid;
@@ -641,10 +699,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       if (ev.key !== "Escape") return;
       ev.preventDefault();
       ev.stopPropagation();
+      if (this._openingInput) this._openingInput.enters = 0;
       if (ev.target === search && search.value) {
         search.value = "";
         applySearch(search);
-      } else this.close();
+      } else {
+        this._openingInput = null;
+        this.close();
+      }
     });
     // Typing filters after a short pause; Enter applies a search still waiting on that pause before adding.
     const applySearch = async input => {
@@ -671,9 +733,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     );
     // Enter in the search previews the selected entry, or the first match, and takes the keyboard to the preview's
     // Add button: adding (or replacing an owned Talent) is always a separate, named press.
-    search.addEventListener("keydown", async ev => {
+    const choose = async ev => {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
+      if (this._openingInput) {
+        this._openingInput.enters = Math.min(2, this._openingInput.enters + 1);
+        return;
+      }
       // Words typed and not yet searched are a new search too, even when Enter beats the pause.
       if (this.filters.search !== ev.target.value) this.typedSinceSelect = true;
       await applySearch(ev.target);
@@ -698,7 +764,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         preview?.querySelector('.preview-actions [data-action="add"]:not([disabled])') ??
         this.element.querySelector(`.browser-list [data-uuid="${CSS.escape(row.dataset.uuid)}"]`);
       target?.focus?.();
-    });
+    };
+    search.addEventListener("keydown", choose);
     html.querySelector("[name=acquisitionSource]")?.addEventListener("change", ev => {
       this.filters.acquisitionSource = ev.target.value;
       this.renderResults();
@@ -720,9 +787,30 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         this.filters[key] = ev.target.value;
         this.renderResults();
       });
+    // Wait until this first render has completed before requesting a results-only redraw.
+    setTimeout(
+      () => this._replayOpeningInput(search, applySearch, choose).catch(error => ui.notifications.warn(error.message)),
+      0
+    );
   }
 
   static async #onAdd(event, target) {
+    if (this._adding) return null;
+    this._adding = true;
+    try {
+      return await SpycraftBrowser.#addChosen.call(this, event, target);
+    } finally {
+      this._adding = false;
+    }
+  }
+
+  async closeAfterAdd() {
+    // The opener may be replaced by the actor update. Close only once its new control can receive focus.
+    if (this.actor?.sheet?.rendered) await this.actor.sheet.render();
+    return this.close();
+  }
+
+  static async #addChosen(event, target) {
     const doc = await fromUuid(target.closest("[data-uuid]").dataset.uuid);
     if (!doc || !this.actor) return;
     if (
@@ -744,9 +832,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       if (sheet?.rendered && sheet.isEditable && "_editMode" in sheet) {
         sheet._editMode = true;
         if (sheet._open) sheet._open.todo = true;
-        sheet.render();
       }
-      return this.close();
+      return this.closeAfterAdd();
     } else {
       // A new talent or specialty replaces the old one only once it is on the sheet, so a failed add loses nothing.
       const old =
@@ -773,13 +860,13 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       const newError = (this.actor.system.todo ?? []).find(t => t.error && !errorsBefore.has(t.text));
       if (made?.length && newError) {
         ui.notifications.warn(loc`${doc.name} added to ${this.actor.name}, but: ${newError.text}`);
-        if (doc.type === "origin") return this.close();
+        if (doc.type === "origin") return this.closeAfterAdd();
         return this.render();
       }
     }
     ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
     // A talent or specialty is a single choice, so the browser closes once it is made.
-    if (doc.type === "origin") return this.close();
+    if (doc.type === "origin") return this.closeAfterAdd();
     this.render();
   }
 

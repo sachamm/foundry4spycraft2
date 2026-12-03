@@ -39,6 +39,136 @@ async function rows(effects, filters = {}) {
   }
 }
 
+test("browser loading retains typed search, Backspace and two deliberate Enter presses, then releases its listener", async () => {
+  const previous = globalThis.document;
+  try {
+    for (const itemType of ["origin", "class", "feat"]) {
+      const body = {},
+        listeners = new Map();
+      globalThis.document = {
+        body,
+        documentElement: {},
+        activeElement: body,
+        addEventListener: (key, run) => listeners.set(key, run),
+        removeEventListener: key => listeners.delete(key)
+      };
+      const browser = new SpycraftBrowser({ itemType });
+      const key = value => listeners.get("keydown")({ key: value, preventDefault() {}, stopPropagation() {} });
+      for (const letter of "scoux") key(letter);
+      key("Backspace");
+      key("t");
+      key("Enter");
+      key("Enter");
+      const events = [],
+        search = { value: "", focus() {}, setSelectionRange() {} };
+      browser.element = { querySelector: () => ({ click: () => events.push("add") }) };
+      await browser._replayOpeningInput(
+        search,
+        async () => {
+          events.push(`search:${search.value}`);
+        },
+        async () => {
+          await Promise.resolve();
+          events.push("choose");
+        }
+      );
+      assert.deepEqual(events, ["search:scout", "choose", "add"], itemType);
+      assert.equal(listeners.size, 0);
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test("Escape during loading cancels queued browser actions and staged text retains later typing", async () => {
+  const previous = globalThis.document;
+  const body = {},
+    listeners = new Map();
+  globalThis.document = {
+    body,
+    activeElement: body,
+    addEventListener: (key, run) => listeners.set(key, run),
+    removeEventListener: key => listeners.delete(key)
+  };
+  try {
+    const browser = new SpycraftBrowser({ itemType: "origin" });
+    const key = value => listeners.get("keydown")({ key: value, preventDefault() {}, stopPropagation() {} });
+    key("Enter");
+    key("Enter");
+    key("Escape");
+    let closed = 0;
+    browser.close = async () => {
+      closed++;
+    };
+    await browser._replayOpeningInput(
+      {},
+      () => {
+        throw Error("No search after Escape");
+      },
+      () => {
+        throw Error("No add after Escape");
+      }
+    );
+    assert.equal(closed, 1);
+    assert.equal(listeners.size, 0);
+    const staged = new SpycraftBrowser({ itemType: "class" });
+    staged._openingInput = { text: "scout", staged: true, enters: 0 };
+    const search = { value: "scouter", focus() {}, setSelectionRange() {} };
+    let filtered;
+    await staged._replayOpeningInput(
+      search,
+      async () => {
+        filtered = search.value;
+      },
+      () => {}
+    );
+    assert.equal(filtered, "scouter", "keys entered after mounting are not replaced by the older buffer");
+    assert.equal(listeners.size, 0);
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test("a class Add runs once and closes only after the sheet's replacement controls have rendered", async () => {
+  const previous = { fromUuid: globalThis.fromUuid, ui: globalThis.ui };
+  let finishRender,
+    additions = 0,
+    closed = 0;
+  const rendered = new Promise(resolve => {
+    finishRender = resolve;
+  });
+  const actor = {
+    name: "Agent",
+    items: [],
+    addClassLevel: async () => {
+      additions++;
+      return true;
+    },
+    sheet: { rendered: true, isEditable: true, _editMode: false, _open: {}, render: () => rendered }
+  };
+  const browser = new SpycraftBrowser({ actor, itemType: "class" });
+  browser.close = async () => {
+    closed++;
+  };
+  globalThis.fromUuid = async () => ({ type: "class", name: "Soldier", system: {} });
+  globalThis.ui = { notifications: { info() {} } };
+  const target = { closest: () => ({ dataset: { uuid: "soldier" } }) };
+  try {
+    const first = SpycraftBrowser.DEFAULT_OPTIONS.actions.add.call(browser, {}, target);
+    assert.equal(await SpycraftBrowser.DEFAULT_OPTIONS.actions.add.call(browser, {}, target), null);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(additions, 1);
+    assert.equal(closed, 0);
+    assert.equal(actor.sheet._editMode, true);
+    finishRender();
+    await first;
+    assert.equal(closed, 1);
+  } finally {
+    finishRender();
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("the class browser lists and previews an owned class first for another level, while searches retain relevance", async () => {
   const previous = { packs: game.packs, fromUuid: globalThis.fromUuid, ux: foundry.applications.ux };
   const entries = ["Assassin", "Soldier", "Explorer"].map(name => ({
