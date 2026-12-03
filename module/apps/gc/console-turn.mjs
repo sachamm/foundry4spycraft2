@@ -34,7 +34,7 @@ import {
 } from "./combat.mjs";
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
-import { meleeReach } from "../map.mjs";
+import { meleeReachBetween } from "../map.mjs";
 
 export { combatantLabels };
 import { attackActionCost } from "../../rules/combat-actions.mjs";
@@ -662,6 +662,40 @@ export function shareTargets(attackers, targets) {
   return attackers.map((attacker, index) => [attacker, targets[index % targets.length]]);
 }
 
+/** The same explicit-token pairings drive the preview, validation and each actual attack. */
+export function mobAttackPlan(attackers, targets, weapon, { beyondReach = false } = {}) {
+  return shareTargets(
+    attackers.filter(member => weapon.items.has(member.id)),
+    targets
+  ).map(([attacker, target]) => {
+    const item = weapon.items.get(attacker.id);
+    let blocked = "",
+      reach = null;
+    if (!item || !attacker.actor || !target.actor || !attacker.token || !target.token)
+      blocked = loc`No longer on the map`;
+    else if (
+      attacker.isDefeated ||
+      target.isDefeated ||
+      actorOutOfFight(attacker.actor) ||
+      actorOutOfFight(target.actor)
+    )
+      blocked = loc`Out of the fight`;
+    else if (!cqbRanged(item.system)) {
+      let extra = 0;
+      try {
+        extra = reachIncreaseFeet(item.system.qualities ?? "");
+      } catch {
+        /* review adds no Reach */
+      }
+      const tokenOf = member => member.token.object ?? { document: member.token, name: member.token.name };
+      reach = meleeReachBetween(tokenOf(attacker), tokenOf(target), 5 + extra);
+      if (reach && !reach.within && !beyondReach)
+        blocked = loc`Beyond Reach (${reach.distanceFeet} ft.; Reach ${reach.reachFeet} ft.)`;
+    }
+    return { attacker, target, item, reach, blocked };
+  });
+}
+
 /** The weapons a mob can attack with: one per item on the first member, with the members that carry it. */
 export function mobWeapons(members) {
   const first = [...(members[0]?.actor?.items ?? [])].filter(item => item.type === "weapon");
@@ -747,19 +781,29 @@ export async function mobAttackDialog(combat, key = null) {
     weapon.without.length
       ? loc`${weapon.name} (${weapon.items.size} of ${attackers.length}; not ${weapon.without.map(member => member.name).join(", ")})`
       : weapon.name;
-  const pairingText = (weaponId, targetIds) => {
+  const pairingPlan = (weaponId, targetIds, beyondReach = false) => {
     const weapon = weapons.find(entry => entry.id === weaponId) ?? weapons[0],
-      armed = attackers.filter(member => weapon.items.has(member.id)),
       picked = foes.filter(combatant => targetIds.includes(combatant.id));
-    if (!picked.length) return loc`Tick at least one target.`;
-    return shareTargets(armed, picked)
-      .map(([attacker, target]) => loc`${combatantName(attacker)} → ${combatantName(target)}`)
-      .join(", ");
+    return mobAttackPlan(attackers, picked, weapon, { beyondReach });
   };
+  const pairingText = plan =>
+    plan.length
+      ? plan
+          .map(
+            ({ attacker, target, blocked }) =>
+              loc`${combatantName(attacker)} → ${combatantName(target)}${blocked ? loc` — left out: ${blocked}` : ""}`
+          )
+          .join(", ")
+      : loc`Tick at least one target.`;
+  const firstPlan = pairingPlan(
+    weapons[0].id,
+    likely.map(c => c.id)
+  );
+  const rollLabel = count => (count === 1 ? loc`Roll 1 attack` : loc`Roll ${count} attacks`);
   const melee = weapon => weapon && !cqbRanged(weapon);
   const input = await formDialog({
     title: loc`Mob attack — ${group.name} ×${attackers.length}`,
-    ok: attackers.length === 1 ? loc`Roll 1 attack` : loc`Roll ${attackers.length} attacks`,
+    ok: rollLabel(firstPlan.filter(pair => !pair.blocked).length),
     fields: [
       raw(`<p>${loc`Each standing member on this Count makes one attack. Ticked targets are shared out in order, measured from each attacker on the map.`}</p>
       <label>${loc`Weapon`} <select name="weapon">${weapons.map(weapon => `<option value="${esc(weapon.id)}">${esc(weaponLabel(weapon))}</option>`).join("")}</select></label>
@@ -769,12 +813,7 @@ export async function mobAttackDialog(combat, key = null) {
             `<label><input type="checkbox" name="target-${combatant.id}"${likely.includes(combatant) ? " checked" : ""} /> ${esc(combatantName(combatant))}</label>`
         )
         .join("")}</fieldset>
-      <p class="gc-note" data-mob-pairing aria-live="polite">${esc(
-        pairingText(
-          weapons[0].id,
-          likely.map(c => c.id)
-        )
-      )}</p>
+      <p class="gc-note" data-mob-pairing aria-live="polite">${esc(pairingText(firstPlan))}</p>
       ${weapons.some(weapon => melee(weapon.items.values().next().value?.system)) ? `<label><input type="checkbox" name="beyondReach" /> ${loc`Members beyond Reach attack anyway (otherwise they are left out)`}</label>` : ""}
       <label><input type="checkbox" name="advance" checked /> ${loc`Then move the turn past the group`}</label>`)
     ],
@@ -786,6 +825,13 @@ export async function mobAttackDialog(combat, key = null) {
         armed = attackers.filter(member => weapon.items.has(member.id)).length;
       if (picked > armed)
         return loc`${picked} targets are ticked for ${armed} attackers with ${weapon.name}. Untick ${picked - armed}.`;
+      const plan = pairingPlan(
+        values.weapon,
+        foes.filter(c => values[`target-${c.id}`]).map(c => c.id),
+        values.beyondReach
+      );
+      if (!plan.some(pair => !pair.blocked))
+        return loc`No attacks can reach the ticked targets. Choose another weapon or target, or confirm the Reach override.`;
       return "";
     },
     dialog: {
@@ -795,10 +841,20 @@ export async function mobAttackDialog(combat, key = null) {
           line = root?.querySelector?.("[data-mob-pairing]");
         if (!form || !line) return;
         // The pairing is shown before the roll and follows the ticks.
-        form.addEventListener("change", () => {
+        const refresh = () => {
           const ids = foes.filter(combatant => form.elements?.[`target-${combatant.id}`]?.checked).map(c => c.id);
-          line.textContent = pairingText(form.elements?.weapon?.value, ids);
-        });
+          const plan = pairingPlan(form.elements?.weapon?.value, ids, form.elements?.beyondReach?.checked);
+          line.textContent = pairingText(plan);
+          const count = plan.filter(pair => !pair.blocked).length;
+          const button = root.querySelector('button[data-action="ok"]');
+          if (button) {
+            button.textContent = rollLabel(count);
+            button.disabled = count === 0;
+            button.title = count ? "" : loc`No attacks can reach the ticked targets.`;
+          }
+        };
+        form.addEventListener("change", refresh);
+        refresh();
       }
     }
   });
@@ -807,6 +863,8 @@ export async function mobAttackDialog(combat, key = null) {
   if (!targets.length) return refuse(loc`Tick at least one target.`);
   const weapon = weapons.find(entry => entry.id === input.weapon) ?? weapons[0],
     armed = attackers.filter(member => weapon.items.has(member.id));
+  const plan = mobAttackPlan(armed, targets, weapon, input);
+  if (!plan.some(pair => !pair.blocked)) return refuse(loc`No attacks can reach the ticked targets.`);
   const before = [...(game.user?.targets ?? [])].map(token => token.id),
     selected = [...(canvas?.tokens?.controlled ?? [])].map(token => token.id);
   const attacked = [],
@@ -818,28 +876,15 @@ export async function mobAttackDialog(combat, key = null) {
       const actor = attacker.actor,
         item = weapon.items.get(attacker.id);
       // A member or target removed while the dialog was open is passed over and counts as not rolled.
-      if (!item || !target.token || !target.actor) {
-        leftOut.push(loc`${combatantName(attacker)} (gone)`);
+      const pairing = mobAttackPlan([attacker], [target], weapon, input)[0];
+      if (!pairing || pairing.blocked) {
+        leftOut.push(loc`${combatantName(attacker)} (${pairing?.blocked ?? loc`Gone`})`);
         continue;
       }
       // The quick attack reads the one targeted token and measures from the attacker's controlled token, so both
       // are set just before each roll: members that share one linked actor still measure from where they stand.
       attacker.token?.object?.control?.({ releaseOthers: true });
       target.token.object?.setTarget?.(true, { releaseOthers: true });
-      // The Reach question was asked once, in the dialog, for the whole group.
-      if (melee(item.system) && !input.beyondReach) {
-        let extra = 0;
-        try {
-          extra = reachIncreaseFeet(item.system.qualities ?? "");
-        } catch {
-          /* a Reach quality that needs review adds nothing */
-        }
-        const reach = meleeReach(actor, 5 + extra);
-        if (reach && !reach.within) {
-          leftOut.push(loc`${combatantName(attacker)} (beyond Reach of ${combatantName(target)})`);
-          continue;
-        }
-      }
       const options = quickAttackHasTarget(actor)
         ? quickAttackOptions(actor, item)
         : { targetActorUuid: target.actor.uuid };

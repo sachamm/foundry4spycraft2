@@ -71,7 +71,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-304 / B-363 | Typed damage: roll the required Damage save for a standard NPC receiving electrical or other typed damage. An electrical failed-save card must apply nausea and queue Count loss as well as the knockout, without a separate sheet step. | XG10-06, XG28-08 | M | live |
 | B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
 | B-320 | A player's critical activation goes through on the player's own GC-agreement tick instead of a request to the GC | XG20-01, XG19-02 | M | live |
-| B-321 | The mob dialog previews pairings for members beyond Reach and offers a filled Roll that rolls nothing | DS20-04 | S | live |
 | B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
 
 ### Console structure and stability

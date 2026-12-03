@@ -1965,6 +1965,43 @@ test("the Combat section names the acting combatant, words each row and finds th
   for (const id of ["h", "g1", "g2", "b"]) delete fight.combatants.get(id).token;
 });
 
+test("mob pairings measure each exact token before rolling, exclude distant members and respect the GC override", async () => {
+  const { mobAttackPlan } = await import("../module/apps/gc/console-turn.mjs");
+  const previous = globalThis.canvas;
+  try {
+    globalThis.canvas = { ready: true, scene: { grid: { distance: 5 } }, grid: { size: 100, distance: 5 } };
+    const actor = { statuses: new Set(), system: {}, getActiveTokens: () => [] };
+    const member = (id, x) => ({ id, actor, token: { id: `token-${id}`, x, y: 0, width: 1, height: 1, name: id } });
+    const near = member("near", 0),
+      far = member("far", 1000),
+      target = member("target", 100);
+    const knife = { system: { proficiency: "edged", qualities: "" } };
+    const weapon = {
+      items: new Map([
+        [near.id, knife],
+        [far.id, knife]
+      ])
+    };
+    const plan = mobAttackPlan([near, far], [target], weapon);
+    assert.equal(plan[0].blocked, "");
+    assert.match(plan[1].blocked, /Beyond Reach/);
+    assert.equal(plan.filter(pair => !pair.blocked).length, 1);
+    assert.ok(plan[0].reach.distanceFeet < plan[1].reach.distanceFeet);
+    assert.equal(
+      mobAttackPlan([near, far], [target], weapon, { beyondReach: true }).filter(pair => !pair.blocked).length,
+      2
+    );
+    near.token.x = 2000;
+    assert.equal(mobAttackPlan([near, far], [target], weapon).filter(pair => !pair.blocked).length, 0);
+    knife.system.proficiency = "handgun";
+    assert.equal(mobAttackPlan([near, far], [target], weapon).filter(pair => !pair.blocked).length, 2);
+    target.isDefeated = true;
+    assert.equal(mobAttackPlan([near, far], [target], weapon).filter(pair => !pair.blocked).length, 0);
+  } finally {
+    globalThis.canvas = previous;
+  }
+});
+
 test("a Count that changes off-turn leaves the turn with the character who was acting", async () => {
   const { keepActingTurn } = await import("../module/apps/gc/combat.mjs");
   const order = ["x", "b", "r"].map(id => ({ id }));

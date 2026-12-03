@@ -241,7 +241,16 @@ export function meleeReach(actor, reachFeet = 5, targetActorUuid = "") {
         : (globalThis.canvas?.tokens?.placeables ?? []).find(token => token.actor?.uuid === targetActorUuid)
       : null,
     target = targetActorUuid ? named : mapTarget;
-  if (!attacker || !target || attacker === target) return null;
+  return meleeReachBetween(attacker, target, reachFeet);
+}
+
+/** Measure two explicit tokens without changing the user's selection or targets. */
+export function meleeReachBetween(attacker, target, reachFeet = 5) {
+  if (!mapAvailable() || !attacker || !target || attacker === target) return null;
+  if (
+    [attacker, target].some(token => ["x", "y", "width", "height"].some(key => !Number.isFinite(token.document?.[key])))
+  )
+    return null;
   const a = boxOf(attacker),
     t = boxOf(target);
   return {
