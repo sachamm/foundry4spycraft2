@@ -117,6 +117,8 @@ The native one-GC lifecycle now verifies Start mission advancing an injury once,
 
 Native card verification covered GC boost Undo restoring both the result and pool, Show the card outlining its source, and the actual right-click GC ruling menu retaining its reason. Blast containment and covering-body fields retained entered values. Under Bloodbath, Decline spent one action die and its Undo restored both the die and the card decision (B-037/B-246/B-265/B-263).
 
+Native two-client First Aid verified a medic treating another player's agent through GC Allow. The medic could not directly write the patient; healing and the card's patient mark were correct after approval. A player without Query users received the explicit permission remedy (RW-404–RW-408).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -219,9 +221,7 @@ Short passes in a running world. Delete a line when it has been seen working, or
   1366x768. (NP1-21, UX1-25, DC1-03, DC1-04)
 - Dialogs after the 2026-11-28 pass: Cancel on the attack and apply-damage dialogs, focus back on the opener after
   closing, and the main button's name. (B-248)
-- The five from the old to-do file: First Aid on another
-  player's agent from the medic's own client; the save dialog from the player's button; a blast across a wall and its
-  outline; a player without "Query users" getting a clear message. (RW-404 to RW-408)
+- Remaining checks from the old to-do file: the save dialog from the player's button; a blast across a wall and its outline. (RW-404 to RW-408)
 - Never seen in Foundry: the combat sweep's new sheet links and dialogs, a hazard save card's "Apply this save's
   result" for each kind, the Anticipate box, the ready-made critical effects, each new chat button of the main-loop
   work, the reload line on agent and NPC sheets, the shot fields on the weapon sheet, the grapple benefit dialog, the
