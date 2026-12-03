@@ -6,6 +6,12 @@ import { validCharacterTarget } from "./character-target.mjs";
 const identity = value => typeof value === "string" && !!value.trim() && value === value.trim() && value.length <= 2048;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 
+/** A cover hand-off stays visible after a player reloads, until answered or its query expires. */
+export const coverRequestPending = (check, now = Date.now()) =>
+  check?.coverRequest?.state === "waiting" &&
+  Number.isFinite(check.coverRequest.expiresAt) &&
+  check.coverRequest.expiresAt > now;
+
 /** Attack dice/context only: later cover adjudication and NPC Defense decisions do not replace that evidence. */
 export function coverAttackEvidence(check) {
   return stable(

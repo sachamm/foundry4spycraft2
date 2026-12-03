@@ -28,6 +28,58 @@ const check = (total = 18) => ({
   error: 1,
   attackContext: {}
 });
+
+test("repeated Resolve shares one cover question and cancellation permits a later attempt", async () => {
+  const ctx = appContext(),
+    { resolveAttack } = await import("../module/apps/damage-application.mjs"),
+    { systemDialog } = await import("../module/apps/dialog-theme.mjs"),
+    old = systemDialog.input;
+  ctx.npc.type = "agent";
+  ctx.attack.flags.spycraft2.weaponUuid = "Actor.attacker.Item.weapon";
+  let opened = 0,
+    release,
+    shown;
+  const ready = new Promise(resolve => (shown = resolve));
+  systemDialog.input = async () => {
+    opened++;
+    shown();
+    return new Promise(resolve => (release = resolve));
+  };
+  try {
+    const first = resolveAttack(ctx.attack, { targetUuid: ctx.npc.uuid, defense: 10, cover: 2 });
+    const repeated = resolveAttack(ctx.attack, { targetUuid: ctx.npc.uuid, defense: 10, cover: 2 });
+    assert.equal(first, repeated);
+    await ready;
+    assert.equal(opened, 1);
+    release(null);
+    assert.equal(await first, null);
+    systemDialog.input = async () => {
+      opened++;
+      return null;
+    };
+    assert.equal(await resolveAttack(ctx.attack, { targetUuid: ctx.npc.uuid, defense: 10, cover: 2 }), null);
+    assert.equal(opened, 2);
+  } finally {
+    systemDialog.input = old;
+  }
+});
+
+test("a reloaded player's pending cover request refuses a second dispatch and keeps waiting guidance", async () => {
+  const ctx = appContext(),
+    { resolveAttack } = await import("../module/apps/damage-application.mjs"),
+    { checkGuidance } = await import("../module/rolls/chat-guidance.mjs");
+  game.user.isGM = false;
+  const restored = JSON.parse(
+    JSON.stringify({
+      ...ctx.attack.flags.spycraft2,
+      coverRequest: { id: "pending-cover", state: "waiting", expiresAt: Date.now() + 60000 }
+    })
+  );
+  ctx.attack.flags.spycraft2 = restored;
+  assert.equal(await resolveAttack(ctx.attack), false);
+  assert.equal(checkGuidance(restored).title, "Waiting for the GC");
+  assert.match(checkGuidance(restored).note, /survives a reload/);
+});
 function start(c = check(), extra = {}) {
   const defense = 15,
     original = {

@@ -50,7 +50,12 @@ import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
 import { interceptedBasis, prepareCoverAttack, confirmPreparedCover, reviewCoverSaves } from "./cover-interception.mjs";
-import { coveredAttackOutcome, validateCoverAttack, coverDamageDelivery } from "../rules/cover-interception.mjs";
+import {
+  coveredAttackOutcome,
+  validateCoverAttack,
+  coverDamageDelivery,
+  coverRequestPending
+} from "../rules/cover-interception.mjs";
 import { validateGrappleDamageDelivery } from "../documents/actor/grapple-damage.mjs";
 import { blastTargetRows, blastGeometryFields, measuredBlastActors } from "./blast-dialog.mjs";
 import { DAMAGE_TYPES, DAMAGE_TYPE_LABELS } from "../rules/damage-types.mjs";
@@ -71,7 +76,7 @@ import { rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
 import { shiftCount } from "./dueling.mjs";
-import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
+import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { refuse } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
@@ -287,7 +292,35 @@ const targetOptions = (actors, selected, label, disabled = () => false) => {
  *                               With neither, an attack that recorded no target is settled straight away against
  *                               the one token the user has targeted, and the dialog opens only when there is none.
  */
-export async function resolveAttack(message, options = {}) {
+const resolvingAttacks = new Map();
+export function resolveAttack(message, options = {}) {
+  const key = message.uuid ?? message.id;
+  if (resolvingAttacks.has(key)) return resolvingAttacks.get(key);
+  if (!game.user?.isGM && coverRequestPending(message.flags?.spycraft2))
+    return Promise.resolve(refuse(loc`The GC is already ruling on the cover for this shot.`));
+  const request = message.flags?.spycraft2?.coverRequest;
+  const work = Promise.resolve()
+    .then(async () => {
+      let state = "failed";
+      try {
+        const result = await resolveAttackOnce(message, options);
+        state = result ? "complete" : "cancelled";
+        return result;
+      } finally {
+        if (
+          game.user?.isGM &&
+          request?.state === "waiting" &&
+          message.flags?.spycraft2?.coverRequest?.id === request.id
+        )
+          await message.update({ "flags.spycraft2.coverRequest.state": state });
+      }
+    })
+    .finally(() => resolvingAttacks.delete(key));
+  resolvingAttacks.set(key, work);
+  return work;
+}
+
+async function resolveAttackOnce(message, options = {}) {
   const check = message.flags?.spycraft2,
     attacker = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!attacker?.isOwner || check.checkKind !== "attack" || !Number.isFinite(check.effectiveTotal)) return null;
@@ -486,14 +519,34 @@ export async function resolveAttack(message, options = {}) {
     // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
     if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
     coverAsked.add(message.id);
+    const request = {
+      id: foundry.utils.randomID(),
+      state: "waiting",
+      userId: game.user.id,
+      expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
+    };
     // With no GC connected the request itself says so: no promise of a ruling then.
     if (game.users?.activeGM)
       ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
     try {
-      return await askGC("resolveCoverAttack", {
+      await message.update({ "flags.spycraft2.coverRequest": request });
+      const result = await askGC("resolveCoverAttack", {
         messageId: message.id,
         input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade, ...byHand }
       });
+      if (
+        message.flags?.spycraft2?.coverRequest?.id === request.id &&
+        message.flags.spycraft2.coverRequest.state === "waiting"
+      )
+        await message.update({ "flags.spycraft2.coverRequest.state": result ? "complete" : "cancelled" });
+      return result;
+    } catch (error) {
+      if (
+        message.flags?.spycraft2?.coverRequest?.id === request.id &&
+        message.flags.spycraft2.coverRequest.state === "waiting"
+      )
+        await message.update({ "flags.spycraft2.coverRequest.state": "failed" });
+      throw error;
     } finally {
       coverAsked.delete(message.id);
     }
@@ -777,6 +830,15 @@ rollPipeline.register({
   order: 9165,
   chatControls({ message, check, actor, user }) {
     if (!Number.isFinite(check.rawTotal) || check.superseded || !(message.isAuthor || user.isGM)) return null;
+    if (!user.isGM && coverRequestPending(check))
+      return [
+        {
+          label: loc`Check cover request`,
+          placement: "card",
+          hint: loc`Waiting for the GC's cover ruling. This request survives a reload.`,
+          run: () => resolveAttack(message)
+        }
+      ];
     if (check.npcDefensePending)
       return user?.isGM
         ? [

@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
+import { coverRequestPending } from "../rules/cover-interception.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
 export function checkGuidance(check) {
@@ -18,6 +19,12 @@ export function checkGuidance(check) {
   if (check.superseded)
     return { title: loc`Replaced result`, note: loc`Use the newer roll to continue.`, tone: "neutral" };
   if (!Number.isFinite(check.rawTotal)) return null;
+  if (coverRequestPending(check))
+    return {
+      tone: "pending",
+      title: loc`Waiting for the GC`,
+      note: loc`The GC is ruling on this shot's cover. The request survives a reload; wait for the card to update.`
+    };
   if (check.npcDefensePending)
     return {
       tone: "pending",

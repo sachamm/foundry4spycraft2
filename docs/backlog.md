@@ -49,7 +49,8 @@ A separate owning player client moved and recorded the action with no GC connect
 the round boundary and ended when its originating Count returned (B-391). A failed electrical Fortitude save applied nausea
 and knockout together and queued its Count loss in the native world (B-304/B-363). Boost Defense and Athletics/Climb kept
 invalid entries open with an inline reason; a conditional required field took initial focus and Tab stayed inside its
-native dialog (B-274/B-360/B-408/B-280). Other live checks below remain outstanding.
+native dialog (B-274/B-360/B-408/B-280). A cover request survived a separate player client reload; repeated Resolve on
+both clients kept one GC question, and cancelling it updated both clients (B-281). Other live checks below remain outstanding.
 
 A second pass the same day went back through the 43 parked rows: six became Done (B-050, B-258, B-261, B-265, B-266, B-269), one Dropped (B-213), and B-191 and B-156 were partly built. The rest stay parked because they need a design from Sacha, a running world, artwork, or a measurement; each note says which.
 
@@ -70,7 +71,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-281 | A player's request to the GC loses its waiting state after a reload; a repeat Resolve stacks a second Cover struck dialog on the GC | FV1-10, FV7-02 | S | live |
 | B-294 / B-319 | Burst and Autofire damage/cover: advance the shot label beyond shot 1, reuse the checked Defense when counting hits, create damage cards only for counted hits with Apply available, and let Damage the cover first proceed for those hits without requiring rolls for every fired shot. | XG9-06, XP9-03, XP20-01 | M | live |
 | B-295 / B-359 / B-373 / B-403 | Ready and Delay: when a readied action triggers, bring its owner into the Console's acting context and notify its player; do not leave an empty second turn or label 0 actions as Your turn. Warn when Next turn drops a triggered action, and require a second press to skip an untouched player turn. Tell the owner about Ready, its trigger and Delay; explain the lowest legal Delay Count (p.356), and report a Delay that passes nobody. | XG9-07, FV28-05, UX28-08, XG30-01, XP29-07, XP30-08, XG33-05, XP31-04, XG31-04, XG31-03, XP27-06, UX32-01, UX32-03, XP32-06, NP32-03, XG29-03, FV29-04, XG26-04 | M | live |
 | B-297 / B-337 / B-364 / B-401 / B-388 | Gear readiness: an item with no Possession, mission pick or purchase classification must block Gear done and Ready to play. Distinguish a Possession waiting for GC approval from a build error the player can clear, and offer a request for that approval. A Charisma gear-pick loss must keep the setup panel and Gear warning active; a no-wealth class must not be told to raise Possessions. | XP9-06, NP2-07, XP27-01, XP23-02, N29-01, XP33-02, NP31-03, NP31-02, XP31-02 | M | live |
