@@ -1,7 +1,8 @@
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
-import { recordReplacementPatch } from "../../rules/record-patch.mjs";
+import { deletionEntry, recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
+import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import {
   missionSettlementDefaults,
   reviewCrossroadsMissionXP,
@@ -515,25 +516,56 @@ export const ActorActionDice = Base =>
           return JSON.stringify(c ? { id: c.id, round: c.round } : null);
         },
         expectedRound = roundSignature();
+      const context = (values = input) => {
+        const c = this.participatingCombat;
+        return {
+          combat: c ? { id: c.id, round: c.round, started: c.started } : null,
+          options: { ...values, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
+        };
+      };
+      const validate = values => {
+        const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+          bonusPoolId: values.bonusPoolId ?? "",
+          periods: this.usagePeriods
+        });
+        if (funding.blocked) return funding.reason;
+        const now = context(values),
+          plan = defenseBoostPlan(funding.system, now.combat, now.options);
+        if (plan.blocked)
+          return {
+            reason: plan.reason,
+            field: !values.atStartOfRound
+              ? "atStartOfRound"
+              : !values.replaceExisting
+                ? "replaceExisting"
+                : "bonusPoolId"
+          };
+        try {
+          actionDieBenefitQuote(this, {
+            baseCost: 1,
+            bonusPoolId: values.bonusPoolId ?? "",
+            ...surchargeFundingInput(values),
+            purpose: "Defense boost",
+            benefit: "defenseBoost"
+          });
+        } catch (error) {
+          return error.message;
+        }
+        return null;
+      };
       if (!Object.keys(input).length) {
         input = await systemDialog.input({
           window: { title: loc`Boost Defense for rolled rounds` },
           rejectClose: false,
+          validate,
           content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox"${roundStart ? " checked" : ""} /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
         });
         if (!input) return null;
       }
-      const context = () => {
-          const c = this.participatingCombat;
-          return {
-            combat: c ? { id: c.id, round: c.round, started: c.started } : null,
-            options: { ...input, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
-          };
-        },
-        funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
-          bonusPoolId: input.bonusPoolId ?? "",
-          periods: this.usagePeriods
-        });
+      const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+        bonusPoolId: input.bonusPoolId ?? "",
+        periods: this.usagePeriods
+      });
       if (funding.blocked) return refuse(funding.reason);
       const first = context(),
         plan = defenseBoostPlan(funding.system, first.combat, first.options);
@@ -1185,7 +1217,7 @@ export const ActorActionDice = Base =>
           window: { title: loc`Settle mission XP — p.440` },
           ok: { label: loc`Settle mission XP` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Base mission XP gains 25 per awarded action die, capped at 25 × Career Level. Multiply that combined base by the lower of Career Level and Threat Level. Current award count: ${this.system.actionDieAwardSummary?.count ?? 0}.`}</p><label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label><label>${loc`Team Threat Level`} <input type="number" name="threatLevel" min="1" value="${missionSettlementDefaults().threatLevel ?? Math.max(1, this.system.level)}" required /></label><label>${loc`Other post-multiplier XP (exclude Crossroads)`} <input type="number" name="additionalXP" min="0" value="0" /></label><label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Triumph or other bonus`}" /></label><p>${loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base automatically, rounded up. A title first earned this mission starts its XP benefit next mission. Enter Triumph and other separately calculated modifiers as other XP; exclude Crossroads from that amount.`}</p>${xpPolicy.percent > 0 ? `<label><input type="checkbox" name="additionalExcludesCrossroads" /> ${loc`If other XP is entered, it excludes the automatic Crossroads bonus`}</label>` : ""}<label><input type="checkbox" name="missionCompleteConfirmed" /> ${loc`The mission has ended; all post-multiplier modifiers were reviewed and included`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Base mission XP gains 25 per awarded action die, capped at 25 × Career Level. Multiply that combined base by the lower of Career Level and Threat Level. Current award count: ${this.system.actionDieAwardSummary?.count ?? 0}.`}</p><label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label><label>${loc`Team Threat Level`} <input type="number" name="threatLevel" min="1" value="${missionSettlementDefaults().threatLevel ?? Math.max(1, this.system.level)}" required /></label><label>${loc`Other post-multiplier XP (exclude Crossroads)`} <input type="number" name="additionalXP" min="0" value="0" /></label><label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Triumph or other bonus`}" /></label><p>${loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base automatically, rounded up. A title first earned this mission starts its XP benefit next mission. Enter Triumph and other separately calculated modifiers as other XP; exclude Crossroads from that amount.`}</p>${xpPolicy.percent > 0 ? `<label><input type="checkbox" name="additionalExcludesCrossroads" /> ${loc`If other XP is entered, it excludes the automatic Crossroads bonus`}</label>` : ""}<label><input data-sc2-required type="checkbox" name="missionCompleteConfirmed" /> ${loc`The mission has ended; all post-multiplier modifiers were reviewed and included`}</label></div>`
         });
         if (!input) return null;
         // The mission's figures are read again: a dialog left open while the record changed shows old ones.
@@ -1290,7 +1322,7 @@ export const ActorActionDice = Base =>
               "system.xp": restoredXP,
               ...(earlier
                 ? this.actorRecordRestorePatch("system.missionXPRewards." + plan.key, earlier)
-                : { [`system.missionXPRewards.-=${plan.key}`]: null })
+                : { ...Object.fromEntries([deletionEntry(`system.missionXPRewards.${plan.key}`)]) })
             });
           } catch (rollback) {
             if (this.system.xp !== restoredXP || !same(current(), earlier ?? null)) {

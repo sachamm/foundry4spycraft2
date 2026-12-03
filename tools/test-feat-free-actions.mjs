@@ -93,6 +93,7 @@ function actor() {
     system: sys(),
     usagePeriods: { round: "combat:1", session: "session" },
     clock: clock(),
+    participatingCombat: { id: "combat", started: true, round: 1 },
     async update(p) {
       for (const [path, value] of Object.entries(p)) {
         const ks = path.split(".");

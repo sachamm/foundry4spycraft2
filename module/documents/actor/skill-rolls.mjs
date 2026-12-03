@@ -1,3 +1,4 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
 import { checkFocus } from "../../rules/check-identity.mjs";
@@ -26,6 +27,7 @@ import { brightIdeaPoolStatus } from "../../rules/bright-idea.mjs";
 import { difficultSkillBonusPlan, checkBonusPool } from "../../rules/bonus-pools.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { resourceStatus, resourceUsePlan } from "../../rules/limited-uses.mjs";
+import { oneWarningUse } from "../../rules/limited-tricks.mjs";
 import { resolveKnowledgeCheck } from "../../rules/knowledge.mjs";
 import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
@@ -203,6 +205,67 @@ export const ActorSkillRolls = Base =>
       let input = options;
       let askedHere = false;
       const memoryKey = choiceKey("skill", this, key);
+      // Use the same current rules before closing the dialog and again before posting the check.
+      const planFor = (values, check, gear) =>
+        resolveSkillCheck(this.system, key, check, {
+          ...this.sensoryContext(values),
+          ...feintTargetInput(values, this),
+          ...tripAttackTargetInput(values, this, { key, check }),
+          ...tripDefenseTargetInput(values, this, { key, check }),
+          ...targetSkillContext(values, key),
+          ...dispositionSkillContext({ ...values, combatPersuasion: options.combatPersuasion }, key, this),
+          ...detectionObserverContext(values),
+          gearItem: gear,
+          weaponWorkItem: values.weaponWork === true ? this.items?.get?.(values.weaponWorkItemId) : null,
+          grappleConversionWeapon: this.items?.get?.(values.grappleConversionWeaponId),
+          gearCategory: equipmentCategory(gear),
+          optionalRules,
+          ability: values.ability ?? ability
+        });
+      const validate = raw => {
+        const values = rollPipeline.read({ dialog: "skill", actor: this, key }, raw),
+          check = checks.find(c => c.id === values.check),
+          gear = values.gearItem ? this.items?.get?.(values.gearItem) : null;
+        if (!check) return { reason: loc`Choose a skill check.`, field: "check" };
+        if (options.combatPersuasion && (check.id !== "persuasion" || key !== "impress"))
+          return { reason: loc`Combat persuasion requires an Impress/Persuasion check.`, field: "check" };
+        if (
+          values.gearItem &&
+          (!gear ||
+            !["weapon", "armor", "gear"].includes(gear.type) ||
+            isResourceLock(gear) ||
+            gear.system.reserve ||
+            gear.system.destroyed ||
+            gear.system.quantity === 0 ||
+            possessionUnavailable(gear.system))
+        )
+          return { reason: loc`Choose available gear being used for this check.`, field: "gearItem" };
+        if (
+          values.weaponWork === true &&
+          values.weaponWorkItemId &&
+          this.items?.get?.(values.weaponWorkItemId)?.type !== "weapon"
+        )
+          return {
+            reason: loc`Choose a target weapon/model or confirm its specifications again.`,
+            field: "weaponWorkItemId"
+          };
+        if (check.id === "restraint-escape") {
+          if (restraintRollSource.sources.length > 1 && values.grappleAllSourcesConfirmed !== true)
+            return {
+              reason: loc`Confirm which restraint sources belong to this grapple before rolling.`,
+              field: "grappleAllSourcesConfirmed"
+            };
+          if (this.system.size !== restraintRollSize) return loc`Size changed while choosing this grapple check.`;
+          if (JSON.stringify(restraintSourceSnapshot(this)) !== JSON.stringify(restraintRollSource))
+            return loc`The grapple sources changed while choosing this check.`;
+        }
+        try {
+          const result = planFor(values, check, gear);
+          return result?.blocked ? result.blockedReason : null;
+        } catch (error) {
+          return error.message;
+        }
+      };
       if (!input.check && input.quick) {
         // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
         const saved = rememberedChoices(memoryKey) ?? {};
@@ -229,6 +292,7 @@ export const ActorSkillRolls = Base =>
           window: { title: skill.name },
           position: { width: 560 },
           rejectClose: false,
+          validate,
           ok: { label: loc`Roll check` },
           render: (event, dialog) => {
             if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
@@ -292,22 +356,7 @@ export const ActorSkillRolls = Base =>
       )
         throw new Error(loc`The grapple sources changed while choosing this check.`);
       // The check as the rules resolve it for what was entered, with the gear currently in hand.
-      const plan = gear =>
-        resolveSkillCheck(this.system, key, check, {
-          ...this.sensoryContext(input),
-          ...feintTargetInput(input, this),
-          ...tripAttackTargetInput(input, this, { key, check }),
-          ...tripDefenseTargetInput(input, this, { key, check }),
-          ...targetSkillContext(input, key),
-          ...dispositionSkillContext({ ...input, combatPersuasion: options.combatPersuasion }, key, this),
-          ...detectionObserverContext(input),
-          gearItem: gear,
-          weaponWorkItem: workTarget(),
-          grappleConversionWeapon: this.items?.get?.(input.grappleConversionWeaponId),
-          gearCategory: equipmentCategory(gear),
-          optionalRules,
-          ability: input.ability ?? ability
-        });
+      const plan = gear => planFor(input, check, gear);
       let result = plan(gearItem);
       if (!result) return null;
       if (result.blocked) {
@@ -352,6 +401,7 @@ export const ActorSkillRolls = Base =>
           breakthrough: !!input.breakthrough
         });
       const additionalUses = [
+        ...(oneWarningUse(this.system, result.threaten) ? [oneWarningUse(this.system, result.threaten)] : []),
         ...(result.analysisTask?.stage === "pressure"
           ? [{ id: result.analysisTask.pressureUseId, workflow: "taskPressure" }]
           : []),
@@ -588,7 +638,8 @@ export const ActorSkillRolls = Base =>
                   return message;
                 }
               }
-              if (this.system.bonusActionDice?.[id]) await this.update({ [`system.bonusActionDice.-=${id}`]: null });
+              if (this.system.bonusActionDice?.[id])
+                await this.update({ ...Object.fromEntries([deletionEntry(`system.bonusActionDice.${id}`)]) });
               throw error;
             }
           },
@@ -648,7 +699,7 @@ export const ActorSkillRolls = Base =>
         input = await systemDialog.input({
           window: { title: loc`Final Deduction study` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`}</p><label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>${study ? "" : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`}<label><input name="fullRoundConfirmed" type="checkbox" /> ${loc`I completed another full round studying this target`}</label>${(study?.rounds ?? 0) >= 4 ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>` : ""}</div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`}</p><label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>${study ? "" : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`}<label><input data-sc2-required name="fullRoundConfirmed" type="checkbox" /> ${loc`I completed another full round studying this target`}</label>${(study?.rounds ?? 0) >= 4 ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>` : ""}</div>`
         });
         if (!input) return null;
         input = { ...input, expectedEpoch: epoch, expectedRound: study?.rounds ?? 0 };
@@ -699,10 +750,12 @@ export const ActorSkillRolls = Base =>
           });
         } catch (error) {
           await this.update({
-            ...(before ? { "flags.spycraft2.finalDeduction": before } : { "flags.spycraft2.-=finalDeduction": null }),
+            ...(before
+              ? { "flags.spycraft2.finalDeduction": before }
+              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.finalDeduction")]) }),
             ...(plan.starting
               ? previousUse === undefined
-                ? { "system.resourceUses.-=finalDeduction": null }
+                ? { ...Object.fromEntries([deletionEntry("system.resourceUses.finalDeduction")]) }
                 : { "system.resourceUses.finalDeduction": previousUse }
               : {})
           });

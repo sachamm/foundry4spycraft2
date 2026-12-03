@@ -3366,6 +3366,10 @@ test("Sharpshooter incoming preview exposes a ranged source and reachable cover/
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
     content = result;
     await render(page, 768);
+    // The layout harness opens all disclosures; restore the result's initial fold for the keyboard check.
+    await page.locator(".sc2-defense-breakdown").evaluate(element => (element.open = false));
+    await page.locator(".sc2-defense-breakdown > summary").focus();
+    await page.keyboard.press("Enter");
     await expect(page.locator("body")).toContainText("Size Defense bonus +1 becomes +0");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();

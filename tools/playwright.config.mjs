@@ -3,6 +3,8 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests",
   testMatch: [
+    "console-visibility.spec.mjs",
+    "token-movement.spec.mjs",
     "agent-ux.spec.mjs",
     "sheet-scrolling.spec.mjs",
     "subplots.spec.mjs",
@@ -10,6 +12,7 @@ export default defineConfig({
     "vehicle-sheets.spec.mjs",
     "npc-packages.spec.mjs",
     "ui-tooltips.spec.mjs",
+    "approval-header.spec.mjs",
     "ui-lab.spec.mjs",
     "ux-improvements.spec.mjs",
     "readable-dialogs.spec.mjs",
@@ -22,7 +25,8 @@ export default defineConfig({
     "chat-dice.spec.mjs",
     "acid-sources.spec.mjs",
     "drained.spec.mjs",
-    "blast.spec.mjs"
+    "blast.spec.mjs",
+    "required-fields.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,

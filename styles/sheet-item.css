@@ -26,10 +26,14 @@
 }
 .spycraft2.browser .row-main {
   flex: 1;
+  min-width: 0;
 }
 .spycraft2.browser .row-main .name {
   font-weight: bold;
   margin-right: 6px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .spycraft2.browser .prereq {
   font-size: 0.85em;

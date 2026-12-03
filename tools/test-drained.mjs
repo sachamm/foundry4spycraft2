@@ -66,7 +66,7 @@ const source = () => ({
   wounds: { value: 12 },
   actionDice: { value: 3 },
   proficiencies: { unarmed: { proficient: true, forte: false } },
-  focuses: { science: ["Physics"] },
+  focuses: { science: ["Engineering"] },
   skillFortes: [],
   interests: "Chess, Film",
   contacts: [{ name: "Ally", rank: 1 }],
@@ -146,7 +146,7 @@ test("GC retained choices cannot invent proficiencies, later feats or Wealth, an
   });
   computeAgent(s, items, cfg, { drained: record });
   assert.equal(s.proficiencyTotals.unarmed.proficient, true);
-  assert.ok(s.focusTotals.science.includes("Physics"));
+  assert.ok(s.focusTotals.science.includes("Engineering"));
   assert.equal(s.interests, "Chess, Film");
 });
 

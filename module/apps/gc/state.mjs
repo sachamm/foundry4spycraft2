@@ -33,6 +33,22 @@ const refresh = () => {
 const refreshConsole = () => globalThis.game?.spycraft2?.gc?.console?.render(false);
 
 export function registerGCSettings() {
+  game.settings.register(SYSTEM, "ownerApprovals", {
+    name: locKey`Owners may confirm their PC approvals`,
+    hint: locKey`Allow PC owners to tick their own Possession, feat and contact approval boxes. Each change records its author. This grants no GC tools and is separate from Trust the table and automatic relay approval.`,
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: () => {
+      refresh();
+      const windows = new Set([
+        ...Object.values(globalThis.ui?.windows ?? {}),
+        ...(globalThis.foundry?.applications?.instances?.values?.() ?? [])
+      ]);
+      for (const window of windows) if (window.item) window.render(false);
+    }
+  });
   const hidden = (initial, onChange = refresh) => ({
     scope: "world",
     config: false,

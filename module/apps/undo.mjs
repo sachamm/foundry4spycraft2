@@ -113,6 +113,7 @@ export function snapshot(actor) {
   delete undoFlags.hazardResolutions;
   delete undoFlags.attackDamageHits;
   delete undoFlags.countShifts;
+  delete undoFlags.electricalOutcomes;
   delete undoFlags.fallTimelines;
   delete undoFlags.activeFallId;
   return {
@@ -227,6 +228,11 @@ export function restoreUpdate(entry) {
   return update;
 }
 
+const resultMessages = () => {
+  const messages = globalThis.game?.messages;
+  return messages?.contents ?? (Array.isArray(messages) ? messages : messages?.values ? [...messages.values()] : []);
+};
+
 /**
  * Run a step that may write to these characters, then leave an Undo note if it changed any of them.
  * @param {object[]} actors
@@ -238,6 +244,7 @@ export function restoreUpdate(entry) {
 export async function withUndo(actors, label, work, extra = {}) {
   const list = (actors ?? []).filter(actor => actor?.uuid);
   const before = list.map(snapshot);
+  const earlierMessages = new Set(resultMessages().map(message => message.id));
   let result,
     failure = null;
   try {
@@ -250,7 +257,19 @@ export async function withUndo(actors, label, work, extra = {}) {
     // A step that failed part way still leaves a note for what it did write, without the extras it never reached.
     const more = failure ? {} : typeof extra === "function" ? extra(result) : extra;
     const named = failure ? loc`${label} (stopped part way)` : label;
-    if (entries.length || more?.gcDice || more?.missionCaliber) await postUndo(named, entries, more ?? {});
+    // A nested effect can roll and apply a standard NPC's save without returning its card to the outer step.
+    const saves = resultMessages()
+      .filter(
+        message =>
+          !earlierMessages.has(message.id) &&
+          message.flags?.spycraft2?.npcDamageSave &&
+          (message.isAuthor === true || message.author?.id === game.user?.id) &&
+          entries.some(entry => entry.uuid === message.flags.spycraft2.actorUuid)
+      )
+      .map(message => ({ messageId: message.id, actorUuid: message.flags.spycraft2.actorUuid }));
+    const cards = [...new Map([...(more?.resultCards ?? []), ...saves].map(card => [card.messageId, card])).values()];
+    if (entries.length || more?.gcDice || more?.missionCaliber)
+      await postUndo(named, entries, { ...more, ...(cards.length ? { resultCards: cards } : {}) });
   } catch (error) {
     console.warn("Field Agent's Handbook | No Undo note could be left for this step.", error);
   }
@@ -304,6 +323,7 @@ export function postUndo(
     dcBoost = null,
     standingPaid = null,
     cardMarks = null,
+    resultCards = null,
     addedInfractions = null,
     missionRow = null,
     placedTokens = null,
@@ -343,6 +363,7 @@ export function postUndo(
           standingPaid,
           // Each mark with the value the step left, so Undo clears it only while no later step has set it again.
           cardMarks: (cardMarks ?? null)?.map?.(mark => ({ ...mark, left: markValue(mark) })) ?? null,
+          ...(resultCards?.length ? { resultCards } : {}),
           addedInfractions,
           missionRow,
           placedTokens,
@@ -500,7 +521,13 @@ export function trustedRecord(record, author) {
     entries: (record.entries ?? []).filter(entry => owned(entry.uuid)).map(clean),
     damageCard: record.damageCard ?? null,
     cardMarks: record.cardMarks ?? null,
-    closeSaves: record.closeSaves ?? null
+    closeSaves: record.closeSaves ?? null,
+    resultCards: (record.resultCards ?? []).filter(
+      card =>
+        owned(card.actorUuid) &&
+        (record.entries ?? []).some(entry => entry.uuid === card.actorUuid) &&
+        game.messages?.get?.(card.messageId)?.author?.id === author.id
+    )
   };
 }
 
@@ -858,6 +885,22 @@ async function undoRecord(message, record) {
       ).catch(error => ui.notifications.warn(loc`The damage card still reads as applied: ${error.message}`));
     }
   }
+  // Keep the original dice and consumed outcome as evidence, but stop presenting its effects as current.
+  for (const result of record.resultCards ?? []) {
+    const card = game.messages?.get?.(result.messageId);
+    if (
+      !card ||
+      !(card.isAuthor || game.user.isGM) ||
+      card.flags?.spycraft2?.actorUuid !== result.actorUuid ||
+      !targets.some(([entry]) => entry.uuid === result.actorUuid)
+    )
+      continue;
+    await card
+      .update({ "flags.spycraft2.resultUndone": true })
+      .catch(error =>
+        ui.notifications.warn(loc`The save's effects were undone, but its card could not be marked: ${error.message}`)
+      );
+  }
   return targets.map(([entry]) => entry.name);
 }
 
@@ -935,10 +978,28 @@ export async function reviewLegacyGCRefund(message, input = {}) {
 
 /** The id of the chat card an Undo note's step changed, when it changed one. */
 export const undoSourceCard = record =>
-  record?.damageCard?.messageId ?? record?.cardBoost?.messageId ?? record?.cardMarks?.[0]?.messageId ?? null;
+  record?.damageCard?.messageId ??
+  record?.cardBoost?.messageId ??
+  record?.cardMarks?.[0]?.messageId ??
+  record?.resultCards?.[0]?.messageId ??
+  null;
 
 /** The Undo button on a note (the `renderChatMessageHTML` hook). */
 export function renderUndo(message, html) {
+  if (
+    message.flags?.spycraft2?.resultUndone &&
+    message.isContentVisible !== false &&
+    (!message.blind || game.user?.isGM)
+  ) {
+    const content = html.querySelector(".message-content");
+    if (content && !content.querySelector(".sc2-undone-result")) {
+      const notice = document.createElement("p");
+      notice.className = "spycraft2 hint sc2-undone-result";
+      notice.setAttribute("role", "status");
+      notice.textContent = loc`Save effects undone. The original roll remains for reference.`;
+      content.prepend(notice);
+    }
+  }
   const record = message.flags?.spycraft2?.undo;
   if (!record || !(message.isAuthor || (game.user?.isGM && !message.author?.isGM))) return;
   const row = document.createElement("div");

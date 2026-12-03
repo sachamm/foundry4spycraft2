@@ -17,6 +17,7 @@ import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
+import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "./chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
@@ -56,15 +57,21 @@ import {
   confirmUnresolvedFinish,
   runChatAction
 } from "../apps/chat-action-feedback.mjs";
-import { targetResponseControls } from "../apps/target-response.mjs";
+import { targetResponseControls, closedDamageTarget } from "../apps/target-response.mjs";
 import { damageHitCount } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
 
 /** The viewer rolled this check (or is the GC) and it carries a result. */
 const ownsResult = ({ message, check, user }) => Number.isFinite(check.rawTotal) && (message.isAuthor || user.isGM);
 /** Damage that has been applied is settled: boosting or confirming it any further would change nothing. */
-const settledDamage = check => check.checkKind === "damage" && appliedDamageEntries(check).length > 0;
-const open = ctx => ownsResult(ctx) && !ctx.check.resolved && !ctx.check.npcDefensePending && !settledDamage(ctx.check);
+const settledDamage = check =>
+  check.checkKind === "damage" && (appliedDamageEntries(check).length > 0 || !!check.coverDamageFrozen);
+const open = ctx =>
+  ownsResult(ctx) &&
+  !ctx.check.resolved &&
+  !ctx.check.npcDefensePending &&
+  !settledDamage(ctx.check) &&
+  !closedDamageTarget(ctx.check);
 const resolved = ctx => ownsResult(ctx) && !!ctx.check.resolved && !ctx.check.npcDefensePending;
 const card = (label, run, emphasis) => [{ label, run, placement: "card", ...(emphasis ? { emphasis } : {}) }];
 const content = (label, run) => [{ label, run, placement: "content" }];
@@ -242,6 +249,7 @@ const damageStarted = message =>
 
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
+  if (actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
   if (check.criticalDeclined && !check.errorConfirmed) return null;
@@ -267,8 +275,16 @@ core("criticalControl", 9130, ctx => {
   const controls = card(
     label,
     () => actor.activateCritical(message),
-    check.threatConfirmed && check.checkKind === "attack" ? "primary" : undefined
+    check.checkKind === "attack" ? "primary" : undefined
   );
+  const funding = criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
+    message,
+    periods: actor.usagePeriods
+  });
+  if (funding) {
+    controls[0].disabled = funding;
+    delete controls[0].emphasis;
+  }
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))
     controls.push({
@@ -388,7 +404,15 @@ const coverReviewOpen = check => {
 
 core("finishControl", 9180, ctx => {
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
-  if (!open(ctx) || awaitingAttackResolution(ctx.check) || coverReviewOpen(ctx.check)) return null;
+  if (
+    !ownsResult(ctx) ||
+    ctx.check.resolved ||
+    ctx.check.npcDefensePending ||
+    (ctx.check.checkKind === "damage" && appliedDamageEntries(ctx.check).length) ||
+    awaitingAttackResolution(ctx.check) ||
+    coverReviewOpen(ctx.check)
+  )
+    return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
@@ -403,7 +427,8 @@ core("finishControl", 9180, ctx => {
       check.checkKind === "attack" &&
       check.attackResolution?.hit === true &&
       // Only work still open counts: once damage has started, a critical can no longer be activated.
-      hitsLeft > 0;
+      hitsLeft > 0 &&
+      !closedDamageTarget(ctx.check);
   const [control] = card(
     "Finish",
     async () => {
@@ -433,7 +458,7 @@ core("finishControl", 9180, ctx => {
     return [
       {
         ...control,
-        label: loc`Settle the save`,
+        label: loc`Confirm save`,
         labelKey: "SPYCRAFT.RollControl.settleSave",
         emphasis: "primary",
         hint: loc`Confirm whether the save passed, then close this card`
@@ -517,6 +542,31 @@ export const byEmphasis = controls =>
     )
     .map(entry => entry.control);
 
+/** The viewer's next available step, using the same controls as the rendered card. No document writes. */
+export function primaryCardStep(message, user = globalThis.game?.user) {
+  const check = message?.flags?.spycraft2;
+  if (
+    !user ||
+    !check?.actorUuid ||
+    !check.checkKind ||
+    check.superseded ||
+    closedDamageTarget(check) ||
+    message.visible === false ||
+    message.isContentVisible === false ||
+    (check.secretFromPlayer && !user.isGM)
+  )
+    return null;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  const response = targetResponseControls({ message, check, user });
+  const own = actor?.isOwner
+    ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
+    : [];
+  const control = byEmphasis([...response, ...own]).find(
+    control => control.emphasis === "primary" && !control.disabled
+  );
+  return control ? localizedLabel(control) : null;
+}
+
 function row(controls) {
   const element = document.createElement("div");
   element.className = "spycraft2 roll-controls";
@@ -570,8 +620,8 @@ export function renderCheckControls(message, html) {
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
   if (response.length) html.append(row(response.map(control => ({ ...control, placement: "card" }))));
+  renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
   if (!actor?.isOwner) return;
-  renderCheckGuidance(message, check, html, game.user);
   const controls = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind });
   const inContent = controls.filter(c => c.placement === "content");
   const onCard = controls.filter(c => c.placement === "card");

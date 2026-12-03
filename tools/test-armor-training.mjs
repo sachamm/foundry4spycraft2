@@ -297,3 +297,28 @@ test("all 44 source armor entries retain base statistics while every typed body 
     assert.equal(r.applies, source.armorSlot === "body" && ["P", "M", "F"].includes(source.armorType), source.name);
   }
 });
+
+test("Weapon Focus choices use paid or granted training and exclude Unarmed and unpaid selections", async () => {
+  const { weaponFocusOptions } = await import("../module/rules/feats.mjs");
+  const system = {
+    proficiencies: { rifle: { proficient: true }, shotgun: { proficient: true } },
+    proficiencyTotals: {
+      rifle: { proficient: false },
+      shotgun: { proficient: true },
+      handgun: { proficient: true },
+      unarmed: { proficient: true }
+    }
+  };
+  assert.deepEqual(Object.keys(weaponFocusOptions(system, cfg)), ["handgun", "shotgun"]);
+});
+
+test("pending feat choices point to the exact embedded item field", () => {
+  const feat = {
+    id: "pending-choice",
+    name: "Armor Basics",
+    type: "feat",
+    system: { tree: "basicCombat", granted: true }
+  };
+  const system = calculate([feat]);
+  assert.ok(system.todo.some(task => task.field === "item:pending-choice:system.choice"));
+});

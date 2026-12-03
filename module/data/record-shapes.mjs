@@ -998,6 +998,21 @@ export const RECORD_SHAPES = {
       used: "number|string"
     }
   },
+  manualUseDefinitions: [
+    {
+      id: "string",
+      name: "string",
+      source: "string",
+      itemId: "string",
+      scope: "string",
+      limit: "number",
+      cost: "number",
+      period: "string",
+      configuredBy: "string",
+      configuredAt: "number"
+    }
+  ],
+  manualUsePeriods: { "*": "string" },
   safeHouses: {
     "*": {
       at: "number",

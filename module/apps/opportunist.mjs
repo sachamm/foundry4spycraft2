@@ -25,8 +25,8 @@ export async function takeOpportunist(actor, options = {}) {
           agreed: true,
           label: loc`The GC confirms another opponent just became stunned or fell below 0 wound points`
         },
-        { check: "sightConfirmed", label: loc`You and this opponent both have line of sight to them` },
-        { check: "immediateConfirmed", label: loc`This attack follows at once` }
+        { check: "sightConfirmed", required: true, label: loc`You and this opponent both have line of sight to them` },
+        { check: "immediateConfirmed", required: true, label: loc`This attack follows at once` }
       ]
     });
     if (!input) return null;

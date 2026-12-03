@@ -1,6 +1,8 @@
 import { installUndo } from "./module/apps/undo.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
 import { installTokenNumbers } from "./module/apps/token-labels.mjs";
+import { installTokenMovement } from "./module/apps/token-movement.mjs";
+import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
 import { renderOpenSheet } from "./module/services/refresh.mjs";
@@ -30,7 +32,8 @@ import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs"
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
-import { renderCheckControls } from "./module/rolls/chat-controls.mjs";
+import { installAnnouncements } from "./module/announcements.mjs";
+import { renderCheckControls, primaryCardStep } from "./module/rolls/chat-controls.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
 import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
 import {
@@ -253,7 +256,7 @@ Hooks.once("init", () => {
   installCharacterOwnership();
   installTokenLinks();
   installTurnCue();
-  installPendingCardCue();
+  installPendingCardCue({ primaryStep: primaryCardStep });
   installCoverLabelRefresh();
   // A tooltip whose control was redrawn or closed would stay on screen over other controls: it goes with it.
   for (const hook of ["closeApplicationV2", "renderApplicationV2"])
@@ -264,7 +267,7 @@ Hooks.once("init", () => {
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();
-  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass);
+  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass, { canAdvance: nextTurnAllowed });
   installFluidInitiativeHooks();
   installGCRulingMenu();
   installLateInitiative();
@@ -273,9 +276,11 @@ Hooks.once("init", () => {
   installInitiativeBoost();
   installIdentitySpeaker();
   installTokenNumbers();
+  installTokenMovement();
   installNpcImport();
   installCheckRequests();
   installTargetNotices();
+  installAnnouncements();
   CONFIG.Combatant.documentClass = shakenCombatantClass(CONFIG.Combatant.documentClass);
   installShakenInitiativeHooks();
   installCombatStanceHooks();
@@ -453,7 +458,11 @@ Hooks.on("updateCombat", (combat, changed) => {
 Hooks.on("updateCombatant", (combatant, changed) => {
   if (["initiative", "actorId", "tokenId", "sceneId", "group"].some(key => Object.hasOwn(changed, key)))
     refreshCombatActorData(combatActors(combatant.parent));
-  else game.spycraft2?.gc?.console?.render(false);
+  else {
+    if (changed.flags?.spycraft2?.actions || Object.hasOwn(changed, "flags.spycraft2.actions"))
+      renderOpenSheet(combatant.actor);
+    game.spycraft2?.gc?.console?.render(false);
+  }
 });
 Hooks.on("createCombatant", combatant => refreshCombatActorData(combatActors(combatant.parent)));
 Hooks.on("deleteCombatant", combatant =>
@@ -470,6 +479,13 @@ function refreshFortuneRecipients(source) {
 }
 Hooks.on("updateActor", (actor, changed, options) => {
   if (options?.spycraft2Migration) return;
+  if (
+    (changed.system || Object.keys(changed).some(key => key.startsWith("system."))) &&
+    primaryWriterFor(actor)?.id === game.user?.id
+  )
+    actor
+      .refreshCurrentFeatAcquisitions?.()
+      .catch(error => console.warn("Field Agent's Handbook | Feat eligibility refresh failed", error));
   if (changed.system?.progression || Object.hasOwn(changed, "system.progression")) refreshFortuneRecipients(actor);
 });
 Hooks.on("deleteActor", refreshFortuneRecipients);
@@ -477,6 +493,10 @@ for (const event of ["createItem", "updateItem", "deleteItem"])
   Hooks.on(event, (item, ...rest) => {
     // A migration writes many items at once and changes no class levels a teammate reads.
     if (rest.some(arg => arg?.spycraft2Migration)) return;
+    if (item.parent?.documentName === "Actor" && primaryWriterFor(item.parent)?.id === game.user?.id)
+      item.parent
+        .refreshCurrentFeatAcquisitions?.()
+        .catch(error => console.warn("Field Agent's Handbook | Feat eligibility refresh failed", error));
     if (item.type === "class" && item.parent?.documentName === "Actor") refreshFortuneRecipients(item.parent);
   });
 

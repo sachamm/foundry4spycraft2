@@ -11,6 +11,249 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+test("Next setup keeps its height for long choices and exposes the full clipped label", async ({ page }) => {
+  await page.setContent(
+    `<style>${css}</style><div class="spycraft2 sheet agent"><div class="sc2-next-setup" style="width:240px"><span>Next setup step</span><button>Fix Dexterity</button></div></div>`
+  );
+  const button = page.getByRole("button");
+  const before = (await button.boundingBox()).height;
+  const label =
+    "Review this feat's required weapon choice and the prerequisites for the newest level before completing the character's remaining setup choices.";
+  await button.evaluate((el, text) => (el.textContent = text), label);
+  await page.evaluate(async url => {
+    const { enhanceAgentSheet } = await import(url);
+    enhanceAgentSheet(document.querySelector(".spycraft2"), { editMode: true }, {});
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  expect((await button.boundingBox()).height).toBe(before);
+  await expect(button).toHaveAttribute("data-tooltip", label);
+  await expect(button).toHaveAccessibleName(label);
+});
+
+test("a setup jump centers its field inside the scrolling pane", async ({ page }) => {
+  await page.setContent(
+    `<section data-tab="skills" style="height:200px;overflow:auto"><div style="height:600px"></div><label>Skill points<input name="skillpts.test" value="2"></label><div style="height:300px"></div></section>`
+  );
+  await page.evaluate(async url => {
+    const { focusSetupTask } = await import(url);
+    focusSetupTask(document.body, { tab: "skills", field: "skillpts.test" });
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  const input = page.getByLabel("Skill points"),
+    pane = page.locator("section");
+  await expect(input).toBeFocused();
+  const fieldBox = await input.boundingBox(),
+    paneBox = await pane.boundingBox();
+  expect(Math.abs(fieldBox.y + fieldBox.height / 2 - paneBox.y - paneBox.height / 2)).toBeLessThan(4);
+});
+
+test("Play rail fits condition and non-lethal meters in 634px without splitting their values", async ({ page }) => {
+  const context = {
+    editable: true,
+    editMode: false,
+    actor: { name: "Rail Agent" },
+    system: {
+      codename: "ALPHA",
+      level: 1,
+      xp: 0,
+      vitality: { value: 10, max: 10 },
+      wounds: { value: 10, max: 10 },
+      speed: 30,
+      defense: { total: 12 },
+      initiative: { total: 3 },
+      actionDice: { die: 4, value: 2 }
+    },
+    talent: { id: "talent", name: "Fit" },
+    specialty: { id: "specialty", name: "Hunter" },
+    xpNext: 1000,
+    setupGuide: { count: 1, next: { text: "Review a build choice", tab: "feats", order: 42 } },
+    warnings: ["One build warning"],
+    playLabels: { nextSetup: "Next setup step" },
+    activeConditions: ["Fatigued"],
+    conditionStamps: [
+      {
+        label: "Fatigued",
+        condition: "fatigued",
+        clearLabel: "Clear Fatigued",
+        tip: "Fatigue penalties affect Strength and Dexterity."
+      }
+    ],
+    damageReduction: {
+      tip: "No damage reduction",
+      byAttack: { meleeWeapon: 0, unarmed: 0, hurledWeapon: 0, rangedWeapon: 0, other: 0 }
+    },
+    nonLethalMeters: [
+      {
+        label: "Stress",
+        total: 2,
+        threshold: 16,
+        action: "checkAccumulatedDamage",
+        tooltip: "Check stress thresholds"
+      },
+      {
+        label: "Subdual",
+        total: 4,
+        threshold: 13,
+        action: "checkAccumulatedDamage",
+        tooltip: "Check subdual thresholds"
+      }
+    ],
+    flatFootedDefense: 10,
+    defenseBoost: { available: true },
+    saves: ["fort", "ref", "will"].map(key => ({
+      key,
+      label: { fort: "Fortitude", ref: "Reflex", will: "Will" }[key],
+      total: 2
+    })),
+    actionDicePips: [true, true, false]
+  };
+  const rail = createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", context, {
+    root: context
+  });
+  await page.setContent(
+    `<style>*{box-sizing:border-box}body{margin:0}.application{width:860px;height:716px;display:flex;flex-direction:column}.window-header{height:40px;flex:0 0 40px}.window-content{flex:1;min-height:0;padding:10px}button{font:inherit}${css}</style><div class="application spycraft2 sheet actor agent play-mode"><header class="window-header">Agent</header><form class="window-content">${rail}<nav class="sheet-tabs">Play</nav><section class="tab active">Actions</section></form></div>`
+  );
+  const sidebar = page.locator(".sheet-rail");
+  const size = await sidebar.evaluate(el => ({ height: el.clientHeight, scroll: el.scrollHeight }));
+  expect(size.height).toBe(634);
+  expect(size.scroll).toBeLessThanOrEqual(size.height + 1);
+  await expect(sidebar.locator(".sc2-next-setup")).toBeHidden();
+  await expect(sidebar.locator(".rail-conditions .sc2-stamp")).toHaveAttribute(
+    "data-tooltip",
+    /Strength and Dexterity/
+  );
+  for (const value of await sidebar.locator(".sc2-meter-value").all())
+    expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+});
+
+for (const theme of ["light", "dark"])
+  test(`weapon Aim buttons identify their own cost and weapon by keyboard in ${theme}`, async ({ page }) => {
+    const rows = ["trained", "untrained"].map(id => ({
+      item: { id, name: `${id} rifle`, system: { damage: "1d6" } },
+      attack: { total: 3 },
+      aim: {
+        id,
+        label: `Aim (${id === "trained" ? "half" : "full"} action)`,
+        ariaLabel: `Aim with ${id} rifle (${id === "trained" ? "half" : "full"} action)`
+      }
+    }));
+    const env = createEnvironment();
+    const markup = rows.map(row => env.render("systems/spycraft2/templates/actor/parts/weapon-row.hbs", row)).join("");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setContent(
+      `<body class="theme-${theme}"><style>${css}</style><form class="spycraft2 sheet agent"><ul class="dashboard-weapons">${markup}</ul></form>`
+    );
+    await page.evaluate(() =>
+      document.addEventListener("click", event => {
+        const button = event.target.closest('[data-action="takeAim"]');
+        if (button) window.aimWeapon = button.dataset.itemId;
+      })
+    );
+    for (const id of ["trained", "untrained"]) {
+      const button = page.getByRole("button", { name: `Aim with ${id} rifle`, exact: false });
+      await expect(button).toBeVisible();
+      await button.focus();
+      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.aimWeapon)).toBe(id);
+      const rect = await button.boundingBox();
+      expect(rect.x + rect.width).toBeLessThanOrEqual(1280);
+    }
+  });
+
+for (const template of ["agent-gear", "parts/weapon-row"])
+  test(`Trained Only ${template} attack stays focusable with a reason and leaves damage available`, async ({
+    page
+  }) => {
+    const { trainedOnlyAttackReason } = await import("../../module/rules/trained-only.mjs");
+    const row = {
+      item: { id: "trained-only", name: "Trained Only weapon", system: { damage: "1d6" } },
+      attack: { trained: false, total: -2 },
+      untrained: true,
+      attackUnavailable: trainedOnlyAttackReason(),
+      trainingRequiredLabel: "Training required"
+    };
+    const markup = createEnvironment().render(
+      `systems/spycraft2/templates/actor/${template}.hbs`,
+      template === "agent-gear" ? { weapons: [row], system: {} } : row
+    );
+    await page.setContent(`<style>${css}</style><form class="spycraft2 sheet agent">${markup}</form>`);
+    const attack = page.locator('[data-action="rollAttack"]');
+    await expect(attack).toHaveAttribute("aria-disabled", "true");
+    await expect(attack).toHaveAttribute(
+      "aria-description",
+      /train this weapon’s operating proficiency.*printed p.302/
+    );
+    await attack.focus();
+    await expect(attack).toBeFocused();
+    await expect(page.getByText("Training required", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-action="rollDamage"]')).toBeEnabled();
+  });
+
+test("Called Shot coverage follows a known target and preserves manual declarations for unknown targets", async ({
+  page
+}) => {
+  await page.setContent(`<form><select name="targetActorUuid"><option value="full">Guard</option><option value="none">Unarmored</option><option value="manual">Manual</option></select>
+    <label>Called Shot<select name="calledShot"><option value="">No Called Shot</option><option value="none">None</option><option value="partial">Partial</option><option value="full">Full</option></select></label>
+    <label><input type="checkbox" name="calledShotHelmet" />Helmet</label></form>`);
+  await page.addScriptTag({
+    type: "module",
+    content: `import { linkCalledShotArmor } from ${JSON.stringify(uiModuleUrl("module/apps/attack-dialog-ux.mjs"))}; window.linkCalledShotArmor = linkCalledShotArmor;`
+  });
+  await page.waitForFunction(() => typeof window.linkCalledShotArmor === "function");
+  await page.evaluate(() =>
+    window.linkCalledShotArmor(document.querySelector("form"), id =>
+      id === "manual" ? null : { armor: id, helmet: id === "full" }
+    )
+  );
+  await page.locator('[name="calledShot"]').selectOption("partial");
+  await expect(page.locator('[name="calledShot"]')).toHaveValue("full");
+  await expect(page.locator('[name="calledShotHelmet"]')).toBeChecked();
+  await expect(page.locator("[data-called-shot-armor]")).toBeVisible();
+  await page.locator('[name="targetActorUuid"]').selectOption("none");
+  await expect(page.locator('[name="calledShot"]')).toHaveValue("none");
+  await expect(page.locator('[name="calledShotHelmet"]')).not.toBeChecked();
+  await page.locator('[name="targetActorUuid"]').selectOption("manual");
+  await page.locator('[name="calledShot"]').selectOption("partial");
+  await expect(page.locator('[name="calledShot"]')).toHaveValue("partial");
+  await expect(page.locator("[data-called-shot-armor]")).toBeHidden();
+});
+
+for (const theme of ["light", "dark"])
+  test(`condition stamps name their clear action and work by keyboard in ${theme}`, async ({ page }) => {
+    const { conditionStamps } = await import("../../module/sheets/agent-ux.mjs");
+    const system = { conditionContext: { nauseated: true, crouched: true, prone: true } };
+    const render = editable =>
+      createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", {
+        actor: { name: "Agent" },
+        system,
+        editable,
+        activeConditions: ["Nauseated", "Crouched", "Prone"],
+        conditionStamps: conditionStamps(system)
+      });
+    await page.setContent(
+      `<body class="theme-${theme}"><style>${css}</style><form class="spycraft2">${render(true)}</form>`
+    );
+    await page.evaluate(() => {
+      window.cleared = [];
+      document.addEventListener("click", event => {
+        const button = event.target.closest('[data-action="clearConditionStamp"]');
+        if (button) {
+          window.cleared.push(button.dataset.condition);
+          button.remove();
+        }
+      });
+    });
+    const nausea = page.getByRole("button", { name: "Clear Nauseated", exact: true });
+    expect((await nausea.boundingBox()).height).toBeGreaterThanOrEqual(24);
+    await nausea.focus();
+    await page.keyboard.press("Enter");
+    await expect(nausea).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear Prone", exact: true }).focus();
+    await page.keyboard.press("Space");
+    expect(await page.evaluate(() => window.cleared)).toEqual(["nauseated", "prone"]);
+    await page.setContent(`<form class="spycraft2">${render(false)}</form>`);
+    await expect(page.locator('[data-action="clearConditionStamp"]')).toHaveCount(0);
+    await expect(page.locator(".rail-conditions .sc2-stamp")).toHaveCount(3);
+  });
+
 for (const theme of ["light", "dark"])
   test(`the Athletics grapple section remains visible for ordinary grapplers and other Athletics uses in ${theme}`, async ({
     page
@@ -42,10 +285,15 @@ const i18n = readFileSync(new URL("../../module/i18n.mjs", import.meta.url), "ut
 const inline = source =>
   source
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
+    .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
+    .replace('"../rules/references.mjs"', JSON.stringify(uiModuleUrl("module/rules/references.mjs")))
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
-    .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
-    .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")));
+    .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
+    .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
+    .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")))
+    .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")))
+    .replace('"../rules/condition-stamps.mjs"', JSON.stringify(uiModuleUrl("module/rules/condition-stamps.mjs")));
 
 async function load(page, source, name) {
   await page.addScriptTag({ type: "module", content: `${inline(source)}\nwindow.${name}=${name};` });
@@ -153,6 +401,48 @@ test("combat disclosures retain independent open states across a complete sheet 
   await expect(page.getByRole("button", { name: "Disarm", exact: true })).toBeHidden();
   await page.getByText("GC review", { exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.preferences._open["combat-review"])).toBe(false);
+});
+
+test("build-table Tab visits base scores down the column before Misc and leaves the table", async ({ page }) => {
+  await page.setContent(`<button id="before">Before</button><div class="agent"><table class="abilities"><tbody>
+    <tr><td><input name="system.abilities.str.base" value="10" /></td><td><input name="system.abilities.str.misc" value="0" /></td></tr>
+    <tr><td><input name="system.abilities.dex.base" value="12" /></td><td><input name="system.abilities.dex.misc" value="0" /></td></tr>
+  </tbody></table></div><button id="after">After</button>`);
+  await load(page, sheetUX, "enhanceAgentSheet");
+  await page.evaluate(() => window.enhanceAgentSheet(document.querySelector(".agent"), { editMode: true }, {}));
+  await page.locator('[name="system.abilities.str.base"]').focus();
+  for (const name of ["system.abilities.dex.base", "system.abilities.str.misc", "system.abilities.dex.misc"]) {
+    await page.keyboard.press("Tab");
+    await expect(page.locator(`[name="${name}"]`)).toBeFocused();
+  }
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#after")).toBeFocused();
+  await page.locator('[name="system.abilities.str.base"]').focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator("#before")).toBeFocused();
+});
+
+test("Profession and flexible focus setup land in their own lists", async ({ page }) => {
+  await page.setContent(`<div class="agent"><section data-tab="training">
+    <input type="checkbox" data-action="toggleFocus" data-skill="cultures" />
+    <textarea name="professionText"></textarea><textarea name="fortesText"></textarea>
+    <button type="button" data-action="addRow" data-list="skillFortes">Add forte</button>
+  </section></div>`);
+  await load(page, sheetUX, "focusSetupTask");
+  for (const [field, name] of [
+    ["focus:profession", "professionText"],
+    ["focus:generic", "fortesText"]
+  ]) {
+    await page.evaluate(
+      field => window.focusSetupTask(document.querySelector(".agent"), { tab: "training", field }),
+      field
+    );
+    await expect(page.locator(`[name="${name}"]`)).toBeFocused();
+  }
+  await page.evaluate(() =>
+    window.focusSetupTask(document.querySelector(".agent"), { tab: "training", field: "forte:drive:Standard" })
+  );
+  await expect(page.getByRole("button", { name: "Add forte" })).toBeFocused();
 });
 
 test("setup navigation opens the correct collapsed controls without focusing the skill search or changing resources", async ({
@@ -358,6 +648,53 @@ test("pinned tools are copied to the top of Play, and pin mode chooses instead o
   await expect(pinned).toBeHidden();
 });
 
+test("setup badges reserve their space so fixing a step cannot move the tabs below", async ({ page }) => {
+  const env = createEnvironment();
+  const steps = [
+    "Attributes",
+    "Origin",
+    "Classes",
+    "Skills",
+    "Feats",
+    "Interests",
+    "Subplot",
+    "Derived",
+    "Description",
+    "Gear"
+  ].map((label, index) => ({ label, number: index + 1, tab: "main", done: true }));
+  const render = changed =>
+    env.render("systems/spycraft2/templates/actor/agent-track.hbs", {
+      editMode: true,
+      track: {
+        ready: !changed,
+        steps: steps.map((step, index) => ({
+          ...step,
+          ...(changed && index === 3
+            ? { count: 6, error: true, overLabel: "6 points over", badgeLabel: "Over 6" }
+            : {}),
+          ...(changed && index === 1 ? { count: 2, start: true } : {})
+        }))
+      }
+    });
+  for (const width of [960, 760]) {
+    await page.setContent(
+      `<style>${css}</style><div class="spycraft2 sheet agent theme-dark" style="width:${width}px"><div class="window-content">${render(false)}<button class="tab-target">Skills tab</button></div></div>`
+    );
+    const before = await page.locator(".tab-target").boundingBox();
+    const tileBefore = await page.locator(".track-button").first().boundingBox();
+    await page.locator(".creation-track").evaluate((nav, html) => {
+      nav.outerHTML = html;
+    }, render(true));
+    const after = await page.locator(".tab-target").boundingBox();
+    const tileAfter = await page.locator(".track-button").first().boundingBox();
+    expect(after.y).toBeCloseTo(before.y, 2);
+    expect(tileAfter.height).toBeCloseTo(tileBefore.height, 2);
+    const badge = await page.locator(".track-over").boundingBox();
+    const tile = await page.locator(".track-step.over .track-button").boundingBox();
+    expect(badge.y + badge.height).toBeLessThanOrEqual(tile.y + tile.height);
+  }
+});
+
 test("the creation track counts reminders per step and marks only the first waiting step as the start", async ({
   page
 }) => {
@@ -419,4 +756,119 @@ test("focus a redraw takes away lands on the same control in the new drawing, ne
       `<li data-item-id="a"><button data-action="reload">Reload</button></li><li data-item-id="b"><button data-action="reload">Reload</button></li>`;
   });
   await expect(page.locator('#sheet [data-item-id="b"] button')).toBeFocused();
+});
+
+test("attribute and rank errors mark their fields, speak once and clear after correction", async ({ page }) => {
+  await page.setContent(
+    '<div class="spycraft2 agent"><input name="system.abilities.str.base" /><input name="skillpts.athletics" /></div>'
+  );
+  await page.evaluate(async url => {
+    const { enhanceAgentSheet } = await import(url);
+    window.validateSheet = enhanceAgentSheet;
+    window.validationState = {};
+    window.validationContext = {
+      editMode: true,
+      skillLevel: 1,
+      system: {
+        todo: [{ order: 9, error: true, text: "Attribute budget exceeded." }],
+        skillPurchaseIssues: [{ level: 1, skill: "athletics", message: "Athletics exceeds its rank limit." }]
+      }
+    };
+    enhanceAgentSheet(document.querySelector(".agent"), window.validationContext, window.validationState);
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  await expect(page.locator('[name="system.abilities.str.base"]')).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator('[name="skillpts.athletics"]')).toHaveAttribute(
+    "aria-description",
+    "Athletics exceeds its rank limit."
+  );
+  await expect(page.locator("#sc2-announcements")).toContainText("Attribute budget exceeded.");
+  await page.evaluate(() => {
+    window.validationContext.system = { todo: [], skillPurchaseIssues: [] };
+    window.validateSheet(document.querySelector(".agent"), window.validationContext, window.validationState);
+  });
+  await expect(page.locator('[name="skillpts.athletics"]')).not.toHaveAttribute("aria-invalid");
+});
+
+test("a range refusal marks the number and speaks its reason, then accepts a corrected value", async ({ page }) => {
+  await page.setContent(
+    '<div class="spycraft2"><label>Wealth <input type="number" name="wealth" min="0" max="10" value="2" /></label><button>Next</button></div>'
+  );
+  await page.evaluate(async url => {
+    const { installNumberFieldHooks } = await import(url);
+    installNumberFieldHooks();
+  }, uiModuleUrl("module/apps/number-fields.mjs"));
+  const field = page.locator("[name=wealth]");
+  await field.fill("12");
+  await field.press("Tab");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#sc2-announcements")).toContainText("12 is outside 0 to 10");
+  await field.fill("3");
+  await field.press("Tab");
+  await expect(field).not.toHaveAttribute("aria-invalid");
+});
+
+test("a pointer opener supersedes an older card even when the press never focuses its button", async ({ page }) => {
+  await page.setContent(
+    '<div data-message-id="older"><button data-action="resolve">Older Resolve</button></div><div data-message-id="current"><button data-action="resolve">Current Resolve</button></div>'
+  );
+  await page.evaluate(async url => {
+    const hooks = new Map();
+    window.Hooks = {
+      on: (name, callback) => {
+        const list = hooks.get(name) ?? [];
+        list.push(callback);
+        hooks.set(name, list);
+      }
+    };
+    window.fireFocusHook = (name, ...args) => hooks.get(name)?.forEach(callback => callback(...args));
+    const { installFocusReturn } = await import(url);
+    installFocusReturn();
+    document.querySelector('[data-message-id="older"] button').focus();
+    const opener = document.querySelector('[data-message-id="current"] button');
+    opener.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document.body.insertAdjacentHTML("beforeend", "<dialog open><input /></dialog>");
+    window.focusDialog = {};
+    window.fireFocusHook("renderDialogV2", window.focusDialog, null, null, {});
+    document.querySelector("dialog input").focus();
+    document.querySelector("dialog").remove();
+    document.querySelector('[data-message-id="current"]').innerHTML =
+      '<button data-action="resolve">Current Resolve</button>';
+    window.fireFocusHook("closeDialogV2", window.focusDialog);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByRole("button", { name: "Current Resolve", exact: true })).toBeFocused();
+});
+
+test("repeated Next skills visits another eligible field when the previous class skill stays at zero", async ({
+  page
+}) => {
+  await page.setContent(
+    '<div class="agent"><section data-tab="skills"><table><tbody><tr class="class-at-level"><td><input name="skillpts.athletics" value="0" /></td></tr><tr><td><input name="skillpts.bluff" value="0" /></td></tr></tbody></table></section></div>'
+  );
+  await page.evaluate(async url => {
+    const { focusSetupTask } = await import(url);
+    window.nextSkill = () => focusSetupTask(document.querySelector(".agent"), { tab: "skills", skillLevel: 1 });
+    window.nextSkill();
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  await expect(page.locator('[name="skillpts.athletics"]')).toBeFocused();
+  await page.evaluate(() => window.nextSkill());
+  await expect(page.locator('[name="skillpts.bluff"]')).toBeFocused();
+  await expect(page.locator('[name="skillpts.athletics"]')).toHaveValue("0");
+});
+
+test("closing a condition question restores its replaced summary after Foundry focuses window content", async ({
+  page
+}) => {
+  await page.setContent(
+    '<div class="application" id="actor"><section class="window-content" tabindex="-1"><details open><summary>Condition reference</summary><p>Rules notes</p></details></section></div>'
+  );
+  await page.evaluate(async url => {
+    const { describe, restore } = await import(url);
+    const prior = document.querySelector("summary"),
+      record = describe(prior),
+      content = document.querySelector(".window-content");
+    content.innerHTML = "<details open><summary>Condition reference</summary><p>Updated notes</p></details>";
+    content.focus();
+    restore(record, document);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByText("Condition reference", { exact: true })).toBeFocused();
 });

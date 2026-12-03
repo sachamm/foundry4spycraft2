@@ -127,6 +127,7 @@ export async function nonLethalDamage(target, kind, amount, facts) {
       dc: plan.dc,
       label: kind === "stress" ? loc`Stress damage` : loc`Subdual damage`,
       damageKind: kind,
+      ...(typedDamageType === "electrical" ? { typedDamageType, electricalDamage: plan.net } : {}),
       ...(kind === "stress" ? { stressTier: plan.tier } : {}),
       failureOutcome: plan.failureOutcome,
       eventId: foundry.utils.randomID(),

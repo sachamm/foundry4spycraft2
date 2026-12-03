@@ -11,6 +11,10 @@ The **Sample Level-1 Agents** compendium contains 16 fully built agents covering
 
 The built-in **Operation Glass Wake** Adventure compendium prepares a first session for four level-1 agents: three staged encounters, four pregens, five NPCs, private GM notes, a player briefing and a mission-setup macro. Open **Compendium Packs → The Field Agent's Handbook → Operation Glass Wake**, open the adventure and choose **Import Adventure**. Then read **Start Here — Import and Mission Setup** in the imported GM journal. The macro asks before preparing an inactive TL 1 / Caliber II mission and refuses to replace an existing mission record; review and start it through GC Console, then initialize session resources. Import is optional and leaves the active scene unchanged. Reimporting can replace this adventure's previously imported documents after Foundry's overwrite prompt. No separate add-on module is needed.
 
+## Token movement
+
+During combat, ordinary token drags and arrow steps share the character’s current Speed allowance. Beginning each additional Standard Move marks one half action. The drag ruler shows total counted feet and move actions: green through the first Speed allowance, yellow beyond it. Terrain costs use Foundry’s measurement. Choose **Free / forced (no action)** in the token’s movement actions for a forced reposition, a bonus step, or movement already paid for by another action (such as Run or Total Defense). Scripted position updates do not declare a Standard Move. The GC can correct action marks in the turn controls.
+
 ## Development setup
 
 Foundry loads systems from `{userData}/Data/systems/<id>`. Run this from the repository root to symlink this checkout there so edits show up after a reload:
@@ -62,7 +66,11 @@ kind and reduction source; armor penetration, critical hits and special damage h
 - **Shift-click** a weapon, save or skill to roll straight away with the choices you made last time for it. A player
   setting, *Roll without the dialog by default*, swaps plain click and Shift-click.
 - Roll dialogs remember your last choices for that weapon or skill for the rest of the session, and say how many were
-  carried over, with a **Reset** button. Targets, distances, Aim, Brace and anything the GC confirms always start blank.
+  carried over, with a **Reset** button. Distances, Brace and GC confirmations are entered for each roll.
+- **Aim** beside a readied ranged weapon uses that weapon's training to determine its action cost. A sole opponent
+  can be inferred without a map target. Active Aim selects its opponent in the attack dialog and applies to quick
+  Standard Attacks against that opponent. Shots do not consume Aim: it continues while the target stays within
+  5 ft. of its starting position (printed p.356). Refunding its action pip withdraws it.
 - Roll cards put the next step first as a highlighted button: **Spend 1 action die**, then **Resolve vs Defense** against
   the targeted token, then **Roll damage** (pre-filled from the attack), then **Apply** to the target or to each targeted
   token. The full dialogs stay one click away for anything unusual. **Finish** is a small button at the end.

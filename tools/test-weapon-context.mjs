@@ -2,6 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { weaponAttack, weaponDamage, weaponGrip } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { weaponErrorState, weaponUnavailable } from "../module/rules/weapon-use.mjs";
+
+test("critical-miss weapon states block attacks and expose the required recovery cost", () => {
+  for (const [errorState, cost] of [
+    ["dud", "half"],
+    ["jam", "full"],
+    ["drop", "half"],
+    ["stuck", "full"],
+    ["broken", null],
+    ["destroyed", null]
+  ]) {
+    const weapon = { ...blade, errorState };
+    assert.equal(weaponErrorState(weapon).cost, cost);
+    assert.ok(weaponUnavailable(weapon));
+    assert.equal(weaponAttack(system(), weapon, cfg).blocked, true, errorState);
+  }
+  assert.equal(weaponErrorState(blade), null);
+});
 const system = () => ({
   size: "Medium",
   bab: 3,

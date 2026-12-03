@@ -1,5 +1,6 @@
 import { buildSampleNpcs } from "./sample-npcs.mjs";
 import { buildSampleAgents } from "./sample-agents.mjs";
+import { commonItemCatalog } from "./common-items.mjs";
 import { buildGlassWake } from "./glass-wake.mjs";
 /**
  * Turns src/data/*.json into compendium documents and the generated rules modules, in memory.
@@ -22,6 +23,8 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export function buildPacks() {
   const generated = {};
   const read = f => JSON.parse(readFileSync(join(ROOT, "src/data", f), "utf8"));
+  generated["module/data/rule-references.mjs"] =
+    `// GENERATED from src/data/rule-references.json by tools/build-packs.mjs.\nexport const RULE_REFERENCES = ${JSON.stringify(read("rule-references.json"), null, 1)};\n`;
   const core = read("core.json");
   const npcRules = read("npcs.json");
   generated["module/rules/npc-tables.mjs"] =
@@ -58,6 +61,11 @@ export function buildPacks() {
     });
   }
   const gear = read("gear.json");
+  const commonCatalog = commonItemCatalog(
+    read("npc-common-items.json"),
+    { sourcePage: 213, items: read("sample-agents.json").commonSupplies },
+    read("common-items.json")
+  );
   const vehicles = read("vehicles.json");
   const upgrades = read("upgrades.json");
   const gearSummaries = read("gear-summaries.json").summaries;
@@ -1016,6 +1024,39 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     docs: [{ ...soundtrack, sounds: sounds.map(sound => sound._id), _stats: stats, embedded: { sounds } }]
   };
 
+  const commonFolder = folder("gear", "Common Items", packs.gear.folders.length);
+  packs.gear.folders.push(commonFolder);
+  for (const entry of commonCatalog) {
+    const collision = packs.gear.docs.some(doc => doc.name === entry.name);
+    const doc = item(
+      "gear",
+      collision ? `${entry.name} (Common Item)` : entry.name,
+      "gear",
+      "icons/svg/item-bag.svg",
+      {
+        description:
+          p(
+            entry.description ??
+              "An ordinary Common Item. The GC adjudicates its use; an individual component grants no kit bonus."
+          ) + p("Review the item's weight and availability for the campaign before play."),
+        source: `Common Item — Spycraft 2.0 p.${entry.sourcePage}`,
+        quantity: entry.bundleSize ?? 1,
+        bundleSize: entry.bundleSize ?? 1,
+        weight: entry.weight ?? 0,
+        year: entry.year ?? "",
+        caliber: 0,
+        common: true,
+        carried: true,
+        equipped: false,
+        reserve: false,
+        pick: "",
+        gearCategory: ""
+      },
+      commonFolder._id
+    );
+    doc.flags.spycraft2 = { commonItemId: entry.id, weightNeedsReview: entry.weight === undefined };
+    packs.gear.docs.push(doc);
+  }
   const iconData = read("compendium-icons.json");
   applyCompendiumIcons(packs, iconData);
 
@@ -1024,7 +1065,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     id,
     stats,
     skillKeys: new Set(core.skills.map(skill => skill.key)),
-    commonCatalog: read("npc-common-items.json").items,
+    commonCatalog,
     ammoCatalog: ammunition
   };
   const npcTemplates = read("npc-templates.json");
@@ -1037,7 +1078,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     id,
     stats,
     iconData,
-    commonCatalog: read("npc-common-items.json").items,
+    commonCatalog,
     ammoCatalog: ammunition
   });
   generated["module/data/sample-agent-companions.mjs"] =

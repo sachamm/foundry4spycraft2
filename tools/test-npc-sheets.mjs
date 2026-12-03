@@ -37,6 +37,7 @@ globalThis.foundry = {
 globalThis.CONFIG = { SPYCRAFT };
 const { SpycraftNpcSheet } = await import("../module/sheets/actor-sheet.mjs");
 const { NpcData } = await import("../module/data/actor.mjs");
+const { resourceStatus } = await import("../module/rules/limited-uses.mjs");
 const { damageSaveState } = await import("../module/apps/gc/npc-play.mjs");
 const make = () => ({
   npcProfile: { ...defaultNpcProfile(), enabled: true },
@@ -50,6 +51,24 @@ const make = () => ({
   saves: { fort: { base: 0 }, ref: { base: 0 }, will: { base: 0 } },
   defense: { bonus: 0 },
   initiative: { bonus: 0 }
+});
+
+test("NPC models retain their own counters and derive feat/quality uses using Threat Level starting dice", () => {
+  const model = Object.assign(new NpcData(), make(), { resourceUses: { quickDraw: { epoch: "combat:1", used: 1 } } });
+  model.npcProfile.qualities = [{ id: "feral", units: 1 }];
+  model.parent = {
+    items: [{ id: "quick", type: "feat", name: "Quick Draw", system: { tree: "basicCombat" } }],
+    flags: {},
+    statuses: new Set()
+  };
+  model.prepareDerivedData();
+  const spec = model.limitedUses.find(row => row.id === "quickDraw");
+  assert.equal(spec.limit, 2);
+  assert.equal(resourceStatus(spec, model.resourceUses, { round: "combat:1" }).remaining, 1);
+  assert.equal(model.actionDice.max, SPYCRAFT.tables.levels[7].actionDice);
+  assert.ok(model.limitedUses.some(row => row.id === "npcFeral"));
+  assert.ok(NpcData.defineSchema().resourceUses);
+  assert.ok(NpcData.defineSchema().manualUseDefinitions);
 });
 
 test("NPC conditions project fatigue scores, Speed, posture and Run from original values for every health model", () => {

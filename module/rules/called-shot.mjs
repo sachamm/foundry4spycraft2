@@ -10,6 +10,29 @@ import { loc } from "../i18n.mjs";
 export const CALLED_SHOT_ARMOR = Object.freeze({ none: 0, partial: 3, moderate: 6, full: 9 });
 export const CALLED_SHOT_COUNT = 5;
 
+/** Only selected, usable worn gear contributes; natural DR does not imply armor coverage. */
+export function calledShotTargetArmor(system) {
+  if (!system || !Object.hasOwn(system, "armor")) return null;
+  if (!system.armor) return { armor: "none", helmet: false };
+  const worn = system.armor,
+    types = { P: "partial", M: "moderate", F: "full" };
+  const body = worn.adjustments?.find(row => row.slot === "body");
+  const type = body?.type ?? body?.system?.armorType ?? worn.armorType;
+  if (type && !types[type]) return null;
+  return {
+    armor: types[type] ?? "none",
+    helmet: (worn.adjustments ?? []).some(row => row.slot === "helmet" || row.system?.sealed === true)
+  };
+}
+export function calledShotArmorConflict(check, targetUuid, system) {
+  const called = check?.attackContext?.calledShot;
+  if (!called || (called.verifiedArmor && check.attackContext.targetActorUuid === targetUuid)) return "";
+  const actual = calledShotTargetArmor(system);
+  return actual && (called.armor !== actual.armor || called.helmet !== actual.helmet)
+    ? loc`The Called Shot used different armor or helmet coverage from this target’s worn gear. Review the declaration and replace the attack before applying it.`
+    : "";
+}
+
 export function calledShotPlan(
   system,
   {
@@ -18,7 +41,8 @@ export function calledShotPlan(
     calledShotAdjacent = false,
     attackAction = "standard",
     ranged,
-    aimed
+    aimed,
+    targetArmor = null
   } = {}
 ) {
   if (!calledShot) return null;
@@ -28,6 +52,11 @@ export function calledShotPlan(
   if (ranged && aimed !== true) return { blocked: true, reason: loc`A ranged Called Shot needs an Aim action.` };
   if (!ranged && calledShotAdjacent !== true)
     return { blocked: true, reason: loc`A melee or unarmed Called Shot is made against an adjacent target.` };
+  if (targetArmor && (calledShot !== targetArmor.armor || calledShotHelmet !== targetArmor.helmet))
+    return {
+      blocked: true,
+      reason: loc`The Called Shot armor or helmet choice does not match the selected target’s worn gear. Review those choices before rolling.`
+    };
   const raw = CALLED_SHOT_ARMOR[calledShot] + (calledShotHelmet === true ? 1 : 0),
     reduction = system?.activeFeatNames?.includes("Sharpshooter Mastery") ? 3 : 0,
     penalty = Math.max(0, raw - reduction);
@@ -36,6 +65,7 @@ export function calledShotPlan(
     version: 1,
     armor: calledShot,
     helmet: calledShotHelmet === true,
+    ...(targetArmor ? { verifiedArmor: { ...targetArmor } } : {}),
     attackPenalty: -penalty,
     countCost: CALLED_SHOT_COUNT,
     note: loc`Called Shot: attack −${penalty}${reduction ? loc` (Sharpshooter Mastery takes 3 off)` : ""}; your Initiative Count drops by 5; a hit ignores all damage reduction from armor and other gear (p.355).`
@@ -73,6 +103,7 @@ rollPipeline.register({
       calledShotAdjacent: options.calledShotAdjacent === true,
       attackAction: stance?.attackAction ?? options.attackAction ?? "standard",
       ranged,
+      targetArmor: options.calledShotTargetArmor ?? null,
       aimed: stance?.aimed === true || (stance?.aimBonus ?? 0) > 0
     });
     if (!plan) return null;

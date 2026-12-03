@@ -182,11 +182,11 @@ export function checkFlavor(check) {
         )}: automatic success at the lowest positive grade against DC/opposing result ${automatic.difficultyClass} (class level +20 = ${automatic.threshold}). The rolled result is retained.`
     );
   if (check.criticalFailure) notes.push(`<strong>${outcomeLabel(check, "criticalFailure")}.</strong>`);
-  else if (check.errorConfirmed) {
+  else if (check.errorConfirmed && !check.errorActivationDeclined) {
     notes.push(`<span class="spycraft2-error">${loc`Error.`}</span>`);
     if (check.criticalFailureCostIncrease)
       notes.push(loc`Critical-failure activation costs +${check.criticalFailureCostIncrease} action dice.`);
-  } else if (!known && candidates.error)
+  } else if (!known && candidates.error && !check.errorActivationDeclined)
     notes.push(`<span class="spycraft2-error">${`${outcomeLabel(check, "error")}.`}</span>`);
   if (check.criticalSuccess) notes.push(`<strong>${outcomeLabel(check, "criticalSuccess")}.</strong>`);
   else if (check.criticalDeclined)

@@ -6,6 +6,12 @@ import { validCharacterTarget } from "./character-target.mjs";
 const identity = value => typeof value === "string" && !!value.trim() && value === value.trim() && value.length <= 2048;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 
+/** A cover hand-off stays visible after a player reloads, until answered or its query expires. */
+export const coverRequestPending = (check, now = Date.now()) =>
+  check?.coverRequest?.state === "waiting" &&
+  Number.isFinite(check.coverRequest.expiresAt) &&
+  check.coverRequest.expiresAt > now;
+
 /** Attack dice/context only: later cover adjudication and NPC Defense decisions do not replace that evidence. */
 export function coverAttackEvidence(check) {
   return stable(
@@ -32,7 +38,11 @@ export function coverAttackEvidence(check) {
 }
 
 /** p.345: every shot that would hit without cover either passes it directly or intercepts it. Total cover intercepts all. */
-export function coverInterceptionBasis(check, { attackUuid, targetUuid, baseDefense, grade, feats = [] } = {}) {
+export function coverInterceptionBasis(
+  check,
+  { attackUuid, targetUuid, baseDefense, grade, coverBonus, feats = [] } = {}
+) {
+  const bonus = coverBonus ?? grade * 2;
   if (
     check?.checkKind !== "attack" ||
     check.superseded ||
@@ -44,14 +54,16 @@ export function coverInterceptionBasis(check, { attackUuid, targetUuid, baseDefe
     !Number.isSafeInteger(grade) ||
     grade < 1 ||
     grade > 4 ||
-    !integer(baseDefense + grade * 2) ||
+    !integer(bonus) ||
+    bonus > grade * 2 ||
+    !integer(baseDefense + bonus) ||
     !Array.isArray(feats) ||
     feats.some(name => typeof name !== "string")
   )
     throw Error(loc`Review the original attack, target, Defense and final cover grade.`);
   const fireAction = structuredClone(check.attackContext?.fireAction ?? null),
     ordinary = attackOutcome({ total: check.effectiveTotal, defense: baseDefense, fireAction, feats }),
-    covered = attackOutcome({ total: check.effectiveTotal, defense: baseDefense + grade * 2, fireAction, feats }),
+    covered = attackOutcome({ total: check.effectiveTotal, defense: baseDefense + bonus, fireAction, feats }),
     directHits = grade === 4 ? 0 : covered.hits;
   return {
     version: 1,
@@ -63,7 +75,8 @@ export function coverInterceptionBasis(check, { attackUuid, targetUuid, baseDefe
     total: check.effectiveTotal,
     baseDefense,
     grade,
-    coveredDefense: baseDefense + grade * 2,
+    ...(coverBonus === undefined ? {} : { coverBonus }),
+    coveredDefense: baseDefense + bonus,
     fireAction,
     feats: [...feats],
     potentialHits: ordinary.hits,
@@ -125,12 +138,13 @@ export function coverInterceptionPlan(basis, rows, { id, confirmed = false } = {
 /** A raised NPC Defense may require new cover saves, while retaining every original damage result. */
 export function coveredAttackOutcome(record, { defense = record?.basis?.baseDefense } = {}) {
   const basis = record?.basis;
+  const bonus = basis?.coverBonus ?? basis?.grade * 2;
   if (
     !basis ||
     !sameValues(record, coverInterceptionPlan(basis, record.rows, { id: record.id, confirmed: true })) ||
     !integer(defense) ||
     defense < basis.baseDefense ||
-    !integer(defense + basis.grade * 2)
+    !integer(defense + bonus)
   )
     throw Error(loc`Review the saved cover interception and final Defense.`);
   const raw = attackOutcome({ total: basis.total, defense, fireAction: basis.fireAction, feats: basis.feats }),
@@ -139,7 +153,7 @@ export function coveredAttackOutcome(record, { defense = record?.basis?.baseDefe
         ? 0
         : attackOutcome({
             total: basis.total,
-            defense: defense + basis.grade * 2,
+            defense: defense + bonus,
             fireAction: basis.fireAction,
             feats: basis.feats
           }).hits,

@@ -68,7 +68,7 @@ const parts = [
     120,
     ({ actor, key }) =>
       key === "analysis" && actor.system.activeFeatNames?.some(n => ["Forensic Genius", "Tracking Mastery"].includes(n))
-        ? `<fieldset><legend>${loc`Complex Analysis challenge count`}</legend><label><input type="checkbox" name="complexAnalysisTask" /> ${loc`Declare an unrecorded Complex Analysis Task`}</label><label>${loc`GC’s unmodified number of Challenges`} <input name="analysisBaseChallenges" type="number" min="2" step="1" /></label><p>${loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected recorded task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`}</p></fieldset>`
+        ? `<fieldset><legend>${loc`Complex Analysis challenge count`}</legend><label><input type="checkbox" name="complexAnalysisTask" /> ${loc`Declare an unrecorded Complex Analysis Task`}</label><label>${loc`GC’s unmodified number of Challenges`} <input name="analysisBaseChallenges" data-sc2-required-when="complexAnalysisTask=on;analysisTaskId=" type="number" min="2" step="1" /></label><p>${loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected recorded task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`}</p></fieldset>`
         : ""
   ],
   [
@@ -230,7 +230,7 @@ const parts = [
   [
     480,
     () => `</select></label>
-            <label>${loc`Other target weapon/model`} <input name="weaponWorkName" /></label>
+            <label>${loc`Other target weapon/model`} <input name="weaponWorkName" data-sc2-required-when="weaponWork=on;weaponWorkItemId=" /></label>
             <label>${loc`Other target proficiency`} <select name="weaponWorkProficiency">`
   ],
   [
@@ -244,7 +244,7 @@ const parts = [
   [
     500,
     () => `</select></label>
-            <label>${loc`DC before Weapon Focus`} <input name="weaponWorkDC" type="number" min="0" step="1" /></label>
+            <label>${loc`DC before Weapon Focus`} <input name="weaponWorkDC" data-sc2-required-when="weaponWork=on" type="number" min="0" step="1" /></label>
             <label><input data-sc2-agreed="weaponWorkDC!=" name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
             <p>${loc`The selected owned weapon supplies its proficiency. For an unowned or not-yet-built model, confirm its specifications with the GC. Weapon Focus changes the DC, not the roll total.`}</p>
           `
@@ -295,7 +295,7 @@ const parts = [
             .map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`)
             .join(
               ""
-            )}</select></label><label>${loc`Current mission Threat Level (for the selected Contact check)`} <input name="contactThreatLevel" type="number" min="1" max="20" step="1" /></label><p>${loc`For a contact feat’s initial associate, select their uniquely named Training record and configure that feat’s primary contact and GC-approved theme.`}</p>`
+            )}</select></label><label>${loc`Current mission Threat Level (for the selected Contact check)`} <input name="contactThreatLevel" data-sc2-required-when="check=contact;contactName!=" type="number" min="1" max="20" step="1" /></label><p>${loc`For a contact feat’s initial associate, select their uniquely named Training record and configure that feat’s primary contact and GC-approved theme.`}</p>`
         : ""
   ],
   [
@@ -548,7 +548,7 @@ const parts = [
           <details><summary>${loc`Limited abilities and action dice`}</summary>
             <label><input type="checkbox" name="cunningPlan" /> ${loc`Cunning Plan: Schemer 2, free action to reduce this error range by INT modifier (once/scene; twice at 7)`}</label>
             <label><input type="checkbox" name="allAccordingToPlan" /> ${loc`All According to Plan: Schemer 4, use Intelligence for this check (session uses equal starting action dice)`}</label>
-            <label><input type="checkbox" name="iKnowWhatDoing" /> ${loc`…I Know What I’m Doing.: Stuntman 8, required bonus d10 for this STR/DEX check (once/scene)`}</label><label>${loc`DC for this bonus`} <input type="number" name="difficultyClass" step="1" placeholder="${loc`Must exceed Career Level +20`}" /></label>
+            <label><input type="checkbox" name="iKnowWhatDoing" /> ${loc`…I Know What I’m Doing.: Stuntman 8, required bonus d10 for this STR/DEX check (once/scene)`}</label><label>${loc`DC for this bonus`} <input type="number" name="difficultyClass" data-sc2-required-when="iKnowWhatDoing=on" step="1" placeholder="${loc`Must exceed Career Level +20`}" /></label>
             <label><input type="checkbox" name="tenSecondSolution" /> ${loc`10-Second Solution: Scientist 14, natural 20 on this Intelligence skill (once/session)`}</label><label><input type="checkbox" name="standaloneCheckConfirmed" /> ${loc`This check is outside any Complex Task or Dramatic Conflict`}</label>
             <label><input type="checkbox" name="littleDetails" /> ${loc`Little Details: Athletics/Smash as a free action (shared session and round limits)`}</label>
             <label><input type="checkbox" name="oneInAMillion" /> ${loc`One in a Million: Soldier 14, natural 20 on a STR/CON skill check (once/session)`}</label>

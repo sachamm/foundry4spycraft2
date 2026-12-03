@@ -155,6 +155,63 @@ test("damage asks for missing CQB distance, applies one bonus inside range and n
     assert.equal(await a.rollDamage(a.items[0], { includeSneakAttack: false }), false);
   }
 });
+test("standalone CQB damage prefills the current controlled token's distance before an older attack's distance", async () => {
+  const a = actor();
+  const previous = {
+    canvas: globalThis.canvas,
+    targets: game.user.targets,
+    messages: game.messages,
+    input: foundry.applications.api.DialogV2.input,
+    get: game.settings.get
+  };
+  const token = (x, actor, controlled = false) => ({
+    actor,
+    controlled,
+    document: { x, y: 0, width: 1, height: 1, elevation: 0 }
+  });
+  const current = token(0, a, true),
+    other = token(1000, a),
+    target = token(800, { uuid: "Actor.target" });
+  a.getActiveTokens = () => [other, current];
+  globalThis.canvas = {
+    ready: true,
+    scene: {},
+    grid: { size: 100, distance: 5 },
+    tokens: { placeables: [current, other, target] }
+  };
+  game.user.targets = new Set([target]);
+  game.settings.get = (scope, key) => (key === "mapMeasure" ? true : previous.get(scope, key));
+  game.messages = [
+    {
+      flags: {
+        spycraft2: {
+          actorUuid: a.uuid,
+          weaponUuid: a.items[0].uuid,
+          checkKind: "attack",
+          attackContext: { targetActorUuid: target.actor.uuid, distanceFeet: 10 }
+        }
+      }
+    }
+  ];
+  let content;
+  foundry.applications.api.DialogV2.input = async options => {
+    content = options.content;
+    return null;
+  };
+  try {
+    assert.equal(await a.rollDamage(a.items[0], { includeSneakAttack: false }), null);
+    assert.match(content, /value="40"/);
+    assert.match(content, /Measured from your current token/);
+    assert.doesNotMatch(content, /Filled in from your last attack/);
+  } finally {
+    globalThis.canvas = previous.canvas;
+    game.user.targets = previous.targets;
+    game.messages = previous.messages;
+    foundry.applications.api.DialogV2.input = previous.input;
+    game.settings.get = previous.get;
+  }
+});
+
 test("source, weapon and prepared CQB-range changes during RNG reject stale attack and damage benefits before posting", async () => {
   for (const kind of ["attack", "damage"])
     for (const change of [

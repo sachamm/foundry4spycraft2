@@ -15,6 +15,7 @@
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { onRefusal } from "../error-notices.mjs";
+import { rulesHold } from "./required-fields.mjs";
 
 /** The marker on an agreement box. */
 export const AGREED_SELECTOR = 'input[type="checkbox"][data-sc2-agreed]';
@@ -92,16 +93,7 @@ function controlValue(element, name) {
  * @param {(name: string) => string} valueOf
  */
 export function agreementApplies(rules, valueOf) {
-  for (const rule of String(rules ?? "")
-    .split(";")
-    .map(r => r.trim())
-    .filter(Boolean)) {
-    const match = /^([\w-]+)(!?=)(.*)$/.exec(rule);
-    if (!match) continue;
-    const listed = match[3].split("|").includes(String(valueOf(match[1]) ?? ""));
-    if (match[2] === "=" ? !listed : listed) return false;
-  }
-  return true;
+  return rulesHold(rules, valueOf);
 }
 
 /**
@@ -201,6 +193,7 @@ export function watchAgreements(dialog) {
       statements,
       user,
       actor: actorChosenIn(element) ?? actorForOpener(dialog._sc2Opener),
+      sourceMessageId: dialog._sc2Opener?.closest?.("[data-message-id]")?.dataset?.messageId ?? "",
       // A GC's own tools and a secret check stay between the GC and whoever took it.
       private: user?.isGM === true || !!element.querySelector?.('input[name="secret"]:checked')
     });
@@ -293,8 +286,16 @@ function awaitOutcome(record) {
   });
   // A step that changes a card already in the chat (a critical activated on its attack card) is shown there.
   const updateId = globalThis.Hooks?.on?.("updateChatMessage", (message, changed, options, userId) => {
-    if (userId === globalThis.game?.user?.id && message?.flags?.spycraft2 && !changed?.flags?.spycraft2?.agreedAtTable)
+    if (
+      record.sourceMessageId &&
+      message?.id === record.sourceMessageId &&
+      userId === globalThis.game?.user?.id &&
+      message?.flags?.spycraft2 &&
+      !changed?.flags?.spycraft2?.agreedAtTable
+    ) {
       carded = true;
+      card ??= message;
+    }
   });
   const settle = () => {
     if (!stillAsking()) return finish(true);

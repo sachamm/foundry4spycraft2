@@ -16,11 +16,13 @@ import { deletionEntry } from "../rules/record-patch.mjs";
  * Allow card even when the world applies requests without asking.
  */
 import { readSetting } from "../settings.mjs";
+import { alreadyAppliedBatch, damageBatchLines } from "./damage-batch.mjs";
 import { esc } from "../html.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { validBlastExposureReview } from "../rules/blast-exposure.mjs";
 import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
+import { rollEvidence } from "../rules/outcomes.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -59,8 +61,13 @@ export async function handleRelay({ action, data, userId } = {}) {
       );
       // The GC applied the same damage from the card or the Console while the request waited: nothing is left to do.
       if (asked.allowed === "done") {
-        await recordAnswer(asked.message, asked.applied || loc`The GC applied this damage already.`);
-        return { value: action === "applyDamageMany" ? { done: [], missed: [] } : true };
+        await recordAnswer(
+          asked.message,
+          action === "applyDamageMany"
+            ? damageBatchLines(asked.result)
+            : asked.applied || loc`The GC applied this damage already.`
+        );
+        return { value: action === "applyDamageMany" ? asked.result : true };
       }
       if (!asked.allowed)
         throw new Error(
@@ -72,7 +79,8 @@ export async function handleRelay({ action, data, userId } = {}) {
     }
     const value = (await handler.run(data ?? {}, user)) ?? null;
     // The card's last word is what happened, not only what the GC chose.
-    if (card) await recordAnswer(card, loc`Allowed and applied.`);
+    if (card)
+      await recordAnswer(card, action === "applyDamageMany" ? damageBatchLines(value) : loc`Allowed and applied.`);
     return { value };
   } catch (error) {
     const reason = error?.message || loc`The request failed on the GC's client.`;
@@ -95,7 +103,13 @@ function damageSubject(action, data = {}) {
   if (!["applyDamage", "applyDamageMany"].includes(action) || typeof data?.messageId !== "string") return null;
   const inputs = action === "applyDamage" ? [data.input] : Array.isArray(data.inputs) ? data.inputs : [];
   const targets = inputs.map(input => input?.targetUuid).filter(uuid => typeof uuid === "string" && uuid);
-  return targets.length ? { messageId: data.messageId, targets } : null;
+  return targets.length
+    ? {
+        messageId: data.messageId,
+        targets,
+        hiddenTargets: inputs.filter(input => input?.hideTargetName).map(input => input.targetUuid)
+      }
+    : null;
 }
 
 /**
@@ -111,6 +125,7 @@ export function settleAppliedRequests(message) {
     if (!subject.message || subject.messageId !== message?.id || !subject.targets.every(uuid => applied.has(uuid)))
       continue;
     subject.applied = appliedSummary(entries, subject.targets);
+    subject.result = alreadyAppliedBatch(entries, subject.targets, subject.hiddenTargets);
     settleAsk(id, "done", subject.message);
   }
 }
@@ -180,13 +195,22 @@ export async function askInChat(question, user, { concern = false, subject = nul
   }, seconds * 1000);
   const allowed = await answer;
   clearTimeout(timer);
-  return { allowed, message, timedOut, ...(tracked?.applied ? { applied: tracked.applied } : {}) };
+  return {
+    allowed,
+    message,
+    timedOut,
+    ...(tracked?.applied ? { applied: tracked.applied, result: tracked.result } : {})
+  };
 }
 
 async function recordAnswer(message, note, state = "done") {
   try {
     await message?.update({
-      content: `${message.content}<p class="relay-answer" role="status"><b>${esc(note)}</b></p>`,
+      content:
+        message.content +
+        (Array.isArray(note)
+          ? `<ul class="relay-answer" role="status">${note.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`
+          : `<p class="relay-answer" role="status"><b>${esc(note)}</b></p>`),
       "flags.spycraft2.relayAnswered": true,
       "flags.spycraft2.relayState": state
     });
@@ -343,6 +367,17 @@ registerRelay("markCard", {
       actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
     if (!message || !Object.hasOwn(MARKS, key) || !MARKS[key](value))
       throw new Error(loc`That card cannot be marked this way.`);
+    if (
+      key === "incomingDefense" &&
+      (check.resolved ||
+        check.superseded ||
+        check.attackResolution ||
+        check.coverAwaiting ||
+        (value.evidence !== undefined && value.evidence !== rollEvidence(check)))
+    )
+      throw Error(
+        loc`This attack changed or was settled while Defense was open. The late answer was not applied; review the current card.`
+      );
     // The player whose own character took the damage may record that on the attacker's card: the damage itself, and
     // that the attack's critical shot is used up (the damage card must come from this attack and name that character).
     let damaged =
@@ -367,6 +402,8 @@ registerRelay("markCard", {
       throw new Error(loc`Only the character's own player can mark that card.`);
     if (key === "damageApplicationStarted") return markDamageApplicationStart(message, value);
     await message.update(markUpdate(message, key, value, entryId));
+    if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
+      await message.update({ "flags.spycraft2.defenseResponsePending.state": "complete" });
     return true;
   }
 });

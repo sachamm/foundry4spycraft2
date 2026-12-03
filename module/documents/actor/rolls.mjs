@@ -42,6 +42,7 @@ import { characterReminders } from "../../rules/feat-reminders.mjs";
 import { loc } from "../../i18n.mjs";
 import { breakdownRows, expandRow, saveBreakdown } from "../../rules/bonus-breakdown.mjs";
 import { postedReceipt } from "../../services/message-lookup.mjs";
+import { useReservation } from "../../rules/use-reservations.mjs";
 
 export const ActorRolls = Base =>
   class ActorRolls extends Base {
@@ -52,6 +53,8 @@ export const ActorRolls = Base =>
      * @param {object} opts      { flavor, threat=20, error=1, cap }
      */
     async rollCheck(formula, data, options = {}) {
+      if (useReservation(this, "allOrNothing")) options = { ...options, allOrNothingCommitted: true };
+      if (useReservation(this, "cunningPlan")) options = { ...options, cunningPlanCommitted: true };
       let {
         rollMode,
         flavor = "",
@@ -512,6 +515,11 @@ export const ActorRolls = Base =>
           messageModeOption(rollMode)
         );
       } catch (error) {
+        const useReceipt = check.limitedUseReceipt?.id;
+        if (useReceipt) {
+          const posted = postedReceipt(this, "limitedUseReceipt", useReceipt);
+          if (posted) return posted;
+        }
         if (check.analysisTask?.pressureRollId) {
           const posted = [...(game.messages ?? [])].find(
             m =>

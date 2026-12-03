@@ -3,6 +3,8 @@ import { crewDamageSaveBonus, mountUpPlan } from "../rules/driving-feats.mjs";
 
 import { npcQualityEffects } from "../rules/npc-qualities.mjs";
 import { npcFeatEffects, npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
+import { limitedUseAbilities, skillFeatRules } from "../rules/limited-uses.mjs";
+import { TABLES } from "../rules/tables.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { cheapShotPenalty, cheapShotRecords, cheapShotSpeedPenalty } from "../rules/cheap-shot-effects.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
@@ -148,7 +150,10 @@ class BaseActorData extends foundry.abstract.TypeDataModel {
       cheapShots: recordList("cheapShots"),
       /** Contagions at work and a fire burning the character (module/rules/hazards.mjs). */
       hazards: record("hazards", { nullable: true, initial: null }),
-      biography: new HTMLField()
+      biography: new HTMLField(),
+      resourceUses: record("resourceUses"),
+      manualUseDefinitions: recordList("manualUseDefinitions"),
+      manualUsePeriods: record("manualUsePeriods")
     };
   }
 
@@ -522,6 +527,16 @@ export class NpcData extends BaseActorData {
     );
     this.survivalStats = characterSurvivalStats(this);
     this.resistanceReview = qualityResistanceReview(this);
+    const level = this.effectiveThreatLevel ?? this.threatLevel;
+    this.actionDice = { max: TABLES.levels[level]?.actionDice ?? 0, value: 0 };
+    const cfg = globalThis.CONFIG?.SPYCRAFT;
+    if (cfg) {
+      this.featStatus = Object.fromEntries(
+        items.filter(item => item.type === "feat").map(item => [item.id ?? item._id, { ok: true }])
+      );
+      this.skillFeatRules = skillFeatRules(this, items, cfg);
+      this.limitedUses = limitedUseAbilities(this, items, cfg);
+    }
   }
 
   static defineSchema() {
@@ -696,6 +711,8 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       /** Contagions at work and a fire burning the character (module/rules/hazards.mjs). */
       hazards: record("hazards", { nullable: true, initial: null }),
       resourceUses: record("resourceUses"),
+      manualUseDefinitions: recordList("manualUseDefinitions"),
+      manualUsePeriods: record("manualUsePeriods"),
       resourcesInitialized: new BooleanField(),
       affiliationType: str("faction", { choices: ["faction", "freelance"] }),
       analysisTasks: record("analysisTasks", { initial: {} }),

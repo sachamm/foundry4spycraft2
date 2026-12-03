@@ -106,24 +106,26 @@ export function incomingDefensePlan(system, options = {}) {
     anticipate =
       ignoreDodge || !Number.isSafeInteger(options.anticipateDodge) ? 0 : Math.max(0, options.anticipateDodge);
   const gladiators = gladiatorsDefense(system, ranged);
-  const total =
-    gladiators -
-    circling.dodgeReduction -
-    sharpshooter.sizeReduction +
-    guard.bonus +
-    whateversHandy +
-    wrestling +
-    dueling +
-    anticipate +
-    greatSword.increment +
-    cover.defenseBonus +
-    system.defense.total +
-    (system.defense.dodgeLost ?? 0) -
-    (system.defense.dexterity ?? system.abilities.dex.mod) +
-    dexterity -
-    dodgeLost +
-    securityBonus +
-    extraDodge;
+  const breakdown = [
+    { label: loc`Sheet Defense`, value: system.defense.total },
+    { label: loc`Restore sheet dodge before checking this attack`, value: system.defense.dodgeLost ?? 0 },
+    { label: loc`DEX adjustment`, value: dexterity - (system.defense.dexterity ?? system.abilities.dex.mod) },
+    { label: loc`Dodge removed for this attack`, value: -dodgeLost },
+    { label: loc`Cover`, value: cover.defenseBonus },
+    { label: loc`Gladiators`, value: gladiators },
+    { label: loc`Circling or Shifting Stance`, value: -circling.dodgeReduction },
+    { label: loc`Sharpshooter Basics`, value: -sharpshooter.sizeReduction },
+    { label: loc`Guard`, value: guard.bonus },
+    { label: loc`Whatever's Handy`, value: whateversHandy },
+    { label: loc`Wrestling Basics`, value: wrestling },
+    { label: loc`Dueling Basics`, value: dueling },
+    { label: loc`Anticipate`, value: anticipate },
+    { label: loc`Greatsword`, value: greatSword.increment },
+    { label: loc`Security device`, value: securityBonus },
+    { label: loc`Eye of the Storm`, value: ignoreDodge ? 0 : eyeOfStorm },
+    { label: loc`Foibles`, value: specialistDodge }
+  ].filter((part, index) => index === 0 || part.value !== 0);
+  const total = breakdown.reduce((sum, part) => sum + part.value, 0);
   const restrictedException =
     manual.held ||
     manual.pinned ||
@@ -169,6 +171,7 @@ export function incomingDefensePlan(system, options = {}) {
     proneAttackerPenalty,
     crouchedAttackerPenalty,
     total,
+    breakdown,
     dexterity,
     dodgeLost,
     securityBonus,

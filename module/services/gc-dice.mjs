@@ -8,6 +8,9 @@ import {
 import { loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { same } from "../rules/equal.mjs";
+import { esc } from "../html.mjs";
+export const playerAttendanceHint = () =>
+  loc`Count the player characters taking part in this session, including guests. Adjust the suggested team count for absences. Token ownership and duplicate tokens do not change attendance.`;
 /** Session-scoped Game Control action dice, pp.397–398. They have no fixed die type. */
 let queue = Promise.resolve();
 const serialize = work => {
@@ -527,7 +530,7 @@ export async function setUpGCDice(defaults = {}) {
       update();
     },
     content: `<p>${loc`This session's GC action dice are not set up yet.`} ${loc`It starts with one die per player character present plus two per point of mission Caliber (p.397).`}</p>
- <label>${loc`Player characters present`} <input type="number" name="playersPresent" min="0" step="1" value="${players}" required /></label>
+ <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" step="1" value="${players}" required /></label>
  <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" step="1" value="${caliber}" required /></label>
  <p role="status">${loc`Starting dice:`} <strong data-gc-dice-total>${startingGCDice(players, caliber)}</strong></p>`
   });
@@ -549,7 +552,7 @@ export async function manageGCDice(defaults = {}) {
     content: `
  <p>${loc`${pendingSettlement()?.needsReview ? loc`An interrupted GC payment needs review before further pool changes. ` : ""}Current session: ${status.counterReview ? loc`saved balance needs review` : status.current ? status.value + " dice" : loc`pool not initialized`}. Starting dice = player characters present + twice mission Caliber (p.397).`}</p>
  <label>${loc`Action`} <select name="action"><option value="initialize"${status.current ? "" : " selected"}>${loc`Initialize this session`}</option><option value="adjust"${status.current ? " selected" : ""}>${loc`Adjust current pool`}</option><option value="hint">${loc`Offer a helpful hint`}</option><option value="review">${loc`Review interrupted GC payment`}</option><option value="recover">${loc`Recover interrupted GC bookkeeping`}</option></select></label>
- <label>${loc`Player characters present`} <input type="number" name="playersPresent" min="0" value="${players ?? 1}" /></label>
+ <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" value="${players ?? 1}" /></label>
  <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" value="${caliber ?? 1}" /></label>
  <label><input type="checkbox" name="replaceExisting" /> ${loc`Replace an already initialized pool`}</label>
  <label>${loc`Adjustment (positive gain or negative spend)`} <input type="number" name="amount" value="1" /></label>

@@ -1,4 +1,5 @@
 import { campaignRules } from "./campaign-rules.mjs";
+import { focusName } from "./focus-names.mjs";
 import { classFeatureLevels } from "./class-features.mjs";
 import { checkFocus, sizeStealthCheck } from "./check-identity.mjs";
 import { campaignSkillDCPolicy } from "./campaign-skill-dc.mjs";
@@ -398,17 +399,21 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     String(value ?? "")
       .trim()
       .toLowerCase();
-  const applicableFocus = focus || checkFocus(key, check);
+  const applicableFocus = focusName(key, focus || checkFocus(key, check), weaponWorkConfig);
   const owned = system.focusTotals?.[key] ?? system.focuses?.[key] ?? [];
-  const missingFocus = skill.focus && !owned.some(value => norm(value) === norm(applicableFocus));
+  const missingFocus =
+    skill.focus && !owned.some(value => norm(focusName(key, value, weaponWorkConfig)) === norm(applicableFocus));
   const rankAdjustment = missingFocus ? -Math.ceil(skill.ranks / 2) : 0;
   const hasForte =
     !!forte &&
     (system.skillForteTotals ?? system.skillFortes ?? []).some(
-      row => row.skill === key && norm(row.focus) === norm(applicableFocus) && row.forte?.trim()
+      row =>
+        row.skill === key &&
+        norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus) &&
+        row.forte?.trim()
     );
   const conditional = (system.conditionalSkillBonuses ?? []).filter(
-    row => row.skill === key && norm(row.focus) === norm(applicableFocus)
+    row => row.skill === key && norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus)
   );
   const misc = conditional.filter(row => row.kind === "misc");
   const classEffects = classCheckEffects(system, key, check, { gearCategory, usingComputer, installingTrap, surprise });

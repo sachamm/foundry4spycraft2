@@ -261,6 +261,41 @@ test("a failed subdual save knocks the agent out for the band's unit times half 
     delete globalThis.CONFIG;
   }
 });
+
+test("settling an electrical ledger save applies nausea alongside the knockout without a separate sheet operation", async () => {
+  const previous = { CONFIG: globalThis.CONFIG, Roll: globalThis.Roll, ChatMessage: globalThis.ChatMessage };
+  globalThis.CONFIG = { statusEffects: ["unconscious", "nauseated"].map(id => ({ id, name: id })) };
+  globalThis.Roll = class {
+    async evaluate() {
+      this.total = 4;
+      return this;
+    }
+  };
+  globalThis.ChatMessage = { create: async data => data, getSpeaker: () => ({}) };
+  try {
+    const { a, m } = pending({ kind: "subdual", damage: 15 });
+    a.name = "Electrical agent";
+    a.flags.spycraft2.damageEvents.event1.request.typedDamageType = "electrical";
+    m.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.split(".");
+        let at = m;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        at[keys.at(-1)] = structuredClone(value);
+      }
+    };
+    const result = await settlePendingDamageSave(a, confirm);
+    assert.equal(result.state, "settled");
+    assert.ok(a.statuses.has("unconscious"));
+    assert.ok(a.statuses.has("nauseated"));
+    assert.equal(a.effects.length, 2);
+    assert.equal(a.flags.spycraft2.electricalOutcomes.save.nauseatedRounds, 4);
+    await settlePendingDamageSave(a, { ...confirm, eventId: "event1" });
+    assert.equal(a.effects.length, 2);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
 test("cancelled Drained review and unresolved critical outcomes stay pending; legacy GC manual settlement remains", async () => {
   for (const opts of [{ damage: 61 }, { damage: 1, criticalHit: true }]) {
     const { a } = pending(opts);
@@ -428,5 +463,23 @@ test("ordinary saves cannot activate critical results while One in a Million ret
       { ...opts, kind: "failure", samePayer: false, opponent: true, lineOfSight: true }
     ).blocked,
     true
+  );
+});
+
+test("a confirmed save offers Apply save on its own card and rejects a stale card identity", async () => {
+  await import("../module/apps/damage-types.mjs");
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const { a, m } = pending();
+  await assert.rejects(settlePendingDamageSave(a, { ...confirm, messageId: "older-card" }), /current save card/);
+  const context = { actor: a, message: m, check: m.flags.spycraft2, user: game.user, checkKind: "save" };
+  const control = rollPipeline.chatControls(context).find(control => control.label === "Apply save");
+  assert.ok(control);
+  foundry.applications = { api: { DialogV2: { input: async () => confirm } } };
+  await control.run();
+  assert.equal(a.flags.spycraft2.damageEvents.event1.state, "settled");
+  assert.deepEqual(a.system.accumulatedDamage.pending, []);
+  assert.equal(
+    rollPipeline.chatControls(context).some(control => control.label === "Apply save"),
+    false
   );
 });

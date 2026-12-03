@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   safeHouseSource,
   safeHouseDeclarationPlan,
@@ -82,7 +83,7 @@ export async function useSafeHouse(actor, options = {}) {
         if (posted) return record;
         if (saved || actor.system.safeHouses?.[id]) {
           try {
-            await actor.update({ ["system.safeHouses.-=" + id]: null });
+            await actor.update({ ...Object.fromEntries([deletionEntry("system.safeHouses." + id)]) });
           } catch {
             ui.notifications.warn(
               loc`The Safe House declaration may still exist; its uses remain spent. Review the record and counters before retrying.`
@@ -107,7 +108,7 @@ export async function placeSafeHouse(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`GC: place the declared Safe House` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Home tier ${s.rank}: ${foundry.utils.escapeHTML(s.home)}. Declaration: ${foundry.utils.escapeHTML(original.currentLocation)}.`}</p><label>${loc`City`} <input name="city" maxlength="200" value="${foundry.utils.escapeHTML(String(original.placement?.city ?? ""))}" /></label><label>${loc`City population`} <input name="cityPopulation" type="number" min="10000" step="1" value="${Number.isSafeInteger(original.placement?.cityPopulation) ? original.placement.cityPopulation : 10000}" /></label><label>${loc`Exact location`} <input name="address" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.address ?? ""))}" /></label><label>${loc`Home description`} <input name="description" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.description ?? ""))}" /></label>${original.route === "withinTenMiles" ? `<label><input name="currentCityConfirmed" type="checkbox" /> ${loc`This is the declaration’s current city`}</label><label><input name="withinTenMilesConfirmed" type="checkbox" /> ${loc`The house is within 10 miles`}</label>` : `<label><input name="nearestCityConfirmed" type="checkbox" /> ${loc`This is the nearest city with 10,000+ people`}</label>`}<label><input name="natureConfirmed" type="checkbox" /> ${loc`The home matches the listed Lifestyle tier`}</label><label><input name="gcConfirmed" type="checkbox" /> ${loc`I confirm the exact location and description`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Home tier ${s.rank}: ${foundry.utils.escapeHTML(s.home)}. Declaration: ${foundry.utils.escapeHTML(original.currentLocation)}.`}</p><label>${loc`City`} <input name="city" maxlength="200" value="${foundry.utils.escapeHTML(String(original.placement?.city ?? ""))}" /></label><label>${loc`City population`} <input name="cityPopulation" type="number" min="10000" step="1" value="${Number.isSafeInteger(original.placement?.cityPopulation) ? original.placement.cityPopulation : 10000}" /></label><label>${loc`Exact location`} <input name="address" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.address ?? ""))}" /></label><label>${loc`Home description`} <input name="description" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.description ?? ""))}" /></label>${original.route === "withinTenMiles" ? `<label><input name="currentCityConfirmed" type="checkbox" /> ${loc`This is the declaration’s current city`}</label><label><input name="withinTenMilesConfirmed" type="checkbox" /> ${loc`The house is within 10 miles`}</label>` : `<label><input name="nearestCityConfirmed" type="checkbox" /> ${loc`This is the nearest city with 10,000+ people`}</label>`}<label><input name="natureConfirmed" type="checkbox" /> ${loc`The home matches the listed Lifestyle tier`}</label><label><input data-sc2-required name="gcConfirmed" type="checkbox" /> ${loc`I confirm the exact location and description`}</label></div>`
     });
     if (!input) return null;
     input = { ...input, cityPopulation: num(input.cityPopulation) };
@@ -163,7 +164,7 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     )
       throw new Error(loc`Safe House history or ownership changed during correction.`);
     await actor.update({
-      ["system.safeHouses.-=" + id]: null,
+      ...Object.fromEntries([deletionEntry("system.safeHouses." + id)]),
       "flags.spycraft2.safeHouseCorrections": [
         ...previous,
         { id, record, reason: input.reason.trim(), reviewedBy: game.user.id, at: game.time?.worldTime ?? 0 }

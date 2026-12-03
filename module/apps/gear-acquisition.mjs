@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { esc } from "../html.mjs";
 export {
   settleFavoredGearSession,
@@ -81,7 +82,7 @@ export async function allocateMissionReserves(actor, options = {}) {
        : `<label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" value="1" /></label>`
    }
    <label><input type="checkbox" name="procureAtIntel" /> ${loc`Procure: Intel takes place in a city of 10,000+ people with quick contact; hold two additional reserves`}</label>
-   <label><input type="checkbox" name="intelComplete" /> ${loc`The Intel Phase is complete; these are this mission’s unchosen reserves`}</label></div>`
+   <label><input data-sc2-required type="checkbox" name="intelComplete" /> ${loc`The Intel Phase is complete; these are this mission’s unchosen reserves`}</label></div>`
     });
     if (!input) return null;
     input.charismaPicks = Object.fromEntries(
@@ -110,7 +111,8 @@ export async function allocateMissionReserves(actor, options = {}) {
           structuredClone(before)
         ];
       for (const id of Object.keys(before.attempts ?? {}))
-        if (!Object.hasOwn(record.attempts, id)) changes[`system.missionReserves.attempts.-=${id}`] = null;
+        if (!Object.hasOwn(record.attempts, id))
+          Object.assign(changes, Object.fromEntries([deletionEntry(`system.missionReserves.attempts.${id}`)]));
     }
     try {
       await actor.update(changes);
@@ -125,6 +127,49 @@ export async function allocateMissionReserves(actor, options = {}) {
     return record;
   });
 }
+/** The contributions typed into the Request dialog's funding fold, one row per funder and pool. */
+function fundingRows(funders, values) {
+  return funders
+    .flatMap(a => [
+      { actor: a, count: Number(values["fund_" + a.id] ?? 0), bonusPoolId: "" },
+      ...unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods)
+        .filter(p => p.available)
+        .map(p => ({ actor: a, count: Number(values["fundPool_" + a.id + "_" + p.id] ?? 0), bonusPoolId: p.id }))
+    ])
+    .filter(f => f.count);
+}
+
+/**
+ * A required-box rule for the Request dialog: always for a Request, and for the listed benefits (`requestAbility=`)
+ * or for every benefit but them (`requestAbility!=`). Returns the attribute, or "" when no benefit needs it.
+ */
+function requiredFor(base, abilityRule, listed) {
+  const ids = listed.map(s => s.id);
+  if (!ids.length) return abilityRule.endsWith("!=") ? ` data-sc2-required="${base}"` : "";
+  return ` data-sc2-required="${esc(`${base};${abilityRule}${ids.join("|")}`)}"`;
+}
+
+/** Why the Request dialog's entry would be refused, or null: the dialog stays open with this reason. */
+function gearEntryProblem(actor, values, funders) {
+  try {
+    const entry = { ...values, itemYear: String(values.itemYear ?? "").trim() || gearYearByName(values.name) };
+    const plan = gearAcquisitionPlan(actor.system, {
+      ...entry,
+      agencySite: chosenSite(entry.agencySite),
+      caliber: Number(entry.caliber ?? 1),
+      availableFunding: Number.MAX_SAFE_INTEGER
+    });
+    const funding = fundingRows(funders, values);
+    if (funding.some(f => f.actor.uuid !== actor.uuid) && !values.teammatesConfirmed)
+      return loc`Other Request funders must be teammates.`;
+    if (funding.length && funding.reduce((n, f) => n + f.count, 0) !== plan.cost)
+      return loc`Request contributions must total the base cost after waivers plus Shaken surcharge. A Common Item check has no Request action-die cost.`;
+    return null;
+  } catch (error) {
+    return error?.message || loc`This entry cannot go ahead.`;
+  }
+}
+
 export async function rollGearAcquisition(actor, options = {}) {
   if (!owned(actor)) return null;
   requireSettledReserve(actor);
@@ -143,9 +188,23 @@ export async function rollGearAcquisition(actor, options = {}) {
           )
         : null);
     if (!record) return refuse(loc`Allocate this mission’s unassigned reserves first.`);
-    input = await foundry.applications.api.DialogV2.input({
+    const benefits = (actor.system.limitedUses ?? []).filter(s => s.workflow === "requestBenefit"),
+      // A Request needs a minute of rapid communication (p.219); Sources consults for an hour instead.
+      quickContact = requiredFor(
+        "kind=request",
+        "requestAbility!=",
+        benefits.filter(s => s.consultSources)
+      ),
+      hourNeeded = requiredFor(
+        "kind=request",
+        "requestAbility=",
+        benefits.filter(s => s.hour)
+      );
+    input = await systemDialog.input({
       window: { title: loc`Request or Gear check` },
       rejectClose: false,
+      // A refused entry keeps the dialog open with its reason, so the choices made are not lost.
+      validate: values => gearEntryProblem(actor, values, funders),
       content: `<div class="spycraft2-roll-options">
    ${record.initialized === false ? `<p>${loc`An earned free origin Resource pick or Personal Stash does not need a Reserve allocation. Allocate mission reserves before making ordinary Gear checks or Requests.`}</p>` : ""}
    <label>${loc`Check`} <select name="kind"><option value="request">${loc`Request a gear pick`}</option><option value="common">${loc`Gear check for a Common Item`}</option></select></label>
@@ -159,7 +218,7 @@ export async function rollGearAcquisition(actor, options = {}) {
    <label>${loc`Political feat option`} <select name="politicalOption"><option value="">${loc`Select only with a Political Request feat`}</option><option value="invitation">${loc`Invitation (Political Clout)`}</option><option value="extradition">${loc`Extradition (Political Favors)`}</option><option value="legalImmunity">${loc`Legal immunity (Political Immunity)`}</option></select></label>
    <label>${loc`Political Resource Power Rating`} <input name="politicalPowerRating" type="number" min="6" max="6" value="6" /></label>
    <label><input data-sc2-agreed="politicalOption!=" type="checkbox" name="politicalOptionConfirmed" /> ${loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`}</label>
-   <label><input type="checkbox" name="hourAvailable" /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>
+   <label><input type="checkbox" name="hourAvailable"${hourNeeded} /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>
    <label>${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>
    <label><input data-sc2-agreed="sourcesOption!=" type="checkbox" name="sourcesOptionConfirmed" /> ${loc`The GC confirms this is that Resource option (Sources only)`}</label>
    <label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>
@@ -174,11 +233,11 @@ export async function rollGearAcquisition(actor, options = {}) {
    <label>${loc`Location`} <select name="location">${Object.entries(DELIVERY)
      .map(([key, d]) => `<option value="${key}">${esc(d.label)}: ${d.formula} ${d.unit}</option>`)
      .join("")}</select></label>
-   <label><input type="checkbox" name="notIntel" /> ${loc`We are in the field, after the Intel Phase`}</label>
+   <label><input type="checkbox" name="notIntel" data-sc2-required /> ${loc`We are in the field, after the Intel Phase`}</label>
    ${agencySiteSelect()}
    <label><input type="checkbox" name="homeTurf" /> ${loc`Request is within my home turf: five-block urban radius or one-mile wilderness radius of home (Local Hero)`}</label>
-   <label><input type="checkbox" name="rapidCommunication" /> ${loc`Request: rapid communication is available`}</label>
-   <label><input type="checkbox" name="minuteAvailable" /> ${loc`Request: spend one full minute communicating`}</label>
+   <label><input type="checkbox" name="rapidCommunication"${quickContact} /> ${loc`Request: rapid communication is available`}</label>
+   <label><input type="checkbox" name="minuteAvailable"${quickContact} /> ${loc`Request: spend one full minute communicating`}</label>
    <label><input type="checkbox" name="useProcure" /> ${loc`Use earned Procure in a qualifying city: Request as mission Caliber +1, maximum IV, and half delivery time`}</label>
    <label><input data-sc2-agreed="kind=request" type="checkbox" name="categoryConfirmed" /> ${loc`Request: the GC confirms category and Faction availability`}</label>
    ${actor.system.activeFeatNames?.includes("Office Gossip") ? `<label><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>` : ""}
@@ -205,14 +264,7 @@ export async function rollGearAcquisition(actor, options = {}) {
    <p>${loc`Current Shaken surcharge for a Request: ${shakenRules(actor.actionDiceFundingSystem).extraDice} action dice, including after a class/origin cost waiver. An ordinary Request consumes its Reserve pick. Privileged and Rescuer instead supply their exact Caliber II Resource once per mission, including Caliber I missions, without consuming a Reserve pick or rolling a Request check. Its base action-die cost equals Caliber unless a selected benefit waives that base cost. Executive Decision also succeeds automatically and ignores the mission Caliber limit (Requests remain I–IV). A Gear check consumes one Reserve Common Item. These checks have no threat/error range. Boost before resolving the result.`}</p></div>`
     });
     if (!input) return null;
-    input.funding = funders
-      .flatMap(a => [
-        { actor: a, count: Number(input["fund_" + a.id] ?? 0), bonusPoolId: "" },
-        ...unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods)
-          .filter(p => p.available)
-          .map(p => ({ actor: a, count: Number(input["fundPool_" + a.id + "_" + p.id] ?? 0), bonusPoolId: p.id }))
-      ])
-      .filter(f => f.count);
+    input.funding = fundingRows(funders, input);
   }
   // Historical (p.407): an item the campaign year has not reached yet is Requested as a gadget one Caliber higher.
   input.itemYear = String(input.itemYear ?? "").trim() || gearYearByName(input.name);
@@ -356,7 +408,8 @@ export async function rollGearAcquisition(actor, options = {}) {
       if (priorReserve?.epoch && priorReserve.epoch !== record.epoch) {
         changes["system.missionReserveHistory"] = [...(actor.system.missionReserveHistory ?? []), priorReserve];
         for (const oldId of Object.keys(priorReserve.attempts ?? {}))
-          if (!Object.hasOwn(record.attempts, oldId)) changes[`system.missionReserves.attempts.-=${oldId}`] = null;
+          if (!Object.hasOwn(record.attempts, oldId))
+            Object.assign(changes, Object.fromEntries([deletionEntry(`system.missionReserves.attempts.${oldId}`)]));
       }
       try {
         await actor.update(changes);

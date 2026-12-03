@@ -172,12 +172,27 @@ test("a condition set with a time limit carries it as the effect's own duration"
       duration: { value: 3, units: "rounds" },
       operationId: "op"
     });
-    assert.deepEqual(created[0].duration, { value: 3, units: "rounds", expiry: null });
+    assert.deepEqual(created[0].duration, { value: 3, units: "rounds", expiry: "turnStart" });
     assert.deepEqual(created[0].flags.spycraft2, { conditionOperation: "op", timed: true });
     actor.statuses.clear();
     await setConditionStatus(actor, "unconscious", true, { label: "Unconscious", operationId: "op2" });
     assert.equal(created[1].duration, undefined);
     assert.deepEqual(created[1].flags.spycraft2, { conditionOperation: "op2" });
+    actor.statuses.clear();
+    await setConditionStatus(actor, "unconscious", true, { duration: { value: 1, units: "rounds" } });
+    assert.equal(
+      created[2].duration.expiry,
+      "turnStart",
+      "a one-round knockout waits for its originating Count, preserving the lost turn"
+    );
+    actor.statuses.clear();
+    await setConditionStatus(actor, "unconscious", true, { duration: { value: 1, units: "minutes" } });
+    assert.equal(created[3].duration.expiry, null);
+    actor.statuses.clear();
+    await setConditionStatus(actor, "unconscious", true, {
+      duration: { value: 1, units: "rounds", expiry: "turnEnd" }
+    });
+    assert.equal(created[4].duration.expiry, "turnEnd", "an explicitly chosen native expiry event survives");
   } finally {
     delete globalThis.CONFIG;
   }

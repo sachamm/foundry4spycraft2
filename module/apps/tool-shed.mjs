@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { toolShedSource, toolShedPlan, toolShedKitState } from "../rules/tool-shed.mjs";
 import { attributeActionBlock } from "../rules/attributes.mjs";
 import { restraintActionBlock } from "../rules/restraints.mjs";
@@ -30,7 +31,11 @@ export async function useToolShed(actor, options = {}) {
         },
         { text: "home", label: loc`Home / fixed kit location`, maxlength: 200 },
         { check: "atHome", label: loc`I am inside my home` },
-        { check: "hourCompletedConfirmed", label: loc`I have completed the one-hour action to find this one kit` },
+        {
+          check: "hourCompletedConfirmed",
+          required: true,
+          label: loc`I have completed the one-hour action to find this one kit`
+        },
         {
           note: loc`The kit is found at home and initially left there. It is lost at the end of this mission. No gear pick, Reserve or action die is spent.`
         }
@@ -101,7 +106,7 @@ export async function useToolShed(actor, options = {}) {
           saved.epoch === plan.record.epoch &&
           saved.fingerprint === plan.record.fingerprint
         )
-          await actor.update({ ["system.classGearGrants.-=" + id]: null });
+          await actor.update({ ...Object.fromEntries([deletionEntry("system.classGearGrants." + id)]) });
         throw error;
       }
     },

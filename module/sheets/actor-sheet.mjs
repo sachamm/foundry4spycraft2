@@ -1,12 +1,24 @@
+import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
+import { announce } from "../announcements.mjs";
+import { openGlossary } from "../apps/glossary.mjs";
+import { requestPossessionApproval, pendingPossessions, gearApprovalWaiting } from "../apps/gear-approval.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
+import { clearConditionStamp } from "../apps/condition-stamps.mjs";
+import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
+import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
+import { focusGroupRows } from "./focus-rows.mjs";
+import { canApprove, approvalHistory } from "../approvals.mjs";
+import { abilityCounterRows, refreshCounterDay } from "./ability-counter-rows.mjs";
+import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
+import { itemPages, classAbilityPages } from "../rules/references.mjs";
 import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
 import {
@@ -16,10 +28,13 @@ import {
   pipSources,
   setActionsUsed
 } from "../rules/action-budget.mjs";
+import { triggeredReadied } from "../rules/action-budget.mjs";
+import { withUndo } from "../apps/undo.mjs";
 import { manageNpcPackages } from "../apps/npc-packages.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
 import { weaponFacts } from "./play-rows.mjs";
+import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
 import { originRuleName } from "../rules/rule-name.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
@@ -159,7 +174,7 @@ import { cakewalkSelectionState } from "../rules/cakewalk.mjs";
 import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
 import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
-import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
+import { ACTION_COSTS, aimMarked, aimAfterActionRefund, attackActionCost } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import {
   nonLethalTotals,
@@ -167,10 +182,11 @@ import {
   waitingHitDamage,
   unresolvedAttackFor,
   confirmDamageBeforeResolve,
-  confirmGiveUpThreat
+  confirmGiveUpThreat,
+  targetChoices
 } from "../apps/damage-application.mjs";
-import { woundState } from "../rules/damage-application.mjs";
-import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
+import { woundState, damageReductionSummary } from "../rules/damage-application.mjs";
+import { reloadWeapon, resupplyWeapon, weaponAmmunition, clearWeaponError } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
 import { planAmmunitionStockpile } from "../apps/ammunition-planner.mjs";
 import { ammunitionConfiguration, compatibleAmmunition } from "../rules/ammunition.mjs";
@@ -199,7 +215,8 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { costsAction, halfActionsLeft } from "../apps/gc/combat.mjs";
+import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -310,22 +327,27 @@ function installAimRefresh() {
   Hooks.on("targetToken", user => {
     if (!user?.isSelf) return;
     for (const app of foundry.applications.instances.values()) {
-      const button = app.rendered && app.actor ? app.element?.querySelector('[data-action="takeAim"]') : null;
-      if (!button) continue;
-      const combat = app.actor.participatingCombat;
-      const why = aimUnavailable(app.actor, combat, app._prepareAimCost?.() ?? "half");
-      const targeted = [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? "";
-      button.setAttribute("aria-pressed", String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted)));
-      if (why) {
-        button.setAttribute("aria-disabled", "true");
-        button.setAttribute("aria-description", why);
-        button.dataset.tooltip = why;
-        delete button.dataset.tooltipHtml;
-      } else {
-        button.removeAttribute("aria-disabled");
-        button.removeAttribute("aria-description");
-        delete button.dataset.tooltip;
-        delete button.dataset.tooltipHtml;
+      const buttons = app.rendered && app.actor ? app.element?.querySelectorAll('[data-action="takeAim"]') : [];
+      for (const button of buttons ?? []) {
+        const combat = app.actor.participatingCombat;
+        const weaponId = button.dataset.itemId ?? button.closest("[data-item-id]")?.dataset.itemId;
+        const why = aimUnavailable(app.actor, combat, app._prepareAimCost?.(weaponId) ?? "half");
+        const targeted = aimTarget(app.actor)?.actor.uuid ?? "";
+        button.setAttribute(
+          "aria-pressed",
+          String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted))
+        );
+        if (why) {
+          button.setAttribute("aria-disabled", "true");
+          button.setAttribute("aria-description", why);
+          button.dataset.tooltip = why;
+          delete button.dataset.tooltipHtml;
+        } else {
+          button.removeAttribute("aria-disabled");
+          button.removeAttribute("aria-description");
+          delete button.dataset.tooltip;
+          delete button.dataset.tooltipHtml;
+        }
       }
     }
   });
@@ -362,6 +384,15 @@ export function turnCostReason(actor, need) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
   return halfActionsLeft(combat.combatant) < need ? (TURN_COSTS.find(([, n]) => n === need)?.[2]() ?? "") : "";
+}
+async function clearErrorFromRow(event, target) {
+  const item = this._item(target),
+    state = weaponErrorState(item?.system);
+  if (!state) return null;
+  const reason =
+    state.cost && (offTurnReloadReason(this.actor) || turnCostReason(this.actor, state.cost === "full" ? 2 : 1));
+  if (reason) return refuse(reason);
+  return clearWeaponError(item);
 }
 /** Why a player cannot drop prone or stand up now, or "": it is their own half action, taken on their turn. */
 export function postureReason(actor) {
@@ -469,7 +500,22 @@ function markTurnCosts(root, actor) {
   }
 }
 
-/** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
+/** The selected opponent, or the sole available opponent when no token is targeted. */
+function aimTarget(actor) {
+  const targeted = [...(globalThis.game?.user?.targets ?? [])];
+  if (targeted.length > 1) return null;
+  const choices = targetChoices({ exclude: actor.uuid, offScene: "fallback" });
+  const uuid = choices.selected || (choices.actors.length === 1 ? choices.actors[0].uuid : "");
+  const target = uuid ? choices.actors.find(row => row.uuid === uuid) : null;
+  if (!target) return null;
+  const token =
+    targeted.find(row => row.actor?.uuid === uuid)?.document ??
+    target.token ??
+    target.getActiveTokens?.(true)?.[0]?.document;
+  return { actor: target, token };
+}
+
+/** Why Aim cannot be taken now; it costs time on the character's own turn. */
 function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
@@ -481,19 +527,32 @@ function aimUnavailable(actor, combat, cost = "half") {
       ? loc`Aim with an untrained weapon takes a full action, and less is left this turn.`
       : loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
-  const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
-  // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
-  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
+  const targeted = aimTarget(actor)?.actor.uuid ?? "";
   // Several tokens targeted would leave the one aimed at to chance.
   if ((globalThis.game?.user?.targets?.size ?? 0) > 1)
     return loc`Aim is taken at one target: keep only one token targeted.`;
+  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
-    return loc`Already aiming: the next attack's dialog has Aim ticked.`;
+    return loc`Already aiming at this target. Standard Attacks keep the bonus while the target stays in place.`;
   return "";
 }
 
 /** Lapsed readied actions whose player has been told at the Attack button, by fight, character and round. */
 const lapseTold = new Set();
+
+/** Keep Foundry's deletion callback and document guards, with explicit action names on the sheet's question. */
+function removeSheetItem(item) {
+  if (!item) return null;
+  const weapon = item.type === "weapon";
+  return item.deleteDialog({
+    classes: ["spycraft2", "sc2-dialog"],
+    window: { title: loc`Remove ${item.name}` },
+    content: `<p>${foundry.utils.escapeHTML(loc`Remove ${item.name} from this character?`)}</p>`,
+    yes: { label: weapon ? loc`Remove weapon` : loc`Remove item`, default: false },
+    no: { label: weapon ? loc`Keep weapon` : loc`Keep item`, default: true },
+    rejectClose: false
+  });
+}
 
 /** Once the waiting save is rolled, its tile points at the card where it is settled rather than offering a roll. */
 function settledCue(actor, meters) {
@@ -532,7 +591,7 @@ function settledCue(actor, meters) {
       };
     return {
       ...meter,
-      cue: finished ? loc`Apply save` : loc`Settle save`,
+      cue: finished ? loc`Apply save` : loc`Confirm save`,
       ...(finished ? { action: "settlePendingDamageSave" } : {}),
       tooltip: finished
         ? loc`${meter.label} damage ${meter.total}, threshold ${meter.threshold}. The save is finished: click to apply its result.`
@@ -542,6 +601,9 @@ function settledCue(actor, meters) {
 }
 
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
+  refreshForClock() {
+    return refreshCounterDay(this);
+  }
   /** Career level whose skill points are being edited on the Skills tab. */
   _skillLevel = null;
 
@@ -772,6 +834,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const change =
           index < spent ? giveBackAction(record, index) : setActionsUsed(record, spent + 1, loc`a click on the pip`);
         await combatant.update({ "flags.spycraft2.actions": change });
+        if (index < spent) {
+          const before = this.actor.getFlag?.("spycraft2", "aim");
+          const after = aimAfterActionRefund(before, {
+            combatId: combat.id,
+            round: combat.round,
+            combatantUuid: combatant.uuid,
+            index
+          });
+          if (after !== before) await this.actor.setFlag("spycraft2", "aim", after);
+        }
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
@@ -813,6 +885,26 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       escapeRestraint() {
         return this.actor.rollSkill("athletics", "str", { initialCheck: "restraint-escape" });
+      },
+      async clearConditionStamp(event, target) {
+        const stamps = [...(this.element?.querySelectorAll('[data-action="clearConditionStamp"]') ?? [])];
+        const index = stamps.indexOf(target),
+          doc = target.ownerDocument;
+        const result = await clearConditionStamp(this.actor, target.dataset.condition);
+        if (result?.changed) {
+          await this.render();
+          const refocus = () => {
+            if (doc.activeElement !== doc.body && doc.activeElement?.isConnected) return;
+            const remaining = this.element?.querySelectorAll('[data-action="clearConditionStamp"]');
+            (
+              remaining?.[Math.min(index, remaining.length - 1)] ??
+              this.element?.querySelector(".sheet-rail .mode-toggle")
+            )?.focus();
+          };
+          refocus();
+          laterUnlessMoved(doc, refocus, [150]);
+        }
+        return result;
       },
       // Dropping prone or standing up is the character's own half action (pp.356, 358): the dashboard button does it
       // in one press and marks the time; other conditions open their review.
@@ -866,39 +958,50 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       // Aim from the Your turn strip: its time is marked, and the next attack dialog starts with Aim ticked.
       takeAim: costsAction(
         result => result?.cost ?? null,
-        async function () {
+        async function (_event, target) {
           const combat = this.actor.participatingCombat;
           // The cost is known first, so a turn without enough left never arms Aim or asks for its Count.
-          const cost = this._prepareAimCost();
+          const weaponId = target?.dataset?.itemId ?? target?.closest?.("[data-item-id]")?.dataset.itemId;
+          const weapon = weaponId ? this.actor.items.get(weaponId) : null;
+          if (weaponId && (!weapon || !cqbRangedWeapon(weapon.system))) return null;
+          if (weapon && weaponErrorState(weapon.system)) return refuse(weaponErrorState(weapon.system).reason);
+          const cost = this._prepareAimCost(weaponId);
           const why = aimUnavailable(this.actor, combat, cost);
           if (why) {
             ui.notifications.info(why);
             return null;
           }
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const targetToken = [...(game.user?.targets ?? [])][0];
-          const targetActor = targetToken?.actor;
+          const aimedAt = aimTarget(this.actor);
+          const targetToken = aimedAt?.token;
+          const targetActor = aimedAt?.actor;
           const targetUuid = targetActor?.uuid;
           const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,
+            actionOrigin: {
+              combatantUuid: this._roundCombatant()?.uuid,
+              firstPip: this._roundActionsSpent(),
+              cost: cost === "full" ? 2 : 1
+            },
+            weaponId: weapon?.id ?? null,
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
             targetUuid: targetUuid || null,
             // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.356).
-            targetAt: targetToken?.document
+            targetAt: targetToken
               ? {
-                  uuid: targetToken.document.uuid,
-                  x: targetToken.document.x,
-                  y: targetToken.document.y,
-                  elevation: Number(targetToken.document.elevation) || 0
+                  uuid: targetToken.uuid,
+                  x: targetToken.x,
+                  y: targetToken.y,
+                  elevation: Number(targetToken.elevation) || 0
                 }
               : null
           });
           ui.notifications.info(
             targetName
-              ? loc`${this.actor.name} aims at ${targetName}. The next attack's dialog has Aim ticked.`
-              : loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`
+              ? loc`${this.actor.name} aims at ${targetName}. Standard Attacks against this target can use Aim.`
+              : loc`${this.actor.name} aims. Aim is active for the chosen target.`
           );
           // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
           const context = countContextFor(this.actor);
@@ -911,8 +1014,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               content: foundry.utils.escapeHTML(
                 away
                   ? targetName
-                    ? loc`${actor.name} aims at ${targetName}. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
-                    : loc`${actor.name} aims. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
+                    ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) is queued for when a GC joins.`
+                    : loc`${actor.name} aims. The Initiative Count +1 (p.356) is queued for when a GC joins.`
                   : targetName
                     ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
                     : loc`${actor.name} aims: Initiative Count +1 (p.356).`
@@ -926,12 +1029,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   countContext: context,
                   aimReceipt: true,
                   aimTargetName: targetName,
-                  ...(away ? { aimCountPending: true } : {})
+                  ...(!game.user?.isGM ? { aimCountPending: true } : {})
                 }
               }
             })
               .then(async card => {
-                if (away) return;
                 try {
                   await shiftCount(card, actor, 1, "aimCount", loc`Aim`);
                 } catch (error) {
@@ -951,9 +1053,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                 }
               })
               .catch(error =>
-                ui.notifications.warn(
-                  loc`Aim is set for your next attack. Its Initiative Count +1 was not added: ${error.message}`
-                )
+                ui.notifications.warn(loc`Aim is active. Its Initiative Count +1 was not added: ${error.message}`)
               );
           }
           return { cost };
@@ -1115,6 +1215,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       useLimitedAbility(event, target) {
         return this.actor.useManualLimitedAbility(target.dataset.resource);
       },
+      configureAbilityCounter(event, target) {
+        return configureAbilityCounter(this.actor, target.dataset.counter);
+      },
+      recordTableLimitedUse(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
+      },
+      resetCustomAbilityPeriod(event, target) {
+        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
+      },
       recordHintResponse(event, target) {
         return this.actor.recordHintResponse({ source: target.dataset.resource });
       },
@@ -1163,6 +1272,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       restoreRules() {
         return reviewActorRules(this.actor, { restore: true });
       },
+      clearWeaponError: costsAction(
+        result => result?.cost,
+        clearErrorFromRow,
+        () => loc`Weapon recovery`
+      ),
       reloadWeapon: costsAction(
         "half",
         async function (event, target) {
@@ -1241,11 +1355,31 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       async endTurn() {
         const combat = this.actor.participatingCombat;
         if (!combat?.started) return refuse(loc`${this.actor.name} is not in a running combat.`);
+        const own = this._roundCombatant();
+        if (triggeredReadied(own, combat)) {
+          await own.update({ "flags.spycraft2.readiedTriggered.used": true });
+          await this.render(false);
+          return true;
+        }
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
         if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
-        return combat.nextTurn();
+        const result = await combat.nextTurn({ spycraft2Checked: true });
+        await this.render(false);
+        return result;
+      },
+      async readyAction() {
+        const own = this._roundCombatant();
+        if (!own?.isOwner) return null;
+        return withUndo([this.actor], loc`Ready an action: ${this.actor.name}`, () => readyCombatant(own));
+      },
+      async delayAction() {
+        const own = this._roundCombatant();
+        if (!own?.isOwner) return null;
+        return withUndo([this.actor], loc`Delay: ${this.actor.name}`, () => delayCombatant(own), {
+          combatTurn: { combat: own.parent?.id, combatant: own.id, round: own.parent?.round }
+        });
       },
       async adjustActionDice() {
         if (!this.isEditable) return null;
@@ -1273,7 +1407,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       addRow: SpycraftAgentSheet.#onAddRow,
       removeRow: SpycraftAgentSheet.#onRemoveRow,
       skillLevel: SpycraftAgentSheet.#onSkillLevel,
-      syncGrants: SpycraftAgentSheet.#onSyncGrants
+      syncGrants: SpycraftAgentSheet.#onSyncGrants,
+      openGlossary: () => openGlossary(),
+      requestPossessionApproval() {
+        return requestPossessionApproval(this.actor);
+      }
     }
   };
 
@@ -1317,6 +1455,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       templates: [
         `${TPL}/agent-feats.hbs`,
         `${TPL}/agent-classes.hbs`,
+        `${TPL}/parts/ability-counters.hbs`,
         `${TPL}/play/gc-review.hbs`,
         `${TPL}/parts/use-counter.hbs`
       ],
@@ -1348,15 +1487,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** This character's combatant in the fight it is taking part in. */
   _roundCombatant() {
     const combat = this.actor.participatingCombat;
-    return combat?.started ? (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null) : null;
+    if (!combat?.started) return null;
+    return combat.combatant?.actor?.uuid === this.actor.uuid
+      ? combat.combatant
+      : (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null);
   }
 
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
-  _prepareAimCost() {
+  _prepareAimCost(weaponId = null) {
+    if (weaponId) return this.actor.weaponAttack(this.actor.items.get(weaponId))?.trained === false ? "full" : "half";
     // The same weapon the Your turn strip names: the sheet's order, a trained one equipped first, or the only one carried.
-    const weapons = this.actor.items.contents
-        .filter(i => i.type === "weapon" && !isResourceLock(i))
-        .sort((a, b) => (a.sort || 0) - (b.sort || 0)),
+    const weapons = sortedWeapons(this.actor.items.contents.filter(i => !isResourceLock(i))),
       equipped = weapons.filter(w => w.system?.equipped === true),
       inHand =
         equipped.find(w => this.actor.weaponAttack(w)?.trained !== false) ??
@@ -1411,11 +1552,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
     // An agent in a started fight is being played, whatever reminders are open.
     const fighting = !!actor.participatingCombat?.started;
+    const setupGuide = buildSetupGuide(sys.todo);
     const played =
       !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed || fighting;
     // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
-    this._editMode ??=
-      this.isEditable && !fighting && (sys.level === 0 || (!played && buildSetupGuide(sys.todo).count > 0));
+    this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0));
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
     Object.assign(context, {
@@ -1430,7 +1571,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       editable: this.isEditable,
       tabs: this._prepareTabs("primary"),
       warnings: sys.warnings ?? [],
-      setupGuide: buildSetupGuide(sys.todo),
+      setupGuide,
+      setupChecklistLabel:
+        setupGuide.count === 1
+          ? loc`Setup checklist · 1 reminder`
+          : loc`Setup checklist · ${setupGuide.count} reminders`,
+      gameTermsLabel: loc`Game terms`,
+      reviewCharismaPicksLabel: loc`Choose Charisma pick losses`,
+      pendingPossessions: pendingPossessions(actor).length,
+      possessionApprovalLabel: game.user.isGM ? loc`Review Possession approvals` : loc`Request Possession approval`,
+      possessionApprovalStatus: gearApprovalWaiting(actor)
+        ? loc`Waiting for the GC's approval.`
+        : loc`These Possessions need GC approval before play.`,
+      lifestyleAppearanceHint: loc`Lifestyle's appearance modifier is already included in Cultures, Impress, Networking and Profession. A negative value is a penalty.`,
       track: buildCreationTrack(sys.todo, {
         firstClassMissing: !(Number(sys.level) >= 1),
         warnings: (sys.warnings ?? []).length,
@@ -1449,6 +1602,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       activeConditions: activeConditionLabels(sys),
       conditionStamps: conditionStamps(sys),
       flatFootedDefense: flatFootedDefense(sys),
+      damageReduction: damageReductionSummary(sys),
       defenseBoost: defenseBoostState(
         sys,
         actor.participatingCombat,
@@ -1671,6 +1825,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       origin.picks = chosenPicks(origin.fields);
       // The tooltip shows to anyone, so it leaves out the secret blocks an owner sees in the description.
       origin.tip = ruleTip({
+        pages: itemPages(origin.item),
         kind: game.i18n.localize(`SPYCRAFT.Origin.${origin.item.system.originType}`),
         summary: await enrich(origin.item.system.description, origin.item, { secrets: false }),
         picks: origin.picks
@@ -1741,11 +1896,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           );
           const fits = key =>
             !taken.has(key) &&
-            // Versatility is judged by this class's own list: whether another skill was a class skill when the pick
-            // was made is the rules engine's call, at that level (its warning keeps the step open).
-            (field.versatility
-              ? !ci.system.classSkills?.includes(key)
-              : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
+            // Talent-granted class skills are already owned; the historical rules check still validates each level.
+            (field.versatility ? !ownClass(key) : field.anySkill || ownClass(key) || sys.skills?.[key]?.classSkill);
           // A pick that no longer fits stays shown, marked, so the player sees what to change.
           const invalid = !!value && !fits(value);
           return {
@@ -1757,7 +1909,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   error: taken.has(value)
                     ? loc`${cfg.skills[value]?.name ?? value} is already chosen for ${field.name}: choose another.`
                     : field.versatility
-                      ? loc`${cfg.skills[value]?.name ?? value} is a ${ci.name} class skill: Versatility takes a cross-class skill.`
+                      ? loc`${cfg.skills[value]?.name ?? value} is already a class skill: Versatility takes a cross-class skill.`
                       : loc`${cfg.skills[value]?.name ?? value} is not one of this class's skills.`
                 }
               : {}),
@@ -1792,10 +1944,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         skillOptions: Object.fromEntries(Object.values(cfg.skills).map(s => [s.key, s.name])),
         abilities: (ci.system.abilities ?? [])
           .filter(a => a.level <= lvl)
-          .map(a => ({
-            ...a,
-            text: renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } })
-          })),
+          .map(a => {
+            const text = renderTemplate(a.description, { ...rollData, classes: { ...rollData.classes } });
+            return {
+              ...a,
+              text,
+              tip: ruleTip({ kind: a.name, summary: text, pages: classAbilityPages(ident, a.name) })
+            };
+          }),
         choices: orderedClassChoices(ci)
           .map(({ slot, index: idx }) => ({
             idx,
@@ -1839,7 +1995,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         : costPolicy?.recorded && sys.campaignEffects?.allSkillsClass === 1
           ? loc`This level retains its recorded normal class-skill costs despite the current Jack-of-All-Trades quality.`
           : "";
-    context.skillLevels = sys.progression.map((p, i) => ({ level: i + 1, active: i + 1 === lvl }));
+    context.skillLevels = sys.progression.map((p, i) => ({
+      level: i + 1,
+      active: i + 1 === lvl,
+      label: loc`Spend skill points at Career Level ${i + 1}`
+    }));
     context.skills = Object.values(sys.skillTotals ?? {}).map(s => ({
       ...s,
       // The accessible name carries the number the button shows.
@@ -1891,6 +2051,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     await Promise.all(
       context.feats.map(async feat => {
         feat.tip = ruleTip({
+          pages: itemPages(feat.item),
           kind: feat.tipKind,
           summary: await enrich(feat.item.system.description, feat.item, { secrets: false })
         });
@@ -1914,7 +2075,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(
       r => loc`Campaign feat replacement: ${cfg.featTrees[r.source]} → ${cfg.featTrees[r.target]}; ${r.count} used.`
     );
-    context.coreAbilities = sys.coreAbilities ?? [];
+    context.coreAbilities = (sys.coreAbilities ?? []).map(row => ({
+      ...row,
+      tip: ruleTip({
+        kind: row.name,
+        summary: row.description,
+        pages: classAbilityPages(classItems.find(item => item.name === row.className)?.system.identifier, row.name)
+      })
+    }));
     // A rolled injury is a row with its effect and care; only a record that needs the GC stays a review line.
     context.criticalInjuries = criticalInjuryRows(this.actor);
     context.criticalInjuryReviews = criticalInjuryReviews(this.actor).filter(
@@ -1957,6 +2125,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.limitedUses = uses
       .filter(spec => !spec.hidden || spec.counterReview)
       .map(spec => ({ ...spec, control: classAbilityControl(spec.workflow) }));
+    context.abilityCounterRows = abilityCounterRows(actor);
     context.combatReviewNeeded = !!(
       context.usagePeriodReview.needsReview ||
       actor.flags.spycraft2?.missionXPReview?.needsReview ||
@@ -1968,6 +2137,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.brightIdeaLegacy = brightStatus.needsReview;
     context.brightIdeaLegacyMalformed = brightStatus.legacyUsed === null;
     context.isGM = game.user.isGM;
+    context.canApprove = canApprove(actor);
+    context.approvalHistory = approvalHistory(actor);
     context.favoredGearSessionControl =
       game.user.isGM && this.actor.items.some(i => i.system?.possessionSource === "favoredGear");
     context.favoredGearSessionLabel = loc`Settle favored items for session`;
@@ -1998,6 +2169,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.trailblazer = sys.coreClassIds?.includes("scout");
 
     // Training
+    context.contactPickLabel = loc`Contact picks ${sys.contactPicks.used} / ${sys.contactPicks.available}`;
+    context.wealthAllocationLabel = loc`Allocated ${sys.wealth.allocated} / ${sys.wealth.total}`;
     context.proficiencies = Object.entries(cfg.proficiencies).map(([k, p]) => ({
       key: k,
       label: p.label,
@@ -2006,16 +2179,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       unpaidLabel: loc`not paid`,
       unpaidTip: loc`Ticked, but no pick is left to pay for it: it gives nothing until one is earned, or untick another.`
     }));
-    context.focusGroups = ["cultures", "drive", "science"].map(skill => ({
-      skill,
-      label: cfg.skills[skill].name,
-      picks: sys.focusPicks?.[skill],
-      options: cfg.focuses[skill].map(name => ({
-        name,
-        checked: (sys.focusTotals?.[skill] ?? sys.focuses[skill]).includes(name),
-        granted: sys.forcedFocuses?.[skill]?.includes(name)
-      }))
-    }));
+    context.focusGroups = focusGroupRows(sys, cfg);
     context.professionText = sys.focuses.profession.join("\n");
     // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
     const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
@@ -2101,8 +2265,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.featTrades = featTradeContext(sys);
 
     // Gear
-    context.weapons = byType("weapon").map(w => ({
+    // Weapons by kind (handgun, then pistols before revolvers), then name; the kind is shown on each card.
+    context.weapons = sortedWeapons(items).map(w => ({
       item: w,
+      kind: weaponKind(w.system).label,
       canResistDisarm:
         !sys.disarmWeapons?.blockedReason && sys.disarmWeapons?.weapons?.some(source => source.id === w.id) === true,
       ammoConfiguration: ammunitionConfiguration(w.system),
@@ -2112,7 +2278,25 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       caliber: cfg.calibers[w.system.caliber]
     }));
     for (const row of context.weapons) {
+      row.errorState = weaponErrorState(row.item.system);
       row.untrained = row.attack?.trained === false;
+      row.trainingRequiredLabel = row.untrained && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : "";
+      row.attackUnavailable = row.errorState?.reason || (row.trainingRequiredLabel ? trainedOnlyAttackReason() : "");
+      const aimCombat = actor.participatingCombat;
+      const aimCost = row.attack?.trained === false ? "full" : "half";
+      row.aim =
+        row.item.system.equipped === true && row.item.system.carried !== false && cqbRangedWeapon(row.item.system)
+          ? {
+              id: row.item.id,
+              label: aimCost === "full" ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
+              ariaLabel:
+                aimCost === "full"
+                  ? loc`Aim with ${row.item.name} (full action, untrained)`
+                  : loc`Aim with ${row.item.name} (half action)`,
+              taken: aimMarked(actor.getFlag?.("spycraft2", "aim"), aimCombat, aimTarget(actor)?.actor.uuid ?? ""),
+              unavailable: row.attackUnavailable || aimUnavailable(actor, aimCombat, aimCost)
+            }
+          : null;
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
       row.notEquipped = row.item.system?.equipped === false;
       row.attackTip = weaponAttackTip(row.attack);
@@ -2128,26 +2312,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       equipped[0] ??
       (context.weapons.length === 1 ? context.weapons[0] : null);
     // Aim, for a ranged weapon in hand: a half action, or a full one untrained (p.352).
-    const aimFlag = actor.getFlag?.("spycraft2", "aim");
-    context.turnAim =
-      inHand && cqbRangedWeapon(inHand.item.system)
-        ? {
-            // The weapon is named, since Aim's time depends on it.
-            label:
-              inHand.attack?.trained === false
-                ? loc`Aim: ${inHand.item.name} (full action, untrained)`
-                : loc`Aim: ${inHand.item.name} (half action)`,
-            taken: aimMarked(aimFlag, actor.participatingCombat, [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? ""),
-            // Said on the button when Aim cannot be taken now (no fight, another turn, already aiming).
-            unavailable: aimUnavailable(actor, actor.participatingCombat, this._prepareAimCost())
-          }
-        : null;
+    context.turnAim = inHand?.aim ? { ...inHand.aim, label: inHand.aim.ariaLabel } : null;
     context.turnAttack = inHand
       ? {
           id: inHand.item.id,
           label: loc`Attack: ${inHand.item.name}`,
           ariaLabel: loc`Roll attack with ${inHand.item.name} ${signedNumber(inHand.attack?.total)}`,
-          tip: inHand.attackTip
+          tip: inHand.attackTip,
+          unavailable: inHand.attackUnavailable,
+          trainingRequiredLabel: inHand.trainingRequiredLabel
         }
       : null;
     // Play: the skills the character is trained in, one click from a roll.
@@ -2165,13 +2338,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
       actor.participatingCombat?.started === true && actor.participatingCombat.combatant?.actor?.uuid === actor.uuid;
+    context.turnUnable = actorOutOfFight(actor);
     // The strip's heading says whose turn it is: "Your turn" only on this agent's own.
     const acting = actor.participatingCombat?.started ? actor.participatingCombat.combatant : null;
-    context.turnHeading = context.ownTurn
-      ? loc`Your turn`
-      : acting
-        ? loc`Now acting: ${combatantName(acting)}`
-        : loc`Actions`;
+    const readyNow = triggeredReadied(this._roundCombatant(), actor.participatingCombat);
+    context.turnHeading = context.turnUnable
+      ? loc`Unable to act`
+      : readyNow
+        ? loc`Readied half action`
+        : context.ownTurn && halfActionsLeft(actor.participatingCombat.combatant) <= 0
+          ? loc`Turn used up`
+          : context.ownTurn
+            ? loc`Your turn`
+            : acting
+              ? loc`Now acting: ${combatantName(acting)}`
+              : loc`Actions`;
     // A readied action is said on the strip: waiting for its trigger, due now, or used.
     const ownRow = actor.participatingCombat?.started
       ? actor.participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)
@@ -2179,6 +2360,22 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
       firedNow =
         !!fired && fired.round === actor.participatingCombat?.round && fired.turn === actor.participatingCombat?.turn;
+    context.canEndTurn = context.ownTurn || readyNow;
+    context.endTurnLabel = readyNow ? loc`Finish readied action` : loc`End turn`;
+    context.readyActionLabel = loc`Ready…`;
+    context.delayActionLabel = loc`Delay…`;
+    context.readyActionUnavailable = !context.ownTurn
+      ? loc`Ready an action on your own turn; the GC triggers it later.`
+      : halfActionsLeft(ownRow) < 2
+        ? loc`Ready takes a full action.`
+        : ownRow?.flags?.spycraft2?.readied
+          ? loc`A readied action is already waiting.`
+          : "";
+    context.delayActionUnavailable = readyNow
+      ? loc`Finish the triggered readied action first.`
+      : !ownRow
+        ? loc`Join a running combat first.`
+        : delayUnavailable(ownRow);
     context.readiedLine = ownRow?.flags?.spycraft2?.readied
       ? loc`Readied action: waiting for the GC to trigger it.`
       : firedNow && !context.ownTurn
@@ -2195,9 +2392,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // End turn names its key, so a player learns it where they use it.
     const endKey = shortcutLabel("endMyTurn");
     context.endTurnKey = endKey;
-    context.endTurnTip = endKey
-      ? loc`Ends this turn; the next combatant acts (${endKey})`
-      : loc`Ends this turn; the next combatant acts`;
+    context.endTurnTip = readyNow
+      ? loc`Finishes the readied half action; the interrupted turn resumes.`
+      : endKey
+        ? loc`Ends this turn; the next combatant acts (${endKey})`
+        : loc`Ends this turn; the next combatant acts`;
     // One pip per action die the agent could hold; filled pips are dice in hand.
     const diceHeld = Math.max(0, Number(sys.actionDice?.value) || 0);
     const diceShown = Math.min(12, Math.max(diceHeld, Number(sys.actionDice?.max) || 0));
@@ -2229,7 +2428,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           : loc`Free. Click to mark one half action spent for something this sheet did not count.`
     }));
     context.dying = woundState(Number(sys.wounds?.value), sys.deathThreshold) === "dying";
-    context.armor = byType("armor").map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
+    context.armor = byType("armor")
+      .sort(compareByName)
+      .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
     context.safeHouseSource = safeHouseSource(sys);
     context.safeHouses = safeHouseRows(sys, cfg);
     context.careerAgentReward = {
@@ -2240,22 +2441,35 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
     context.wellFundedCash = wellFundedCashHistory(sys);
     context.toolShedSource = toolShedSource(sys);
-    context.gear = byType("gear").map(g => ({
-      item: g,
-      caliber: cfg.calibers[g.system.caliber],
-      toolShed: toolShedKitState(sys, g)
-    }));
-    context.vehicles = byType("vehicle").map(v => ({
-      item: v,
-      caliber: cfg.calibers[v.system.caliber],
-      classLabel: vehicleClass(v.system.vehicleClass)?.label ?? ""
-    }));
+    context.gear = byType("gear")
+      .sort(compareByName)
+      .map(g => ({
+        item: g,
+        caliber: cfg.calibers[g.system.caliber],
+        toolShed: toolShedKitState(sys, g)
+      }));
+    context.vehicles = byType("vehicle")
+      .sort(compareByLabelThenName(v => vehicleClass(v.system.vehicleClass)?.label ?? ""))
+      .map(v => ({
+        item: v,
+        caliber: cfg.calibers[v.system.caliber],
+        classLabel: vehicleClass(v.system.vehicleClass)?.label ?? ""
+      }));
     context.gearPicks = Object.entries(sys.gearPicks ?? {}).map(([k, v]) => ({
       key: k,
       label: cfg.gearPicks[k],
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
+    await Promise.all(
+      [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles].map(async row => {
+        row.tip = ruleTip({
+          kind: row.item.name,
+          summary: await enrich(row.item.system.description, row.item, { secrets: false }),
+          pages: itemPages(row.item)
+        });
+      })
+    );
 
     context.enrichedBiography = await enrich(sys.biography, actor, { rollData });
     return context;
@@ -2266,6 +2480,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     // A sheet reopened after a collapsed restore draws at a usable height.
     repairCollapsedSheet(this, "agent");
+    if (this._setupWasReady === false && context.track?.ready) announce(loc`${this.actor.name}: Ready to play.`);
+    this._setupWasReady = context.track?.ready;
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);
     this.#keepSetupPress();
@@ -2287,20 +2503,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // A new contact or subplot row takes the focus on its first field.
     if (this._focusNewRow) {
       const key = this._focusNewRow;
+      const suffix = this._focusNewRowField;
       this._focusNewRow = null;
+      this._focusNewRowField = null;
       const fields = this.element.querySelectorAll(
-        `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
+        suffix
+          ? `[name^="${key}."][name$=".${suffix}"]`
+          : `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
       );
       const fresh = fields[fields.length - 1];
       fresh?.focus();
       // A redraw from the name saved just before can land after this one and put the focus back on that row, where
       // the next name typed would replace the one just entered: the new row keeps it.
       const doc = this.element.ownerDocument,
-        sameList = `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`;
+        sameList = suffix
+          ? `[name^="${key}."][name$=".${suffix}"]`
+          : `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`;
       laterUnlessMoved(doc, () => {
-        const now = this.element?.querySelectorAll(
-          `[name^="${key}."][name$=".name"], [name^="${key}."][name$=".skill"]`
-        );
+        const now = this.element?.querySelectorAll(sameList);
         const target = now?.[now.length - 1],
           active = doc.activeElement;
         if (target && target !== active && (!active || active === doc.body || active.matches?.(sameList)))
@@ -2447,7 +2667,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         continue;
       } else if (k === "professionText" || k === "fortesText") {
         flat[`system.focuses.${k === "professionText" ? "profession" : "fortes"}`] = String(v)
-          .split(/\n+/)
+          .split(/[\n,;]+/)
           .map(s => s.trim())
           .filter(Boolean);
       } else continue;
@@ -2552,7 +2772,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       data.system.acquiredAtCareerZero = isCareerZeroCreation(this.actor.system);
       data.system.acquiredAtLevel = data.system.acquiredAtCareerZero ? 0 : Math.max(1, this.actor.system.level ?? 1);
       if (typeof source === "string" && source) data.system.acquisitionSource = source;
-      return this.actor.createEmbeddedDocuments("Item", [data]);
+      const made = await this.actor.createEmbeddedDocuments("Item", [data]);
+      const { promptItemChoice } = await import("../apps/item-choices.mjs");
+      if (made?.[0]) await promptItemChoice(made[0]);
+      return made;
     }
     if (item.type === "origin" && item.parent !== this.actor) {
       // The old talent or specialty goes only once the new one is on the sheet, so a failed drop loses nothing.
@@ -2566,7 +2789,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         );
       return made;
     }
-    return super._onDropItem(event, item);
+    const made = await super._onDropItem(event, item);
+    if (item.type === "weapon") {
+      const { promptItemChoice } = await import("../apps/item-choices.mjs");
+      await promptItemChoice(Array.isArray(made) ? made[0] : made);
+    }
+    return made;
   }
 
   /* -------------------------------------------- */
@@ -2624,16 +2852,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     // What is left of the player's own turn: a full-action attack (untrained, Autofire) is checked against it once
     // its dialog has settled the firing mode.
-    const turn =
-      !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
+    const turn = triggeredReadied(this._roundCombatant(), combat)
+      ? { turnHalfActionsLeft: 1 }
+      : !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
         ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
         : {};
     const rolled = await this.actor.rollAttack(item, {
       ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
       ...turn
     });
-    // An attack made on a triggered readied action uses it up, as a Reload does.
-    if (rolled) await useTriggeredReady(this.actor);
+    // The action-cost wrapper consumes a triggered Ready instead of spending this turn a second time.
     return rolled;
   }
   static async #onRollDamage(event, target) {
@@ -2684,6 +2912,48 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     this._open.todo = false;
     if (tab === "main") this._open.origins = true;
     await this.render();
+    this.bringToFront?.();
+    if (focus && target.dataset.field === "gearApproval") return requestPossessionApproval(this.actor);
+    if (focus && String(target.dataset.field ?? "").startsWith("item:")) {
+      const [, id, field] = target.dataset.field.split(":");
+      if (["system.choice", "system.ammoCodeChoice"].includes(field)) {
+        const { promptItemChoice } = await import("../apps/item-choices.mjs");
+        return promptItemChoice(this.actor.items.get(id));
+      }
+      return this.actor.items.get(id)?.sheet.render({ force: true, focusField: field });
+    }
+    if (focus && tab === "training" && Number(target.dataset.order) === 53) {
+      const empty = [...this.element.querySelectorAll('[name^="contacts."][name$=".name"]')].find(
+        field => !field.value.trim()
+      );
+      if (empty) {
+        empty.scrollIntoView({ block: "center" });
+        empty.focus();
+        return;
+      }
+      return SpycraftAgentSheet.#onAddRow.call(this, event, { dataset: { list: "contacts" } });
+    }
+    if (focus && String(target.dataset.field ?? "").startsWith("forte:")) {
+      const [, skill, ownedFocus] = target.dataset.field.split(":");
+      await this.whenSaved();
+      const index = this.actor.system.skillFortes.findIndex(
+        row => row.skill === skill && (!ownedFocus || row.focus === ownedFocus) && !row.forte.trim()
+      );
+      if (index >= 0) {
+        const field = this.element.querySelector(`[name="skillFortes.${index}.${ownedFocus ? "forte" : "focus"}"]`);
+        field?.scrollIntoView({ block: "center" });
+        field?.focus();
+        return;
+      }
+      this._focusNewRow = "skillFortes";
+      this._focusNewRowField = ownedFocus ? "forte" : "focus";
+      return this.actor.update({
+        "system.skillFortes": [
+          ...this.actor.system.skillFortes.map(row => ({ ...row })),
+          { skill, focus: ownedFocus, forte: "" }
+        ]
+      });
+    }
     if (focus) focusSetupTask(this.element, target.dataset);
   }
   static async #onSetupTask(event, target) {
@@ -2818,7 +3088,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     if (!item) return null;
     const type = item.type,
       id = item.id;
-    const deleted = await item.deleteDialog();
+    const order = [...this.element.querySelectorAll("[data-item-id]")]
+      .map(row => row.dataset.itemId)
+      .filter(other => this.actor.items.get(other)?.type === type);
+    const index = order.indexOf(id);
+    const deleted = await removeSheetItem(item);
     // The confirm dialog took the focus and the row is gone: the keyboard goes to the next row of that kind, else to
     // the way to add one, rather than falling to the page.
     if (deleted && !this.actor.items.get(id))
@@ -2828,11 +3102,13 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!root?.isConnected || (active && active !== document.body && active.isConnected)) return;
         const drawn = selector =>
           [...root.querySelectorAll(selector)].find(element => element.getClientRects?.().length > 0);
-        const next = this.actor.items.find(other => other.type === type);
+        const neighbours = order.filter(other => other !== id && this.actor.items.has(other));
+        const nextId = neighbours[Math.min(Math.max(0, index), neighbours.length - 1)];
         const place =
-          (next ? drawn(`[data-item-id="${CSS.escape(next.id)}"] [data-action="itemEdit"]`) : null) ??
+          (nextId ? drawn(`[data-item-id="${CSS.escape(nextId)}"] [data-action="itemEdit"]`) : null) ??
           drawn(`[data-action="browse"][data-type="${CSS.escape(type)}"]:not([disabled])`) ??
           drawn(".tab.active [data-action='browse']:not([disabled]), .tab.active [data-action^='add']:not([disabled])");
+        place?.scrollIntoView?.({ block: "nearest" });
         place?.focus?.({ preventScroll: true });
       }, 150);
     return deleted;
@@ -2861,11 +3137,30 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     return item.update({ "system.equipped": !item.system.equipped });
   }
-  static #onCreateItem(event, target) {
+  static async #onCreateItem(event, target) {
     const type = target.dataset.type;
-    return this.actor.createEmbeddedDocuments("Item", [
-      { name: game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }), type }
+    const common = type === "gear" && target.dataset.common === "true";
+    await this.whenSaved();
+    const items = await this.actor.createEmbeddedDocuments("Item", [
+      {
+        name: common
+          ? loc`New Common Item`
+          : game.i18n.format("DOCUMENT.New", { type: game.i18n.localize(`TYPES.Item.${type}`) }),
+        type,
+        ...(common
+          ? { system: { common: true, caliber: 0, pick: "", source: "Custom Common Item — Spycraft 2.0 pp.212–213" } }
+          : {})
+      }
     ]);
+    if (items[0]) {
+      const text = ["weapon", "armor", "gear", "vehicle"].includes(type)
+        ? loc`Added ${items[0].name}. Name it and choose its gear source in the item window.`
+        : loc`Added ${items[0].name}. Complete its details in the item window.`;
+      ui.notifications.info(text);
+      announce(text);
+      await items[0].sheet.render({ force: true, focusField: "name" });
+    }
+    return items;
   }
   static #onToggleFocus(event, target) {
     // Quick ticks queue: each takes its place before waiting, then builds on the list the one before it saved.
@@ -2880,16 +3175,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   }
   static async #toggleFocusNow(target) {
     const { skill, value } = target.dataset;
-    const aliases = CONFIG.SPYCRAFT.tables.focusAliases ?? {};
-    const list = new Set(this.actor.system.focuses[skill].map(value => aliases[value] ?? value));
-    if (list.has(value)) list.delete(value);
+    const cfg = CONFIG.SPYCRAFT,
+      chosen = focusName(skill, value, cfg);
+    const list = new Set(focusSelections(skill, this.actor.system.focuses[skill], cfg));
+    if (list.has(chosen)) list.delete(chosen);
     else {
+      if (!knownFocus(skill, chosen, cfg)) return refuse(loc`Choose a focus from the skill's printed list.`);
       const picks = this.actor.system.focusPicks;
       if (picks.generic.reservedAvailable && picks[skill].remaining <= 0 && picks.generic.unscopedRemaining <= 0) {
         this.render();
         return refuse(loc`Use the temporary Depth of Study control on Training to spend its source-scoped picks.`);
       }
-      list.add(value);
+      list.add(chosen);
     }
     return this.actor.update({ [`system.focuses.${skill}`]: [...list] });
   }
@@ -2926,6 +3223,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         field.name.startsWith(`${key}.${Math.min(index, rows.length - 1)}.`)
       );
       const next = fields[0] ?? this.element?.querySelector?.(`[data-action="addRow"][data-list="${key}"]`);
+      next?.scrollIntoView?.({ block: "nearest" });
       next?.focus();
     }, [60, 400]);
   }
@@ -2982,6 +3280,9 @@ export function npcNeedsSetup(actor) {
 }
 
 export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
+  refreshForClock() {
+    return refreshCounterDay(this);
+  }
   /** A local view preference. Null until first render, when an NPC with nothing built yet opens in setup. */
   _editMode = null;
 
@@ -3122,6 +3423,11 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       npcRemoveRow: SpycraftNpcSheet.#onRemoveRow,
       rollAbility: SpycraftNpcSheet.#onRollAbility,
       rollSave: SpycraftNpcSheet.#onRollSave,
+      clearWeaponError: costsAction(
+        result => result?.cost,
+        clearErrorFromRow,
+        () => loc`Weapon recovery`
+      ),
       reloadWeapon: costsAction(
         "half",
         async function (event, target) {
@@ -3136,6 +3442,21 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         },
         () => loc`Reload`
       ),
+      useLimitedAbility(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource);
+      },
+      reviewLimitedUseCounter(event, target) {
+        return this.actor.reviewLimitedUseCounter(target.dataset.resource);
+      },
+      configureAbilityCounter(event, target) {
+        return configureAbilityCounter(this.actor, target.dataset.counter);
+      },
+      recordTableLimitedUse(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
+      },
+      resetCustomAbilityPeriod(event, target) {
+        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
+      },
       resupplyWeapon(event, target) {
         return resupplyWeapon(this._item(target));
       },
@@ -3192,6 +3513,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         `${TPL}/parts/gear-heading.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,
         `${TPL}/npc-graded-play.hbs`,
+        `${TPL}/parts/ability-counters.hbs`,
         `${TPL}/npc-builder.hbs`,
         "systems/spycraft2/templates/parts/editor.hbs"
       ],
@@ -3208,6 +3530,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       // Prefix for element ids: a token's copy of an actor shares the actor's id, but not the sheet's.
       appId: this.id,
       system: sys,
+      abilityCounterRows: abilityCounterRows(this.actor),
       editMode: this.isEditable && this._editMode,
       shakenInitiativeReviews: this.actor.shakenInitiativeReviews,
       isGM: game.user.isGM,
@@ -3228,10 +3551,10 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       saves: Object.entries(CONFIG.SPYCRAFT.saves).map(([key, s]) => ({
         key,
         label: game.i18n.localize(s.label),
-        ...sys.saves[key]
+        ...sys.saves[key],
+        tip: saveTip(sys, key, s.ability)
       })),
-      weapons: this.actor.items
-        .filter(i => i.type === "weapon")
+      weapons: sortedWeapons(this.actor.items)
         .map(w => ({
           item: w,
           ammoConfiguration: ammunitionConfiguration(w.system),
@@ -3239,7 +3562,17 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           attack: this.actor.weaponAttack(w),
           shots: weaponShots(w)
         }))
-        .map(row => ({ ...row, facts: weaponFacts(row.attack), attackTip: weaponAttackTip(row.attack) })),
+        .map(row => ({
+          ...row,
+          errorState: weaponErrorState(row.item.system),
+          facts: weaponFacts(row.attack),
+          attackTip: weaponAttackTip(row.attack),
+          attackUnavailable:
+            weaponErrorState(row.item.system)?.reason ||
+            (row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? trainedOnlyAttackReason() : ""),
+          trainingRequiredLabel:
+            row.attack?.trained === false && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : ""
+        })),
       playLabels: playLabels(),
       featPlay: npcFeatPlay(sys.featEffects),
       damageSaveHealthModes: {
@@ -3278,7 +3611,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       },
       nonLethal: nonLethalTotals(this.actor),
       dying: woundState(Number(this.actor.system.wounds?.value), this.actor.system.deathThreshold) === "dying",
-      otherItems: this.actor.items.filter(i => i.type !== "weapon" && !isResourceLock(i)),
+      otherItems: this.actor.items
+        .filter(i => i.type !== "weapon" && !isResourceLock(i))
+        .sort(compareByLabelThenName(i => game.i18n.localize(`TYPES.Item.${i.type}`))),
       npcTypes: {
         standard: loc`Standard`,
         special: loc`Special`,
@@ -3522,7 +3857,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     return this._item(target)?.sheet.render(true);
   }
   static #onItemDelete(event, target) {
-    return this._item(target)?.deleteDialog();
+    return removeSheetItem(this._item(target));
   }
 }
 

@@ -100,7 +100,7 @@ globalThis.game = {
 };
 globalThis.foundry = {
   utils: { randomID: () => String(++serial), escapeHTML: String },
-  applications: { api: { DialogV2: { input: async () => null } } }
+  applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };

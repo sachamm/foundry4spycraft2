@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   coverInterceptionBasis,
   coverInterceptionPlan,
@@ -31,6 +32,7 @@ export function interceptedBasis(message, attacker, resolution) {
     targetUuid: resolution.targetUuid,
     baseDefense: resolution.defense - resolution.cover.bonus,
     grade: resolution.cover.grade,
+    coverBonus: resolution.cover.bonus,
     feats: resolution.gcDefenseBoost?.feats ?? check.npcDefenseReroll?.feats ?? attacker.system.activeFeatNames ?? []
   });
   return basis.interceptedHits ? basis : null;
@@ -59,8 +61,13 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
           ["agent", "npc", "vehicle"].includes(a.type) && a.uuid !== attacker.uuid && a.uuid !== resolution.targetUuid
       )
       .map(({ actor, label }) => ({ uuid: actor.uuid, name: label }));
+    const attackerName = onScene.find(row => row.actor.uuid === attacker.uuid)?.label ?? attacker.name;
+    const targetName =
+      onScene.find(row => row.actor.uuid === resolution.targetUuid)?.label ??
+      resolution.targetName ??
+      loc`Protected target`;
     input = await systemDialog.input({
-      window: { title: loc`Cover struck before the protected target` },
+      window: { title: loc`Cover struck — protecting ${targetName}` },
       rejectClose: false,
       // A refused entry keeps the dialog and what was chosen: the reason shows beside the button.
       render: (event, dialog) =>
@@ -68,7 +75,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
           !values.actorUuid && !String(values.name ?? "").trim() ? loc`Name the cover, or choose a character.` : null
         ),
       ok: { label: loc`Confirm cover contact` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`}</p><label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" value="${esc(loc`Cover`)}" /></label><label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label><p class="hint">${loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${esc(loc`${attackerName} → cover protecting ${targetName}`)}</p><p>${loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`}</p><label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" value="${esc(loc`Cover`)}" /></label><label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label><p class="hint">${loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`}</p></div>`
     });
     if (!input) return null;
   }
@@ -178,7 +185,7 @@ export async function confirmPreparedCover(message, attacker) {
   if (pending.npcDefenseReviewId && checkOf(message).npcDefensePending)
     await message.update({
       "flags.spycraft2.gcPostHitDefense": checkOf(message).npcDefensePending.final.gcDefenseBoost,
-      "flags.spycraft2.-=npcDefensePending": null
+      ...Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")])
     });
   return pending;
 }

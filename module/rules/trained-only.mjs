@@ -1,5 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+export const trainedOnlyAttackReason = () =>
+  loc`Trained Only (TRO): train this weapon’s operating proficiency before attacking (printed p.302).`;
 /** Trained Only (TRO), p.302: untrained attack checks are impossible.
  * It does not add another penalty or independently prohibit damage calculations.
  */
@@ -13,9 +15,7 @@ export function trainedOnlyAttackPlan(weapon, { trained = false } = {}) {
   return {
     evidence: { version: 1, trainedOnly, trained },
     blocked,
-    blockedReason: blocked
-      ? loc`Trained Only (TRO): an untrained attack check with this weapon is impossible (p.302).`
-      : ""
+    blockedReason: blocked ? trainedOnlyAttackReason() : ""
   };
 }
 export function validateTrainedOnlyProof(weapon, proof, { checkKind, trained = false } = {}) {

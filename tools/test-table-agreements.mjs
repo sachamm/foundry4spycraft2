@@ -1,4 +1,5 @@
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -341,7 +342,7 @@ const AGREEMENT = /^(The GC (confirms|has agreed|approved)|GC confirms|This (sta
 
 test("every tick box that only says the GC agreed is marked as an agreement", () => {
   const unmarked = [];
-  for (const file of sources(new URL("../module", import.meta.url).pathname)) {
+  for (const file of sources(fileURLToPath(new URL("../module", import.meta.url)))) {
     const source = readFileSync(file, "utf8");
     for (const m of source.matchAll(/(<input\b[^>]*type="checkbox"[^>]*>)\s*\$\{loc`([^`]*)`/g)) {
       const name = /name="([^"]+)"/.exec(m[1])?.[1];
@@ -352,4 +353,23 @@ test("every tick box that only says the GC agreed is marked as an agreement", ()
       if (AGREEMENT.test(m[3]) && !m[2].includes("agreed: true") && !KEPT.has(m[1])) unmarked.push(`${file}: ${m[1]}`);
   }
   assert.deepEqual(unmarked, []);
+});
+
+test("an unrelated card update cannot suppress the line for an action with no card", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 10000 });
+  const { dialog, posted, press, fire } = setUp();
+  watchAgreements(dialog);
+  press("ok");
+  recordAgreementsOnClose(dialog);
+  fire(
+    "updateChatMessage",
+    { id: "unrelated", flags: { spycraft2: {} } },
+    { flags: { spycraft2: { resolved: true } } },
+    {},
+    "u1"
+  );
+  t.mock.timers.tick(2501);
+  await Promise.resolve();
+  assert.equal(posted.length, 1);
+  assert.match(posted[0].content, /taken by Sacha/);
 });

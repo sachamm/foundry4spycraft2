@@ -42,6 +42,8 @@ export function fluidModifier(id, { times = 1, amount = null, weapon = "", intBo
 /** Drop repeats the table forbids: once-per-round conditions, one unproficient penalty per weapon, one injury modifier per injury. */
 export function addFluidModifier(list, modifier) {
   const current = [...(list ?? [])];
+  if (modifier.sourceUuid && current.some(entry => entry.sourceUuid === modifier.sourceUuid))
+    return { list: current, added: false, reason: loc`This event has already been counted.` };
   if (modifier.oncePerRound && current.some(entry => entry.id === modifier.id))
     return { list: current, added: false, reason: loc`${modifier.label} applies only once per round.` };
   if (

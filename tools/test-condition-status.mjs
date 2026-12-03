@@ -393,3 +393,59 @@ test("an earlier successful Awareness cannot clear newly applied Sleep, and waki
   assert.equal(a.system.actionDice.value, 3);
   assert.equal(a.system.vitality.value, 7);
 });
+
+test("clearing a sheet condition stamp preserves independent statuses and leaves an Undo note", async () => {
+  const { clearConditionStamp } = await import("../module/apps/condition-stamps.mjs");
+  const a = makeActor([combined]),
+    notes = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      notes.push(data);
+      return data;
+    }
+  };
+  const result = await clearConditionStamp(a, "sickened");
+  assert.equal(result.changed, true);
+  assert.equal(a.statuses.has("sickened"), false);
+  assert.equal(a.statuses.has("bound"), true);
+  assert.equal(a.effects[0].flags.other.preserve, 7);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].flags.spycraft2.undo.label, "Cleared Sickened");
+  assert.equal(notes[0].flags.spycraft2.undo.entries[0].uuid, a.uuid);
+  await assert.rejects(clearConditionStamp(a, "sickened"), /no editable status/);
+  assert.equal(notes.length, 1);
+});
+
+test("condition stamps clear sleep aliases and Shaken grades, with deleted effects in Undo", async () => {
+  const { clearConditionStamp } = await import("../module/apps/condition-stamps.mjs");
+  const notes = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      notes.push(data);
+      return data;
+    }
+  };
+  const a = makeActor([
+    { _id: "sleep", name: "Sleep", statuses: ["sleep"] },
+    { _id: "shaken", name: "Shaken IV", statuses: ["shaken-4"] }
+  ]);
+  await clearConditionStamp(a, "sleeping");
+  assert.equal(a.statuses.has("sleep"), false);
+  assert.equal(a.statuses.has("shaken-4"), true);
+  await clearConditionStamp(a, "shaken");
+  assert.equal(a.effects.length, 0);
+  assert.equal(notes.length, 2);
+  assert.match(JSON.stringify(notes[0].flags.spycraft2.undo), /sleep/);
+  assert.match(JSON.stringify(notes[1].flags.spycraft2.undo), /shaken-4/);
+});
+
+test("condition stamps explain source-derived states and refuse unowned changes", async () => {
+  const { clearConditionStamp } = await import("../module/apps/condition-stamps.mjs");
+  const a = makeActor([{ _id: "fatigue", name: "Fatigue", statuses: ["fatigued"] }]);
+  a.system.mentalLeapState = { fatigued: true };
+  await assert.rejects(clearConditionStamp(a, "fatigued"), /Mental Leap/);
+  assert.equal(a.statuses.has("fatigued"), true);
+  a.isOwner = false;
+  await assert.rejects(clearConditionStamp(a, "fatigued"), /Only an owner/);
+  assert.equal(a.calls.length, 0);
+});

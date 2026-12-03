@@ -143,7 +143,11 @@ export async function summonContactPerson(actor, index, personIndex) {
     title: loc`Summon: ${personLabel(person)}`,
     intro: loc`Make the Contact check with ${contact.name || loc`this contact`} first (p.144). The person arrives after its response time and leaves at the end of the scene if not used.`,
     fields: [
-      { check: "checkSucceeded", label: loc`My Contact check with ${contact.name || loc`this contact`} succeeded` }
+      {
+        check: "checkSucceeded",
+        required: true,
+        label: loc`My Contact check with ${contact.name || loc`this contact`} succeeded`
+      }
     ],
     ok: loc`Summon`
   });
