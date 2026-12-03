@@ -57,3 +57,13 @@ test("queued condition removal remains visible after reload and distinguishes a 
   );
   assert.equal(checkGuidance({ ...hit, flatFootedEnd: { state: "complete" } }).conditionFollowUp, "");
 });
+
+test("a dead target explains the cleared step and keeps the paid critical visible", () => {
+  const result = guidance(
+    { checkKind: "damage", rawTotal: 8 },
+    { closedTarget: { name: "Guard", paidCritical: true } }
+  );
+  assert.match(result.title, /Guard is already dead/);
+  assert.match(result.note, /paid critical stays on its attack card/);
+  assert.match(result.note, /No dice have been returned/);
+});

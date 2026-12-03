@@ -57,7 +57,7 @@ import {
   confirmUnresolvedFinish,
   runChatAction
 } from "../apps/chat-action-feedback.mjs";
-import { targetResponseControls } from "../apps/target-response.mjs";
+import { targetResponseControls, closedDamageTarget } from "../apps/target-response.mjs";
 import { damageHitCount } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
 
@@ -66,7 +66,12 @@ const ownsResult = ({ message, check, user }) => Number.isFinite(check.rawTotal)
 /** Damage that has been applied is settled: boosting or confirming it any further would change nothing. */
 const settledDamage = check =>
   check.checkKind === "damage" && (appliedDamageEntries(check).length > 0 || !!check.coverDamageFrozen);
-const open = ctx => ownsResult(ctx) && !ctx.check.resolved && !ctx.check.npcDefensePending && !settledDamage(ctx.check);
+const open = ctx =>
+  ownsResult(ctx) &&
+  !ctx.check.resolved &&
+  !ctx.check.npcDefensePending &&
+  !settledDamage(ctx.check) &&
+  !closedDamageTarget(ctx.check);
 const resolved = ctx => ownsResult(ctx) && !!ctx.check.resolved && !ctx.check.npcDefensePending;
 const card = (label, run, emphasis) => [{ label, run, placement: "card", ...(emphasis ? { emphasis } : {}) }];
 const content = (label, run) => [{ label, run, placement: "content" }];
@@ -422,7 +427,8 @@ core("finishControl", 9180, ctx => {
       check.checkKind === "attack" &&
       check.attackResolution?.hit === true &&
       // Only work still open counts: once damage has started, a critical can no longer be activated.
-      hitsLeft > 0;
+      hitsLeft > 0 &&
+      !closedDamageTarget(ctx.check);
   const [control] = card(
     "Finish",
     async () => {
@@ -544,6 +550,7 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
     !check?.actorUuid ||
     !check.checkKind ||
     check.superseded ||
+    closedDamageTarget(check) ||
     message.visible === false ||
     message.isContentVisible === false ||
     (check.secretFromPlayer && !user.isGM)
@@ -613,7 +620,7 @@ export function renderCheckControls(message, html) {
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
   if (response.length) html.append(row(response.map(control => ({ ...control, placement: "card" }))));
-  renderCheckGuidance(message, check, html, game.user);
+  renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
   if (!actor?.isOwner) return;
   const controls = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind });
   const inContent = controls.filter(c => c.placement === "content");

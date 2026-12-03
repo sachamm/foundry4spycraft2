@@ -51,3 +51,13 @@ export function actorOutOfFight(actor) {
       context[state] || observed[state] || actor?.statuses?.has?.(state) || actor?.system?.damageTrack?.state === state
   );
 }
+
+/** Unconscious and dying targets can still take damage; a dead or destroyed target has no pending damage step. */
+export function actorDamageFinished(actor) {
+  const context = actor?.system?.conditionContext ?? {},
+    observed = actorConditionContext(actor);
+  return ["dead", "destroyed"].some(
+    state =>
+      context[state] || observed[state] || actor?.statuses?.has?.(state) || actor?.system?.damageTrack?.state === state
+  );
+}

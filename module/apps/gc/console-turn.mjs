@@ -13,6 +13,7 @@ import { formDialog, raw } from "../dialog-kit.mjs";
 import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembered-choices.mjs";
 import {
   coverOutcomeOf,
+  closedDamageTarget,
   damageCardsFor,
   damageCardTarget,
   resolveQuickAttack,
@@ -406,7 +407,7 @@ export function pendingAttackOf(combatant) {
       : sinceOthersActed(newestFirst, about, combatant);
   const live = card => {
     const check = card?.flags?.spycraft2;
-    return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure;
+    return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure && !closedDamageTarget(check);
   };
   if (
     cards.some(
@@ -484,7 +485,7 @@ function sinceOthersActed(newestFirst, about, combatant) {
 function pendingOn(card) {
   const check = card?.flags?.spycraft2;
   // A card its roller Finished is settled: nothing on it is waiting, whatever was applied.
-  if (check?.checkKind !== "damage" || check.superseded || check.resolved) return "";
+  if (check?.checkKind !== "damage" || check.superseded || check.resolved || closedDamageTarget(check)) return "";
   // A shot the cover stopped whole leaves nothing to apply.
   const cover = coverOutcomeOf(card);
   if (cover?.settled && cover.amount === 0) return "";

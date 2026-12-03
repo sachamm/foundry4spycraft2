@@ -105,6 +105,8 @@ Damage entry now focuses its amount first. Sheet redraws preserve unnamed disclo
 
 Damage saves now use Roll save, Confirm save and Apply save consistently for their successive steps. A recorded DC offers only its valid confirmation outcome; the completed card applies the result directly and refreshes on ledger changes. Native verification confirmed and applied a save entirely from its card, then bound a separate owning player’s secret save on both clients before handing it to the GC. Unrelated card updates cannot suppress an action’s standalone agreement note. The Console’s cover step also distinguishes the cover name from the protected target. Pipeline registration/order, graph and focused save tests pass; all 348 browser tests passed (B-378/B-393; Console wording follow-up for B-389).
 
+Dead or destroyed targets now clear stale damage/attack steps and End-turn warnings. Cards refresh when death changes, preserve paid-critical history, and visibly explain that no dice were returned. Unconscious and dying characters remain valid damage targets. Native verification and 258 focused Node tests passed; all 348 browser tests passed (B-402).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -164,7 +166,6 @@ Damage saves now use Roll save, Confirm save and Apply save consistently for the
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
-| B-402 | Damage waiting on a target that has since died keeps its step and the End-turn warning, and a paid critical on it is lost without a word. | XP30-04, XG33-04 | S |
 | B-407 | A damage line on one character's sheet names the other party; undone save cards stay unmarked. Console scrolling is covered by B-344. | DS33-10, XG33-06, XG32-04 | S |
 
 ### Strings

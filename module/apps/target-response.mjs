@@ -14,11 +14,13 @@ import { coverFireResponseControls } from "./combat-actions.mjs";
 import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
 import {
   applyDamage,
+  closedDamageTarget,
   damageCardTarget,
   ouchInjuryControls,
   quickApplyInput,
   targetLabel
 } from "./damage-application.mjs";
+export { closedDamageTarget };
 import { loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { tokenName } from "./damage-application.mjs";
@@ -117,7 +119,7 @@ function respondent(uuid, check, user) {
  * @returns {{id: string, label: string, run: Function, emphasis?: string}[]}
  */
 export function targetResponseControls({ message, check, user }) {
-  if (!check || check.superseded) return [];
+  if (!check || check.superseded || closedDamageTarget(check)) return [];
   if (check.coverFire) {
     if (globalThis.fromUuidSync?.(check.actorUuid)?.isOwner) return [];
     return coverFireResponseControls({ message, check, user });

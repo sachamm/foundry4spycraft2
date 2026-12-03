@@ -4,7 +4,7 @@ import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { meleeReach } from "./map.mjs";
-import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 /**
@@ -908,7 +908,13 @@ rollPipeline.register({
   kinds: ["attack"],
   order: 9165,
   chatControls({ message, check, actor, user }) {
-    if (!Number.isFinite(check.rawTotal) || check.superseded || !(message.isAuthor || user.isGM)) return null;
+    if (
+      !Number.isFinite(check.rawTotal) ||
+      check.superseded ||
+      closedDamageTarget(check) ||
+      !(message.isAuthor || user.isGM)
+    )
+      return null;
     if (!user.isGM && coverRequestPending(check))
       return [
         {
@@ -1189,6 +1195,7 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
       resolution = check?.attackResolution;
     if (
       check?.checkKind !== "attack" ||
+      closedDamageTarget(check) ||
       check.actorUuid !== actor.uuid ||
       check.weaponUuid !== weapon.uuid ||
       check.countContext?.combatUuid !== fight.combatUuid ||
@@ -1767,6 +1774,10 @@ export async function applyDamage(message, options = {}) {
     input = { ...input, reviewType: true };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
+  if (target && actorDamageFinished(target))
+    return refuse(
+      loc`${targetLabel(target)} is already dead or destroyed. No further damage is applied; any paid critical stays in its history for GC review.`
+    );
   if (!target && !game.user?.isGM && input.targetUuid === recordedDamageTargetUuid(check) && gcAvailable()) {
     const { reviewType: _review, ...fields } = input;
     return askGC("applyDamage", { messageId: message.id, input: { ...fields, hideTargetName: true } });
@@ -2595,6 +2606,28 @@ export function damageCardTarget(check) {
   return actor && TARGET_TYPES.includes(actor.type) && canSee(actor) ? actor : null;
 }
 
+/** A visible, recorded target that no longer needs this card's damage, retaining any paid critical history. */
+export function closedDamageTarget(check) {
+  if (!["attack", "damage"].includes(check?.checkKind)) return null;
+  let source = check;
+  try {
+    if (check.checkKind === "damage" && check.sourceAttack?.uuid)
+      source = globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2 ?? check;
+    if (source.coverAwaiting && source.coverInterception?.state !== "complete") return null;
+    const uuid =
+      check.checkKind === "attack"
+        ? check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid
+        : recordedDamageTargetUuid(check);
+    if (check.checkKind === "damage" && appliedDamageEntries(check).some(entry => entry.targetUuid === uuid))
+      return null;
+    const target = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+    if (!target || !canSee(target) || !actorDamageFinished(target)) return null;
+    return { uuid, name: targetLabel(target), paidCritical: Number(source.criticalActivation?.cost) > 0 };
+  } catch {
+    return null;
+  }
+}
+
 /** Characters targeted on the canvas that damage can be applied to (this user's own, or any through the GC). */
 export const targetedForDamage = () =>
   values(game.user?.targets)
@@ -2647,7 +2680,7 @@ rollPipeline.register({
   kinds: ["damage"],
   order: 9772,
   chatControls({ message, check }) {
-    if (check.superseded) return null;
+    if (check.superseded || closedDamageTarget(check)) return null;
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
     let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
@@ -2962,3 +2995,25 @@ rollPipeline.register({
     ];
   }
 });
+
+const queuedTargetRefresh = new Set();
+function refreshTargetDamageCards(actor) {
+  if (!actor?.uuid || queuedTargetRefresh.has(actor.uuid)) return;
+  queuedTargetRefresh.add(actor.uuid);
+  queueMicrotask(() => {
+    queuedTargetRefresh.delete(actor.uuid);
+    for (const message of [...(globalThis.game?.messages ?? [])].slice(-100)) {
+      const check = message.flags?.spycraft2;
+      const target =
+        check?.checkKind === "attack"
+          ? check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid
+          : check?.checkKind === "damage"
+            ? recordedDamageTargetUuid(check)
+            : "";
+      if (target === actor.uuid) Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+    }
+  });
+}
+globalThis.Hooks?.on?.("updateActor", refreshTargetDamageCards);
+for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"])
+  globalThis.Hooks?.on?.(hook, effect => refreshTargetDamageCards(effect.parent));

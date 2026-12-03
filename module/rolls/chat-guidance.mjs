@@ -4,7 +4,18 @@ import { outcomeLabel } from "../rules/outcome-labels.mjs";
 import { coverRequestPending, coveredAttackOutcome } from "../rules/cover-interception.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
-export function checkGuidance(check, { afterCover } = {}) {
+export function checkGuidance(check, { afterCover, closedTarget } = {}) {
+  if (closedTarget) {
+    const explanation = closedTarget.paidCritical
+      ? loc`No damage step remains. The paid critical stays on its attack card; the GC can review its Undo note. No dice have been returned.`
+      : loc`No further damage is waiting for this target.`;
+    return {
+      title: loc`${closedTarget.name} is already dead or destroyed`,
+      tone: "neutral",
+      note: explanation,
+      byHand: explanation
+    };
+  }
   if (check?.coverFire)
     return {
       title: check.coverFire.saveResolved
@@ -132,7 +143,7 @@ export function checkGuidance(check, { afterCover } = {}) {
 
 const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-half", neutral: "fa-flag-checkered" };
 
-export function renderCheckGuidance(message, check, html, user) {
+export function renderCheckGuidance(message, check, html, user, { closedTarget } = {}) {
   if (message.isContentVisible === false || (message.blind && !user.isGM)) return;
   const manages = message.isAuthor || user.isGM;
   if (
@@ -156,7 +167,7 @@ export function renderCheckGuidance(message, check, html, user) {
       /* An incomplete review keeps its existing waiting guidance. */
     }
   // Onlookers see the chosen public effect, without the roller's private comparisons or modifiers.
-  const recorded = checkGuidance(check, { afterCover });
+  const recorded = checkGuidance(check, { afterCover, closedTarget });
   const guidance = manages
     ? recorded
     : recorded

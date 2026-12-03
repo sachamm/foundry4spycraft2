@@ -3675,3 +3675,87 @@ test("a miss with another weapon says nothing about a damage card rolled with th
   assert.equal(missConcern(damage, "Actor.a", [damage, attack("a1", "Item.rifle", false)]), null);
   assert.match(missConcern(damage, "Actor.a", [damage, attack("a2", "Item.pistol", false)]), /missed/);
 });
+
+test("a target dying clears attack, damage and End-turn steps while retaining paid critical history", async () => {
+  const { closedDamageTarget, waitingHitDamage } = await import("../module/apps/damage-application.mjs");
+  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const { pendingAttackOf, pendingDamageTarget, nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const source = character("DeadTargetSource", { actionDice: { value: 2 } }, { id: "dead-source" });
+  const target = character("DeadTargetVictim", { vitality: { value: 5 }, wounds: { value: 4 } });
+  const weapon = { uuid: "Item.dead-weapon", type: "weapon", system: {} };
+  registry.set(weapon.uuid, weapon);
+  const row = {
+    id: "dead-row",
+    uuid: "Combat.dead.Combatant.row",
+    actor: source,
+    tokenId: "dead-token",
+    isOwner: true,
+    flags: { spycraft2: { actions: { round: 1, used: 2 } } }
+  };
+  const combat = {
+    id: "dead-fight",
+    uuid: "Combat.dead",
+    started: true,
+    round: 1,
+    turn: 0,
+    combatant: row,
+    combatants: [row]
+  };
+  row.parent = combat;
+  const attack = card("dead-attack", {
+    actorUuid: source.uuid,
+    weaponUuid: weapon.uuid,
+    checkKind: "attack",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    successConfirmed: true,
+    countContext: { combatUuid: combat.uuid },
+    attackContext: { targetActorUuid: target.uuid },
+    attackResolution: { targetUuid: target.uuid, targetName: target.name, hit: true, hits: 1 },
+    criticalActivation: { kind: "success", cost: 2 }
+  });
+  attack.speaker = { token: row.tokenId };
+  const damage = card("dead-damage", {
+    actorUuid: source.uuid,
+    checkKind: "damage",
+    rawTotal: 6,
+    effectiveTotal: 6,
+    sourceAttack: { uuid: attack.uuid, targetUuid: target.uuid }
+  });
+  damage.speaker = { token: row.tokenId };
+  const previous = { messages: game.messages, combats: game.combats, combat: game.combat };
+  try {
+    Object.assign(game, { messages: [attack], combats: [combat], combat });
+    assert.ok(waitingHitDamage(source, weapon));
+    assert.equal(pendingAttackOf(row), "damage");
+    game.messages.push(damage);
+    assert.equal(pendingDamageTarget(row), target.name);
+    target.statuses.add("dead");
+    assert.equal(waitingHitDamage(source, weapon), null);
+    assert.equal(pendingAttackOf(row), false);
+    assert.equal(pendingDamageTarget(row), "");
+    assert.equal(primaryCardStep(damage), null);
+    assert.equal(closedDamageTarget(damage.flags.spycraft2).paidCritical, true);
+    const before = warnings.length;
+    assert.equal(nextTurnAllowed(combat), true);
+    assert.equal(warnings.length, before);
+    assert.equal(
+      await applyDamage(damage, {
+        targetUuid: target.uuid,
+        damage: 6,
+        armorPiercing: 0,
+        critical: false,
+        criticalDice: 0
+      }),
+      false
+    );
+    assert.equal(target.system.vitality.value, 5);
+    assert.equal(attack.flags.spycraft2.criticalActivation.cost, 2);
+    assert.equal(source.system.actionDice.value, 2);
+    target.statuses.delete("dead");
+    target.statuses.add("unconscious");
+    assert.equal(closedDamageTarget(damage.flags.spycraft2), null);
+  } finally {
+    Object.assign(game, previous);
+  }
+});
