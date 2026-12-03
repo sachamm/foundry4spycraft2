@@ -944,8 +944,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               content: foundry.utils.escapeHTML(
                 away
                   ? targetName
-                    ? loc`${actor.name} aims at ${targetName}. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
-                    : loc`${actor.name} aims. No GC is connected, so the Initiative Count +1 (p.356) is not set yet: press the button below once the GC joins.`
+                    ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) is queued for when a GC joins.`
+                    : loc`${actor.name} aims. The Initiative Count +1 (p.356) is queued for when a GC joins.`
                   : targetName
                     ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
                     : loc`${actor.name} aims: Initiative Count +1 (p.356).`
@@ -959,12 +959,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                   countContext: context,
                   aimReceipt: true,
                   aimTargetName: targetName,
-                  ...(away ? { aimCountPending: true } : {})
+                  ...(!game.user?.isGM ? { aimCountPending: true } : {})
                 }
               }
             })
               .then(async card => {
-                if (away) return;
                 try {
                   await shiftCount(card, actor, 1, "aimCount", loc`Aim`);
                 } catch (error) {

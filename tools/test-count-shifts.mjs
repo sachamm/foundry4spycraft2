@@ -7,7 +7,13 @@ import {
   reviewCountShift
 } from "../module/documents/actor/count-shifts.mjs";
 import { applyEndOfRound, recordFluidEvent } from "../module/apps/gc/combat.mjs";
-import { reviewCountDialog } from "../module/apps/dueling.mjs";
+import {
+  reviewCountDialog,
+  shiftCount,
+  flushPendingCountShifts,
+  countRequestReason,
+  countRequest
+} from "../module/apps/dueling.mjs";
 
 let actor,
   combat,
@@ -84,7 +90,120 @@ function setup(count = 20) {
 }
 const record = (amount = 1, flag = "duelingSupremacy", source = message) =>
   recordCountShift(source, actor, amount, flag, "Count benefit");
-const fluid = () => combatant.flags.spycraft2.fluid;
+const fluid = () => combatant.flags.spycraft2?.fluid;
+
+function playerRequestSetup() {
+  setup();
+  const player = { id: "player", name: "Player", isGM: false },
+    gc = { id: "gc", isGM: true };
+  game.user = player;
+  game.users = new Map([
+    [player.id, player],
+    [gc.id, gc]
+  ]);
+  game.users.activeGM = null;
+  game.messages = new Map([[message.id, message]]);
+  actor.testUserPermission = user => user.id === player.id;
+  message.author = player;
+  globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
+  const notes = [];
+  ChatMessage.getSpeaker = ({ actor }) => ({ actor: actor.uuid });
+  ChatMessage.create = async data => {
+    const card = {
+      ...data,
+      async update(patch) {
+        for (const [key, value] of Object.entries(patch)) set(this, key, value);
+      }
+    };
+    notes.push(card);
+    return card;
+  };
+  return {
+    player,
+    gc,
+    notes,
+    join: () => {
+      game.user = gc;
+      game.users.activeGM = gc;
+    }
+  };
+}
+
+test("offline Count requests persist and duplicate submissions deliver once when the GC joins", async () => {
+  const { join } = playerRequestSetup();
+  message.flags.spycraft2.aimReceipt = true;
+  await Promise.all([
+    shiftCount(message, actor, 1, "aimCount", "Aim"),
+    shiftCount(message, actor, 1, "aimCount", "Aim")
+  ]);
+  assert.equal(Object.keys(actor.flags.spycraft2.pendingCountShifts).length, 1);
+  assert.match(countRequestReason(message, actor, "aimCount"), /survives a reload/);
+  assert.equal(fluid(), undefined);
+  assert.deepEqual(await flushPendingCountShifts(actor), []);
+  join();
+  await Promise.all([flushPendingCountShifts(actor), flushPendingCountShifts(actor)]);
+  assert.equal(fluid().modifiers.length, 1);
+  assert.equal(fluid().modifiers[0].amount, 1);
+  assert.equal(countRequest(message, actor, "aimCount").state, "recorded");
+  await flushPendingCountShifts(actor);
+  assert.equal(fluid().modifiers.length, 1);
+});
+
+test("offline requests from an expired round remain for review and never move to the next round", async () => {
+  const { join, notes } = playerRequestSetup();
+  await shiftCount(message, actor, -5, "calledShotCount", "Called Shot");
+  combat.round++;
+  assert.match(countRequestReason(message, actor, "calledShotCount"), /Expired.*round 1/);
+  join();
+  await flushPendingCountShifts(actor);
+  assert.equal(fluid(), undefined);
+  assert.equal(countRequest(message, actor, "calledShotCount").state, "expired");
+  assert.match(notes.at(-1).content, /Expired Count trigger/);
+  assert.deepEqual(notes.at(-1).whisper, ["player", "gc"]);
+  await import("../module/apps/called-shot.mjs");
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const check = { ...message.flags.spycraft2, checkKind: "attack", attackContext: { calledShot: { countCost: 5 } } };
+  actor.system = {};
+  const buttons = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: "attack" });
+  const expired = buttons.find(button => /Expired Count trigger/.test(button.label));
+  assert.ok(expired?.disabled);
+});
+
+test("a copied queued request cannot change another character's Count", async () => {
+  const { join } = playerRequestSetup();
+  message.flags.spycraft2.aimReceipt = true;
+  await shiftCount(message, actor, 1, "aimCount", "Aim");
+  const copied = { ...actor, uuid: "Actor.other", flags: structuredClone(actor.flags) };
+  join();
+  await flushPendingCountShifts(copied);
+  assert.equal(fluid(), undefined);
+  assert.equal(countRequest(message, copied, "aimCount").state, "expired");
+  assert.equal(countRequest(message, actor, "aimCount").state, "waiting");
+});
+
+test("a timed-out queued Count request records and reports the decline, and can be retried in its round", async t => {
+  const { join, notes } = playerRequestSetup();
+  await shiftCount(message, actor, -5, "calledShotCount", "Called Shot");
+  const timer = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    if (ms >= 15000) {
+      queueMicrotask(callback);
+      return 0;
+    }
+    return timer(callback, ms, ...args);
+  };
+  t.after(() => {
+    globalThis.setTimeout = timer;
+  });
+  join();
+  await flushPendingCountShifts(actor);
+  assert.equal(fluid(), undefined);
+  const pending = countRequest(message, actor, "calledShotCount");
+  assert.equal(pending.state, "declined");
+  assert.match(pending.reason, /not answer in time/);
+  assert.match(notes.at(-1).content, /not answer in time/);
+  assert.equal(countRequestReason(message, actor, "calledShotCount"), "");
+});
 
 test("feat and class modifiers wait for round end and share the net ±10 cap", async () => {
   setup(49);
