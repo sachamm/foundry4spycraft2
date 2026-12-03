@@ -4,6 +4,7 @@ import { attackTargetName } from "../rules/outcomes.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
+import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -1366,11 +1367,13 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
     ]);
   }
   const time = knockoutDuration(save.knockoutBase, save.dc, Number(check?.effectiveTotal));
+  const unconscious = await condition(actor, "unconscious", loc`Unconscious`, conditionDuration(time));
+  if (save.typedDamageType === "electrical") await applyElectricalOutcome(actor, message, { undo: false });
   return postDamageReport(actor, [
     time
       ? loc`${esc(actor.name)} fails the save and is unconscious for ${time.count} ${time.unit}(s). The game clock ends it.`
       : loc`${esc(actor.name)} fails the save and is unconscious; the GC sets how long.`,
-    await condition(actor, "unconscious", loc`Unconscious`, conditionDuration(time))
+    unconscious
   ]);
 });
 

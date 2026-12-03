@@ -261,6 +261,41 @@ test("a failed subdual save knocks the agent out for the band's unit times half 
     delete globalThis.CONFIG;
   }
 });
+
+test("settling an electrical ledger save applies nausea alongside the knockout without a separate sheet operation", async () => {
+  const previous = { CONFIG: globalThis.CONFIG, Roll: globalThis.Roll, ChatMessage: globalThis.ChatMessage };
+  globalThis.CONFIG = { statusEffects: ["unconscious", "nauseated"].map(id => ({ id, name: id })) };
+  globalThis.Roll = class {
+    async evaluate() {
+      this.total = 4;
+      return this;
+    }
+  };
+  globalThis.ChatMessage = { create: async data => data, getSpeaker: () => ({}) };
+  try {
+    const { a, m } = pending({ kind: "subdual", damage: 15 });
+    a.name = "Electrical agent";
+    a.flags.spycraft2.damageEvents.event1.request.typedDamageType = "electrical";
+    m.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.split(".");
+        let at = m;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        at[keys.at(-1)] = structuredClone(value);
+      }
+    };
+    const result = await settlePendingDamageSave(a, confirm);
+    assert.equal(result.state, "settled");
+    assert.ok(a.statuses.has("unconscious"));
+    assert.ok(a.statuses.has("nauseated"));
+    assert.equal(a.effects.length, 2);
+    assert.equal(a.flags.spycraft2.electricalOutcomes.save.nauseatedRounds, 4);
+    await settlePendingDamageSave(a, { ...confirm, eventId: "event1" });
+    assert.equal(a.effects.length, 2);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
 test("cancelled Drained review and unresolved critical outcomes stay pending; legacy GC manual settlement remains", async () => {
   for (const opts of [{ damage: 61 }, { damage: 1, criticalHit: true }]) {
     const { a } = pending(opts);

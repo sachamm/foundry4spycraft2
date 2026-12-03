@@ -10,6 +10,7 @@ import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 import { applyDrained } from "./drained.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
+import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 async function write(actor, patch, proof) {
   try {
     await actor.update(patch);
@@ -21,7 +22,13 @@ async function write(actor, patch, proof) {
 export async function settlePendingDamageSave(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
   const old = options.eventId && actor.flags?.spycraft2?.damageEvents?.[options.eventId];
-  if (old?.state === "settled") return old;
+  if (old?.state === "settled") {
+    if (old.request?.typedDamageType === "electrical" && !old.settlement.succeeded && !old.settlement.handledByGC) {
+      const source = [...(game.messages ?? [])].find(message => message.id === old.settlement.messageId);
+      if (source) await applyElectricalOutcome(actor, source);
+    }
+    return old;
+  }
   const record = pendingDamageSave(actor, options.eventId, { allowSettling: true });
   if (!record) return null;
   const message = currentDamageSaveMessage(actor, record, game.messages ?? []);
@@ -86,7 +93,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
     }
     input = { ...input, drainedApplied: true };
   }
-  return queueResources(
+  const result = await queueResources(
     [actor],
     async () => {
       if (!actor.isOwner) throw new Error(loc`Ownership changed before damage settlement.`);
@@ -183,4 +190,11 @@ export async function settlePendingDamageSave(actor, options = {}) {
     },
     { messages: [message] }
   );
+  if (
+    result?.request?.typedDamageType === "electrical" &&
+    !result.settlement.succeeded &&
+    !result.settlement.handledByGC
+  )
+    await applyElectricalOutcome(actor, message);
+  return result;
 }

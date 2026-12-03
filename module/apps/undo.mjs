@@ -113,6 +113,7 @@ export function snapshot(actor) {
   delete undoFlags.hazardResolutions;
   delete undoFlags.attackDamageHits;
   delete undoFlags.countShifts;
+  delete undoFlags.electricalOutcomes;
   delete undoFlags.fallTimelines;
   delete undoFlags.activeFallId;
   return {

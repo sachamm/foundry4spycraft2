@@ -208,6 +208,11 @@ export async function shiftCount(message, actor, amount, flag, label) {
     });
   return ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
+    ...(message.whisper?.length
+      ? { whisper: [...message.whisper] }
+      : message.blind
+        ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+        : {}),
     content: foundry.utils.escapeHTML(
       loc`${label}: ${actor.name}’s Count modifier ${amount > 0 ? "+" : ""}${amount} is ${countStateLabel(row.state)}. Queued modifiers apply at the end of round ${row.round}, with the shared ±10 limit.`
     ),

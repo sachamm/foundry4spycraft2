@@ -703,10 +703,11 @@ async function sufferElectrical(actor, { amount, source, hitContext }) {
     "electrical"
   );
   if (!applied.net) return post(actor, [applied.line]);
-  const lines = [
-    applied.line,
-    loc`If that Fortitude save fails, use "Failed save" on the sheet: nauseated for 1d6 rounds and Initiative Count −${Math.floor(applied.net / 2)}.`
-  ];
+  const lines = [applied.line];
+  if (actor.type !== "npc" || npcIsSpecial(actor))
+    lines.push(
+      loc`A failed Fortitude save applies nausea and queues its electrical Initiative Count loss from the save's result.`
+    );
   if (actor.type === "npc" && !npcIsSpecial(actor)) {
     const stress = typedStress("electrical", applied.net);
     if (stress.points) lines.push(await sufferStress(actor, stress.points, DAMAGE_TYPE_LABELS.electrical));

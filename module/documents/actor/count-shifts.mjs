@@ -13,7 +13,8 @@ export const COUNT_FLAGS = [
   "duelingMastery",
   "kickCount",
   "brushCount",
-  "aimCount"
+  "aimCount",
+  "electricalCount"
 ];
 export const countClaims = actor => actor.flags?.spycraft2?.countShifts ?? {};
 const flags = document => document?.flags?.spycraft2 ?? {};

@@ -1326,6 +1326,68 @@ test("standard NPC hazard stress rolls its Damage save with campaign factors onc
   assert.equal(actor.system.damageTrack.state, "unconscious");
 });
 
+test("a special NPC electrical report carries its type through the rolled save and applies nausea with the knockout", async () => {
+  reset();
+  const oldStatuses = CONFIG.statusEffects;
+  CONFIG.statusEffects = [...oldStatuses, { id: "nauseated", name: "Nauseated" }];
+  try {
+    const boss = character(
+      "Electrical-special-NPC",
+      {
+        npcType: "special",
+        abilities: { con: { value: 10 } },
+        vitality: { value: 20, max: 20 },
+        wounds: { value: 10, max: 10 },
+        subdualThreshold: 10,
+        stressThreshold: 10
+      },
+      { type: "npc" }
+    );
+    boss.createEmbeddedDocuments = async (_type, rows) => {
+      const effects = rows.map(row => ({
+        ...row,
+        id: row._id ?? foundry.utils.randomID(),
+        statuses: new Set(row.statuses),
+        toObject: () => structuredClone(row)
+      }));
+      boss.effects.push(...effects);
+      for (const effect of effects) for (const status of effect.statuses) boss.statuses.add(status);
+      return effects;
+    };
+    const damage = card("electrical-special-damage", {
+      actorUuid: "Actor.Kevin",
+      checkKind: "damage",
+      effectiveTotal: 14
+    });
+    await applyDamage(damage, { targetUuid: boss.uuid, damage: 14, kind: "lethal", type: "electrical" });
+    const report = posted.find(note => note.flags?.spycraft2?.pendingSave);
+    const pending = report.flags.spycraft2.pendingSave;
+    assert.equal(pending.typedDamageType, "electrical");
+    assert.equal(pending.electricalDamage, 14);
+    boss.rollSave = async (key, options) =>
+      card("electrical-special-save", {
+        actorUuid: boss.uuid,
+        checkKind: "save",
+        checkId: key,
+        hazardSave: options.hazardSave,
+        effectiveTotal: 5,
+        rawTotal: 5,
+        resolved: true,
+        successConfirmed: false
+      });
+    const save = await rollReportedSave(card("electrical-special-report", report.flags.spycraft2));
+    await resolveHazardSave(boss, save);
+    assert.equal(save.flags.spycraft2.hazardSave.resolved, true);
+    assert.equal(boss.statuses.has("unconscious"), true);
+    assert.equal(boss.statuses.has("nauseated"), true);
+    assert.equal(boss.effects.length, 2);
+    await resolveHazardSave(boss, save);
+    assert.equal(boss.effects.length, 2);
+  } finally {
+    CONFIG.statusEffects = oldStatuses;
+  }
+});
+
 test("standard NPC cold, heat and electrical hits use subdual Damage saves and their own armor piercing", async () => {
   for (const type of ["cold", "heat", "electrical"]) {
     reset();
