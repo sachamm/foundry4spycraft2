@@ -1060,7 +1060,7 @@ export function consoleContext() {
       expected: starting,
       formula:
         dice.current && Number.isSafeInteger(dice.playersPresent)
-          ? loc`${dice.playersPresent} players present + 2 × Caliber ${ROMAN[(Number(dice.caliber) || m.caliber) - 1] ?? m.caliber}`
+          ? loc`${dice.playersPresent} player characters present + 2 × Caliber ${ROMAN[(Number(dice.caliber) || m.caliber) - 1] ?? m.caliber}`
           : loc`${team.length} agents on the team + 2 × Caliber ${ROMAN[m.caliber - 1] ?? m.caliber}`,
       // Set up for another Caliber and untouched since: one line and the button that brings it in step.
       stale:
