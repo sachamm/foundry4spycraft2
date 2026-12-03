@@ -6,7 +6,12 @@ import { actorOutOfFight } from "../../rules/condition-context.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { enhanceAttackDialog, holdUntilValid, keepOnScreen } from "../../apps/attack-dialog-ux.mjs";
+import {
+  enhanceAttackDialog,
+  holdUntilValid,
+  keepOnScreen,
+  linkFireActionChoice
+} from "../../apps/attack-dialog-ux.mjs";
 import { calledShotPlan } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
@@ -849,7 +854,10 @@ export const ActorAttackRolls = Base =>
         input = await systemDialog.input({
           window: { title: loc`Ranged attack: ${item.name}` },
           rejectClose: false,
-          render: measureInto(this),
+          render: (event, dialog) => {
+            measureInto(this)(event, dialog);
+            linkFireActionChoice(dialog?.element ?? event?.target);
+          },
           content: rollPipeline.dialog({ dialog: "rangedAttack", actor: this, esc, item, options, preview })
         });
         if (!input) return null;
