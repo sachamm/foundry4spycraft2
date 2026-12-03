@@ -303,3 +303,98 @@ test("known pistol and revolver kinds do not expand to the whole Handgun categor
   assert.equal(matchesSearch("revolver", ["Handgun"], revolver), true);
   assert.equal(matchesSearch("handgun", ["Handgun"], revolver), true);
 });
+
+test("Common Items filter indexes the actual flag and combines search, category, era and clearing", async () => {
+  const previous = game.packs;
+  const { buildPacks } = await import("./lib/pack-docs.mjs");
+  const light = buildPacks().packs.gear.docs.find(doc => doc.name === "Flashlight");
+  const entry = (id, name, system) => ({ uuid: id, _id: id, name, system });
+  const entries = [
+    entry("light", light.name, light.system),
+    entry("future", "Future light", { common: true, caliber: 0, year: "2090" }),
+    entry("unclassified", "Unclassified light", { caliber: 0 }),
+    entry("standing", "Standing light", { caliber: 0, standingOnly: true }),
+    entry("caliber", "Caliber light", { caliber: 1, gearCategory: "E" })
+  ];
+  game.packs = {
+    get: id =>
+      id === "spycraft2.gear"
+        ? {
+            getIndex: async ({ fields }) => {
+              assert.ok(fields.includes("system.common"));
+              return entries;
+            }
+          }
+        : null
+  };
+  try {
+    const browser = new SpycraftBrowser({ itemType: "gear" });
+    browser.filters.caliber = "common";
+    let context = await browser._prepareContext({});
+    assert.equal(context.calibers.common, "Common Items");
+    assert.deepEqual(
+      context.rows.map(row => row.name),
+      ["Flashlight"]
+    );
+    browser.filters.search = "flash";
+    browser.filters.group = "common";
+    assert.equal((await browser._prepareContext({})).rows.length, 1);
+    browser.filters.group = "E";
+    assert.equal((await browser._prepareContext({})).rows.length, 0);
+    browser.filters.group = "";
+    browser.filters.search = "";
+    browser.filters.showFuture = true;
+    assert.equal((await browser._prepareContext({})).rows.length, 2);
+    browser.filters.caliber = "1";
+    assert.deepEqual(
+      (await browser._prepareContext({})).rows.map(row => row.name),
+      ["Caliber light"]
+    );
+    browser.filters.caliber = "";
+    assert.equal((await browser._prepareContext({})).rows.length, 5);
+  } finally {
+    game.packs = previous;
+  }
+});
+
+test("a filtered Common Item can be acquired through the browser's ordinary Add workflow", async () => {
+  const previous = { fromUuid: globalThis.fromUuid, ui: globalThis.ui };
+  const { buildPacks } = await import("./lib/pack-docs.mjs");
+  const light = buildPacks().packs.gear.docs.find(doc => doc.name === "Flashlight");
+  let saved;
+  const actor = {
+    name: "PC",
+    items: [],
+    system: { todo: [] },
+    createEmbeddedDocuments: async (type, data) => {
+      assert.equal(type, "Item");
+      saved = data[0];
+      return data;
+    }
+  };
+  globalThis.fromUuid = async () => ({
+    ...light,
+    pack: "spycraft2.gear",
+    uuid: "Compendium.spycraft2.gear.Item.light",
+    toObject: () => structuredClone(light)
+  });
+  globalThis.ui = { notifications: { info() {} } };
+  try {
+    const browser = new SpycraftBrowser({ actor, itemType: "gear" });
+    browser.filters.caliber = "common";
+    browser.render = async () => {};
+    await SpycraftBrowser.DEFAULT_OPTIONS.actions.add.call(
+      browser,
+      {},
+      { closest: () => ({ dataset: { uuid: "light" } }) }
+    );
+    assert.equal(saved.name, "Flashlight");
+    assert.equal(saved.system.common, true);
+    assert.equal(saved.system.caliber, 0);
+    assert.equal(saved.system.pick, "");
+    assert.equal(saved._stats.compendiumSource, "Compendium.spycraft2.gear.Item.light");
+    assert.equal(saved._id, undefined);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

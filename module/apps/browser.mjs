@@ -31,6 +31,7 @@ const PACKS = {
 };
 const FIELDS = {
   gear: [
+    "system.common",
     "system.kitType",
     "system.kitGrade",
     "system.kitSize",
@@ -471,7 +472,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const dated = DATED.has(this.itemType),
       year = dated ? clockYear() : null,
       effects = campaignRules(),
-      caliber = Number(this.filters.caliber) || 0;
+      caliber = this.filters.caliber;
     let later = 0,
       hiddenUnqualified = 0;
 
@@ -534,7 +535,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           break;
         }
         case "gear":
-          if (s.kitGrade) {
+          if (s.common === true) {
+            group = "common";
+            groupLabel = loc`Common Items`;
+            extra = loc`Common Item`;
+          } else if (s.kitGrade) {
             group = `kit:${s.kitType}`;
             groups.kit = loc`Kits`;
             groupLabel = loc`Kit — ${s.kitType}`;
@@ -591,7 +596,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         !(this.filters.group === "kit" && group.startsWith("kit:"))
       )
         continue;
-      if (caliber && (era.caliber ?? Number(s.caliber)) !== caliber) continue;
+      if (caliber === "common" && (this.itemType !== "gear" || s.common !== true)) continue;
+      if (Number(caliber) && (s.common === true || (era.caliber ?? Number(s.caliber)) !== Number(caliber))) continue;
       if (this.filters.restricted === "hide" && s.restricted) continue;
       if (this.filters.restricted === "only" && !s.restricted) continue;
       const future = dated && !availableIn(s.year, year) && !(era.gadget && era.available);
@@ -707,7 +713,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       missingPack: !packs.length,
       dated,
       restrictable: RESTRICTABLE.has(this.itemType),
-      calibers: Object.fromEntries([1, 2, 3, 4, 5].map(n => [String(n), loc`Caliber ${cfg.calibers[n]}`])),
+      calibers: {
+        ...(this.itemType === "gear" ? { common: loc`Common Items` } : {}),
+        ...Object.fromEntries([1, 2, 3, 4, 5].map(n => [String(n), loc`Caliber ${cfg.calibers[n]}`]))
+      },
       restrictedOptions: { hide: loc`Hide restricted`, only: loc`Restricted only` },
       era: dated ? eraStatus(year, later, this.filters.showFuture) : "",
       // With no date on the clock nothing is newer than it, so the box could change nothing.
