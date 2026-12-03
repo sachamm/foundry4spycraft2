@@ -129,6 +129,8 @@ Native cancellation checks verified Apply damage leaving health untouched and re
 
 The native NPC sheet package controls verified that changing Threat Level alone retained the current loadout, previewed and applied the suggested package, and then restored the fixed loadout. This complements the native schema check covering package replacement and restoration for all 20 core templates.
 
+Native physical canvas checks verified a 40 ft. drag on a character with Speed 35: the ruler was green through 35 ft., yellow over the final 5 ft., and read 40 / 35 ft. and two move actions. Dropping charged two actions. The actual Token HUD selected Free / forced; a wall-blocked drag then retained a finite ruler, stopped at the wall, and charged no additional action. The normal movement test disabled the GC's unconstrained-movement override and restored the test world's preferences afterward (B-332; wall-ruler check 41).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -230,9 +232,8 @@ Short passes in a running world. Delete a line when it has been seen working, or
   work, the reload line on agent and NPC sheets, the shot fields on the weapon sheet, the grapple benefit dialog, the
   stress and subdual fields on a special NPC's sheet. (RW-290, RW-349)
 - From the 2026-11-22 live review, not decidable from code: critical retry until damage is applied (13d); "Confirm
-  result" after a confirmed result (13e); feat source default in the browser (24c); a wall-blocked drag showing a valid ruler (41).
+  result" after a confirmed result (13e); feat source default in the browser (24c).
 - Original code-council detail is needed for UX-02, UX-03, J8 and header buttons (CSS-01): these identifiers occur only here in this checkout.
-- From this council: canvas drag and the token HUD.
 - Still untested live: coordinated multi-GC operation, touch devices, a screen reader, and Foundry's mobile layout. The vehicle/conflict native checks cover basic workflows, not every strategy, advantage, damage and mounted-weapon combination.
 
 ## Closed on 2026-11-28, with notes
