@@ -166,6 +166,10 @@ export function targetResponseControls({ message, check, user }) {
           }
           return checkIncomingDefense(target, {
             ...incomingFacts(check),
+            attackerName: (() => {
+              const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
+              return attacker?.visible || attacker?.isOwner ? tokenName(attacker) : loc`Unknown attacker`;
+            })(),
             ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
             ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
             reportsToCard: true

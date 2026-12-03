@@ -74,7 +74,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-320 | A player's critical activation goes through on the player's own GC-agreement tick instead of a request to the GC | XG20-01, XG19-02 | M | live |
 | B-321 | The mob dialog previews pairings for members beyond Reach and offers a filled Roll that rolls nothing | DS20-04 | S | live |
 | B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
-| B-285 | Check Defense never says hit or miss against the roll, and shows the rules at length | UX1-24, UX7-11 | S | live |
 
 ### Console structure and stability
 
@@ -131,7 +130,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | --- | --- | --- | --- |
 | B-344 | The popped-out Console has nested scroll areas that can push its sticky turn bar and Next turn off screen; it also opens over hostile tokens. | DS27-02, DS27-06, DS25-09, DS33-10, XG33-06, XG32-04 | S |
 | B-345 | Console controls use native `disabled` with reasons in tooltips only; the readied trigger text is tooltip-only | UX27-02, UX27-03, FV24-06 | S |
-| B-346 | The Defense and Cover struck dialogs name no attacker or target; the Defense result's parts do not add up to the figure shown, and Defense has no breakdown tooltip | FV20-10, FV20-04, DS27-08, XP26-05 | S |
 
 ### Agent sheet, builder and browser
 

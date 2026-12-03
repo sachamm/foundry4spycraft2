@@ -851,6 +851,49 @@ test("original cover damage cannot reach the protected target before its cover-s
   assert.equal(posted.length, 0);
 });
 
+test("first cover contact identifies the attacker and protected target before any write", async () => {
+  reset();
+  const { prepareCoverAttack } = await import("../module/apps/cover-interception.mjs");
+  const shooter = character("CoverDialogShooter", { activeFeatNames: [] });
+  const target = character("CoverDialogTarget", { defense: { total: 12 } });
+  const source = card("cover-dialog-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true }
+  });
+  const oldInput = foundry.applications.api.DialogV2.input;
+  let dialog;
+  try {
+    foundry.applications.api.DialogV2.input = async options => {
+      dialog = options;
+      return null;
+    };
+    assert.equal(
+      await prepareCoverAttack(source, shooter, {
+        targetUuid: target.uuid,
+        targetName: target.name,
+        total: 14,
+        defense: 18,
+        cover: { grade: 3, bonus: 6 },
+        hit: false,
+        hits: 0
+      }),
+      null
+    );
+    assert.match(dialog.content, /CoverDialogShooter → CoverDialogTarget/);
+    assert.match(dialog.window.title, /CoverDialogTarget/);
+    assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
+  } finally {
+    foundry.applications.api.DialogV2.input = oldInput;
+  }
+});
+
 test("the connected cover review freezes original burst damage, keeps direct shots and caps penetrating delivery", async () => {
   reset();
   const { prepareCoverAttack, reviewCoverSaves } = await import("../module/apps/cover-interception.mjs");
