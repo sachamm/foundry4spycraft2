@@ -18,6 +18,7 @@
       <div class="inventory-rolls">
         <button type="button"
           data-action="rollAttack"
+          {{#if failure}}aria-disabled="true" aria-description="{{failure.reason}}"{{/if}}
           class="sc2-primary-action sc2-action"
           aria-label="{{localize 'SPYCRAFT.Action.RollAttackWith'
           name=item.name}} {{signed attack.total}}" {{sc2tip attackTip}}>{{localize "SPYCRAFT.Template.ActorAgentGear.Attack"}} {{signed attack.total}}</button>
@@ -29,6 +30,7 @@
         <button type="button" class="sc2-action" data-action="rollDamage"
           aria-label="{{localize 'SPYCRAFT.Action.RollDamageFor' name=item.name}} {{item.system.damage}}">{{item.system.damage}}</button>
       </div>
+      {{#if failure}}<p class="inventory-warning"><span class="sc2-stamp" data-tooltip="{{failure.reason}}">{{failure.label}}</span>{{#if failure.canRecover}} <button type="button" class="sc2-action" data-action="recoverWeaponFailure">{{failure.recovery}}</button>{{/if}}</p>{{/if}}
       <dl class="inventory-stats">
         {{#if attack.firearm}}<div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.FireMode"}}</dt><dd>{{attack.fireModeLabel}}</dd></div>{{/if}}
         <div><dt>{{localize "SPYCRAFT.Weapon.ErrorRange"}}</dt><dd>{{errorLabel}}</dd></div><div><dt>{{localize "SPYCRAFT.Weapon.ThreatRange"}}</dt><dd>{{threatLabel}}</dd></div>

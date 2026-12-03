@@ -3,6 +3,7 @@
   <button type="button" data-action="itemEdit" class="name sc2-action" aria-label="{{localize 'SPYCRAFT.Action.OpenNamed' name=item.name}}">{{item.name}}</button>
   <span class="sc2-weapon-attack"><button type="button"
     data-action="rollAttack"
+    {{#if failure}}aria-disabled="true" aria-description="{{failure.reason}}"{{/if}}
     class="sc2-primary-action sc2-action"
     aria-label="{{localize 'SPYCRAFT.Action.RollAttackWith' name=item.name}} {{signed attack.total}}" {{sc2tip attackTip}}>{{localize "SPYCRAFT.Attack"}} {{signed attack.total}}</button>
   {{#if untrained}}<span
@@ -32,4 +33,5 @@
     class="fa-solid fa-trash"
     aria-hidden="true"></i></button></span>{{/if}}
   {{#if facts}}<small class="sc2-weapon-facts muted">{{facts}}</small>{{/if}}
+  {{#if failure}}<span class="sc2-stamp" data-tooltip="{{failure.reason}}">{{failure.label}}</span>{{#if failure.canRecover}}<button type="button" class="sc2-action" data-action="recoverWeaponFailure">{{failure.recovery}}</button>{{/if}}{{/if}}
 </li>

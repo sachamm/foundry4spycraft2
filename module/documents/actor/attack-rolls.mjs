@@ -3,6 +3,7 @@ import { deletionPatch } from "../../rules/record-patch.mjs";
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { noActionsReason } from "../../rules/condition-context.mjs";
+import { weaponFailureState } from "../../rules/weapon-failures.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -140,6 +141,8 @@ export const ActorAttackRolls = Base =>
     async rollAttack(item, options = {}) {
       const unable = noActionsReason(this);
       if (unable) return refuse(unable);
+      const failure = weaponFailureState(this, item);
+      if (failure) return refuse(failure.reason);
       // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.
       if (this.type === "agent" && item?.type === "weapon" && item.system?.equipped === false)
         globalThis.ui?.notifications?.info?.(
@@ -841,6 +844,8 @@ export const ActorAttackRolls = Base =>
 
     async rollRangedAttack(item, options = {}) {
       if (!this.isOwner) return null;
+      const unable = noActionsReason(this) || weaponFailureState(this, item)?.reason;
+      if (unable) return refuse(unable);
       let input = options;
       if (!Object.keys(input).length) {
         const preview = this.weaponAttack(item),

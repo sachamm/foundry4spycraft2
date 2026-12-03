@@ -1,6 +1,8 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { conditionStatusIds, noActionsReason } from "../rules/condition-context.mjs";
+import { weaponFailureState } from "../rules/weapon-failures.mjs";
+import { recoverWeaponFailure } from "../apps/weapon-failures.mjs";
 import { withUndo } from "../apps/undo.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
@@ -1265,6 +1267,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         if (!this.isEditable) return null;
         return readyCombatant(this._roundCombatant());
       },
+      recoverWeaponFailure(event, target) {
+        return recoverWeaponFailure(this.actor, this._item(target));
+      },
       delayTurn() {
         if (!this.isEditable) return null;
         return delayCombatant(this._roundCombatant());
@@ -2134,6 +2139,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       caliber: cfg.calibers[w.system.caliber]
     }));
     for (const row of context.weapons) {
+      const failure = weaponFailureState(actor, row.item);
+      row.failure = failure ? { ...failure, canRecover: this.isEditable && (!!failure.cost || game.user.isGM) } : null;
       row.untrained = row.attack?.trained === false;
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
       row.notEquipped = row.item.system?.equipped === false;
@@ -2144,7 +2151,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     // The Your turn strip attacks with the weapon in hand: the first one equipped that the character is trained
     // with, else the first equipped, or the only weapon carried.
-    const equipped = context.weapons.filter(row => row.item.system?.equipped === true);
+    const equipped = context.weapons.filter(row => row.item.system?.equipped === true && !row.failure);
     const inHand =
       equipped.find(row => row.attack?.trained !== false) ??
       equipped[0] ??
@@ -3177,6 +3184,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       resupplyWeapon(event, target) {
         return resupplyWeapon(this._item(target));
       },
+      recoverWeaponFailure(event, target) {
+        return recoverWeaponFailure(this.actor, this._item(target));
+      },
       rollContagionSave(event, target) {
         return rollContagionSave(this.actor, target.dataset.id);
       },
@@ -3276,7 +3286,15 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           attack: this.actor.weaponAttack(w),
           shots: weaponShots(w)
         }))
-        .map(row => ({ ...row, facts: weaponFacts(row.attack), attackTip: weaponAttackTip(row.attack) })),
+        .map(row => {
+          const failure = weaponFailureState(this.actor, row.item);
+          return {
+            ...row,
+            failure: failure ? { ...failure, canRecover: this.isEditable && (!!failure.cost || game.user.isGM) } : null,
+            facts: weaponFacts(row.attack),
+            attackTip: weaponAttackTip(row.attack)
+          };
+        }),
       playLabels: playLabels(),
       featPlay: npcFeatPlay(sys.featEffects),
       damageSaveHealthModes: {

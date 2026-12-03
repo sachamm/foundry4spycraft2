@@ -66,6 +66,7 @@ import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
 import { loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { same } from "../../rules/equal.mjs";
+import { criticalWeaponFailure } from "../../rules/weapon-failures.mjs";
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
 function criticalPresetContent(check) {
@@ -553,17 +554,64 @@ export const ActorOutcomes = Base =>
     /** Apply only destruction belonging to this roll; unrelated manual damage is preserved. */
     async syncRollErrorEffect(check, messageId) {
       const weapon = check.weaponUuid && typeof fromUuidSync !== "undefined" ? fromUuidSync(check.weaponUuid) : null;
-      if (!weapon || !check.improvised || check.checkKind !== "attack") return null;
+      const failure = criticalWeaponFailure(check, messageId);
+      if (failure && (!weapon?.id || (weapon.parent?.uuid && weapon.parent.uuid !== this.uuid)))
+        throw new Error(loc`The original weapon is unavailable. Restore it before applying this critical miss.`);
+      if (!weapon || check.checkKind !== "attack") return null;
+      const failurePath = `flags.spycraft2.weaponFailures.${weapon.id}`,
+        beforeFailure = structuredClone(this.actorRecordValue(failurePath)),
+        previousFailures = beforeFailure ? (Array.isArray(beforeFailure) ? beforeFailure : [beforeFailure]) : [],
+        keptFailures = previousFailures.filter(row => row.source !== messageId),
+        nextFailures = [...keptFailures, ...(failure ? [failure] : [])],
+        afterFailure = nextFailures.length ? nextFailures : undefined,
+        beforeAim = structuredClone(this.actorRecordValue("flags.spycraft2.aim")),
+        loseAim = failure && ["dud", "jam"].includes(failure.kind) && beforeAim !== undefined;
+      let failureChanged = false;
+      if (!same(beforeFailure, afterFailure) || loseAim) {
+        const patch = {
+          ...this.actorRecordRestorePatch(failurePath, afterFailure),
+          ...(loseAim ? this.actorRecordRestorePatch("flags.spycraft2.aim", undefined) : {})
+        };
+        try {
+          await this.update(patch);
+        } catch (error) {
+          if (
+            !same(this.actorRecordValue(failurePath), afterFailure) ||
+            (loseAim && this.actorRecordValue("flags.spycraft2.aim") !== undefined)
+          )
+            throw error;
+        }
+        failureChanged = true;
+      }
+      const restoreFailure = async () => {
+        if (!failureChanged) return;
+        if (!same(this.actorRecordValue(failurePath), afterFailure))
+          throw new Error(loc`The weapon's condition changed again. Ask the GC to review it.`);
+        if (loseAim && this.actorRecordValue("flags.spycraft2.aim") !== undefined)
+          throw new Error(loc`A new Aim was taken. Ask the GC to review the earlier critical miss.`);
+        await this.update({
+          ...this.actorRecordRestorePatch(failurePath, beforeFailure),
+          ...(loseAim ? this.actorRecordRestorePatch("flags.spycraft2.aim", beforeAim) : {})
+        });
+      };
+      if (!check.improvised) return failureChanged ? restoreFailure : null;
       const before = { destroyed: !!weapon.system.destroyed, destroyedByRoll: weapon.system.destroyedByRoll ?? "" };
       const tracks = before.destroyedByRoll === messageId,
         shouldDestroy = !!check.errorConfirmed && !check.criticalFailure;
-      if (shouldDestroy && (!before.destroyed || tracks))
-        await weapon.update({ "system.destroyed": true, "system.destroyedByRoll": messageId });
-      else if (!shouldDestroy && tracks)
-        await weapon.update({ "system.destroyed": false, "system.destroyedByRoll": "" });
-      else return null;
-      return () =>
-        weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+      try {
+        if (shouldDestroy && (!before.destroyed || tracks))
+          await weapon.update({ "system.destroyed": true, "system.destroyedByRoll": messageId });
+        else if (!shouldDestroy && tracks)
+          await weapon.update({ "system.destroyed": false, "system.destroyedByRoll": "" });
+        else return failureChanged ? restoreFailure : null;
+      } catch (error) {
+        await restoreFailure();
+        throw error;
+      }
+      return async () => {
+        await weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+        await restoreFailure();
+      };
     }
 
     async useCunningPlan(message, options = {}) {

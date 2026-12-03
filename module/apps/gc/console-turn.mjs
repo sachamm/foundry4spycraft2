@@ -4,6 +4,7 @@
  */
 import { sortedWeapons } from "../../rules/item-order.mjs";
 import { noActionsReason } from "../../rules/condition-context.mjs";
+import { weaponFailureState } from "../../rules/weapon-failures.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
@@ -516,8 +517,11 @@ function weaponButton(actor, item) {
   } catch {
     total = null;
   }
-  const facts = [Number.isFinite(total) ? signed(total) : "", item.system?.damage ?? ""].filter(Boolean).join(" · ");
-  return { id: item.id, name: item.name, facts };
+  const failure = weaponFailureState(actor, item);
+  const facts = [Number.isFinite(total) ? signed(total) : "", item.system?.damage ?? "", failure?.label ?? ""]
+    .filter(Boolean)
+    .join(" · ");
+  return { id: item.id, name: item.name, facts, failure: failure?.reason ?? "" };
 }
 
 /** The combat list, one row per combatant, with the words a GC reads at a glance. */
