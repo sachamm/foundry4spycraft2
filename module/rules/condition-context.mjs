@@ -34,3 +34,11 @@ export function actorConditionContext(actor) {
     context[actor.system.damageTrack.state] = true;
   return context;
 }
+
+/** A character who is down cannot act or threaten a neighbour in melee. */
+export function actorOutOfFight(actor) {
+  const context = actor?.system?.conditionContext ?? {};
+  return ["dead", "dying", "destroyed", "unconscious", "sleeping"].some(
+    state => context[state] || actor?.statuses?.has?.(state) || actor?.system?.damageTrack?.state === state
+  );
+}

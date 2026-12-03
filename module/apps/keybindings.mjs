@@ -4,6 +4,7 @@
  * character sheet and the next step on a card.
  */
 import { sortedWeapons } from "../rules/item-order.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
@@ -485,7 +486,7 @@ function actingWeapon(index) {
     actor = combatant?.actor;
   if (!actor) return false;
   // The keys stand for the console's attack buttons, which only a standing NPC has: an agent attacks from its sheet.
-  if (actor.type !== "npc" || combatant.isDefeated) {
+  if (actor.type !== "npc" || combatant.isDefeated || actorOutOfFight(actor)) {
     ui.notifications.info(
       loc`${combatantName(combatant)} is not a standing NPC: Alt+${index + 1} attacks only on an NPC's turn.`
     );

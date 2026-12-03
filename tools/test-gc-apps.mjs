@@ -1602,6 +1602,28 @@ test("the console picks Prep, Play or Wrap-up from the state and keeps the GC's 
   );
 });
 
+test("a down combatant has no console attacks or readied action, even without the defeated mark", async () => {
+  const { actingBlock, attackWith, readiedRows } = await import("../module/apps/gc/console-turn.mjs");
+  for (const state of ["unconscious", "dead", "dying", "sleeping"]) {
+    let rolls = 0;
+    const actor = makeActor("down", "npc", npcSystem(), {
+      statuses: new Set([state]),
+      rollAttack: async () => {
+        rolls++;
+      }
+    });
+    const fight = makeCombat([["down", actor, 15, false]]);
+    fight.combatant.isDefeated = false;
+    const block = actingBlock(fight);
+    assert.equal(block.defeated, true, state);
+    assert.deepEqual(block.weapons, []);
+    assert.match(block.halfActions, /Unable to act/);
+    assert.deepEqual(readiedRows(fight), []);
+    await attackWith(actor, "weapon", null, fight.combatant);
+    assert.equal(rolls, 0);
+  }
+});
+
 test("the Combat section names the acting combatant, words each row and finds the mobs", async () => {
   const turnTools = await import("../module/apps/gc/console-turn.mjs");
   const twin = makeActor("guard", "npc", npcSystem(), { name: "Guard" });
