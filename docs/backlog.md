@@ -91,6 +91,8 @@ A persistent polite live region now announces current attack totals/outcomes, da
 
 Attack dialogs now preview the net modifier in both the action button and a spoken status line. Native verification changed −1 to +2 after a +3 circumstance and cancelled without rolling. Attack cards show the net modifier and public Defense; hidden Defense stays hidden. Melee dialogs measure an already-selected token and show Reach or an explicit unavailable-map line. Unchanged defaults no longer count as configured circumstances, and known opponents precede allies (B-336/B-399).
 
+Builder tables now Tab down their primary columns before Misc, with normal exits and reverse navigation. Native checks confirmed Strength to Dexterity, Game terms opening from the agent sheet, and direct navigation to full category labels in a controlled Charisma-loss fixture. Reminder counts use the singular correctly; compact overspend badges retain full accessible explanations, and Lifestyle appearance explains its four affected skills (B-366/B-367/B-381; naming parts of B-349).
+
 ## P1: running the game
 
 ### Combat from the console
@@ -154,15 +156,12 @@ Attack dialogs now preview the net modifier in both the action button and a spok
 
 | ID | Item | Sources | Effort |
 | --- | --- | --- | --- |
-| B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
+| B-349 | Names: headings include their buttons and descriptions repeat the name. Skill-level button names, full category field names and attack-button names are fixed; attribute roll buttons already name their check. | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
 | B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All. Comma-separated fortes are fixed. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
-| B-366 | Game terms is only on the GC Console. Focusing setup choices in front of a browser and leaving a filled slot are covered by B-334. | NP29-05, NP29-01, NP26-02 | S |
-| B-367 | The Charisma gear-pick penalty is seven one-letter boxes reached only from a warning; build tables tab row by row | DS29-17, DS29-18, DS29-16, XP29-06 | S |
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-380 | The feat browser forgets the slot's tree. Derived completion and creating/focusing a Contact row are fixed. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
-| B-381 | Attribute-table Tab order passes through Misc; '1 reminders' is not pluralized; tile badges are cut at 1366 px; Bonus −2 from Lifestyle is unexplained. Browser Enter handling is covered by B-339. | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
 | B-389 | "Damage the cover first" names a character. Granted-forte navigation is fixed. | DS31-06, DS31-07, UX31-02 | S |

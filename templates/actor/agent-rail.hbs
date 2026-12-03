@@ -125,7 +125,7 @@
   data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}{{#if warnings.length}} · {{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}{{/if}}</button>{{/if}}{{/if}}
 {{#if setupGuide.next}}
 <details class="todo edit-only" data-key="todo" {{#if open.todo}}open{{/if}}>
-  <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i> {{localize "SPYCRAFT.Rail.SetupChecklist" count=setupGuide.count}}</summary>
+  <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i> {{setupChecklistLabel}}</summary>
   <ol class="setup-steps" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentHeader.RemainingCharacterSetup'}}">
     {{#each setupGuide.steps}}<li><details data-key="setup-{{tab}}">
       <summary>{{label}} <span class="setup-count">{{count}}</span></summary>

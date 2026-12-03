@@ -7,6 +7,7 @@
       {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}"><b>{{key}}</b> {{label}} {{spent}} / {{available}}</span>{{/each}}
     </div>
     <p class="hint">{{localize "SPYCRAFT.GearPickHint"}}</p>
+    {{#if chaPickOwed}}<p><button type="button" class="sc2-primary-action" data-action="setupTask" data-tab="gear" data-order="61" data-field="charismaPicks">{{reviewCharismaPicksLabel}}</button></p>{{/if}}
     <p><button type="button" class="sc2-action" data-action="rollGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.RequestGearCheck"}}</button>
       {{localize "SPYCRAFT.Request"}} {{signed system.requestCheck}} · {{localize "SPYCRAFT.GearCheck"}} {{signed system.gearCheck}}</p>
   </div>
@@ -103,7 +104,7 @@
     <thead><tr><th></th><th>{{localize "SPYCRAFT.Spent"}}</th><th>{{localize "SPYCRAFT.Rank"}}</th><th></th></tr></thead>
     <tbody>
       <tr><th>{{localize "SPYCRAFT.Lifestyle"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.lifestyle" value="{{system.wealthAllocation.lifestyle}}" min="0" /></td>
-        <td>{{system.wealth.lifestyle.rank}}</td><td class="muted">{{system.wealth.lifestyle.home}} · {{localize "SPYCRAFT.Vehicle"}} {{system.wealth.lifestyle.vehicle}} · {{system.wealth.lifestyle.appearance}} ({{signed system.wealth.lifestyle.appearanceMod}})</td></tr>
+        <td>{{system.wealth.lifestyle.rank}}</td><td class="muted">{{system.wealth.lifestyle.home}} · {{localize "SPYCRAFT.Vehicle"}} {{system.wealth.lifestyle.vehicle}} · <span tabindex="0" data-tooltip="{{lifestyleAppearanceHint}}">{{system.wealth.lifestyle.appearance}} ({{signed system.wealth.lifestyle.appearanceMod}})</span></td></tr>
       <tr><th>{{localize "SPYCRAFT.Possessions"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.possessions" value="{{system.wealthAllocation.possessions}}" min="0" /></td>
         <td>{{system.wealth.possessions.rank}}</td><td class="muted">{{system.wealth.possessions.picks}}</td></tr>
       <tr><th>{{localize "SPYCRAFT.SpendingCash"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.spendingCash" value="{{system.wealthAllocation.spendingCash}}" min="0" /></td>
@@ -148,10 +149,10 @@
   {{#if wellFundedCash.grants.length}}<details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WellFundedCashReceived"}}{{wellFundedCash.totalReceived}} {{localize "SPYCRAFT.Template.ActorAgentGear.AllRecordedGrants"}}</summary><p class="muted">{{localize "SPYCRAFT.Template.ActorAgentGear.ReceiptsOfCashReceivedSpendingIs"}}</p>{{#each wellFundedCash.grants}}<p>${{amount}} {{localize "SPYCRAFT.Template.ActorAgentGear.Wealth"}} {{wealth}} · {{home}} {{localize "SPYCRAFT.Template.ActorAgentGear.Mission"}} {{epoch}}</p>{{/each}}</details>{{/if}}{{#if wellFundedCash.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.ReviewInvalidWellFundedCashGrant"}}</p>{{/if}}
   {{#if toolShedSource}}<p><button type="button" class="sc2-action" data-action="useToolShed">{{localize "SPYCRAFT.Template.ActorAgentGear.ToolShedFindAGradeIII"}}</button>{{#if isGM}} <button type="button" class="sc2-action" data-action="reviewToolShedCounter">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewToolShedUses"}}</button>{{/if}}</p>{{/if}}
   <details class="sc2-cha-picks"{{#if chaPickOwed}} open{{/if}}><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.CharismaPenaltyRemoveClassGrantedPicks"}}</summary>
-  {{#each gearPicks}}{{#unless (sc2eq key "CHA")}}<label>{{key}} <input type="number" min="0" name="system.gearPickLosses.{{key}}" value="{{lookup ../system.gearPickLosses key}}" class="w-2" /></label>{{/unless}}{{/each}}
+  {{#each gearPicks}}{{#unless (sc2eq key "CHA")}}<label>{{label}} <input type="number" min="0" name="system.gearPickLosses.{{key}}" value="{{lookup ../system.gearPickLosses key}}" class="w-2" /></label>{{/unless}}{{/each}}
   </details>
   {{#if system.gearRestriction.show}}<details open><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.GearRestrictionPicks" count=system.gearRestriction.picks}}</summary>
-  {{#each gearPicks}}{{#unless (sc2eq key "CHA")}}<label>{{key}} <input type="number" min="0" name="system.gearRestrictionLosses.{{key}}" value="{{lookup ../system.gearRestrictionLosses key}}" class="w-2" {{#if (sc2eq ../system.gearRestriction.chooser "gc")}}{{#unless @root.isGM}}disabled data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.GearRestrictionGCChooses'}}"{{/unless}}{{/if}} /></label>{{/unless}}{{/each}}
+  {{#each gearPicks}}{{#unless (sc2eq key "CHA")}}<label>{{label}} <input type="number" min="0" name="system.gearRestrictionLosses.{{key}}" value="{{lookup ../system.gearRestrictionLosses key}}" class="w-2" {{#if (sc2eq ../system.gearRestriction.chooser "gc")}}{{#unless @root.isGM}}disabled data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.GearRestrictionGCChooses'}}"{{/unless}}{{/if}} /></label>{{/unless}}{{/each}}
   </details>{{/if}}
   </details>
 </section>

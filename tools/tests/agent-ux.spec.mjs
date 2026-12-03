@@ -401,6 +401,25 @@ test("combat disclosures retain independent open states across a complete sheet 
   await expect.poll(() => page.evaluate(() => window.preferences._open["combat-review"])).toBe(false);
 });
 
+test("build-table Tab visits base scores down the column before Misc and leaves the table", async ({ page }) => {
+  await page.setContent(`<button id="before">Before</button><div class="agent"><table class="abilities"><tbody>
+    <tr><td><input name="system.abilities.str.base" value="10" /></td><td><input name="system.abilities.str.misc" value="0" /></td></tr>
+    <tr><td><input name="system.abilities.dex.base" value="12" /></td><td><input name="system.abilities.dex.misc" value="0" /></td></tr>
+  </tbody></table></div><button id="after">After</button>`);
+  await load(page, sheetUX, "enhanceAgentSheet");
+  await page.evaluate(() => window.enhanceAgentSheet(document.querySelector(".agent"), { editMode: true }, {}));
+  await page.locator('[name="system.abilities.str.base"]').focus();
+  for (const name of ["system.abilities.dex.base", "system.abilities.str.misc", "system.abilities.dex.misc"]) {
+    await page.keyboard.press("Tab");
+    await expect(page.locator(`[name="${name}"]`)).toBeFocused();
+  }
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#after")).toBeFocused();
+  await page.locator('[name="system.abilities.str.base"]').focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator("#before")).toBeFocused();
+});
+
 test("Profession and flexible focus setup land in their own lists", async ({ page }) => {
   await page.setContent(`<div class="agent"><section data-tab="training">
     <input type="checkbox" data-action="toggleFocus" data-skill="cultures" />
@@ -648,7 +667,9 @@ test("setup badges reserve their space so fixing a step cannot move the tabs bel
         ready: !changed,
         steps: steps.map((step, index) => ({
           ...step,
-          ...(changed && index === 3 ? { count: 6, error: true, overLabel: "6 points over" } : {}),
+          ...(changed && index === 3
+            ? { count: 6, error: true, overLabel: "6 points over", badgeLabel: "Over 6" }
+            : {}),
           ...(changed && index === 1 ? { count: 2, start: true } : {})
         }))
       }

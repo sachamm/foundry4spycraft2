@@ -141,6 +141,13 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
       error,
       overLabel,
       fixLabel,
+      badgeLabel: open?.over
+        ? loc`Over ${open.over}`
+        : open?.fixes === 1
+          ? loc`1 fix`
+          : open?.fixes
+            ? loc`${open.fixes} fixes`
+            : "",
       done,
       blocked,
       // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
@@ -247,20 +254,23 @@ export function focusSetupTask(element, { tab, order, field: named } = {}) {
   };
   // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
   const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
-  const exact = focusGroup
-    ? focusGroup === "profession"
-      ? section.querySelector('[name="professionText"]:not([disabled])')
-      : focusGroup === "generic"
-        ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
-          section.querySelector('[name="professionText"]:not([disabled])'))
-        : section.querySelector(
-            `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
-          )
-    : String(named ?? "").startsWith("forte:")
-      ? section.querySelector('[data-action="addRow"][data-list="skillFortes"]')
-      : named
-        ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
-        : null;
+  const exact =
+    named === "charismaPicks"
+      ? section.querySelector('[name^="system.gearPickLosses."]')
+      : focusGroup
+        ? focusGroup === "profession"
+          ? section.querySelector('[name="professionText"]:not([disabled])')
+          : focusGroup === "generic"
+            ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
+              section.querySelector('[name="professionText"]:not([disabled])'))
+            : section.querySelector(
+                `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
+              )
+        : String(named ?? "").startsWith("forte:")
+          ? section.querySelector('[data-action="addRow"][data-list="skillFortes"]')
+          : named
+            ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
+            : null;
   const candidates = exact
     ? [exact]
     : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
@@ -420,6 +430,51 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  if (!element.dataset.sc2ColumnTab) {
+    element.dataset.sc2ColumnTab = "true";
+    element.addEventListener("keydown", event => {
+      if (
+        event.key !== "Tab" ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.defaultPrevented ||
+        !element.classList.contains("edit-mode")
+      )
+        return;
+      const table = event.target.closest?.("table.abilities, table.skills-table, table.profs");
+      if (!table) return;
+      const visible = control => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0;
+      const selector = "input, select, textarea, button, a[href], [tabindex]";
+      const fields = [...table.querySelectorAll(selector)].filter(
+        control => control.closest("table") === table && visible(control)
+      );
+      const column = control =>
+        /^(skillpts\.|system\.abilities\.[^.]+\.base$)/.test(control.name ?? "")
+          ? -1
+          : /\.misc$/.test(control.name ?? "") || control.dataset.action === "grantMisc"
+            ? 100
+            : (control.closest("td, th")?.cellIndex ?? 0);
+      fields.sort((a, b) => column(a) - column(b));
+      const at = fields.indexOf(event.target);
+      if (at < 0) return;
+      let next = fields[at + (event.shiftKey ? -1 : 1)];
+      if (!next) {
+        const outside = [...element.ownerDocument.querySelectorAll(selector)].filter(
+          control =>
+            !table.contains(control) &&
+            visible(control) &&
+            table.compareDocumentPosition(control) & (event.shiftKey ? 2 : 4)
+        );
+        next = event.shiftKey ? outside.at(-1) : outside[0];
+      }
+      if (next) {
+        event.preventDefault();
+        next.focus();
+        next.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
   const next = element.querySelector(".sc2-next-setup button");
   if (next)
     (globalThis.requestAnimationFrame ?? (run => run()))(() => {

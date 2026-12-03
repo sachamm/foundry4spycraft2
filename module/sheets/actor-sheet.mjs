@@ -1,5 +1,6 @@
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
+import { openGlossary } from "../apps/glossary.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { clearConditionStamp } from "../apps/condition-stamps.mjs";
 import { trainedOnlyAttackReason } from "../rules/trained-only.mjs";
@@ -1387,7 +1388,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       addRow: SpycraftAgentSheet.#onAddRow,
       removeRow: SpycraftAgentSheet.#onRemoveRow,
       skillLevel: SpycraftAgentSheet.#onSkillLevel,
-      syncGrants: SpycraftAgentSheet.#onSyncGrants
+      syncGrants: SpycraftAgentSheet.#onSyncGrants,
+      openGlossary: () => openGlossary()
     }
   };
 
@@ -1527,11 +1529,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
     // An agent in a started fight is being played, whatever reminders are open.
     const fighting = !!actor.participatingCombat?.started;
+    const setupGuide = buildSetupGuide(sys.todo);
     const played =
       !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed || fighting;
     // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
-    this._editMode ??=
-      this.isEditable && !fighting && (sys.level === 0 || (!played && buildSetupGuide(sys.todo).count > 0));
+    this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0));
     const cfg = CONFIG.SPYCRAFT;
     const rollData = actor.getRollData();
     Object.assign(context, {
@@ -1546,7 +1548,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       editable: this.isEditable,
       tabs: this._prepareTabs("primary"),
       warnings: sys.warnings ?? [],
-      setupGuide: buildSetupGuide(sys.todo),
+      setupGuide,
+      setupChecklistLabel:
+        setupGuide.count === 1
+          ? loc`Setup checklist · 1 reminder`
+          : loc`Setup checklist · ${setupGuide.count} reminders`,
+      gameTermsLabel: loc`Game terms`,
+      reviewCharismaPicksLabel: loc`Choose Charisma pick losses`,
+      lifestyleAppearanceHint: loc`Lifestyle's appearance modifier is already included in Cultures, Impress, Networking and Profession. A negative value is a penalty.`,
       track: buildCreationTrack(sys.todo, {
         firstClassMissing: !(Number(sys.level) >= 1),
         warnings: (sys.warnings ?? []).length,
@@ -1956,7 +1965,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         : costPolicy?.recorded && sys.campaignEffects?.allSkillsClass === 1
           ? loc`This level retains its recorded normal class-skill costs despite the current Jack-of-All-Trades quality.`
           : "";
-    context.skillLevels = sys.progression.map((p, i) => ({ level: i + 1, active: i + 1 === lvl }));
+    context.skillLevels = sys.progression.map((p, i) => ({
+      level: i + 1,
+      active: i + 1 === lvl,
+      label: loc`Spend skill points at Career Level ${i + 1}`
+    }));
     context.skills = Object.values(sys.skillTotals ?? {}).map(s => ({
       ...s,
       // The accessible name carries the number the button shows.
