@@ -252,8 +252,13 @@ export async function jointActionDialog() {
   return joint;
 }
 
-export function fluidCombatClass(Base) {
+export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
   return class extends Base {
+    async nextTurn({ spycraft2Checked = false } = {}) {
+      if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
+      return super.nextTurn();
+    }
+
     async startCombat() {
       if (!(await confirmInitiativeBeforeStart(this))) return this;
       return super.startCombat();

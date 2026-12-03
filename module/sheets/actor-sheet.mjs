@@ -1261,7 +1261,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
         if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
-        return combat.nextTurn();
+        return combat.nextTurn({ spycraft2Checked: true });
       },
       async adjustActionDice() {
         if (!this.isEditable) return null;

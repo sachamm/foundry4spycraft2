@@ -1286,6 +1286,48 @@ test("group initiative makes one roll per NPC type; tie-breaks are stored", asyn
   void twin;
 });
 
+test("core Next Turn uses the unresolved-attack guard without rechecking an approved Console press", async () => {
+  const { nextTurnAllowed, passGroup } = await import("../module/apps/gc/console-turn.mjs");
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        this.turn++;
+        return this;
+      }
+    },
+    { canAdvance: nextTurnAllowed }
+  );
+  const fight = makeCombat([
+    ["guard", guard, 15, false],
+    ["hero", actors.get("a1"), 10, true]
+  ]);
+  fight.id = "guarded-core";
+  Object.setPrototypeOf(fight, Guarded.prototype);
+  fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+  const before = game.messages;
+  game.messages = [{ speaker: { actor: guard.id }, flags: { spycraft2: { checkKind: "attack", rawTotal: 15 } } }];
+  try {
+    await fight.nextTurn();
+    assert.equal(fight.turn, 0, "the core button cannot silently skip Resolve");
+    await fight.nextTurn();
+    assert.equal(fight.turn, 1, "a second deliberate press can move on");
+    fight.turn = 0;
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+    await fight.nextTurn({ spycraft2Checked: true });
+    assert.equal(fight.turn, 1, "the Console's second press is not refused by a second guard");
+    fight.turn = 0;
+    assert.equal(
+      await passGroup(fight, [fight.combatant]),
+      0,
+      "automatic mob advancement never acknowledges its own warning"
+    );
+    assert.equal(fight.turn, 0);
+  } finally {
+    game.messages = before;
+  }
+});
+
 test("surprise round dialog flags the winners", async () => {
   const fight = makeCombat([["h", actors.get("a1"), 10, true]]);
   answer({ aware: "some", players: 14, opponents: 19, actingGroup: "opponents" });

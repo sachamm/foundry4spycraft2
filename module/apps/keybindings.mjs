@@ -473,7 +473,9 @@ const changeTurn = step => {
       ? stepBackTurn(fight)
       : step === "nextTurn"
         ? import("./gc/console-turn.mjs").then(module =>
-            fight.combatant?.id === acting && module.nextTurnAllowed(fight) ? fight.nextTurn() : null
+            fight.combatant?.id === acting && module.nextTurnAllowed(fight)
+              ? fight.nextTurn({ spycraft2Checked: true })
+              : null
           )
         : fight[step]()
   );
@@ -549,7 +551,7 @@ function endMyTurn() {
       import("./gc/console-turn.mjs").then(async module => {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
         if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
-        const result = await fight.nextTurn();
+        const result = await fight.nextTurn({ spycraft2Checked: true });
         // The keyboard user hears that the turn ended and who acts now.
         const next = fight.combatant ? combatantName(fight.combatant) : "";
         ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);

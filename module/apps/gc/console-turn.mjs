@@ -883,9 +883,13 @@ export async function mobAttackDialog(combat, key = null) {
 export async function passGroup(combat, members) {
   const ids = new Set(members.map(member => member.id));
   let steps = 0;
-  while (ids.has(combat.combatant?.id) && steps++ < ids.size) {
-    const round = combat.round;
+  while (ids.has(combat.combatant?.id) && steps < ids.size) {
+    const round = combat.round,
+      turn = combat.turn,
+      acting = combat.combatant?.id;
     await combat.nextTurn();
+    if (combat.round === round && combat.turn === turn && combat.combatant?.id === acting) break;
+    steps++;
     if (combat.round !== round) break;
   }
   return steps;

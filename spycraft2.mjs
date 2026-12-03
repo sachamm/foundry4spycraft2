@@ -1,6 +1,7 @@
 import { installUndo } from "./module/apps/undo.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
 import { installTokenNumbers } from "./module/apps/token-labels.mjs";
+import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
 import { renderOpenSheet } from "./module/services/refresh.mjs";
@@ -264,7 +265,7 @@ Hooks.once("init", () => {
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();
-  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass);
+  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass, { canAdvance: nextTurnAllowed });
   installFluidInitiativeHooks();
   installGCRulingMenu();
   installLateInitiative();

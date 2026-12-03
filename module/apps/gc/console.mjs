@@ -271,7 +271,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       previousTurn: guard(() => combat.stepBackTurn(game.combat)),
       nextTurn: guard(() => {
         if (!game.combat?.started) return game.combat?.startCombat();
-        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn() : null;
+        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn({ spycraft2Checked: true }) : null;
       }),
       consoleWindow: guard(() => openGCConsole({ window: true })),
       addComplication: guard(() => mission.addComplication()),
