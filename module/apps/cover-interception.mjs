@@ -31,6 +31,7 @@ export function interceptedBasis(message, attacker, resolution) {
     targetUuid: resolution.targetUuid,
     baseDefense: resolution.defense - resolution.cover.bonus,
     grade: resolution.cover.grade,
+    coverBonus: resolution.cover.bonus,
     feats: resolution.gcDefenseBoost?.feats ?? check.npcDefenseReroll?.feats ?? attacker.system.activeFeatNames ?? []
   });
   return basis.interceptedHits ? basis : null;

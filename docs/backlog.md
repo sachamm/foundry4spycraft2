@@ -81,13 +81,14 @@ Critical dialogs restrict ready-made effects to the recorded target kind and sho
 
 A native owning player requested a critical from a separate client. Only the GC received its effect/payment dialog; duplicate requests stayed on one question. Cancellation preserved the pool, while GC approval spent exactly one die and updated the player card. Direct player self-approval is refused, and the request records the deciding GC (B-320).
 
+Native Burst and Autofire damage advanced from hit 1 to hit 2, offered Apply, then offered no further damage. Cover review accepted the two counted original rolls rather than every fired shot, retained the checked +2 bonus for grade-3 cover, settled one target hit and allowed Finish. The earlier multi-shot report is no longer reproducible (B-294/B-319); numeric cover bonuses now survive review, damage ledgers and NPC Defense adjustments (part of B-356/B-372/B-382).
+
 ## P1: running the game
 
 ### Combat from the console
 
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
-| B-294 / B-319 | Burst and Autofire damage/cover: advance the shot label beyond shot 1, reuse the checked Defense when counting hits, create damage cards only for counted hits with Apply available, and let Damage the cover first proceed for those hits without requiring rolls for every fired shot. | XG9-06, XP9-03, XP20-01 | M | live |
 | B-297 / B-337 / B-364 / B-401 / B-388 | Gear readiness: an item with no Possession, mission pick or purchase classification must block Gear done and Ready to play. Distinguish a Possession waiting for GC approval from a build error the player can clear, and offer a request for that approval. A Charisma gear-pick loss must keep the setup panel and Gear warning active; a no-wealth class must not be told to raise Possessions. | XP9-06, NP2-07, XP27-01, XP23-02, N29-01, XP33-02, NP31-03, NP31-02, XP31-02 | M | live |
 | B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
 
@@ -149,7 +150,7 @@ A native owning player requested a critical from a separate client. Only the GC 
 | --- | --- | --- | --- |
 | B-349 | Names: the level button "1", fields named by single letters, a roll button named "+2", headings that include their buttons, and descriptions that repeat the name | UX27 names row, UX26-10, UX26-11, XP27-03 | S |
 | B-350 | Browsers of different kinds open at the same spot and hide each other; Browse kits opens on All. Comma-separated fortes are fixed. Closing a filled browser is covered by B-334. | UX26-05, UX26-12, UX26-06, NP26-02, NP25-02 | S |
-| B-356 / B-372 / B-382 | Cover-resolution sequencing: allow Finish on an attack that hit cover. For a mob, obtain the player's Defense before cover review; do not stall the next attack behind the first member's cover question. Prevent parallel cover/Defense prompts, silent discarded answers and stale answers advancing the turn. Do not request Defense again after a quick NPC attack is settled. Preserve the checked numeric cover bonus through GC review instead of rebuilding it from the grade. | UX28-04, XG28-05, XG28-06, XG30-04, DS30-04, G31-01, XG29-03, FV29-04, XG26-04 | M |
+| B-356 / B-372 / B-382 | Cover-resolution sequencing: for a mob, obtain the player's Defense before cover review; do not stall the next attack behind the first member's cover question. Prevent parallel cover/Defense prompts, silent discarded answers and stale answers advancing the turn. Do not request Defense again after a quick NPC attack is settled. Finish after cover and preservation of the checked numeric cover bonus are fixed. | UX28-04, XG28-05, XG28-06, XG30-04, DS30-04, G31-01, XG29-03, FV29-04, XG26-04 | M |
 | B-361 | Next step sticks on a class skill left at 0; browser rows change height under the pointer; contact and wealth wording; Versatility offers a skill the talent already grants | NP28-05, NP28-06, NP28-07, NP28-08, UX28-03 | S |
 | B-362 | Set condition closes the sheet's disclosures and moves focus to a strip button; a bruise-only ruling tells the player nothing; a melee Resolve says nothing of reach | DS28-03, XP28-04, XG28-07 | S |
 | B-366 | Game terms is only on the GC Console. Focusing setup choices in front of a browser and leaving a filled slot are covered by B-334. | NP29-05, NP29-01, NP26-02 | S |

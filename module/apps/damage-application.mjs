@@ -532,7 +532,13 @@ async function resolveAttackOnce(message, options = {}) {
       await message.update({ "flags.spycraft2.coverRequest": request });
       const result = await askGC("resolveCoverAttack", {
         messageId: message.id,
-        input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade, ...byHand }
+        input: {
+          targetUuid: target?.uuid ?? "",
+          defense: baseDefense,
+          cover: cover.grade,
+          coverBonus: cover.bonus,
+          ...byHand
+        }
       });
       if (
         message.flags?.spycraft2?.coverRequest?.id === request.id &&
