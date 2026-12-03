@@ -42,7 +42,11 @@ export function registerGCSettings() {
     default: false,
     onChange: () => {
       refresh();
-      for (const window of Object.values(globalThis.ui?.windows ?? {})) if (window.item) window.render(false);
+      const windows = new Set([
+        ...Object.values(globalThis.ui?.windows ?? {}),
+        ...(globalThis.foundry?.applications?.instances?.values?.() ?? [])
+      ]);
+      for (const window of windows) if (window.item) window.render(false);
     }
   });
   const hidden = (initial, onChange = refresh) => ({
