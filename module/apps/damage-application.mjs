@@ -2777,3 +2777,21 @@ globalThis.Hooks?.on?.("createChatMessage", message => {
   const attack = globalThis.game?.messages?.get?.(id);
   if (attack) globalThis.ui?.chat?.updateMessage?.(attack);
 });
+
+rollPipeline.register({
+  id: "electricalOutcome",
+  kinds: ["save"],
+  order: 9770,
+  chatControls({ actor, message, check }) {
+    if (!actor?.isOwner || !check.electricalOutcome || check.electricalOutcome.state === "complete" || check.superseded)
+      return null;
+    return [
+      {
+        label: loc`Finish applying electrical effects`,
+        emphasis: "primary",
+        hint: check.electricalOutcome.reason || loc`Apply nausea and the electrical Count loss from this failed save.`,
+        run: () => applyElectricalOutcome(actor, message)
+      }
+    ];
+  }
+});

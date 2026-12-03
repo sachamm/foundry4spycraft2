@@ -1,5 +1,4 @@
 import { electricalFailure } from "../rules/damage-types.mjs";
-import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { same } from "../rules/equal.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -183,21 +182,3 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
     throw error;
   }
 }
-
-rollPipeline.register({
-  id: "electricalOutcome",
-  kinds: ["save"],
-  order: 9770,
-  chatControls({ actor, message, check }) {
-    if (!actor?.isOwner || !check.electricalOutcome || check.electricalOutcome.state === "complete" || check.superseded)
-      return null;
-    return [
-      {
-        label: loc`Finish applying electrical effects`,
-        emphasis: "primary",
-        hint: check.electricalOutcome.reason || loc`Apply nausea and the electrical Count loss from this failed save.`,
-        run: () => applyElectricalOutcome(actor, message)
-      }
-    ];
-  }
-});
