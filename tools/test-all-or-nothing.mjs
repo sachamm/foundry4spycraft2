@@ -69,8 +69,17 @@ test("a declared attack posts with widened ranges and spends the session use onc
   a.system = prep(a.system, a.items);
   a.system.resourceUses = {};
   a.system.limitedUses = limitedUseAbilities(a.system, a.items, cfg);
-  // This fixture's update stores "system.resourceUses.allOrNothing" under that flat key.
-  const used = () => (a.system["resourceUses.allOrNothing"] ?? a.system.resourceUses.allOrNothing)?.used;
+  a.update = async patch => {
+    for (const [path, value] of Object.entries(patch)) {
+      const keys = path.split(".");
+      let target = a;
+      for (const key of keys.slice(0, -1)) target = target[key] ??= {};
+      const key = keys.at(-1);
+      if (key.startsWith("-=")) delete target[key.slice(2)];
+      else target[key] = structuredClone(value);
+    }
+  };
+  const used = () => a.system.resourceUses.allOrNothing?.used;
   const w = a.items[0],
     plain = await a.rollAttack(w, opts()),
     declared = await a.rollAttack(w, { ...opts(), allOrNothing: true }),
@@ -81,8 +90,7 @@ test("a declared attack posts with widened ranges and spends the session use onc
   assert.equal(c.error, p.error + 5);
   assert.equal(p.allOrNothing, undefined);
   assert.equal(used(), 1);
-  // Foundry would nest the update; the fixture does not, so put the saved counter where the next check reads it.
-  a.system.resourceUses = { allOrNothing: a.system["resourceUses.allOrNothing"] };
+  // Re-read the persisted nested counter before the next attempt.
   const warnings = [];
   ui.notifications.warn = m => warnings.push(m);
   const again = await a.rollAttack(w, { ...opts(), allOrNothing: true }).catch(e => (warnings.push(e.message), null));

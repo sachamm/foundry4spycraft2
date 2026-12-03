@@ -802,7 +802,7 @@
     "RecordFullStudyRound": "Record full study round",
     "RecordCompletedSearch": "Record completed search",
     "DeclareFreeAction": "Declare free action",
-    "Use": "Use",
+    "Use": "Record use",
     "UseTheRollSRerollControl": "Use the roll's reroll control",
     "DeclareAttackFortitudeSave": "Declare attack / Fortitude save",
     "SkillsUseTheirRollDialog": "; skills use their roll dialog",
@@ -2235,6 +2235,13 @@
   },
   "Approvals": {
    "Record": "Approval record"
+  },
+  "AbilityCounters": {
+   "Title": "Use records and corrections",
+   "Help": "Use roll controls for automatic counts. Record table-resolved uses here; the GC can correct a count with a reason. A counter grants no effect.",
+   "Track": "Track another limited benefit",
+   "Review": "Saved use history needs GC review.",
+   "Automatic": "Use its roll or ability control; the GC can record or correct table-resolved uses here."
   }
  }
 }

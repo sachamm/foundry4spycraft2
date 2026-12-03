@@ -374,6 +374,7 @@ const { rollPipeline } = await import("../module/rolls/index.mjs");
 const EXPECTED_ORDER = [
   "drainedBuildReview",
   "npcWeaponTraining",
+  "limitedUseReceipts",
   "grappleContent:skill",
   "meleeFireContextContent:rangedAttack",
   "detectionObserverContent:skill",

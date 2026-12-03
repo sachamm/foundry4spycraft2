@@ -80,6 +80,10 @@ import { pointmanLevel } from "../../rules/action-dice.mjs";
 import { computeAgent } from "../../rules/engine.mjs";
 import { LimitedUseCancelled } from "./shared.mjs";
 import { loc } from "../../i18n.mjs";
+import { expandedUseSpecs, resolveUseSpec, scopedUseSpec, manualUsePeriods } from "../../rules/manual-uses.mjs";
+import { gcDiceStatus, spendGCDice } from "../../services/gc-dice.mjs";
+import { undoHook } from "../undo-hook.mjs";
+import { withUseReservations } from "../../rules/use-reservations.mjs";
 import { same } from "../../rules/equal.mjs";
 
 export const ActorAbilities = Base =>
@@ -125,7 +129,10 @@ export const ActorAbilities = Base =>
     }
 
     get usagePeriods() {
-      const periods = { ...(globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {}) };
+      const periods = {
+        ...(globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {}),
+        ...manualUsePeriods(this.system)
+      };
       const combat = this.participatingCombat;
       if (this.system.twoWeaponStyle?.id) periods["two-weapon declaration"] = this.system.twoWeaponStyle.id;
       if (this.system.dartingStyle?.id) periods["darting declaration"] = this.system.dartingStyle.id;
@@ -137,7 +144,10 @@ export const ActorAbilities = Base =>
     get limitedUseStatus() {
       const status = brightIdeaPoolStatus(this.system, this.usagePeriods);
       const mastery = improvisedMasterySpec(this.system, this.participatingCombat?.id);
-      return [...(this.system.limitedUses ?? []), ...(mastery ? [mastery] : [])].map(spec => {
+      return expandedUseSpecs(
+        [...(this.system.limitedUses ?? []), ...(mastery ? [mastery] : [])],
+        this.system.resourceUses
+      ).map(spec => {
         const value = resourceStatus(spec, status.virtualUses, this.usagePeriods);
         if (spec.workflow === "brightIdea" && status.sources.find(s => s.id === spec.id)?.used === null)
           return { ...value, remaining: 0, counterReview: true };
@@ -151,7 +161,7 @@ export const ActorAbilities = Base =>
       const mastery = improvisedMasterySpec(this.system, this.participatingCombat?.id);
       return id === "brightIdea"
         ? brightIdeaLegacyReviewSpec(this.system, this.usagePeriods)
-        : (this.system.limitedUses?.find(s => s.id === id) ?? (mastery?.id === id ? mastery : null));
+        : (resolveUseSpec(this.system.limitedUses, id) ?? (mastery?.id === id ? mastery : null));
     }
 
     async reviewLimitedUseCounter(id, options = {}) {
@@ -198,6 +208,8 @@ export const ActorAbilities = Base =>
           JSON.stringify(this.system.resourceUses?.[id]) !== before
         )
           throw new Error(loc`This source, period or counter changed during review. Review its current history again.`);
+        const currentStatus = resourceStatus(fresh, this.system.resourceUses, this.usagePeriods);
+        if (!currentStatus.counterReview && used === currentStatus.used) return false;
         const plan = resourceCounterReviewPlan(fresh, this.system.resourceUses, this.usagePeriods, {
           used,
           reason: input.reason,
@@ -242,9 +254,34 @@ export const ActorAbilities = Base =>
 
     async useManualLimitedAbility(id, options = {}) {
       if (!this.isOwner) return null;
-      const spec = this.system.limitedUses?.find(s => s.id === id && s.workflow === "manual");
+      let spec = resolveUseSpec(this.system.limitedUses, id);
+      if (options.tableResolved && !game.user?.isGM)
+        throw Error(loc`Only the GC can record a use resolved outside its normal roll control.`);
+      if (spec?.workflow !== "manual" && !options.tableResolved) spec = null;
       if (!spec) throw new Error(loc`Choose an available manual class ability.`);
       let input = options;
+      if (options.tableResolved && !input.confirmed) {
+        const esc = foundry.utils.escapeHTML;
+        input = await systemDialog.input({
+          window: { title: loc`Record a resolved use: ${spec.name}` },
+          rejectClose: false,
+          content: `<div class="spycraft2-roll-options"><p>${loc`Record one use already resolved at the table. This applies no effect and makes no roll. Base cost: ${spec.cost ?? 0} action dice.`}</p>${spec.manualScope && !spec.scopeKey ? `<label>${esc(spec.manualScope)} <input name="scope" maxlength="200" required /></label>` : ""}<label><input data-sc2-agreed name="confirmed" type="checkbox" required /> ${loc`The GC confirms this use and its circumstances were resolved`}</label>${this.type === "npc" ? "" : this.actionDiceFundingControl() + this.actionDiceSurchargeControl({ unrolled: true })}</div>`
+        });
+        if (!input?.confirmed) return null;
+      }
+      if (spec.manualScope && !spec.scopeKey) {
+        if (!input.scope) {
+          const esc = foundry.utils.escapeHTML;
+          input = await systemDialog.input({
+            window: { title: spec.name },
+            rejectClose: false,
+            content: `<div class="spycraft2-roll-options"><p>${loc`Record a use resolved at the table. Use the same stable ID whenever this target or task returns. Base cost: ${spec.cost ?? 0} action dice.`}</p><label>${esc(spec.manualScope)} <input name="scope" maxlength="200" required /></label>${spec.cost > 0 && this.type !== "npc" ? this.actionDiceFundingControl() + this.actionDiceSurchargeControl({ unrolled: true }) : ""}</div>`
+          });
+          if (!input) return null;
+        }
+        spec = scopedUseSpec(spec, input.scope);
+        id = spec.id;
+      }
       if (spec.cost > 0 && !Object.keys(input).length) {
         input = await systemDialog.input({
           window: { title: spec.name },
@@ -253,51 +290,71 @@ export const ActorAbilities = Base =>
         });
         if (!input) return null;
       }
-      return this.useLimitedAbility(
-        id,
-        async (status, payment) => {
-          const receiptId = foundry.utils.randomID(),
-            funding = payment
-              ? {
-                  paymentId: payment.id ?? null,
-                  bonusPoolId: payment.bonusPoolId,
-                  count: payment.count,
-                  baseCost: spec.cost,
-                  surcharge: payment.surcharge ?? 0,
-                  allocations: payment.allocations ?? null
-                }
-              : null;
-          try {
-            return await ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: foundry.utils.escapeHTML(
-                loc`${this.name} uses ${spec.name}.${payment ? loc` Spent ${payment.count} action dice${payment.surcharge ? loc` (${payment.surcharge} Shaken surcharge)` : ""}.` : ""} Apply the ability's stated actions and circumstances at the table.`
-              ),
-              flags: {
-                spycraft2: {
-                  actorUuid: this.uuid,
-                  checkKind: "manualAbility",
-                  actionDiceAllowed: false,
-                  abilityUseReceiptId: receiptId,
-                  resourceId: id,
-                  funding
-                }
+      return undoHook.run(
+        [this],
+        loc`Record use: ${spec.name}`,
+        () =>
+          this.useLimitedAbility(
+            id,
+            async (status, payment) => {
+              const receiptId = foundry.utils.randomID(),
+                funding = payment
+                  ? {
+                      paymentId: payment.id ?? null,
+                      bonusPoolId: payment.bonusPoolId,
+                      count: payment.count,
+                      baseCost: spec.cost,
+                      surcharge: payment.surcharge ?? 0,
+                      allocations: payment.allocations ?? null
+                    }
+                  : null;
+              try {
+                return await ChatMessage.create({
+                  speaker: ChatMessage.getSpeaker({ actor: this }),
+                  content: foundry.utils.escapeHTML(
+                    loc`${this.name} uses ${spec.name}.${payment ? loc` Spent ${payment.count} action dice${payment.surcharge ? loc` (${payment.surcharge} Shaken surcharge)` : ""}.` : ""} Apply the ability's stated actions and circumstances at the table.`
+                  ),
+                  flags: {
+                    spycraft2: {
+                      actorUuid: this.uuid,
+                      checkKind: "manualAbility",
+                      actionDiceAllowed: false,
+                      abilityUseReceiptId: receiptId,
+                      resourceId: id,
+                      funding
+                    }
+                  }
+                });
+              } catch (error) {
+                const posted = [...(game.messages?.values?.() ?? [])].find(
+                  m =>
+                    m.flags?.spycraft2?.actorUuid === this.uuid && m.flags.spycraft2.abilityUseReceiptId === receiptId
+                );
+                if (posted) return posted;
+                throw error;
               }
-            });
-          } catch (error) {
-            const posted = [...(game.messages?.values?.() ?? [])].find(
-              m => m.flags?.spycraft2?.actorUuid === this.uuid && m.flags.spycraft2.abilityUseReceiptId === receiptId
-            );
-            if (posted) return posted;
-            throw error;
-          }
-        },
-        {
-          workflow: "manual",
-          bonusPoolId: input.bonusPoolId ?? "",
-          ...surchargeFundingInput(input),
-          ...unrolledPaymentFundingInput(input)
-        }
+            },
+            {
+              workflow: spec.workflow,
+              additionalUses:
+                spec.id === "surgeOfSpeed"
+                  ? [{ id: "surgeOfSpeedRound", workflow: "featFreeActionRound" }]
+                  : spec.id === "littleDetails"
+                    ? [{ id: "littleDetailsRound", workflow: "littleDetailsRound" }]
+                    : spec.id === "safeHouseMission"
+                      ? [{ id: "safeHouseScene", workflow: "safeHouseScene" }]
+                      : [],
+              bonusPoolId: input.bonusPoolId ?? "",
+              ...surchargeFundingInput(input),
+              ...unrolledPaymentFundingInput(input)
+            }
+          ),
+        result => ({
+          gcDice:
+            this.type === "npc" && result?.flags?.spycraft2?.funding?.bonusPoolId === "gc"
+              ? result.flags.spycraft2.funding.count
+              : 0
+        })
       );
     }
 
@@ -402,9 +459,11 @@ export const ActorAbilities = Base =>
           throw Error(loc`The GC must review the changed Drained build before using an ability.`);
         const mastery =
           workflow === "improvisedSearch" ? improvisedMasterySpec(this.system, this.participatingCombat?.id) : null;
-        const spec = this.system.limitedUses?.find(entry => entry.id === id) ?? (mastery?.id === id ? mastery : null);
+        const spec = resolveUseSpec(this.system.limitedUses, id) ?? (mastery?.id === id ? mastery : null);
         if (!spec || spec.workflow !== workflow)
           throw new Error(loc`Use this ability through its appropriate roll control.`);
+        if (spec.combatScoped && !this.participatingCombat?.started)
+          throw new Error(loc`Start this character's combat before spending its combat or round allowance.`);
         if (
           !Number.isSafeInteger(additionalCost) ||
           additionalCost < 0 ||
@@ -424,18 +483,19 @@ export const ActorAbilities = Base =>
           });
           if (migration) await this.update(migration.updates);
         }
-        if (
-          !Array.isArray(additionalUses) ||
-          new Set([id, ...additionalUses.map(s => s.id)]).size !== additionalUses.length + 1
-        )
+        if (!Array.isArray(additionalUses)) throw new Error(loc`Choose distinct additional ability sources.`);
+        const requestedUses = [...additionalUses];
+        if (spec.sharedSourceId && !requestedUses.some(row => row.id === spec.sharedSourceId))
+          requestedUses.push({ id: spec.sharedSourceId, workflow: spec.workflow });
+        if (new Set([id, ...requestedUses.map(s => s.id)]).size !== requestedUses.length + 1)
           throw new Error(loc`Choose distinct additional ability sources.`);
         const specs = [
           { ...spec, cost: spec.cost + additionalCost },
-          ...additionalUses.map(request => {
-            const extra = this.system.limitedUses?.find(s => s.id === request.id);
+          ...requestedUses.map(request => {
+            const extra = resolveUseSpec(this.system.limitedUses, request.id);
             if (!extra || extra.workflow !== request.workflow || extra.workflow === "brightIdea")
               throw new Error(loc`An additional ability no longer qualifies for this check.`);
-            return extra;
+            return spec.sharedSourceId === extra.id ? { ...extra, manualScope: undefined } : extra;
           })
         ];
         if (FINAL_ATTACK_WORKFLOWS.has(workflow)) {
@@ -452,13 +512,22 @@ export const ActorAbilities = Base =>
           Number(spec.cost > 0) + specs.slice(1).filter(s => s.cost > 0).length + additionalBenefitCount;
         const cost = specs.reduce((n, s) => n + s.cost, 0);
         if (!Number.isSafeInteger(cost) || cost < 0) throw new Error(loc`Invalid combined ability cost.`);
+        const npc = this.type === "npc",
+          npcShaken = npc ? shakenRules(this.actionDiceFundingSystem) : null;
+        if (npc && !game.user?.isGM) throw Error(loc`Only the GC records an NPC's limited-use ability.`);
+        if (npc && cost && (npcShaken.needsReview || npcShaken.spendingForbidden))
+          throw Error(loc`Review this NPC's Shaken state before spending GC dice.`);
+        const npcCost = cost + (npcShaken?.extraDice ?? 0) * benefitCount;
+        if (npc && (allocations !== undefined || bonusPoolId))
+          throw Error(loc`NPC ability costs use the GC action-die pool.`);
         if (allocations !== undefined && workflow === "eagleEye")
           throw new Error(loc`Eagle Eye must retain one selected benefit die source; split only its surcharge.`);
         if (
-          allocations !== undefined ||
-          (cost &&
-            (shakenRules(this.actionDiceFundingSystem).extraDice ||
-              shakenRules(this.actionDiceFundingSystem).needsReview))
+          !npc &&
+          (allocations !== undefined ||
+            (cost &&
+              (shakenRules(this.actionDiceFundingSystem).extraDice ||
+                shakenRules(this.actionDiceFundingSystem).needsReview)))
         ) {
           try {
             actionDieBenefitQuote(this, {
@@ -474,16 +543,25 @@ export const ActorAbilities = Base =>
           }
         }
         const split = Array.isArray(allocations) && allocations.length > 0;
-        const funding = split
-          ? { blocked: false, balance: cost }
-          : cost
-            ? actionDiceFundingContext(this.actionDiceFundingSystem, { bonusPoolId, periods: this.usagePeriods })
-            : { blocked: false, balance: 0 };
+        const funding =
+          npc && cost
+            ? {
+                balance: gcDiceStatus().value,
+                blocked: gcDiceStatus().counterReview || !gcDiceStatus().current,
+                reason: loc`Set up or review this session's GC action-die pool first.`
+              }
+            : split
+              ? { blocked: false, balance: cost }
+              : cost
+                ? actionDiceFundingContext(this.actionDiceFundingSystem, { bonusPoolId, periods: this.usagePeriods })
+                : { blocked: false, balance: 0 };
         if (funding.blocked) return refuseStep(funding.reason);
         const plans = specs.map(s => resourceUsePlan(s, this.system.resourceUses, this.usagePeriods, funding.balance));
         const blocked = plans.find(p => p.blocked);
         if (blocked) return refuseStep(blocked.reason);
         if (cost > funding.balance) return refuseStep(loc`Not enough action dice remain for these abilities.`);
+        if (npc && npcCost > funding.balance)
+          return refuseStep(loc`Not enough GC action dice remain, including this NPC's Shaken surcharge.`);
         const before = specs.map(s => structuredClone(this.system.resourceUses?.[s.id])),
           settlementBefore = JSON.stringify(getActionDieSettlementReview(this));
         let callbackStarted = false;
@@ -511,44 +589,63 @@ export const ActorAbilities = Base =>
                 sharedIndex < 0
                   ? null
                   : { record: structuredClone(plans[sharedIndex].record), nauseated: specs[sharedIndex].limit === 1 };
-            const result = await withFinalRoundReservation(this, reservation, () =>
-              perform?.(plans[0].status, payment)
+            const result = await withUseReservations(
+              this,
+              specs,
+              plans.map(plan => plan.record),
+              () => withFinalRoundReservation(this, reservation, () => perform?.(plans[0].status, payment))
             );
             if (result === null) throw new LimitedUseCancelled(loc`The ability was cancelled before completion.`);
             return result ?? plans[0].status;
           };
           const result = cost
-            ? await this.payActionDiceBenefitLocked(cost, run, {
-                benefitCount,
-                bonusPoolId,
-                surchargeBonusPoolId,
-                surchargeAllocations,
-                allocations,
-                expectedShaken,
-                message: messages[0] ?? null,
-                purpose: (
-                  "Class use: " +
-                  specs.map(s => s.name ?? s.id).join(" + ") +
-                  (additionalCost ? loc`; additional action-die benefits` : "")
-                ).slice(0, 500),
-                benefit: "classAbility",
-                details: {
-                  abilities: specs.map(s => s.id),
-                  additionalCost,
-                  additionalBenefitCount,
-                  limitedUseSettlement: specs.map((s, i) => ({
-                    id: s.id,
-                    before: before[i] ?? null,
-                    reserved: plans[i].record
-                  }))
-                }
-              })
+            ? npc
+              ? await spendGCDice(
+                  npcCost,
+                  () =>
+                    run({
+                      id: foundry.utils.randomID(),
+                      bonusPoolId: "gc",
+                      count: npcCost,
+                      baseCost: cost,
+                      surcharge: npcCost - cost,
+                      die: Number(String(this.system.qualityEffects?.role?.actionDie ?? "d4").replace("d", "")),
+                      source: "gc"
+                    }),
+                  { purpose: loc`NPC ability: ${spec.name}` }
+                )
+              : await this.payActionDiceBenefitLocked(cost, run, {
+                  benefitCount,
+                  bonusPoolId,
+                  surchargeBonusPoolId,
+                  surchargeAllocations,
+                  allocations,
+                  expectedShaken,
+                  message: messages[0] ?? null,
+                  purpose: (
+                    "Class use: " +
+                    specs.map(s => s.name ?? s.id).join(" + ") +
+                    (additionalCost ? loc`; additional action-die benefits` : "")
+                  ).slice(0, 500),
+                  benefit: "classAbility",
+                  details: {
+                    abilities: specs.map(s => s.id),
+                    additionalCost,
+                    additionalBenefitCount,
+                    limitedUseSettlement: specs.map((s, i) => ({
+                      id: s.id,
+                      before: before[i] ?? null,
+                      reserved: plans[i].record
+                    }))
+                  }
+                })
             : await run(null);
           if (!callbackStarted) await refundUses();
           return result;
         } catch (error) {
           if (
-            getActionDieSettlementReview(this).needsReview &&
+            (getActionDieSettlementReview(this).needsReview ||
+              (npc && cost > 0 && gcDiceStatus().settlementReview?.needsReview)) &&
             (cost > 0 || JSON.stringify(getActionDieSettlementReview(this)) !== settlementBefore)
           ) {
             const review = {

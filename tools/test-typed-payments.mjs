@@ -2726,7 +2726,8 @@ test("paid manual core declarations spend their fee without rolling dice and rec
   assert.equal(a.system.resourceUses.raptorCore.used, 1);
   assert.equal(a.system.actionDice.value, 0);
   assert.equal(formulas.length, 0);
-  assert.equal(posts.length, 1);
+  assert.equal(posts.filter(post => post.flags?.spycraft2?.checkKind === "manualAbility").length, 1);
+  assert.equal(posts.filter(post => post.flags?.spycraft2?.undo).length, 1);
 });
 test("standalone action-die rolls pay a fee but roll only the chosen primary die and retain its type", async () => {
   const a = actor();

@@ -13,6 +13,7 @@ import "../apps/counter-trip.mjs";
 import "../apps/damage-target.mjs";
 import "../apps/damage-types.mjs";
 import "./drained.mjs";
+import "./limited-uses.mjs";
 import "../rules/npc-skill-checks.mjs";
 import "../rules/npc-weapons.mjs";
 import "../apps/detection-observer.mjs";

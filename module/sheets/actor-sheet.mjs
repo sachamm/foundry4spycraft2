@@ -11,6 +11,8 @@ import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
+import { abilityCounterRows, refreshCounterDay } from "./ability-counter-rows.mjs";
+import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
@@ -599,6 +601,9 @@ function settledCue(actor, meters) {
 }
 
 export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
+  refreshForClock() {
+    return refreshCounterDay(this);
+  }
   /** Career level whose skill points are being edited on the Skills tab. */
   _skillLevel = null;
 
@@ -1210,6 +1215,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       useLimitedAbility(event, target) {
         return this.actor.useManualLimitedAbility(target.dataset.resource);
       },
+      configureAbilityCounter(event, target) {
+        return configureAbilityCounter(this.actor, target.dataset.counter);
+      },
+      recordTableLimitedUse(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
+      },
+      resetCustomAbilityPeriod(event, target) {
+        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
+      },
       recordHintResponse(event, target) {
         return this.actor.recordHintResponse({ source: target.dataset.resource });
       },
@@ -1441,6 +1455,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       templates: [
         `${TPL}/agent-feats.hbs`,
         `${TPL}/agent-classes.hbs`,
+        `${TPL}/parts/ability-counters.hbs`,
         `${TPL}/play/gc-review.hbs`,
         `${TPL}/parts/use-counter.hbs`
       ],
@@ -2110,6 +2125,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.limitedUses = uses
       .filter(spec => !spec.hidden || spec.counterReview)
       .map(spec => ({ ...spec, control: classAbilityControl(spec.workflow) }));
+    context.abilityCounterRows = abilityCounterRows(actor);
     context.combatReviewNeeded = !!(
       context.usagePeriodReview.needsReview ||
       actor.flags.spycraft2?.missionXPReview?.needsReview ||
@@ -3264,6 +3280,9 @@ export function npcNeedsSetup(actor) {
 }
 
 export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
+  refreshForClock() {
+    return refreshCounterDay(this);
+  }
   /** A local view preference. Null until first render, when an NPC with nothing built yet opens in setup. */
   _editMode = null;
 
@@ -3423,6 +3442,21 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         },
         () => loc`Reload`
       ),
+      useLimitedAbility(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource);
+      },
+      reviewLimitedUseCounter(event, target) {
+        return this.actor.reviewLimitedUseCounter(target.dataset.resource);
+      },
+      configureAbilityCounter(event, target) {
+        return configureAbilityCounter(this.actor, target.dataset.counter);
+      },
+      recordTableLimitedUse(event, target) {
+        return this.actor.useManualLimitedAbility(target.dataset.resource, { tableResolved: true });
+      },
+      resetCustomAbilityPeriod(event, target) {
+        return resetCustomAbilityPeriod(this.actor, target.dataset.counter);
+      },
       resupplyWeapon(event, target) {
         return resupplyWeapon(this._item(target));
       },
@@ -3479,6 +3513,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         `${TPL}/parts/gear-heading.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,
         `${TPL}/npc-graded-play.hbs`,
+        `${TPL}/parts/ability-counters.hbs`,
         `${TPL}/npc-builder.hbs`,
         "systems/spycraft2/templates/parts/editor.hbs"
       ],
@@ -3495,6 +3530,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       // Prefix for element ids: a token's copy of an actor shares the actor's id, but not the sheet's.
       appId: this.id,
       system: sys,
+      abilityCounterRows: abilityCounterRows(this.actor),
       editMode: this.isEditable && this._editMode,
       shakenInitiativeReviews: this.actor.shakenInitiativeReviews,
       isGM: game.user.isGM,

@@ -27,6 +27,7 @@ import { brightIdeaPoolStatus } from "../../rules/bright-idea.mjs";
 import { difficultSkillBonusPlan, checkBonusPool } from "../../rules/bonus-pools.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { resourceStatus, resourceUsePlan } from "../../rules/limited-uses.mjs";
+import { oneWarningUse } from "../../rules/limited-tricks.mjs";
 import { resolveKnowledgeCheck } from "../../rules/knowledge.mjs";
 import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
@@ -400,6 +401,7 @@ export const ActorSkillRolls = Base =>
           breakthrough: !!input.breakthrough
         });
       const additionalUses = [
+        ...(oneWarningUse(this.system, result.threaten) ? [oneWarningUse(this.system, result.threaten)] : []),
         ...(result.analysisTask?.stage === "pressure"
           ? [{ id: result.analysisTask.pressureUseId, workflow: "taskPressure" }]
           : []),

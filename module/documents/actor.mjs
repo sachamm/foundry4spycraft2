@@ -28,6 +28,7 @@ import { npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
 import { loc } from "../i18n.mjs";
 import { normalizedFocusImport, normalizedFocusSystem, normalizedFocusUpdate } from "../rules/focus-names.mjs";
 import { approvalUpdate, creationApprovals } from "../approvals.mjs";
+import { guardCounterConfiguration } from "../rules/manual-uses.mjs";
 
 /** The names each NPC had before its latest renames, newest first, kept on this client only. */
 const recentNames = new Map();
@@ -97,6 +98,7 @@ export class SpycraftActor extends ActorRolls(
   async _preCreate(data, options, user) {
     if ((await super._preCreate(data, options, user)) === false) return false;
     const updates = {};
+    guardCounterConfiguration(data, user);
     const approvals = creationApprovals(this, data, user);
     if (approvals.flags !== data.flags) data.flags = updates.flags = approvals.flags;
     if (approvals.items) data.items = updates.items = approvals.items;
@@ -203,6 +205,7 @@ export class SpycraftActor extends ActorRolls(
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
     approvalUpdate(this, changed, user);
+    guardCounterConfiguration(changed, user);
     if (this.type === "agent") normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);
     if (
       this.type === "agent" &&

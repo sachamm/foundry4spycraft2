@@ -225,6 +225,9 @@ export function classAbilityUseSpecs(system, table = CLASS_ABILITY_USES) {
       limit,
       cost: 0,
       workflow: "manual",
+      ...(classKey === "explorer" && name === "The Notebook" && level >= 20
+        ? { manualScope: "Complex Task ID", scopeLimit: 1, scopePeriod: "never" }
+        : {}),
       ...(period === "combat" ? { combatScoped: true } : {})
     });
   }

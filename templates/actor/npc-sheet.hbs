@@ -211,4 +211,5 @@
   </ul>
   {{> "systems/spycraft2/templates/parts/editor.hbs" field="system.biography" value=system.biography enriched=enrichedBiography}}
   </details>
+  {{#if editable}}{{> "systems/spycraft2/templates/actor/parts/ability-counters.hbs"}}{{/if}}
 </section>
