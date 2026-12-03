@@ -227,8 +227,13 @@ Do these when touching the area. The council's conditions still apply: equality 
 Short passes in a running world. Delete a line when it has been seen working, or move it up if it fails.
 
 - Native verification closed the old to-do checks: an owning player's Fortitude button opened its Save dialog and cancellation returned focus; a blast drew grid-aligned rings and defaulted the actor beyond a wall to blocked and unticked. (RW-404 to RW-408)
-- Still needing a bounded native check: the combat sweep's new sheet links and dialogs,
-  and each new chat button of the main-loop work. Native Apply-save checks consumed all 17 supported kinds, including
+- Native combat-sweep links opened and cancelled contagion, fire, typed damage, survival, Anticipate, Stand Off,
+  Tire, Coup de Grace, Ready cancellation and Grapple dialogs. Rest recovered vitality; opposed-card comparison
+  confirmed the winner and loser. A damage report retained its Save button after cancellation, then posted its
+  requested save with Apply on that card. An untargeted blast opened its manual-distance table. In two clients,
+  a player never wrote an unowned target's health: GC refusal preserved it and GC approval applied the damage.
+  These close the old combat-sweep/main-loop checks alongside the native checks recorded above.
+  Native Apply-save checks consumed all 17 supported kinds, including
   contagion recovery, fire/acid tracking, cover-fire penalties, scarring, bang/flash, explosive saves, vacuum, typed injury,
   survival, Stand Off, Coup de Grace, Ready cancellation, massive damage and stress thresholds. Applied cards no longer
   offered Apply. The earned grapple benefit chooser opened and cancelled correctly. Native checks also opened the NPC Anticipate opponent/result dialog, reloaded
