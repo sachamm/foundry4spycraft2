@@ -7,6 +7,7 @@
  * agent's sheet offers; nothing is settled here.
  */
 import { noteAnnouncedCard } from "./keybindings.mjs";
+import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
 import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
 import {
   applyDamage,
@@ -98,6 +99,8 @@ function respondent(uuid, check, user) {
 export function targetResponseControls({ message, check, user }) {
   if (!check || check.superseded) return [];
   if (check.checkKind === "attack") {
+    const critical = opponentCriticalControls({ actor: fromUuidSync(check.actorUuid), message, check, user });
+    if (critical.length) return critical;
     // A settled attack answers to whoever it was settled against (the GC can resolve it on another target); one
     // still open, to the target it was declared on.
     const settledOn = check.attackResolution?.targetUuid || "";

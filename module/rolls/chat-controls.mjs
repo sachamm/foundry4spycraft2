@@ -570,8 +570,8 @@ export function renderCheckControls(message, html) {
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
   if (response.length) html.append(row(response.map(control => ({ ...control, placement: "card" }))));
-  if (!actor?.isOwner) return;
   renderCheckGuidance(message, check, html, game.user);
+  if (!actor?.isOwner) return;
   const controls = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind });
   const inContent = controls.filter(c => c.placement === "content");
   const onCard = controls.filter(c => c.placement === "card");

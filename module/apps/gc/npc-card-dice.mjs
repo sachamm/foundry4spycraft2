@@ -296,22 +296,17 @@ registerRelay("opponentCritical", {
   }
 });
 
-rollPipeline.register({
-  id: "opponentCriticalControl",
-  order: 9130.1,
-  kinds: ["attack"],
-  chatControls({ actor, check, message, user }) {
-    if (user?.isGM || actor?.type !== "npc") return null;
-    const payer = opponentCriticalPayer(check, user);
-    if (!payer) return null;
-    return [
-      {
-        label: loc`Ask the GC to activate this critical miss…`,
-        placement: "card",
-        key: "opponentCritical",
-        ...(gcAvailable() ? {} : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
-        run: () => askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid })
-      }
-    ];
-  }
-});
+export function opponentCriticalControls({ actor, check, message, user }) {
+  if (user?.isGM || actor?.type !== "npc") return [];
+  const payer = opponentCriticalPayer(check, user);
+  if (!payer) return [];
+  return [
+    {
+      label: loc`Ask the GC to activate this critical miss…`,
+      placement: "card",
+      key: "opponentCritical",
+      ...(gcAvailable() ? {} : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
+      run: () => askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid })
+    }
+  ];
+}

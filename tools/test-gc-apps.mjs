@@ -1606,13 +1606,22 @@ test("only an attacked agent's owner is offered the opponent critical-miss reque
   const { opponentCriticalPayer } = await import("../module/apps/gc/npc-card-dice.mjs");
   const previous = globalThis.fromUuidSync;
   const payer = { uuid: "Actor.player", type: "agent", testUserPermission: user => user.id === "owner" };
-  globalThis.fromUuidSync = uuid => (uuid === payer.uuid ? payer : null);
-  const check = { errorConfirmed: true, attackResolution: { targetUuid: payer.uuid } };
+  const attacker = { uuid: "Actor.npc", type: "npc", isOwner: false };
+  globalThis.fromUuidSync = uuid => (uuid === payer.uuid ? payer : uuid === attacker.uuid ? attacker : null);
+  const check = {
+    checkKind: "attack",
+    actorUuid: attacker.uuid,
+    errorConfirmed: true,
+    attackResolution: { targetUuid: payer.uuid }
+  };
   try {
     assert.equal(opponentCriticalPayer(check, { id: "owner" }), payer);
     assert.equal(opponentCriticalPayer(check, { id: "bystander" }), null);
     assert.equal(opponentCriticalPayer({ ...check, criticalFailure: true }, { id: "owner" }), null);
     assert.equal(opponentCriticalPayer({ ...check, resolved: true }, { id: "owner" }), null);
+    const { targetResponseControls } = await import("../module/apps/target-response.mjs");
+    const controls = targetResponseControls({ message: { uuid: "ChatMessage.error" }, check, user: { id: "owner" } });
+    assert.equal(controls[0].key, "opponentCritical");
   } finally {
     globalThis.fromUuidSync = previous;
   }
