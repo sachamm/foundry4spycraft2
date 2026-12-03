@@ -134,6 +134,63 @@ function actor() {
   return a;
 }
 
+test("map-inferred melee flags reach the quick attack and down opponents no longer threaten it", async () => {
+  const { quickAttackOptions } = await import("../module/apps/remembered-choices.mjs");
+  const { applyMeasurement, measureAttack } = await import("../module/apps/map.mjs");
+  const a = actor();
+  a.system.activeFeatNames = [];
+  const targetActor = { uuid: "Actor.enemy", type: "npc", system: {}, items: [], statuses: new Set() };
+  const token = (id, x, actor, disposition) => ({
+    id,
+    name: id,
+    actor,
+    controlled: actor === a,
+    document: { x, y: 0, width: 1, height: 1, elevation: 0, disposition }
+  });
+  const own = token("own", 0, a, 1),
+    target = token("enemy", 100, targetActor, -1);
+  a.getActiveTokens = () => [own];
+  const previous = {
+    canvas: globalThis.canvas,
+    targets: game.user.targets,
+    get: game.settings.get,
+    fromUuidSync: globalThis.fromUuidSync
+  };
+  globalThis.canvas = {
+    ready: true,
+    scene: {},
+    grid: { size: 100, distance: 5 },
+    tokens: { placeables: [own, target] }
+  };
+  game.user.targets = new Set([target]);
+  game.settings.get = (scope, key) => (key === "mapMeasure" ? true : previous.get(scope, key));
+  globalThis.fromUuidSync = uuid => (uuid === targetActor.uuid ? targetActor : uuid === a.uuid ? a : null);
+  try {
+    const options = quickAttackOptions(a, a.items[0]);
+    assert.equal(options.quickEntered.firingOutOfMelee, true);
+    assert.equal(options.quickEntered.firingIntoMelee, true);
+    const fields = {
+      firingOutOfMelee: { checked: false, dataset: {} },
+      firingIntoMelee: { checked: false, dataset: {} }
+    };
+    applyMeasurement({ querySelector: selector => fields[selector.match(/name="(\w+)"/)?.[1]] }, measureAttack(a));
+    assert.equal(fields.firingOutOfMelee.checked, true);
+    assert.equal(fields.firingIntoMelee.checked, true);
+    const roll = await a.rollAttack(a.items[0], options);
+    assert.equal(roll.options.attackContext.meleeFire.attackPenalty, -8);
+    assert.equal(roll.options.error, 5);
+    for (const status of ["dead", "dying", "unconscious", "sleeping"]) {
+      targetActor.statuses = new Set([status]);
+      assert.equal(quickAttackOptions(a, a.items[0]).quickEntered.firingOutOfMelee, false, status);
+    }
+  } finally {
+    globalThis.canvas = previous.canvas;
+    game.user.targets = previous.targets;
+    game.settings.get = previous.get;
+    globalThis.fromUuidSync = previous.fromUuidSync;
+  }
+});
+
 test("normal and class/API attack roots freeze both melee-fire facts and source waivers alongside independent CQB range bonuses", async () => {
   let a = actor();
   a.system.activeFeatNames = [];

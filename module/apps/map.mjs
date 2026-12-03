@@ -4,6 +4,7 @@
  * token for the character or no single target, the dialogs open as they always did.
  */
 import { readSetting } from "../settings.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { refuse } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -137,7 +138,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
   const partners = canvas.tokens.placeables.filter(token => {
     if (token === attacker || token === target || token.document.hidden) return false;
     if (token.document.disposition !== attacker.document.disposition) return false;
-    if (token.actor?.statuses?.has?.("dead")) return false;
+    if (actorOutOfFight(token.actor)) return false;
     const box = boxOf(token);
     // Each partner flanks from its own CQB Range, not the attacker's (p.341).
     const partnerCqb = token.actor?.system?.cqbRange ?? 30;
@@ -174,7 +175,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         !token.document.hidden &&
         // A friendly and a hostile token are opponents; a neutral one is not.
         token.document.disposition * attacker.document.disposition < 0 &&
-        !token.actor?.statuses?.has?.("dead") &&
+        !actorOutOfFight(token.actor) &&
         adjacent(a, boxOf(token))
     ),
     // The target is in melee when an opponent of its own stands next to it, the attacker included (p.328).
@@ -183,7 +184,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         token !== target &&
         !token.document.hidden &&
         token.document.disposition * target.document.disposition < 0 &&
-        !token.actor?.statuses?.has?.("dead") &&
+        !actorOutOfFight(token.actor) &&
         adjacent(boxOf(token), t)
     ),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
