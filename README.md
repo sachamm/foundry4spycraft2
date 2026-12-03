@@ -66,7 +66,11 @@ kind and reduction source; armor penetration, critical hits and special damage h
 - **Shift-click** a weapon, save or skill to roll straight away with the choices you made last time for it. A player
   setting, *Roll without the dialog by default*, swaps plain click and Shift-click.
 - Roll dialogs remember your last choices for that weapon or skill for the rest of the session, and say how many were
-  carried over, with a **Reset** button. Targets, distances, Aim, Brace and anything the GC confirms always start blank.
+  carried over, with a **Reset** button. Distances, Brace and GC confirmations are entered for each roll.
+- **Aim** beside a readied ranged weapon uses that weapon's training to determine its action cost. A sole opponent
+  can be inferred without a map target. Active Aim selects its opponent in the attack dialog and applies to quick
+  Standard Attacks against that opponent. Shots do not consume Aim: it continues while the target stays within
+  5 ft. of its starting position (printed p.356). Refunding its action pip withdraws it.
 - Roll cards put the next step first as a highlighted button: **Spend 1 action die**, then **Resolve vs Defense** against
   the targeted token, then **Roll damage** (pre-filled from the attack), then **Apply** to the target or to each targeted
   token. The full dialogs stay one click away for anything unusual. **Finish** is a small button at the end.

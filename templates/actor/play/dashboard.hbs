@@ -15,6 +15,7 @@
         aria-label="{{ariaLabel}}" {{#if unavailable}}aria-disabled="true" aria-description="{{unavailable}}" data-tooltip="{{unavailable}}"{{else}}{{sc2tip tip}}{{/if}}>{{label}}</button>{{#if trainingRequiredLabel}} <span class="sc2-untrained" role="status">{{trainingRequiredLabel}}</span>{{/if}} {{/with}}{{#with turnAim}}<button type="button"
         class="sc2-action"
         data-action="takeAim"
+        data-item-id="{{id}}"
         aria-pressed="{{taken}}"{{#if unavailable}} aria-disabled="true" aria-description="{{unavailable}}" data-tooltip="{{unavailable}}"{{/if}}>{{label}}</button> {{/with}}<button type="button"
         class="sc2-action"
         data-action="takeTotalDefense">{{localize "SPYCRAFT.Template.ActorAgentMain.TakeTotalDefense"}}</button> <button type="button"

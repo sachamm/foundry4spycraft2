@@ -32,6 +32,112 @@ const { SpycraftAgentSheet } = await import("../module/sheets/actor-sheet.mjs");
 const { SpycraftItemSheet } = await import("../module/sheets/item-sheet.mjs");
 const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
 
+test("each weapon's Aim uses its own proficiency cost, infers a sole opponent, and a refunded Aim pip clears it", async () => {
+  const previous = { game: globalThis.game, canvas: globalThis.canvas, ui: globalThis.ui };
+  try {
+    globalThis.canvas = null;
+    globalThis.ui = { notifications: { info() {}, warn() {} } };
+    const opponent = { uuid: "Actor.opponent", name: "Sole opponent", type: "agent", visible: true, system: {} };
+    globalThis.game = {
+      user: { isGM: false, targets: new Set() },
+      actors: [opponent],
+      combats: [],
+      settings: { get() {} }
+    };
+    const weapons = ["trained", "untrained"].map(id => ({
+      id,
+      type: "weapon",
+      system: { equipped: true, proficiency: "rifle" }
+    }));
+    weapons.get = id => weapons.find(item => item.id === id);
+    weapons.contents = weapons;
+    const actor = {
+      uuid: "Actor.aimer",
+      name: "Aimer",
+      items: weapons,
+      flags: {},
+      weaponAttack: item => ({ trained: item.id === "trained" }),
+      getFlag: (_scope, key) => actor.flags[key],
+      setFlag: async (_scope, key, value) => {
+        actor.flags[key] = value;
+      }
+    };
+    const combatant = {
+      uuid: "Combat.test.Combatant.aimer",
+      actor,
+      isOwner: true,
+      flags: {},
+      async update(patch) {
+        this.flags.spycraft2 = { ...this.flags.spycraft2, actions: patch["flags.spycraft2.actions"] };
+      }
+    };
+    const combat = { id: "test", round: 1, started: true, combatant, combatants: [combatant] };
+    actor.participatingCombat = combat;
+    combatant.parent = combat;
+    const sheet = new SpycraftAgentSheet(actor);
+    sheet.isEditable = true;
+    sheet.render = async () => sheet;
+    for (const [id, cost] of [
+      ["trained", 1],
+      ["untrained", 2]
+    ]) {
+      actor.flags.aim = null;
+      combatant.flags = {};
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: id } });
+      assert.equal(combatant.flags.spycraft2.actions.used, cost);
+      assert.equal(actor.flags.aim.weaponId, id);
+      assert.equal(actor.flags.aim.targetUuid, opponent.uuid);
+      assert.equal(actor.flags.aim.actionOrigin.cost, cost);
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+      assert.equal(actor.flags.aim, null);
+    }
+    combatant.flags.spycraft2.actions = { round: 1, used: 1, sources: ["Other action"] };
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+    assert.equal(actor.flags.aim.actionOrigin.firstPip, 1);
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+    assert.equal(actor.flags.aim.actionOrigin.firstPip, 0);
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+    assert.equal(actor.flags.aim, null);
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+    const { spendTurnAction } = await import("../module/apps/gc/combat.mjs");
+    await spendTurnAction(combatant, "reset");
+    assert.equal(actor.flags.aim, null);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("End turn refreshes the sheet only after the combat advances", async () => {
+  const previous = { game: globalThis.game };
+  try {
+    globalThis.game = { user: { isGM: false }, messages: [] };
+    const actor = { uuid: "Actor.end-turn" };
+    const combat = {
+      id: "end-turn",
+      round: 1,
+      started: true,
+      combatant: { actor, flags: { spycraft2: { actions: { round: 1, used: 1 } } } },
+      async nextTurn() {
+        await Promise.resolve();
+        this.combatant = { actor: { uuid: "Actor.next" } };
+        return "advanced";
+      }
+    };
+    combat.combatant.parent = combat;
+    actor.participatingCombat = combat;
+    const sheet = new SpycraftAgentSheet(actor);
+    let refreshed = false;
+    sheet.render = async () => {
+      assert.equal(combat.combatant.actor.uuid, "Actor.next");
+      refreshed = true;
+    };
+    assert.equal(await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.endTurn.call(sheet), "advanced");
+    assert.equal(refreshed, true);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("continuing setup enters Edit at the requested skill level and focuses the purchase field", async () => {
   const sheet = new SpycraftAgentSheet({}),
     visits = [];

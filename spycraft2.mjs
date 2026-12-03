@@ -456,7 +456,11 @@ Hooks.on("updateCombat", (combat, changed) => {
 Hooks.on("updateCombatant", (combatant, changed) => {
   if (["initiative", "actorId", "tokenId", "sceneId", "group"].some(key => Object.hasOwn(changed, key)))
     refreshCombatActorData(combatActors(combatant.parent));
-  else game.spycraft2?.gc?.console?.render(false);
+  else {
+    if (changed.flags?.spycraft2?.actions || Object.hasOwn(changed, "flags.spycraft2.actions"))
+      renderOpenSheet(combatant.actor);
+    game.spycraft2?.gc?.console?.render(false);
+  }
 });
 Hooks.on("createCombatant", combatant => refreshCombatActorData(combatActors(combatant.parent)));
 Hooks.on("deleteCombatant", combatant =>

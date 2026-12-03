@@ -11,6 +11,40 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+for (const theme of ["light", "dark"])
+  test(`weapon Aim buttons identify their own cost and weapon by keyboard in ${theme}`, async ({ page }) => {
+    const rows = ["trained", "untrained"].map(id => ({
+      item: { id, name: `${id} rifle`, system: { damage: "1d6" } },
+      attack: { total: 3 },
+      aim: {
+        id,
+        label: `Aim (${id === "trained" ? "half" : "full"} action)`,
+        ariaLabel: `Aim with ${id} rifle (${id === "trained" ? "half" : "full"} action)`
+      }
+    }));
+    const env = createEnvironment();
+    const markup = rows.map(row => env.render("systems/spycraft2/templates/actor/parts/weapon-row.hbs", row)).join("");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setContent(
+      `<body class="theme-${theme}"><style>${css}</style><form class="spycraft2 sheet agent"><ul class="dashboard-weapons">${markup}</ul></form>`
+    );
+    await page.evaluate(() =>
+      document.addEventListener("click", event => {
+        const button = event.target.closest('[data-action="takeAim"]');
+        if (button) window.aimWeapon = button.dataset.itemId;
+      })
+    );
+    for (const id of ["trained", "untrained"]) {
+      const button = page.getByRole("button", { name: `Aim with ${id} rifle`, exact: false });
+      await expect(button).toBeVisible();
+      await button.focus();
+      await page.keyboard.press("Enter");
+      expect(await page.evaluate(() => window.aimWeapon)).toBe(id);
+      const rect = await button.boundingBox();
+      expect(rect.x + rect.width).toBeLessThanOrEqual(1280);
+    }
+  });
+
 for (const template of ["agent-gear", "parts/weapon-row"])
   test(`Trained Only ${template} attack stays focusable with a reason and leaves damage available`, async ({
     page

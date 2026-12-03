@@ -218,6 +218,18 @@ export const ActorAttackRolls = Base =>
           options = { ...rest, askContext: true };
         }
       }
+      const storedAim = this.getFlag?.("spycraft2", "aim");
+      const aimCombat = this.participatingCombat ?? game.combat;
+      const mapTargets = [...(game.user?.targets ?? [])];
+      const aimTarget =
+        options.targetActorUuid ?? (mapTargets.length === 1 ? mapTargets[0].actor?.uuid : storedAim?.targetUuid);
+      const automaticAim =
+        options.aimed === undefined &&
+        cqbRangedWeapon(item.system) &&
+        !!aimTarget &&
+        aimTarget !== this.uuid &&
+        aimMarked(storedAim, aimCombat, aimTarget);
+      if (automaticAim) options = { ...options, targetActorUuid: aimTarget, aimed: true };
       const initialCQB = cqbRangePlan(this.system, item.system, options);
       if (
         options.askContext ||
@@ -589,6 +601,16 @@ export const ActorAttackRolls = Base =>
       });
       const validateAttackContext = async () => {
         validateDeclaredTarget();
+        if (
+          automaticAim &&
+          options.aimed &&
+          !aimMarked(
+            this.getFlag?.("spycraft2", "aim"),
+            this.participatingCombat ?? game.combat,
+            options.targetActorUuid
+          )
+        )
+          throw Error(loc`Aim changed during this attack. Check the target and roll again.`);
         if (
           options.calledShot &&
           JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)

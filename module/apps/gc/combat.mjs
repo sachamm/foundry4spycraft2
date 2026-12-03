@@ -38,6 +38,7 @@ import {
 } from "../../rules/gc/combat-reference.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
 import { loc, locKey } from "../../i18n.mjs";
+import { aimAfterActionRefund } from "../../rules/combat-actions.mjs";
 import {
   ACTION_COST,
   HALF_ACTIONS_PER_TURN,
@@ -667,7 +668,18 @@ export const halfActionsLeft = combatant =>
 export async function spendTurnAction(combatant, kind, { quiet = false, label = loc`the GC Console` } = {}) {
   if (!combatant) return null;
   const state = actionsOf(combatant);
-  if (kind === "reset") return combatant.update({ "flags.spycraft2.actions": resetActions(state) });
+  if (kind === "reset") {
+    const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state) });
+    const actor = combatant.actor;
+    const before = actor?.getFlag?.("spycraft2", "aim");
+    const after = aimAfterActionRefund(before, {
+      combatId: combatant.parent?.id,
+      round: combatant.parent?.round,
+      combatantUuid: combatant.uuid
+    });
+    if (after !== before) await actor.setFlag("spycraft2", "aim", after);
+    return result;
+  }
   const result = spendAction(state, kind, { extra: extraHalfActions(combatant), label });
   if (!result.ok) {
     // As with an attack that goes over: what is left is used up and the GC is told, rather than nothing recorded.

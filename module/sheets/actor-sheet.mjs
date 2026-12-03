@@ -163,7 +163,7 @@ import { cakewalkSelectionState } from "../rules/cakewalk.mjs";
 import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
 import { calculateRecoveryRates } from "../apps/recovery-rates.mjs";
 import { restAndRecover, rollDying } from "../apps/healing.mjs";
-import { ACTION_COSTS, aimMarked, attackActionCost } from "../rules/combat-actions.mjs";
+import { ACTION_COSTS, aimMarked, aimAfterActionRefund, attackActionCost } from "../rules/combat-actions.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import {
   nonLethalTotals,
@@ -171,7 +171,8 @@ import {
   waitingHitDamage,
   unresolvedAttackFor,
   confirmDamageBeforeResolve,
-  confirmGiveUpThreat
+  confirmGiveUpThreat,
+  targetChoices
 } from "../apps/damage-application.mjs";
 import { woundState, damageReductionSummary } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition, clearWeaponError } from "../apps/ammunition-use.mjs";
@@ -315,22 +316,27 @@ function installAimRefresh() {
   Hooks.on("targetToken", user => {
     if (!user?.isSelf) return;
     for (const app of foundry.applications.instances.values()) {
-      const button = app.rendered && app.actor ? app.element?.querySelector('[data-action="takeAim"]') : null;
-      if (!button) continue;
-      const combat = app.actor.participatingCombat;
-      const why = aimUnavailable(app.actor, combat, app._prepareAimCost?.() ?? "half");
-      const targeted = [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? "";
-      button.setAttribute("aria-pressed", String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted)));
-      if (why) {
-        button.setAttribute("aria-disabled", "true");
-        button.setAttribute("aria-description", why);
-        button.dataset.tooltip = why;
-        delete button.dataset.tooltipHtml;
-      } else {
-        button.removeAttribute("aria-disabled");
-        button.removeAttribute("aria-description");
-        delete button.dataset.tooltip;
-        delete button.dataset.tooltipHtml;
+      const buttons = app.rendered && app.actor ? app.element?.querySelectorAll('[data-action="takeAim"]') : [];
+      for (const button of buttons ?? []) {
+        const combat = app.actor.participatingCombat;
+        const weaponId = button.dataset.itemId ?? button.closest("[data-item-id]")?.dataset.itemId;
+        const why = aimUnavailable(app.actor, combat, app._prepareAimCost?.(weaponId) ?? "half");
+        const targeted = aimTarget(app.actor)?.actor.uuid ?? "";
+        button.setAttribute(
+          "aria-pressed",
+          String(aimMarked(app.actor.getFlag?.("spycraft2", "aim"), combat, targeted))
+        );
+        if (why) {
+          button.setAttribute("aria-disabled", "true");
+          button.setAttribute("aria-description", why);
+          button.dataset.tooltip = why;
+          delete button.dataset.tooltipHtml;
+        } else {
+          button.removeAttribute("aria-disabled");
+          button.removeAttribute("aria-description");
+          delete button.dataset.tooltip;
+          delete button.dataset.tooltipHtml;
+        }
       }
     }
   });
@@ -483,7 +489,22 @@ function markTurnCosts(root, actor) {
   }
 }
 
-/** Why Aim cannot be taken from the Your turn strip now, or "" when it can: it is an action on one's own turn. */
+/** The selected opponent, or the sole available opponent when no token is targeted. */
+function aimTarget(actor) {
+  const targeted = [...(globalThis.game?.user?.targets ?? [])];
+  if (targeted.length > 1) return null;
+  const choices = targetChoices({ exclude: actor.uuid, offScene: "fallback" });
+  const uuid = choices.selected || (choices.actors.length === 1 ? choices.actors[0].uuid : "");
+  const target = uuid ? choices.actors.find(row => row.uuid === uuid) : null;
+  if (!target) return null;
+  const token =
+    targeted.find(row => row.actor?.uuid === uuid)?.document ??
+    target.token ??
+    target.getActiveTokens?.(true)?.[0]?.document;
+  return { actor: target, token };
+}
+
+/** Why Aim cannot be taken now; it costs time on the character's own turn. */
 function aimUnavailable(actor, combat, cost = "half") {
   if (!combat?.started) return loc`Aim is taken during a fight, on your own turn.`;
   if (combat.combatant?.actor?.uuid !== actor.uuid) return loc`Aim is taken on your own turn.`;
@@ -495,14 +516,13 @@ function aimUnavailable(actor, combat, cost = "half") {
       ? loc`Aim with an untrained weapon takes a full action, and less is left this turn.`
       : loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
-  const targeted = [...(globalThis.game?.user?.targets ?? [])][0]?.actor?.uuid ?? "";
-  // Aim is taken at one target (p.356): with none chosen there is nothing to aim at.
-  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
+  const targeted = aimTarget(actor)?.actor.uuid ?? "";
   // Several tokens targeted would leave the one aimed at to chance.
   if ((globalThis.game?.user?.targets?.size ?? 0) > 1)
     return loc`Aim is taken at one target: keep only one token targeted.`;
+  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
   if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
-    return loc`Already aiming: the next attack's dialog has Aim ticked.`;
+    return loc`Already aiming at this target. Standard Attacks keep the bonus while the target stays in place.`;
   return "";
 }
 
@@ -786,6 +806,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const change =
           index < spent ? giveBackAction(record, index) : setActionsUsed(record, spent + 1, loc`a click on the pip`);
         await combatant.update({ "flags.spycraft2.actions": change });
+        if (index < spent) {
+          const before = this.actor.getFlag?.("spycraft2", "aim");
+          const after = aimAfterActionRefund(before, {
+            combatId: combat.id,
+            round: combat.round,
+            combatantUuid: combatant.uuid,
+            index
+          });
+          if (after !== before) await this.actor.setFlag("spycraft2", "aim", after);
+        }
         return this.render();
       },
       setupTask: SpycraftAgentSheet.#onSetupTask,
@@ -900,39 +930,50 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       // Aim from the Your turn strip: its time is marked, and the next attack dialog starts with Aim ticked.
       takeAim: costsAction(
         result => result?.cost ?? null,
-        async function () {
+        async function (_event, target) {
           const combat = this.actor.participatingCombat;
           // The cost is known first, so a turn without enough left never arms Aim or asks for its Count.
-          const cost = this._prepareAimCost();
+          const weaponId = target?.dataset?.itemId ?? target?.closest?.("[data-item-id]")?.dataset.itemId;
+          const weapon = weaponId ? this.actor.items.get(weaponId) : null;
+          if (weaponId && (!weapon || !cqbRangedWeapon(weapon.system))) return null;
+          if (weapon && weaponErrorState(weapon.system)) return refuse(weaponErrorState(weapon.system).reason);
+          const cost = this._prepareAimCost(weaponId);
           const why = aimUnavailable(this.actor, combat, cost);
           if (why) {
             ui.notifications.info(why);
             return null;
           }
           // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const targetToken = [...(game.user?.targets ?? [])][0];
-          const targetActor = targetToken?.actor;
+          const aimedAt = aimTarget(this.actor);
+          const targetToken = aimedAt?.token;
+          const targetActor = aimedAt?.actor;
           const targetUuid = targetActor?.uuid;
           const targetName = targetActor ? numberedName(targetActor.token?.name || targetActor.name, targetActor) : "";
           await this.actor.setFlag("spycraft2", "aim", {
             combatId: combat.id,
             round: combat.round,
+            actionOrigin: {
+              combatantUuid: this._roundCombatant()?.uuid,
+              firstPip: this._roundActionsSpent(),
+              cost: cost === "full" ? 2 : 1
+            },
+            weaponId: weapon?.id ?? null,
             // Written even when empty: a flag update merges, and an older Aim's target must not carry over.
             targetUuid: targetUuid || null,
             // Where the target stood: Aim lasts while it moves no more than 5 ft. (p.356).
-            targetAt: targetToken?.document
+            targetAt: targetToken
               ? {
-                  uuid: targetToken.document.uuid,
-                  x: targetToken.document.x,
-                  y: targetToken.document.y,
-                  elevation: Number(targetToken.document.elevation) || 0
+                  uuid: targetToken.uuid,
+                  x: targetToken.x,
+                  y: targetToken.y,
+                  elevation: Number(targetToken.elevation) || 0
                 }
               : null
           });
           ui.notifications.info(
             targetName
-              ? loc`${this.actor.name} aims at ${targetName}. The next attack's dialog has Aim ticked.`
-              : loc`${this.actor.name} aims. The next attack's dialog has Aim ticked.`
+              ? loc`${this.actor.name} aims at ${targetName}. Standard Attacks against this target can use Aim.`
+              : loc`${this.actor.name} aims. Aim is active for the chosen target.`
           );
           // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
           const context = countContextFor(this.actor);
@@ -984,9 +1025,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                 }
               })
               .catch(error =>
-                ui.notifications.warn(
-                  loc`Aim is set for your next attack. Its Initiative Count +1 was not added: ${error.message}`
-                )
+                ui.notifications.warn(loc`Aim is active. Its Initiative Count +1 was not added: ${error.message}`)
               );
           }
           return { cost };
@@ -1283,7 +1322,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
         if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
-        return combat.nextTurn({ spycraft2Checked: true });
+        const result = await combat.nextTurn({ spycraft2Checked: true });
+        await this.render(false);
+        return result;
       },
       async adjustActionDice() {
         if (!this.isEditable) return null;
@@ -1386,11 +1427,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /** This character's combatant in the fight it is taking part in. */
   _roundCombatant() {
     const combat = this.actor.participatingCombat;
-    return combat?.started ? (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null) : null;
+    if (!combat?.started) return null;
+    return combat.combatant?.actor?.uuid === this.actor.uuid
+      ? combat.combatant
+      : (combat.combatants.find(c => c.actor?.uuid === this.actor.uuid) ?? null);
   }
 
   /** Aim's time with the weapon in hand: a full action untrained, else a half action (p.352). */
-  _prepareAimCost() {
+  _prepareAimCost(weaponId = null) {
+    if (weaponId) return this.actor.weaponAttack(this.actor.items.get(weaponId))?.trained === false ? "full" : "half";
     // The same weapon the Your turn strip names: the sheet's order, a trained one equipped first, or the only one carried.
     const weapons = sortedWeapons(this.actor.items.contents.filter(i => !isResourceLock(i))),
       equipped = weapons.filter(w => w.system?.equipped === true),
@@ -2155,6 +2200,21 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.untrained = row.attack?.trained === false;
       row.trainingRequiredLabel = row.untrained && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : "";
       row.attackUnavailable = row.errorState?.reason || (row.trainingRequiredLabel ? trainedOnlyAttackReason() : "");
+      const aimCombat = actor.participatingCombat;
+      const aimCost = row.attack?.trained === false ? "full" : "half";
+      row.aim =
+        row.item.system.equipped === true && row.item.system.carried !== false && cqbRangedWeapon(row.item.system)
+          ? {
+              id: row.item.id,
+              label: aimCost === "full" ? loc`Aim (full action, untrained)` : loc`Aim (half action)`,
+              ariaLabel:
+                aimCost === "full"
+                  ? loc`Aim with ${row.item.name} (full action, untrained)`
+                  : loc`Aim with ${row.item.name} (half action)`,
+              taken: aimMarked(actor.getFlag?.("spycraft2", "aim"), aimCombat, aimTarget(actor)?.actor.uuid ?? ""),
+              unavailable: row.attackUnavailable || aimUnavailable(actor, aimCombat, aimCost)
+            }
+          : null;
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
       row.notEquipped = row.item.system?.equipped === false;
       row.attackTip = weaponAttackTip(row.attack);
@@ -2170,20 +2230,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       equipped[0] ??
       (context.weapons.length === 1 ? context.weapons[0] : null);
     // Aim, for a ranged weapon in hand: a half action, or a full one untrained (p.352).
-    const aimFlag = actor.getFlag?.("spycraft2", "aim");
-    context.turnAim =
-      inHand && cqbRangedWeapon(inHand.item.system)
-        ? {
-            // The weapon is named, since Aim's time depends on it.
-            label:
-              inHand.attack?.trained === false
-                ? loc`Aim: ${inHand.item.name} (full action, untrained)`
-                : loc`Aim: ${inHand.item.name} (half action)`,
-            taken: aimMarked(aimFlag, actor.participatingCombat, [...(game.user?.targets ?? [])][0]?.actor?.uuid ?? ""),
-            // Said on the button when Aim cannot be taken now (no fight, another turn, already aiming).
-            unavailable: aimUnavailable(actor, actor.participatingCombat, this._prepareAimCost())
-          }
-        : null;
+    context.turnAim = inHand?.aim ? { ...inHand.aim, label: inHand.aim.ariaLabel } : null;
     context.turnAttack = inHand
       ? {
           id: inHand.item.id,
