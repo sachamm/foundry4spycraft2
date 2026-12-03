@@ -359,6 +359,51 @@ test("pinned tools are copied to the top of Play, and pin mode chooses instead o
   await expect(pinned).toBeHidden();
 });
 
+test("setup badges reserve their space so fixing a step cannot move the tabs below", async ({ page }) => {
+  const env = createEnvironment();
+  const steps = [
+    "Attributes",
+    "Origin",
+    "Classes",
+    "Skills",
+    "Feats",
+    "Interests",
+    "Subplot",
+    "Derived",
+    "Description",
+    "Gear"
+  ].map((label, index) => ({ label, number: index + 1, tab: "main", done: true }));
+  const render = changed =>
+    env.render("systems/spycraft2/templates/actor/agent-track.hbs", {
+      editMode: true,
+      track: {
+        ready: !changed,
+        steps: steps.map((step, index) => ({
+          ...step,
+          ...(changed && index === 3 ? { count: 6, error: true, overLabel: "6 points over" } : {}),
+          ...(changed && index === 1 ? { count: 2, start: true } : {})
+        }))
+      }
+    });
+  for (const width of [960, 760]) {
+    await page.setContent(
+      `<style>${css}</style><div class="spycraft2 sheet agent theme-dark" style="width:${width}px"><div class="window-content">${render(false)}<button class="tab-target">Skills tab</button></div></div>`
+    );
+    const before = await page.locator(".tab-target").boundingBox();
+    const tileBefore = await page.locator(".track-button").first().boundingBox();
+    await page.locator(".creation-track").evaluate((nav, html) => {
+      nav.outerHTML = html;
+    }, render(true));
+    const after = await page.locator(".tab-target").boundingBox();
+    const tileAfter = await page.locator(".track-button").first().boundingBox();
+    expect(after.y).toBeCloseTo(before.y, 2);
+    expect(tileAfter.height).toBeCloseTo(tileBefore.height, 2);
+    const badge = await page.locator(".track-over").boundingBox();
+    const tile = await page.locator(".track-step.over .track-button").boundingBox();
+    expect(badge.y + badge.height).toBeLessThanOrEqual(tile.y + tile.height);
+  }
+});
+
 test("the creation track counts reminders per step and marks only the first waiting step as the start", async ({
   page
 }) => {
