@@ -104,6 +104,25 @@ const sightBlocked = (from, to) => wallBetween(from, to, "sight");
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
 
+/** Whether this character's token stands next to an opponent still able to fight, on the scene shown. */
+export function besideOpponent(actor) {
+  try {
+    const own = actorToken(actor);
+    if (!own) return false;
+    const box = boxOf(own);
+    return (globalThis.canvas?.tokens?.placeables ?? []).some(
+      token =>
+        token !== own &&
+        !token.document.hidden &&
+        token.document.disposition * own.document.disposition < 0 &&
+        !tokenUnable(token) &&
+        adjacent(box, boxOf(token))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The cover from walls between an attacker's token and a target's token on this scene (p.345), as a grade 0–4, or null
  * when the map cannot say. The attacker's token is the card's speaker token when it is on the scene.
