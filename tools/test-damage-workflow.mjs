@@ -358,6 +358,7 @@ test("lethal damage comes off a special character's vitality and wounds and sets
   // A plain outcome is kept on the damage card, not posted as a card of its own.
   assert.equal(posted.length, 0);
   assert.match(onCard(damage), /takes 9 damage \(11 less damage reduction 2\)/);
+  assert.match(onCard(damage), /Damage reduction 2 before armor piercing/);
   const note = undoNotes.at(-1).flags.spycraft2.undo;
   assert.equal(note.label, "11 lethal damage (9 after DR) applied to Kevin");
   assert.ok(note.entries[0].restore.some(([path]) => path.startsWith("system.vitality")));

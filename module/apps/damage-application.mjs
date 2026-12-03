@@ -31,6 +31,7 @@ import {
   criticalDamageDefaults,
   damageProfile,
   drForAttack,
+  damageReductionBreakdown,
   drWithoutWornArmor,
   knockoutDuration,
   lethalHitLines,
@@ -1883,6 +1884,16 @@ export async function applyDamage(message, options = {}) {
           ? loc`Table of Ouch critical on ${esc(tokenName(target))} (${injury.total}): ${esc(injury.name)}. Surgery DC ${injury.surgeryDC}.`
           : loc`Table of Ouch critical on ${esc(tokenName(target))} (${injury.total}): ${esc(injury.name)}.`
       );
+    }
+    if (baseDR && kind !== "stress" && target.type !== "vehicle") {
+      const breakdown = damageReductionBreakdown(target.system, attackKind, weaponProficiency);
+      if (baseDR !== breakdown.total)
+        breakdown.parts.push({ label: loc`Called Shot armor bypass`, value: baseDR - breakdown.total });
+      lines.push(
+        loc`Damage reduction ${baseDR} before armor piercing: ${breakdown.parts.map(part => loc`${part.label}: ${part.value}`).join("; ")}.`
+      );
+      if (kind === "subdual")
+        lines.push(loc`Subdual damage counts the remaining damage reduction twice, after armor piercing.`);
     }
     if (specialistDR && kind !== "stress" && target.type !== "vehicle")
       lines.push(

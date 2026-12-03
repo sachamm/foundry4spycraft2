@@ -170,7 +170,7 @@ import {
   confirmDamageBeforeResolve,
   confirmGiveUpThreat
 } from "../apps/damage-application.mjs";
-import { woundState } from "../rules/damage-application.mjs";
+import { woundState, damageReductionSummary } from "../rules/damage-application.mjs";
 import { reloadWeapon, resupplyWeapon, weaponAmmunition } from "../apps/ammunition-use.mjs";
 import { ammunitionLabel } from "../rules/ammunition-use.mjs";
 import { planAmmunitionStockpile } from "../apps/ammunition-planner.mjs";
@@ -1448,6 +1448,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       activeConditions: activeConditionLabels(sys),
       conditionStamps: conditionStamps(sys),
       flatFootedDefense: flatFootedDefense(sys),
+      damageReduction: damageReductionSummary(sys),
       defenseBoost: defenseBoostState(
         sys,
         actor.participatingCombat,

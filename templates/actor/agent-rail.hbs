@@ -68,7 +68,8 @@
     <p
       class="rail-defense-note"
      
-        data-tooltip="{{localize 'SPYCRAFT.Rail.DefenseNote'}}">{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}} · {{localize "SPYCRAFT.Rail.DamageReduction" melee=system.dr.melee other=system.dr.other}}</p>
+        data-tooltip="{{localize 'SPYCRAFT.Rail.DefenseNote'}}">{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
+      <p class="rail-defense-note" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
     {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(signed total)}}" {{sc2tip tip}}><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{signed total}}</b></button>{{/each}}
   </div>
 

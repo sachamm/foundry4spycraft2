@@ -325,6 +325,67 @@ export function drForAttack(system = {}, attackKind = "other", weaponProficiency
   return (whole(system.qualityEffects?.damageReduction) ? system.qualityEffects.damageReduction : 0) + extra;
 }
 
+/** The same total as application uses, with parts that add up even on a legacy actor. */
+export function damageReductionBreakdown(system = {}, attackKind = "other", proficiency = "") {
+  const total = drForAttack(system, attackKind, proficiency),
+    parts = [];
+  const components = system.damageReductionComponents;
+  if (components && ["natural", "class", "armorMelee", "armorOther"].every(key => whole(components[key]))) {
+    const armored = armorTrainingDRForAttack(
+      {
+        ...system,
+        damageReductionComponents: { ...components, natural: 0, feat: 0 }
+      },
+      attackKind
+    );
+    parts.push(
+      components.natural > armored
+        ? { label: loc`Natural protection`, value: components.natural }
+        : { label: loc`Armor and class protection, including armor training`, value: armored }
+    );
+    if (components.feat) {
+      const names = [
+        system.superiorCoverState?.dr ? loc`Superior Cover` : "",
+        system.activeFeatNames?.includes("Too Ugly to Die") ? loc`Too Ugly to Die` : "",
+        system.deathRideDR ? loc`Death Ride` : ""
+      ].filter(Boolean);
+      parts.push({ label: names.join(", ") || loc`Feats and temporary protection`, value: components.feat });
+    }
+    if (["unarmed", "meleeWeapon"].includes(attackKind) && system.notTheFaceDR)
+      parts.push({ label: loc`Not the Face`, value: system.notTheFaceDR });
+    const specialist = specialistDRIncrement(system, attackKind, proficiency);
+    if (specialist) parts.push({ label: loc`Foibles`, value: specialist });
+  }
+  const remainder = total - parts.reduce((sum, part) => sum + part.value, 0);
+  if (remainder || !parts.length) parts.push({ label: loc`Other protection`, value: remainder });
+  return { total, parts };
+}
+
+/** All five attack categories; the rail must not fall back to the pre-training armor columns. */
+export function damageReductionSummary(system = {}) {
+  const labels = {
+    unarmed: loc`Unarmed`,
+    meleeWeapon: loc`Melee`,
+    hurledWeapon: loc`Hurled`,
+    rangedWeapon: loc`Ranged`,
+    other: loc`Other`
+  };
+  const entries = Object.entries(labels).map(([kind, label]) => ({
+    kind,
+    label,
+    ...damageReductionBreakdown(system, kind)
+  }));
+  return {
+    byAttack: Object.fromEntries(entries.map(entry => [entry.kind, entry.total])),
+    tip: entries
+      .map(
+        entry =>
+          loc`${entry.label}: DR ${entry.total} (${entry.parts.map(part => loc`${part.label}: ${part.value}`).join("; ")})`
+      )
+      .join("\n")
+  };
+}
+
 /** Acid bypasses worn armor, not natural, class or independent feat protection (p.333). */
 export function drWithoutWornArmor(system = {}, attackKind = "other", weaponProficiency = "") {
   if (!system.damageReductionComponents) {
