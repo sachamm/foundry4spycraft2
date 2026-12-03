@@ -2,6 +2,28 @@
 export const HALF_ACTIONS_PER_TURN = 2;
 export const ACTION_COST = { half: 1, full: 2 };
 
+/** A triggered Ready supplies one half action during the interrupted turn, independently of the spent turn. */
+export function triggeredReadied(combatant, combat = combatant?.parent) {
+  const fired = combatant?.flags?.spycraft2?.readiedTriggered;
+  return (
+    !!combat?.started &&
+    !!fired &&
+    fired.round === combat.round &&
+    fired.turn === combat.turn &&
+    !fired.used &&
+    !fired.lapsed
+  );
+}
+
+/** The character currently taking a readied action, or the combatant whose turn resumes afterwards. */
+export function actingCombatantFor(combat) {
+  if (!combat?.started) return null;
+  return (
+    [...(combat.combatants ?? combat.turns ?? [])].find(c => !c.isDefeated && triggeredReadied(c, combat)) ??
+    combat.combatant
+  );
+}
+
 /** The saved budget, or a fresh one when it belongs to another round: a combatant takes one turn a round. */
 export function actionBudget(saved, { round }) {
   return saved && saved.round === round ? saved : { round, used: 0 };

@@ -1155,6 +1155,78 @@ const makeCombat = list => {
   return fight;
 };
 
+test("triggered Ready becomes the Console's acting character, warns before loss and spends only the held half action", async () => {
+  const turn = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([
+    ["ready-owner", actors.get("a1"), 30, true],
+    ["interrupted", guard, 20, false]
+  ]);
+  const own = fight.combatants.get("ready-owner"),
+    interrupted = fight.combatants.get("interrupted");
+  fight.turn = 1;
+  own.flags.spycraft2 = { actions: { round: 1, used: 2 }, readied: { round: 1, trigger: "the door opens" } };
+  const messagesBefore = game.messages;
+  game.messages = [];
+  try {
+    assert.ok(await combat.triggerReadied(own));
+    assert.equal(fight.combatant.id, interrupted.id, "the interrupted turn remains in place");
+    assert.equal(turn.actingBlock(fight).id, own.id);
+    assert.match(turn.actingBlock(fight).halfActions, /Readied half action/);
+    assert.equal(turn.nextTurnAllowed(fight), false, "first Next warns before dropping a readied action");
+    assert.equal(turn.nextTurnAllowed(fight), true, "a deliberate repeat can skip it");
+    assert.equal(await combat.spendTurnAction(own, "full"), false);
+    assert.equal(own.flags.spycraft2.readiedTriggered.used, false);
+    await combat.spendTurnAction(own, "half");
+    assert.equal(own.flags.spycraft2.readiedTriggered.used, true);
+    assert.equal(own.flags.spycraft2.actions.used, 2, "Ready's original full action stays spent");
+    assert.equal(turn.actingBlock(fight).id, interrupted.id, "the Console returns to the interrupted character");
+  } finally {
+    game.messages = messagesBefore;
+  }
+});
+
+test("the GC must press twice to skip an untouched player's turn", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["idle-player", actors.get("a1"), 30, true]]),
+    previous = game.messages;
+  fight.id = "untouched-player";
+  game.messages = [];
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+  } finally {
+    game.messages = previous;
+  }
+});
+
+test("Next turn skips a second turn created by a triggered Ready without skipping the next round", async () => {
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        this.turn++;
+        if (this.turn >= this.turns.length) {
+          this.turn = 0;
+          this.round++;
+        }
+        return this;
+      }
+    }
+  );
+  const fight = makeCombat([
+    ["before", guard, 30, false],
+    ["ready-used", actors.get("a1"), 20, true],
+    ["after", boss, 10, false]
+  ]);
+  Object.setPrototypeOf(fight, Guarded.prototype);
+  fight.combatants.get("ready-used").flags.spycraft2 = { readiedTurnSpentRound: 1, actions: { round: 1, used: 2 } };
+  await fight.nextTurn();
+  assert.equal(fight.combatant.id, "after");
+  await fight.nextTurn();
+  await fight.nextTurn();
+  assert.equal(fight.round, 2);
+  assert.equal(fight.combatant.id, "ready-used", "the following round grants its normal turn");
+});
+
 test("fluid initiative: record events, immediate actions, end-of-round application", async () => {
   const fight = makeCombat([
     ["c-a1", actors.get("a1"), 22, true],

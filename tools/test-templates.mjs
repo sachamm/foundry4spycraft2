@@ -191,6 +191,8 @@ test("Your turn sits under the round tracker and attacks with the weapon in hand
   const context = {
     startedCharacterCombat: true,
     ownTurn: true,
+    canEndTurn: true,
+    endTurnLabel: "End turn",
     turnHeading: "Your turn",
     roundActions: [{ index: 0, spent: false, tip: "" }],
     turnAttack: { id: "w1", label: "Attack: Pistol", ariaLabel: "Roll attack with Pistol +6", tip: [] },

@@ -11,7 +11,13 @@ import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
 import { settlePendingDamageSave } from "./damage-settlement.mjs";
 import { currentDamageSaveMessage, pendingDamageSave } from "../rules/damage-saves.mjs";
-import { fluidRoundSettled, halfActionsLeft, stepBackTurn } from "./gc/combat.mjs";
+import {
+  actingCombatantFor,
+  triggeredReadied,
+  fluidRoundSettled,
+  halfActionsLeft,
+  stepBackTurn
+} from "./gc/combat.mjs";
 
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
 export function newestCardButton(root, selector, keep = () => true) {
@@ -545,14 +551,12 @@ const changeTurn = step => {
 let shortcutSheet = null;
 /** Attack with one weapon of the acting combatant, by its place on the sheet (0 for the first). */
 function actingWeapon(index) {
-  const combatant = game.combat?.started ? game.combat.combatant : null,
+  const combatant = actingCombatantFor(game.combat),
     actor = combatant?.actor;
   if (!actor) return false;
-  // The keys stand for the console's attack buttons, which only a standing NPC has: an agent attacks from its sheet.
-  if (actor.type !== "npc" || combatant.isDefeated || actorOutOfFight(actor)) {
-    ui.notifications.info(
-      loc`${combatantName(combatant)} is not a standing NPC: Alt+${index + 1} attacks only on an NPC's turn.`
-    );
+  // These are the Console's weapon buttons, including an agent the GC is acting for.
+  if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorOutOfFight(actor)) {
+    ui.notifications.info(loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`);
     return true;
   }
   // The same order as the console's buttons, which list the sheet's weapons as the sheet does.
@@ -562,7 +566,7 @@ function actingWeapon(index) {
     return true;
   }
   // The Console's Attack is off with no half action left; the key says so rather than opening the attack.
-  if (halfActionsLeft(combatant) < 1) {
+  if (!triggeredReadied(combatant) && halfActionsLeft(combatant) < 1) {
     ui.notifications.info(loc`No half actions left this turn.`);
     return true;
   }
@@ -598,7 +602,7 @@ function openActingSheet() {
 export function myTurnCombat({ user, combats = [], active = null } = {}) {
   if (user?.isGM) return active?.started && active.combatant ? active : null;
   const fights = [active, ...combats].filter(fight => fight?.started && fight.combatant);
-  return fights.find(fight => fight.combatant.isOwner === true) ?? null;
+  return fights.find(fight => actingCombatantFor(fight)?.isOwner === true) ?? null;
 }
 
 /** End my turn: the same as the sheet's End turn, from any window. Says why when it is not this user's turn. */
@@ -606,6 +610,13 @@ function endMyTurn() {
   const fight = myTurnCombat({ user: game.user, combats: [...(game.combats ?? [])], active: game.combat });
   if (fight && game.user.isGM) return changeTurn("nextTurn");
   if (fight) {
+    const ready = actingCombatantFor(fight);
+    if (triggeredReadied(ready, fight)) {
+      ready
+        .update({ "flags.spycraft2.readiedTriggered.used": true })
+        .catch(error => ui.notifications.warn(error.message));
+      return true;
+    }
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
     const acting = fight.combatant?.id;
     oneTurnChange(() =>
@@ -772,8 +783,8 @@ const bindings = ({ openConsole }) => [
   ...[1, 2].map(number => [
     `actingWeapon${number}`,
     number === 1
-      ? locKey`Attack with the acting NPC's first weapon`
-      : locKey`Attack with the acting NPC's second weapon`,
+      ? locKey`Attack with the acting character's first weapon`
+      : locKey`Attack with the acting character's second weapon`,
     locKey`Opens the attack for that weapon of the combatant whose turn it is, as its button in the GC Console does.`,
     [{ key: `Digit${number}`, modifiers: ["Alt"] }],
     true,

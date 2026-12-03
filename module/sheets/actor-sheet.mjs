@@ -19,6 +19,8 @@ import {
   pipSources,
   setActionsUsed
 } from "../rules/action-budget.mjs";
+import { triggeredReadied } from "../rules/action-budget.mjs";
+import { withUndo } from "../apps/undo.mjs";
 import { manageNpcPackages } from "../apps/npc-packages.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { formDialog } from "../apps/dialog-kit.mjs";
@@ -204,7 +206,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { costsAction, halfActionsLeft } from "../apps/gc/combat.mjs";
+import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
@@ -1318,6 +1320,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       async endTurn() {
         const combat = this.actor.participatingCombat;
         if (!combat?.started) return refuse(loc`${this.actor.name} is not in a running combat.`);
+        const own = this._roundCombatant();
+        if (triggeredReadied(own, combat)) {
+          await own.update({ "flags.spycraft2.readiedTriggered.used": true });
+          await this.render(false);
+          return true;
+        }
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
           return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
@@ -1325,6 +1333,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const result = await combat.nextTurn({ spycraft2Checked: true });
         await this.render(false);
         return result;
+      },
+      async readyAction() {
+        const own = this._roundCombatant();
+        if (!own?.isOwner) return null;
+        return withUndo([this.actor], loc`Ready an action: ${this.actor.name}`, () => readyCombatant(own));
+      },
+      async delayAction() {
+        const own = this._roundCombatant();
+        if (!own?.isOwner) return null;
+        return withUndo([this.actor], loc`Delay: ${this.actor.name}`, () => delayCombatant(own), {
+          combatTurn: { combat: own.parent?.id, combatant: own.id, round: own.parent?.round }
+        });
       },
       async adjustActionDice() {
         if (!this.isEditable) return null;
@@ -2259,13 +2279,18 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.turnUnable = actorOutOfFight(actor);
     // The strip's heading says whose turn it is: "Your turn" only on this agent's own.
     const acting = actor.participatingCombat?.started ? actor.participatingCombat.combatant : null;
+    const readyNow = triggeredReadied(this._roundCombatant(), actor.participatingCombat);
     context.turnHeading = context.turnUnable
       ? loc`Unable to act`
-      : context.ownTurn
-        ? loc`Your turn`
-        : acting
-          ? loc`Now acting: ${combatantName(acting)}`
-          : loc`Actions`;
+      : readyNow
+        ? loc`Readied half action`
+        : context.ownTurn && halfActionsLeft(actor.participatingCombat.combatant) <= 0
+          ? loc`Turn used up`
+          : context.ownTurn
+            ? loc`Your turn`
+            : acting
+              ? loc`Now acting: ${combatantName(acting)}`
+              : loc`Actions`;
     // A readied action is said on the strip: waiting for its trigger, due now, or used.
     const ownRow = actor.participatingCombat?.started
       ? actor.participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)
@@ -2273,6 +2298,22 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
       firedNow =
         !!fired && fired.round === actor.participatingCombat?.round && fired.turn === actor.participatingCombat?.turn;
+    context.canEndTurn = context.ownTurn || readyNow;
+    context.endTurnLabel = readyNow ? loc`Finish readied action` : loc`End turn`;
+    context.readyActionLabel = loc`Ready…`;
+    context.delayActionLabel = loc`Delay…`;
+    context.readyActionUnavailable = !context.ownTurn
+      ? loc`Ready an action on your own turn; the GC triggers it later.`
+      : halfActionsLeft(ownRow) < 2
+        ? loc`Ready takes a full action.`
+        : ownRow?.flags?.spycraft2?.readied
+          ? loc`A readied action is already waiting.`
+          : "";
+    context.delayActionUnavailable = readyNow
+      ? loc`Finish the triggered readied action first.`
+      : !ownRow
+        ? loc`Join a running combat first.`
+        : delayUnavailable(ownRow);
     context.readiedLine = ownRow?.flags?.spycraft2?.readied
       ? loc`Readied action: waiting for the GC to trigger it.`
       : firedNow && !context.ownTurn
@@ -2289,9 +2330,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // End turn names its key, so a player learns it where they use it.
     const endKey = shortcutLabel("endMyTurn");
     context.endTurnKey = endKey;
-    context.endTurnTip = endKey
-      ? loc`Ends this turn; the next combatant acts (${endKey})`
-      : loc`Ends this turn; the next combatant acts`;
+    context.endTurnTip = readyNow
+      ? loc`Finishes the readied half action; the interrupted turn resumes.`
+      : endKey
+        ? loc`Ends this turn; the next combatant acts (${endKey})`
+        : loc`Ends this turn; the next combatant acts`;
     // One pip per action die the agent could hold; filled pips are dice in hand.
     const diceHeld = Math.max(0, Number(sys.actionDice?.value) || 0);
     const diceShown = Math.min(12, Math.max(diceHeld, Number(sys.actionDice?.max) || 0));
@@ -2724,16 +2767,16 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     // What is left of the player's own turn: a full-action attack (untrained, Autofire) is checked against it once
     // its dialog has settled the firing mode.
-    const turn =
-      !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
+    const turn = triggeredReadied(this._roundCombatant(), combat)
+      ? { turnHalfActionsLeft: 1 }
+      : !game.user?.isGM && combat?.started && combat.combatant?.actor?.uuid === this.actor.uuid
         ? { turnHalfActionsLeft: halfActionsLeft(combat.combatant) }
         : {};
     const rolled = await this.actor.rollAttack(item, {
       ...(quickAttack(event, this.actor) ? quickAttackOptions(this.actor, item) : { askContext: true }),
       ...turn
     });
-    // An attack made on a triggered readied action uses it up, as a Reload does.
-    if (rolled) await useTriggeredReady(this.actor);
+    // The action-cost wrapper consumes a triggered Ready instead of spending this turn a second time.
     return rolled;
   }
   static async #onRollDamage(event, target) {

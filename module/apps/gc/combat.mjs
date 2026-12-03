@@ -47,6 +47,8 @@ import {
   setActionsUsed,
   spendAction
 } from "../../rules/action-budget.mjs";
+import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
+export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
@@ -258,7 +260,14 @@ export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
   return class extends Base {
     async nextTurn({ spycraft2Checked = false } = {}) {
       if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
-      return super.nextTurn();
+      let result = await super.nextTurn();
+      for (
+        let skipped = 0;
+        skipped < (this.turns?.length ?? 0) && this.combatant?.flags?.spycraft2?.readiedTurnSpentRound === this.round;
+        skipped++
+      )
+        result = await super.nextTurn();
+      return result;
     }
 
     async startCombat() {
@@ -342,7 +351,11 @@ async function recordFluidEventLocked(combatant, id, input = {}) {
       { initiative: result.count, "flags.spycraft2.fluid": { ...state, delayed: result.used } },
       wasActing && Number.isInteger(turnBefore) ? { spycraft2HandOver: true, spycraft2HandOverTurn: turnBefore } : {}
     );
-    return { count: result.count };
+    const stillFirst = wasActing && combat.turns?.findIndex(c => c.id === combatant.id) === turnBefore;
+    return {
+      count: result.count,
+      ...(stillFirst ? { note: loc`This Delay passed nobody; this character still acts.` } : {})
+    };
   }
   if (id === "press") {
     const result = press(count, { pressedThisRound: state.pressed });
@@ -667,6 +680,12 @@ export const halfActionsLeft = combatant =>
 /** Spend a half or full action from a combatant's turn, or give the turn's actions back with kind "reset". */
 export async function spendTurnAction(combatant, kind, { quiet = false, label = loc`the GC Console` } = {}) {
   if (!combatant) return null;
+  if (triggeredReadied(combatant)) {
+    if (kind !== "half")
+      return refuse(loc`A triggered readied action supplies one half action; finish or spend that action first.`);
+    await combatant.update({ "flags.spycraft2.readiedTriggered.used": true });
+    return { ok: true, readied: true };
+  }
   const state = actionsOf(combatant);
   if (kind === "reset") {
     const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state) });
@@ -704,6 +723,10 @@ export async function spendTurnAction(combatant, kind, { quiet = false, label = 
  */
 export function warnBeforeOverspend(actor, need = 1) {
   const combat = actor?.participatingCombat;
+  const ready = combat?.started
+    ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
+    : null;
+  if (ready && need <= 1) return false;
   const combatant = combat?.started ? combat.combatant : null;
   if (!combatant || combatant.actor?.uuid !== actor.uuid) return false;
   const left = halfActionsLeft(combatant);
@@ -726,6 +749,13 @@ export function warnBeforeOverspend(actor, need = 1) {
  */
 export async function markActionSpent(actor, kind, { label = "", warned = false } = {}) {
   const combat = actor?.participatingCombat;
+  const ready = combat?.started
+    ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
+    : null;
+  if (ready?.isOwner) {
+    await ready.update({ "flags.spycraft2.readiedTriggered.used": true });
+    return { ok: true, readied: true };
+  }
   const combatant = combat?.started ? combat.combatant : null;
   if (!combatant || combatant.actor?.uuid !== actor.uuid || !combatant.isOwner) return null;
   const result = spendAction(actionsOf(combatant), kind, { extra: extraHalfActions(combatant), label });
@@ -1127,6 +1157,9 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
       if (combat.combatant?.id !== delayer)
         await combat.update({ turn: combat.turns.findIndex(entry => entry.id === delayer) }, KEEP_TURN);
       actingIn.set(combat.id, combat.combatant?.id ?? null);
+      globalThis.ui?.notifications?.info?.(
+        loc`This Delay passed nobody: ${combatantName(next)} still acts, at the lower Count.`
+      );
       return null;
     }
     const nextId = next?.id ?? null;
@@ -1500,7 +1533,7 @@ const rowCombatant = li => {
 
 /** Report one immediate fluid event for a combatant, or say why it cannot be recorded. */
 /** An NPC no player runs: what it plans stays between the GCs. */
-const gcOnly = combatant => ({ whisper: !combatant?.hasPlayerOwner });
+const gcOnly = combatant => ({ whisper: !(combatant?.hasPlayerOwner || combatant?.actor?.hasPlayerOwner) });
 /**
  * Whether the combatant has acted this round: its place in the order is behind the turn pointer, or it is the acting
  * combatant and has already spent a half action this turn (Delay is chosen instead of acting, p.357).
@@ -1519,7 +1552,7 @@ async function quickFluidEvent(combatant, id, input, label) {
   try {
     const result = await recordFluidEvent(combatant, id, input);
     await say(
-      `${esc(combatantName(combatant))}: ${esc(label)} — ${loc`Initiative Count is now`} <b>${result.count}</b>.`,
+      `${esc(combatantName(combatant))}: ${esc(label)} — ${loc`Initiative Count is now`} <b>${result.count}</b>.${result.note ? ` ${esc(result.note)}` : ""}`,
       gcOnly(combatant)
     );
     return result;
@@ -1583,7 +1616,7 @@ export async function delayCombatant(combatant, counts = null) {
       ok: loc`Delay to this Count`,
       fields: [
         raw(
-          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" step="1" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}.`)}</p>${
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" required step="1" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}: the absolute minimum is 5, and this round's limit is Initiative bonus +10 Counts (p.356).`)}</p>${
             // Only those a Delay can still fall behind: one below the floor is out of reach.
             reachable.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
@@ -1639,10 +1672,10 @@ export async function readyCombatant(combatant) {
   if (!combat?.started) return refuse(loc`Start the combat first.`);
   if (combatant.flags?.spycraft2?.readied)
     return refuse(loc`${combatantName(combatant)} already has a readied action.`);
-  // Readying is a half action taken on the character's own turn; only its trigger comes at another time.
+  // Ready spends a full action on the character's own turn and holds one half action for its trigger.
   if (combat.combatant?.id !== combatant.id)
     return refuse(loc`${combatantName(combatant)} can ready an action only on its own turn.`);
-  const spend = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant) });
+  const spend = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
   if (!spend.ok)
     return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
   // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
@@ -1650,7 +1683,7 @@ export async function readyCombatant(combatant) {
     title: loc`Ready an action: ${combatantName(combatant)}`,
     ok: loc`Ready the action`,
     fields: [
-      raw(`<label>${loc`Trigger and action`} <input type="text" name="trigger" placeholder="${esc(loc`e.g. fire at the first guard through the door`)}" /></label>
+      raw(`<label>${loc`Trigger and half action`} <input type="text" name="trigger" required maxlength="200" placeholder="${esc(loc`e.g. fire at the first guard through the door`)}" /></label>
       <label><input type="checkbox" name="endTurn" checked /> ${loc`Then end the turn`}</label>`)
     ],
     // The trigger is what makes it a readied action: without one there is nothing to watch for.
@@ -1662,7 +1695,7 @@ export async function readyCombatant(combatant) {
   // take the full action from the budget as it stands now.
   if (combat.combatant?.id !== combatant.id || combatant.flags?.spycraft2?.readied)
     return refuse(loc`${combatantName(combatant)}'s turn changed while the dialog was open. Nothing was readied.`);
-  const now = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant) });
+  const now = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
   if (!now.ok) return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
   const trigger = String(input.trigger ?? "")
     .trim()
@@ -1725,6 +1758,10 @@ export async function triggerReadied(combatant) {
     at = combat?.combatant?.initiative ?? combatant.initiative;
   const acted = hasActed(combatant),
     readied = combatant.flags?.spycraft2?.readied ?? null;
+  if (!readied) return refuse(loc`This character has no readied action waiting.`);
+  const active = actingCombatantFor(combat);
+  if (active && active.id !== combatant.id && triggeredReadied(active, combat))
+    return refuse(loc`Finish ${combatantName(active)}'s triggered readied action before triggering another.`);
   // A readied action lasts into the next round until its owner's Count (p.355); one older than that has lapsed, even
   // if its mark was restored (Undo) or never cleared.
   if (readiedLapsed(readied, combat, combatant)) {
@@ -1757,22 +1794,25 @@ export async function triggerReadied(combatant) {
   // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
   // (a readied Reload, say) without the sheet refusing it as off-turn.
   await combatant.update({
-    "flags.spycraft2.readiedTriggered": { round: combat.round, turn: combat.turn, used: false, lapsed: false }
+    "flags.spycraft2.readiedTriggered": {
+      round: combat.round,
+      turn: combat.turn,
+      used: false,
+      lapsed: false,
+      trigger: readied.trigger ?? ""
+    }
   });
   // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
   // again, its turn is marked as used up so the tracker and console show nothing left to do.
   const again = acted && !hasActed(combatant) && combat.combatant?.id !== combatant.id;
   if (again)
     await combatant.update({
+      "flags.spycraft2.readiedTurnSpentRound": combat.round,
       "flags.spycraft2.actions": {
         round: combat.round,
         used: HALF_ACTIONS_PER_TURN + Math.max(0, extraHalfActions(combatant))
       }
     });
-  if (again)
-    ui.notifications.info(
-      loc`${combatantName(combatant)} has acted this round: pass its turn when it comes up again at the new Count.`
-    );
   return result;
 }
 

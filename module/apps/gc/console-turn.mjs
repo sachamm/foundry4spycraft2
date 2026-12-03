@@ -32,6 +32,7 @@ import {
   spendTurnAction,
   trackerRowStates
 } from "./combat.mjs";
+import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { meleeReachBetween } from "../map.mjs";
@@ -165,13 +166,15 @@ export function readiedRows(combat) {
 
 /** What the console shows for the combatant whose turn it is; null before the fight starts. */
 export function actingBlock(combat) {
-  const combatant = combat?.started ? combat.combatant : null,
+  const combatant = actingCombatantFor(combat),
     actor = combatant?.actor;
   if (!actor) return null;
-  const left = halfActionsLeft(combatant),
+  const ready = triggeredReadied(combatant, combat),
+    left = ready ? 1 : halfActionsLeft(combatant),
     // A combatant who is down has no actions to offer: the block names it and leaves Next turn.
     defeated = !!combatant.isDefeated || actorOutOfFight(actor);
   return {
+    resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
     id: combatant.id,
     name: combatantLabels(combat).get(combatant.id) ?? combatant.name,
@@ -184,17 +187,23 @@ export function actingBlock(combat) {
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
     // A full action needs two half actions left, as Ready does.
-    fullOut: !defeated && left === 1 ? loc`A full action takes two half actions; one is left this turn.` : "",
+    fullOut: ready
+      ? loc`A readied action supplies one half action.`
+      : !defeated && left === 1
+        ? loc`A full action takes two half actions; one is left this turn.`
+        : "",
     // Delay is off, with its reason, when no lower Count is left to reach this round.
-    delayOut: defeated ? "" : delayUnavailable(combatant),
+    delayOut: ready ? loc`Finish the triggered readied action first.` : defeated ? "" : delayUnavailable(combatant),
     // Readying takes a full action (p.355): with less left, the button is off and says so.
     readyOut:
       !defeated && left < 2 ? loc`Readying an action takes a full action; less than that is left this turn.` : "",
-    halfActions: defeated
-      ? loc`Unable to act: pass the turn`
-      : left === 1
-        ? loc`1 half action left`
-        : loc`${left} half actions left`,
+    halfActions: ready
+      ? loc`Readied half action: act now`
+      : defeated
+        ? loc`Unable to act: pass the turn`
+        : left === 1
+          ? loc`1 half action left`
+          : loc`${left} half actions left`,
     weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item)),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
@@ -237,6 +246,8 @@ let skipArmed = null;
  */
 export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
   const acting = combat?.started ? combat.combatant : null;
+  const ready = actingCombatantFor(combat),
+    pendingReady = triggeredReadied(ready, combat) ? ready : null;
   let target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
   // A player with no GC online cannot apply damage to someone else's character: asking twice over it gains nothing.
   // The turn ends, and the player is told the damage waits for the GC.
@@ -257,15 +268,21 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
     attack = !target && acting && !acting.isDefeated && pendingAttackOf(acting);
-    idle = ownTurn && !target && !attack && acting && !acting.isDefeated && halfActionsLeft(acting) >= 2;
+    idle =
+      (ownTurn || acting?.hasPlayerOwner || acting?.actor?.hasPlayerOwner) &&
+      !target &&
+      !attack &&
+      acting &&
+      !acting.isDefeated &&
+      halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
   }
-  if (!target && !idle && !attack) {
+  if (!target && !idle && !attack && !pendingReady) {
     skipArmed = null;
     return true;
   }
-  const key = `${combat.id}:${acting.id}:${combat.round}`;
+  const key = `${combat.id}:${acting.id}:${combat.round}:${combat.turn}:${pendingReady?.id ?? ""}`;
   if (skipArmed?.key === key && Date.now() - skipArmed.at < SKIP_CONFIRM_MS) {
     // The second press is the answer: its "press again" notice goes.
     dismissNotice(skipArmed.notice);
@@ -275,13 +292,15 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   dismissNotice(skipArmed?.notice);
   skipArmed = { key, at: Date.now() };
   skipArmed.notice = ui.notifications.warn(
-    target
-      ? loc`Damage to ${target} is not applied yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
-      : attack === "damage"
-        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
-        : attack
-          ? loc`${acting.name}'s attack is not resolved yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
-          : loc`${acting.name} has not acted this turn. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to end the turn anyway.`
+    pendingReady
+      ? loc`${combatantName(pendingReady)} has a triggered readied action left. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to drop it and move on.`
+      : target
+        ? loc`Damage to ${target} is not applied yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+        : attack === "damage"
+          ? loc`${acting.name}'s hit has no damage rolled yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+          : attack
+            ? loc`${acting.name}'s attack is not resolved yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+            : loc`${acting.name} has not acted this turn. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to end the turn anyway.`
   );
   return false;
 }
@@ -516,7 +535,7 @@ export function combatRows(combat) {
   return combat.turns.map(combatant => {
     const fluid = combatant.flags?.spycraft2?.fluid,
       pending = fluid?.round === combat.round ? fluid.modifiers.reduce((sum, entry) => sum + entry.amount, 0) : 0,
-      current = combat.started && combat.combatant?.id === combatant.id,
+      current = actingCombatantFor(combat)?.id === combatant.id,
       acting = jointCount(combatant, combat.round);
     // Short tags, coloured by what they mean: out of the fight, hurt, or a plain reminder.
     const tags = [];
@@ -638,7 +657,7 @@ export async function attackWith(actor, itemId, event = null, combatant = null) 
   try {
     message = await actor.rollAttack(item, {
       ...(quick ? quickAttackOptions(actor, item) : { askContext: true }),
-      ...(combatant ? { turnHalfActionsLeft: halfActionsLeft(combatant) } : {})
+      ...(combatant ? { turnHalfActionsLeft: triggeredReadied(combatant) ? 1 : halfActionsLeft(combatant) } : {})
     });
   } finally {
     if (switched) {

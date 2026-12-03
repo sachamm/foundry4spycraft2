@@ -135,7 +135,7 @@ const stepLabel = (kind, name) =>
  */
 function actingCombatant(target) {
   const wanted = target?.dataset?.combatant,
-    now = game.combat?.started ? game.combat.combatant : null;
+    now = combat.actingCombatantFor(game.combat);
   if (!now) {
     ui.notifications.warn(loc`No combatant is acting now; nothing was done.`);
     return false;
@@ -363,7 +363,6 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         );
         // The readied character acts now: the map, the Console and (for the GC's own characters) the sheet turn to it.
         if (result) {
-          await turn.openCombatant(game.combat, readied.id, { sheet: !readied.actor?.hasPlayerOwner });
           if (this) this._focusRow = readied.id;
         }
         return result;

@@ -50,7 +50,10 @@ the round boundary and ended when its originating Count returned (B-391). A fail
 and knockout together and queued its Count loss in the native world (B-304/B-363). Boost Defense and Athletics/Climb kept
 invalid entries open with an inline reason; a conditional required field took initial focus and Tab stayed inside its
 native dialog (B-274/B-360/B-408/B-280). A cover request survived a separate player client reload; repeated Resolve on
-both clients kept one GC question, and cancelling it updated both clients (B-281). Other live checks below remain outstanding.
+both clients kept one GC question, and cancelling it updated both clients (B-281). The owning player readied an action from
+the sheet; the Console trigger kept token selection, displayed the held half action and notified that player. Alt+1 opened
+the readied agent's attack; spending its held action resumed the interrupted combatant without another charge
+(B-295/B-306/B-343/B-385; the token-selection part of B-389). Other live checks below remain outstanding.
 
 A second pass the same day went back through the 43 parked rows: six became Done (B-050, B-258, B-261, B-265, B-266, B-269), one Dropped (B-213), and B-191 and B-156 were partly built. The rest stay parked because they need a design from Sacha, a running world, artwork, or a measurement; each note says which.
 
@@ -72,9 +75,7 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | ID | Item | Sources | Effort | Evidence |
 | --- | --- | --- | --- | --- |
 | B-294 / B-319 | Burst and Autofire damage/cover: advance the shot label beyond shot 1, reuse the checked Defense when counting hits, create damage cards only for counted hits with Apply available, and let Damage the cover first proceed for those hits without requiring rolls for every fired shot. | XG9-06, XP9-03, XP20-01 | M | live |
-| B-295 / B-359 / B-373 / B-403 | Ready and Delay: when a readied action triggers, bring its owner into the Console's acting context and notify its player; do not leave an empty second turn or label 0 actions as Your turn. Warn when Next turn drops a triggered action, and require a second press to skip an untouched player turn. Tell the owner about Ready, its trigger and Delay; explain the lowest legal Delay Count (p.356), and report a Delay that passes nobody. | XG9-07, FV28-05, UX28-08, XG30-01, XP29-07, XP30-08, XG33-05, XP31-04, XG31-04, XG31-03, XP27-06, UX32-01, UX32-03, XP32-06, NP32-03, XG29-03, FV29-04, XG26-04 | M | live |
 | B-297 / B-337 / B-364 / B-401 / B-388 | Gear readiness: an item with no Possession, mission pick or purchase classification must block Gear done and Ready to play. Distinguish a Possession waiting for GC approval from a build error the player can clear, and offer a request for that approval. A Charisma gear-pick loss must keep the setup panel and Gear warning active; a no-wealth class must not be told to raise Possessions. | XP9-06, NP2-07, XP27-01, XP23-02, N29-01, XP33-02, NP31-03, NP31-02, XP31-02 | M | live |
-| B-306 | Players have no Delay or Ready on the sheet; both live only in the GC Console | FV10-05 | M | live |
 | B-320 | A player's critical activation goes through on the player's own GC-agreement tick instead of a request to the GC | XG20-01, XG19-02 | M | live |
 | B-284 / B-341 | Restore focus to the relevant opener/card after NPC Attack, Roll damage, Defense Close, cover confirmation, Ready and skill dialogs; do not leave it on the page body or an older card. After deleting a row, focus the next row and keep it in view; retain focus in a wealth field after an arrow key. | UX1-27, UX5-04, UX6-08, UX24-02, UX19-10, UX25-06, XP24-07, XP26-10, DS33-08, DS33-06, DS33-07, DS33-03 | S | live |
 
@@ -123,7 +124,6 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-338 / B-377 | Outcome announcements: speak attack totals with hit/miss, damage, prone, Ready to play, your turn, waiting Defense on join and browser result counts. Announce a Defense check reaching the GC and an attack settled against a player's character once each. Other players must see an outcome word on a teammate's card. | UX22-03, UX22-05, UX21-05, UX21-01, UX26-09, UX27-08, UX30-07, XG30-06, DS30-06 | S | live |
 | B-340 | Attribute overspend, rank caps and range refusals are silent: no `aria-invalid`, no spoken line | UX15-02, UX1-08, UX25-10 | S | live |
 | B-342 | The feat browser's Qualified only filter says 'Nothing matches' when it hides a match; weapon search must distinguish a kind from a whole category; 'not paid' must focus the correct proficiency row. | XP24-09, XP23-03, XP27-04, XG27-09, NP32-06, NP32-08, NP32-07 | S | live |
-| B-343 | The player's strip has no Ready or Delay and does not say the GC sets them | XP27-07 | S | live |
 
 ## P2: polish
 
@@ -156,10 +156,9 @@ owed now is the [live checks](#live-checks-owed) and the [open decisions](#decis
 | B-378 / B-393 | Save workflow: use one name for the step on the tile, card and dialogs; offer only valid outcomes in confirmation. Apply a settled save from its card without a second sheet step, tie a secret save to the pending card before the GC rolls it, and retain the line for an action with no card when unrelated cards update. | XG30-05, FV33-01, U30-01, DS32-02, DS33-13, XG33-08 | M |
 | B-380 | The feat browser forgets the slot's tree; Derived has no tick; the Contacts setup step focuses Add instead of adding a row. | DS30-05, UX30-09, DS30-10, DS30-11, UX30-11 | S |
 | B-381 | Attribute-table Tab order passes through Misc; '1 reminders' is not pluralized; tile badges are cut at 1366 px; Bonus −2 from Lifestyle is unexplained. Browser Enter handling is covered by B-339. | NP30-08, NP30-09, UX30-10, NP30-10, XG30-11 | S |
-| B-385 | Alt+1 from the Console refuses on an unowned agent's turn. The loss of a triggered readied action is covered by B-295. | XP31-04, XG31-04, XG31-03, XP27-06 | S |
 | B-386 | The record stress or subdual dialog opens on the source reference with the amount below the fold; attack and cover-save dialogs exceed 1366x768 | DS31-03, DS27-08 | M |
 | B-387 | Gear tab tables scroll sideways in their column; step-tile chips are cut; feat browser rows change height and the tree filter stays on the slot's tree for another source | DS31-10, DS31-11, DS31-12, XP31-01 | S |
-| B-389 | A triggered readied action selects the token and darkens the GC's map; "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
+| B-389 | "Damage the cover first" names a character; the "granted forte" step focuses the wrong list | DS31-06, DS31-07, UX31-02 | S |
 | B-392 | A paid critical is dropped when damage reduction stops the damage. | XP32-04, XP32-05, XP31-04 | S |
 | B-395 | An NPC error card opens its Details and is 681 px tall; Remove weapon uses the core Yes or No wording | DS32-03, DS32-04, DS32-06 | S |
 | B-396 | Setup steps for Profession and Extra focuses land in the wrong list. The readied-action player notice is covered by B-295. | UX32-01, UX32-03, XP32-06, NP32-03 | S |
