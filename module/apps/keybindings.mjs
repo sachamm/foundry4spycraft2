@@ -21,10 +21,10 @@ import {
 
 /** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
 const gcStepsPressed = new Set();
-/** A GC step by its card, the card's last change and the step's words: the same after a plain redraw of the card. */
+/** A GC step by its card and the step's words: the same after any redraw of the card. */
 const gcStepKey = button => {
   const message = cardMessage(button.closest?.("[data-message-id]") ?? button);
-  return [message?.id ?? "", message?._stats?.modifiedTime ?? "", button.textContent?.trim() ?? ""].join("|");
+  return [message?.id ?? "", button.textContent?.trim() ?? ""].join("|");
 };
 
 /** A button the keyboard may press: not spent, and not a request the GC has just declined. */
@@ -99,13 +99,17 @@ function describePress(button) {
  */
 export function pressNewestCard(
   selector,
-  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false } = {}
+  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false, since = 0 } = {}
 ) {
   const authorOf = card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
   const mine = card => (authorOf(card)?.id ?? authorOf(card)) === game.user?.id;
   // A card a player posted: what a player waits on the GC for.
   const players = card => !!authorOf(card)?.id && !authorOf(card).isGM;
-  const button = newestChatButton(selector, mineOnly ? mine : playersOnly ? players : undefined);
+  const recent = card => !since || (Number(cardMessage(card)?.timestamp) || 0) >= since;
+  const button = newestChatButton(
+    selector,
+    card => recent(card) && (mineOnly ? mine(card) : playersOnly ? players(card) : true)
+  );
   if (!button) {
     if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
@@ -408,19 +412,26 @@ export function pressNextStep(selector, { event } = {}) {
     }
     return true;
   }
-  // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation.
-  if (pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) return true;
-  // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
-  // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
-  if (pressWaitingRequest()) return true;
-  // The turn's attack waits for a connected player's Defense: say so, rather than that nothing is waiting.
-  const waitsForPlayer = newestChatButton('button[data-player-first="true"]:not([disabled])');
+  // The acting combatant's attack waits for a connected player's Defense: the key stops there and says so, rather
+  // than going on to some other card.
+  const actingActorId = acting.actor?.id;
+  const waitsForPlayer = newestChatButton(
+    'button[data-player-first="true"]:not([disabled])',
+    card => cardMessage(card)?.speaker?.actor === actingActorId
+  );
   if (waitsForPlayer) {
     ui.notifications.info(
       loc`Waiting for the target's player to check Defense. Click Resolve on the card to settle it without them.`
     );
     return true;
   }
+  // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation; a card from
+  // before this fight began is not part of it.
+  const fightStart = Number(game.combat?._stats?.createdTime) || 0;
+  if (pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true, since: fightStart })) return true;
+  // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
+  // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
+  if (pressWaitingRequest()) return true;
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };
