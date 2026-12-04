@@ -18,7 +18,10 @@ test("joining catches up old waiting cards once, including another author's Defe
   ];
   const read = { user: player, primaryStep: message => message.step };
   const text = startupPendingCardNotice(messages, read);
-  assert.equal(text, "2 cards are waiting for you. Latest: Roll damage. Press Alt+Enter, or find them in the Chat tab.");
+  assert.equal(
+    text,
+    "2 cards are waiting for you. Latest: Roll damage. Press Alt+Enter, or find them in the Chat tab."
+  );
   assert.equal(startupPendingCardNotice(messages, read), null);
   assert.equal(pendingCardNotice(messages[1], card(step("Roll damage…")), { user: player }), null);
 });
