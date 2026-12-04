@@ -74,19 +74,26 @@ export function installTurnCue() {
     type: Boolean,
     default: true
   });
-  Hooks.on("updateCombat", announceTurn);
+  // A fight that begins (the GC chose Begin anyway) or was already running when this player joined may still wait for
+  // their Initiative: say where to roll it.
+  const remindInitiative = combat => {
+    if (!combat?.started || game.user?.isGM || readSetting("turnNotice", true) === false) return;
+    for (const combatant of combat.combatants ?? [])
+      if (combatant.initiative === null && combatant.actor?.testUserPermission?.(game.user, "OWNER") === true) {
+        const text = loc`Roll Initiative for ${combatantName(combatant)}: the die beside the name in the Combat tab.`;
+        ui.notifications.info(text);
+        announce(text);
+      }
+  };
+  Hooks.on("updateCombat", (combat, changed, ...rest) => {
+    announceTurn(combat, changed, ...rest);
+    if (changed?.round === 1 && !(combat.previous?.round > 1)) remindInitiative(combat);
+  });
   // Joining or reloading during one's own turn gets the cue too: no combat update will bring it.
   Hooks.once("ready", () => {
     const combat = game.combat;
     if (combat?.started) announceTurn(combat, { turn: combat.turn });
-    // A fight begun before this player joined may still wait for their Initiative: say where to roll it.
-    if (combat?.started && !game.user?.isGM && readSetting("turnNotice", true) !== false)
-      for (const combatant of combat.combatants ?? [])
-        if (combatant.initiative === null && combatant.actor?.testUserPermission?.(game.user, "OWNER") === true) {
-          const text = loc`Roll Initiative for ${combatantName(combatant)}: the die beside the name in the Combat tab.`;
-          ui.notifications.info(text);
-          announce(text);
-        }
+    remindInitiative(combat);
   });
   Hooks.on("updateCombatant", announceInitiativeAction);
 }
