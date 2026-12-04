@@ -97,12 +97,19 @@ export function installLateInitiative() {
     // Who is acting is read before the order re-sorts: the roller's new place can take the current index before the
     // turn pointer follows the acting combatant.
     const actingId = combat.current?.combatantId ?? combat.combatant?.id;
+    // The order as play stood, before the re-sort: who still had a turn to come after the acting combatant.
+    const before = (combat.turns ?? []).map(entry => entry.id);
     combat.setupTurns?.();
     const index = combat.turns.findIndex(entry => entry.id === combatant.id);
     // Rolled on their own turn: the order re-sorts them to the top, so the turn must go on from where it was, not
     // to the combatants after their new place who have already acted.
     if (index >= 0 && actingId === combatant.id) {
-      const waiting = combat.turns.find(entry => entry.id !== combatant.id && entry.initiative === null);
+      // Only an unrolled combatant after this one in the order as it stood has still to act: one before it has had
+      // its turn.
+      const from = before.indexOf(combatant.id);
+      const waiting = combat.turns.find(
+        entry => entry.id !== combatant.id && entry.initiative === null && before.indexOf(entry.id) > from
+      );
       // Turns already owed this round stay owed.
       const prior = combat.flags?.spycraft2?.late;
       await combat.update({
