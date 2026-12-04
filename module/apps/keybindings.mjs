@@ -422,9 +422,13 @@ export function pressNextStep(selector, { event } = {}) {
   // The acting combatant's attack waits for a connected player's Defense: the key stops there and says so, rather
   // than going on to some other card.
   const actingActorId = acting.actor?.id;
-  const waitsForPlayer = newestChatButton(
-    'button[data-player-first="true"]:not([disabled])',
-    card => cardMessage(card)?.speaker?.actor === actingActorId
+  // Read straight from the cards: a player-first button is never pressable for the GC, so the pressable lookup misses it.
+  const waitsForPlayer = chatRoots().some(root =>
+    [...(root.querySelectorAll?.("[data-message-id]") ?? [])].some(
+      card =>
+        cardMessage(card)?.speaker?.actor === actingActorId &&
+        card.querySelector?.('button[data-player-first="true"]:not([disabled])')
+    )
   );
   if (waitsForPlayer) {
     ui.notifications.info(

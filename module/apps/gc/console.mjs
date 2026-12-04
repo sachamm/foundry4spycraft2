@@ -400,7 +400,12 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         if (!state.cost) return clearWeaponError(item);
         // The action and the weapon change are one step, undone together.
         return withUndo([acting.actor, item], loc`${state.recovery}: ${item.name}`, async () => {
+          // Another client may have changed the weapon while the action was spent: a different state is not cleared.
+          if (weaponErrorState(item.system)?.label !== state.label)
+            return refuse(loc`The weapon's state changed. Review its row and try again.`);
           if (!(await combat.spendTurnAction(acting, state.cost))) return null;
+          if (weaponErrorState(item.system)?.label !== state.label)
+            return refuse(loc`The weapon's state changed. Review its row and try again.`);
           await item.update({ "system.errorState": "", "system.errorStateByRoll": "" });
           return state;
         });
