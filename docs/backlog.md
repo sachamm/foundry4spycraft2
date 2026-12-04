@@ -36,6 +36,25 @@ state rather than introducing the prototype's separate actor flags.
 | B-417 | P1 | Finish the weapon prototype's missing surfaces using `weaponErrorState`: the Gear tab has no weapon-state stamp or recovery button, Console weapon buttons show no state, and the turn strip can prefer a jammed equipped weapon over a usable one. The direct `rollRangedAttack` route also opens a dialog before checking the weapon state and dispatches Cover/Suppressive Fire before `rollAttack` can refuse it. Show recovery where the affected weapon appears and validate eligibility before opening or dispatching a ranged action. |
 | B-418 | P0 | Preserve the weapon prototype's write and rollback safeguards in `syncRollErrorEffect`. A missing original weapon returns normally for an activated jam; a weapon update that commits and then rejects leaves the jam saved while reporting failure. Verify the original weapon and owner, recognize a committed lost response, and guard rollback against a newer weapon state or Aim. Retain main's refusal to overwrite an independent error and its existing payment/Undo behavior; add failure-path tests against the current item fields. |
 
+## Open findings from the live UI/UX council, round 34
+
+Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats `DS34-`, `NP34-`, `FV34-`, `UX34-`,
+`XG34-`, `XP34-`, and the ChatGPT shadow council `D34-` to `U34-`). Earlier council ids are listed in the archive.
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-419 | P1 | A failed stress save applied on the acting character's own turn lowers its Count and re-sorts an un-acted combatant above the turn pointer, which then loses its turn; the save's line does not state the Count change (FV34-01) |
+| B-420 | P1 | A GC Resolve dialog opened before a player's shot struck cover can still settle it while the cover request waits; a stale Resolve can write threat range and target role before it refuses; two quick GC presses can answer one request twice (XG34-02, E34-01, G34-01) |
+| B-421 | P2 | Unconscious opponents are left off attack target lists, so a finishing shot is logged as unrecorded; list them after standing opponents, marked (XG34-04) |
+| B-422 | P2 | After declining a threat or critical miss, the card shortcut reopens the activate dialog and the card shows Working; the mob dialog's move-past box does not move the turn (XG31-01, XG34-06, XG34-05) |
+| B-423 | P2 | After Ready to play the sheet stays in edit mode and hides the turn strip; the approval step does not send its request or confirm it; Wealth entries lose scroll and focus on Tab (NP34-01, NP34-02, NP34-03, UX34-05) |
+| B-424 | P2 | Focus lands on chat cards off screen after Resolve, the cover review and closing dialogs; browsers reopened behind the sheet keep the keyboard; Escape in an item sheet field does nothing (UX32-05, UX24-02, XP34-12, UX34-03) |
+| B-425 | P2 | The Charisma-loss step focuses a gear column with no picks and the warning does not link to the field; the feat browser closes with a slot open; feat and ammunition choices need the whole item sheet (UX34-01, UX34-02, XP34-14, XP34-13, DS33-02, XP33-01) |
+| B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
+| B-427 | P3 | The target's player is not told the damage taken, what is left or a save owed; cover held is told to nobody; Delay, an NPC's Ready and a lapsed Ready stay whispered to the GC (UX34-08, UX33-03, XP29-07, XP30-08) |
+| B-428 | P3 | Layout: Gear and Skills tables wider than their column; Next step button height and alignment change with its text; stress figure split from its threshold; GC Console pinned left at 1600x900 (DS31-10, DS27-04, DS33-06, DS33-08, DS33-12) |
+| B-429 | P3 | The shortcut's damage fallback reads each chat view separately; the critical card stays locked when Roll damage throws; Ask GC to activate a critical gives no confirmation and names the wrong actor in its record (G34-02, XP34-01, XP34-07) |
+
 ## Parked findings from the 2026-11-28 review
 
 Bring a finding back into an implementation table when its stated condition is met.

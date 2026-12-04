@@ -140,7 +140,9 @@ function pressWaitingRequest() {
         buttons[0].focus({ preventScroll: true });
         // A tab that has only just come forward takes focus a moment later.
         setTimeout(() => {
-          if (globalThis.document?.activeElement !== buttons[0]) buttons[0].focus?.({ preventScroll: true });
+          // Only when the chat's activation lost the focus: a GC who has moved on to Decline keeps it there.
+          const now = globalThis.document?.activeElement;
+          if (!now || now === globalThis.document.body) buttons[0].focus?.({ preventScroll: true });
         }, 120);
       }
       return true;

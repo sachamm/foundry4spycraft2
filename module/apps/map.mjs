@@ -328,10 +328,9 @@ export function applyMeasurement(element, m) {
     distance.value = String(m.distanceFeet);
     if (distance.dataset) distance.dataset.sc2Measured = distance.value;
   }
-  const flanked = field("targetFlanked");
-  if (flanked) flanked.checked = m.flanked;
   // A posture box the map ticked follows the target; one ticked by hand stays.
   for (const [name, on] of [
+    ["targetFlanked", m.flanked === true],
     ["targetProneNonAdjacent", m.targetProne === true && !m.adjacent],
     ["targetCrouchedNonAdjacent", m.targetCrouched === true && !m.adjacent],
     ["targetOpponentConfirmed", m.targetOpponent === true],
@@ -470,7 +469,7 @@ export function measureInto(actor, reach = {}) {
             note
           );
         }
-        note.textContent = `${loc`Target suggested: the only opponent this can be.`} ${note.textContent}`.trim();
+        note.textContent = `${loc`Target suggested from the map.`} ${note.textContent}`.trim();
       }
     } catch (error) {
       console.warn("Field Agent's Handbook | No target could be suggested for this roll.", error);
