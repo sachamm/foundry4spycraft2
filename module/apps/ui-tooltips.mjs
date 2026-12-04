@@ -543,6 +543,7 @@ export function dismissTooltipOnPress(root = globalThis.document) {
       // The pressed control raises no help again until the pointer has left it: the pointer resting there after the
       // press would otherwise bring the help back over whatever the press opened.
       pressedControl = control;
+      pressedKey = controlKey(control);
       globalThis.game?.tooltip?.deactivate?.();
     },
     { capture: true, passive: true }
@@ -552,6 +553,7 @@ export function dismissTooltipOnPress(root = globalThis.document) {
     if (!pressedControl || !pressedControl.contains?.(event.target)) return;
     if (event.relatedTarget && pressedControl.contains?.(event.relatedTarget)) return;
     pressedControl = null;
+    pressedKey = "";
   };
   root?.addEventListener?.("pointerout", left, { capture: true, passive: true });
   root?.addEventListener?.("focusout", left, { capture: true, passive: true });
@@ -559,6 +561,15 @@ export function dismissTooltipOnPress(root = globalThis.document) {
 
 /** The control last pressed, which holds no help until the pointer leaves it. */
 let pressedControl = null;
+/** What the pressed control is, so its copy in a redrawn window is known as the same control. */
+let pressedKey = "";
+
+/** A control's window, action and help text: the same in a redraw's copy of it. */
+function controlKey(control) {
+  const own = control?.closest?.(".application, .app")?.id ?? "";
+  const data = control?.dataset ?? {};
+  return [own, data.action ?? "", data.tooltip ?? data.tooltipHtml ?? "", control?.textContent?.trim() ?? ""].join("|");
+}
 
 /**
  * Whether help raised for a control may stand: the pointer is over it or a keyboard user's focus is on it, and no other
@@ -569,9 +580,11 @@ let helpStands = () => true;
 /** Whether help raised for this control waits: it was just pressed and the pointer has not left it. */
 export function suppressedAfterPress(anchor) {
   if (!pressedControl || !anchor) return false;
+  // The press redrew the window (the pointer still resting where it was): the new copy of the control is still the
+  // pressed one, and raises no help until the pointer leaves it.
   if (pressedControl.isConnected === false) {
-    pressedControl = null;
-    return false;
+    if (!anchor.isConnected || controlKey(anchor) !== pressedKey) return false;
+    pressedControl = anchor;
   }
   return pressedControl === anchor || !!pressedControl.contains?.(anchor) || !!anchor.contains?.(pressedControl);
 }

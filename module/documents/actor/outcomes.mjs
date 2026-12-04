@@ -1059,7 +1059,9 @@ export const ActorOutcomes = Base =>
                   ? plan.reason
                   : quote.blocked
                     ? quote.reason
-                    : loc`Final cost: ${quote.cost ?? plan.cost} action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+                    : (quote.cost ?? plan.cost) === 1
+                      ? loc`Final cost: 1 action die${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`
+                      : loc`Final cost: ${quote.cost ?? plan.cost} action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
               } catch (error) {
                 price.textContent = error.message;
               }

@@ -352,7 +352,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       return false;
     };
     // A sheet redraw can replace the opener with a copy: the copy is found by its selector in the same window.
-    if (focus(this.opener)) return;
+    // The opener can still be on the page now and be replaced a moment later by the redraw an add starts: the watch
+    // below then moves the focus on from the page body.
+    const placed = focus(this.opener);
+    if (placed && !this.openerWindow) return;
     if (!this.openerWindow && this.openerSelector && focus(globalThis.document?.querySelector(this.openerSelector)))
       return;
     if (!this.openerWindow) return;
@@ -377,7 +380,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     };
     // Until the redraw lands, the focus waits in the same window rather than on the page body.
     const waiting = globalThis.document?.getElementById(windowId);
-    if (waiting) place(waiting);
+    if (waiting && !placed) place(waiting);
     const onRender = app => {
       if (app?.id === windowId) setTimeout(land, 0);
     };

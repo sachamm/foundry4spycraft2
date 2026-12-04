@@ -18,6 +18,8 @@ export function combatMovementRules(system) {
     speed,
     standardMoveFeet: speed,
     totalDefenseMoveFeet: speed === null ? null : speed * (mobility ? 2 : 1),
+    // Withdraw, p.361: a full action to break away from adjacent opponents, up to twice Speed.
+    withdrawFeet: speed === null ? null : speed * 2,
     runMultiplier: run,
     runFeet: speed === null ? null : speed * run,
     maximumRunTurns: mobility ? Math.max(1, system.abilities?.dex?.mod ?? 0) : 0,
@@ -41,8 +43,8 @@ export function combatMovementPlan(
     endsOnStableSurface = true
   } = {}
 ) {
-  if (!["standardMove", "run", "totalDefense"].includes(action))
-    throw new Error(loc`Choose Standard Move, Run or Total Defense.`);
+  if (!["standardMove", "run", "totalDefense", "withdraw"].includes(action))
+    throw new Error(loc`Choose Standard Move, Run, Total Defense or Withdraw.`);
   if (
     typeof wireFu !== "boolean" ||
     typeof endsOnStableSurface !== "boolean" ||
@@ -70,9 +72,9 @@ export function combatMovementPlan(
     throw new Error(loc`Enter a nonnegative counted movement distance in feet.`);
   if (!Array.isArray(turnDegrees) || turnDegrees.some(d => !Number.isFinite(d) || d < 0 || d > 180))
     throw new Error(loc`Enter each direction change as an angle from 0 to 180 degrees.`);
-  if (adjacentThreateningOpponent && !(action === "standardMove" && rules.mobility))
+  if (adjacentThreateningOpponent && action !== "withdraw" && !(action === "standardMove" && rules.mobility))
     throw new Error(
-      loc`While adjacent to a threatening opponent, use Withdraw or a movement exception (p.326). Combat Mobility permits Standard Move away.`
+      loc`While adjacent to a threatening opponent, choose Withdraw in the Action list, or a movement exception (p.326). Combat Mobility permits Standard Move away.`
     );
   if (passesThreateningAdjacency)
     throw new Error(
@@ -89,7 +91,13 @@ export function combatMovementPlan(
   if (stanceMovement && distanceFeet > 0 && stanceDistanceFeet <= 0)
     throw Error(loc`A moving route must add a positive distance toward the stance limit.`);
   const maximumFeet =
-    action === "run" ? rules.runFeet : action === "totalDefense" ? rules.totalDefenseMoveFeet : rules.standardMoveFeet;
+    action === "run"
+      ? rules.runFeet
+      : action === "totalDefense"
+        ? rules.totalDefenseMoveFeet
+        : action === "withdraw"
+          ? rules.withdrawFeet
+          : rules.standardMoveFeet;
   if (distanceFeet > maximumFeet)
     throw new Error(loc`The declared counted distance exceeds this action’s ${maximumFeet} ft. allowance.`);
   const turns = turnDegrees.filter(d => d > 0);
@@ -143,6 +151,11 @@ export function combatMovementPlan(
         : []),
       ...(action === "run"
         ? [loc`Run is a full action with error range +1; full armor reduces its distance multiplier to 3.`]
+        : []),
+      ...(action === "withdraw"
+        ? [
+            loc`Withdraw: a full action, up to twice Speed; your first 5 ft. (10 ft. between two foes) must leave you beside no opponent (p.361).`
+          ]
         : []),
       loc`This checks the declared route and action allowance. Move the token, spend the action and resolve its condition/Defense effects at the table.`
     ]

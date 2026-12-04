@@ -969,7 +969,10 @@ rollPipeline.register({
       if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits) {
         const threatOpen = threatStillOpen(check, actor, rolled);
         controls.push({
-          label: loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`,
+          label:
+            pending.basis.potentialHits > 1
+              ? loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`
+              : loc`Roll original damage`,
           placement: "card",
           ...(threatOpen ? {} : { emphasis: "primary" }),
           run: async () => {
@@ -1039,6 +1042,12 @@ rollPipeline.register({
         } catch {
           grade = 0;
         }
+        // An agent whose player is here answers with their own Defense check first: the GC's key waits for it.
+        const players = typeof game.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
+        const playerFirst =
+          !!game.user?.isGM &&
+          known.actor.type === "agent" &&
+          players.some(user => user.active && !user.isGM && known.actor.testUserPermission?.(user, "OWNER"));
         const bonus = grade > 0 ? (coverOnResolution(grade)?.bonus ?? 0) : 0,
           against = known.defense + bonus,
           label =
@@ -1061,6 +1070,7 @@ rollPipeline.register({
                 : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
           emphasis: "primary",
+          ...(playerFirst ? { playerFirst: true } : {}),
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
       }
@@ -1729,6 +1739,18 @@ export async function applyDamage(message, options = {}) {
         if (damage) damage.addEventListener("input", retitle);
         select?.addEventListener?.("change", () => queueMicrotask(retitle));
         retitle();
+        // A player's damage to someone else's character goes to the GC: the button says so.
+        const okButton = root?.querySelector?.('.form-footer button[data-action="ok"]'),
+          sends = new Set(
+            game.user?.isGM ? [] : ordered.filter(actor => !actor.isOwner && gcHere).map(actor => actor.uuid)
+          );
+        const relabel = () => {
+          if (!okButton) return;
+          const label = okButton.querySelector?.("span") ?? okButton;
+          label.textContent = sends.has(select?.value) ? loc`Send to the GC` : loc`Apply`;
+        };
+        select?.addEventListener?.("change", relabel);
+        relabel();
         // The cover limits only the target it protected: another target chosen here (whoever took the shot as
         // cover) starts from the rolled damage, and the protected one from what got through.
         if (!coverProtected) return;

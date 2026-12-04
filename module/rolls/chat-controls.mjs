@@ -303,9 +303,14 @@ core("criticalControl", 9130, ctx => {
 const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 // A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
 const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? globalThis.game?.user)?.isGM;
-const spendsActionDice = ({ actor, check, user }) =>
+// An attack whose damage has started is fixed (its result can no longer change), so it offers no boost either.
+const attackDamageStarted = ({ actor, check, message }) =>
+  check.checkKind === "attack" &&
+  (!!check.damageApplicationStarted || !!check.coverDamageFrozen || (damageHitCount(actor, message) ?? 0) > 0);
+const spendsActionDice = ({ actor, check, user, message }) =>
   actor?.type === "agent" &&
   !boostEnded({ check, user }) &&
+  !attackDamageStarted({ actor, check, message }) &&
   check.actionDiceAllowed !== false &&
   // One action die per damage result (p.61): once it is spent, the card offers no more.
   !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
@@ -500,6 +505,8 @@ function button(control) {
   if (control.key) element.dataset.rollKey = control.key;
   // A step only the GC can take: the GC's card shortcut never leaves it for the card's player.
   if (control.gcStep) element.dataset.gcStep = "true";
+  // A step that waits for a connected player first (their Defense): the GC's card shortcut leaves it for a click.
+  if (control.playerFirst) element.dataset.playerFirst = "true";
   // A control that is not legal now is shown disabled with its reason (style guide 8.6), and does nothing.
   if (control.disabled) {
     element.disabled = true;
