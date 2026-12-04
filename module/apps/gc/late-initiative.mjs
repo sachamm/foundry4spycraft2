@@ -8,6 +8,7 @@
  */
 import { isLeadGM } from "../../writers.mjs";
 import { loc } from "../../i18n.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 
 /**
  * Where a forward turn change should go instead, or null to let it stand.
@@ -102,10 +103,12 @@ export function installLateInitiative() {
     // to the combatants after their new place who have already acted.
     if (index >= 0 && actingId === combatant.id) {
       const waiting = combat.turns.find(entry => entry.id !== combatant.id && entry.initiative === null);
+      // Turns already owed this round stay owed.
+      const prior = combat.flags?.spycraft2?.late;
       await combat.update({
         "flags.spycraft2.late": {
           round: combat.round,
-          ids: [],
+          ids: prior?.round === combat.round ? (prior.ids ?? []).filter(id => id !== combatant.id) : [],
           current: combatant.id,
           resume: waiting?.id ?? null,
           afterOwn: true
@@ -161,6 +164,14 @@ export function installLateInitiative() {
       if (entry.flags?.spycraft2?.lateRoll === combat.round && index < combat.turn)
         late = lateEntry(late, { round: combat.round, id: entry.id });
     if (JSON.stringify(late) !== before) await combat.update({ "flags.spycraft2.late": late });
+  });
+  // A late roller whose turn has come is served: their mark is cleared, so a GC who reloads later this round does
+  // not owe them a second turn.
+  Hooks.on("updateCombat", async combat => {
+    if (!isLeadGM() || !combat.started) return;
+    const acting = combat.combatant;
+    if (acting?.flags?.spycraft2?.lateRoll !== undefined && acting.flags.spycraft2.lateRoll !== null)
+      await acting.update(Object.fromEntries([deletionEntry("flags.spycraft2.lateRoll")]));
   });
   Hooks.on("updateCombatant", async (combatant, changed) => {
     const handoff = changed?.flags?.spycraft2?.lateHandoff;

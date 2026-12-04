@@ -572,8 +572,9 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
   const own = actor?.isOwner
     ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
     : [];
+  // A step the GC declined is not the card's next step, as on the rendered card.
   const control = byEmphasis([...response, ...own]).find(
-    control => control.emphasis === "primary" && !control.disabled
+    control => control.emphasis === "primary" && !control.disabled && !check.gcDeclinedSteps?.[control.id]
   );
   return control ? localizedLabel(control) : null;
 }

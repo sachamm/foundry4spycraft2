@@ -3,7 +3,7 @@
  * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
  * character sheet and the next step on a card.
  */
-import { askTimeoutSeconds, pendingRequests } from "./gc-relay.mjs";
+import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
@@ -21,9 +21,15 @@ import {
 } from "./gc/combat.mjs";
 
 /** When this client saw the current turn begin (0 when not seen): cards from before it belong to an earlier turn. */
-let turnSeenAt = 0;
+let turnSeenAt = 0,
+  turnSeenFor = "";
 globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
-  if (Object.hasOwn(changed ?? {}, "turn") || Object.hasOwn(changed ?? {}, "round")) turnSeenAt = Date.now();
+  if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
+  // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
+  const now = `${combat.round}:${combat.combatant?.id ?? ""}`;
+  if (now === turnSeenFor) return;
+  turnSeenFor = now;
+  turnSeenAt = Date.now();
 });
 const thisTurn = card => {
   const at = Number(cardMessage(card)?.timestamp) || 0;
@@ -434,7 +440,7 @@ export function pressNextStep(selector, { event } = {}) {
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
   if (!globalThis.game?.user?.isGM) {
     // A request of theirs is with the GC: the card waits on that answer, not on a choice, and focus stays put.
-    if (pendingRequests() > 0) {
+    if (outgoingRequests() > 0) {
       ui.notifications.info(loc`Waiting for the GC to answer your request.`);
       return true;
     }
