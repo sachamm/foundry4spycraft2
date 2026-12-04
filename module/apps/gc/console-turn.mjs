@@ -3,6 +3,7 @@
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
 import { sortedWeapons } from "../../rules/item-order.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorOutOfFight } from "../../rules/condition-context.mjs";
 import { pendingCoverFire } from "../combat-actions.mjs";
 import { combatantName } from "../token-labels.mjs";
@@ -527,7 +528,21 @@ function weaponButton(actor, item) {
     total = null;
   }
   const facts = [Number.isFinite(total) ? signed(total) : "", item.system?.damage ?? ""].filter(Boolean).join(" · ");
-  return { id: item.id, name: item.name, facts };
+  // A jammed, dropped or broken weapon says so here, with its recovery beside it, so the GC need not open the sheet.
+  const error = weaponErrorState(item.system);
+  return {
+    id: item.id,
+    name: item.name,
+    facts,
+    ...(error
+      ? {
+          errorLabel: error.label,
+          errorReason: error.reason,
+          recovery: error.recovery,
+          recoveryCost: error.cost ?? ""
+        }
+      : {})
+  };
 }
 
 /** The combat list, one row per combatant, with the words a GC reads at a glance. */
@@ -957,16 +972,44 @@ export async function mobAttackDialog(combat, key = null) {
         .join(" ")
     );
   // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
-  if (input.advance && (!sameTurn() || waiting.length))
+  if (input.advance && (!sameTurn() || waiting.length)) {
+    // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
+    if (attacked.length === attackers.length) rememberGroupPass(combat, attackers);
     ui.notifications.info(
-      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards before advancing.`
+      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
     );
-  else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
+  } else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
   else if (input.advance)
     ui.notifications.info(
       loc`${attacked.length} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
     );
   return attacked.length;
+}
+
+/** Mob members who attacked while their cards still waited, by fight: Next turn passes them this round. */
+const groupPasses = new Map();
+let groupPassWatch = false;
+function rememberGroupPass(combat, members) {
+  // Two groups can both be waiting in one round: their members are passed together.
+  const kept = groupPasses.get(combat.id);
+  const ids = kept?.round === combat.round ? kept.ids : new Set();
+  for (const member of members) ids.add(member.id);
+  groupPasses.set(combat.id, { round: combat.round, ids });
+  if (groupPassWatch) return;
+  groupPassWatch = true;
+  Hooks.on("updateCombat", (fight, changed, options, userId) => {
+    const pass = groupPasses.get(fight.id);
+    if (!pass || !Object.hasOwn(changed ?? {}, "turn")) return;
+    if (fight.round !== pass.round) return void groupPasses.delete(fight.id);
+    // Only a forward move by this GC's own client: a step back is the GC choosing that member on purpose.
+    if (!(options?.direction > 0) || userId !== game.user?.id) return;
+    const id = fight.combatant?.id;
+    if (!pass.ids.has(id)) return;
+    pass.ids.delete(id);
+    if (!pass.ids.size) groupPasses.delete(fight.id);
+    ui.notifications.info(loc`${combatantName(fight.combatant)} already attacked with the group: passing on.`);
+    fight.nextTurn().catch(error => ui.notifications.warn(error.message));
+  });
 }
 
 /** Move the turn on until it reaches someone outside the group, within the round. */

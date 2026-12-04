@@ -28,6 +28,8 @@ import { teamTriumph } from "./mission-defaults.mjs";
 import * as mission from "./mission.mjs";
 import * as spend from "./spend.mjs";
 import * as combat from "./combat.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
+import { clearWeaponError } from "../ammunition-use.mjs";
 import * as conflicts from "./conflicts.mjs";
 import * as organizations from "./organizations.mjs";
 import * as tables from "./tables.mjs";
@@ -382,6 +384,18 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       actingAttack: guard((event, target) => {
         const acting = actingCombatant(target);
         return acting && turn.attackWith(acting.actor, target.dataset.id, event, acting);
+      }),
+      // A weapon's jam or drop is cleared from the console: the recovery's action is spent from the turn first.
+      actingClearError: guard(async (event, target) => {
+        const acting = actingCombatant(target);
+        const item = acting?.actor?.items?.get?.(target.dataset.id);
+        const state = weaponErrorState(item?.system);
+        if (!item || !state?.recovery) return null;
+        if (state.cost) {
+          const spent = await combat.spendTurnAction(acting, state.cost);
+          if (!spent) return null;
+        }
+        return clearWeaponError(item);
       }),
       actingSpend: guard(async (event, target) => {
         const acting = actingCombatant(target);

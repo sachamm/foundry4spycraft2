@@ -282,7 +282,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         ? loc`${coverCharacter.name} is the cover: a special character, so it makes its Damage save with Constitution (p.345).`
         : loc`Item or scenery cover: Damage save DC ${damageSaveDC(row.originalDamage)} before DR, adjusted for AP, Strength, blast and criticals (p.224). A special character uses Constitution (p.345).`;
     input = await systemDialog.input({
-      window: { title: loc`Cover saves and penetrating damage` },
+      window: { title: loc`Damage the cover first` },
       position: { width: 560 },
       rejectClose: false,
       render: (event, dialog) => {

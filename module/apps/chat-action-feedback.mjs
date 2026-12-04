@@ -15,6 +15,8 @@ export async function runChatAction(button, run) {
   let status;
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
+  // Asking again is a fresh request: the keyboard may take it next time unless the GC declines it again.
+  if (button.dataset) delete button.dataset.gcDeclined;
   if (doc) {
     button.nextElementSibling?.matches(".sc2-action-feedback") && button.nextElementSibling.remove();
     status = doc.createElement("p");
@@ -70,6 +72,10 @@ export async function runChatAction(button, run) {
     if (status?.isConnected) status.textContent = text;
     if (notice && !visible) globalThis.ui?.notifications?.warn?.(text);
   };
+  const declined = () => {
+    button.dataset.gcDeclined = "true";
+    button.classList.remove("sc2-primary-action");
+  };
   inFlight += 1;
   try {
     const refusedBefore = refusalCount();
@@ -88,11 +94,14 @@ export async function runChatAction(button, run) {
       say(loc`Done. The next step is on the new card below.`);
     // A request the GC declined, or that could not reach the GC, is not done, even when the step went on without it.
     else if (shared) say(loc`Done.`);
-    else if (gcRefused)
+    else if (gcRefused) {
+      // The declined step stays on the card for a second try, but no longer as its next step: the keyboard passes
+      // over it and it loses its primary look until the card is redrawn.
+      declined();
       say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
         notice: true
       });
-    else if (sentToGC) {
+    } else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.
       say(loc`Done by the GC.`);
@@ -101,6 +110,7 @@ export async function runChatAction(button, run) {
   } catch (error) {
     if (!status) throw error;
     status.setAttribute("role", "alert");
+    if (isRefusal(error) && (gcRefused || sentToGC)) declined();
     // A thrown refusal is a rule saying no; anything else is a fault in the code.
     say(
       isRefusal(error)

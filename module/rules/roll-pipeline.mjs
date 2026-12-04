@@ -281,7 +281,9 @@ export class RollPipeline {
           ...(typeof control.disabled === "string" && control.disabled ? { disabled: control.disabled } : {}),
           ...(["primary", "quiet"].includes(control.emphasis) ? { emphasis: control.emphasis } : {}),
           // A step only the GC can take, whoever wrote the card: the GC's card shortcut takes it at once.
-          ...(control.gcStep === true ? { gcStep: true } : {})
+          ...(control.gcStep === true ? { gcStep: true } : {}),
+          // A step that waits for a connected player's answer first: the GC's card shortcut passes over it.
+          ...(control.playerFirst === true ? { playerFirst: true } : {})
         });
       }
     }

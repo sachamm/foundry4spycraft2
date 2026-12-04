@@ -105,6 +105,13 @@ const RESTRICTABLE = new Set(["gear", "vehicle"]);
 /** Item types an agent can only hold once; the browser won't add a second copy. */
 const UNIQUE = new Set(["origin"]);
 
+/** When the user last pressed anywhere on the page: a browser's delayed raise never overrides a later choice. */
+let lastPress = 0;
+globalThis.document?.addEventListener?.("pointerdown", () => (lastPress = Date.now()), {
+  capture: true,
+  passive: true
+});
+
 function focusEntry(root, uuid) {
   const selected = [...root.querySelectorAll('.browser-list [data-action="select"]')].find(
     control => control.closest("[data-uuid]")?.dataset.uuid === uuid
@@ -352,7 +359,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       return false;
     };
     // A sheet redraw can replace the opener with a copy: the copy is found by its selector in the same window.
-    if (focus(this.opener)) return;
+    // The opener can still be on the page now and be replaced a moment later by the redraw an add starts: the watch
+    // below then moves the focus on from the page body.
+    const placed = focus(this.opener);
+    if (placed && !this.openerWindow) return;
     if (!this.openerWindow && this.openerSelector && focus(globalThis.document?.querySelector(this.openerSelector)))
       return;
     if (!this.openerWindow) return;
@@ -377,7 +387,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     };
     // Until the redraw lands, the focus waits in the same window rather than on the page body.
     const waiting = globalThis.document?.getElementById(windowId);
-    if (waiting) place(waiting);
+    if (waiting && !placed) place(waiting);
     const onRender = app => {
       if (app?.id === windowId) setTimeout(land, 0);
     };
@@ -728,9 +738,16 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     super._onRender(context, options);
     // Just opened, or opened again from a sheet: it comes in front of that sheet, which its click may have raised,
     // so the search that has the keyboard is the one on screen.
-    if (Date.now() - (this._sc2OpenedAt ?? 0) < 2000) {
+    // Raised once for each open: a redraw soon after (a filter, a search) leaves the stacking to the user, and the
+    // second raise is dropped when the user has picked another window meanwhile.
+    const openedAt = this._sc2OpenedAt ?? 0;
+    if (Date.now() - openedAt < 2000 && this._sc2RaisedFor !== openedAt) {
+      this._sc2RaisedFor = openedAt;
       this.bringToFront?.();
-      setTimeout(() => this.rendered && this.bringToFront?.(), 120);
+      setTimeout(() => {
+        // A press made after the browser opened is the user choosing a window: it stays where they put it.
+        if (this.rendered && !(lastPress > openedAt)) this.bringToFront?.();
+      }, 120);
     }
     if (context.rows)
       announce(context.rows.length === 1 ? loc`1 result.` : loc`${context.rows.length} results.`, {

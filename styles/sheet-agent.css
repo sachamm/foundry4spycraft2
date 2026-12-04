@@ -237,6 +237,11 @@
 .spycraft2.sheet .sc2-weapon .name {
   font-weight: 700;
 }
+/* A jammed or broken weapon's stamp and recovery button widen the attack cell: the name then takes its own line rather
+   than being squeezed to a sliver beside them. */
+.spycraft2.sheet .sc2-weapon:has(.sc2-weapon-attack .sc2-stamp) .name {
+  grid-column: 1 / -1;
+}
 .spycraft2.sheet .sc2-weapon .sc2-primary-action {
   min-width: 7.5em;
   min-height: var(--sc2-control);

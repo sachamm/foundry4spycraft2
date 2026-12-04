@@ -19,11 +19,21 @@ import {
   stepBackTurn
 } from "./gc/combat.mjs";
 
+/** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
+const gcStepsPressed = new WeakSet();
+
+/** A button the keyboard may press: not spent, and not a request the GC has just declined. */
+// The GC's key also leaves a step that waits for a connected player's answer (their Defense) to a click.
+const pressable = button =>
+  !button.disabled &&
+  button.dataset?.gcDeclined !== "true" &&
+  !(button.dataset?.playerFirst === "true" && globalThis.game?.user?.isGM);
+
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
 export function newestCardButton(root, selector, keep = () => true) {
   const cards = [...(root?.querySelectorAll?.("[data-message-id]") ?? [])].filter(keep);
   for (const card of cards.reverse()) {
-    const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
+    const button = [...card.querySelectorAll(selector)].find(pressable);
     if (button) return button;
   }
   return null;
@@ -66,7 +76,7 @@ function damageButtons(selector, keep = () => true) {
   return [...groups.values()].flatMap(group =>
     group
       .sort((a, b) => (source(a)?.hitIndex ?? 0) - (source(b)?.hitIndex ?? 0))
-      .flatMap(card => [...card.querySelectorAll(selector)].filter(button => !button.disabled))
+      .flatMap(card => [...card.querySelectorAll(selector)].filter(pressable))
   );
 }
 /** The button's own words and the card's speaker, for the notice that says what was pressed. */
@@ -117,7 +127,7 @@ function pressWaitingRequest() {
     .sort((a, b) => stamp(a) - stamp(b));
   {
     for (const card of asked) {
-      const buttons = [...card.querySelectorAll(".roll-controls button")].filter(button => !button.disabled);
+      const buttons = [...card.querySelectorAll(".roll-controls button")].filter(pressable);
       if (!buttons.length) continue;
       const lead = buttons.find(button => button.classList.contains("sc2-primary-action"));
       // The ruling is made on the card: the chat log comes forward so the keyboard lands where it can be seen.
@@ -238,8 +248,26 @@ export function pressNextStep(selector, { event } = {}) {
   // So does a step only the GC can take on any card (a cover review, an opponent-paid critical miss): it holds up a
   // player's attack until the GC takes it.
   if (globalThis.game?.user?.isGM) {
-    const gcStep = newestChatButton("button[data-gc-step]:not([disabled])");
+    // Only on the newest card with a step, or a card of the combatant now acting: a step the GC passed over on an
+    // older card (an optional critical miss) does not take the key from the turn in hand.
+    const newest = chatCards()
+      .reverse()
+      .find(card => [...(card.querySelectorAll?.("button[data-roll-control]") ?? [])].some(pressable));
+    const actingActor = globalThis.game?.combat?.started ? game.combat.combatant?.actor : null;
+    const current = card =>
+      card === newest ||
+      (!!actingActor &&
+        (cardMessage(card)?.speaker?.actor === actingActor.id ||
+          cardMessage(card)?.flags?.spycraft2?.actorUuid === actingActor.uuid));
+    // A GC step pressed once whose card has not changed since (the dialog closed with nothing done, a refusal) is
+    // passed over: it stays on the card for a click, and the key moves on to the turn's own steps.
+    const gcStep = newestChatButton(
+      "button[data-gc-step]:not([disabled])",
+      card =>
+        current(card) && ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(b))
+    );
     if (gcStep) {
+      gcStepsPressed.add(gcStep);
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
       showPressed(gcStep);
@@ -439,7 +467,7 @@ export function pressActorCard(combatant, selector, { quiet = false, keep = () =
       if (attackCard) cards.push(attackCard);
     }
     for (const card of cards) {
-      const button = [...card.querySelectorAll(selector)].find(candidate => !candidate.disabled);
+      const button = [...card.querySelectorAll(selector)].find(pressable);
       if (!button || !keep(card)) continue;
       if (dry) return true;
       const { label } = describePress(button);
@@ -476,7 +504,7 @@ export function shortcutLabel(id) {
  * @param {(id: string) => boolean} mine  Whether this user posted the message with that id.
  */
 export function boostCardButton(root, mine, selector = 'button[data-roll-key="gcBoost"]', pointRoot = root) {
-  const usable = card => [...(card?.querySelectorAll?.(selector) ?? [])].find(button => !button.disabled) ?? null;
+  const usable = card => [...(card?.querySelectorAll?.(selector) ?? [])].find(pressable) ?? null;
   // The pointer names the card: when that card cannot be boosted, no other card is boosted in its place.
   // The pointer is looked for everywhere a card is drawn: the sidebar, a popped-out chat log, a notification.
   const pointed = pointRoot?.querySelector?.("[data-message-id]:hover");
