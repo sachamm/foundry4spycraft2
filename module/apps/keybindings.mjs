@@ -190,10 +190,12 @@ function pressWaitingRequest() {
     );
   };
   for (const card of chatCards().filter(unapplied)) {
+    // Pressed once and left (the GC closed its dialog): the next press moves on to the turn's own steps.
     const step = [...card.querySelectorAll("button.sc2-primary-action[data-roll-control]")].find(
-      button => !button.disabled
+      button => pressable(button) && !gcStepsPressed.has(gcStepKey(button))
     );
     if (!step) continue;
+    gcStepsPressed.add(gcStepKey(step));
     const { label, who } = describePress(step);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(step);

@@ -520,12 +520,17 @@ function pendingOn(card) {
 }
 
 /** Why a weapon recovery cannot be paid from what is left of the turn, or "" when it can. */
-export function recoveryUnaffordable(cost, left) {
+export function recoveryUnaffordable(cost, left, recovery = "") {
   const need = cost === "full" ? 2 : cost === "half" ? 1 : 0;
   if (left >= need) return "";
-  return left > 0
-    ? loc`This needs a full action, and one half action is left this turn.`
-    : loc`No actions are left this turn for this.`;
+  // Named like the sheet's refusal, so the same step reads the same in both places.
+  if (!recovery)
+    return left > 0
+      ? loc`This needs a full action, and one half action is left this turn.`
+      : loc`No actions are left this turn for this.`;
+  return need === 2
+    ? loc`${recovery} takes a full action, and less is left this turn.`
+    : loc`No half actions left this turn to ${recovery.toLocaleLowerCase()}.`;
 }
 
 /** One attack button's facts: the bonus and damage the GC would otherwise open the sheet to read. */
@@ -551,7 +556,7 @@ function weaponButton(actor, item, left = 2) {
           recovery: error.recovery,
           recoveryCost: error.cost ?? "",
           // A recovery the turn cannot pay for is shown but not offered, with the reason.
-          recoveryOut: recoveryUnaffordable(error.cost, left)
+          recoveryOut: recoveryUnaffordable(error.cost, left, error.recovery)
         }
       : {})
   };

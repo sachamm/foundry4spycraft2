@@ -394,7 +394,8 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         // Checked before anything is spent, so a recovery the turn cannot pay for leaves the turn and weapon as they were.
         const out = turn.recoveryUnaffordable(
           state.cost,
-          combat.triggeredReadied(acting) ? 1 : combat.halfActionsLeft(acting)
+          combat.triggeredReadied(acting) ? 1 : combat.halfActionsLeft(acting),
+          state.recovery
         );
         if (out) return refuse(out);
         if (!state.cost) return clearWeaponError(item);
@@ -718,6 +719,8 @@ function withWeaponKeys(acting) {
   acting.weapons = acting.weapons.map((weapon, index) => {
     const key = acting.npc && index < 2 ? shortcutLabel(`actingWeapon${index + 1}`) : "",
       hint = game.i18n.localize("SPYCRAFT.Console.AttackHint");
+    // A jammed or dropped weapon keeps its own reason: the attack does not open until it is recovered.
+    if (weapon.errorLabel) return { ...weapon, key };
     return { ...weapon, key, tip: key ? `${hint} (${key})` : hint };
   });
   return acting;
