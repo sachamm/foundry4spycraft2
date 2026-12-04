@@ -422,11 +422,13 @@ export function pressNextStep(selector, { event } = {}) {
   // The acting combatant's attack waits for a connected player's Defense: the key stops there and says so, rather
   // than going on to some other card.
   const actingActorId = acting.actor?.id;
+  const fightStart = Number(game.combat?._stats?.createdTime) || 0;
   // Read straight from the cards: a player-first button is never pressable for the GC, so the pressable lookup misses it.
   const waitsForPlayer = chatRoots().some(root =>
     [...(root.querySelectorAll?.("[data-message-id]") ?? [])].some(
       card =>
         cardMessage(card)?.speaker?.actor === actingActorId &&
+        (Number(cardMessage(card)?.timestamp) || 0) >= fightStart &&
         card.querySelector?.('button[data-player-first="true"]:not([disabled])')
     )
   );
@@ -438,7 +440,6 @@ export function pressNextStep(selector, { event } = {}) {
   }
   // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation; a card from
   // before this fight began is not part of it.
-  const fightStart = Number(game.combat?._stats?.createdTime) || 0;
   if (pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true, since: fightStart })) return true;
   // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
   // lands on the card for the GC to choose. A player's own card is never pressed for them from here.

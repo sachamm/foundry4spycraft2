@@ -27,16 +27,18 @@ export async function checkCombatMovement(actor, input = {}) {
     // On the character's own turn, a full-action move with only a half action left does not fit, whatever the feet.
     const combat = actor.participatingCombat;
     const fullAction = ["run", "totalDefense", "withdraw"].includes(entered.action);
+    let short = "";
     if (fullAction && combat?.started && combat.combatant?.actor?.uuid === actor.uuid) {
       const left = halfActionsLeft(combat.combatant);
       if (left < 2)
-        throw new Error(
+        short =
           left === 1
             ? loc`This move needs a full action, and one half action is left this turn.`
-            : loc`This move needs a full action, and no actions are left this turn.`
-        );
+            : loc`This move needs a full action, and no actions are left this turn.`;
     }
-    return combatMovementPlan(stanceMovementSystem(actor), {
+    // A player is refused; the GC is only warned, in the result.
+    if (short && !globalThis.game?.user?.isGM) throw new Error(short);
+    const plan = combatMovementPlan(stanceMovementSystem(actor), {
       stanceCombat: actor.mentalLeapCombatContext?.() ?? null,
       stanceDistanceFeet:
         typeof entered.stanceDistanceFeet === "string" && entered.stanceDistanceFeet.trim()
@@ -54,6 +56,8 @@ export async function checkCombatMovement(actor, input = {}) {
       routeDirection: entered.routeDirection ?? "ground",
       endsOnStableSurface: wireFu ? entered.endsOnStableSurface !== false : true
     });
+    if (short) plan.notes = [short, ...(plan.notes ?? [])];
+    return plan;
   };
   if (!Object.hasOwn(input, "action"))
     input = await systemDialog.input({
