@@ -1149,6 +1149,7 @@ rollPipeline.register({
       controls.push({
         label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
+        key: "rollDamage",
         ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
         run: async () => {
           if (threatOpen && !(await confirmGiveUpThreat())) return null;

@@ -43,6 +43,16 @@ export function newestCardButton(root, selector, keep = () => true) {
   for (const card of cards.reverse()) {
     const button = [...card.querySelectorAll(selector)].find(pressable);
     if (button) return button;
+    // The card's lead was a GC step the key opened and the GC let be (an unpaid threat): Roll damage takes the key,
+    // so the card does not stall with no step.
+    const passed = [...card.querySelectorAll(selector)].find(
+      b => b.dataset?.gcStep === "true" && !b.disabled && gcStepsPressed.has(gcStepKey(b))
+    );
+    if (passed) {
+      // Roll damage only: it asks before giving the threat up, where another control (a paid decline) would not.
+      const next = [...card.querySelectorAll('button[data-roll-key="rollDamage"]')].find(pressable);
+      if (next) return next;
+    }
   }
   return null;
 }
