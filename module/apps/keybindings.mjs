@@ -322,6 +322,8 @@ export function pressNextStep(selector, { event } = {}) {
     if (card.querySelector?.("button[data-gc-step]:not([disabled])")) return false;
     return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
   };
+  // The step the newest notice named comes before older damage cards still on the log.
+  if (pressAnnounced()) return true;
   const damage = damageButtons(
     selector,
     card =>
@@ -354,6 +356,15 @@ export function pressNextStep(selector, { event } = {}) {
   // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
   // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
   if (pressWaitingRequest()) return true;
+  // A step only the GC can take on any card (a cover review, an opponent-paid critical miss) goes at once too.
+  const gcStep = newestChatButton("button[data-gc-step]:not([disabled])");
+  if (gcStep) {
+    const { label, who } = describePress(gcStep);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(gcStep);
+    gcStep.click();
+    return true;
+  }
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };

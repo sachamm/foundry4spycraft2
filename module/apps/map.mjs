@@ -353,8 +353,11 @@ export function applyMeasurement(element, m) {
   ]) {
     const box = field(name);
     if (!box || (box.checked && box.dataset?.sc2Measured !== "true")) continue;
+    const changed = box.checked !== on;
     box.checked = on;
     if (box.dataset) box.dataset.sc2Measured = on ? "true" : "";
+    // Counts and summaries listening on the form update as they would for a tick made by hand.
+    if (changed) box.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
   const reach = field("reachAdjacency");
   // Like the distance, an adjacency the map filled in follows the target; one chosen by hand stays.
