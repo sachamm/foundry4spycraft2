@@ -11546,7 +11546,7 @@
    "ThisModifierIsNoLongerPending_1srz6l1": "This modifier is no longer pending in its original round. Review the current Count and later actions with the GC.",
    "ThisMortarCannotFireWhileDisassembled_0bh40a4": "This mortar cannot fire while disassembled (p.315).",
    "ThisMoveNeedsAFullAction_05vkvws": "This move needs a full action, and no actions are left this turn.",
-   "ThisMoveNeedsAFullAction_0vmevst": "This move needs a full action, and one half action is left this turn.",
+   "ThisMoveNeedsAFullAction_0dm46fn": "This move needs a full action, and one half action is left this turn. Ask the GC, or move next turn.",
    "ThisMovementExceedsTheTriggeredReadied_05bm114": "This movement exceeds the triggered readied action’s remaining Speed allowance.",
    "ThisMovementLegallyReachesTheChosen_1cxot0i": "This movement legally reaches the chosen target’s square",
    "ThisMovementRouteNeedsAnActive_1k5jlux": "This movement route needs an active Wire Fu campaign quality or a separately adjudicated movement ability.",

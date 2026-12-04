@@ -99,6 +99,23 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 | B-451 | P3 | After damage is applied the card headline still reads as damage to apply; a notice toast can cover Next turn; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
 | B-452 | P3 | The Gear step names no Caliber when it refuses a weapon; the item editor opens behind the sheet; a redrawn tooltip suppression can carry to the next row's identical control (NP37-01, NP37-02, D37-01, U37-02) |
 
+## Open findings from the live UI/UX council, round 38
+
+Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats `DS38-` to `XP38-`, ChatGPT `D38-` to `U38-`).
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-453 | P1 | A player's late Initiative must get its owed turn live: confirm the flag written with the roll reaches the lead GC and the turn order does not shift the current combatant on re-sort (DS38-01, UX38-02, FV38-05) |
+| B-454 | P2 | Keep a GC-declined mark on the message, not the pressed button, so a redraw does not let the player's key re-send it; say when a second decline arrives (UX37-02, NP38-09) |
+| B-455 | P2 | The Wealth table: Tab lands on the appearance hint and each commit drops focus off-screen; Next step returns to Lifestyle (UX38-01, NP38-01, DS36-02) |
+| B-456 | P2 | Called Shot's own Count penalty goes to the GC as a request and is lost when it lapses; apply it directly or offer Re-send (XP38-03) |
+| B-457 | P2 | While the acting NPC waits on a Defense, unrelated older damage is applied first; with chat hidden, the "pick a button" notice leaves chat hidden (U38-01, D38-01) |
+| B-458 | P2 | An electrical hit on a standard NPC posts two saves from one d20 and the stress save overwrites the damage track (XG38-03) |
+| B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04); the reeling NPC panel says "already acted" (XG38-07) |
+| B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01); the Initiative reminder whisper has no Roll button (XP38-05) |
+| B-461 | P3 | The damage headline and Console show damage before reduction; the Console's Next names a combatant the late turn passes over (DS38-02, DS38-06) |
+| B-462 | P3 | Small accessibility items: forte fields cut off values, the preview name runs together, Begin combat's label overflows, the contact rank select is named "rank", the Defense result has no description, Esc does not close the item sheet (UX38-06 to UX38-11) |
+
 ## Parked findings from the 2026-11-28 review
 
 Bring a finding back into an implementation table when its stated condition is met.
