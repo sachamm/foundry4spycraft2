@@ -487,6 +487,8 @@ function pendingOn(card) {
   const check = card?.flags?.spycraft2;
   // A card its roller Finished is settled: nothing on it is waiting, whatever was applied.
   if (check?.checkKind !== "damage" || check.superseded || check.resolved || closedDamageTarget(check)) return "";
+  // The GC declined its apply request: the card is no longer waiting on anyone.
+  if (Object.keys(check.gcDeclinedSteps ?? {}).length) return "";
   // A shot the cover stopped whole leaves nothing to apply.
   const cover = coverOutcomeOf(card);
   if (cover?.settled && cover.amount === 0) return "";

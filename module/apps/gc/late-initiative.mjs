@@ -97,6 +97,21 @@ export function installLateInitiative() {
     });
     if (!redirect) return;
     changed.turn = redirect.turn;
-    foundry.utils.setProperty(changed, "flags.spycraft2.late", redirect.late);
+    if (game.user?.isGM) {
+      foundry.utils.setProperty(changed, "flags.spycraft2.late", redirect.late);
+      return;
+    }
+    // A player may change only the turn of a combat: the new late record goes to the lead GC through the player's own
+    // combatant, which they can write, and the GC stores it on the combat.
+    const own = combat.combatant;
+    if (own?.isOwner)
+      own.update({ "flags.spycraft2.lateHandoff": { late: redirect.late, round: combat.round } }).catch(() => null);
+  });
+  Hooks.on("updateCombatant", async (combatant, changed) => {
+    const handoff = changed?.flags?.spycraft2?.lateHandoff;
+    if (!handoff || !isLeadGM()) return;
+    const combat = combatant.parent;
+    if (!combat || handoff.round !== combat.round) return;
+    await combat.update({ "flags.spycraft2.late": handoff.late ?? null });
   });
 }

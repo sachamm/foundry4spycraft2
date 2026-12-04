@@ -639,6 +639,13 @@ export function renderCheckControls(message, html) {
   if (inContent.length) html.querySelector(".message-content")?.append(row(inContent));
   if (onCard.length) html.append(row(onCard));
   for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control));
+  // A step the GC declined stays on the card for a second try, but not as its next step (kept across redraws).
+  for (const step of Object.keys(check.gcDeclinedSteps ?? {}))
+    for (const element of html.querySelectorAll?.("button[data-roll-control]") ?? [])
+      if (element.dataset.rollControl === step) {
+        element.dataset.gcDeclined = "true";
+        element.classList.remove("sc2-primary-action");
+      }
 }
 
 function tidyFormula(html) {
