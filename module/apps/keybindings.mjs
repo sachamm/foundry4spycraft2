@@ -423,11 +423,16 @@ export function pressNextStep(selector, { event } = {}) {
   // than going on to some other card.
   const actingActorId = acting.actor?.id;
   const fightStart = Number(game.combat?._stats?.createdTime) || 0;
+  // The acting token's own cards: another token of the same actor has its own attacks.
+  const actingTokenId = acting.tokenId ?? acting.token?.id;
+  const actingSpeaker = speaker =>
+    !!speaker &&
+    ((actingTokenId && speaker.token === actingTokenId) || (!speaker.token && speaker.actor === actingActorId));
   // Read straight from the cards: a player-first button is never pressable for the GC, so the pressable lookup misses it.
   const waitsForPlayer = chatRoots().some(root =>
     [...(root.querySelectorAll?.("[data-message-id]") ?? [])].some(
       card =>
-        cardMessage(card)?.speaker?.actor === actingActorId &&
+        actingSpeaker(cardMessage(card)?.speaker) &&
         (Number(cardMessage(card)?.timestamp) || 0) >= fightStart &&
         card.querySelector?.('button[data-player-first="true"]:not([disabled])')
     )
