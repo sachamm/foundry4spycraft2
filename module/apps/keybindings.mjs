@@ -245,7 +245,18 @@ export function pressNextStep(selector, { event } = {}) {
   // So does a step only the GC can take on any card (a cover review, an opponent-paid critical miss): it holds up a
   // player's attack until the GC takes it.
   if (globalThis.game?.user?.isGM) {
-    const gcStep = newestChatButton("button[data-gc-step]:not([disabled])");
+    // Only on the newest card with a step, or a card of the combatant now acting: a step the GC passed over on an
+    // older card (an optional critical miss) does not take the key from the turn in hand.
+    const newest = chatCards()
+      .reverse()
+      .find(card => [...(card.querySelectorAll?.("button[data-roll-control]") ?? [])].some(pressable));
+    const actingActor = globalThis.game?.combat?.started ? game.combat.combatant?.actor : null;
+    const current = card =>
+      card === newest ||
+      (!!actingActor &&
+        (cardMessage(card)?.speaker?.actor === actingActor.id ||
+          cardMessage(card)?.flags?.spycraft2?.actorUuid === actingActor.uuid));
+    const gcStep = newestChatButton("button[data-gc-step]:not([disabled])", current);
     if (gcStep) {
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);

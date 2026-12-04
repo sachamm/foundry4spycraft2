@@ -106,7 +106,17 @@ export function restorePlace(fresh, place) {
   target.focus({ preventScroll: true });
   // A field reached by Tab just before the redraw has its value selected again, so typing replaces it rather than
   // adding digits to it.
-  if (target.tagName === "INPUT" && ["number", "text", ""].includes(target.type)) target.select?.();
+  if (target.tagName === "INPUT" && ["number", "text", ""].includes(target.type)) {
+    target.select?.();
+    // The window can still be settling (its own focus pass, a second redraw part): select again once it has, unless
+    // the user has typed or moved on meanwhile.
+    const value = target.value,
+      view = target.ownerDocument?.defaultView;
+    view?.requestAnimationFrame?.(() => {
+      if (target.isConnected && target.ownerDocument.activeElement === target && target.value === value)
+        target.select?.();
+    });
+  }
 }
 
 /** Sheets that keep the user's place across a redraw. Wrap the Handlebars mixin, which owns the part hooks. */

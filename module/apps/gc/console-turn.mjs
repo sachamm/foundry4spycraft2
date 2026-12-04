@@ -957,16 +957,40 @@ export async function mobAttackDialog(combat, key = null) {
         .join(" ")
     );
   // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
-  if (input.advance && (!sameTurn() || waiting.length))
+  if (input.advance && (!sameTurn() || waiting.length)) {
+    // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
+    if (attacked.length === attackers.length) rememberGroupPass(combat, attackers);
     ui.notifications.info(
-      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards before advancing.`
+      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
     );
-  else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
+  } else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
   else if (input.advance)
     ui.notifications.info(
       loc`${attacked.length} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
     );
   return attacked.length;
+}
+
+/** Mob members who attacked while their cards still waited, by fight: Next turn passes them this round. */
+const groupPasses = new Map();
+let groupPassWatch = false;
+function rememberGroupPass(combat, members) {
+  groupPasses.set(combat.id, { round: combat.round, ids: new Set(members.map(member => member.id)) });
+  if (groupPassWatch) return;
+  groupPassWatch = true;
+  Hooks.on("updateCombat", (fight, changed, options, userId) => {
+    const pass = groupPasses.get(fight.id);
+    if (!pass || !Object.hasOwn(changed ?? {}, "turn")) return;
+    if (fight.round !== pass.round) return void groupPasses.delete(fight.id);
+    // Only a forward move by this GC's own client: a step back is the GC choosing that member on purpose.
+    if (!(options?.direction > 0) || userId !== game.user?.id) return;
+    const id = fight.combatant?.id;
+    if (!pass.ids.has(id)) return;
+    pass.ids.delete(id);
+    if (!pass.ids.size) groupPasses.delete(fight.id);
+    ui.notifications.info(loc`${combatantName(fight.combatant)} already attacked with the group: passing on.`);
+    fight.nextTurn().catch(error => ui.notifications.warn(error.message));
+  });
 }
 
 /** Move the turn on until it reaches someone outside the group, within the round. */
