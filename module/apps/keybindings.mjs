@@ -235,6 +235,18 @@ export function pressNextStep(selector, { event } = {}) {
   }
   // Requests and results awaiting the GC must not be hidden by the NPC currently taking its turn.
   if (globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
+  // So does a step only the GC can take on any card (a cover review, an opponent-paid critical miss): it holds up a
+  // player's attack until the GC takes it.
+  if (globalThis.game?.user?.isGM) {
+    const gcStep = newestChatButton("button[data-gc-step]:not([disabled])");
+    if (gcStep) {
+      const { label, who } = describePress(gcStep);
+      ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+      showPressed(gcStep);
+      gcStep.click();
+      return true;
+    }
+  }
   // A player just told "Your card is waiting" gets that card pressed.
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   const pressAnnounced = () => {
@@ -356,15 +368,6 @@ export function pressNextStep(selector, { event } = {}) {
   // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
   // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
   if (pressWaitingRequest()) return true;
-  // A step only the GC can take on any card (a cover review, an opponent-paid critical miss) goes at once too.
-  const gcStep = newestChatButton("button[data-gc-step]:not([disabled])");
-  if (gcStep) {
-    const { label, who } = describePress(gcStep);
-    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
-    showPressed(gcStep);
-    gcStep.click();
-    return true;
-  }
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };
@@ -406,7 +409,7 @@ export function pressActorCard(combatant, selector, { quiet = false, keep = () =
     // A Count-modifier or action-die receipt posted after an attack is a record, not a step: the attack card stays
     // the newest.
     if (
-      ["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote", "tableAgreement"].some(
+      ["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote", "tableAgreement", "saveApplied"].some(
         key => message?.flags?.spycraft2?.[key]
       )
     )

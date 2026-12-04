@@ -9779,6 +9779,8 @@
    "TheDetectionTargetDistractionOrGhost_18eej2t": "The detection target, distraction or Ghost Mastery source changed before posting.",
    "TheDiceAreHotPossessedAction_054aikv": "The Dice are Hot: {0} possessed action dice ({1} ordinary + {2} bonus); Gambling synergy uses normal named-bonus stacking. ",
    "TheDieLandedInTheError_10ix1rb": "The die landed in the error range: the other side may spend an action die to make it a critical miss.",
+   "TheDieLandedInTheError_1jef38j": "The die landed in the error range: the other side may spend an action die to make it a critical failure.",
+   "TheDieLandedInTheThreat_0c3au29": "The die landed in the threat range: spending an action die makes it a critical hit.",
    "TheDieLandedInTheThreat_13w7pyf": "The die landed in the threat range: spending an action die makes it a critical success.",
    "TheDispositionTargetIsUnavailableOr_1f7qd39": "The disposition target is unavailable or private. Ask the GC to resolve this check.",
    "TheDiversionParticipantsOrInitiativeCoun_1wit1je": "The Diversion participants or Initiative Count changed before posting.",

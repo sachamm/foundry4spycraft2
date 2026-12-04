@@ -572,7 +572,9 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
     return {
       dataset: { messageId: id },
       querySelector: () => null,
-      querySelectorAll: selector => (selector.includes("targetCheckDefense") ? [] : [button])
+      // Only a card marked as holding a GC-only step answers the GC-step query.
+      querySelectorAll: selector =>
+        selector.includes("targetCheckDefense") || (selector.includes("data-gc-step") && !check.gcStep) ? [] : [button]
     };
   };
   let sidebar = [],
@@ -607,6 +609,10 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
     popout = [];
     assert.equal(pressNextStep("button"), true);
     assert.equal(pressed.pop(), "request", "a player's request during an NPC turn is reached in one press");
+    const review = card("review", 5, { gcStep: true }, player, { actor: "agent" });
+    sidebar = [old, review, latest];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "review", "a GC-only step on a player's card is the GC's first press");
     const hit1 = card("hit1", 4, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 1 } });
     const hit2 = card("hit2", 5, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 2 } });
     sidebar = [hit1, latest];

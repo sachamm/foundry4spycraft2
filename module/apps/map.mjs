@@ -116,7 +116,9 @@ export function besideOpponent(actor) {
         !token.document.hidden &&
         token.document.disposition * own.document.disposition < 0 &&
         !tokenUnable(token) &&
-        adjacent(box, boxOf(token))
+        adjacent(box, boxOf(token)) &&
+        // A wall between the two stops the threat, as it stops the move.
+        !wallBetween(boxCentre(box), boxCentre(boxOf(token)), "move")
     );
   } catch {
     return false;

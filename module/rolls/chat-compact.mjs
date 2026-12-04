@@ -150,7 +150,10 @@ export function compactChatCard(message, html) {
                 {
                   label: loc`Error`,
                   bad: true,
-                  tip: loc`The die landed in the error range: the other side may spend an action die to make it a critical miss.`
+                  tip:
+                    check.checkKind === "attack"
+                      ? loc`The die landed in the error range: the other side may spend an action die to make it a critical miss.`
+                      : loc`The die landed in the error range: the other side may spend an action die to make it a critical failure.`
                 }
               ]
             : []),
@@ -159,7 +162,10 @@ export function compactChatCard(message, html) {
                 {
                   label: loc`Threat`,
                   bad: false,
-                  tip: loc`The die landed in the threat range: spending an action die makes it a critical success.`
+                  tip:
+                    check.checkKind === "attack"
+                      ? loc`The die landed in the threat range: spending an action die makes it a critical hit.`
+                      : loc`The die landed in the threat range: spending an action die makes it a critical success.`
                 }
               ]
             : [])
