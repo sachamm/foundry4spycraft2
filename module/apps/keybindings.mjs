@@ -824,6 +824,11 @@ export function releaseFocusAfterClick(event, active = globalThis.document?.acti
 }
 export function installShortcutFocusRelease() {
   document.addEventListener("click", event => setTimeout(() => releaseFocusAfterClick(event), 0));
+  // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
+  // key again: only a step left on an unchanged card is passed over.
+  globalThis.Hooks?.on?.("updateChatMessage", message => {
+    for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
+  });
 }
 
 /** [id, name, hint, default keys, GC only, handler] */
