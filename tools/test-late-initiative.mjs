@@ -37,3 +37,17 @@ test("a late roll is read from the update's options, so the lead GC sees one a p
   assert.equal(rolledLate(combatant, {}, { initiative: 7, flags: { spycraft2: { lateRoll: 1 } } }), true);
   assert.equal(rolledLate({ ...combatant, parent: { started: false } }, { spycraft2LateRolls: ["c1"] }), false);
 });
+
+test("a combatant who rolls on their own turn hands on to whoever had still to act, or ends the round", async () => {
+  const { lateTurnRedirect } = await import("../module/apps/gc/late-initiative.mjs");
+  const order = ["late", "a", "b", "waiting"];
+  const late = { round: 1, ids: [], current: "late", resume: "waiting", afterOwn: true };
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 0, nextTurn: 1, nextRound: 1, order, late }), {
+    turn: 3,
+    late: null
+  });
+  assert.deepEqual(
+    lateTurnRedirect({ round: 1, turn: 0, nextTurn: 1, nextRound: 1, order, late: { ...late, resume: null } }),
+    { turn: 0, round: 2, late: null }
+  );
+});

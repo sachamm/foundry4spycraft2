@@ -19,6 +19,12 @@ export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late
   // The round ends: whatever was owed this round is dropped.
   if (nextRound !== round) return { turn: nextTurn, late: null };
   const acting = order[turn];
+  // A combatant who rolled on their own turn sorted to the top: after them comes whoever had still to act, or the
+  // round's end when nobody had.
+  if (late.current === acting && late.afterOwn) {
+    const index = late.resume ? order.indexOf(late.resume) : -1;
+    return index >= 0 ? { turn: index, late: null } : { turn: 0, round: round + 1, late: null };
+  }
   // A late roller just had its turn: back to the one who would have come next.
   if (late.resume && late.current === acting) {
     const index = order.indexOf(late.resume);
@@ -80,10 +86,29 @@ export function installLateInitiative() {
         loc`${combatant.name} rolled after their Count passed: they take the next turn once the GC records it.`
       );
     if (!isLeadGM()) return;
+    // Who is acting is read before the order re-sorts: the roller's new place can take the current index before the
+    // turn pointer follows the acting combatant.
+    const actingId = combat.current?.combatantId ?? combat.combatant?.id;
     combat.setupTurns?.();
     const index = combat.turns.findIndex(entry => entry.id === combatant.id);
-    // A Count still to come this round needs nothing; one already passed is owed a turn.
-    if (index < 0 || index >= combat.turn) return;
+    // Rolled on their own turn: the order re-sorts them to the top, so the turn must go on from where it was, not
+    // to the combatants after their new place who have already acted.
+    if (index >= 0 && actingId === combatant.id) {
+      const waiting = combat.turns.find(entry => entry.id !== combatant.id && entry.initiative === null);
+      await combat.update({
+        "flags.spycraft2.late": {
+          round: combat.round,
+          ids: [],
+          current: combatant.id,
+          resume: waiting?.id ?? null,
+          afterOwn: true
+        }
+      });
+      return;
+    }
+    // A Count still to come this round needs nothing; one already passed (before the acting combatant) is owed a turn.
+    const actingIndex = combat.turns.findIndex(entry => entry.id === actingId);
+    if (index < 0 || index >= (actingIndex >= 0 ? actingIndex : combat.turn)) return;
     await combat.update({
       "flags.spycraft2.late": lateEntry(combat.flags?.spycraft2?.late ?? null, {
         round: combat.round,
@@ -107,6 +132,7 @@ export function installLateInitiative() {
     });
     if (!redirect) return;
     changed.turn = redirect.turn;
+    if (redirect.round) changed.round = redirect.round;
     if (game.user?.isGM) {
       foundry.utils.setProperty(changed, "flags.spycraft2.late", redirect.late);
       return;
