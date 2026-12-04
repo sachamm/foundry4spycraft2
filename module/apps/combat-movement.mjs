@@ -7,6 +7,7 @@ import { campaignFallingDamageDivisor } from "../rules/campaign-combat.mjs";
 import { trackFall } from "./falling-time.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { besideOpponent } from "./map.mjs";
+import { halfActionsLeft } from "./gc/combat.mjs";
 export async function checkCombatMovement(actor, input = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const wireFu = campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2;
@@ -23,7 +24,21 @@ export async function checkCombatMovement(actor, input = {}) {
         : entered.distanceFeet;
     const text = String(entered.turnDegrees ?? "").trim(),
       turnDegrees = text ? text.split(",").map(x => (x.trim() ? Number(x) : NaN)) : [];
-    return combatMovementPlan(stanceMovementSystem(actor), {
+    // On the character's own turn, a full-action move with only a half action left does not fit, whatever the feet.
+    const combat = actor.participatingCombat;
+    const fullAction = ["run", "totalDefense", "withdraw"].includes(entered.action);
+    let short = "";
+    if (fullAction && combat?.started && combat.combatant?.actor?.uuid === actor.uuid) {
+      const left = halfActionsLeft(combat.combatant);
+      if (left < 2)
+        short =
+          left === 1
+            ? loc`This move needs a full action, and one half action is left this turn.`
+            : loc`This move needs a full action, and no actions are left this turn.`;
+    }
+    // A player is refused; the GC is only warned, in the result.
+    if (short && !globalThis.game?.user?.isGM) throw new Error(short);
+    const plan = combatMovementPlan(stanceMovementSystem(actor), {
       stanceCombat: actor.mentalLeapCombatContext?.() ?? null,
       stanceDistanceFeet:
         typeof entered.stanceDistanceFeet === "string" && entered.stanceDistanceFeet.trim()
@@ -41,6 +56,8 @@ export async function checkCombatMovement(actor, input = {}) {
       routeDirection: entered.routeDirection ?? "ground",
       endsOnStableSurface: wireFu ? entered.endsOnStableSurface !== false : true
     });
+    if (short) plan.notes = [short, ...(plan.notes ?? [])];
+    return plan;
   };
   if (!Object.hasOwn(input, "action"))
     input = await systemDialog.input({

@@ -522,6 +522,8 @@ export function enhanceAgentSheet(element, context, state) {
       if (next) {
         event.preventDefault();
         next.focus();
+        // As the browser's own Tab does, a text or number box arrives with its value selected, so typing replaces it.
+        if (next.matches?.('input[type="number"], input[type="text"], input:not([type])')) next.select?.();
         next.scrollIntoView({ block: "nearest" });
       }
     });

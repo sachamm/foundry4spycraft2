@@ -207,7 +207,7 @@ export function actingBlock(combat) {
         : left === 1
           ? loc`1 half action left`
           : loc`${left} half actions left`,
-    weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item)),
+    weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item, left)),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
     // The card's own first step, when the cover took the shot: the button says what it opens.
@@ -519,8 +519,17 @@ function pendingOn(card) {
   }
 }
 
+/** Why a weapon recovery cannot be paid from what is left of the turn, or "" when it can. */
+export function recoveryUnaffordable(cost, left) {
+  const need = cost === "full" ? 2 : cost === "half" ? 1 : 0;
+  if (left >= need) return "";
+  return left > 0
+    ? loc`This needs a full action, and one half action is left this turn.`
+    : loc`No actions are left this turn for this.`;
+}
+
 /** One attack button's facts: the bonus and damage the GC would otherwise open the sheet to read. */
-function weaponButton(actor, item) {
+function weaponButton(actor, item, left = 2) {
   let total = null;
   try {
     total = actor.weaponAttack?.(item)?.total ?? null;
@@ -537,9 +546,12 @@ function weaponButton(actor, item) {
     ...(error
       ? {
           errorLabel: error.label,
+          tip: error.reason,
           errorReason: error.reason,
           recovery: error.recovery,
-          recoveryCost: error.cost ?? ""
+          recoveryCost: error.cost ?? "",
+          // A recovery the turn cannot pay for is shown but not offered, with the reason.
+          recoveryOut: recoveryUnaffordable(error.cost, left)
         }
       : {})
   };

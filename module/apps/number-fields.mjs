@@ -3,7 +3,7 @@ import { announce } from "../announcements.mjs";
 /**
  * Number boxes on the system's sheets and dialogs.
  *
- * Each click into a number box, or a dialog opening on one, selects its value, so typing replaces it ("4", not "40" after the caret lands before
+ * Each click or Tab into a number box, or a dialog opening on one, selects its value, so typing replaces it ("4", not "40" after the caret lands before
  * the 0). A mouse wheel over a focused box scrolls the window instead of nudging the number by one.
  */
 const SCOPE = ".spycraft2, .sc2-card";
@@ -28,6 +28,14 @@ const pixels = event => event.deltaY * (event.deltaMode === 1 ? 16 : event.delta
 export function installNumberFieldHooks(doc = globalThis.document) {
   if (!doc?.addEventListener) return;
   let clicked = null;
+  let tabAt = 0;
+  doc.addEventListener(
+    "keydown",
+    event => {
+      if (event.key === "Tab") tabAt = Date.now();
+    },
+    true
+  );
   doc.addEventListener(
     "pointerdown",
     event => {
@@ -45,7 +53,9 @@ export function installNumberFieldHooks(doc = globalThis.document) {
       const box = numberBox(event.target);
       if (!box) return;
       const firstInDialog = !!box.closest(".sc2-dialog, dialog") && !box.dataset.sc2Selected;
-      if (box === clicked || firstInDialog) {
+      // Reached by Tab: the value is selected, as a browser does for a text box, so "4" does not become "40".
+      const tabbed = Date.now() - tabAt < 300;
+      if (box === clicked || firstInDialog || tabbed) {
         box.dataset.sc2Selected = "true";
         box.select?.();
       }

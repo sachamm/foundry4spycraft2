@@ -83,8 +83,15 @@ export async function runChatAction(button, run) {
     // Three endings. A refusal is already on screen as a notice (see refuse()): the handler returned false, or a
     // nested step refused and its value was lost on the way up. null is a dialog the user closed, which needs no
     // status line. Anything else ran to the end.
-    if (refusalCount() > refusedBefore) say(loc`Not done: ${lastRefusalMessage()}`);
-    else if (result === false) say(loc`Not done.`, { notice: true });
+    if (refusalCount() > refusedBefore) {
+      // A request the GC answered with no is a refusal too: it stops being the card's next step the same way.
+      if (sentToGC || gcRefused) declined();
+      say(loc`Not done: ${lastRefusalMessage()}`);
+    } else if (result === false && (sentToGC || gcRefused) && !shared) {
+      // The GC said no (or the request was lost): the reason is given, and the step stops being the next one.
+      declined();
+      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC declined the request.`, { notice: true });
+    } else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
     // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
     else if (typeof result?.cardStatus === "string" && result.cardStatus)

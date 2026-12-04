@@ -389,8 +389,16 @@ async function clearErrorFromRow(event, target) {
   const item = this._item(target),
     state = weaponErrorState(item?.system);
   if (!state) return null;
+  const need = state.cost === "full" ? 2 : 1;
+  // The refusal names the recovery itself, not another action that happens to cost the same.
   const reason =
-    state.cost && (offTurnReloadReason(this.actor) || turnCostReason(this.actor, state.cost === "full" ? 2 : 1));
+    state.cost &&
+    (offTurnReloadReason(this.actor) ||
+      (turnCostReason(this.actor, need)
+        ? need === 2
+          ? loc`${state.recovery} takes a full action, and less is left this turn.`
+          : loc`No half actions left this turn to ${state.recovery.toLocaleLowerCase()}.`
+        : ""));
   if (reason) return refuse(reason);
   return clearWeaponError(item);
 }

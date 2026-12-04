@@ -3,6 +3,7 @@
  * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
  * character sheet and the next step on a card.
  */
+import { askTimeoutSeconds } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
@@ -20,14 +21,21 @@ import {
 } from "./gc/combat.mjs";
 
 /** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
-const gcStepsPressed = new WeakSet();
+const gcStepsPressed = new Set();
+/** A GC step by its card and the step's words: the same after any redraw of the card. */
+const gcStepKey = button => {
+  const message = cardMessage(button.closest?.("[data-message-id]") ?? button);
+  return [message?.id ?? "", button.textContent?.trim() ?? ""].join("|");
+};
 
 /** A button the keyboard may press: not spent, and not a request the GC has just declined. */
 // The GC's key also leaves a step that waits for a connected player's answer (their Defense) to a click.
 const pressable = button =>
   !button.disabled &&
   button.dataset?.gcDeclined !== "true" &&
-  !(button.dataset?.playerFirst === "true" && globalThis.game?.user?.isGM);
+  !(button.dataset?.playerFirst === "true" && globalThis.game?.user?.isGM) &&
+  // A GC step the key pressed once and the GC let be (a declined critical miss) is left for a click, on every path.
+  !(button.dataset?.gcStep === "true" && gcStepsPressed.has(gcStepKey(button)));
 
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
 export function newestCardButton(root, selector, keep = () => true) {
@@ -94,13 +102,17 @@ function describePress(button) {
  */
 export function pressNewestCard(
   selector,
-  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false } = {}
+  { notify = false, mineOnly = false, playersOnly = false, quietMiss = false, since = 0 } = {}
 ) {
   const authorOf = card => globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
   const mine = card => (authorOf(card)?.id ?? authorOf(card)) === game.user?.id;
   // A card a player posted: what a player waits on the GC for.
   const players = card => !!authorOf(card)?.id && !authorOf(card).isGM;
-  const button = newestChatButton(selector, mineOnly ? mine : playersOnly ? players : undefined);
+  const recent = card => !since || (Number(cardMessage(card)?.timestamp) || 0) >= since;
+  const button = newestChatButton(
+    selector,
+    card => recent(card) && (mineOnly ? mine(card) : playersOnly ? players(card) : true)
+  );
   if (!button) {
     if (notify && !quietMiss) ui.notifications.info(loc`No chat card is waiting for a next step.`);
     return false;
@@ -117,8 +129,12 @@ export function pressNewestCard(
 /** The oldest request card still waiting on the GC: its leading Allow is pressed, or its first button focused. */
 function pressWaitingRequest() {
   const waiting = card => {
-    const flags = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
-    return !!flags?.relayAsk && !flags.relayAnswered;
+    const message = globalThis.game?.messages?.get?.(card.dataset?.messageId),
+      flags = message?.flags?.spycraft2;
+    // A request past its answer time has lapsed, even when its card was not yet marked (a reload lost the timer).
+    const at = Number(message?.timestamp) || 0;
+    const lapsed = at > 1e12 && Date.now() - at > (askTimeoutSeconds() + 10) * 1000;
+    return !!flags?.relayAsk && !flags.relayAnswered && !lapsed;
   };
   // Both chat views are read together, the oldest request first: a popped-out log does not jump the queue.
   const stamp = card => Number(globalThis.game?.messages?.get?.(card.dataset?.messageId)?.timestamp) || 0;
@@ -264,10 +280,11 @@ export function pressNextStep(selector, { event } = {}) {
     const gcStep = newestChatButton(
       "button[data-gc-step]:not([disabled])",
       card =>
-        current(card) && ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(b))
+        current(card) &&
+        ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(gcStepKey(b)))
     );
     if (gcStep) {
-      gcStepsPressed.add(gcStep);
+      gcStepsPressed.add(gcStepKey(gcStep));
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
       showPressed(gcStep);
@@ -359,7 +376,7 @@ export function pressNextStep(selector, { event } = {}) {
   const theirs = card => {
     const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
     // A step only the GC can take (a cover review) is the GC's whoever wrote the card.
-    if (card.querySelector?.("button[data-gc-step]:not([disabled])")) return false;
+    if ([...(card.querySelectorAll?.("button[data-gc-step]:not([disabled])") ?? [])].some(pressable)) return false;
     return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
   };
   // The step the newest notice named comes before older damage cards still on the log.
@@ -387,12 +404,48 @@ export function pressNextStep(selector, { event } = {}) {
   // surprise. A second press within twelve seconds takes this user's own newest card.
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
   if (!globalThis.game?.user?.isGM) {
-    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true }))
-      ui.notifications.info(loc`No card of yours is waiting for a next step.`);
+    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) {
+      // A card of theirs with buttons but no single next step (a threat: ask for the critical, or roll damage and give
+      // it up) is a choice, not nothing: the keyboard is put on it.
+      const choice = newestChatButton(
+        "button[data-roll-control]",
+        card => (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id
+      );
+      if (choice) {
+        const { who } = describePress(choice);
+        choice.focus?.();
+        ui.notifications.info(loc`${who} needs a choice rather than one next step: pick a button on it.`);
+      } else ui.notifications.info(loc`No card of yours is waiting for a next step.`);
+    }
     return true;
   }
-  // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation.
-  if (pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) return true;
+  // The acting combatant's attack waits for a connected player's Defense: the key stops there and says so, rather
+  // than going on to some other card.
+  const actingActorId = acting.actor?.id;
+  const fightStart = Number(game.combat?._stats?.createdTime) || 0;
+  // The acting token's own cards: another token of the same actor has its own attacks.
+  const actingTokenId = acting.tokenId ?? acting.token?.id;
+  const actingSpeaker = speaker =>
+    !!speaker &&
+    ((actingTokenId && speaker.token === actingTokenId) || (!speaker.token && speaker.actor === actingActorId));
+  // Read straight from the cards: a player-first button is never pressable for the GC, so the pressable lookup misses it.
+  const waitsForPlayer = chatRoots().some(root =>
+    [...(root.querySelectorAll?.("[data-message-id]") ?? [])].some(
+      card =>
+        actingSpeaker(cardMessage(card)?.speaker) &&
+        (Number(cardMessage(card)?.timestamp) || 0) >= fightStart &&
+        card.querySelector?.('button[data-player-first="true"]:not([disabled])')
+    )
+  );
+  if (waitsForPlayer) {
+    ui.notifications.info(
+      loc`Waiting for the target's player to check Defense. Click Resolve on the card to settle it without them.`
+    );
+    return true;
+  }
+  // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation; a card from
+  // before this fight began is not part of it.
+  if (pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true, since: fightStart })) return true;
   // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
   // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
   if (pressWaitingRequest()) return true;

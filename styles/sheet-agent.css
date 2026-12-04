@@ -239,7 +239,7 @@
 }
 /* A jammed or broken weapon's stamp and recovery button widen the attack cell: the name then takes its own line rather
    than being squeezed to a sliver beside them. */
-.spycraft2.sheet .sc2-weapon:has(.sc2-weapon-attack .sc2-stamp) .name {
+.spycraft2.sheet .sc2-weapon:has(.sc2-weapon-attack :is(.sc2-stamp, .sc2-untrained)) .name {
   grid-column: 1 / -1;
 }
 .spycraft2.sheet .sc2-weapon .sc2-primary-action {

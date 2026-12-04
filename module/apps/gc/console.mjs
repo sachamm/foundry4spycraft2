@@ -391,11 +391,24 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         const item = acting?.actor?.items?.get?.(target.dataset.id);
         const state = weaponErrorState(item?.system);
         if (!item || !state?.recovery) return null;
-        if (state.cost) {
-          const spent = await combat.spendTurnAction(acting, state.cost);
-          if (!spent) return null;
-        }
-        return clearWeaponError(item);
+        // Checked before anything is spent, so a recovery the turn cannot pay for leaves the turn and weapon as they were.
+        const out = turn.recoveryUnaffordable(
+          state.cost,
+          combat.triggeredReadied(acting) ? 1 : combat.halfActionsLeft(acting)
+        );
+        if (out) return refuse(out);
+        if (!state.cost) return clearWeaponError(item);
+        // The action and the weapon change are one step, undone together.
+        return withUndo([acting.actor, item], loc`${state.recovery}: ${item.name}`, async () => {
+          // Another client may have changed the weapon while the action was spent: a different state is not cleared.
+          if (weaponErrorState(item.system)?.label !== state.label)
+            return refuse(loc`The weapon's state changed. Review its row and try again.`);
+          if (!(await combat.spendTurnAction(acting, state.cost))) return null;
+          if (weaponErrorState(item.system)?.label !== state.label)
+            return refuse(loc`The weapon's state changed. Review its row and try again.`);
+          await item.update({ "system.errorState": "", "system.errorStateByRoll": "" });
+          return state;
+        });
       }),
       actingSpend: guard(async (event, target) => {
         const acting = actingCombatant(target);
