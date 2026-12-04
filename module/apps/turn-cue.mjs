@@ -79,6 +79,14 @@ export function installTurnCue() {
   Hooks.once("ready", () => {
     const combat = game.combat;
     if (combat?.started) announceTurn(combat, { turn: combat.turn });
+    // A fight begun before this player joined may still wait for their Initiative: say where to roll it.
+    if (combat?.started && !game.user?.isGM && readSetting("turnNotice", true) !== false)
+      for (const combatant of combat.combatants ?? [])
+        if (combatant.initiative === null && combatant.actor?.testUserPermission?.(game.user, "OWNER") === true) {
+          const text = loc`Roll Initiative for ${combatantName(combatant)}: the die beside the name in the Combat tab.`;
+          ui.notifications.info(text);
+          announce(text);
+        }
   });
   Hooks.on("updateCombatant", announceInitiativeAction);
 }

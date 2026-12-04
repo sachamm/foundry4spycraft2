@@ -7,6 +7,7 @@ import { campaignFallingDamageDivisor } from "../rules/campaign-combat.mjs";
 import { trackFall } from "./falling-time.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { besideOpponent } from "./map.mjs";
+import { halfActionsLeft } from "./gc/combat.mjs";
 export async function checkCombatMovement(actor, input = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const wireFu = campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2;
@@ -23,6 +24,18 @@ export async function checkCombatMovement(actor, input = {}) {
         : entered.distanceFeet;
     const text = String(entered.turnDegrees ?? "").trim(),
       turnDegrees = text ? text.split(",").map(x => (x.trim() ? Number(x) : NaN)) : [];
+    // On the character's own turn, a full-action move with only a half action left does not fit, whatever the feet.
+    const combat = actor.participatingCombat;
+    const fullAction = ["run", "totalDefense", "withdraw"].includes(entered.action);
+    if (fullAction && combat?.started && combat.combatant?.actor?.uuid === actor.uuid) {
+      const left = halfActionsLeft(combat.combatant);
+      if (left < 2)
+        throw new Error(
+          left === 1
+            ? loc`This move needs a full action, and one half action is left this turn.`
+            : loc`This move needs a full action, and no actions are left this turn.`
+        );
+    }
     return combatMovementPlan(stanceMovementSystem(actor), {
       stanceCombat: actor.mentalLeapCombatContext?.() ?? null,
       stanceDistanceFeet:

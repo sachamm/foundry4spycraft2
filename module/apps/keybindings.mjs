@@ -393,8 +393,19 @@ export function pressNextStep(selector, { event } = {}) {
   // surprise. A second press within twelve seconds takes this user's own newest card.
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
   if (!globalThis.game?.user?.isGM) {
-    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true }))
-      ui.notifications.info(loc`No card of yours is waiting for a next step.`);
+    if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) {
+      // A card of theirs with buttons but no single next step (a threat: ask for the critical, or roll damage and give
+      // it up) is a choice, not nothing: the keyboard is put on it.
+      const choice = newestChatButton(
+        "button[data-roll-control]",
+        card => (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id
+      );
+      if (choice) {
+        const { who } = describePress(choice);
+        choice.focus?.();
+        ui.notifications.info(loc`${who} needs a choice rather than one next step: pick a button on it.`);
+      } else ui.notifications.info(loc`No card of yours is waiting for a next step.`);
+    }
     return true;
   }
   // The GC's off-turn NPC and mob cards belong to the same workflow and need no takeover confirmation.
