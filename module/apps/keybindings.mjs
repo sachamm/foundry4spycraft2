@@ -25,7 +25,13 @@ let turnSeenAt = 0;
 globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   if (Object.hasOwn(changed ?? {}, "turn") || Object.hasOwn(changed ?? {}, "round")) turnSeenAt = Date.now();
 });
-const thisTurn = card => !turnSeenAt || (Number(cardMessage(card)?.timestamp) || 0) >= turnSeenAt - 2000;
+const thisTurn = card => {
+  const at = Number(cardMessage(card)?.timestamp) || 0;
+  // Never a card from before this fight, even when this client has not seen a turn change yet (a reload).
+  const fightStart = Number(globalThis.game?.combat?._stats?.createdTime) || 0;
+  if (at && fightStart && at < fightStart) return false;
+  return !turnSeenAt || at >= turnSeenAt - 2000;
+};
 /** Whether a card speaks for the combatant now acting: its token, or its actor for a card with no token. */
 const actingCard = (card, acting) => {
   const speaker = cardMessage(card)?.speaker ?? {},

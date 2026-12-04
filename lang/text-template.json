@@ -9317,6 +9317,7 @@
    "Taken_1neeuvc": "Taken",
    "Takes1BonusD4ActionDie_0ytuv59": "{0} takes 1 bonus d4 action die as a free action; it expires at the end of the scene if unspent. The GC also gains 1 d4 action die, or hands it to an opponent of their choosing (p.189).",
    "Takes1OffTheModifierOn_1vx7mh8": "Takes 1 off the modifier on the roll in the chat box. Right-click adds 1; Ctrl-click also rolls, Shift with advantage, Option (Alt) with disadvantage.",
+   "TakesAFullActionAndA_1eshcos": "{0} takes a full action, and a readied action gives one half action.",
    "TakesAFullActionAndLess_1h6fv7f": "{0} takes a full action, and less is left this turn. End your turn, or ask the GC.",
    "TakesAFullActionAndLess_1ml9x5b": "{0} takes a full action, and less is left this turn.",
    "TakesDamageInAllAgainstA_05luhhm": "{0} takes {1} {2} damage: {3} in all, against a threshold of {4}.",

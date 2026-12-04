@@ -18,11 +18,20 @@ test("a late roller on a passed Count takes the next turn, then the order resume
   assert.equal(lateTurnRedirect({ round: 1, turn: 2, nextTurn: 3, nextRound: 1, order, late }), null);
 });
 
-test("the owed turn lapses at the round's end and is not recorded twice", () => {
+test("an owed turn is taken before the round ends, and is not recorded twice", () => {
   const late = lateEntry(lateEntry(null, { round: 2, id: "late" }), { round: 2, id: "late" });
   assert.deepEqual(late.ids, ["late"]);
-  assert.deepEqual(lateTurnRedirect({ round: 2, turn: 3, nextTurn: 0, nextRound: 3, order, late }), {
+  // The last combatant ends their turn: the owed turn comes first, in the same round.
+  const owed = lateTurnRedirect({ round: 2, turn: 3, nextTurn: 0, nextRound: 3, order, late });
+  assert.deepEqual(owed, {
     turn: 0,
+    round: 2,
+    late: { round: 2, ids: [], current: "late", resume: null, endRound: true }
+  });
+  // Then the round ends.
+  assert.deepEqual(lateTurnRedirect({ round: 2, turn: 0, nextTurn: 1, nextRound: 2, order, late: owed.late }), {
+    turn: 0,
+    round: 3,
     late: null
   });
   assert.equal(lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late }), null, "another round");

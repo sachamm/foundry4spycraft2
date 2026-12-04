@@ -16,33 +16,40 @@ import { loc } from "../../i18n.mjs";
  */
 export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late }) {
   if (!late || late.round !== round) return null;
-  // The round ends: whatever was owed this round is dropped.
-  if (nextRound !== round) return { turn: nextTurn, late: null };
   const acting = order[turn];
-  // A combatant who rolled on their own turn sorted to the top: after them comes whoever had still to act, or the
-  // round's end when nobody had.
-  if (late.current === acting && late.afterOwn) {
+  // A turn kept inside this round: when the change would have ended the round, the round is held.
+  const stay = (to, rest) => (nextRound !== round ? { turn: to, round, late: rest } : { turn: to, late: rest });
+  const pending = (late.ids ?? []).filter(id => order.includes(id));
+  // A late turn just ended: the next owed one, else back to where play stood, else the round ends.
+  if (late.current && late.current === acting) {
+    if (pending.length) {
+      const [first, ...others] = pending;
+      return stay(order.indexOf(first), { ...late, ids: others, current: first });
+    }
     const index = late.resume ? order.indexOf(late.resume) : -1;
-    return index >= 0 ? { turn: index, late: null } : { turn: 0, round: round + 1, late: null };
+    if (index >= 0) return stay(index, null);
+    // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
+    if (late.afterOwn || late.endRound) return { turn: 0, round: round + 1, late: null };
+    return { turn: nextTurn, late: null };
   }
-  // A late roller just had its turn: back to the one who would have come next.
-  if (late.resume && late.current === acting) {
-    const index = order.indexOf(late.resume);
-    const rest = { ...late, current: null, resume: null };
-    if (index >= 0) return { turn: index, late: rest };
-    return { turn: nextTurn, late: rest };
+  // The round would end with turns still owed: they come first, then the round ends.
+  if (nextRound !== round) {
+    if (!pending.length) return { turn: nextTurn, late: null };
+    const [first, ...others] = pending;
+    return {
+      turn: order.indexOf(first),
+      round,
+      late: { round, ids: others, current: first, resume: null, endRound: true }
+    };
   }
-  const owed = (late.ids ?? []).filter(id => {
-    const index = order.indexOf(id);
-    return index >= 0 && index < nextTurn;
-  });
+  const owed = pending.filter(id => order.indexOf(id) < nextTurn);
   if (!owed.length) return null;
   const [first, ...others] = owed;
   return {
     turn: order.indexOf(first),
     late: {
       round,
-      ids: [...others, ...(late.ids ?? []).filter(id => !owed.includes(id))],
+      ids: [...others, ...pending.filter(id => !owed.includes(id))],
       current: first,
       resume: late.resume ?? order[nextTurn] ?? null
     }
