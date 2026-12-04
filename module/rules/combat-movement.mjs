@@ -80,6 +80,8 @@ export function combatMovementPlan(
     throw new Error(
       loc`Stop upon entering adjacency with a threatening opponent (p.326); Combat Mobility does not remove this stopping rule.`
     );
+  if (action === "withdraw" && system.postureMovement?.withdraw === false)
+    throw new Error(loc`The current posture or immobility prevents Withdraw.`);
   if (action === "run" && system.canRun !== true)
     throw new Error(loc`A condition stops this character from running (see Conditions). Use Standard Move instead.`);
   if (

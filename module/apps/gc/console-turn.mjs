@@ -990,7 +990,11 @@ export async function mobAttackDialog(combat, key = null) {
 const groupPasses = new Map();
 let groupPassWatch = false;
 function rememberGroupPass(combat, members) {
-  groupPasses.set(combat.id, { round: combat.round, ids: new Set(members.map(member => member.id)) });
+  // Two groups can both be waiting in one round: their members are passed together.
+  const kept = groupPasses.get(combat.id);
+  const ids = kept?.round === combat.round ? kept.ids : new Set();
+  for (const member of members) ids.add(member.id);
+  groupPasses.set(combat.id, { round: combat.round, ids });
   if (groupPassWatch) return;
   groupPassWatch = true;
   Hooks.on("updateCombat", (fight, changed, options, userId) => {
