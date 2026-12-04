@@ -196,7 +196,10 @@ export function targetResponseControls({ message, check, user }) {
               attackerUuid: check.actorUuid,
               attackerName: (() => {
                 const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
-                return attacker?.visible || attacker?.isOwner ? tokenName(attacker) : loc`Unknown attacker`;
+                // The card already names who attacked: its speaker is the name the table sees.
+                return attacker?.visible || attacker?.isOwner
+                  ? tokenName(attacker)
+                  : message.speaker?.alias || loc`Unknown attacker`;
               })(),
               ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
               ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),

@@ -156,10 +156,18 @@ export async function settlePendingDamageSave(actor, options = {}) {
           same(actor.system.accumulatedDamage, next) &&
           same(actor.flags?.spycraft2?.damageEvents?.[record.id], completed)
       );
+      // Whoever could see the save sees what it did, and nobody else.
+      const audience = message.whisper?.length
+        ? { whisper: [...message.whisper] }
+        : message.blind
+          ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+          : {};
       if (plan.unconscious && globalThis.ChatMessage?.create) {
         const name = foundry.utils.escapeHTML(actor.name ?? "");
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
+          flags: { spycraft2: { saveApplied: record.id } },
+          ...audience,
           content: `<div class="spycraft2 chat-note"><p>${
             plan.knockout
               ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${plan.knockout.unit}(s).`
@@ -173,12 +181,9 @@ export async function settlePendingDamageSave(actor, options = {}) {
           save = record.kind === "stress" ? loc`Will` : loc`Fortitude`;
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
-          // Whoever could see the save sees its line, and nobody else.
-          ...(message.whisper?.length
-            ? { whisper: [...message.whisper] }
-            : message.blind
-              ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
-              : {}),
+          // The system's own card for this step: the table-agreement record goes on it rather than in a second line.
+          flags: { spycraft2: { saveApplied: record.id } },
+          ...audience,
           content: `<div class="spycraft2 chat-note"><p>${
             plan.grade
               ? loc`${name} fails the ${save} save: the shaken condition is on the sheet.`

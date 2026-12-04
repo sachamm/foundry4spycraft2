@@ -145,14 +145,31 @@ export function compactChatCard(message, html) {
     : check.criticalSuccess
       ? [{ label: outcomeLabel(check, "criticalSuccess"), bad: false }]
       : [
-          ...(body.querySelector(".spycraft2-error") ? [{ label: loc`Error`, bad: true }] : []),
-          ...(body.querySelector(".spycraft2-threat") && threatAllowed ? [{ label: loc`Threat`, bad: false }] : [])
+          ...(body.querySelector(".spycraft2-error")
+            ? [
+                {
+                  label: loc`Error`,
+                  bad: true,
+                  tip: loc`The die landed in the error range: the other side may spend an action die to make it a critical miss.`
+                }
+              ]
+            : []),
+          ...(body.querySelector(".spycraft2-threat") && threatAllowed
+            ? [
+                {
+                  label: loc`Threat`,
+                  bad: false,
+                  tip: loc`The die landed in the threat range: spending an action die makes it a critical success.`
+                }
+              ]
+            : [])
         ];
   if (flavor && marks.length && !flavor.querySelector(".sc2-card-mark")) {
-    for (const { label, bad } of marks) {
+    for (const { label, bad, tip } of marks) {
       const badge = doc.createElement("b");
       badge.className = `sc2-card-mark ${bad ? "spycraft2-error" : "spycraft2-threat"}`;
       badge.textContent = label;
+      if (tip) badge.dataset.tooltip = tip;
       flavor.append(doc.createTextNode(" "), badge);
     }
   }

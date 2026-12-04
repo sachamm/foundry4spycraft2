@@ -104,6 +104,25 @@ const sightBlocked = (from, to) => wallBetween(from, to, "sight");
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
 
+/** Whether this character's token stands next to an opponent still able to fight, on the scene shown. */
+export function besideOpponent(actor) {
+  try {
+    const own = actorToken(actor);
+    if (!own) return false;
+    const box = boxOf(own);
+    return (globalThis.canvas?.tokens?.placeables ?? []).some(
+      token =>
+        token !== own &&
+        !token.document.hidden &&
+        token.document.disposition * own.document.disposition < 0 &&
+        !tokenUnable(token) &&
+        adjacent(box, boxOf(token))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The cover from walls between an attacker's token and a target's token on this scene (p.345), as a grade 0–4, or null
  * when the map cannot say. The attacker's token is the card's speaker token when it is on the scene.
@@ -281,12 +300,12 @@ export function measurementLine(m) {
     ...(m.melee ? [m.withinReach ? loc`within Reach ${m.reachFeet} ft.` : loc`beyond Reach ${m.reachFeet} ft.`] : []),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
     // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
-    ...(!m.melee && m.engaged && m.targetEngaged && m.adjacent
+    ...(!m.melee && m.engaged && m.targetEngaged && m.adjacent && m.targetOpponent !== false
       ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
       : !m.melee && m.engaged
         ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
         : []),
-    ...(!m.melee && m.targetEngaged && !m.adjacent
+    ...(!m.melee && m.targetEngaged && (!m.adjacent || m.targetOpponent === false)
       ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
       : []),
     ...(m.inLine?.length
@@ -309,10 +328,9 @@ export function applyMeasurement(element, m) {
     distance.value = String(m.distanceFeet);
     if (distance.dataset) distance.dataset.sc2Measured = distance.value;
   }
-  const flanked = field("targetFlanked");
-  if (flanked) flanked.checked = m.flanked;
   // A posture box the map ticked follows the target; one ticked by hand stays.
   for (const [name, on] of [
+    ["targetFlanked", m.flanked === true],
     ["targetProneNonAdjacent", m.targetProne === true && !m.adjacent],
     ["targetCrouchedNonAdjacent", m.targetCrouched === true && !m.adjacent],
     ["targetOpponentConfirmed", m.targetOpponent === true],
@@ -338,7 +356,7 @@ export function applyMeasurement(element, m) {
     form.querySelector?.(".spycraft2-map-measure")?.remove();
     const note = document.createElement("p");
     note.className = "spycraft2-map-measure hint";
-    note.textContent = `${measurementLine(m)}. ${loc`Change anything the map has wrong.`}`;
+    note.textContent = `${measurementLine(m).replace(/\.$/, "")}. ${loc`Change anything the map has wrong.`}`;
     holder.prepend(note);
   }
   return true;
@@ -356,6 +374,8 @@ export function clearMeasurement(element) {
       if (measured === "true") control.checked = false;
     } else if (control.value === measured) control.value = "";
     control.dataset.sc2Measured = "";
+    // Counts and summaries listening on the form update as they would for a change made by hand.
+    control.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
   return true;
 }
@@ -449,7 +469,7 @@ export function measureInto(actor, reach = {}) {
             note
           );
         }
-        note.textContent = `${loc`Target suggested: the only opponent this can be.`} ${note.textContent}`.trim();
+        note.textContent = `${loc`Target suggested from the map.`} ${note.textContent}`.trim();
       }
     } catch (error) {
       console.warn("Field Agent's Handbook | No target could be suggested for this roll.", error);
