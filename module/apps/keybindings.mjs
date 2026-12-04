@@ -3,6 +3,7 @@
  * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
  * character sheet and the next step on a card.
  */
+import { askTimeoutSeconds } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
@@ -32,7 +33,9 @@ const gcStepKey = button => {
 const pressable = button =>
   !button.disabled &&
   button.dataset?.gcDeclined !== "true" &&
-  !(button.dataset?.playerFirst === "true" && globalThis.game?.user?.isGM);
+  !(button.dataset?.playerFirst === "true" && globalThis.game?.user?.isGM) &&
+  // A GC step the key pressed once and the GC let be (a declined critical miss) is left for a click, on every path.
+  !(button.dataset?.gcStep === "true" && gcStepsPressed.has(gcStepKey(button)));
 
 /** The newest chat card on screen that holds a button matching the selector, and that button. */
 export function newestCardButton(root, selector, keep = () => true) {
@@ -126,8 +129,12 @@ export function pressNewestCard(
 /** The oldest request card still waiting on the GC: its leading Allow is pressed, or its first button focused. */
 function pressWaitingRequest() {
   const waiting = card => {
-    const flags = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.flags?.spycraft2;
-    return !!flags?.relayAsk && !flags.relayAnswered;
+    const message = globalThis.game?.messages?.get?.(card.dataset?.messageId),
+      flags = message?.flags?.spycraft2;
+    // A request past its answer time has lapsed, even when its card was not yet marked (a reload lost the timer).
+    const at = Number(message?.timestamp) || 0;
+    const lapsed = at > 1e12 && Date.now() - at > (askTimeoutSeconds() + 10) * 1000;
+    return !!flags?.relayAsk && !flags.relayAnswered && !lapsed;
   };
   // Both chat views are read together, the oldest request first: a popped-out log does not jump the queue.
   const stamp = card => Number(globalThis.game?.messages?.get?.(card.dataset?.messageId)?.timestamp) || 0;
@@ -369,7 +376,7 @@ export function pressNextStep(selector, { event } = {}) {
   const theirs = card => {
     const author = globalThis.game?.messages?.get?.(card.dataset?.messageId)?.author;
     // A step only the GC can take (a cover review) is the GC's whoever wrote the card.
-    if (card.querySelector?.("button[data-gc-step]:not([disabled])")) return false;
+    if ([...(card.querySelectorAll?.("button[data-gc-step]:not([disabled])") ?? [])].some(pressable)) return false;
     return !!globalThis.game?.user?.isGM && !!author && !author.isGM && author.active === true;
   };
   // The step the newest notice named comes before older damage cards still on the log.
