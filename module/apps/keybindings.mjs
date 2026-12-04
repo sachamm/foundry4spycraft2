@@ -19,6 +19,9 @@ import {
   stepBackTurn
 } from "./gc/combat.mjs";
 
+/** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
+const gcStepsPressed = new WeakSet();
+
 /** A button the keyboard may press: not spent, and not a request the GC has just declined. */
 // The GC's key also leaves a step that waits for a connected player's answer (their Defense) to a click.
 const pressable = button =>
@@ -256,8 +259,15 @@ export function pressNextStep(selector, { event } = {}) {
       (!!actingActor &&
         (cardMessage(card)?.speaker?.actor === actingActor.id ||
           cardMessage(card)?.flags?.spycraft2?.actorUuid === actingActor.uuid));
-    const gcStep = newestChatButton("button[data-gc-step]:not([disabled])", current);
+    // A GC step pressed once whose card has not changed since (the dialog closed with nothing done, a refusal) is
+    // passed over: it stays on the card for a click, and the key moves on to the turn's own steps.
+    const gcStep = newestChatButton(
+      "button[data-gc-step]:not([disabled])",
+      card =>
+        current(card) && ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(b))
+    );
     if (gcStep) {
+      gcStepsPressed.add(gcStep);
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
       showPressed(gcStep);

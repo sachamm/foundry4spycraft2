@@ -70,6 +70,22 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 | B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays; Check Defense does not tick attacker adjacent from the map (XP35-03, XP35-06, XP35-05) |
 | B-437 | P3 | Delayed focus repair can pull focus back from a second sheet the user chose (U35-01, B-424) |
 
+## Open findings from the live UI/UX council, round 36
+
+Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats `DS36-` to `XP36-`, ChatGPT `D36-` to `U36-`).
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-438 | P1 | Undoing a Delay whose Count has already passed makes that character current again, and Next turn gives the others a second turn; restore the Count only, or warn (XG36-04, G4-01) |
+| B-439 | P2 | Typed text is lost when two GC updates redraw the sheet in a row, and the header keeps "Unsaved changes" afterwards; the Wealth table loses focus and scroll on save (FV25-03, FV36-03, NP35-01, DS36-02, DS36-03, XP36-02) |
+| B-440 | P2 | Focus can land on an off-screen chat card or move on another client's redraw; delayed focus moves still fire after a dialog opens (UX32-05, UX36-04, UX31-11) |
+| B-441 | P2 | The attack preview does not name the range penalty; NPC firearm dialogs focus range before target, and a typed range beats the map (NP36-03, XG36-06) |
+| B-442 | P3 | The console says "already acted" with a half action left; Begin combat offers to roll for NPCs who already have a Count; "Start Combat" and "Begin combat" are two names for one step (XP34-08, DS36-15, DS36-16) |
+| B-443 | P3 | Generated tooltips and descriptions repeat the label or run a select's options together; the movement distance is described as range (DS36-07, UX36-05, UX36-06) |
+| B-444 | P3 | Aim needs a token hover; give it a keyboard target list (UX36-03) |
+| B-445 | P3 | Resource locks log a SocketError for an existing lock id in the GM console during an ordinary apply (FV36-04) |
+| B-446 | P3 | Wording: "1 action dice" left in other notices; one naming rule for a character across notices, dialogs and cards; a plain-language flat-footed and DR line (FV35-05, NP35-05, NP36-05) |
+
 ## Parked findings from the 2026-11-28 review
 
 Bring a finding back into an implementation table when its stated condition is met.

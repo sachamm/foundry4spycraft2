@@ -3,6 +3,7 @@
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
 import { sortedWeapons } from "../../rules/item-order.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorOutOfFight } from "../../rules/condition-context.mjs";
 import { pendingCoverFire } from "../combat-actions.mjs";
 import { combatantName } from "../token-labels.mjs";
@@ -527,7 +528,21 @@ function weaponButton(actor, item) {
     total = null;
   }
   const facts = [Number.isFinite(total) ? signed(total) : "", item.system?.damage ?? ""].filter(Boolean).join(" · ");
-  return { id: item.id, name: item.name, facts };
+  // A jammed, dropped or broken weapon says so here, with its recovery beside it, so the GC need not open the sheet.
+  const error = weaponErrorState(item.system);
+  return {
+    id: item.id,
+    name: item.name,
+    facts,
+    ...(error
+      ? {
+          errorLabel: error.label,
+          errorReason: error.reason,
+          recovery: error.recovery,
+          recoveryCost: error.cost ?? ""
+        }
+      : {})
+  };
 }
 
 /** The combat list, one row per combatant, with the words a GC reads at a glance. */
