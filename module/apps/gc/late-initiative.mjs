@@ -7,6 +7,7 @@
  * player, reads the same state.
  */
 import { isLeadGM } from "../../writers.mjs";
+import { loc } from "../../i18n.mjs";
 
 /**
  * Where a forward turn change should go instead, or null to let it stand.
@@ -69,6 +70,15 @@ export function installLateInitiative() {
   Hooks.on("updateCombatant", async (combatant, changed, options) => {
     const combat = combatant.parent;
     if (!rolledLate(combatant, options, changed)) return;
+    // The roller hears what happens next on their own screen.
+    const passed = () => {
+      const index = (combatant.parent?.turns ?? []).findIndex(entry => entry.id === combatant.id);
+      return index >= 0 && index < (combatant.parent?.turn ?? 0);
+    };
+    if (!game.user?.isGM && combatant.isOwner && options?.spycraft2LateRolls?.includes?.(combatant.id) && passed())
+      ui.notifications.info(
+        loc`${combatant.name} rolled after their Count passed: they take the next turn once the GC records it.`
+      );
     if (!isLeadGM()) return;
     combat.setupTurns?.();
     const index = combat.turns.findIndex(entry => entry.id === combatant.id);
@@ -106,6 +116,18 @@ export function installLateInitiative() {
     const own = combat.combatant;
     if (own?.isOwner)
       own.update({ "flags.spycraft2.lateHandoff": { late: redirect.late, round: combat.round } }).catch(() => null);
+  });
+  // A late roll made while no GC was connected is caught up when the lead GC joins: the flag the roll wrote says so.
+  Hooks.once("ready", async () => {
+    const combat = game.combat;
+    if (!combat?.started || !isLeadGM()) return;
+    combat.setupTurns?.();
+    let late = combat.flags?.spycraft2?.late ?? null;
+    const before = JSON.stringify(late);
+    for (const [index, entry] of (combat.turns ?? []).entries())
+      if (entry.flags?.spycraft2?.lateRoll === combat.round && index < combat.turn)
+        late = lateEntry(late, { round: combat.round, id: entry.id });
+    if (JSON.stringify(late) !== before) await combat.update({ "flags.spycraft2.late": late });
   });
   Hooks.on("updateCombatant", async (combatant, changed) => {
     const handoff = changed?.flags?.spycraft2?.lateHandoff;
