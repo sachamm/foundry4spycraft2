@@ -36,7 +36,7 @@
           aria-keyshortcuts="{{key}}"{{/if}}>{{localize "SPYCRAFT.Console.AttackWith" weapon=name}}{{#if facts}} <span
           class="gc-note">{{facts}}</span>{{/if}}{{#if errorLabel}} <span class="sc2-stamp">{{errorLabel}}</span>{{/if}}</button>{{#if
           recovery}}<button type="button" data-action="actingClearError" data-id="{{id}}" data-combatant="{{../id}}"
-          data-tooltip="{{errorReason}}">{{recovery}}</button>{{/if}}{{/each}}
+          {{#if recoveryOut}}aria-disabled="true" data-tooltip="{{recoveryOut}}"{{else}}data-tooltip="{{errorReason}}"{{/if}}>{{recovery}}</button>{{/if}}{{/each}}
         </p>{{/if}}
       {{!-- Damage waiting puts the card button first, in the DOM too, so Tab order matches what the GC sees. --}}
       <p class="controls">{{#if applyTarget}}<button type="button" class="gc-apply-first" data-action="cardNextStep"

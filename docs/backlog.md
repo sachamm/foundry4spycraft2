@@ -86,6 +86,19 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 | B-445 | P3 | Resource locks log a SocketError for an existing lock id in the GM console during an ordinary apply (FV36-04) |
 | B-446 | P3 | Wording: "1 action dice" left in other notices; one naming rule for a character across notices, dialogs and cards; a plain-language flat-footed and DR line (FV35-05, NP35-05, NP36-05) |
 
+## Open findings from the live UI/UX council, round 37
+
+Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats `DS37-` to `XP37-`, ChatGPT `D37-` to `U37-`).
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-447 | P2 | Roll the cover save inside the cover review dialog instead of sending the GC back to the card (DS37-01, XG35-04) |
+| B-448 | P2 | Mob advance waiting for members lives on one GC client; keep the round and member ids on the combat so a reload or a second GC keeps it (G37-01, B-422) |
+| B-449 | P2 | The card shortcut keeps a defender's presence from when the card was drawn, and a second press can revisit a step through the plain fallback; use one attempt check on every route (G37-03, G37-04) |
+| B-450 | P2 | Withdraw accepts a 0 or 1 ft. route beside a threatening opponent; ask whether the route clears the first square (N37-01) |
+| B-451 | P3 | After damage is applied the card headline still reads as damage to apply; a notice toast can cover Next turn; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
+| B-452 | P3 | The Gear step names no Caliber when it refuses a weapon; the item editor opens behind the sheet; a redrawn tooltip suppression can carry to the next row's identical control (NP37-01, NP37-02, D37-01, U37-02) |
+
 ## Parked findings from the 2026-11-28 review
 
 Bring a finding back into an implementation table when its stated condition is met.
