@@ -55,8 +55,22 @@ rollPipeline.register({
   chatControls: declaredDCControls,
   flags: ({ options }) => (options.declaredSkillDC ? { declaredSkillDC: options.declaredSkillDC } : {})
 });
-/** An activated critical failure can no longer be boosted (the same rule as an agent's boost). */
-export const gcBoostable = check =>
+/** Whether an attack's damage has started, so its result is fixed (the same test the boost itself makes). */
+function damageStarted(actor, message) {
+  if (!actor || !message) return false;
+  try {
+    assertDamageNotStarted(actor, message, { allowCover: true });
+    return false;
+  } catch {
+    return true;
+  }
+}
+/**
+ * An activated critical failure can no longer be boosted (the same rule as an agent's boost), nor an attack whose
+ * damage has started: the boost would be refused after its die was spent.
+ */
+export const gcBoostable = (check, actor = null, message = null) =>
+  !(check?.checkKind === "attack" && damageStarted(actor, message)) &&
   Number.isFinite(check?.rawTotal) &&
   check.actionDiceAllowed !== false &&
   (check.checkMethod ?? "roll") === "roll" &&
@@ -82,7 +96,7 @@ const npcOpen = ({ check, actor, user }) =>
  * breakdown only while its content is plain, so appending a line there would hide the dice.
  */
 export async function gcBoostCard(message, actor) {
-  if (!gcBoostable(message.flags?.spycraft2)) {
+  if (!gcBoostable(message.flags?.spycraft2, actor, message)) {
     ui.notifications.warn(loc`This card can no longer be boosted.`);
     return null;
   }
@@ -263,7 +277,7 @@ rollPipeline.register({
     } catch {
       /* an incomplete NPC profile rolls the basic die */
     }
-    const controls = gcBoostable(check)
+    const controls = gcBoostable(check, actor, message)
       ? [
           {
             label: loc`GC boost (+1d${die})`,

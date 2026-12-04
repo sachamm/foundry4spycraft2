@@ -20,7 +20,12 @@ import {
 } from "./gc/combat.mjs";
 
 /** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
-const gcStepsPressed = new WeakSet();
+const gcStepsPressed = new Set();
+/** A GC step by its card, the card's last change and the step's words: the same after a plain redraw of the card. */
+const gcStepKey = button => {
+  const message = cardMessage(button.closest?.("[data-message-id]") ?? button);
+  return [message?.id ?? "", message?._stats?.modifiedTime ?? "", button.textContent?.trim() ?? ""].join("|");
+};
 
 /** A button the keyboard may press: not spent, and not a request the GC has just declined. */
 // The GC's key also leaves a step that waits for a connected player's answer (their Defense) to a click.
@@ -264,10 +269,11 @@ export function pressNextStep(selector, { event } = {}) {
     const gcStep = newestChatButton(
       "button[data-gc-step]:not([disabled])",
       card =>
-        current(card) && ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(b))
+        current(card) &&
+        ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(gcStepKey(b)))
     );
     if (gcStep) {
-      gcStepsPressed.add(gcStep);
+      gcStepsPressed.add(gcStepKey(gcStep));
       const { label, who } = describePress(gcStep);
       ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
       showPressed(gcStep);
@@ -396,6 +402,14 @@ export function pressNextStep(selector, { event } = {}) {
   // A request a player has put to the GC goes at once too, the oldest first: Allow when it leads, else the keyboard
   // lands on the card for the GC to choose. A player's own card is never pressed for them from here.
   if (pressWaitingRequest()) return true;
+  // The turn's attack waits for a connected player's Defense: say so, rather than that nothing is waiting.
+  const waitsForPlayer = newestChatButton('button[data-player-first="true"]:not([disabled])');
+  if (waitsForPlayer) {
+    ui.notifications.info(
+      loc`Waiting for the target's player to check Defense. Click Resolve on the card to settle it without them.`
+    );
+    return true;
+  }
   const key = `${game.combat.id}:${acting.id}:${game.combat.round}`;
   if (fallbackArmed?.key !== key || Date.now() - fallbackArmed.at > FALLBACK_CONFIRM_MS) {
     fallbackArmed = { key, at: Date.now() };

@@ -537,6 +537,7 @@ function weaponButton(actor, item) {
     ...(error
       ? {
           errorLabel: error.label,
+          tip: error.reason,
           errorReason: error.reason,
           recovery: error.recovery,
           recoveryCost: error.cost ?? ""
