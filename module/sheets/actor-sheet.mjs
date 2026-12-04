@@ -3016,7 +3016,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     return this.actor.rollActionDie();
   }
   static #onAddLevel() {
-    return new SpycraftBrowser({ actor: this.actor, itemType: "class" }).render(true);
+    const browser = new SpycraftBrowser({ actor: this.actor, itemType: "class" });
+    browser._sc2OpenedAt = Date.now();
+    return browser.render(true);
   }
   /** Another level in a class the character already has, without opening the class browser. */
   static async #onAddLevelInClass(event, target) {
@@ -3493,7 +3495,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       itemDelete: SpycraftNpcSheet.#onItemDelete,
       // The Weapons heading's Browse and Add, as on the agent's Gear tab: a new NPC gets its gun from here.
       browse(event, target) {
-        return new SpycraftBrowser({ actor: this.actor, itemType: target.dataset.type }).render(true);
+        return Object.assign(new SpycraftBrowser({ actor: this.actor, itemType: target.dataset.type }), {
+          _sc2OpenedAt: Date.now()
+        }).render(true);
       },
       createItem(event, target) {
         const type = target.dataset.type;
