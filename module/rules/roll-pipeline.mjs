@@ -279,7 +279,9 @@ export class RollPipeline {
           ...(typeof control.key === "string" && control.key ? { key: control.key } : {}),
           // A reason the control is not legal now: it is shown disabled with that reason (style guide 8.6).
           ...(typeof control.disabled === "string" && control.disabled ? { disabled: control.disabled } : {}),
-          ...(["primary", "quiet"].includes(control.emphasis) ? { emphasis: control.emphasis } : {})
+          ...(["primary", "quiet"].includes(control.emphasis) ? { emphasis: control.emphasis } : {}),
+          // A step only the GC can take, whoever wrote the card: the GC's card shortcut takes it at once.
+          ...(control.gcStep === true ? { gcStep: true } : {})
         });
       }
     }

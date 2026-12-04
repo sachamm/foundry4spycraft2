@@ -267,6 +267,7 @@ test("flags merge, chat controls are collected and named checks are threaded thr
     flags: () => ({ shared: 1, one: true }),
     chatControls: () => [{ label: "One", run() {} }]
   });
+  pipeline.register({ id: "gcOnly", chatControls: () => [{ label: "GC step", gcStep: true, run() {} }] });
   pipeline.register({ id: "two", flags: () => ({ shared: 2 }), chatControls: () => null });
   pipeline.register({
     id: "adds",
@@ -275,8 +276,11 @@ test("flags merge, chat controls are collected and named checks are threaded thr
   });
   assert.deepEqual(pipeline.flags({}), { shared: 2, one: true });
   assert.deepEqual(
-    pipeline.chatControls({}).map(c => [c.id, c.label]),
-    [["one", "One"]]
+    pipeline.chatControls({}).map(c => [c.id, c.label, c.gcStep === true]),
+    [
+      ["one", "One", false],
+      ["gcOnly", "GC step", true]
+    ]
   );
   assert.deepEqual(pipeline.skillChecks({ checkKind: "skill", skillKey: "sneak" }, [{ id: "hide" }]), [
     { id: "hide" },

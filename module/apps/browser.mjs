@@ -726,6 +726,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender(context, options) {
     super._onRender(context, options);
+    // Just opened, or opened again from a sheet: it comes in front of that sheet, which its click may have raised,
+    // so the search that has the keyboard is the one on screen.
+    if (Date.now() - (this._sc2OpenedAt ?? 0) < 2000) {
+      this.bringToFront?.();
+      setTimeout(() => this.rendered && this.bringToFront?.(), 120);
+    }
     if (context.rows)
       announce(context.rows.length === 1 ? loc`1 result.` : loc`${context.rows.length} results.`, {
         key: `browser:${this.id}:${JSON.stringify(this.filters)}:${context.rows.length}`

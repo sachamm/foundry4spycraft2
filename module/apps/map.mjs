@@ -116,7 +116,9 @@ export function besideOpponent(actor) {
         !token.document.hidden &&
         token.document.disposition * own.document.disposition < 0 &&
         !tokenUnable(token) &&
-        adjacent(box, boxOf(token))
+        adjacent(box, boxOf(token)) &&
+        // A wall between the two stops the threat, as it stops the move.
+        !wallBetween(boxCentre(box), boxCentre(boxOf(token)), "move")
     );
   } catch {
     return false;
@@ -185,6 +187,9 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     targetActorUuid: target.actor?.uuid ?? "",
     distanceFeet: distance,
     melee,
+    // CQB Basics waives the penalty for shooting out of melee, CQB Mastery the one for shooting into it (pp.180–181).
+    cqbBasics: actor?.system?.activeFeatNames?.includes?.("CQB Basics") === true,
+    cqbMastery: actor?.system?.activeFeatNames?.includes?.("CQB Mastery") === true,
     ...(melee ? { reachFeet, withinReach: withinReach(a, t, reachFeet) } : {}),
     adjacent: isAdjacent,
     // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
@@ -290,6 +295,23 @@ const COVER_LABEL = {
   total: () => loc`total cover from walls (+8 Defense, and the attack must get through it)`
 };
 
+/** The shooting-around-melee parts of the map line, with the penalty the roll will apply. */
+function meleeShotNotes(m) {
+  if (m.melee) return [];
+  const penalty = count =>
+    count
+      ? loc`−${4 * count} attack, +${2 * count} error range on a ranged attack`
+      : loc`no penalty with your CQB feats`;
+  const out = m.engaged && !m.cqbBasics ? 1 : 0,
+    into = m.targetEngaged && !m.cqbMastery ? 1 : 0;
+  if (m.engaged && m.targetEngaged && m.adjacent && m.targetOpponent !== false)
+    return [loc`you and ${m.targetName} are in melee with each other (${penalty(out + into)})`];
+  return [
+    ...(m.engaged ? [loc`you are in melee (${penalty(out)})`] : []),
+    ...(m.targetEngaged ? [loc`${m.targetName} is in melee (${penalty(into)})`] : [])
+  ];
+}
+
 /** One line saying what was measured. */
 export function measurementLine(m) {
   return [
@@ -299,15 +321,9 @@ export function measurementLine(m) {
     COVER_LABEL[m.coverId](),
     ...(m.melee ? [m.withinReach ? loc`within Reach ${m.reachFeet} ft.` : loc`beyond Reach ${m.reachFeet} ft.`] : []),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
-    // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
-    ...(!m.melee && m.engaged && m.targetEngaged && m.adjacent && m.targetOpponent !== false
-      ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
-      : !m.melee && m.engaged
-        ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
-        : []),
-    ...(!m.melee && m.targetEngaged && (!m.adjacent || m.targetOpponent === false)
-      ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
-      : []),
+    // Shooting the opponent one is in melee with takes both (p.328). The figures are the ones the roll will apply,
+    // with the CQB feats' waivers taken off.
+    ...meleeShotNotes(m),
     ...(m.inLine?.length
       ? [loc`in the line of fire: ${m.inLine.join(", ")} (the GC rules on cover from characters)`]
       : [])
@@ -339,8 +355,11 @@ export function applyMeasurement(element, m) {
   ]) {
     const box = field(name);
     if (!box || (box.checked && box.dataset?.sc2Measured !== "true")) continue;
+    const changed = box.checked !== on;
     box.checked = on;
     if (box.dataset) box.dataset.sc2Measured = on ? "true" : "";
+    // Counts and summaries listening on the form update as they would for a tick made by hand.
+    if (changed) box.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
   const reach = field("reachAdjacency");
   // Like the distance, an adjacency the map filled in follows the target; one chosen by hand stays.

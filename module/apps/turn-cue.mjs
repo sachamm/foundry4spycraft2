@@ -75,5 +75,10 @@ export function installTurnCue() {
     default: true
   });
   Hooks.on("updateCombat", announceTurn);
+  // Joining or reloading during one's own turn gets the cue too: no combat update will bring it.
+  Hooks.once("ready", () => {
+    const combat = game.combat;
+    if (combat?.started) announceTurn(combat, { turn: combat.turn });
+  });
   Hooks.on("updateCombatant", announceInitiativeAction);
 }

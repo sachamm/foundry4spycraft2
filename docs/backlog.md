@@ -55,6 +55,21 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 | B-428 | P3 | Layout: Gear and Skills tables wider than their column; Next step button height and alignment change with its text; stress figure split from its threshold; GC Console pinned left at 1600x900 (DS31-10, DS27-04, DS33-06, DS33-08, DS33-12) |
 | B-429 | P3 | The shortcut's damage fallback reads each chat view separately; the critical card stays locked when Roll damage throws; Ask GC to activate a critical gives no confirmation and names the wrong actor in its record (G34-02, XP34-01, XP34-07) |
 
+## Open findings from the live UI/UX council, round 35
+
+Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats `DS35-` to `XP35-`, ChatGPT `D35-` to `U35-`).
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-430 | P1 | A reeling character shows no status on the banner, tracker or Defense; check against pp.342 and 356 whether a reeling character who has not acted is flat-footed, and have Check Defense read it (XP35-01) |
+| B-431 | P2 | A declined critical miss leaves its card on Working and keeps it in the shortcut queue; a jammed weapon still opens its ranged dialog (XG34-06, XG31-01, E35-01, B-417) |
+| B-432 | P2 | The Wealth table loses scroll and focus on Tab and a point lands in the wrong column; weapons above the Caliber allowance are not marked in the browser and the overspend does not name Caliber (NP35-01, NP34-03, NP35-03) |
+| B-433 | P2 | The Defense record names the attacker, not the defending character; the public Defense line with no GC online is spoken by the attacker (NP35-06, UX35-05, XG35-03) |
+| B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; enemies are not listed nearest first; Remove weapon sits inside a closed fold; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, NP26-08, NP35-04, XP35-02) |
+| B-435 | P3 | Spoken cues: the attack line does not say error or threat; the Error tooltip is not reachable by keyboard; with no GC online the Defense outcome is not spoken; arrow keys do not move through browser results (UX35-02, UX35-03, UX35-04, UX35-09, D35-01) |
+| B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays; Check Defense does not tick attacker adjacent from the map (XP35-03, XP35-06, XP35-05) |
+| B-437 | P3 | Delayed focus repair can pull focus back from a second sheet the user chose (U35-01, B-424) |
+
 ## Parked findings from the 2026-11-28 review
 
 Bring a finding back into an implementation table when its stated condition is met.

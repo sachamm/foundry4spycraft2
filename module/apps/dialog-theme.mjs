@@ -255,6 +255,10 @@ export function trustConfirmations(element, { asGC = false } = {}) {
 
 export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", themeSystemDialog);
+  // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
+  });
   Hooks.on("closeDialogV2", recordAgreementsOnClose);
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   globalThis.document?.addEventListener?.(
