@@ -435,7 +435,13 @@ export function pressNextStep(selector, { event } = {}) {
   const actingCards = chatRoots()
     .flatMap(root => [...(root.querySelectorAll?.("[data-message-id]") ?? [])])
     .filter(
-      card => actingSpeaker(cardMessage(card)?.speaker) && (Number(cardMessage(card)?.timestamp) || 0) >= fightStart
+      card =>
+        actingSpeaker(cardMessage(card)?.speaker) &&
+        (Number(cardMessage(card)?.timestamp) || 0) >= fightStart &&
+        // A receipt posted after the attack (a boost, a Count change) is a record, not the attack.
+        !["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote", "tableAgreement", "saveApplied"].some(
+          key => cardMessage(card)?.flags?.spycraft2?.[key]
+        )
     )
     .sort((a, b) => (Number(cardMessage(a)?.timestamp) || 0) - (Number(cardMessage(b)?.timestamp) || 0));
   const newestActing = actingCards.at(-1);
