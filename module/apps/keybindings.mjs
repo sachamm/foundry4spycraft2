@@ -584,14 +584,24 @@ export function boostRefusal(root, selector = 'button[data-roll-key="gcBoost"]',
       ? loc`The card under the pointer cannot be boosted: ${reason}`
       : loc`The card under the pointer cannot be boosted now.`;
   }
-  return loc`None of your cards can be boosted now. Point at a card to boost that one.`;
+  return globalThis.game?.combat?.started
+    ? loc`Nothing to boost on the acting combatant's cards. Point at a card to boost that one.`
+    : loc`None of your cards can be boosted now. Point at a card to boost that one.`;
 }
 
 function gcBoostShortcut() {
   const messages = game.messages,
+    acting = game.combat?.started ? game.combat.combatant : null,
     mine = id => {
-      const author = messages?.get(id)?.author;
-      return (author?.id ?? author) === game.user.id;
+      const message = messages?.get(id),
+        author = message?.author;
+      if ((author?.id ?? author) !== game.user.id) return false;
+      // In a fight, with no card pointed at, only the acting combatant's own cards: an earlier NPC's card is not
+      // boosted in its place.
+      if (!acting) return true;
+      const speaker = message?.speaker ?? {},
+        tokenId = acting.tokenId ?? acting.token?.id;
+      return (tokenId && speaker.token === tokenId) || (!speaker.token && speaker.actor === acting.actor?.id);
     };
   const button = boostCardButton(document.querySelector("#chat") ?? document, mine, undefined, document);
   if (!button) {
@@ -606,7 +616,7 @@ function gcBoostShortcut() {
   if (boostArmed?.button !== button || now > boostArmed.until) {
     boostArmed = { button, until: now + BOOST_CONFIRM_MS };
     showPressed(button);
-    ui.notifications.info(loc`GC boost on ${who}? Press the key again to spend the die.`);
+    ui.notifications.info(loc`GC boost on ${who}? Press the key again within 3 seconds to spend the die.`);
     return true;
   }
   boostArmed = null;

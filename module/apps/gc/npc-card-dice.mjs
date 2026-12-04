@@ -312,6 +312,8 @@ rollPipeline.register({
           placement: "card",
           // Before its damage, an attack's threat is the card's next step, since rolling damage first gives it up.
           ...(!refusal && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
+          // A GC step: once the key has opened it and the GC let it be, the next press moves on to Roll damage.
+          gcStep: true,
           ...(refusal ? { disabled: refusal } : {}),
           run: () => gcActivateThreat(message, actor)
         });
