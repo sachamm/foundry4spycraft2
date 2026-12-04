@@ -49,7 +49,9 @@ export function countRequestReason(message, actor, flag) {
   if (expired) return expired;
   const pending = queuedRequests(actor)[pendingKey(message, flag)];
   if (pending?.state === "waiting")
-    return loc`Queued for the GC. This request survives a reload and will be reviewed when a GC is connected.`;
+    return globalThis.game?.users?.activeGM
+      ? loc`Waiting on the GC's review. The request is kept on the character, so a reload does not lose it.`
+      : loc`Queued for the GC. This request survives a reload and will be reviewed when a GC is connected.`;
   return pending?.state === "expired" ? pending.reason : "";
 }
 export const countRequest = (message, actor, flag) => queuedRequests(actor)[pendingKey(message, flag)];
@@ -82,7 +84,9 @@ async function queueCountRequest(message, actor, amount, flag, label) {
   });
   if (result)
     globalThis.ui?.notifications?.info?.(
-      loc`Count change queued for the GC; it will be reviewed when a GC is connected.`
+      globalThis.game?.users?.activeGM
+        ? loc`Count change sent to the GC for review.`
+        : loc`Count change queued for the GC; it will be reviewed when a GC is connected.`
     );
   return result;
 }
