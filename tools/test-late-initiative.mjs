@@ -33,5 +33,7 @@ test("a late roll is read from the update's options, so the lead GC sees one a p
   const combatant = { id: "c1", parent: { started: true } };
   assert.equal(rolledLate(combatant, { spycraft2LateRolls: ["c1"] }), true);
   assert.equal(rolledLate(combatant, {}), false);
+  // A player's roll reaches the GC's client as data: the flag the rolling client wrote, not its options.
+  assert.equal(rolledLate(combatant, {}, { initiative: 7, flags: { spycraft2: { lateRoll: 1 } } }), true);
   assert.equal(rolledLate({ ...combatant, parent: { started: false } }, { spycraft2LateRolls: ["c1"] }), false);
 });

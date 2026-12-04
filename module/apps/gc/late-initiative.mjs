@@ -48,20 +48,27 @@ export function lateEntry(late, { round, id }) {
   return same.ids.includes(id) ? same : { ...same, ids: [...same.ids, id] };
 }
 
-/** Whether this update gave a first Initiative to the combatant after the fight began (read from its options). */
-export const rolledLate = (combatant, options) =>
-  (options?.spycraft2LateRolls ?? []).includes(combatant.id) && !!combatant.parent?.started;
+/**
+ * Whether this update gave a first Initiative to the combatant after the fight began. Read from the update's own data
+ * (a flag the rolling client writes with the Count), which every client receives; custom update options may not
+ * reach the GC's client when a player rolls.
+ */
+export const rolledLate = (combatant, options, changed = {}) =>
+  !!combatant.parent?.started &&
+  (Number.isFinite(changed?.flags?.spycraft2?.lateRoll) || (options?.spycraft2LateRolls ?? []).includes(combatant.id));
 
 export function installLateInitiative() {
-  // Only the client that rolls sees the Count before it was set, and only the lead GC records the late turn. The ids
-  // travel in the update's options, which every client receives with the update.
+  // Only the client that rolls sees the Count before it was set, and only the lead GC records the late turn. The
+  // rolling client marks the update itself, so the GC's client reads it from the changed data.
   Hooks.on("preUpdateCombatant", (combatant, changed, options) => {
-    if (combatant.initiative === null && Number.isFinite(changed?.initiative) && combatant.parent?.started)
+    if (combatant.initiative === null && Number.isFinite(changed?.initiative) && combatant.parent?.started) {
       options.spycraft2LateRolls = [...(options.spycraft2LateRolls ?? []), combatant.id];
+      foundry.utils.setProperty(changed, "flags.spycraft2.lateRoll", combatant.parent.round);
+    }
   });
-  Hooks.on("updateCombatant", async (combatant, _changed, options) => {
+  Hooks.on("updateCombatant", async (combatant, changed, options) => {
     const combat = combatant.parent;
-    if (!rolledLate(combatant, options)) return;
+    if (!rolledLate(combatant, options, changed)) return;
     if (!isLeadGM()) return;
     combat.setupTurns?.();
     const index = combat.turns.findIndex(entry => entry.id === combatant.id);
