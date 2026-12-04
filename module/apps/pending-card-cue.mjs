@@ -34,9 +34,15 @@ export function startupPendingCardNotice(messages, { user, primaryStep } = {}) {
   for (const { message, label } of waiting) announced.add(`${message.id}:${label}`);
   const next = waiting[0];
   noteAnnouncedCard(next.message.id);
-  return waiting.length === 1
-    ? loc`A card is waiting for you: ${next.label}. Open Chat to continue.`
-    : loc`${waiting.length} cards are waiting for you. Latest: ${next.label}. Open Chat to review them.`;
+  // Worded like the cue after a roll: the key first, when there is one.
+  const key = shortcutLabel("cardPrimary");
+  if (waiting.length === 1)
+    return key
+      ? loc`A card is waiting for you: ${next.label}. Press ${key}, or find it in the Chat tab.`
+      : loc`A card is waiting for you: ${next.label}. Find it in the Chat tab.`;
+  return key
+    ? loc`${waiting.length} cards are waiting for you. Latest: ${next.label}. Press ${key}, or find them in the Chat tab.`
+    : loc`${waiting.length} cards are waiting for you. Latest: ${next.label}. Find them in the Chat tab.`;
 }
 
 /** Whether the chat log can be seen now: the sidebar's Chat tab is open, or the log is in its own window. */

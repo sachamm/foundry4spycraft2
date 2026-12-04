@@ -43,6 +43,16 @@ export function newestCardButton(root, selector, keep = () => true) {
   for (const card of cards.reverse()) {
     const button = [...card.querySelectorAll(selector)].find(pressable);
     if (button) return button;
+    // The card's lead was a GC step the key opened and the GC let be (an unpaid threat): Roll damage takes the key,
+    // so the card does not stall with no step.
+    const passed = [...card.querySelectorAll(selector)].find(
+      b => b.dataset?.gcStep === "true" && !b.disabled && gcStepsPressed.has(gcStepKey(b))
+    );
+    if (passed) {
+      // Roll damage only: it asks before giving the threat up, where another control (a paid decline) would not.
+      const next = [...card.querySelectorAll('button[data-roll-key="rollDamage"]')].find(pressable);
+      if (next) return next;
+    }
   }
   return null;
 }
@@ -190,10 +200,12 @@ function pressWaitingRequest() {
     );
   };
   for (const card of chatCards().filter(unapplied)) {
+    // Pressed once and left (the GC closed its dialog): the next press moves on to the turn's own steps.
     const step = [...card.querySelectorAll("button.sc2-primary-action[data-roll-control]")].find(
-      button => !button.disabled
+      button => pressable(button) && !gcStepsPressed.has(gcStepKey(button))
     );
     if (!step) continue;
+    gcStepsPressed.add(gcStepKey(step));
     const { label, who } = describePress(step);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
     showPressed(step);
@@ -429,14 +441,21 @@ export function pressNextStep(selector, { event } = {}) {
     !!speaker &&
     ((actingTokenId && speaker.token === actingTokenId) || (!speaker.token && speaker.actor === actingActorId));
   // Read straight from the cards: a player-first button is never pressable for the GC, so the pressable lookup misses it.
-  const waitsForPlayer = chatRoots().some(root =>
-    [...(root.querySelectorAll?.("[data-message-id]") ?? [])].some(
+  // Only the acting token's newest card in this fight counts: an older attack left open does not hold up a fresh one.
+  const actingCards = chatRoots()
+    .flatMap(root => [...(root.querySelectorAll?.("[data-message-id]") ?? [])])
+    .filter(
       card =>
         actingSpeaker(cardMessage(card)?.speaker) &&
         (Number(cardMessage(card)?.timestamp) || 0) >= fightStart &&
-        card.querySelector?.('button[data-player-first="true"]:not([disabled])')
+        // A receipt posted after the attack (a boost, a Count change) is a record, not the attack.
+        !["countShiftReceipt", "boostReceipt", "aimReceipt", "postureNote", "tableAgreement", "saveApplied"].some(
+          key => cardMessage(card)?.flags?.spycraft2?.[key]
+        )
     )
-  );
+    .sort((a, b) => (Number(cardMessage(a)?.timestamp) || 0) - (Number(cardMessage(b)?.timestamp) || 0));
+  const newestActing = actingCards.at(-1);
+  const waitsForPlayer = !!newestActing?.querySelector?.('button[data-player-first="true"]:not([disabled])');
   if (waitsForPlayer) {
     ui.notifications.info(
       loc`Waiting for the target's player to check Defense. Click Resolve on the card to settle it without them.`
@@ -582,14 +601,24 @@ export function boostRefusal(root, selector = 'button[data-roll-key="gcBoost"]',
       ? loc`The card under the pointer cannot be boosted: ${reason}`
       : loc`The card under the pointer cannot be boosted now.`;
   }
-  return loc`None of your cards can be boosted now. Point at a card to boost that one.`;
+  return globalThis.game?.combat?.started
+    ? loc`Nothing to boost on the acting combatant's cards. Point at a card to boost that one.`
+    : loc`None of your cards can be boosted now. Point at a card to boost that one.`;
 }
 
 function gcBoostShortcut() {
   const messages = game.messages,
+    acting = game.combat?.started ? game.combat.combatant : null,
     mine = id => {
-      const author = messages?.get(id)?.author;
-      return (author?.id ?? author) === game.user.id;
+      const message = messages?.get(id),
+        author = message?.author;
+      if ((author?.id ?? author) !== game.user.id) return false;
+      // In a fight, with no card pointed at, only the acting combatant's own cards: an earlier NPC's card is not
+      // boosted in its place.
+      if (!acting) return true;
+      const speaker = message?.speaker ?? {},
+        tokenId = acting.tokenId ?? acting.token?.id;
+      return (tokenId && speaker.token === tokenId) || (!speaker.token && speaker.actor === acting.actor?.id);
     };
   const button = boostCardButton(document.querySelector("#chat") ?? document, mine, undefined, document);
   if (!button) {
@@ -604,7 +633,7 @@ function gcBoostShortcut() {
   if (boostArmed?.button !== button || now > boostArmed.until) {
     boostArmed = { button, until: now + BOOST_CONFIRM_MS };
     showPressed(button);
-    ui.notifications.info(loc`GC boost on ${who}? Press the key again to spend the die.`);
+    ui.notifications.info(loc`GC boost on ${who}? Press the key again within 3 seconds to spend the die.`);
     return true;
   }
   boostArmed = null;
@@ -805,6 +834,11 @@ export function releaseFocusAfterClick(event, active = globalThis.document?.acti
 }
 export function installShortcutFocusRelease() {
   document.addEventListener("click", event => setTimeout(() => releaseFocusAfterClick(event), 0));
+  // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
+  // key again: only a step left on an unchanged card is passed over.
+  globalThis.Hooks?.on?.("updateChatMessage", message => {
+    for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
+  });
 }
 
 /** [id, name, hint, default keys, GC only, handler] */

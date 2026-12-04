@@ -385,20 +385,25 @@ export function turnCostReason(actor, need) {
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid !== actor.uuid) return "";
   return halfActionsLeft(combat.combatant) < need ? (TURN_COSTS.find(([, n]) => n === need)?.[2]() ?? "") : "";
 }
+/** Why a weapon's recovery (Clear jam, Pick up weapon) cannot be paid now, naming the recovery, or "". */
+function recoveryReason(actor, state) {
+  if (!state?.cost) return "";
+  const need = state.cost === "full" ? 2 : 1;
+  // The refusal names the recovery itself, not another action that happens to cost the same.
+  return (
+    offTurnReloadReason(actor, state.recovery) ||
+    (turnCostReason(actor, need)
+      ? need === 2
+        ? loc`${state.recovery} takes a full action, and less is left this turn.`
+        : loc`No half actions left this turn to ${state.recovery.toLocaleLowerCase()}.`
+      : "")
+  );
+}
 async function clearErrorFromRow(event, target) {
   const item = this._item(target),
     state = weaponErrorState(item?.system);
   if (!state) return null;
-  const need = state.cost === "full" ? 2 : 1;
-  // The refusal names the recovery itself, not another action that happens to cost the same.
-  const reason =
-    state.cost &&
-    (offTurnReloadReason(this.actor) ||
-      (turnCostReason(this.actor, need)
-        ? need === 2
-          ? loc`${state.recovery} takes a full action, and less is left this turn.`
-          : loc`No half actions left this turn to ${state.recovery.toLocaleLowerCase()}.`
-        : ""));
+  const reason = recoveryReason(this.actor, state);
   if (reason) return refuse(reason);
   return clearWeaponError(item);
 }
@@ -414,7 +419,7 @@ export function postureReason(actor) {
  * Why a player cannot reload now: off their own turn a Reload spends no time anyone tracks, so it waits for their turn
  * unless they readied an action. The GC reloads at any time. "" when it may go ahead.
  */
-export function offTurnReloadReason(actor) {
+export function offTurnReloadReason(actor, step = "") {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return "";
   const own = combat.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
@@ -428,6 +433,11 @@ export function offTurnReloadReason(actor) {
     triggered.turn === combat.turn
   )
     return "";
+  // Another step taken like a Reload (Clear jam) is named in the refusal instead.
+  if (step)
+    return own?.flags?.spycraft2?.readied
+      ? loc`Your readied action has not been triggered yet: the GC triggers it, then ${step} is open.`
+      : loc`${step} on your own turn, or ready an action for it.`;
   return own?.flags?.spycraft2?.readied
     ? loc`Your readied action has not been triggered yet: the GC triggers it, then Reload is open.`
     : loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
@@ -489,6 +499,15 @@ function nameRemoveButtons(root) {
 }
 function markTurnCosts(root, actor) {
   markOffTurn(root, actor);
+  // A weapon recovery's cost depends on the weapon's state, so each button is read from its own row.
+  for (const button of root?.querySelectorAll?.('[data-action="clearWeaponError"]') ?? []) {
+    const id = button.closest?.("[data-item-id]")?.dataset.itemId;
+    const short = recoveryReason(actor, weaponErrorState(actor.items?.get?.(id)?.system));
+    if (!short || button.getAttribute("aria-disabled") === "true") continue;
+    button.setAttribute("aria-disabled", "true");
+    button.setAttribute("aria-description", short);
+    button.dataset.tooltip = short;
+  }
   for (const [selector, need, reason] of TURN_COSTS) {
     const short = selector.includes("prone")
       ? postureReason(actor)
