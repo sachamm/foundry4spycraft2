@@ -431,14 +431,15 @@ export function pressNextStep(selector, { event } = {}) {
     !!speaker &&
     ((actingTokenId && speaker.token === actingTokenId) || (!speaker.token && speaker.actor === actingActorId));
   // Read straight from the cards: a player-first button is never pressable for the GC, so the pressable lookup misses it.
-  const waitsForPlayer = chatRoots().some(root =>
-    [...(root.querySelectorAll?.("[data-message-id]") ?? [])].some(
-      card =>
-        actingSpeaker(cardMessage(card)?.speaker) &&
-        (Number(cardMessage(card)?.timestamp) || 0) >= fightStart &&
-        card.querySelector?.('button[data-player-first="true"]:not([disabled])')
+  // Only the acting token's newest card in this fight counts: an older attack left open does not hold up a fresh one.
+  const actingCards = chatRoots()
+    .flatMap(root => [...(root.querySelectorAll?.("[data-message-id]") ?? [])])
+    .filter(
+      card => actingSpeaker(cardMessage(card)?.speaker) && (Number(cardMessage(card)?.timestamp) || 0) >= fightStart
     )
-  );
+    .sort((a, b) => (Number(cardMessage(a)?.timestamp) || 0) - (Number(cardMessage(b)?.timestamp) || 0));
+  const newestActing = actingCards.at(-1);
+  const waitsForPlayer = !!newestActing?.querySelector?.('button[data-player-first="true"]:not([disabled])');
   if (waitsForPlayer) {
     ui.notifications.info(
       loc`Waiting for the target's player to check Defense. Click Resolve on the card to settle it without them.`

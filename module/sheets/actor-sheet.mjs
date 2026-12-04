@@ -391,7 +391,7 @@ function recoveryReason(actor, state) {
   const need = state.cost === "full" ? 2 : 1;
   // The refusal names the recovery itself, not another action that happens to cost the same.
   return (
-    offTurnReloadReason(actor) ||
+    offTurnReloadReason(actor, state.recovery) ||
     (turnCostReason(actor, need)
       ? need === 2
         ? loc`${state.recovery} takes a full action, and less is left this turn.`
@@ -419,7 +419,7 @@ export function postureReason(actor) {
  * Why a player cannot reload now: off their own turn a Reload spends no time anyone tracks, so it waits for their turn
  * unless they readied an action. The GC reloads at any time. "" when it may go ahead.
  */
-export function offTurnReloadReason(actor) {
+export function offTurnReloadReason(actor, step = "") {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return "";
   const own = combat.combatants?.find?.(c => c.actor?.uuid === actor.uuid);
@@ -433,6 +433,11 @@ export function offTurnReloadReason(actor) {
     triggered.turn === combat.turn
   )
     return "";
+  // Another step taken like a Reload (Clear jam) is named in the refusal instead.
+  if (step)
+    return own?.flags?.spycraft2?.readied
+      ? loc`Your readied action has not been triggered yet: the GC triggers it, then ${step} is open.`
+      : loc`${step} on your own turn, or ready an action for it.`;
   return own?.flags?.spycraft2?.readied
     ? loc`Your readied action has not been triggered yet: the GC triggers it, then Reload is open.`
     : loc`Reload on your own turn, or ready an action for it; the GC can reload at any time.`;
