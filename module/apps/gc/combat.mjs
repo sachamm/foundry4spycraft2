@@ -1109,6 +1109,8 @@ function skipsDefeated() {
   }
 }
 
+/** The late-turn record as it stood before a Delay handed the turn to an owed late roller, by combat. */
+const lateBeforeDelay = new Map();
 /** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
 const handOvers = new Map();
 export async function holdHandOver(combat) {
@@ -1130,6 +1132,11 @@ export async function holdHandOver(combat) {
 export async function restoreActingTurn(combat, combatantId) {
   if (!combat?.started || !combatantId) return null;
   handOvers.delete(combat.id);
+  // A Delay that handed the turn to a late roller took their owed turn off the record: it goes back with the Undo.
+  const kept = lateBeforeDelay.get(combat.id);
+  lateBeforeDelay.delete(combat.id);
+  if (kept?.delayer === combatantId && kept.round === combat.round)
+    await combat.update({ "flags.spycraft2.late": kept.late });
   actingIn.set(combat.id, combatantId);
   combat.setupTurns?.();
   const index = combat.turns?.findIndex?.(entry => entry.id === combatantId) ?? -1;
@@ -1170,6 +1177,8 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
         : null;
     if (owed && !owed.round && combat.turns?.[owed.turn] && owed.turn !== order.indexOf(next.id)) {
       next = combat.turns[owed.turn];
+      // Kept so an Undo of this Delay gives the late roller their owed turn back.
+      lateBeforeDelay.set(combat.id, { delayer, round: combat.round, late: combat.flags?.spycraft2?.late ?? null });
       await combat.update({ "flags.spycraft2.late": owed.late ?? null });
     }
     // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
