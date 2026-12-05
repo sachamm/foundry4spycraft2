@@ -3075,3 +3075,39 @@ test("a Delay Undo is refused after the handed-on turn acts or moves", async () 
     game.combats = previous;
   }
 });
+
+test("Reeling is visible and its lost actions preserve pre-action flat-footedness", async () => {
+  const { actorConditionContext } = await import("../module/rules/condition-context.mjs");
+  const { conditionContextFromStatuses } = await import("../module/rules/npc-conditions.mjs");
+  const { conditionStamps } = await import("../module/sheets/agent-ux.mjs");
+  const actor = makeActor("reeling-guard", "npc", npcSystem(), { statuses: new Set(["reeling", "flat-footed"]) });
+  const fight = makeCombat([["reeling-row", actor, 15, false]]),
+    entry = fight.combatant;
+  assert.equal(actorConditionContext(actor).reeling, true);
+  assert.equal(conditionContextFromStatuses(actor.statuses).reeling, true);
+  assert.ok(combat.trackerRowStates(actor).includes("reeling"));
+  assert.equal(
+    conditionStamps({ conditionContext: actorConditionContext(actor) }).find(stamp => stamp.label === "Reeling")
+      .condition,
+    "reeling"
+  );
+  actor.effects = [
+    {
+      id: "reel",
+      statuses: new Set(["reeling"]),
+      changes: [],
+      toObject: () => ({ _id: "reel", statuses: ["reeling"], changes: [] }),
+      async delete() {
+        actor.effects = [];
+        actor.statuses.delete("reeling");
+      }
+    }
+  ];
+  actor.deleteEmbeddedDocuments = async (_kind, ids) => {
+    for (const id of ids) await actor.effects.find(effect => effect.id === id)?.delete();
+  };
+  await combat.turnStart(fight, entry);
+  assert.equal(entry.flags.spycraft2.actions.used, 2);
+  assert.equal(actor.statuses.has("reeling"), false);
+  assert.equal(actor.statuses.has("flat-footed"), true);
+});

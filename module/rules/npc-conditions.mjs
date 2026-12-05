@@ -38,6 +38,7 @@ export function conditionNpcProfile(result, conditionContext = {}) {
 export const CONDITION_STATUSES = Object.freeze({
   nauseated: ["nauseated"],
   dazed: ["dazed"],
+  reeling: ["reeling"],
   stunned: ["stunned", "stun"],
   dead: ["dead"],
   paralyzed: ["paralyzed", "paralysis"],

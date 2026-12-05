@@ -351,6 +351,7 @@ export function activeConditionLabels(system = {}) {
 
 // What each condition changes, in our own words. Only effects this system applies itself are stated.
 const CONDITION_NOTES = {
+  reeling: () => loc`Lose your next 2 half actions. Being unable to act does not clear flat-footedness.`,
   "flat-footed": () => loc`Caught before acting: no Dexterity or dodge bonus to Defense until you act or are hit.`,
   vulnerable: () => loc`Defense loses its Dexterity and dodge bonuses while this lasts.`,
   helpless: () => loc`Cannot defend: Defense loses its Dexterity and dodge bonuses while this lasts.`,
@@ -358,6 +359,7 @@ const CONDITION_NOTES = {
   sickened: () => loc`A penalty on your rolls while this lasts; the roll's breakdown shows it.`
 };
 const CONDITION_KINDS = {
+  Reeling: "reeling",
   "Flat Footed": "flat-footed",
   Vulnerable: "vulnerable",
   Blinded: "vulnerable",
