@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Career levels, vitality, granted feats and prerequisite checks. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -559,7 +560,7 @@ export const ActorProgression = Base =>
       if (sys.progression.length >= 1 && Number.isFinite(sys.xpNext) && (Number(sys.xp) || 0) < sys.xpNext) {
         const early = await systemDialog.confirm({
           window: { title: loc`Add Career Level ${sys.progression.length + 1}?` },
-          content: `<p>${loc`Career Level ${sys.progression.length + 1} needs ${sys.xpNext} XP; ${esc(this.name)} has ${Number(sys.xp) || 0}. Add the level anyway only if the GC grants it.`}</p>`,
+          content: `<p>${loc`Career Level ${sys.progression.length + 1} needs ${sys.xpNext} XP; ${esc(characterName(this))} has ${Number(sys.xp) || 0}. Add the level anyway only if the GC grants it.`}</p>`,
           yes: { label: loc`Add the level` },
           no: { label: loc`Cancel`, default: true }
         });

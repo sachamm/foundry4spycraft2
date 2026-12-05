@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { isLeadGM } from "../../writers.mjs";
 /**
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
@@ -737,7 +738,7 @@ export function hoverCombatant(combat, id, on) {
 /** Attack with one of the acting character's weapons: straight to hit or miss with one target, else the dialog. */
 export async function attackWith(actor, itemId, event = null, combatant = null) {
   if (combatant?.isDefeated || actorUnableToAct(actor))
-    return refuse(loc`${actor.name} cannot attack while down. Pass the turn or remove the condition first.`);
+    return refuse(loc`${characterName(actor)} cannot attack while down. Pass the turn or remove the condition first.`);
   const item = actor?.items?.get(itemId);
   if (!item) return refuse(loc`That weapon is no longer on the sheet.`);
   // Range and flanking are measured from the selected token: with several tokens of one actor, the acting one.
@@ -884,7 +885,9 @@ export async function finishMobAction(combatant, message) {
   try {
     await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
   } catch (error) {
-    globalThis.ui?.notifications?.warn?.(loc`${actor.name} acted; flat-footed needs GC review: ${error.message}`);
+    globalThis.ui?.notifications?.warn?.(
+      loc`${characterName(actor)} acted; flat-footed needs GC review: ${error.message}`
+    );
   }
 }
 

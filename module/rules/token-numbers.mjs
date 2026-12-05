@@ -72,6 +72,17 @@ export function numberedName(name, thing) {
   return number ? `${name} ${number}` : name;
 }
 
+/** One character label for notices, dialogs and cards, including before the canvas finishes reloading. */
+export function characterName(actor) {
+  if (!actor) return "";
+  const scene = globalThis.canvas?.scene ?? globalThis.game?.scenes?.viewed ?? globalThis.game?.scenes?.active;
+  const token =
+    actor.token ??
+    actor.getActiveTokens?.()?.[0]?.document ??
+    scene?.tokens?.find?.(row => actor.id && row.actorId === actor.id);
+  return token ? numberedName(token.name || actor.name || "", token) : actor.name || "";
+}
+
 /** A combatant's name as the table sees it in every list and card: with its token number when the name is shared. */
 export function combatantName(combatant) {
   return numberedName(combatant?.name ?? "", combatant?.token ?? combatant);

@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /**
  * Ask players for a skill check from the GC side (B-125). The GC picks the agents and the skill; the chat card that
  * follows carries a roll button for each agent, shown to whoever owns that agent, which opens the agent's ordinary
@@ -49,7 +50,7 @@ export function requestButtons(request, actorFor) {
   return (request?.actorUuids ?? [])
     .map(uuid => actorFor(uuid))
     .filter(actor => actor?.isOwner && actor.type === "agent")
-    .map(actor => ({ actor, label: loc`Roll ${request.skillName}: ${actor.name}` }));
+    .map(actor => ({ actor, label: loc`Roll ${request.skillName}: ${characterName(actor)}` }));
 }
 
 export async function requestSkillCheck() {

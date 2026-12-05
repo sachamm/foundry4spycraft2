@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
 import { openGlossary } from "../apps/glossary.mjs";
@@ -1073,8 +1074,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           });
           ui.notifications.info(
             targetName
-              ? loc`${this.actor.name} aims at ${targetName}. Standard Attacks against this target can use Aim.`
-              : loc`${this.actor.name} aims. Aim is active for the chosen target.`
+              ? loc`${characterName(this.actor)} aims at ${targetName}. Standard Attacks against this target can use Aim.`
+              : loc`${characterName(this.actor)} aims. Aim is active for the chosen target.`
           );
           // Aim also raises the Initiative Count by 1 (p.356), queued like any other Count modifier.
           const context = countContextFor(this.actor);
@@ -1087,11 +1088,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               content: foundry.utils.escapeHTML(
                 away
                   ? targetName
-                    ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) is queued for when a GC joins.`
-                    : loc`${actor.name} aims. The Initiative Count +1 (p.356) is queued for when a GC joins.`
+                    ? loc`${characterName(actor)} aims at ${targetName}. The Initiative Count +1 (p.356) is queued for when a GC joins.`
+                    : loc`${characterName(actor)} aims. The Initiative Count +1 (p.356) is queued for when a GC joins.`
                   : targetName
-                    ? loc`${actor.name} aims at ${targetName}: Initiative Count +1 (p.356).`
-                    : loc`${actor.name} aims: Initiative Count +1 (p.356).`
+                    ? loc`${characterName(actor)} aims at ${targetName}: Initiative Count +1 (p.356).`
+                    : loc`${characterName(actor)} aims: Initiative Count +1 (p.356).`
               ),
               flags: {
                 spycraft2: {
@@ -1115,8 +1116,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                     .update({
                       content: foundry.utils.escapeHTML(
                         targetName
-                          ? loc`${actor.name} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
-                          : loc`${actor.name} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                          ? loc`${characterName(actor)} aims at ${targetName}. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
+                          : loc`${characterName(actor)} aims. The Initiative Count +1 (p.356) was not added: ${error.message} The GC can add it by hand.`
                       ),
                       // The card's button offers it again.
                       "flags.spycraft2.aimCountPending": true
@@ -1427,7 +1428,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       async endTurn() {
         const combat = this.actor.participatingCombat;
-        if (!combat?.started) return refuse(loc`${this.actor.name} is not in a running combat.`);
+        if (!combat?.started) return refuse(loc`${characterName(this.actor)} is not in a running combat.`);
         const own = this._roundCombatant();
         if (triggeredReadied(own, combat)) {
           await own.update({ "flags.spycraft2.readiedTriggered.used": true });
@@ -1435,7 +1436,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           return true;
         }
         if (combat.combatant?.actor?.uuid !== this.actor.uuid)
-          return refuse(loc`It is not ${this.actor.name}'s turn, so there is no turn to end.`);
+          return refuse(loc`It is not ${characterName(this.actor)}'s turn, so there is no turn to end.`);
         // Damage this turn left unapplied is said first, as the GC's Next turn does.
         if (!nextTurnAllowed(combat, { ownTurn: true })) return null;
         const result = await combat.nextTurn({ spycraft2Checked: true });
@@ -1445,12 +1446,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       async readyAction() {
         const own = this._roundCombatant();
         if (!own?.isOwner) return null;
-        return withUndo([this.actor], loc`Ready an action: ${this.actor.name}`, () => readyCombatant(own));
+        return withUndo([this.actor], loc`Ready an action: ${characterName(this.actor)}`, () => readyCombatant(own));
       },
       async delayAction() {
         const own = this._roundCombatant();
         if (!own?.isOwner) return null;
-        return withUndo([this.actor], loc`Delay: ${this.actor.name}`, () => delayCombatant(own), {
+        return withUndo([this.actor], loc`Delay: ${characterName(this.actor)}`, () => delayCombatant(own), {
           combatTurn: { combat: own.parent?.id, combatant: own.id, round: own.parent?.round }
         });
       },
@@ -1459,7 +1460,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const held = this.actor.system.actionDice?.value ?? 0;
         const input = await formDialog({
           title: loc`Adjust action dice`,
-          intro: loc`${this.actor.name} holds ${held} ${countNoun(held, loc`action die`, loc`action dice`)}. Use this to correct the count; spending and awards change it for you.`,
+          intro: loc`${characterName(this.actor)} holds ${held} ${countNoun(held, loc`action die`, loc`action dice`)}. Use this to correct the count; spending and awards change it for you.`,
           fields: [{ number: "value", label: loc`Action dice held`, min: 0, step: 1, value: held, required: true }]
         });
         const value = Math.trunc(Number(input?.value));
@@ -2583,7 +2584,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     // A sheet reopened after a collapsed restore draws at a usable height.
     repairCollapsedSheet(this, "agent");
-    if (this._setupWasReady === false && context.track?.ready) announce(loc`${this.actor.name}: Ready to play.`);
+    if (this._setupWasReady === false && context.track?.ready)
+      announce(loc`${characterName(this.actor)}: Ready to play.`);
     this._setupWasReady = context.track?.ready;
     enhanceAgentSheet(this.element, context, this);
     enableHotbarDrag(this.element, this.actor);

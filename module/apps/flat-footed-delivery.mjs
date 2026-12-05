@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { isLeadGM } from "../writers.mjs";
@@ -66,7 +67,7 @@ export async function deliverFlatFootedEnd(message) {
         return false;
       }
       if (flatFooted(actor))
-        await withUndo([actor], loc`Hit ends ${actor.name}'s flat-footedness`, () =>
+        await withUndo([actor], loc`Hit ends ${characterName(actor)}'s flat-footedness`, () =>
           setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
         );
       await message.update({ "flags.spycraft2.flatFootedEnd": { ...pending, state: "complete" } });

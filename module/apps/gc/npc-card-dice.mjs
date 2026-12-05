@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /**
  * GC action dice spent straight from an NPC's roll card.
  *
@@ -137,7 +138,7 @@ export async function gcBoostCard(message, actor) {
   await recheckBoostedAttack(message);
   // The die goes back to the pool and the card to its earlier total, while the roll is still unsettled.
   try {
-    await postUndo(loc`GC boost on ${actor.name}'s roll: +${result.die.total}`, [], {
+    await postUndo(loc`GC boost on ${characterName(actor)}'s roll: +${result.die.total}`, [], {
       gcDice: result.plan?.cost ?? 1,
       cardBoost: {
         messageId: message.id,
@@ -345,7 +346,7 @@ export async function requestCriticalReview(message, actor) {
       requestId: request.id
     });
     return activated
-      ? { cardStatus: loc`The GC activated ${actor.name}'s critical. Continue from the updated roll card.` }
+      ? { cardStatus: loc`The GC activated ${characterName(actor)}'s critical. Continue from the updated roll card.` }
       : null;
   } catch (error) {
     if (message.flags.spycraft2.criticalRequest?.id === request.id)
@@ -368,7 +369,7 @@ registerRelay("activatePlayerCritical", {
       : loc`Critical review closed. Continue from the roll card.`,
   async describe(data) {
     const actor = await fromUuid(data.actorUuid);
-    return loc`${esc(actor?.name ?? loc`Character`)} requests a critical. Review its effect and payment before spending dice.`;
+    return loc`${esc(characterName(actor) || loc`Character`)} requests a critical. Review its effect and payment before spending dice.`;
   },
   async run(data, user) {
     const message = await fromUuid(data.messageUuid);
@@ -490,7 +491,7 @@ registerRelay("opponentCritical", {
       : loc`Critical miss review closed. Continue from the roll card.`,
   async describe(data, user) {
     const { actor, payer } = await requestActors(data, user);
-    return loc`${esc(payer.name)} asks to activate ${esc(actor.name)}'s critical miss using their own action dice. Choose the effect and review the cost.`;
+    return loc`${esc(characterName(payer))} asks to activate ${esc(characterName(actor))}'s critical miss using their own action dice. Choose the effect and review the cost.`;
   },
   async run(data, user) {
     const { actor, payer, message } = await requestActors(data, user);

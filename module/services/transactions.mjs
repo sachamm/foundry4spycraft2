@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { GM_TOKEN_PREFIX, gmLockingActive, lockTable, requestLock } from "../rules/gm-locks.mjs";
@@ -212,9 +213,9 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   if (existing) {
     if (isResourceLock(existing))
       throw new ResourceLockedError(
-        loc`${actor.name}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
+        loc`${characterName(actor)}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
       );
-    throw new Error(loc`${actor.name}: the reserved resource-document ID is already used by another item.`);
+    throw new Error(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
@@ -227,7 +228,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
     }
     if (!answer.unreachable)
       throw new ResourceLockedError(
-        loc`${actor.name}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
+        loc`${characterName(actor)}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
       );
   }
   const token = foundry.utils.randomID(),
@@ -260,7 +261,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       if (!/already exists/.test(String(error?.message ?? error))) throw error;
       if (attempt >= 1 || !(await lockCleared(actor, scope)))
         throw new ResourceLockedError(
-          loc`${actor.name}: another client started a resource transaction. Retry after it finishes.`
+          loc`${characterName(actor)}: another client started a resource transaction. Retry after it finishes.`
         );
     }
   const lock = docs[0];

@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Conditions and their recovery: restraint, Shaken, Baffled, sleep, drunkenness, fatigue and combat outcomes that apply them. */
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -293,7 +294,7 @@ export const ActorConditions = Base =>
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
             content: foundry.utils.escapeHTML(
-              loc`${this.name}: Initiative Count ${before} → ${after}; listed loss ${plan.listedLoss}${plan.halved ? loc` halved by Uncanny Dodge IV (round down)` : ""}${plan.selfInflicted ? loc` from own action` : ""}.`
+              loc`${characterName(this)}: Initiative Count ${before} → ${after}; listed loss ${plan.listedLoss}${plan.halved ? loc` halved by Uncanny Dodge IV (round down)` : ""}${plan.selfInflicted ? loc` from own action` : ""}.`
             ),
             flags: {
               spycraft2: {

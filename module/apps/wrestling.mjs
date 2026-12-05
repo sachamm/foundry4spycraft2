@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Wrestling Basics on attack cards: Brush damage and the Open Stance reaction (see module/rules/wrestling.mjs). */
 import { shiftCount } from "./dueling.mjs";
 import { inOpenStance } from "../rules/wrestling.mjs";
@@ -47,7 +48,7 @@ rollPipeline.register({
               return ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: target }),
                 content: foundry.utils.escapeHTML(
-                  loc`Open Stance: ${target.name} pulls ${actor.name} into their square and may at once take a Grapple or Trip action against them as a free action (p.189).`
+                  loc`Open Stance: ${target.name} pulls ${characterName(actor)} into their square and may at once take a Grapple or Trip action against them as a free action (p.189).`
                 )
               });
             },

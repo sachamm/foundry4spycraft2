@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /**
  * Combat tracker support for Spycraft's order of combat (pp.323–324):
@@ -93,7 +94,7 @@ async function condition(actor, id, label) {
   try {
     await setConditionStatus(actor, id, true, { label, quiet: true });
   } catch (error) {
-    console.warn(loc`Field Agent's Handbook | ${label} not applied to ${actor.name}`, error);
+    console.warn(loc`Field Agent's Handbook | ${label} not applied to ${characterName(actor)}`, error);
   }
 }
 

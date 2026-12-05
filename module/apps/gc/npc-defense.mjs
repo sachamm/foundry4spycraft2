@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { npcDefensePlan, npcDefenseResult } from "../../rules/gc/npc-defense.mjs";
 import { activeDefenseBoost } from "../../rules/health.mjs";
 import { actionDieTotal, gcDieType } from "../../rules/gc/gc-spend.mjs";
@@ -97,11 +98,15 @@ async function receipt(actor, message) {
   const record = recordOf(message);
   if (hasReceipt(message)) return;
   const entry = undoEntry(actor, originalSnapshot(actor, record.beforeRecord), snapshot(actor));
-  await postUndo(loc`${actor.name}: GC die gives +2 Defense for ${record.result.rounds} rounds`, entry ? [entry] : [], {
-    gcDice: 1,
-    gcDiceSession: record.session,
-    gcDefenseDeliveryUuid: message.uuid
-  });
+  await postUndo(
+    loc`${characterName(actor)}: GC die gives +2 Defense for ${record.result.rounds} rounds`,
+    entry ? [entry] : [],
+    {
+      gcDice: 1,
+      gcDiceSession: record.session,
+      gcDefenseDeliveryUuid: message.uuid
+    }
+  );
 }
 async function applyResult(actor, message, rolls, { recovering = false, note = "" } = {}) {
   const record = recordOf(message),
@@ -142,7 +147,7 @@ async function applyResult(actor, message, rolls, { recovering = false, note = "
     ...(recovering ? { recovery: { note, reviewerId: game.user.id } } : {})
   };
   await writeDelivery(message, complete, {
-    content: `<p>${loc`${esc(actor.name)}: +2 Defense for ${result.rounds} rounds, through round ${result.expiresAtRound - 1}.`}</p>`
+    content: `<p>${loc`${esc(characterName(actor))}: +2 Defense for ${result.rounds} rounds, through round ${result.expiresAtRound - 1}.`}</p>`
   });
   return complete;
 }
@@ -159,7 +164,7 @@ export async function boostNpcDefense(actor, input = {}) {
       combatContext: available.find(c => c.id === actor.system.defenseBoost?.combatId)
     });
     const picked = await systemDialog.input({
-      window: { title: loc`${actor.name}: boost Defense` },
+      window: { title: loc`${characterName(actor)}: boost Defense` },
       rejectClose: false,
       ok: { label: loc`Spend 1 GC die` },
       content: `<p>${loc`One GC die grants +2 Defense; its result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`}</p><label>${loc`Combat`} <select name="combatId">${available.map(c => `<option value="${esc(c.id)}">${esc(c.name ?? c.id)} · ${loc`round ${c.round}`}</option>`).join("")}</select></label>${active ? `<label><input name="replaceExisting" type="checkbox" /> ${loc`Replace the active boost; pay for a new duration without stacking`}</label>` : ""}<label><input name="atStartOfRound" type="checkbox" /> ${loc`Declared at the start of this round`}</label>`
@@ -202,7 +207,7 @@ export async function boostNpcDefense(actor, input = {}) {
         },
         message = await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
-          content: `<p>${loc`${esc(actor.name)}: NPC Defense boost reserved; waiting for its die.`}</p>`,
+          content: `<p>${loc`${esc(characterName(actor))}: NPC Defense boost reserved; waiting for its die.`}</p>`,
           whisper: input.public ? [] : ChatMessage.getWhisperRecipients("GM").map(u => u.id),
           flags: {
             spycraft2: {

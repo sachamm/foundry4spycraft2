@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
@@ -171,7 +172,7 @@ export async function reviewAttackTurn(actor, options = {}) {
   if (JSON.stringify(options.offTurnReview) === JSON.stringify(context)) return options;
   const allowed = await systemDialog.confirm({
     window: { title: loc`Attack outside your turn?` },
-    content: `<p>${loc`This is not ${esc(actor.name)}'s turn or a triggered readied action. Continue only with GC permission.`}</p><p>${loc`This attack rolls and spends ammunition. Its card will show that it was outside your turn.`}</p>`,
+    content: `<p>${loc`This is not ${esc(characterName(actor))}'s turn or a triggered readied action. Continue only with GC permission.`}</p><p>${loc`This attack rolls and spends ammunition. Its card will show that it was outside your turn.`}</p>`,
     yes: { label: loc`GC allowed this attack` },
     no: { label: loc`Cancel` },
     defaultYes: false,
@@ -179,7 +180,7 @@ export async function reviewAttackTurn(actor, options = {}) {
   });
   if (!allowed) return null;
   if (actorUnableToAct(actor)) {
-    refuse(loc`${actor.name} cannot attack while unable to act. Recover from the condition first.`);
+    refuse(loc`${characterName(actor)} cannot attack while unable to act. Recover from the condition first.`);
     return null;
   }
   return { ...options, offTurnReview: context };
@@ -189,7 +190,7 @@ export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
       if (actorUnableToAct(this))
-        return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
+        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
       if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
         const training = this.weaponAttack(item, options);
         if (training?.trainedOnly?.trainedOnly && training.trained === false) return refuse(trainedOnlyAttackReason());
@@ -286,7 +287,7 @@ export const ActorAttackRolls = Base =>
           targetsAtOpen = targetKey();
         const input = await systemDialog.input({
           // The dialog names the attack it rolls, in its title and on its main button.
-          window: { title: loc`${numberedName(this.name, this)}: ${item.name} attack` },
+          window: { title: loc`${numberedName(characterName(this), this)}: ${item.name} attack` },
           position: { width: 560 },
           rejectClose: false,
           ok: { label: loc`Roll ${item.name} attack` },
@@ -620,7 +621,7 @@ export const ActorAttackRolls = Base =>
               window: { title: loc`Target beyond Reach` },
               rejectClose: false,
               // The attacker is named: a group attack asks once for each member.
-              content: `<p>${esc(loc`${this.name}:`)} ${esc(text)}</p><p>${loc`Make this melee attack anyway?`}</p>`,
+              content: `<p>${esc(loc`${characterName(this)}:`)} ${esc(text)}</p><p>${loc`Make this melee attack anyway?`}</p>`,
               yes: { label: loc`Attack anyway`, default: true },
               no: { label: loc`Cancel` }
             }));
@@ -973,7 +974,7 @@ export const ActorAttackRolls = Base =>
     async rollRangedAttack(item, options = {}) {
       if (!this.isOwner) return null;
       if (actorUnableToAct(this))
-        return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
+        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
       const unavailable = weaponErrorState(item?.system);
       if (unavailable) return refuse(loc`${item.name}: ${unavailable.reason}`);
       let input = options;
@@ -1000,7 +1001,7 @@ export const ActorAttackRolls = Base =>
         if (!input) return null;
       }
       if (actorUnableToAct(this))
-        return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
+        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
       input = await reviewAttackTurn(this, input);
       if (!input) return null;
       const currentError = weaponErrorState(item?.system);

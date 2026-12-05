@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Limited-use class and feat abilities, analysis tasks, temporary feats and assistants. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
@@ -312,7 +313,7 @@ export const ActorAbilities = Base =>
                 return await ChatMessage.create({
                   speaker: ChatMessage.getSpeaker({ actor: this }),
                   content: foundry.utils.escapeHTML(
-                    loc`${this.name} uses ${spec.name}.${payment ? loc` Spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (${payment.surcharge} Shaken surcharge)` : ""}.` : ""} Apply the ability's stated actions and circumstances at the table.`
+                    loc`${characterName(this)} uses ${spec.name}.${payment ? loc` Spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (${payment.surcharge} Shaken surcharge)` : ""}.` : ""} Apply the ability's stated actions and circumstances at the table.`
                   ),
                   flags: {
                     spycraft2: {
@@ -406,8 +407,8 @@ export const ActorAbilities = Base =>
               speaker: ChatMessage.getSpeaker({ actor: this }),
               content: esc(
                 fresh.actionCost === "half"
-                  ? loc`${this.name}: ${fresh.source} — ${fresh.action} as a half action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
-                  : loc`${this.name}: ${fresh.source} — ${fresh.action} as a free action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
+                  ? loc`${characterName(this)}: ${fresh.source} — ${fresh.action} as a half action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
+                  : loc`${characterName(this)}: ${fresh.source} — ${fresh.action} as a free action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
               ),
               flags: {
                 spycraft2: {
@@ -687,7 +688,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Improved Fortune teammates` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Choose Pointman teammates. Their Improved Fortune combines with your own, up to +3 starting action dice. Current dice are not refilled by changing this list.`}</p>${candidates.map(actor => `<label><input type="checkbox" name="ally_${actor.id}" ${this.system.fortuneTeammateIds?.includes(actor.id) ? "checked" : ""} /> ${loc`${esc(actor.name)} (Pointman ${pointmanLevel(actor)})`}</label>`).join("")}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`These characters are teammates who provide Improved Fortune`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Choose Pointman teammates. Their Improved Fortune combines with your own, up to +3 starting action dice. Current dice are not refilled by changing this list.`}</p>${candidates.map(actor => `<label><input type="checkbox" name="ally_${actor.id}" ${this.system.fortuneTeammateIds?.includes(actor.id) ? "checked" : ""} /> ${loc`${esc(characterName(actor))} (Pointman ${pointmanLevel(actor)})`}</label>`).join("")}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`These characters are teammates who provide Improved Fortune`}</label></div>`
         });
         if (!input) return null;
         input.ids = candidates.filter(actor => input[`ally_${actor.id}`]).map(actor => actor.id);

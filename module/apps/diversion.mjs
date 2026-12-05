@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Diversion in play: the skill dialog's section and the GC's outcome control (see module/rules/diversion.mjs). */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -67,7 +68,7 @@ export async function settleDiversion(message) {
       raw(
         paired
           ? `<p>${loc`Paired with ${esc(target.name)}’s Resist Diversion: ${check.effectiveTotal} against ${paired.f.effectiveTotal}.`}</p><label>${loc`On a tie, the winner`} <select name="tieWinner"><option value="">—</option><option value="attacker">${esc(actor.name)}</option><option value="defender">${esc(target.name)}</option></select></label>`
-          : `<label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(actor.name)} wins`}</option><option value="wonCritical">${loc`${esc(actor.name)} wins with a critical`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical`}</option></select></label>`
+          : `<label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(characterName(actor))} wins`}</option><option value="wonCritical">${loc`${esc(characterName(actor))} wins with a critical`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical`}</option></select></label>`
       )
     ]
   });
@@ -109,8 +110,8 @@ export async function settleDiversion(message) {
   return say(
     actor,
     outcome.critical
-      ? loc`Diversion fails: ${actor.name} is flat-footed, and ${target.name} gains +2 on their next attack against ${actor.name} until the end of the following round (p.357).`
-      : loc`Diversion fails: ${actor.name} is flat-footed (p.357).`
+      ? loc`Diversion fails: ${characterName(actor)} is flat-footed, and ${target.name} gains +2 on their next attack against ${characterName(actor)} until the end of the following round (p.357).`
+      : loc`Diversion fails: ${characterName(actor)} is flat-footed (p.357).`
   );
 }
 

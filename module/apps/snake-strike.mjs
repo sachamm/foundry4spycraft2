@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Recording a Snake Strike from the Main tab (see module/rules/snake-strike.mjs). */
 import { snakeStrikePlan } from "../rules/snake-strike.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
@@ -48,7 +49,7 @@ export async function declareSnakeStrike(actor, options = {}) {
   return ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     content: esc(
-      loc`Snake Strike: ${actor.name} draws ${weapon.name} and out-feints ${target.name}; the next hit on ${target.name} with it this round adds 1 sneak attack die (p.183).`
+      loc`Snake Strike: ${characterName(actor)} draws ${weapon.name} and out-feints ${target.name}; the next hit on ${target.name} with it this round adds 1 sneak attack die (p.183).`
     )
   });
 }

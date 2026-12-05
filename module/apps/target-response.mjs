@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * What the player whose agent is attacked can do from the attack's own chat cards.
  *
@@ -74,7 +75,7 @@ export async function reportIncomingDefense(
   // a request that failed some other way.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) {
     plan.cardStatus = loc`Not sent: no GC is connected. Tell the GC: Defense ${plan.total}.`;
-    const text = loc`${target.name}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
+    const text = loc`${characterName(target)}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
     announce(text);
     await globalThis.ChatMessage?.create?.({
       speaker: globalThis.ChatMessage.getSpeaker({ actor: target }),
@@ -93,12 +94,12 @@ export async function reportIncomingDefense(
     plan.cardStatusBad = true;
     if (!plan.deliveryId)
       globalThis.ui?.notifications?.warn(
-        loc`Tell the GC: ${target.name}'s Defense is ${plan.total} (${error.message})`
+        loc`Tell the GC: ${characterName(target)}'s Defense is ${plan.total} (${error.message})`
       );
     else
       showDelivery(
         plan.deliveryId,
-        loc`Not sent (${error.message}). Tell the GC: ${target.name}'s Defense is ${plan.total}.`,
+        loc`Not sent (${error.message}). Tell the GC: ${characterName(target)}'s Defense is ${plan.total}.`,
         true
       );
   }
@@ -274,8 +275,8 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   if (!target) return null;
   const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
   const text = attacker?.name
-    ? loc`${numberedName(attacker.name, attacker)} is attacking ${numberedName(target.name, target)}: Check Defense on the card.`
-    : loc`${numberedName(target.name, target)} is under attack: Check Defense on the card.`;
+    ? loc`${numberedName(characterName(attacker), attacker)} is attacking ${numberedName(characterName(target), target)}: Check Defense on the card.`
+    : loc`${numberedName(characterName(target), target)} is under attack: Check Defense on the card.`;
   // The card shortcut then presses this card, whoever's turn it is (a mob member is not the acting combatant).
   noteAnnouncedCard(message.id);
   globalThis.ui?.notifications?.info(text);

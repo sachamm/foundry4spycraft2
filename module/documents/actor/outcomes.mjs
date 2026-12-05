@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog, formValues } from "../../apps/dialog-theme.mjs";
@@ -879,7 +880,7 @@ export const ActorOutcomes = Base =>
       const flavor = message.flavor;
       return undoHook.run(
         useGC ? [] : [this],
-        loc`Bloodbath: ${this.name} declined the critical hit`,
+        loc`Bloodbath: ${characterName(this)} declined the critical hit`,
         () =>
           useGC
             ? spendGCDice(1, record, { purpose: loc`Bloodbath: critical hit declined`, messageUuid: message.uuid })
@@ -1144,9 +1145,9 @@ export const ActorOutcomes = Base =>
             ? loc`GC action dice left: ${gcDiceStatus().value}. Choose the effect; who pays and from where are under the headings below.`
             : errorOnly
               ? loc`An opponent pays for this failure. Choose the effect; who pays and from where are under the headings below.`
-              : loc`${this.name}'s action dice left: ${this.system.actionDice?.value ?? 0}. Choose the effect; who pays and from where are under the headings below.`
+              : loc`${characterName(this)}'s action dice left: ${this.system.actionDice?.value ?? 0}. Choose the effect; who pays and from where are under the headings below.`
         }</p>
-        <label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (${esc(this.name)} pays)` : loc`Critical success (${esc(this.name)} pays)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>
+        <label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (${esc(characterName(this))} pays)` : loc`Critical success (${esc(characterName(this))} pays)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>
         ${message.flags.spycraft2.checkKind === "attack" && typeof message.flags.spycraft2.attackContext?.vehicleMounted !== "boolean" && (this.system.classOptionSelections ?? []).some(e => e.classId === "wheelman" && e.name === "Most Lethal") ? `<label><input type="checkbox" name="vehicleMountedConfirmed" /> ${loc`Unrecorded attack platform: confirm this weapon was vehicle-mounted when the attack was rolled (Most Lethal)`}</label>` : ""}
         ${cleaveLegacyTargetEligible(this.system, check) ? `<label><input type="checkbox" name="legacyStandardTargetConfirmed" /> ${loc`Unrecorded original target: the GC confirms this melee attack was against a standard character (Cleave Supremacy)`}</label>` : ""}
         ${criticalPresetContent(check)}
@@ -1343,7 +1344,7 @@ export const ActorOutcomes = Base =>
         ) {
           const agreed = await systemDialog.confirm({
             window: { title: loc`Spend another character's action dice` },
-            content: `<p>${loc`Spend ${quotedPayment.cost ?? plan.cost} of ${foundry.utils.escapeHTML(payer.name)}'s action dice to activate this critical effect on ${foundry.utils.escapeHTML(this.name)}?`}</p>`,
+            content: `<p>${loc`Spend ${quotedPayment.cost ?? plan.cost} of ${foundry.utils.escapeHTML(characterName(payer))}'s action dice to activate this critical effect on ${foundry.utils.escapeHTML(characterName(this))}?`}</p>`,
             yes: { label: loc`Spend the dice` },
             no: { label: loc`Keep the dice`, default: true },
             rejectClose: false
@@ -1535,8 +1536,8 @@ export const ActorOutcomes = Base =>
                   whisper: owners,
                   content: `<div class="spycraft2 chat-note"><p>${
                     paidPlan.cost === 1
-                      ? loc`${foundry.utils.escapeHTML(payer.name)} spent 1 action die on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
-                      : loc`${foundry.utils.escapeHTML(payer.name)} spent ${paidPlan.cost} ${countNoun(paidPlan.cost, loc`action die`, loc`action dice`)} on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
+                      ? loc`${foundry.utils.escapeHTML(characterName(payer))} spent 1 action die on ${foundry.utils.escapeHTML(characterName(this))}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
+                      : loc`${foundry.utils.escapeHTML(characterName(payer))} spent ${paidPlan.cost} ${countNoun(paidPlan.cost, loc`action die`, loc`action dice`)} on ${foundry.utils.escapeHTML(characterName(this))}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
                   }</p></div>`
                 });
               } catch (error) {

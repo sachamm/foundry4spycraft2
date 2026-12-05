@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   npcDrainedApplicationPlan,
   npcDrainedProjection,
@@ -201,7 +202,7 @@ export async function applyNpcDrained(actor, options = {}) {
         ids
       );
     if (plan.duplicate) return plan.record;
-    return write(actor, plan.record, loc`NPC Drained: ${actor.name}`, plan.profile);
+    return write(actor, plan.record, loc`NPC Drained: ${characterName(actor)}`, plan.profile);
   });
 }
 
@@ -290,7 +291,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
         reviews: [...(Array.isArray(old.reviews) ? old.reviews : []), review]
       };
     npcDrainedProjection(baseSystem(actor), itemsOf(actor), next);
-    return write(actor, next, loc`NPC Drained history review: ${actor.name}`);
+    return write(actor, next, loc`NPC Drained history review: ${characterName(actor)}`);
   });
 }
 

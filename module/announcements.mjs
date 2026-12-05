@@ -1,3 +1,4 @@
+import { characterName, combatantName } from "./rules/token-numbers.mjs";
 import { loc } from "./i18n.mjs";
 import { appliedDamageEntries, reportText } from "./rules/damage-application.mjs";
 
@@ -65,7 +66,8 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
     owned(target, user) ||
     applied.some(entry => owned(resolve(entry.targetUuid), user));
   if (!audience) return [];
-  const name = actor?.isOwner || actor?.visible ? actor.name : message.speaker?.alias || loc`Unknown attacker`;
+  const name =
+    actor?.isOwner || actor?.visible ? characterName(actor) : message.speaker?.alias || loc`Unknown attacker`;
   const result = [],
     id = message.uuid ?? message.id;
   if (check.checkKind === "attack" && Number.isFinite(check.effectiveTotal)) {
@@ -105,7 +107,7 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
   )
     result.push({
       key: `${id}:damageWaiting:${target.uuid}:${check.effectiveTotal}`,
-      text: loc`${target.name}: ${check.effectiveTotal} damage before damage reduction is waiting to be applied.`,
+      text: loc`${characterName(target)}: ${check.effectiveTotal} damage before damage reduction is waiting to be applied.`,
       notify: true
     });
   for (const [index, entry] of applied.entries()) {
@@ -124,7 +126,7 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
   )
     result.push({
       key: `${id}:saveDue:${check.pendingSave.saveKey}:${check.pendingSave.dc}`,
-      text: loc`${actor?.name ?? loc`The target`}: ${{ fort: loc`Fortitude`, ref: loc`Reflex`, will: loc`Will` }[check.pendingSave.saveKey] ?? loc`Required`} save DC ${check.pendingSave.dc} is due. Use Roll save on this result card.`,
+      text: loc`${characterName(actor) || loc`The target`}: ${{ fort: loc`Fortitude`, ref: loc`Reflex`, will: loc`Will` }[check.pendingSave.saveKey] ?? loc`Required`} save DC ${check.pendingSave.dc} is due. Use Roll save on this result card.`,
       notify: true
     });
   const cover = check.coverInterception?.record;
@@ -132,13 +134,13 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
   if (stopped)
     result.push({
       key: `${id}:coverHeld:${cover.id}:${stopped}`,
-      text: loc`Cover stopped ${stopped} shot${stopped === 1 ? "" : "s"} aimed at ${target?.isOwner || target?.visible ? target.name : loc`the target`}.`,
+      text: loc`Cover stopped ${stopped} shot${stopped === 1 ? "" : "s"} aimed at ${target?.isOwner || target?.visible ? characterName(target) : loc`the target`}.`,
       notify: true
     });
   if (user.isGM && check.incomingDefense?.targetUuid && Number.isSafeInteger(check.incomingDefense.total))
     result.push({
       key: `${id}:defense:${JSON.stringify(check.incomingDefense)}`,
-      text: loc`${resolve(check.incomingDefense.targetUuid)?.name || loc`The target`} sent checked Defense ${check.incomingDefense.total}.`
+      text: loc`${characterName(resolve(check.incomingDefense.targetUuid)) || loc`The target`} sent checked Defense ${check.incomingDefense.total}.`
     });
   return result;
 }
@@ -180,7 +182,7 @@ export function installAnnouncements() {
       if (Number.isFinite(after[key]) && before[key] !== after[key]) parts.push(loc`${label} ${after[key]}`);
     if (after.pending !== before.pending && actor.system.accumulatedDamage?.pending?.length)
       parts.push(loc`A save is due. Use Roll save on the character's sheet.`);
-    if (parts.length) announce(loc`${actor.name}: ${parts.join(". ")}.`);
+    if (parts.length) announce(loc`${characterName(actor)}: ${parts.join(". ")}.`);
   });
   for (const [hook, ended] of [
     ["createActiveEffect", false],
@@ -194,8 +196,8 @@ export function installAnnouncements() {
         const label = globalThis.CONFIG?.statusEffects?.find(row => row.id === status)?.name ?? status;
         announce(
           ended
-            ? loc`${actor.name}: ${game.i18n.localize(label)} ended.`
-            : loc`${actor.name}: ${game.i18n.localize(label)}.`,
+            ? loc`${characterName(actor)}: ${game.i18n.localize(label)} ended.`
+            : loc`${characterName(actor)}: ${game.i18n.localize(label)}.`,
           { key: `${effect.uuid}:${status}:${ended}` }
         );
       }
@@ -206,6 +208,8 @@ export function installAnnouncements() {
       !change.flags?.spycraft2?.fluid?.delayed &&
       owned(combatant.actor, game.user)
     )
-      announce(loc`${combatant.name || combatant.actor.name}: Initiative Count ${change.initiative}.`);
+      announce(
+        loc`${combatantName(combatant) || characterName(combatant.actor)}: Initiative Count ${change.initiative}.`
+      );
   });
 }

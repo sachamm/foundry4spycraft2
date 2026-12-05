@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   criticalInjuryRollPlan,
   criticalInjuryResult,
@@ -161,8 +162,8 @@ export async function advanceInjuryHealing(team) {
         await careUpdate(actor, row.id, left === 0 ? { ...next, healed: true } : next);
         lines.push(
           left === 0
-            ? loc`${actor.name}: ${row.name} has healed. Remove any effect it left by hand.`
-            : loc`${actor.name}: ${row.name}, ${left} ${countNoun(left, loc`mission`, loc`missions`)} of healing left.`
+            ? loc`${characterName(actor)}: ${row.name} has healed. Remove any effect it left by hand.`
+            : loc`${characterName(actor)}: ${row.name}, ${left} ${countNoun(left, loc`mission`, loc`missions`)} of healing left.`
         );
       }
       if (lines.length)
@@ -186,7 +187,7 @@ export async function recordInjurySurgery(actor, id) {
   if (!row?.canSurgery) return null;
   return careInTurn(async () => {
     if (!rolledInjury(actor, id)?.canSurgery) return null;
-    return withUndo([actor], loc`Surgery on ${row.name}: ${actor.name}`, async () => {
+    return withUndo([actor], loc`Surgery on ${row.name}: ${characterName(actor)}`, async () => {
       const rolled = await withHealingTime(actor, id, careOf(actor, id)),
         // Read again after the roll: healing a mission's start recorded meanwhile keeps its place.
         timed = { ...rolled, ...careOf(actor, id), healingTotal: rolled.healingTotal },
@@ -216,7 +217,7 @@ export async function markInjuryHealed(actor, id) {
     await careUpdate(actor, id, { ...careOf(actor, id), healed: true });
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
-      content: `<div class="spycraft2 chat-note"><p>${loc`${foundry.utils.escapeHTML(actor.name)}'s ${foundry.utils.escapeHTML(row.name)} has healed. Remove any effect it left by hand.`}</p></div>`
+      content: `<div class="spycraft2 chat-note"><p>${loc`${foundry.utils.escapeHTML(characterName(actor))}'s ${foundry.utils.escapeHTML(row.name)} has healed. Remove any effect it left by hand.`}</p></div>`
     });
     return true;
   });

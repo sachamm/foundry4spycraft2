@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -110,7 +111,7 @@ registerRelay("approvePossessions", {
         superiorDocumentation: loc`Superior Documentation`
       };
       const input = await systemDialog.input({
-        window: { title: loc`Approve ${actor.name}'s Possessions` },
+        window: { title: loc`Approve ${characterName(actor)}'s Possessions` },
         rejectClose: false,
         ok: { label: loc`Approve selected Possessions` },
         validate: values =>
@@ -133,7 +134,7 @@ registerRelay("approvePossessions", {
         const chosen = items.filter(item => input[`approve_${item.id}`]).map(item => actor.items.get(item.id));
         if (chosen.some(item => !item || signature(item) !== request.proofs[item.id] || item.system.possessionApproved))
           throw Error(loc`A selected Possession changed. Request a fresh approval before play.`);
-        await withUndo(chosen, loc`Approve Possessions for ${actor.name}`, () =>
+        await withUndo(chosen, loc`Approve Possessions for ${characterName(actor)}`, () =>
           actor.updateEmbeddedDocuments(
             "Item",
             chosen.map(item => ({ _id: item.id, "system.possessionApproved": true }))

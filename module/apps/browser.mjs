@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { campaignPickCaliber } from "../rules/campaign-gear.mjs";
 import { currentReserves } from "../rules/gear-acquisition.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -1083,7 +1084,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       // An add that overspends a budget is said at once, not with a plain success notice.
       const newError = (this.actor.system.todo ?? []).find(t => t.error && !errorsBefore.has(t.text));
       if (made?.length && ["feat", "weapon"].includes(doc.type)) {
-        if (newError) ui.notifications.warn(loc`${doc.name} added to ${this.actor.name}, but: ${newError.text}`);
+        if (newError)
+          ui.notifications.warn(loc`${doc.name} added to ${characterName(this.actor)}, but: ${newError.text}`);
         else
           ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
         await this.closeAfterAdd();
@@ -1092,7 +1094,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         return made;
       }
       if (made?.length && newError) {
-        ui.notifications.warn(loc`${doc.name} added to ${this.actor.name}, but: ${newError.text}`);
+        ui.notifications.warn(loc`${doc.name} added to ${characterName(this.actor)}, but: ${newError.text}`);
         if (["origin", "feat"].includes(doc.type)) return this.closeAfterAdd();
         return this.render();
       }
@@ -1145,7 +1147,7 @@ export async function confirmFeatAdd(actor, doc, acquisitionSource = "") {
     tree = feats?.trees?.[doc.system.tree];
   const counts = !doc.system.granted && !["temporary", "virtual"].includes(doc.system.featKind);
   if (counts && feats?.any && !(tree && tree.slots > tree.spent) && feats.any.remaining <= 0)
-    reasons.push(loc`${actor.name} has no feat pick left for ${doc.name}.`);
+    reasons.push(loc`${characterName(actor)} has no feat pick left for ${doc.name}.`);
   // One question names every reason, rather than one dialog after another.
   if (reasons.length)
     return ask(
