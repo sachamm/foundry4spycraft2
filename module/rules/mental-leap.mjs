@@ -1,6 +1,7 @@
 import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 /** Schemer pp.78–79, round durations p.346, exhaustion/unconsciousness pp.341–342. */
 const time = n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER;
 export function mentalLeapSource(system) {
@@ -123,6 +124,7 @@ export function mentalLeapState(system) {
         rounds = r.ended?.rounds ?? 10,
         exhaustEnd = end + 12 * rounds;
       const phase = elapsed < end ? "boost" : elapsed < exhaustEnd ? "exhausted" : "finished";
+      const suspended = phase === "boost" && drainedTimedBenefitSuppressed(system, "mentalLeap", r.id);
       const onset =
         r.ended?.at ??
         (r.detached && r.detached.elapsed < 60 ? r.detached.at + 60 - r.detached.elapsed : r.startedAt + 60);
@@ -130,6 +132,8 @@ export function mentalLeapState(system) {
         ...r,
         elapsed,
         phase,
+        suspended,
+        suspensionLabel: suspended ? loc`Mental Leap: suspended while Drained; ${end - elapsed} seconds remain.` : "",
         activeRounds: rounds,
         exhaustionRounds: 2 * rounds,
         remainingSeconds: phase === "boost" ? end - elapsed : phase === "exhausted" ? exhaustEnd - elapsed : 0,
@@ -137,7 +141,7 @@ export function mentalLeapState(system) {
         exhaustionEnd: onset + 12 * rounds
       };
       rows.push(row);
-      if (phase === "boost") bonuses[r.ability] += r.bonus;
+      if (phase === "boost" && !suspended) bonuses[r.ability] += r.bonus;
     } catch (error) {
       warnings.push(loc`Mental Leap (${r?.id ?? "unknown"}): ${error.message}`);
     }

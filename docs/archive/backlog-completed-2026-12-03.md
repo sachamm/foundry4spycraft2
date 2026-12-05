@@ -4,6 +4,24 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained Mental Leap review (B-195), 2026-12-05
+
+Active Mental Leaps join the explicit benefit choices in agent and NPC Drained
+reviews. Each original activation can remain unchanged or lose its attribute
+bonus until a chosen loss returns. Its saved use, duration, early ending and
+subsequent exhaustion/unconsciousness remain intact. Recovery and Undo use the
+original remaining time, and cannot restart an expired boost. The Play reference
+shows a suspended boost and its time remaining, with the existing early-end
+action still available. Changed Drained benefit decisions during a roll retain
+the dice for GC review.
+
+Five new rule cases cover independent decisions, partial restoration, preserved
+costs and clocks, negative consequences, early ending and changed history. A roll
+boundary case covers both native and timed decisions. The native 1280×720 agent
+flow passed Cancel, missing-decision refusal, numeric bonus suppression, the
+sheet label, Undo and full restoration without changing the original use. No
+page errors occurred. Other timed ability histories remain under B-195.
+
 ## Drained native effect review (B-195), 2026-12-05
 
 Agent and NPC Drained forms now list native actor and transferred item effects

@@ -4,8 +4,31 @@ import { createEnvironment } from "../lib/hbs-harness.mjs";
 import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 import { drainedEffectFields } from "../../module/apps/drained-effects.mjs";
 import { optionsMarkup } from "../../module/apps/dialog-kit.mjs";
+import { mentalLeapState } from "../../module/rules/mental-leap.mjs";
 const css = systemCss(),
   environment = createEnvironment();
+
+test("a suspended Mental Leap shows its remaining time and keeps the early-end action", async ({ page }) => {
+  const system = {
+    worldTime: 18,
+    mentalLeaps: [{ id: "original", ability: "int", bonus: 5, sourceLevel: 9, session: "s", startedAt: 0 }],
+    drainedBenefitPolicy: {
+      levels: 1,
+      timedBenefitSuspensions: [{ kind: "mentalLeap", id: "original", untilLosses: 1 }]
+    }
+  };
+  system.mentalLeapState = mentalLeapState(system);
+  const html = environment.render("systems/spycraft2/templates/actor/play/reference-abilities.hbs", {
+    system,
+    playLabels: {}
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  const line = page.getByText("Mental Leap: suspended while Drained; 42 seconds remain.", { exact: false });
+  await expect(line).toBeVisible();
+  await expect(page.locator('[data-action="endMentalLeap"]')).toHaveAttribute("data-record-id", "original");
+  expect(await page.locator('[data-action="endMentalLeap"]').locator("..").textContent()).not.toMatch(/\+5/);
+});
 
 for (const theme of ["light", "dark"])
   test(`Drained effect choices identify the item and preserve corrections in ${theme}`, async ({ page }) => {

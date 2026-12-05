@@ -234,6 +234,8 @@ function underminedCombatContext(system) {
 
 export class NpcData extends BaseActorData {
   prepareDerivedData() {
+    if (this.parent?.flags?.spycraft2?.drained) this.drainedBenefitPolicy = this.parent.flags.spycraft2.drained;
+    else delete this.drainedBenefitPolicy;
     this.npcProfile = structuredClone(ownedNpcProfile(this.parent) ?? this.npcProfile);
     delete this.drainedState;
     delete this.npcDrainedItemIds;
