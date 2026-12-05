@@ -28,6 +28,29 @@ forged and unowned acquisition, allowed owned acquire/release, refused cleanup o
 an unowned actor and cleared the owned actor's stale lock; the unowned lock remained
 in place and neither client reported page errors.
 
+## Contagious disease transmission, 2026-12-05
+
+The GC can transmit a tracked contagious disease from an agent or NPC sheet.
+Contact qualifies directly; inhalation requires at least ten rounds within 100 ft.
+A recipient begins primary incubation with one dose. An existing infection gains
+one dose without another onset roll or a reset of its incubation.
+
+The original recipient, route, exposure time and onset dice are kept on a private
+GC-authored card. Resume reads that journal, including after the carrier is cured;
+player-editable actor fields cannot redirect it. An applied exposure is marked on
+the recipient atomically with its hazards. Undo retains that consumed marker, so
+resuming cannot apply the same exposure again. An unapplied event can be cancelled
+with a reason. Recipient details never go on the carrier's player-readable flags.
+
+Ten new regression cases cover thresholds, cancellation, immunity, concurrent
+submissions, interrupted writes, lost responses, journal authorship and Undo.
+Native Foundry verified the NPC-sheet control, cancelled and invalid forms without
+dice, one onset roll, a fresh primary-phase recipient, private history and Undo
+without repeat exposure. An injected target-write interruption also resumed the
+original stored Foundry onset roll and applied one dose without new dice. The
+native run reported no page errors.
+The notification/footer overlap observed during this run is tracked as B-492.
+
 ## Reviewed advancement while Drained, 2026-12-05
 
 The owning GC can approve Add Level while Drained. Advancement checks and class

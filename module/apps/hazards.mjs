@@ -52,6 +52,7 @@ import { fireExposurePlan, legacyFireSourcePlan, readFireSource } from "../rules
 import { rollFireSourceSave, markFireSourceScarring } from "./fire-sources.mjs";
 import { acidInjuryDue } from "../rules/acid-sources.mjs";
 import { withUndo } from "./undo.mjs";
+import { contagiousDisease, transmissionRecords } from "../rules/contagion-transmission.mjs";
 
 const now = () => game.time?.worldTime ?? 0;
 const owned = actor => actor?.isOwner === true;
@@ -91,8 +92,17 @@ export function timeUntil(seconds) {
 /** What a sheet shows for a character's hazards. */
 export function hazardsView(actor) {
   const state = hazardState(actor.system),
-    time = now();
+    time = now(),
+    pendingTransmissions =
+      owned(actor) && game.user?.isGM
+        ? Object.values(transmissionRecords(actor.uuid, game.messages)).filter(event => event.state !== "completed")
+        : [];
   return {
+    interruptedTransmissions: pendingTransmissions.map(event => ({
+      id: event.id,
+      label: event.contagion.name,
+      targetName: event.targetName
+    })),
     interrupted:
       owned(actor) && game.user?.isGM
         ? Object.entries(actor.flags?.spycraft2?.hazardResolutions ?? {})
@@ -107,6 +117,11 @@ export function hazardsView(actor) {
       const plan = contagionSavePlan(entry);
       return {
         id: entry.id,
+        canTransmit:
+          owned(actor) &&
+          game.user?.isGM &&
+          contagiousDisease(entry) &&
+          !pendingTransmissions.some(event => event.contagionId === entry.id),
         label: entry.label,
         doses: entry.doses,
         phase: entry.phase === "primary" ? loc`primary phase` : loc`secondary phase`,
@@ -167,7 +182,8 @@ export function hazardsView(actor) {
       !!state.fire ||
       !!state.acid ||
       !!state.exposure ||
-      Object.keys(state.fireSources ?? {}).length > 0
+      Object.keys(state.fireSources ?? {}).length > 0 ||
+      pendingTransmissions.length > 0
   };
 }
 

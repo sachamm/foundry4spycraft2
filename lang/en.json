@@ -188,7 +188,11 @@
    "FallWithoutCheck": "Fall without a check",
    "TrackFall": "Track a fall",
    "FinishFallFirst": "Finish or review the existing fall first",
-   "ReviewFallTiming": "Review fall timing"
+   "ReviewFallTiming": "Review fall timing",
+   "TransmitDisease": "Transmit disease",
+   "ResumeExposure": "Resume exposure",
+   "CancelExposure": "Cancel unapplied exposure",
+   "PendingTransmission": "Exposure to {disease} for {name} awaits completion."
   },
   "Npc": {
    "HealthBonuses": "Health bonuses",

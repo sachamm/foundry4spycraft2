@@ -124,6 +124,11 @@ import {
   rollFireSave
 } from "../apps/hazards.mjs";
 import { takeMobileOffense } from "../apps/mobile-offense.mjs";
+import {
+  transmitContagion,
+  resumeContagionTransmission,
+  discardContagionTransmission
+} from "../apps/contagion-transmission.mjs";
 import { reviewFireSource } from "../apps/fire-sources.mjs";
 import { takeContempt } from "../apps/contempt.mjs";
 import { takeCombatInstincts } from "../apps/combat-instincts.mjs";
@@ -1216,6 +1221,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       },
       rollContagionSave(event, target) {
         return rollContagionSave(this.actor, target.dataset.id);
+      },
+      transmitContagion(event, target) {
+        return transmitContagion(this.actor, target.dataset.id);
+      },
+      resumeContagionTransmission(event, target) {
+        return resumeContagionTransmission(this.actor, target.dataset.id);
+      },
+      discardContagionTransmission(event, target) {
+        return discardContagionTransmission(this.actor, target.dataset.id);
       },
       cureHazard(event, target) {
         return cureHazard(this.actor, target.dataset.id);
@@ -3607,6 +3621,15 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       },
       rollContagionSave(event, target) {
         return rollContagionSave(this.actor, target.dataset.id);
+      },
+      transmitContagion(event, target) {
+        return transmitContagion(this.actor, target.dataset.id);
+      },
+      resumeContagionTransmission(event, target) {
+        return resumeContagionTransmission(this.actor, target.dataset.id);
+      },
+      discardContagionTransmission(event, target) {
+        return discardContagionTransmission(this.actor, target.dataset.id);
       },
       cureHazard(event, target) {
         return cureHazard(this.actor, target.dataset.id);
