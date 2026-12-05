@@ -88,7 +88,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
-| B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
 | B-469 | P3 | The autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
 | B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |
 | B-473 | P3 | The skills table's Pts column moves with the filter (XP40-02); the GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07) |
@@ -102,7 +101,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-486 | P3 | One pending-step model for the card, startup cue and keys; shortcuts bound to the viewed fight; relay decline identity per request (ChatGPT round 42 top fixes 1 to 3) |
 | B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
 | B-490 | P3 | The gear step moves a weapon into Wealth Possessions where its Caliber can never fit, and the fix text says to raise Possessions (NP43-02); the over-pick message does not name the skill (XP43-04); contact and feat-slot counts read unclearly (NP43-04, NP43-05) |
-| B-491 | P3 | A stun-gun hit's receipt adds an unexplained stress line (XG43-02, p.335); the critical-miss dialog defaults to None while the critical-hit one defaults to the 1-die effect (XG43-03); the GC confirms a player's own critical-miss payment twice (FV43-06); start-of-fight flat-footed text floats over hidden NPCs on a player's canvas (FV43-05) |
+| B-491 | P3 | A stun-gun hit's receipt adds an unexplained stress line (XG43-02, p.335); start-of-fight flat-footed text floats over hidden NPCs on a player's canvas (FV43-05) |
 
 ## Parked findings from the 2026-11-28 review
 
