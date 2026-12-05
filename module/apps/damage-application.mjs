@@ -325,7 +325,7 @@ export function resolveAttack(message, options = {}) {
       } finally {
         if (
           game.user?.isGM &&
-          request?.state === "waiting" &&
+          ["waiting", "queued", "failed"].includes(request?.state) &&
           message.flags?.spycraft2?.coverRequest?.id === request.id
         )
           await message.update({ "flags.spycraft2.coverRequest.state": state });
@@ -601,8 +601,15 @@ async function resolveAttackOnce(message, options = {}) {
     coverAsked.add(message.id);
     const request = {
       id: foundry.utils.randomID(),
-      state: "waiting",
+      state: gcAvailable() ? "waiting" : "queued",
       userId: game.user.id,
+      input: {
+        targetUuid: target?.uuid ?? "",
+        defense: baseDefense,
+        cover: cover.grade,
+        coverBonus: cover.bonus,
+        ...byHand
+      },
       expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
     };
     // With no GC connected the request itself says so: no promise of a ruling then.
@@ -610,15 +617,13 @@ async function resolveAttackOnce(message, options = {}) {
       ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
     try {
       await message.update({ "flags.spycraft2.coverRequest": request });
+      if (request.state === "queued")
+        return {
+          cardStatus: loc`Cover review saved for the GC. The target, Defense and cover choices will be here when a GC joins.`
+        };
       const result = await askGC("resolveCoverAttack", {
         messageId: message.id,
-        input: {
-          targetUuid: target?.uuid ?? "",
-          defense: baseDefense,
-          cover: cover.grade,
-          coverBonus: cover.bonus,
-          ...byHand
-        }
+        input: request.input
       });
       if (
         message.flags?.spycraft2?.coverRequest?.id === request.id &&
@@ -983,6 +988,37 @@ rollPipeline.register({
           run: () => resolveAttack(message)
         }
       ];
+    if (
+      !check.resolved &&
+      !check.attackResolution &&
+      !check.coverAwaiting &&
+      ["queued", "failed"].includes(check.coverRequest?.state)
+    ) {
+      const requestId = check.coverRequest.id;
+      return [
+        {
+          label: user.isGM ? loc`GC: review the waiting cover contact` : loc`Cover review saved for the GC`,
+          key: "resolveQueuedCover",
+          placement: "card",
+          gcStep: user.isGM,
+          ...(user.isGM
+            ? { emphasis: "primary" }
+            : !gcAvailable()
+              ? { disabled: loc`Waiting for a GC to connect.` }
+              : { emphasis: "primary" }),
+          run: async () => {
+            const current = message.flags?.spycraft2?.coverRequest;
+            if (!current || current.id !== requestId || !["queued", "failed"].includes(current.state))
+              return refuse(loc`This cover request changed. Review the current card.`);
+            if (message.flags?.spycraft2?.gcDeclinedSteps?.attackResolutionControl)
+              await message.update(
+                Object.fromEntries([deletionEntry("flags.spycraft2.gcDeclinedSteps.attackResolutionControl")])
+              );
+            return resolveAttack(message, current.input ?? { ask: true });
+          }
+        }
+      ];
+    }
     if (check.npcDefensePending)
       return user?.isGM
         ? [
@@ -2999,6 +3035,11 @@ export async function reviewTargetDamageDialog(message) {
  * label left it out. Once the canvas is ready, the unresolved attack cards are drawn again with the cover counted.
  */
 export function installCoverLabelRefresh() {
+  Hooks.on("userConnected", () => {
+    for (const message of game.messages ?? [])
+      if (["queued", "failed"].includes(message.flags?.spycraft2?.coverRequest?.state))
+        ui.chat?.updateMessage?.(message);
+  });
   // An attack's cover review changes what its damage cards offer ("Damage the cover first", then what gets
   // through): those cards are drawn again whenever the attack card's cover state changes.
   Hooks.on("updateChatMessage", (message, changed) => {

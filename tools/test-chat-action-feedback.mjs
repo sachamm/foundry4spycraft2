@@ -96,3 +96,27 @@ test("refusal helpers return the value a limited-use callback needs, and Refusal
   assert.ok(isRefusal(new Error("x")));
   assert.ok(!isRefusal(new TypeError("x")));
 });
+
+test("a retry finishes clearing its old decline marker before the new action takes its snapshot", async () => {
+  const previous = globalThis.game;
+  const button = card();
+  button.dataset = { rollControl: "retry-cover" };
+  button.closest = () => ({ dataset: { messageId: "retry-source" } });
+  const message = {
+    isOwner: true,
+    flags: { spycraft2: { gcDeclinedSteps: { "retry-cover": "No GC" } } },
+    async update() {
+      await Promise.resolve();
+      delete this.flags.spycraft2.gcDeclinedSteps["retry-cover"];
+    }
+  };
+  globalThis.game = { messages: new Map([["retry-source", message]]) };
+  try {
+    await runChatAction(button, async () => {
+      assert.equal(message.flags.spycraft2.gcDeclinedSteps["retry-cover"], undefined);
+      return null;
+    });
+  } finally {
+    globalThis.game = previous;
+  }
+});

@@ -28,7 +28,7 @@ export async function runChatAction(button, run) {
     const message = globalThis.game?.messages?.get?.(messageId),
       step = declineKey(button);
     if (step && message?.isOwner && message.flags?.spycraft2?.gcDeclinedSteps?.[step])
-      message
+      await message
         .update?.(Object.fromEntries([deletionEntry(`flags.spycraft2.gcDeclinedSteps.${step}`)]))
         ?.catch?.(() => null);
   }
