@@ -116,7 +116,36 @@ export function installLateInitiative() {
       options.spycraft2LateRolls = [...(options.spycraft2LateRolls ?? []), combatant.id];
       foundry.utils.setProperty(changed, "flags.spycraft2.lateRoll", combat.round);
       foundry.utils.setProperty(changed, "flags.spycraft2.lateContext", rollContext(combat, combatant.id));
+    } else if (
+      combatant.parent?.started &&
+      Number.isFinite(changed?.initiative) &&
+      (combatant.parent.turns ?? []).some(entry => entry.flags?.spycraft2?.lateRoll === combatant.parent.round)
+    )
+      // A later change to a Count this round (a tie-break) can move a late roller past the acting combatant: who was
+      // acting is recorded with it, so the lead GC can look again.
+      foundry.utils.setProperty(changed, "flags.spycraft2.lateRecheck", {
+        acting: combatant.parent.combatant?.id ?? null
+      });
+  });
+  // A tie-break or other change to a Count after a late roll: a late roller now before the acting combatant, and not
+  // yet owed a turn, is owed one.
+  Hooks.on("updateCombatant", async (combatant, changed) => {
+    const recheck = changed?.flags?.spycraft2?.lateRecheck;
+    const combat = combatant.parent;
+    if (!recheck || !combat?.started || !isLeadGM()) return;
+    combat.setupTurns?.();
+    const order = (combat.turns ?? []).map(entry => entry.id);
+    const actingIndex = order.indexOf(recheck.acting ?? combat.combatant?.id);
+    if (actingIndex < 0) return;
+    let late = combat.flags?.spycraft2?.late ?? null;
+    const before = JSON.stringify(late);
+    for (const [index, entry] of combat.turns.entries()) {
+      if (index >= actingIndex || entry.flags?.spycraft2?.lateRoll !== combat.round) continue;
+      if (late?.round === combat.round && (late.ids?.includes(entry.id) || late.current === entry.id)) continue;
+      late = lateEntry(late, { round: combat.round, id: entry.id });
+      ui.notifications.info(game.i18n.format("SPYCRAFT.Console.LateTurn", { name: entry.name }));
     }
+    if (JSON.stringify(late) !== before) await combat.update({ "flags.spycraft2.late": late });
   });
   Hooks.on("updateCombatant", async (combatant, changed, options) => {
     const combat = combatant.parent;
