@@ -101,13 +101,13 @@ export function plainErrorMessage(reason) {
 /**
  * While `work` runs, Foundry's own red toast for a server message matching `pattern` is not shown. A request that
  * expects the server may say no (two clients asking for the same lock id) catches that answer itself, but Foundry has
- * already put the raw server text on screen by then.
+ * already put the raw server text on screen by then. Its matching SocketError goes to debug, since the caller
+ * handles that expected rejection. Other errors and errors outside the operation retain their normal reporting.
  */
 const mutedToasts = new Set();
-export async function withoutServerToast(pattern, work) {
+export async function withoutExpectedServerError(pattern, work) {
   const notes = globalThis.ui?.notifications;
-  if (!notes?.error) return work();
-  if (!notes.error.sc2Filtered) {
+  if (notes?.error && !notes.error.sc2Filtered) {
     const original = notes.error;
     const filtered = function (message, ...rest) {
       const text = String(message?.message ?? message ?? "");
@@ -116,6 +116,17 @@ export async function withoutServerToast(pattern, work) {
     };
     filtered.sc2Filtered = true;
     notes.error = filtered;
+  }
+  if (!console.error.sc2ExpectedServerFiltered) {
+    const original = console.error;
+    const filtered = function (error, ...rest) {
+      const SocketError = globalThis.foundry?.helpers?.SocketError;
+      if (SocketError && error instanceof SocketError && [...mutedToasts].some(pattern => pattern.test(error.message)))
+        return console.debug(error, ...rest);
+      return original.call(this, error, ...rest);
+    };
+    filtered.sc2ExpectedServerFiltered = true;
+    console.error = filtered;
   }
   mutedToasts.add(pattern);
   try {
