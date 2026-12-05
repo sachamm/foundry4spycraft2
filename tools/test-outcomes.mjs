@@ -150,6 +150,21 @@ function message(patch = {}) {
     }
   };
 }
+
+test("players cannot claim an opponent declined through either boost API", async () => {
+  const actor = new SpycraftActor(),
+    msg = message({ errorConfirmed: true, successConfirmed: false });
+  game.user.isGM = false;
+  try {
+    const before = structuredClone(msg.flags.spycraft2);
+    assert.equal(await actor.boostCheck(msg, { count: 1, errorDeclined: true }), null);
+    assert.equal(await actor.boostWithGenerous(msg, { errorDeclined: true }), false);
+    assert.equal(actor.system.actionDice.value, 3);
+    assert.deepEqual(msg.flags.spycraft2, before);
+  } finally {
+    game.user.isGM = true;
+  }
+});
 test("confirming a hit never destroys an improvised weapon; a confirmed failed error does, and a corrected result restores only linked destruction", async () => {
   const actor = new SpycraftActor(),
     msg = message();

@@ -77,6 +77,21 @@ const labels = (msg, user = game.user) =>
     .chatControls({ message: msg, check: msg.flags.spycraft2, actor, user, checkKind: msg.flags.spycraft2.checkKind })
     .map(c => `${c.placement}:${c.label}`);
 
+test("a player sees why an error awaits the GC, rather than a decline checkbox", () => {
+  actor = makeActor({ system: { actionDice: { value: 3, die: 4 }, activeFeatNames: [] } });
+  const msg = message({ errorConfirmed: true, naturalDie: 1, error: 1, effectiveTotal: 3 });
+  const controls = user => rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user });
+  const boost = controls({ isGM: false }).find(c => c.label === "Spend action dice…");
+  assert.match(boost.disabled, /GC must finish/);
+  assert.equal(
+    controls({ isGM: false }).some(c => c.label === "Generous teammate die"),
+    false
+  );
+  assert.equal(controls({ isGM: true }).find(c => c.label === "Spend action dice…").disabled, undefined);
+  msg.flags.spycraft2.errorActivationDeclined = true;
+  assert.equal(controls({ isGM: false }).find(c => c.label === "Spend action dice…")?.disabled, undefined);
+});
+
 test("startup next-step discovery finds a player's incoming Defense without ownership of the attack", async t => {
   const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
   const prior = globalThis.fromUuidSync;

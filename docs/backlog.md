@@ -51,7 +51,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, XP35-02) |
-| B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays (XP35-03, XP35-06) |
 
 ## Open findings from the live UI/UX council, round 36
 
