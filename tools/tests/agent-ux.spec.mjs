@@ -11,6 +11,54 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+test("compact Play keeps its turn pane beside a scrolling rail", async ({ page }) => {
+  await page.setContent(`<style>${css}*{box-sizing:border-box}.application{width:640px;height:650px;display:flex;flex-direction:column}.window-content{flex:1;min-height:0}.window-header{height:40px}</style>
+    <div class="application spycraft2 sheet agent play-mode"><header class="window-header">Agent</header><form class="window-content">
+    <aside class="sheet-rail"><div style="min-height:1400px">Health and dice</div></aside><nav class="sheet-tabs">Play</nav>
+    <section class="tab active"><button>End turn</button><div style="height:1400px"></div></section></form></div>`);
+  const rail = await page.locator(".sheet-rail").boundingBox(),
+    turn = await page.getByRole("button", { name: "End turn" }).boundingBox();
+  expect(turn.x).toBeGreaterThan(rail.x + rail.width);
+  expect(turn.y).toBeLessThan(160);
+  expect(await page.locator(".sheet-rail").evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect(await page.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
+test("skill filters retain the Pts column and wide editing stays within its scrolling table", async ({ page }) => {
+  const context = {
+    editMode: true,
+    skillLevel: 1,
+    system: { classSkillPicks: {} },
+    skills: ["A very long skill name to exercise column sizing", "Bluff"].map((name, index) => ({
+      name,
+      key: `skill${index}`,
+      points: 1,
+      ranks: 1,
+      maxRanks: 4,
+      purchaseMaxRanks: 4,
+      historicalRanks: 1,
+      classAtLevel: true,
+      totals: [{ total: 3, rollLabel: `Roll ${name}` }]
+    }))
+  };
+  const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-skills.hbs", context, {
+    root: context
+  });
+  await page.setContent(
+    `<style>${css}</style><div class="spycraft2 sheet agent edit-mode" style="width:520px">${html}</div>`
+  );
+  const points = page.locator('[name="skillpts.skill1"]'),
+    before = await points.boundingBox();
+  await page
+    .locator("tr[data-skill-name]")
+    .first()
+    .evaluate(row => (row.hidden = true));
+  expect((await points.boundingBox()).x).toBe(before.x);
+  const box = await page.locator(".skills-table-wrap").boundingBox();
+  expect(box.width).toBeLessThanOrEqual(520);
+  expect(await page.locator(".skills-table-wrap").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+});
+
 test("Next setup keeps its height for long choices and exposes the full clipped label", async ({ page }) => {
   await page.setContent(
     `<style>${css}</style><div class="spycraft2 sheet agent"><div class="sc2-next-setup" style="width:240px"><span>Next setup step</span><button>Fix Dexterity</button></div></div>`
@@ -287,6 +335,7 @@ const inline = source =>
     .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/references.mjs"', JSON.stringify(uiModuleUrl("module/rules/references.mjs")))
+    .replace('"./agent-layout.mjs"', JSON.stringify(uiModuleUrl("module/sheets/agent-layout.mjs")))
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))

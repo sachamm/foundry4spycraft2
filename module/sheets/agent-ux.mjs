@@ -5,6 +5,7 @@ import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { conditionStampSpec } from "../rules/condition-stamps.mjs";
 import { rulePages, withReference } from "../rules/references.mjs";
+import { updateAgentLayout } from "./agent-layout.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -469,6 +470,7 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  updateAgentLayout(element, context, state);
   element.dataset.sc2SkillLevel = String(context.skillLevel ?? "");
   for (const field of element.querySelectorAll("[data-sc2-build-error]")) {
     field.removeAttribute("aria-invalid");

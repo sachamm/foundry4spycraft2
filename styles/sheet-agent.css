@@ -308,11 +308,61 @@
 }
 
 /* ---------- Skills ---------- */
+.spycraft2.sheet.agent .skills-table-wrap {
+  max-width: 100%;
+  overflow: auto;
+  max-height: max(240px, calc(100dvh - 300px));
+}
+.spycraft2.sheet.agent .skills-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.spycraft2.sheet.agent.edit-mode .skills-table {
+  min-width: 720px;
+}
+.spycraft2.sheet.agent.edit-mode .skill-name-col {
+  width: 32%;
+}
+.spycraft2.sheet.agent .skill-override-col,
+.spycraft2.sheet.agent .skill-bonus-col {
+  width: 6%;
+}
+.spycraft2.sheet.agent .skill-points-col {
+  width: 10%;
+}
+.spycraft2.sheet.agent.edit-mode .skill-ranks-col {
+  width: 9%;
+}
+.spycraft2.sheet.agent .skill-misc-col,
+.spycraft2.sheet.agent.edit-mode .skill-threat-col,
+.spycraft2.sheet.agent.edit-mode .skill-cap-col {
+  width: 8%;
+}
+.spycraft2.sheet.agent.edit-mode .skill-total-col {
+  width: 13%;
+}
+.spycraft2.sheet.agent.play-mode .skill-name-col {
+  width: 44%;
+}
+.spycraft2.sheet.agent.play-mode .skill-ranks-col {
+  width: 14%;
+}
+.spycraft2.sheet.agent.play-mode .skill-total-col {
+  width: 18%;
+}
+.spycraft2.sheet.agent.play-mode .skill-threat-col,
+.spycraft2.sheet.agent.play-mode .skill-cap-col {
+  width: 12%;
+}
+.spycraft2.sheet.agent .skills-table td.skill-totals {
+  white-space: normal;
+}
 .spycraft2.sheet.agent .skills-table :is(th, td) {
   padding: 2px 4px;
 }
 .spycraft2.sheet.agent .skills-table tbody th {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .spycraft2.sheet.agent .skills-table tbody th .muted {
   font-size: var(--sc2-text-s);
@@ -447,6 +497,41 @@
   .spycraft2.sheet .sc2-weapon .name {
     grid-column: 1 / -1;
   }
+}
+
+/* Compact Play keeps the turn pane beside an independently scrolling health rail. */
+@container (min-width: 560px) and (max-width: 720px) {
+  .spycraft2.sheet.agent.play-mode .window-content {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+    overflow-y: auto;
+  }
+  .spycraft2.sheet.agent.play-mode .window-content > .tab {
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spycraft2.sheet.agent.play-mode .play-dashboard .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .spycraft2.sheet.agent.play-mode .sc2-nonlethal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .portrait {
+    width: 56px;
+    height: 56px;
+  }
+}
+.spycraft2.sheet.agent .sc2-weapon .name {
+  grid-column: 1 / -1;
 }
 
 /* Attribute names are long; they stay on one line in their narrow tiles. */
