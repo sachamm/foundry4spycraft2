@@ -4,6 +4,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
+import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
@@ -1108,6 +1109,8 @@ function skipsDefeated() {
   }
 }
 
+/** The late-turn record as it stood before a Delay handed the turn to an owed late roller, by combat. */
+const lateBeforeDelay = new Map();
 /** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
 const handOvers = new Map();
 export async function holdHandOver(combat) {
@@ -1129,6 +1132,11 @@ export async function holdHandOver(combat) {
 export async function restoreActingTurn(combat, combatantId) {
   if (!combat?.started || !combatantId) return null;
   handOvers.delete(combat.id);
+  // A Delay that handed the turn to a late roller took their owed turn off the record: it goes back with the Undo.
+  const kept = lateBeforeDelay.get(combat.id);
+  lateBeforeDelay.delete(combat.id);
+  if (kept?.delayer === combatantId && kept.round === combat.round)
+    await combat.update({ "flags.spycraft2.late": kept.late });
   actingIn.set(combat.id, combatantId);
   combat.setupTurns?.();
   const index = combat.turns?.findIndex?.(entry => entry.id === combatantId) ?? -1;
@@ -1153,6 +1161,26 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     let next = combat.turns?.[handOverTurn] ?? null;
     if (skipsDefeated())
       for (let at = handOverTurn; next && next.id !== delayer && next.isDefeated;) next = combat.turns?.[++at] ?? null;
+    // A turn owed to a late roller comes before whoever now stands in the delayer's old place, as at any turn's end.
+    const order = (combat.turns ?? []).map(entry => entry.id);
+    const owed =
+      next && next.id !== delayer && combat.flags?.spycraft2?.late?.current !== delayer
+        ? lateTurnRedirect({
+            round: combat.round,
+            turn: order.indexOf(delayer),
+            nextTurn: order.indexOf(next.id),
+            nextRound: combat.round,
+            order,
+            late: combat.flags?.spycraft2?.late ?? null,
+            skip: skippedIds(combat)
+          })
+        : null;
+    if (owed && !owed.round && combat.turns?.[owed.turn] && owed.turn !== order.indexOf(next.id)) {
+      next = combat.turns[owed.turn];
+      // Kept so an Undo of this Delay gives the late roller their owed turn back.
+      lateBeforeDelay.set(combat.id, { delayer, round: combat.round, late: combat.flags?.spycraft2?.late ?? null });
+      await combat.update({ "flags.spycraft2.late": owed.late ?? null });
+    }
     // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
     if (next && next.id === delayer) {
       if (combat.combatant?.id !== delayer)
@@ -1566,10 +1594,19 @@ async function quickFluidEvent(combatant, id, input, label) {
   }
 }
 
+/** Whether this combatant is taking a turn owed for a late Initiative roll, out of its place in the order. */
+function onOwedTurn(combatant) {
+  const late = combatant?.parent?.flags?.spycraft2?.late;
+  return !!late && late.round === combatant.parent.round && late.current === combatant.id && !late.afterOwn;
+}
+const owedTurnNoDelay = combatant =>
+  loc`${combatantName(combatant)} is taking a turn owed for a late roll, after their Count passed: there is no later Count to Delay to this round. End the turn instead.`;
+
 /** Why this combatant cannot Delay at all right now, or "": shown on the Console's Delay button before a press. */
 export function delayUnavailable(combatant) {
   if (!combatant) return "";
   try {
+    if (onOwedTurn(combatant)) return owedTurnNoDelay(combatant);
     if (hasActed(combatant))
       return loc`${combatantName(combatant)} has already acted this round. To move its Count anyway, use Fluid initiative event.`;
     const now = combatant.initiative ?? 0;
@@ -1592,6 +1629,8 @@ export async function delayCombatant(combatant, counts = null) {
     return refuse(
       loc`${combatantName(combatant)} has already acted this round. To move its Count anyway, use Fluid initiative event.`
     );
+  // An owed late turn is already out of order: a lower Count would hand the turn to those who have acted.
+  if (onOwedTurn(combatant)) return refuse(owedTurnNoDelay(combatant));
   let times = counts;
   if (times === null) {
     // The GC names the Count to act on; the ones still to come this round are listed to choose from.
@@ -1614,6 +1653,15 @@ export async function delayCombatant(combatant, counts = null) {
       return refuse(why || loc`${combatantName(combatant)} cannot Delay any lower this round.`);
     }
     const reachable = later.filter(other => other.initiative > floor);
+    // Late rollers still owed a turn this round take it before anyone after this character.
+    const lateRecord = combatant.parent?.flags?.spycraft2?.late;
+    const owedNames =
+      lateRecord?.round === combatant.parent?.round
+        ? (lateRecord.ids ?? [])
+            .map(id => turns.find(other => other.id === id))
+            .filter(other => other && other.id !== combatant.id && !other.isDefeated)
+            .map(other => combatantName(other))
+        : [];
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
@@ -1626,6 +1674,8 @@ export async function delayCombatant(combatant, counts = null) {
             reachable.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""
+          }${
+            owedNames.length ? `<p class="hint">${esc(loc`Owed a late turn first: ${owedNames.join(", ")}.`)}</p>` : ""
           }`
         )
       ],

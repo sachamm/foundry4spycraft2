@@ -28,6 +28,9 @@
   {{#if setupGuide.next}}{{#if editable}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
     {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}>{{text}}</button>{{/with}}
+  </div>{{/if}}{{else if track.ready}}{{#if editable}}<div class="sc2-next-setup edit-only">
+    <span class="sc2-caption">{{playLabels.nextSetup}}</span>
+    <button type="button" class="sc2-primary-action" data-action="toggleEditMode">{{localize "SPYCRAFT.Track.OpenPlay"}}</button>
   </div>{{/if}}{{/if}}
 
   {{#if activeConditions.length}}<div

@@ -594,6 +594,13 @@
   letter-spacing: 0;
   color: var(--sc2-action);
 }
+/* A step that asks for nothing says so in words, not only in its tooltip. */
+.spycraft2.sheet.agent .track-optional {
+  grid-row: 3;
+  font: var(--sc2-text-s)/1.35 var(--font-primary, sans-serif);
+  font-style: italic;
+  color: var(--sc2-ink-muted);
+}
 
 /* ---------- Round tracker and pinned tools ---------- */
 .spycraft2.sheet.agent .round-tracker {

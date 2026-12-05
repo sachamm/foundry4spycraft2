@@ -81,6 +81,7 @@ import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mj
 import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { refuse } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
 
@@ -974,6 +975,8 @@ rollPipeline.register({
             pending.basis.potentialHits > 1
               ? loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`
               : loc`Roll original damage`,
+          // The card's damage step, as the key and a declined lead find it.
+          key: "rollDamage",
           placement: "card",
           ...(threatOpen ? {} : { emphasis: "primary" }),
           run: async () => {
@@ -2315,7 +2318,8 @@ export function missConcern(message, targetUuid, messages = game.messages) {
   const c = attack?.flags?.spycraft2,
     r = c?.attackResolution;
   if (!c) return null;
-  if (c.coverAwaiting || r?.hitsCover)
+  // Once the GC has recorded the cover review, its result stands and the damage is the part that got through.
+  if ((c.coverAwaiting || r?.hitsCover) && c.coverInterception?.state !== "reviewed")
     return loc`The newest attack by this character on this target hit its cover; the cover review settles what gets through.`;
   if (r?.hit === false) return loc`The newest attack by this character on this target missed.`;
   if (!r && !c.resolved) return loc`The newest attack by this character is not resolved yet.`;
@@ -3054,3 +3058,23 @@ function refreshTargetDamageCards(actor) {
 globalThis.Hooks?.on?.("updateActor", refreshTargetDamageCards);
 for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"])
   globalThis.Hooks?.on?.(hook, effect => refreshTargetDamageCards(effect.parent));
+
+// A player whose agent the GC damages hears it on their own screen: the sheet's numbers change silently otherwise.
+globalThis.Hooks?.on?.("preUpdateActor", (actor, changed, options) => {
+  const vitality = foundry.utils.getProperty(changed, "system.vitality.value");
+  const wounds = foundry.utils.getProperty(changed, "system.wounds.value");
+  if (vitality === undefined && wounds === undefined) return;
+  options.spycraft2Health = { vitality: actor.system?.vitality?.value, wounds: actor.system?.wounds?.value };
+});
+globalThis.Hooks?.on?.("updateActor", (actor, _changed, options, userId) => {
+  const before = options?.spycraft2Health;
+  if (!before || userId === globalThis.game?.user?.id || globalThis.game?.user?.isGM || !actor.isOwner) return;
+  const vitality = Number(actor.system?.vitality?.value) || 0,
+    wounds = Number(actor.system?.wounds?.value) || 0;
+  const lost =
+    Math.max(0, (Number(before.vitality) || 0) - vitality) + Math.max(0, (Number(before.wounds) || 0) - wounds);
+  if (lost <= 0) return;
+  const text = loc`${actor.name} took ${lost} damage: ${vitality} vitality and ${wounds} wounds left.`;
+  globalThis.ui?.notifications?.info?.(text);
+  announce(text);
+});
