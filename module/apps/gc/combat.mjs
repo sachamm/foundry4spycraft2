@@ -1566,10 +1566,19 @@ async function quickFluidEvent(combatant, id, input, label) {
   }
 }
 
+/** Whether this combatant is taking a turn owed for a late Initiative roll, out of its place in the order. */
+function onOwedTurn(combatant) {
+  const late = combatant?.parent?.flags?.spycraft2?.late;
+  return !!late && late.round === combatant.parent.round && late.current === combatant.id && !late.afterOwn;
+}
+const owedTurnNoDelay = combatant =>
+  loc`${combatantName(combatant)} is taking a turn owed for a late roll, after their Count passed: there is no later Count to Delay to this round. End the turn instead.`;
+
 /** Why this combatant cannot Delay at all right now, or "": shown on the Console's Delay button before a press. */
 export function delayUnavailable(combatant) {
   if (!combatant) return "";
   try {
+    if (onOwedTurn(combatant)) return owedTurnNoDelay(combatant);
     if (hasActed(combatant))
       return loc`${combatantName(combatant)} has already acted this round. To move its Count anyway, use Fluid initiative event.`;
     const now = combatant.initiative ?? 0;
@@ -1592,6 +1601,8 @@ export async function delayCombatant(combatant, counts = null) {
     return refuse(
       loc`${combatantName(combatant)} has already acted this round. To move its Count anyway, use Fluid initiative event.`
     );
+  // An owed late turn is already out of order: a lower Count would hand the turn to those who have acted.
+  if (onOwedTurn(combatant)) return refuse(owedTurnNoDelay(combatant));
   let times = counts;
   if (times === null) {
     // The GC names the Count to act on; the ones still to come this round are listed to choose from.
