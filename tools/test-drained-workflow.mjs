@@ -253,6 +253,10 @@ test("reviewing an advanced owned career preserves its levels and original recov
   assert.deepEqual(actor.system.progression, progression);
   assert.deepEqual(actor.flags.spycraft2.drained.applications, originalApplications);
   let rolls = 0;
+  let grantSyncs = 0;
+  actor.syncGrantedFeats = async () => {
+    grantSyncs++;
+  };
   actor.rollSkill = async (_key, _ability, options) => {
     rolls++;
     return post(options, true);
@@ -264,6 +268,7 @@ test("reviewing an advanced owned career preserves its levels and original recov
   assert.equal(actor.system.level, 4);
   assert.deepEqual(actor.system.progression, progression);
   assert.equal(actor.system.actionDice.value, 2);
+  assert.equal(grantSyncs, 1, "full recovery reconciles grants from the advanced permanent career");
 });
 
 test("stale GC build forms cannot overwrite later advancement choices", async () => {

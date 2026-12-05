@@ -22,6 +22,7 @@ import { modularCreationPlan } from "../../rules/modular-creation.mjs";
 import { advancementPlan } from "../../rules/advancement.mjs";
 import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { retainedVitality, removedVitalityKey, removedVitalityRecord } from "../../rules/retained-vitality.mjs";
+import { drainedBuildSignature, drainedState } from "../../rules/drained.mjs";
 import {
   CREATION_ABILITIES,
   startingAttributeSignature,
@@ -35,6 +36,19 @@ import {
   creationRole,
   characterCampaignPolicy
 } from "../../rules/creation-policy.mjs";
+
+/** Advancement uses the complete saved career; the actor's active Drained projection stays in place. */
+function ownedAdvancementSystem(actor) {
+  const system = actor.system.toObject?.() ?? foundry.utils.deepClone(actor.system);
+  Object.assign(system, actor.attributeRuleContext);
+  return computeAgent(system, [...actor.items], CONFIG.SPYCRAFT, {
+    campaignEffects: currentCampaignRules().effects,
+    featPurchases: actor.flags?.spycraft2?.featPurchases,
+    creationAttributes: actor.flags?.spycraft2?.creationAttributes,
+    creationPolicy: actor.flags?.spycraft2?.creationPolicy,
+    modularTrade: actor.flags?.spycraft2?.modularTrade
+  });
+}
 
 export const ActorProgression = Base =>
   class ActorProgression extends Base {
@@ -448,12 +462,36 @@ export const ActorProgression = Base =>
      * Add a career level in a class. Creates the class item on the actor if needed.
      * @param {Item|object} classData  a class Item (world/compendium/embedded) or its data
      */
-    async addClassLevel(classData, { promptVitality = true } = {}) {
+    async addClassLevel(classData, { promptVitality = true, drainedAdvancementConfirmed = false } = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
+      let drainedApproval = null;
+      if (this.flags?.spycraft2?.drained?.levels) {
+        if (!game.user?.isGM) return refuseStep(loc`The GC must review advancement while Drained.`);
+        const record = this.flags.spycraft2.drained;
+        if (drainedState(this.system, [...this.items], record).needsReview)
+          return refuseStep(loc`Review the current Drained build before adding a career level.`);
+        if (Object.values(record.recoveries ?? {}).some(recovery => recovery.state !== "completed"))
+          return refuseStep(loc`Finish the original Drained recovery before adding a career level.`);
+        drainedApproval = {
+          record: structuredClone(record),
+          signature: drainedBuildSignature(this.system, [...this.items])
+        };
+        if (
+          drainedAdvancementConfirmed !== true &&
+          !(await systemDialog.confirm({
+            window: { title: loc`Add Career Level ${this.system.progression.length + 1} while Drained` },
+            content: `<p>${loc`Keep ${record.levels} lost levels. Add the class to the permanent career, then review retained benefits before checks and abilities.`}</p>`,
+            yes: { label: loc`Add career level` },
+            no: { label: loc`Cancel`, default: true },
+            rejectClose: false
+          }))
+        )
+          return null;
+      }
       let level;
       const cls = await queueResources([this], async () => {
         const before = this.system.progression.length,
-          result = await this._addClassLevel(classData);
+          result = await this._addClassLevel(classData, { drainedApproval });
         if (this.system.progression.length > before) level = this.system.progression.length;
         return result;
       });
@@ -513,13 +551,19 @@ export const ActorProgression = Base =>
       return repaired;
     }
 
-    async _addClassLevel(classData) {
-      if (this.flags?.spycraft2?.drained?.levels)
-        return refuseStep(
-          loc`The GC must review advancement while Drained. Restore the owned build before changing its career history.`
-        );
+    async _addClassLevel(classData, { drainedApproval = null } = {}) {
+      const drained = this.flags?.spycraft2?.drained?.levels;
+      if (
+        drained &&
+        (!game.user?.isGM ||
+          !drainedApproval ||
+          !same(drainedApproval.record, this.flags.spycraft2.drained) ||
+          drainedApproval.signature !== drainedBuildSignature(this.system, [...this.items]))
+      )
+        return refuseStep(loc`The career or Drained history changed. Ask the GC to review advancement again.`);
+      if (drainedApproval && !drained) return refuseStep(loc`Drained changed. Review advancement again.`);
       if (this.type !== "agent") return;
-      const sys = this.system;
+      const sys = drained ? ownedAdvancementSystem(this) : this.system;
       if (sys.skillPurchaseIssues?.length)
         return refuseStep(
           loc`Repair invalid skill-purchase history before gaining a level: ${sys.skillPurchaseIssues.map(issue => issue.message).join("; ")}`
@@ -547,7 +591,7 @@ export const ActorProgression = Base =>
       if ((sys.classLevels?.[ident] ?? 0) >= classMax)
         return refuseStep(loc`${classData.name} has only ${classMax} levels; choose another class.`);
       const firstExpertLevel = definition.expert && !sys.classLevels?.[ident];
-      if (firstExpertLevel && sys.level < 4)
+      if (firstExpertLevel && (drained ? this.system.level : sys.level) < 4)
         return refuseStep(game.i18n.format("SPYCRAFT.Class.ExpertTooEarly", { name: classData.name }));
       const expertEntry =
         firstExpertLevel && definition.requirements
@@ -637,7 +681,11 @@ export const ActorProgression = Base =>
             10) /
             2
         );
-      const freshAdvancement = advancementPlan(this.system, CONFIG.SPYCRAFT, advancementContext());
+      const freshAdvancement = advancementPlan(
+        drained ? ownedAdvancementSystem(this) : this.system,
+        CONFIG.SPYCRAFT,
+        advancementContext()
+      );
       if (!same(advancement, freshAdvancement))
         return refuseStep(loc`The mission, XP or advancement permission changed. Review the level again.`);
       // Seal repairs to this level's selections before it becomes historical.

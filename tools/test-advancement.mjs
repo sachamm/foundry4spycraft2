@@ -5,6 +5,7 @@ import { ActorProgression } from "../module/documents/actor/progression.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollCareerVitality, reviewCareerVitality } from "../module/apps/vitality.mjs";
+import { drainedApplicationPlan } from "../module/rules/drained.mjs";
 
 const source = (level = 1, xp = 1000000) => ({
   xp,
@@ -121,7 +122,7 @@ function actor(effects = {}) {
         for (const key of keys.slice(0, -1)) at = at[key] ??= {};
         at[keys.at(-1)] = structuredClone(value);
       }
-      computeAgent(this.system, this.items, cfg, { campaignEffects: effects });
+      computeAgent(this.system, this.items, cfg, { campaignEffects: effects, drained: this.flags.spycraft2?.drained });
     },
     async syncGrantedFeats() {}
   });
@@ -140,6 +141,140 @@ test("the real level-add workflow serializes concurrent advances, retains XP and
   const fast = actor({ betweenMissionLevels: 2, xpToLevelFraction: 0.5 }).a;
   for (let n = 0; n < 3; n++) await fast.addClassLevel(cls, { promptVitality: false });
   assert.equal(fast.system.level, 3);
+});
+
+function drainedActor(level = 3, losses = 1) {
+  const { a, periods } = actor();
+  a.system = computeAgent(source(level), a.items, cfg);
+  a.flags.spycraft2 = {
+    drained: drainedApplicationPlan(a.system, a.items, null, {
+      id: "loss",
+      source: "Test source",
+      levels: losses,
+      retained: [],
+      wealth: { lifestyle: 0, possessions: 0, spendingCash: 0 },
+      confirmed: true,
+      reviewer: "gc",
+      note: "Retained career checked",
+      at: 1
+    })
+  };
+  computeAgent(a.system, a.items, cfg, { drained: a.flags.spycraft2.drained });
+  periods.missionCareerLevels.levels[a.uuid] = level;
+  return a;
+}
+
+test("reviewed Drained advancement uses the full career, preserves the loss and requires new retained benefits", async () => {
+  const a = drainedActor();
+  const record = structuredClone(a.flags.spycraft2.drained),
+    oldCareer = structuredClone(a.system.progression);
+  assert.equal(a.system.level, 2);
+  const result = await a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true });
+  assert.equal(result, cls);
+  assert.equal(a.system.progression.length, 4);
+  assert.deepEqual(a.system.progression.slice(0, 3), oldCareer);
+  assert.equal(a.system.progression[3].classId, "test");
+  assert.equal(a.system.progression[3].intelligenceModifier, 1);
+  assert.deepEqual(a.flags.spycraft2.drained, record);
+  assert.equal(a.system.drainedState.effectiveLevel, 3);
+  assert.equal(a.system.drainedState.needsReview, true);
+  assert.equal(a.system.xp, 1000000);
+  assert.equal(await a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true }), null);
+  assert.equal(a.system.progression.length, 4, "retained-benefit review is required before another advance");
+});
+
+test("concurrent Drained level approvals add one level and leave the changed build awaiting review", async () => {
+  const a = drainedActor();
+  await Promise.all([
+    a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true }),
+    a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true })
+  ]);
+  assert.equal(a.system.progression.length, 4);
+  assert.equal(a.flags.spycraft2.drained.levels, 1);
+  assert.equal(a.system.drainedState.needsReview, true);
+});
+
+test("Drained cannot use suspended career levels to qualify for an expert class", async () => {
+  const a = drainedActor(5, 2);
+  assert.equal(a.system.level, 3);
+  game.i18n.format = key => key;
+  const expert = {
+    ...cls,
+    id: "expert",
+    name: "Expert",
+    system: {
+      ...cls.system,
+      identifier: "expert",
+      expert: true,
+      table: Array.from({ length: 10 }, (_, i) => ({ level: i + 1 }))
+    }
+  };
+  assert.equal(await a.addClassLevel(expert, { promptVitality: false, drainedAdvancementConfirmed: true }), null);
+  assert.equal(a.system.progression.length, 5);
+  assert.equal(a.items.length, 1);
+});
+
+test("a player cannot approve Drained advancement and GC cancellation adds no level", async () => {
+  const a = drainedActor();
+  game.user.isGM = false;
+  assert.equal(await a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true }), null);
+  assert.equal(a.system.progression.length, 3);
+  game.user.isGM = true;
+  foundry.applications = {
+    api: {
+      DialogV2: {
+        confirm: async options => {
+          assert.match(options.window.title, /Career Level 4 while Drained/);
+          return false;
+        }
+      }
+    }
+  };
+  assert.equal(await a.addClassLevel(cls, { promptVitality: false }), null);
+  assert.equal(a.system.progression.length, 3);
+});
+
+test("a stale Drained advancement confirmation cannot overwrite changed career choices", async () => {
+  const a = drainedActor();
+  foundry.applications = {
+    api: {
+      DialogV2: {
+        confirm: async () => {
+          a.system.progression[0].skills.analysis = 1;
+          return true;
+        }
+      }
+    }
+  };
+  assert.equal(await a.addClassLevel(cls, { promptVitality: false }), null);
+  assert.equal(a.system.progression.length, 3);
+  assert.equal(a.system.progression[0].skills.analysis, 1);
+});
+
+test("Drained advancement checks the owned class limit and pending original recovery", async () => {
+  const a = drainedActor();
+  a.flags.spycraft2.drained.recoveries = { first: { state: "rolling" } };
+  assert.equal(await a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true }), null);
+  a.flags.spycraft2.drained.recoveries = {};
+  const saved = cls.system.table;
+  try {
+    cls.system.table = [{ level: 1 }, { level: 2 }, { level: 3 }];
+    // Review the changed class definition before testing its limit.
+    const { reviewDrainedPlan } = await import("../module/rules/drained.mjs");
+    a.flags.spycraft2.drained = reviewDrainedPlan(a.system, a.items, a.flags.spycraft2.drained, {
+      confirmed: true,
+      retained: [],
+      wealth: { lifestyle: 0, possessions: 0, spendingCash: 0 },
+      reviewer: "gc",
+      note: "Class table reviewed",
+      at: 2
+    });
+    game.i18n.format = key => key;
+    assert.equal(await a.addClassLevel(cls, { promptVitality: false, drainedAdvancementConfirmed: true }), null);
+    assert.equal(a.system.progression.length, 3);
+  } finally {
+    cls.system.table = saved;
+  }
 });
 
 test("the owning GC can repair unknown advancement history with an audited record, without modifying levels or XP", async () => {
