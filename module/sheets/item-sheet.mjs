@@ -119,6 +119,16 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    if (!this.element.dataset.sc2EscapeClose) {
+      this.element.dataset.sc2EscapeClose = "true";
+      this.element.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog, [role='dialog']"))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      });
+    }
     if (options.focusField) {
       const field = this.element.querySelector(`[name="${CSS.escape(options.focusField)}"]`);
       for (let parent = field?.parentElement; parent && parent !== this.element; parent = parent.parentElement)

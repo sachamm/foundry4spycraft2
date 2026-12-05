@@ -872,3 +872,60 @@ test("closing a condition question restores its replaced summary after Foundry f
   }, uiModuleUrl("module/apps/focus-return.mjs"));
   await expect(page.getByText("Condition reference", { exact: true })).toBeFocused();
 });
+
+test("a restored chat control is scrolled into view", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.setContent(
+    '<div style="height:2000px"></div><article data-message-id="offscreen"><button data-action="resolve">Resolve</button></article>'
+  );
+  await page.evaluate(async url => {
+    const { describe, restore } = await import(url),
+      button = document.querySelector("button"),
+      record = describe(button);
+    document.body.focus();
+    restore(record, document);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByRole("button")).toBeFocused();
+  await expect(page.getByRole("button")).toBeInViewport();
+});
+
+test("a new dialog or another window cancels a delayed focus repair", async ({ page }) => {
+  await page.setContent(
+    '<div class="application" id="old"><button>Old</button></div><div class="application" id="new"><input aria-label="New choice" /></div>'
+  );
+  await page.evaluate(async url => {
+    const { laterUnlessMoved } = await import(url);
+    window.repairs = 0;
+    laterUnlessMoved(document, () => {
+      window.repairs++;
+      document.querySelector("button").focus();
+    }, [30, 80]);
+    document.querySelector("input").focus();
+    document.querySelector("input").remove();
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await page.waitForTimeout(120);
+  expect(await page.evaluate(() => window.repairs)).toBe(0);
+});
+
+test("an unrelated dialog never inherits Next turn as its opener", async ({ page }) => {
+  await page.setContent(
+    '<div class="application" id="console"><button data-action="nextTurn">Next turn</button></div>'
+  );
+  await page.evaluate(async url => {
+    const hooks = new Map();
+    window.Hooks = {
+      on(name, fn) {
+        const list = hooks.get(name) ?? [];
+        list.push(fn);
+        hooks.set(name, list);
+      }
+    };
+    const { installFocusReturn } = await import(url);
+    installFocusReturn();
+    document.querySelector("button").focus();
+    const app = {};
+    for (const fn of hooks.get("renderDialogV2")) fn(app);
+    window.unrelatedOpener = app._sc2Opener ?? null;
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  expect(await page.evaluate(() => window.unrelatedOpener)).toBe(null);
+});
