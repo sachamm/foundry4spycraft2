@@ -159,6 +159,7 @@
    "AFullActionAnd5Shots_0jpl750": "A full action and 5 shots. The opponent must not be in melee. Will save DC {0}.",
    "AFullActionTakesTwoHalf_0mjr3q4": "A full action takes two half actions; one is left this turn.",
    "AFunderNoLongerHasEnough_0ynt32d": "A funder no longer has enough action dice.",
+   "AGCMustReconnectBeforeThis_1ssrtu8": "A GC must reconnect before this owed turn can end.",
    "AGadgetMechanismCannotBeThe_00l9vcz": "A gadget mechanism cannot be the housing for another gadget.",
    "AGearCheckCanOnlyAcquire_0326sxk": "A Gear check can only acquire a Common Item.",
    "AGradeFromIToV_0b2mhro": "A grade from I to V for a mission's importance and for how good a piece of gear is. A mission's Caliber limits the gear agents may request.",

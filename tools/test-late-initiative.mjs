@@ -178,3 +178,64 @@ test("Count-loss context reaches the lead GC as data and records durable owed tu
     Object.assign(globalThis, previous);
   }
 });
+
+test("an owned owed turn waits for a GC before consuming its debt", async () => {
+  const { installLateInitiative } = await import("../module/apps/gc/late-initiative.mjs");
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game, foundry: globalThis.foundry, ui: globalThis.ui };
+  const hooks = new Map(),
+    warnings = [],
+    handoffs = [];
+  globalThis.Hooks = { on: (name, fn) => hooks.set(name, [...(hooks.get(name) ?? []), fn]), once() {} };
+  globalThis.foundry = {
+    utils: {
+      randomID: () => "request",
+      setProperty(object, path, value) {
+        const keys = path.split(".");
+        for (const key of keys.slice(0, -1)) object = object[key] ??= {};
+        object[keys.at(-1)] = value;
+      }
+    }
+  };
+  globalThis.game = { user: { isGM: false }, users: { activeGM: null }, settings: { get: () => ({}) } };
+  globalThis.ui = { notifications: { warn: text => warnings.push(text), info() {} } };
+  try {
+    installLateInitiative();
+    const own = {
+      id: "late",
+      isOwner: true,
+      async update(patch) {
+        handoffs.push(patch);
+      }
+    };
+    const late = { round: 1, ids: [], current: own.id, resume: "waiting" };
+    const fight = {
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant: own,
+      turns: [own, { id: "acted" }, { id: "waiting" }],
+      flags: { spycraft2: { late } }
+    };
+    const before = structuredClone(late),
+      advance = hooks.get("preUpdateCombat")[0];
+    for (let retry = 0; retry < 2; retry++) {
+      const changed = { turn: 1 };
+      assert.equal(advance(fight, changed, {}), false);
+      assert.deepEqual(changed, { turn: 1 }, "no partial redirect without permission to consume the debt");
+      assert.deepEqual(late, before);
+    }
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0], /GC must reconnect/);
+    assert.equal(handoffs.length, 0);
+    game.users.activeGM = { id: "gc" };
+    assert.equal(advance(fight, { turn: 1 }, {}), false);
+    assert.deepEqual(handoffs[0]["flags.spycraft2.lateHandoff"].from, { round: 1, turn: 0 });
+    game.user.isGM = true;
+    const changed = { turn: 1 };
+    advance(fight, changed, {});
+    assert.equal(changed.turn, 2);
+    assert.equal(changed.flags.spycraft2.late, null, "the GC resumes the order and clears the debt together");
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

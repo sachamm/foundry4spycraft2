@@ -273,7 +273,11 @@ export function installLateInitiative() {
     // A player may change only the turn of a combat, not its late record. With a GC connected, the player's change is
     // held and handed to the lead GC through the player's own combatant, which they can write; the GC makes the turn
     // and the record change together, so neither can overtake the other.
-    if (!game.user?.isGM && own?.isOwner && game.users?.activeGM) {
+    if (!game.user?.isGM && own?.isOwner) {
+      if (!game.users?.activeGM) {
+        ui.notifications.warn(loc`A GC must reconnect before this owed turn can end.`);
+        return false;
+      }
       // Only the request to move on goes: the GC works out where against its own, current late record, so a debt
       // recorded while this was on its way is kept.
       const handoff = { from: { round: combat.round, turn: combat.turn }, nonce: foundry.utils.randomID() };
