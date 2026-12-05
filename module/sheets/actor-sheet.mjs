@@ -222,7 +222,7 @@ import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { signed as signedNumber } from "../handlebars-helpers.mjs";
 import { shortcutLabel } from "../apps/keybindings.mjs";
 import { featActions } from "./feat-actions.mjs";
@@ -1457,7 +1457,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const held = this.actor.system.actionDice?.value ?? 0;
         const input = await formDialog({
           title: loc`Adjust action dice`,
-          intro: loc`${this.actor.name} holds ${held} action dice. Use this to correct the count; spending and awards change it for you.`,
+          intro: loc`${this.actor.name} holds ${held} ${countNoun(held, loc`action die`, loc`action dice`)}. Use this to correct the count; spending and awards change it for you.`,
           fields: [{ number: "value", label: loc`Action dice held`, min: 0, step: 1, value: held, required: true }]
         });
         const value = Math.trunc(Number(input?.value));
@@ -2155,7 +2155,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           ...v,
           filled,
           inAny: inAny ? loc`+${inAny} in Any` : "",
-          inAnyTip: inAny ? loc`${inAny} more ${cfg.featTrees[k]} feat(s) fill Any slots, counted on the Any chip.` : ""
+          inAnyTip: inAny
+            ? loc`${inAny} more ${cfg.featTrees[k]} ${countNoun(inAny, loc`feat`, loc`feats`)} ${inAny === 1 ? loc`fills an Any slot` : loc`fill Any slots`}, counted on the Any chip.`
+            : ""
         };
       });
     context.campaignFeatReplacements = (sys.feats?.campaignReplacements ?? []).map(

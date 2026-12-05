@@ -14,7 +14,7 @@
  */
 import { campaignRules } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { specialtyAttackAction, specialtyAttackBonus } from "./specialty-attacks.mjs";
 import { unlimitedAmmunition } from "./ammunition-use.mjs";
 import { validateAnimalGrapple, animalAttackActionRefusal } from "./animal-grapple.mjs";
@@ -122,7 +122,10 @@ export function fireActionPlan(facts = {}, declared = {}) {
   return {
     ...plan,
     shots,
-    notes: [...plan.notes, loc`Flamethrower Basics: this uses ${shots} shot(s) instead of ${plan.shots} (p.181).`]
+    notes: [
+      ...plan.notes,
+      loc`Flamethrower Basics: this uses ${shots} ${countNoun(shots, loc`shot`, loc`shots`)} instead of ${plan.shots} (p.181).`
+    ]
   };
 }
 function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares = null, shotsRemaining = null } = {}) {
@@ -218,7 +221,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: rule.error,
       shots: chosen * rule.shotsEach,
       notes: [
-        loc`Autofire: ${chosen} volley(s), ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
+        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
       ]
     };
   // The check's recoil penalty counts twice.
@@ -232,7 +235,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
     error: rule.error,
     shots: chosen * rule.shotsEach,
     notes: [
-      loc`Strafe: ${chosen} adjacent square(s), ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
+      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
     ]
   };
 }
@@ -544,8 +547,8 @@ export function grappleOutcome({
       benefits: decisive ? 2 : 1,
       effects: [
         winner === "actor"
-          ? loc`You win the check and gain ${decisive ? 2 : 1} grapple benefit(s).`
-          : loc`The opponent wins the check and gains ${decisive ? 2 : 1} grapple benefit(s).`
+          ? loc`You win the check and gain ${decisive ? 2 : 1} ${countNoun(decisive ? 2 : 1, loc`grapple benefit`, loc`grapple benefits`)}.`
+          : loc`The opponent wins the check and gains ${decisive ? 2 : 1} ${countNoun(decisive ? 2 : 1, loc`grapple benefit`, loc`grapple benefits`)}.`
       ]
     };
   if (winner === "actor")

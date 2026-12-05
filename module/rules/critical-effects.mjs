@@ -12,7 +12,7 @@ import { criticalInjuryCostShift } from "./campaign-rules.mjs";
  *
  * This module is pure.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { criticalPlan } from "./criticals.mjs";
 import { availableThreatBonusPools } from "./bonus-pools.mjs";
 import { shakenActionDieCost } from "./shaken.mjs";
@@ -117,7 +117,7 @@ export function criticalHitChoices(check, { injuryCostShift = criticalInjuryCost
     ...[1, 2, 3, 4].map(n => ({
       id: `hit.saves${n}`,
       cost: n,
-      label: loc`Standard character, vehicle or item: automatically fails ${n} more Damage save(s)`
+      label: loc`Standard character, vehicle or item: automatically fails ${n} ${countNoun(n, loc`more Damage save`, loc`more Damage saves`)}`
     }))
   ];
   if (!targetOnly) return choices;

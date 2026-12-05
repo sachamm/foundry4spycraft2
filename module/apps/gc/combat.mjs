@@ -39,7 +39,7 @@ import {
   surfaceMove
 } from "../../rules/gc/combat-reference.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
-import { loc, locKey } from "../../i18n.mjs";
+import { countNoun, loc, locKey } from "../../i18n.mjs";
 import { aimAfterActionRefund } from "../../rules/combat-actions.mjs";
 import {
   ACTION_COST,
@@ -737,7 +737,7 @@ export async function spendTurnAction(combatant, kind, { quiet = false, label = 
     // As with an attack that goes over: what is left is used up and the GC is told, rather than nothing recorded.
     if (!quiet)
       ui.notifications.warn(
-        loc`${combatantName(combatant)} had ${result.left} half action(s) left this turn; this took more, and the turn is now used up.`
+        loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more, and the turn is now used up.`
       );
     if (result.left > 0)
       await combatant.update({
@@ -798,8 +798,8 @@ export async function markActionSpent(actor, kind, { label = "", warned = false 
     if (!warned)
       ui.notifications.warn(
         game.user?.isGM
-          ? loc`${combatantName(combatant)} had ${result.left} half action(s) left this turn; this took more, and the turn is now used up.`
-          : loc`${combatantName(combatant)} had ${result.left} half action(s) left this turn; this took more. The GC decides whether it stands.`
+          ? loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more, and the turn is now used up.`
+          : loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more. The GC decides whether it stands.`
       );
     // The turn is recorded as used up, so anything further this turn warns as well.
     if (result.left > 0)
@@ -2070,7 +2070,7 @@ export async function combatReferenceDialog() {
       speaker: { alias: loc`Game Control` },
       whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id),
       rolls: [distance, direction],
-      content: `<p>${loc`The miss strays ${distance.total} square(s) in direction ${direction.total} of the Deviation Diagram (p.346). Off something with a Damage save of +10 or better it ricochets, with ${ricochetSquares(distance.total)} square(s) left.`}</p>`
+      content: `<p>${loc`The miss strays ${distance.total} ${countNoun(distance.total, loc`square`, loc`squares`)} in direction ${direction.total} of the Deviation Diagram (p.346). Off something with a Damage save of +10 or better it ricochets, with ${ricochetSquares(distance.total)} ${countNoun(ricochetSquares(distance.total), loc`square`, loc`squares`)} left.`}</p>`
     });
   }
   if (input.tool === "gas") {
@@ -2081,10 +2081,10 @@ export async function combatReferenceDialog() {
       speaker: { alias: loc`Game Control` },
       whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id),
       rolls: [linger],
-      content: `<p>${loc`The cloud covers ${increments} blast increment(s).`} ${
+      content: `<p>${loc`The cloud covers ${increments} ${countNoun(increments, loc`blast increment`, loc`blast increments`)}.`} ${
         clearing.immediate
           ? loc`The wind clears it at once.`
-          : loc`Once fully grown it lingers ${clearing.lingerMinutes} minute(s), then loses an increment every ${clearing.minutesPerIncrement} minute(s).`
+          : loc`Once fully grown it lingers ${clearing.lingerMinutes} ${countNoun(clearing.lingerMinutes, loc`minute`, loc`minutes`)}, then loses an increment every ${clearing.minutesPerIncrement} ${countNoun(clearing.minutesPerIncrement, loc`minute`, loc`minutes`)}.`
       }</p>`
     });
   }

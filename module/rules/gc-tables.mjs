@@ -5898,8 +5898,8 @@ export const GC_DATA = {
      364,
      367
     ],
-    "predator": "Pursuing character(s) or vehicle(s)",
-    "prey": "Fleeing character(s) or vehicle(s)",
+    "predator": "Pursuing characters or vehicles",
+    "prey": "Fleeing characters or vehicles",
     "predatorSkills": [
      "Maneuver check: Acrobatics (personal vehicle)",
      "Maneuver check: Athletics (on foot)",
@@ -6741,8 +6741,8 @@ export const GC_DATA = {
      368,
      370
     ],
-    "predator": "Character(s) trying to break a captive's will",
-    "prey": "Captive character(s)",
+    "predator": "Characters trying to break a captive's will",
+    "prey": "Captive characters",
     "predatorSkills": [
      "Manipulate (Wis)"
     ],
@@ -8068,7 +8068,7 @@ export const GC_DATA = {
      375,
      379
     ],
-    "predator": "Infiltrating character(s)",
+    "predator": "Infiltrating characters",
     "prey": "Target organization (its security)",
     "predatorSkills": [
      "Bureaucracy (Int)"
@@ -8905,8 +8905,8 @@ export const GC_DATA = {
      380,
      382
     ],
-    "predator": "Interrogator(s)",
-    "prey": "Subject(s) holding the information",
+    "predator": "Interrogators",
+    "prey": "Subjects holding the information",
     "predatorSkills": [
      "Intimidate (Str or Wis)"
     ],
@@ -9485,8 +9485,8 @@ export const GC_DATA = {
      382,
      386
     ],
-    "predator": "Hunter(s) searching for a missing target",
-    "prey": "Fugitive(s) last located under 24 hours ago",
+    "predator": "Hunters searching for a missing target",
+    "prey": "Fugitives last located under 24 hours ago",
     "predatorSkills": [
      "Investigation (Wis)"
     ],
@@ -10404,7 +10404,7 @@ export const GC_DATA = {
        ],
        [
         "Prey, Past 24 Hours",
-        "Traceable call(s)",
+        "Traceable calls",
         "+0/-2",
         "+0/+0"
        ],

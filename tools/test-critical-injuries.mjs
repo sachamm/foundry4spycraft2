@@ -327,10 +327,10 @@ test("a rolled injury is a sheet row with its name, effect, healing time and Sur
   };
   await recordInjurySurgery(a, "injury");
   assert.equal(criticalInjuryRows(a)[0].surgery, "Surgery has taken 2 off the healing time.");
-  assert.match(criticalInjuryRows(a)[0].facts, /healing 2 of 4 mission\(s\) left/);
+  assert.match(criticalInjuryRows(a)[0].facts, /healing 2 of 4 missions left/);
   const { advanceInjuryHealing } = await import("../module/apps/critical-injuries.mjs");
   a.isOwner = true;
-  assert.deepEqual(await advanceInjuryHealing([a]), ["Latch: Internal rupture, 1 mission(s) of healing left."]);
+  assert.deepEqual(await advanceInjuryHealing([a]), ["Latch: Internal rupture, 1 mission of healing left."]);
   assert.deepEqual(await advanceInjuryHealing([a]), [
     "Latch: Internal rupture has healed. Remove any effect it left by hand."
   ]);

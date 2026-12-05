@@ -1,5 +1,5 @@
 import { originRuleName, ruleName } from "./rule-name.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { focusName, knownFocus } from "./focus-names.mjs";
 const norm = value =>
   String(value ?? "")
@@ -190,7 +190,7 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
       pending.push({
         tab: "training",
         field: `forte:${key}:`,
-        text: loc`${key}: choose ${unrestricted - otherEligible} granted forte(s) relating to the granted focus.`
+        text: loc`${key}: choose ${unrestricted - otherEligible} ${countNoun(unrestricted - otherEligible, loc`granted forte`, loc`granted fortes`)} relating to the granted focus.`
       });
   }
   const unscopedUsed = genericUsed;
@@ -235,7 +235,7 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
     }
     if (source.used < 2)
       pending.push(
-        loc`Temporary Depth of Study (${feat.id}): choose ${2 - source.used} source-scoped focus/forte pick(s) on Training.`
+        loc`Temporary Depth of Study (${feat.id}): choose ${2 - source.used} ${countNoun(2 - source.used, loc`source-scoped focus/forte pick`, loc`source-scoped focus/forte picks`)} on Training.`
       );
   }
   picks.generic.reservedAvailable = temporaryGrants.length * 2;

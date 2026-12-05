@@ -39,7 +39,7 @@ import {
 } from "../../rules/chase.mjs";
 import { spendFuel } from "../vehicle-play.mjs";
 import { recentResultsHint } from "../opposed-checks.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 
 const ask = (title, content, ok) => formDialog({ title, ok, fields: [raw(content)] });
@@ -323,7 +323,7 @@ export async function advanceConflict(id) {
         );
       if (next.winner) return announceEnd(id, next);
       await say(
-        `<b>${esc(conflict.name)}</b>${loc`: ${esc(sideName(next, next.pending.winner))} wins the check by ${next.pending.margin} and takes ${next.pending.advantages} Advantage(s).${next.pending.criticalShift ? loc` Criticals move the Lead ${next.pending.criticalShift}.` : ""} Lead ${next.lead}.`}`
+        `<b>${esc(conflict.name)}</b>${loc`: ${esc(sideName(next, next.pending.winner))} wins the check by ${next.pending.margin} and takes ${next.pending.advantages} ${countNoun(next.pending.advantages, loc`Advantage`, loc`Advantages`)}.${next.pending.criticalShift ? loc` Criticals move the Lead ${next.pending.criticalShift}.` : ""} Lead ${next.lead}.`}`
       );
       return next;
     }
@@ -344,7 +344,7 @@ export async function advanceConflict(id) {
         )
         .join("");
       const input = await ask(
-        loc`${conflict.name}: ${sideName(conflict, conflict.pending.winner)} chooses ${allowed} Advantage(s)`,
+        loc`${conflict.name}: ${sideName(conflict, conflict.pending.winner)} chooses ${allowed} ${countNoun(allowed, loc`Advantage`, loc`Advantages`)}`,
         `
         <p>${loc`Enter how many times each Advantage is chosen (total 1 to ${allowed}).`}</p>${inputs}
         <label>${loc`Override the Lead change (leave blank to use the printed rule)`} <input type="number" name="leadShift" min="0" /></label>

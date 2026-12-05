@@ -9,7 +9,7 @@ import { cooperativeNotes } from "./cooperative.mjs";
 import { resolveSkillResult } from "./checks.mjs";
 import { describeModifiers } from "./roll-pipeline.mjs";
 import { campaignRules } from "./campaign-rules.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { formatRange, outcomeLabel } from "./outcome-labels.mjs";
 import { checkCandidates, errorDecisionPending, triumphAt, triumphCheck } from "./check-candidates.mjs";
 export { checkCandidates, errorDecisionPending };
@@ -185,7 +185,9 @@ export function checkFlavor(check) {
   else if (check.errorConfirmed && !check.errorActivationDeclined) {
     notes.push(`<span class="spycraft2-error">${loc`Error.`}</span>`);
     if (check.criticalFailureCostIncrease)
-      notes.push(loc`Critical-failure activation costs +${check.criticalFailureCostIncrease} action dice.`);
+      notes.push(
+        loc`Critical-failure activation costs +${check.criticalFailureCostIncrease} ${countNoun(check.criticalFailureCostIncrease, loc`action die`, loc`action dice`)}.`
+      );
   } else if (!known && candidates.error && !check.errorActivationDeclined)
     notes.push(`<span class="spycraft2-error">${`${outcomeLabel(check, "error")}.`}</span>`);
   if (check.criticalSuccess) notes.push(`<strong>${outcomeLabel(check, "criticalSuccess")}.</strong>`);

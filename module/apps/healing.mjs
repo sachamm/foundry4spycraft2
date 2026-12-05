@@ -20,7 +20,7 @@ import { sceneEpoch } from "./gc/state.mjs";
 import { nonLethalTotals, targetChoices } from "./damage-application.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { campaignMedicineDC } from "../rules/campaign-rules.mjs";
 import { refuse } from "../error-notices.mjs";
 import { withUndo } from "./undo.mjs";
@@ -108,7 +108,7 @@ export async function restAndRecover(actor, options = {}) {
     if (plan.vitalityGain || plan.woundGain)
       await actor.update({ "system.vitality.value": plan.vitality, "system.wounds.value": plan.wounds });
     const lines = [
-      loc`${esc(actor.name)} rests ${hours} hour(s) and ${days} day(s): vitality +${plan.vitalityGain} (now ${plan.vitality}), wounds +${plan.woundGain} (now ${plan.wounds}).`
+      loc`${esc(actor.name)} rests ${hours} ${countNoun(hours, loc`hour`, loc`hours`)} and ${days} ${countNoun(days, loc`day`, loc`days`)}: vitality +${plan.vitalityGain} (now ${plan.vitality}), wounds +${plan.woundGain} (now ${plan.wounds}).`
     ];
     lines.push(...(await wearOff(actor, rates, hours * 3600 + days * 86400)));
     // Fatigue from lost vitality or wounds lifts after 8 hours of rest (p.341).

@@ -5,7 +5,7 @@
  * (`setCampaignRulesSource`, from module/apps/gc/state.mjs) that returns the merged effects of the qualities in
  * force; with no source every function here gives the book's standard numbers. Tests pass effects directly.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 let source = () => ({});
 // A character's data is prepared in one synchronous pass that asks for the rules many times; the answer is kept
@@ -328,7 +328,9 @@ export function campaignRuleLines(effects = campaignRules(), { money = amount =>
   if (campaignEffectAliases(effects).allChecksActive)
     lines.push(loc`Every check is active: none is rolled in secret or barred from action dice.`);
   if (campaignErrorActivationCap(effects))
-    lines.push(loc`A skill error costs at most ${campaignErrorActivationCap(effects)} action dice to activate.`);
+    lines.push(
+      loc`A skill error costs at most ${campaignErrorActivationCap(effects)} ${countNoun(campaignErrorActivationCap(effects), loc`action die`, loc`action dice`)} to activate.`
+    );
   if (campaignTake10Time(2, effects) > 2)
     lines.push(loc`Taking 10 takes ${campaignTake10Time(2, effects)} times as long.`);
   if (campaignTriumphXPPercent(10, effects) !== 10)
@@ -344,7 +346,9 @@ export function campaignRuleLines(effects = campaignRules(), { money = amount =>
   if (campaignEffectAliases(effects).noCrossroads) lines.push(loc`No Crossroads Subplots, so no Crossroads Titles.`);
   if (campaignDebtSubplot(effects)) lines.push(loc`Every agent starts with a Debt Subplot (p.55).`);
   if (campaignSubplotBonus(effects))
-    lines.push(loc`Each agent may have ${campaignSubplotBonus(effects)} more Subplot(s) in play.`);
+    lines.push(
+      loc`Each agent may have ${campaignSubplotBonus(effects)} ${countNoun(campaignSubplotBonus(effects), loc`more Subplot`, loc`more Subplots`)} in play.`
+    );
   if (campaignEffectAliases(effects).closedStandOffs) lines.push(loc`Nobody may interrupt or join a Stand Off.`);
   if (campaignEffectAliases(effects).catchPhrase)
     lines.push(
@@ -564,7 +568,9 @@ export function campaignFeatTrades(trades = {}, effects = campaignRules()) {
     modular = Math.trunc(Number(trades?.modular) || 0),
     problems = [];
   if (purchased && !campaignEffectAliases(effects).featPurchase)
-    problems.push(loc`${purchased} feat(s) bought with XP, but Feat Purchase is not in force.`);
+    problems.push(
+      loc`${purchased} ${countNoun(purchased, loc`feat`, loc`feats`)} bought with XP, but Feat Purchase is not in force.`
+    );
   if (modular && !campaignEffectAliases(effects).modularFeats)
     problems.push(loc`Feats traded for attribute points, but Modular is not in force.`);
   const feats =

@@ -182,7 +182,7 @@ test("notes describe each part and the tally", () => {
     /Helping Kim.*DC 17/
   );
   const leader = { cooperative: { role: "leader", setDC: false, max: 5 } };
-  assert.match(cooperativeNotes(leader)[0], /up to 5 helper\(s\).*less 10/);
+  assert.match(cooperativeNotes(leader)[0], /up to 5 helpers.*less 10/);
   assert.match(
     cooperativeNotes({ cooperative: { role: "leader", setDC: true, max: null } })[0],
     /no stated limit.*DC 15/

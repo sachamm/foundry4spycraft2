@@ -16,7 +16,7 @@
  * (module/apps/gc/organizations.mjs).
  */
 import { GC_DATA } from "../gc-tables.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 
 export const ORG = GC_DATA.tables.organizations;
 export const RATINGS = ORG.ratings;
@@ -118,7 +118,9 @@ export function reviewOrganization(org) {
   if (spent > (ratings.image ?? 0))
     problems.push(loc`Image: the facets use ${spent} points, but the Image Rating is ${ratings.image ?? 0}.`);
   else if (spent < (ratings.image ?? 0))
-    unspent.push(loc`Image: ${(ratings.image ?? 0) - spent} point(s) still to allocate.`);
+    unspent.push(
+      loc`Image: ${(ratings.image ?? 0) - spent} ${countNoun((ratings.image ?? 0) - spent, loc`point`, loc`points`)} still to allocate.`
+    );
   for (const facet of ORG.image.facets)
     if (!ORG.image.levels.some(row => row.id === (org?.image?.[facet.id] ?? ORG.image.default)))
       problems.push(loc`${facet.name}: choose an awareness level.`);
@@ -135,7 +137,10 @@ export function reviewOrganization(org) {
     problems.push(
       loc`Tools: ${increases} Caliber increases, but a Tools Rating of ${ratings.tools ?? 0} gives ${allowed}.`
     );
-  else if (increases < allowed) unspent.push(loc`Tools: ${allowed - increases} Caliber increase(s) still to give.`);
+  else if (increases < allowed)
+    unspent.push(
+      loc`Tools: ${allowed - increases} ${countNoun(allowed - increases, loc`Caliber increase`, loc`Caliber increases`)} still to give.`
+    );
   const total = RATINGS.reduce((sum, key) => sum + (whole(ratings[key], 0, 20) ? ratings[key] : 0), 0);
   return {
     total,

@@ -9,7 +9,7 @@
  *
  * Summaries are our own wording. This module is pure.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { TRAINED_QUALITIES } from "./companions.mjs";
 
 const SIZES = ["Nuisance", "Fine", "Diminutive", "Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Colossal"];
@@ -53,8 +53,20 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
   if (sluggish) note("sluggish", loc`Sluggish`, loc`Speed –${10 * sluggish} ft., never below 10 ft.`, 451);
   if (flySpeed)
     note("flight", loc`Flight`, loc`Flies at ${flySpeed} ft.; turns are limited and Maneuver uses Acrobatics.`, 447);
-  if (units("hulking")) note("hulking", loc`Hulking`, loc`Size raised ${units("hulking")} step(s).`, 448);
-  if (units("undersized")) note("undersized", loc`Undersized`, loc`Size lowered ${units("undersized")} step(s).`, 452);
+  if (units("hulking"))
+    note(
+      "hulking",
+      loc`Hulking`,
+      loc`Size raised ${units("hulking")} ${countNoun(units("hulking"), loc`step`, loc`steps`)}.`,
+      448
+    );
+  if (units("undersized"))
+    note(
+      "undersized",
+      loc`Undersized`,
+      loc`Size lowered ${units("undersized")} ${countNoun(units("undersized"), loc`step`, loc`steps`)}.`,
+      452
+    );
 
   // Damage
   const damageReduction = Math.min(8, units("damage-reduction"));
@@ -80,7 +92,13 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
       446
     );
   const toughPerScene = Math.min(5, units("tough"));
-  if (toughPerScene) note("tough", loc`Tough`, loc`Ignores ${toughPerScene} failed Damage save(s) each scene.`, 452);
+  if (toughPerScene)
+    note(
+      "tough",
+      loc`Tough`,
+      loc`Ignores ${toughPerScene} ${countNoun(toughPerScene, loc`failed Damage save`, loc`failed Damage saves`)} each scene.`,
+      452
+    );
   const unnervingDice = Math.min(3, units("unnerving"));
   if (unnervingDice)
     note(
@@ -250,7 +268,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note(
       "story-critical",
       loc`Story-Critical`,
-      loc`The GC's action die for this NPC is ${units("story-critical")} type(s) larger, d12 at most.`,
+      loc`The GC's action die for this NPC is ${units("story-critical")} ${countNoun(units("story-critical"), loc`type`, loc`types`)} larger, d12 at most.`,
       451
     );
 

@@ -7,7 +7,7 @@
  * increments to the square (Table 4.79), and the attack check waits for the attacker's Count in that round.
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { campaignSkillDC } from "./campaign-rules.mjs";
 
 export const OBSERVER_DC = 15;
@@ -122,7 +122,7 @@ rollPipeline.register({
       const rounds = hangTimeRounds(options.distanceFeet, rangeIncrement);
       if (rounds)
         notes.push(
-          loc`Hang time: ${rounds} round(s). Target a square, and resolve this check on your Initiative Count when it ends (Table 4.79).`
+          loc`Hang time: ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}. Target a square, and resolve this check on your Initiative Count when it ends (Table 4.79).`
         );
     }
     if (!plan && !notes.length) return null;

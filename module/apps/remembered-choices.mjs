@@ -10,7 +10,7 @@
  * Nothing here is stored on the actor: a remembered choice is a convenience for the person rolling.
  */
 import { readSetting } from "../settings.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
 import { measureAttack, mapAvailable } from "./map.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../rules/reach.mjs";
@@ -67,7 +67,7 @@ export function restoreChoices(key, root) {
   const holder = form.querySelector(".spycraft2-roll-options") ?? form;
   const note = document.createElement("p");
   note.className = "hint sc2-remembered";
-  note.textContent = loc`${changed.length} choice(s) carried over from your last roll. `;
+  note.textContent = loc`${changed.length} ${countNoun(changed.length, loc`choice`, loc`choices`)} carried over from your last roll. `;
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "sc2-quiet-action";

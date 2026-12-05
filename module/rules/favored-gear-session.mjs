@@ -1,5 +1,5 @@
 import { actionDiceGain, allowsAdditionalActionDice } from "./action-dice.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 export const favoredPeriodKey = value => encodeURIComponent(value).replaceAll(".", "%2E");
 const epoch = (system, period) => String(system.usagePeriods?.[period] ?? "initial");
@@ -71,7 +71,7 @@ export function favoredGearSessionPlan(system, items, { id, actorUuid, missionCa
       const choice = choices[row.itemUuid];
       if (!["pay", "forfeit"].includes(choice))
         throw Error(
-          loc`Choose whether to discard ${-row.difference} action dice for ${row.name}, or lose access for this mission.`
+          loc`Choose whether to discard ${-row.difference} ${countNoun(-row.difference, loc`action die`, loc`action dice`)} for ${row.name}, or lose access for this mission.`
         );
       if (choice === "pay") {
         entry.status = "paid";

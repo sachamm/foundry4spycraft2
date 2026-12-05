@@ -63,7 +63,7 @@ import {
   openGameClock,
   setClockDateDialog
 } from "../game-clock.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
@@ -311,7 +311,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         if (!(await mission.beginSession())) return;
         const dice = gcDiceStatus();
         ui.notifications.info(
-          loc`Session begun: the GC has ${dice.value} action dice, and every agent's action dice and session abilities are reset.`
+          loc`Session begun: the GC has ${dice.value} ${countNoun(dice.value, loc`action die`, loc`action dice`)}, and every agent's action dice and session abilities are reset.`
         );
       }),
       nextScene: guard(async () => {

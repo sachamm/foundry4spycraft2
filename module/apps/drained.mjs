@@ -16,7 +16,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { formDialog } from "./dialog-kit.mjs";
 import { snapshot, undoEntry, postUndo } from "./undo.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 const recordOf = actor => actor.flags?.spycraft2?.drained ?? null;
 const itemsOf = actor => [...actor.items];
@@ -71,7 +71,7 @@ async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, re
   if (!review)
     fields.push(
       { text: "source", label: loc`Drained source`, value: source },
-      { note: loc`Apply ${levels} level(s), stopping at Career Level 1.` }
+      { note: loc`Apply ${levels} ${countNoun(levels, loc`level`, loc`levels`)}, stopping at Career Level 1.` }
     );
   fields.push({
     note: loc`Retain only choices actually acquired by Career Level ${effectiveLevel}. Resolve unknown history with the GC; do not select later benefits. The complete owned build stays saved.`

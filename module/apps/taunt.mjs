@@ -4,7 +4,7 @@ import { refuse } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
@@ -126,7 +126,7 @@ export async function settleTaunt(message) {
     await target.update({ "system.undermined": undermine });
     await say(
       actor,
-      loc`Undermine: ${target.name} cannot spend action dice and takes −${undermine.penalty} morale on Initiative and skill checks for ${undermine.rounds} round(s) (p.205).`
+      loc`Undermine: ${target.name} cannot spend action dice and takes −${undermine.penalty} morale on Initiative and skill checks for ${undermine.rounds} ${countNoun(undermine.rounds, loc`round`, loc`rounds`)} (p.205).`
     );
   }
   return outcome;

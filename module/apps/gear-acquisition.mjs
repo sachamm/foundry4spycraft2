@@ -35,7 +35,7 @@ import {
 import { equipmentCategory } from "../rules/gear.mjs";
 import { organizationSite, siteForRequest } from "../rules/gc/organization.mjs";
 import { agencyOrganization, getMission } from "./gc/state.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { sameValues as same } from "../rules/equal.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
@@ -261,7 +261,7 @@ export async function rollGearAcquisition(actor, options = {}) {
        ""
      )}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`Other funders are teammates`}</label></details>
    <p>${loc`Sources uses one hour consulting contacts in person or by phone, its earned Resource option, and class level in place of Career Level.`}</p>
-   <p>${loc`Current Shaken surcharge for a Request: ${shakenRules(actor.actionDiceFundingSystem).extraDice} action dice, including after a class/origin cost waiver. An ordinary Request consumes its Reserve pick. Privileged and Rescuer instead supply their exact Caliber II Resource once per mission, including Caliber I missions, without consuming a Reserve pick or rolling a Request check. Its base action-die cost equals Caliber unless a selected benefit waives that base cost. Executive Decision also succeeds automatically and ignores the mission Caliber limit (Requests remain I–IV). A Gear check consumes one Reserve Common Item. These checks have no threat/error range. Boost before resolving the result.`}</p></div>`
+   <p>${loc`Current Shaken surcharge for a Request: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, including after a class/origin cost waiver. An ordinary Request consumes its Reserve pick. Privileged and Rescuer instead supply their exact Caliber II Resource once per mission, including Caliber I missions, without consuming a Reserve pick or rolling a Request check. Its base action-die cost equals Caliber unless a selected benefit waives that base cost. Executive Decision also succeeds automatically and ignores the mission Caliber limit (Requests remain I–IV). A Gear check consumes one Reserve Common Item. These checks have no threat/error range. Boost before resolving the result.`}</p></div>`
     });
     if (!input) return null;
     input.funding = fundingRows(funders, input);
@@ -437,7 +437,7 @@ export async function rollGearAcquisition(actor, options = {}) {
             if (plan.automatic)
               message = await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor }),
-                content: `<p>${loc`${esc(plan.abilityName)}: ${esc(plan.name)} requested automatically; ${plan.freePick ? loc`no Reserve pick consumed` : loc`one ${esc(plan.pick)} Reserve pick consumed`}, ${plan.cost ? loc`${plan.cost} action dice spent (${plan.surcharge} Shaken surcharge)` : loc`no action dice spent`}. ${deferredDelivery ? loc`No Request check is rolled. Resolve delivery once from this card, then claim the Resource after it arrives.` : loc`Available after ${attempt.delivery.total} ${attempt.delivery.unit}.`} ${plan.preparationHours ? loc` One hour of preparation completed before the Request.` : ""} Claim on Gear after delivery.`}</p>`,
+                content: `<p>${loc`${esc(plan.abilityName)}: ${esc(plan.name)} requested automatically; ${plan.freePick ? loc`no Reserve pick consumed` : loc`one ${esc(plan.pick)} Reserve pick consumed`}, ${plan.cost ? loc`${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} spent (${plan.surcharge} Shaken surcharge)` : loc`no action dice spent`}. ${deferredDelivery ? loc`No Request check is rolled. Resolve delivery once from this card, then claim the Resource after it arrives.` : loc`Available after ${attempt.delivery.total} ${attempt.delivery.unit}.`} ${plan.preparationHours ? loc` One hour of preparation completed before the Request.` : ""} Claim on Gear after delivery.`}</p>`,
                 rolls: [],
                 flags: {
                   spycraft2: {
@@ -461,7 +461,7 @@ export async function rollGearAcquisition(actor, options = {}) {
                 officeGossipTake10(actor.system, plan.kind, input) ? "10 + @total" : "1d20 + @total",
                 { total: plan.bonus },
                 {
-                  flavor: `${plan.kind === "request" ? loc`Request` : loc`Gear check`}: ${esc(plan.name)}<br>${loc`DC ${plan.dc}${plan.outsideFaction ? loc`; ${esc(plan.abilityName)}, class level ${plan.requestLevel} replaces Career Level; outside Faction restrictions; one-hour consultation` : ""}${plan.bonusSources?.length ? `; ${plan.bonusSources.map(s => `${esc(s.name)} +${s.value}`).join("; ")}` : ""}; consumed ${plan.kind === "request" ? loc`one ${plan.pick} Reserve pick and ${plan.cost} action dice` : plan.commonCost === 0 ? loc`no Reserve Common Item (Personal Stash session use)` : loc`one Reserve Common Item`}.`}`,
+                  flavor: `${plan.kind === "request" ? loc`Request` : loc`Gear check`}: ${esc(plan.name)}<br>${loc`DC ${plan.dc}${plan.outsideFaction ? loc`; ${esc(plan.abilityName)}, class level ${plan.requestLevel} replaces Career Level; outside Faction restrictions; one-hour consultation` : ""}${plan.bonusSources?.length ? `; ${plan.bonusSources.map(s => `${esc(s.name)} +${s.value}`).join("; ")}` : ""}; consumed ${plan.kind === "request" ? loc`one ${plan.pick} Reserve pick and ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)}` : plan.commonCost === 0 ? loc`no Reserve Common Item (Personal Stash session use)` : loc`one Reserve Common Item`}.`}`,
                   checkKind: plan.kind,
                   ...(officeGossipTake10(actor.system, plan.kind, input) ? { checkMethod: "take10" } : {}),
                   requestBenefit: plan.requestBenefit ?? null,

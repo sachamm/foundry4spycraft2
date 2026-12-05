@@ -21,7 +21,7 @@ import {
 import { spendProfile, npcIsSpecial, damageSaveState, resetDamageTrack } from "./npc-play.mjs";
 import { antagonistRowFor, markAntagonistPromoted } from "./mission.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, formValues, raw } from "../dialog-kit.mjs";
 import { boostNpcDefense } from "./npc-defense.mjs";
 import { spendPostHitDefenseForNPC } from "./post-hit-defense.mjs";
@@ -105,7 +105,9 @@ function spendQuote(values, { dramatic, status }) {
       inCombat: !!game.combat?.started
     });
     if (plan.cost > status.value)
-      return { refusal: loc`That costs ${plan.cost} action dice; the GC has ${status.value}.` };
+      return {
+        refusal: loc`That costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)}; the GC has ${status.value}.`
+      };
     return { plan };
   } catch (error) {
     return { refusal: error.message };
@@ -239,7 +241,10 @@ export async function spendGCDice(input = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  if (plan.cost > status.value) return refuse(loc`That costs ${plan.cost} action dice; the GC has ${status.value}.`);
+  if (plan.cost > status.value)
+    return refuse(
+      loc`That costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)}; the GC has ${status.value}.`
+    );
 
   // What the spend changes on the NPC is pictured first; scene and mission changes have their own way back.
   // A spend made from a chat card changes that card's own result, which a note cannot take back: no note is left.
@@ -262,7 +267,7 @@ export async function spendGCDice(input = {}) {
     `<b>${esc(reason)}</b>`,
     plan.cost === 1
       ? loc`Cost: 1 GC action die (p.${plan.page}).`
-      : loc`Cost: ${plan.cost} GC action dice (p.${plan.page}).`
+      : loc`Cost: ${plan.cost} ${countNoun(plan.cost, loc`GC action die`, loc`GC action dice`)} (p.${plan.page}).`
   ];
   if (die)
     lines.push(
@@ -417,7 +422,10 @@ export async function startDramaticScene(combat = game.combat, input = null) {
           label: loc`How it comes about`,
           options: [
             ["scripted", loc`Scripted in the mission (no cost)`],
-            ["spent", loc`Declared now for ${cost} GC action dice (${status.current ? status.value : 0} left)`]
+            [
+              "spent",
+              loc`Declared now for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)} (${status.current ? status.value : 0} left)`
+            ]
           ]
         },
         raw(
@@ -435,7 +443,7 @@ export async function startDramaticScene(combat = game.combat, input = null) {
       ],
       validate: values =>
         values.source === "spent" && !(status.current && status.value >= cost)
-          ? loc`The GC's pool has fewer than ${cost} action dice: begin a session, or choose the scripted scene.`
+          ? loc`The GC's pool has fewer than ${cost} ${countNoun(cost, loc`action die`, loc`action dice`)}: begin a session, or choose the scripted scene.`
           : ""
     });
     if (!input) return null;
@@ -447,7 +455,7 @@ export async function startDramaticScene(combat = game.combat, input = null) {
   const changed = combat ? await doubleOpponentInitiative(combat, { quiet: true, skip, silent: true }) : [];
   await ChatMessage.create({
     speaker: { alias: loc`Game Control` },
-    content: `<b>${esc(input.source === "spent" ? loc`Dramatic scene, declared for ${cost} GC action dice.` : loc`Dramatic scene, scripted (no dice spent).`)}</b><br>${esc(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}${
+    content: `<b>${esc(input.source === "spent" ? loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.` : loc`Dramatic scene, scripted (no dice spent).`)}</b><br>${esc(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}${
       changed.length ? `<br>${esc(loc`Doubled now:`)} ${changed.map(esc).join("; ")}` : ""
     }${
       skip.size

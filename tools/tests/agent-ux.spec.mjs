@@ -360,7 +360,7 @@ for (const theme of ["light", "dark"])
 const i18n = readFileSync(new URL("../../module/i18n.mjs", import.meta.url), "utf8").replace(/^export /gm, "");
 const inline = source =>
   source
-    .replace(/^import \{ loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
+    .replace(/^import \{ (?:countNoun, )?loc(?:, locKey)? \} from "[^"]+";\n/m, `${i18n}\n`)
     .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/references.mjs"', JSON.stringify(uiModuleUrl("module/rules/references.mjs")))
     .replace('"./agent-layout.mjs"', JSON.stringify(uiModuleUrl("module/sheets/agent-layout.mjs")))

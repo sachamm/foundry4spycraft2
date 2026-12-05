@@ -9,7 +9,7 @@ import {
   CRITICAL_INJURY_HEALING_NOTE
 } from "../rules/critical-injuries.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { formDialog } from "./dialog-kit.mjs";
 import { withUndo } from "./undo.mjs";
 const history = a => a.flags?.spycraft2?.criticalInjuryRolls ?? {};
@@ -102,7 +102,7 @@ export function criticalInjuryRows(actor) {
           ? loc`Total ${result.total}`
           : left === null
             ? loc`Total ${result.total} · Surgery DC ${surgeryDCNow(result)} · healing ${result.healingTime}`
-            : loc`Total ${result.total} · Surgery DC ${surgeryDCNow(result)} · healing ${left} of ${care.healingTotal} mission(s) left`,
+            : loc`Total ${result.total} · Surgery DC ${surgeryDCNow(result)} · healing ${left} of ${care.healingTotal} ${countNoun(care.healingTotal, loc`mission`, loc`missions`)} left`,
         surgery: surgeries ? loc`Surgery has taken ${surgeries * 2} off the healing time.` : "",
         canSurgery: result.listed && care.healed !== true,
         healed: care.healed === true
@@ -162,7 +162,7 @@ export async function advanceInjuryHealing(team) {
         lines.push(
           left === 0
             ? loc`${actor.name}: ${row.name} has healed. Remove any effect it left by hand.`
-            : loc`${actor.name}: ${row.name}, ${left} mission(s) of healing left.`
+            : loc`${actor.name}: ${row.name}, ${left} ${countNoun(left, loc`mission`, loc`missions`)} of healing left.`
         );
       }
       if (lines.length)
@@ -200,7 +200,7 @@ export async function recordInjurySurgery(actor, id) {
             ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2 and reaches 0, so it has healed (p.142). Remove any effect it left by hand.`
             : left === null
               ? loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2. At 0 it has healed (p.142).`
-              : loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2, leaving ${left} mission(s) (p.142).`
+              : loc`Surgery on ${foundry.utils.escapeHTML(row.name)}: the healing time drops by 2, leaving ${left} ${countNoun(left, loc`mission`, loc`missions`)} (p.142).`
         }</p></div>`
       });
       return true;

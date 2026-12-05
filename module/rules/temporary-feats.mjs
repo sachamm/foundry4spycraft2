@@ -1,7 +1,7 @@
 import { classFeatureLevels } from "./class-features.mjs";
 import { ruleName } from "./rule-name.mjs";
 import { armorTypeChoice } from "./armor-training.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 /** Session-scoped shared feats, pp.41–43,171. No virtual feat may be shared. */
 export const SHARE_ABILITIES = {
   professor: { classId: "scientist", tree: "basicSkill", name: "Professor" },
@@ -135,7 +135,9 @@ export function intelTemporaryFeatPlan(
   if (intelPhaseConfirmed !== true)
     throw new Error(loc`Choose these temporary feats during the current mission’s Intel Phase.`);
   if (!Array.isArray(feats) || feats.length !== source.count)
-    throw new Error(loc`Choose exactly ${source.count} temporary feat(s) for ${source.name}, in acquisition order.`);
+    throw new Error(
+      loc`Choose exactly ${source.count} ${countNoun(source.count, loc`temporary feat`, loc`temporary feats`)} for ${source.name}, in acquisition order.`
+    );
   if (!Array.isArray(featChoices)) throw new Error(loc`Review the chosen feat options.`);
   const planned = [];
   for (const [index, feat] of feats.entries()) {

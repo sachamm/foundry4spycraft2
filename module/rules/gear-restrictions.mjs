@@ -6,7 +6,7 @@
  * (`setGearRestrictionSource`, from module/apps/gc/state.mjs) that returns the restrictions of the mission under way;
  * with no source no restriction applies. Tests pass the restriction directly.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 let source = () => null;
 
@@ -84,9 +84,9 @@ export function applyGearRestrictions(picks, losses = {}, items = [], restrictio
     warnings.push(
       required
         ? restriction.chooser === "gc"
-          ? loc`Gear Restriction: the GC removes ${required} mission gear pick(s); ${assigned} assigned so far (p.437).`
-          : loc`Gear Restriction: remove ${required} mission gear pick(s) of your choice; ${assigned} assigned so far (p.437).`
-        : loc`No Gear Restriction is in force; clear the ${assigned} restricted pick(s) entered on this sheet.`
+          ? loc`Gear Restriction: the GC removes ${required} ${countNoun(required, loc`mission gear pick`, loc`mission gear picks`)}; ${assigned} assigned so far (p.437).`
+          : loc`Gear Restriction: remove ${required} ${countNoun(required, loc`mission gear pick`, loc`mission gear picks`)} of your choice; ${assigned} assigned so far (p.437).`
+        : loc`No Gear Restriction is in force; clear the ${assigned} ${countNoun(assigned, loc`restricted pick`, loc`restricted picks`)} entered on this sheet.`
     );
   if (required)
     for (const key of keys) {

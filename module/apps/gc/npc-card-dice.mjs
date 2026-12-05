@@ -17,7 +17,7 @@ import { spendGCDice } from "./spend.mjs";
 import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import {
   criticalHitChoices,
   presetForTarget,
@@ -206,7 +206,7 @@ export async function gcActivateThreat(message, actor, options = {}) {
           });
           price.textContent = plan.blocked
             ? plan.reason
-            : loc`Final cost: ${plan.cost} GC action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+            : loc`Final cost: ${plan.cost} ${countNoun(plan.cost, loc`GC action die`, loc`GC action dice`)}${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
         };
         form.querySelector(".spycraft2-roll-options")?.append(price);
         form.addEventListener("input", showPrice);

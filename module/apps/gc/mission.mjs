@@ -39,7 +39,7 @@ import {
   setCampaign,
   missionEpoch
 } from "./state.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { withUndo, postUndo } from "../undo.mjs";
 import { standingStatus, liquidationCheck } from "../../rules/standing.mjs";
 import { startUsagePeriod } from "../../services/periods.mjs";
@@ -83,7 +83,7 @@ export async function editMission() {
     if (tl.override) return loc`Threat Level ${tl.value}: fixed by the mission.`;
     const shifted = tl.base + tl.adjust;
     return (
-      loc`Threat Level ${tl.value}: ${levels.length} agent(s), career levels ${levels.reduce((a, b) => a + b, 0)} ÷ 5 rounded up = ${tl.base}` +
+      loc`Threat Level ${tl.value}: ${levels.length} ${countNoun(levels.length, loc`agent`, loc`agents`)}, career levels ${levels.reduce((a, b) => a + b, 0)} ÷ 5 rounded up = ${tl.base}` +
       (tl.adjust ? loc`, ${signed(tl.adjust)} adjustment` : "") +
       (shifted !== tl.value ? loc` (kept within 1 to 20)` : "") +
       "."
@@ -166,7 +166,7 @@ export async function editMission() {
         window: { title: loc`Apply the new Threat Level?` },
         rejectClose: false,
         content: `<p>${esc(loc`The mission is running at Threat Level ${saved.threatLevel}. The record now works out to ${next.value}.`)}</p><p>${esc(
-          loc`Apply it now: the starting dice and the standing reward follow it${following.length ? loc`, and ${following.length} NPC(s) that follow the mission's Threat Level change their numbers` : ""}.`
+          loc`Apply it now: the starting dice and the standing reward follow it${following.length ? loc`, and ${following.length} ${countNoun(following.length, loc`NPC`, loc`NPCs`)} that follow the mission's Threat Level change their numbers` : ""}.`
         )}</p>`,
         yes: { label: loc`Apply Threat Level ${next.value}` },
         no: { label: loc`Keep ${saved.threatLevel}` }
@@ -395,7 +395,7 @@ export async function startMission() {
         window: { title: loc`Exposure from the last run` },
         rejectClose: false,
         content: `<p>${esc(
-          loc`The last run recorded ${owed.length} exposure row(s): ${owed
+          loc`The last run recorded ${owed.length} ${countNoun(owed.length, loc`exposure row`, loc`exposure rows`)}: ${owed
             .map(entry => `${game.actors.get(entry.actor)?.name}, ${entry.name} (${entry.penalty})`)
             .join("; ")}.`
         )}</p><p>${loc`Give the agents back what those rows cost before the record is cleared?`}</p>`,
@@ -528,7 +528,7 @@ export function missionRecordHtml(mission, { xp = null, team = [] } = {}) {
   const list = (title, rows) =>
     rows.length ? `<h2>${esc(title)}</h2><ul>${rows.map(row => `<li>${row}</li>`).join("")}</ul>` : "";
   return [
-    `<p>${esc(loc`Caliber ${mission.caliber}, Threat Level ${mission.threatLevel ?? "—"}, ${mission.scenesPlayed ?? 0} scene(s) played.`)}</p>`,
+    `<p>${esc(loc`Caliber ${mission.caliber}, Threat Level ${mission.threatLevel ?? "—"}, ${mission.scenesPlayed ?? 0} ${countNoun(mission.scenesPlayed ?? 0, loc`scene`, loc`scenes`)} played.`)}</p>`,
     xp === null ? "" : `<p>${esc(loc`Base XP earned: ${xp}.`)}</p>`,
     list(
       loc`Team`,
@@ -699,7 +699,11 @@ export async function endMission({ clear = false } = {}) {
   const lines = [
     loc`The mission stops being active: NPCs that follow the mission's Threat Level go back to their own.`,
     loc`The record is kept, so the XP report, each agent's XP settlement and the standing payout still work.`,
-    ...(open ? [loc`${open} objective(s) are not marked complete.`] : []),
+    ...(open
+      ? [
+          loc`${open} ${countNoun(open, loc`objective`, loc`objectives`)} ${open === 1 ? loc`is` : loc`are`} not marked complete.`
+        ]
+      : []),
     loc`Resume mission reopens it with nothing changed.`
   ];
   // Next scene counts the scene just finished, so the scene being played when the mission ends is still uncounted.

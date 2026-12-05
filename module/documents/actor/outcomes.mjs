@@ -63,7 +63,7 @@ import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mj
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
 import { declaredDCOutcome } from "../../rules/gc/declared-skill-dc.mjs";
 import { npcDefenseRerollProof } from "../../rules/gc/post-hit-defense.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { same } from "../../rules/equal.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
@@ -1028,7 +1028,7 @@ export const ActorOutcomes = Base =>
               }
               if (simple && Number.isFinite(balance) && plan.cost > balance)
                 return {
-                  reason: loc`This effect costs ${plan.cost} action dice and the payer has ${balance}. Choose a cheaper effect, another payer or other funding.`,
+                  reason: loc`This effect costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} and the payer has ${balance}. Choose a cheaper effect, another payer or other funding.`,
                   field: applied.preset ? "preset" : "baseCost"
                 };
               return "";
@@ -1109,7 +1109,7 @@ export const ActorOutcomes = Base =>
                     ? quote.reason
                     : (quote.cost ?? plan.cost) === 1
                       ? loc`Final cost: 1 action die${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`
-                      : loc`Final cost: ${quote.cost ?? plan.cost} action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+                      : loc`Final cost: ${quote.cost ?? plan.cost} ${countNoun(quote.cost ?? plan.cost, loc`action die`, loc`action dice`)}${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
                 if (!plan.blocked && !quote.blocked && chosen) {
                   const cost = quote.cost ?? plan.cost;
                   price.textContent += " " + loc`${chosen.name} pays.`;
@@ -1536,7 +1536,7 @@ export const ActorOutcomes = Base =>
                   content: `<div class="spycraft2 chat-note"><p>${
                     paidPlan.cost === 1
                       ? loc`${foundry.utils.escapeHTML(payer.name)} spent 1 action die on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
-                      : loc`${foundry.utils.escapeHTML(payer.name)} spent ${paidPlan.cost} action dice on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
+                      : loc`${foundry.utils.escapeHTML(payer.name)} spent ${paidPlan.cost} ${countNoun(paidPlan.cost, loc`action die`, loc`action dice`)} on ${foundry.utils.escapeHTML(this.name)}'s critical miss: ${foundry.utils.escapeHTML(plan.effect)}.`
                   }</p></div>`
                 });
               } catch (error) {
@@ -1951,7 +1951,7 @@ export const ActorOutcomes = Base =>
           window: { title: loc`Reroll check` },
           rejectClose: false,
           content: `<div class="spycraft2-roll-options">
-        ${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl({ perBenefit: true, unrolled: true })}<label>${loc`Ability`} <select name="resource">${available.map(spec => `<option value="${esc(spec.id)}">${loc`${esc(spec.name)} (${spec.remaining}/${spec.limit}, ${spec.cost} action dice)`}</option>`).join("")}</select></label>
+        ${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl({ perBenefit: true, unrolled: true })}<label>${loc`Ability`} <select name="resource">${available.map(spec => `<option value="${esc(spec.id)}">${loc`${esc(spec.name)} (${spec.remaining}/${spec.limit}, ${spec.cost} ${countNoun(spec.cost, loc`action die`, loc`action dice`)})`}</option>`).join("")}</select></label>
         <label><input type="checkbox" name="failed" /> ${loc`The GC confirmed this check failed`}</label>
         <label><input type="checkbox" name="criticalFailure" /> ${loc`This is an activated critical failure`}</label></div>`
         });

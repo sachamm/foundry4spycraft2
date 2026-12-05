@@ -2,7 +2,7 @@ import { stanceMovementRoutePlan } from "./stance-movement.mjs";
 import { combatStanceState } from "./combat-stance.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 /** Movement actions pp.326,348,359,361; Combat Mobility/Mobile Defense pp.172,175. */
 export function combatMovementRules(system) {
   const mobility = system.activeFeatNames?.includes("Combat Mobility") === true,
@@ -126,11 +126,7 @@ export function combatMovementPlan(
   const turns = turnDegrees.filter(d => d > 0);
   if (action === "run" && (turns.length > rules.maximumRunTurns || turns.some(d => d > rules.maximumRunTurnDegrees)))
     throw new Error(
-      loc`Run permits ` +
-        rules.maximumRunTurns +
-        loc` direction change(s), each at most ` +
-        rules.maximumRunTurnDegrees +
-        " degrees."
+      loc`Run permits ${rules.maximumRunTurns} ${countNoun(rules.maximumRunTurns, loc`direction change`, loc`direction changes`)}, each at most ${rules.maximumRunTurnDegrees} degrees.`
     );
   // The numbers are checked first, so a route that cannot work says why before anyone is asked to agree it.
   // Standing still has no route to agree (Total Defense in place, for one).

@@ -6,7 +6,7 @@ import { applyShakenLocked } from "./shaken-application.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { conditionDuration } from "../rules/timers.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 import { applyDrained } from "./drained.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
@@ -170,7 +170,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
           ...audience,
           content: `<div class="spycraft2 chat-note"><p>${
             plan.knockout
-              ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${plan.knockout.unit}(s).`
+              ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${countNoun(plan.knockout.count, plan.knockout.unit, plan.knockout.unit + "s")}.`
               : loc`${name} fails the save and is unconscious; the GC sets how long.`
           }</p></div>`
         });

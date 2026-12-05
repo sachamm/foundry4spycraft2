@@ -5,7 +5,7 @@ import { twoWeaponDeclarationPlan, twoWeaponFinalAttackPlan } from "../rules/two
 import { twoWeaponStyleState } from "../rules/two-weapon-state.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 const isMap = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -105,7 +105,7 @@ export async function declareTwoWeapon(actor, options = {}) {
     try {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: loc`Two-weapon declaration: ${record.extraAttacks} final Standard Attack(s), using the least-used of the two declared weapons (choose in a tie). Attack/skill penalty −${record.penalty} until the start of own Count in round ${record.dueRound}.${state.handgunSkillWaiver ? loc` Both Guns Blazing waives the two-weapon skill penalty and the penalty on handgun attacks.` : ""} Main tracks the granted final attacks; confirm normal action requirements and least-used weapon at the table.`,
+        content: loc`Two-weapon declaration: ${record.extraAttacks} ${countNoun(record.extraAttacks, loc`final Standard Attack`, loc`final Standard Attacks`)}, using the least-used of the two declared weapons (choose in a tie). Attack/skill penalty −${record.penalty} until the start of own Count in round ${record.dueRound}.${state.handgunSkillWaiver ? loc` Both Guns Blazing waives the two-weapon skill penalty and the penalty on handgun attacks.` : ""} Main tracks the granted final attacks; confirm normal action requirements and least-used weapon at the table.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,

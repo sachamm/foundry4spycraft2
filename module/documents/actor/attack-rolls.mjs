@@ -65,7 +65,7 @@ import {
   weaponHasUnlimitedAmmunition,
   weaponShotsLeft
 } from "../../apps/ammunition-use.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { breakdownRows, weaponAttackBreakdown } from "../../rules/bonus-breakdown.mjs";
 import { numberedName } from "../../rules/token-numbers.mjs";
 
@@ -630,7 +630,7 @@ export const ActorAttackRolls = Base =>
       const shotsFired = ammunition ? (atk.fireAction?.shots ?? 1) : 0;
       if (shotsFired > (ammunition?.loaded ?? 0))
         return refuse(
-          loc`${item.name} holds ${ammunition.loaded} shot(s) and this attack takes ${shotsFired}. Reload first.`
+          loc`${item.name} holds ${ammunition.loaded} ${countNoun(ammunition.loaded, loc`shot`, loc`shots`)} and this attack takes ${shotsFired}. Reload first.`
         );
       if (
         options.attackAction === "standard" &&

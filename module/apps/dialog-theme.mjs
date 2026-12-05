@@ -3,7 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { readSetting } from "../settings.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
@@ -247,8 +247,8 @@ export function trustConfirmations(element, { asGC = false } = {}) {
     const note = document.createElement("p");
     note.className = "hint sc2-trusted-note";
     note.textContent = asGC
-      ? loc`You are the GC: ${boxes.length} confirmation(s) ticked for you. Untick any that do not hold.`
-      : loc`Trusting the table: ${boxes.length} confirmation(s) ticked for you. Untick any that do not hold.`;
+      ? loc`You are the GC: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`
+      : loc`Trusting the table: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`;
     holder.prepend?.(note);
   }
   return boxes.length;

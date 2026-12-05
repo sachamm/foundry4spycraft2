@@ -2,7 +2,7 @@ import { ruleName } from "./rule-name.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { computeAgent } from "./engine.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 /** I Can Swim p.200: only current-level points can still be deferred legally. */
 export function deferredSkillPools(system, items) {
   if (
@@ -124,12 +124,13 @@ export function deferredSkillDeadline(system, items) {
   if (!system.activeFeatNames?.includes("I Can Swim")) return [];
   const pending = (system.skillPoints ?? [])
     .filter(p => p.remaining > 0)
-    .map(p => `level ${p.level}: ${p.remaining} skill point(s)`);
+    .map(p => `level ${p.level}: ${p.remaining} ${countNoun(p.remaining, loc`skill point`, loc`skill points`)}`);
   for (const feat of items.filter(
     f => f.type === "feat" && ruleName(f) === "Training" && system.featStatus?.[f.id]?.ok
   )) {
     const remaining = 5 - Object.values(feat.system.trainingSkills ?? {}).reduce((n, v) => n + v, 0);
-    if (remaining > 0) pending.push(`Training (${feat.id}): ${remaining} skill point(s)`);
+    if (remaining > 0)
+      pending.push(`Training (${feat.id}): ${remaining} ${countNoun(remaining, loc`skill point`, loc`skill points`)}`);
   }
   return pending;
 }

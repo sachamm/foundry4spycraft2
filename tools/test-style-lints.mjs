@@ -41,6 +41,7 @@ const lineHits = (list, pattern, skip = () => false) =>
   );
 
 const HARD = {
+  "a parenthesized plural placeholder": /\b\w+\(s\)/,
   "banned terms (4.2)":
     /\b(GM|HP|VP|WP|AD)\b|Game Master|Game Controller|game moderator|Threat level|GC pool|session pool|[Ss]aving throw|[Ff]lat ?[Ff]ooted|defence|Tyre/,
   "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use)\d|[a-z]{3,}\d+[a-z]/,

@@ -5,7 +5,7 @@ import { sceneEpoch } from "./state.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { numberedName } from "../token-labels.mjs";
 import { damageResistancePlan, subdualTypeSource } from "../../rules/resistances.mjs";
 const ask = (title, content, ok, dialog = {}) => formDialog({ title, ok, dialog, fields: [raw(content)] });
@@ -218,13 +218,13 @@ export async function npcDamageSave(actor, input = null) {
       : result.state === "unconscious"
         ? loc`fails and falls unconscious`
         : result.failures
-          ? loc`fails ${result.failures} save(s), all ignored by tough`
+          ? loc`fails ${result.failures} ${countNoun(result.failures, loc`save`, loc`saves`)}, all ignored by tough`
           : loc`succeeds: no mechanical effect, the damage lingers`;
   // A critical hit's effect fails saves whatever the roll: the card says so, or a high total reads as a mistake.
   const forced = Number(input.criticalDice) || 0,
     critical =
       forced > 0 && result.total >= result.dc
-        ? ` ${loc`The critical hit made ${forced} save(s) fail automatically.`}`
+        ? ` ${loc`The critical hit made ${forced} ${countNoun(forced, loc`save`, loc`saves`)} fail automatically.`}`
         : "";
   const saveCard = await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),

@@ -71,7 +71,7 @@
    "SetupChecklist": "Setup checklist · {count} reminders",
    "WarningsLeft": "Build warnings: {count}",
    "WarningsHint": "This character has character-building warnings. Press to switch to Edit and read them.",
-   "OnlyWarningsLeft": "Not ready yet: {count} build warning(s) left. Read them below and put each right, or ask your GC."
+   "OnlyWarningsLeft": "Not ready yet. Build warnings left: {count}. Review them below, or ask your GC."
   },
   "BioField": {
    "faction": "Faction",
@@ -124,7 +124,7 @@
    "ReadyGCPending": "Ready to play. A Possession still waits for the GC to approve it; ask the GC to open the item and tick it.",
    "NotReadyHint": "Lights up once no step waits on anything.",
    "ReviewWarnings": "Review warnings",
-   "ReviewWarningsHint": "Every step is done, but {count} build warning(s) are left. Press to read them on the rail."
+   "ReviewWarningsHint": "Every step is done. Build warnings left: {count}. Press to read them on the rail."
   },
   "VehicleSheet": {
    "Thresholds": "(broken at {broken}, destroyed at {destroyed})"
@@ -846,7 +846,7 @@
    },
    "ActorAgentFeats": {
     "WasAlsoGrantedByAClass": "was also granted by a class:",
-    "ReplacementFeatChoiceSIn": "replacement feat choice(s) in",
+    "ReplacementFeatChoiceSIn": "replacement feat choices in",
     "Per": "per",
     "SavedUseCountNeedsGCReview": "Saved use count needs GC review",
     "UseRoundAction": "Use now",
@@ -942,7 +942,7 @@
     "WealthPossessions": "Wealth Possessions:",
     "Picks": "picks ·",
     "WithoutAnEligibleCaliberSlot": "without an eligible Caliber slot.",
-    "GearEntriesHaveNoAcquisitionClassification": "gear item(s) not marked with how they were acquired: open each and choose one, such as Possession pick. Common Items and feat grants count apart.",
+    "GearEntriesHaveNoAcquisitionClassification": "gear items without an acquisition source: review each item and choose its source. Common Items and feat grants count separately.",
     "PossessionsAllowanceByMaximumCaliber": "Possessions allowance by maximum Caliber",
     "Slots": "slots,",
     "Remaining": "remaining.",
@@ -999,7 +999,7 @@
     "ToolShedFindAGradeIII": "Tool Shed: find a Grade III kit",
     "GCReviewToolShedUses": "GC review Tool Shed uses",
     "CharismaPenaltyRemoveClassGrantedPicks": "Charisma penalty: remove class-granted picks (p.219)",
-    "GearRestrictionPicks": "Gear Restriction: {count} mission gear pick(s) lost this mission (p.437)",
+    "GearRestrictionPicks": "Mission gear picks lost to Gear Restriction: {count} (p.437)",
     "GearRestrictionGCChooses": "The GC chooses which picks this mission's Gear Restriction takes."
    },
    "ActorAgentHeader": {
@@ -1506,7 +1506,7 @@
     "Caliber": "Caliber",
     "AddPick": "Add pick",
     "AdditionalAmmunitionPairs": "Additional ammunition pairs",
-    "StartingStockpileSPerWeaponEach": "starting stockpile(s) per weapon; each additional pair costs +1 XP. Record the selected items in the weapon/item lists below.",
+    "StartingStockpileSPerWeaponEach": "starting stockpiles per weapon; each additional pair costs +1 XP. Record the selected items in the weapon/item lists below.",
     "NPCQualities": "NPC qualities",
     "AddQuality": "Add quality",
     "NPCQuality": "NPC quality",
@@ -1799,8 +1799,8 @@
     "NoOrganizations": "No organizations. Use Add organization above to record the Agency and its rivals.",
     "Edit": "Edit",
     "NpcKnowledge": "What an NPC knows",
-    "PromotedPerScene": "Promoted for this mission, so 300 XP for each of its {scenes} scene(s).",
-    "FullPerScene": "A full special NPC, so 300 XP for each of its {scenes} scene(s).",
+    "PromotedPerScene": "Promoted for this mission: 300 XP per scene. Scenes: {scenes}.",
+    "FullPerScene": "A full special NPC: 300 XP per scene. Scenes: {scenes}.",
     "AddAScene": "Add a scene",
     "RemoveAScene": "Remove a scene",
     "CorrectTheSceneCount": "Correct the scene count",
@@ -2194,13 +2194,13 @@
    "Review": "GC: review retained build",
    "Title": "Drained",
    "Apply": "GC: apply Drained",
-   "Levels": "{levels} level(s) Drained; active Career Level {level}.",
+   "Levels": "Drained levels: {levels}; active Career Level {level}.",
    "Recovery": "Recovery: {state}, DC {dc}.",
    "Pending": "Unfinished recovery for {mission}: DC {dc}.",
    "ReviewRecovery": "GC: review original recovery",
    "NPCLosses": "{count} Drained loss(es).",
    "NPCLevel": "Effective Career Level {level}, from {base} before Drained.",
-   "NPCGrades": "Stat and named skill grades lose {count} step(s), stopping at I.",
+   "NPCGrades": "Steps lost from stat and named skill grades: {count}, stopping at I.",
    "NPCManual": "The GC separately handles manual statistics and their restoration.",
    "NPCReview": "GC: correct Drained history",
    "NPCBuild": "Build inputs retain the original grades and qualities. Prepared bonuses include Drained."

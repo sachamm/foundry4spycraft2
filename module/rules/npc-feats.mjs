@@ -130,7 +130,7 @@ export function validateNpcFeats(selections, catalog, { qualities = [] } = {}) {
       changed = true;
     }
   }
-  for (const entry of pending) errors.push(`${entry.name}: missing feat prerequisite(s): ${test(entry).join(", ")}.`);
+  for (const entry of pending) errors.push(`${entry.name}: missing feat prerequisites: ${test(entry).join(", ")}.`);
   return {
     ok: errors.length === 0,
     errors,

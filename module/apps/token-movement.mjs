@@ -7,7 +7,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { halfActionsLeft } from "./gc/combat.mjs";
 import { refuse } from "../error-notices.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 export const FREE_MOVEMENT = "spycraftFree";
 const EPSILON = 1e-7;
@@ -84,7 +84,7 @@ export function preTokenMovement(token, movement) {
     const needed = moves((state.feet + feet) / state.speed) - moves(state.feet / state.speed);
     if (c.onTurn && needed > halfActionsLeft(c.own))
       throw Error(
-        loc`This route needs ${needed} more half action(s), but ${halfActionsLeft(c.own)} remain. Shorten the route or ask the GC to review the turn.`
+        loc`This route needs ${needed} ${countNoun(needed, loc`more half action`, loc`more half actions`)}, but ${halfActionsLeft(c.own)} remain. Shorten the route or ask the GC to review the turn.`
       );
     movement.showRuler = true;
   } catch (error) {
@@ -283,7 +283,7 @@ export function movementRulerClass(Base) {
           ? loc`Free / forced`
           : point.sc2Feet == null
             ? loc`${point.cost ?? 0} ft.`
-            : loc`${Math.round(point.sc2Feet * 10) / 10} / ${point.sc2Speed} ft. · ${moves(point.sc2Feet / point.sc2Speed)} move action(s)`
+            : loc`${Math.round(point.sc2Feet * 10) / 10} / ${point.sc2Speed} ft. · ${moves(point.sc2Feet / point.sc2Speed)} ${countNoun(moves(point.sc2Feet / point.sc2Speed), loc`move action`, loc`move actions`)}`
       };
     }
   };

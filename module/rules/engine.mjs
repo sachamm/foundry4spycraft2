@@ -130,7 +130,7 @@ import {
 } from "./gear.mjs";
 import { proficiencyTotals, focusTotals, contactChoices } from "./training.mjs";
 import { purchasedSkillRanks, availableSkillPoints } from "./checks.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
 const GEAR = ["R", "T", "V", "S", "G", "W", "E"];
@@ -322,7 +322,7 @@ function startPass(state) {
       (temporary && (selfTemporary ? (!repeatable || distinctFeatChoice(feat)) && selectionCount > 0 : count > 0))
     ) {
       warnings.push(
-        `${feat.name}: ${temporary && selectionCount > 0 ? loc`duplicate temporary selection` : loc`exceeds the maximum of ${maximum} selection(s)`}.`
+        `${feat.name}: ${temporary && selectionCount > 0 ? loc`duplicate temporary selection` : loc`exceeds the maximum of ${maximum} ${countNoun(maximum, loc`selection`, loc`selections`)}`}.`
       );
       continue;
     }
@@ -723,7 +723,9 @@ function collectBonusSources(state) {
           const maximum = list.kind === "option" ? 1 : list.kind === "crossClass" ? (opt.maxSelections ?? 1) : Infinity;
           selectedOptions.set(key, taken + 1);
           if (taken >= maximum) {
-            warnings.push(loc`${i.name}: ${opt.name} may be selected only ${maximum} time(s).`);
+            warnings.push(
+              loc`${i.name}: ${opt.name} may be selected only ${maximum} ${countNoun(maximum, loc`time`, loc`times`)}.`
+            );
             return;
           }
           if (list.kind === "crossClass" && (classLevels[opt.classId] ?? 0) >= opt.assumedClassLevel) {
@@ -1337,7 +1339,7 @@ function deriveSkillRanks(state) {
         todo.push({
           order: 32,
           tab: "feats",
-          text: loc`${feat.name}: ${5 - used} skill point(s) to allocate on its item sheet.`
+          text: loc`${feat.name}: ${5 - used} ${countNoun(5 - used, loc`skill point`, loc`skill points`)} to allocate on its item sheet.`
         });
     }
     for (const lock of unlocked.filter(lock => lock.career <= idx + 1))
@@ -2203,7 +2205,7 @@ function deriveSkillTotals(state) {
     sp.remaining = sp.available - sp.spent;
     sp.className = ci?.name ?? "?";
     if (sp.remaining < 0) {
-      const message = loc`Level ${idx + 1}: ${-sp.remaining} skill point(s) overspent.`;
+      const message = loc`Level ${idx + 1}: ${-sp.remaining} ${countNoun(-sp.remaining, loc`skill point`, loc`skill points`)} overspent.`;
       warnings.push(message);
       purchaseIssue("career-budget", idx + 1, message);
       todo.push({
@@ -2291,7 +2293,7 @@ function deriveFeatSlots(state) {
   sys.feats = { any: { slots: slots.any, spent: overflow, remaining: slots.any - overflow }, trees, replacementGrants };
   if (campaignAllocation.replacements.length) sys.feats.campaignReplacements = campaignAllocation.replacements;
   if (overflow > slots.any) {
-    const text = loc`${overflow - slots.any} more feat(s) taken than available.`;
+    const text = loc`${overflow - slots.any} ${countNoun(overflow - slots.any, loc`more feat`, loc`more feats`)} taken than available.`;
     warnings.push(text);
     // An overspend is a step to put right: it keeps the feats step open.
     const newest = [...featItems]
@@ -2471,7 +2473,7 @@ function deriveProficiencies(state) {
   }
   sys.contactPicks = { available: contactsAvail, used: contactsUsed, remaining: contactsAvail - contactsUsed };
   if (contactsUsed > contactsAvail) {
-    const text = loc`Contacts: ${contactsUsed - contactsAvail} choice(s) over the limit.`;
+    const text = loc`Contacts: ${contactsUsed - contactsAvail} ${countNoun(contactsUsed - contactsAvail, loc`choice`, loc`choices`)} over the limit.`;
     warnings.push(text);
     todo.push({ order: 53, tab: "training", error: true, over: contactsUsed - contactsAvail, always: true, text });
   }
@@ -2521,7 +2523,7 @@ function deriveProficiencies(state) {
     });
   if (sys.subplotPicks.used > sys.subplotPicks.available) {
     const over = sys.subplotPicks.used - sys.subplotPicks.available;
-    const text = loc`Subplots: ${over} unfinished Subplot(s) over the limit.`;
+    const text = loc`Subplots: ${over} ${countNoun(over, loc`unfinished Subplot`, loc`unfinished Subplots`)} over the limit.`;
     warnings.push(text);
     todo.push({ order: 54, tab: "training", error: true, over, always: true, text });
   }
@@ -2667,7 +2669,7 @@ function deriveWealthAndGear(state) {
   for (const [g, v] of Object.entries(picks)) {
     v.remaining = v.available - v.spent;
     if (v.remaining < 0) {
-      const text = loc`Mission gear: ${-v.remaining} ${g} pick(s) over the limit.`;
+      const text = loc`Mission gear: ${-v.remaining} ${g} ${countNoun(-v.remaining, loc`pick`, loc`picks`)} over the limit.`;
       warnings.push(text);
       todo.push({ order: 61, tab: "gear", error: true, over: -v.remaining, always: true, text });
     }
@@ -2699,7 +2701,7 @@ function deriveWealthAndGear(state) {
     Number.isSafeInteger(lost[key] ?? 0) ? Math.min(Math.max(0, lost[key] ?? 0), picks[key].classGranted) : 0;
   const lostTotal = GEAR.reduce((n, key) => n + lossFor(key), 0);
   if (lostTotal !== penalty) {
-    const text = loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
+    const text = loc`Charisma ${abil.cha.mod} costs ${penalty} ${countNoun(penalty, loc`mission gear pick`, loc`mission gear picks`)}; ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
     warnings.push(text);
     todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
   }
@@ -2734,7 +2736,10 @@ function deriveWealthAndGear(state) {
         ? loc`Targeted for liquidation (p.440): no mission gear, Requests or Gear checks, only personal Possessions.`
         : loc`Burned (p.440): no mission gear, Requests or Gear checks, only personal Possessions, until standing is back above 0.`
     );
-    if (held) warnings.push(loc`Burned: ${held} mission gear pick(s) are still on this sheet (p.440).`);
+    if (held)
+      warnings.push(
+        loc`Burned: ${held} ${countNoun(held, loc`mission gear pick`, loc`mission gear picks`)} ${held === 1 ? loc`is` : loc`are`} still on this sheet (p.440).`
+      );
   }
   // Gear Restrictions (Table 7.8, p.437): the mission's lost picks, in the categories chosen at Intel, and any list of
   // allowed weapons or Mechanisms the GC keeps with the mission.

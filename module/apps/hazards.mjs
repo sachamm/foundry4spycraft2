@@ -45,7 +45,7 @@ import { setCondition, woundConditions, conditionDuration } from "./wound-condit
 import { lethalHitPlan, lethalHitLines } from "../rules/damage-application.mjs";
 import { currentInjuryEffects } from "../rules/gc/campaign.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { damageResistancePlan, damageResistanceSource } from "../rules/resistances.mjs";
 import { fireExposurePlan, legacyFireSourcePlan, readFireSource } from "../rules/fire-sources.mjs";
 import { rollFireSourceSave, markFireSourceScarring } from "./fire-sources.mjs";
@@ -76,12 +76,12 @@ export const post = (actor, lines, rolls = []) =>
 export function timeUntil(seconds) {
   if (seconds <= 0) return loc`now`;
   const units = [
-    [31536000, n => loc`${n} year(s)`],
-    [604800, n => loc`${n} week(s)`],
-    [86400, n => loc`${n} day(s)`],
-    [3600, n => loc`${n} hour(s)`],
-    [60, n => loc`${n} minute(s)`],
-    [6, n => loc`${n} round(s)`]
+    [31536000, n => loc`${n} ${countNoun(n, loc`year`, loc`years`)}`],
+    [604800, n => loc`${n} ${countNoun(n, loc`week`, loc`weeks`)}`],
+    [86400, n => loc`${n} ${countNoun(n, loc`day`, loc`days`)}`],
+    [3600, n => loc`${n} ${countNoun(n, loc`hour`, loc`hours`)}`],
+    [60, n => loc`${n} ${countNoun(n, loc`minute`, loc`minutes`)}`],
+    [6, n => loc`${n} ${countNoun(n, loc`round`, loc`rounds`)}`]
   ];
   for (const [size, label] of units) if (seconds >= size) return label(Math.ceil(seconds / size));
   return loc`1 round`;
@@ -412,7 +412,7 @@ export async function exposeToContagion(actor, options = {}) {
       actor,
       [
         plan.added
-          ? loc`Exposed to ${esc(plan.entry.label)}: Fortitude save DC ${plan.entry.primary.saveDC} in ${rolled.total} ${onset.unit}(s).`
+          ? loc`Exposed to ${esc(plan.entry.label)}: Fortitude save DC ${plan.entry.primary.saveDC} in ${rolled.total} ${countNoun(rolled.total, onset.unit, onset.unit + "s")}.`
           : loc`Another dose of ${esc(plan.entry.label)}: ${plan.entry.doses} doses, saves at ${dosePenalty(plan.entry.doses)}.`
       ],
       plan.added ? [rolled.roll] : []
@@ -501,14 +501,14 @@ async function resolveContagionSave(actor, message, save, succeeded) {
       const status = CONFIG.statusEffects?.find(s => s.id === effect.condition);
       if (status && actor.toggleStatusEffect) await actor.toggleStatusEffect(effect.condition, { active: true });
       lines.push(
-        loc`${esc(effect.condition)} for ${amount.total} ${effect.unit}(s); the GC ends it when the time is up.`
+        loc`${esc(effect.condition)} for ${amount.total} ${countNoun(amount.total, effect.unit, effect.unit + "s")}; the GC ends it when the time is up.`
       );
     }
   }
   // Attribute points lost to a contagion are matched by stress damage (p.335).
   lines.push(await sufferStress(actor, attributePoints, source));
   lines.push(
-    loc`Next Fortitude save: DC ${outcome.entry.secondary.saveDC} in ${rolled.total} ${onset.unit}(s) (${esc(outcome.entry.secondary.effect)} on a failure).`
+    loc`Next Fortitude save: DC ${outcome.entry.secondary.saveDC} in ${rolled.total} ${countNoun(rolled.total, onset.unit, onset.unit + "s")} (${esc(outcome.entry.secondary.effect)} on a failure).`
   );
   await post(actor, lines, rolls);
   return outcome;
