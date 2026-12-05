@@ -42,6 +42,11 @@ globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   turnSeenFor = now;
   turnSeenAt = Date.now();
 });
+/** When this client saw the last fight end: with none running, the key leaves that fight's cards alone. */
+let fightEndedAt = 0;
+globalThis.Hooks?.on?.("deleteCombat", () => {
+  if (!globalThis.game?.combat?.started) fightEndedAt = Date.now();
+});
 const thisTurn = card => {
   const at = Number(cardMessage(card)?.timestamp) || 0;
   // Never a card from before this fight, even when this client has not seen a turn change yet (a reload).
@@ -518,7 +523,7 @@ export function pressNextStep(selector, { event } = {}) {
   if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
-  if (!acting) return pressNewestCard(selector, { notify: true });
+  if (!acting) return pressNewestCard(selector, { notify: true, since: fightEndedAt });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
