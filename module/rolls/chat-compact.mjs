@@ -177,7 +177,11 @@ export function compactChatCard(message, html) {
       const badge = doc.createElement("b");
       badge.className = `sc2-card-mark ${bad ? "spycraft2-error" : "spycraft2-threat"}`;
       badge.textContent = label;
-      if (tip) badge.dataset.tooltip = tip;
+      if (tip) {
+        badge.dataset.tooltip = tip;
+        badge.tabIndex = 0;
+        badge.setAttribute("aria-label", `${label}. ${tip}`);
+      }
       flavor.append(doc.createTextNode(" "), badge);
     }
   }

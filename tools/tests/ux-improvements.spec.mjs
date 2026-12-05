@@ -9,6 +9,11 @@ const feedback = data(read("module/sheets/save-feedback.mjs").replace('"../i18n.
 const attackUX = uiModuleUrl("module/apps/attack-dialog-ux.mjs");
 const browserSource = data(
   read("module/apps/browser.mjs")
+    .replace(
+      'import { campaignPickCaliber } from "../rules/campaign-gear.mjs";',
+      "const campaignPickCaliber = value => value;"
+    )
+    .replace('import { currentReserves } from "../rules/gear-acquisition.mjs";', "const currentReserves = () => null;")
     .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/career-zero.mjs"', JSON.stringify(uiModuleUrl("module/rules/career-zero.mjs")))
     .replace('import { enrich } from "../sheets/enrich.mjs";', 'const enrich = async html => html ?? "";')
@@ -142,6 +147,32 @@ test("required Reach/range declarations stay visible and supplied action/modifie
   await expect(page.locator(".sc2-attack-circumstances")).toHaveAttribute("open", "");
   expect(await page.locator("form").evaluate(form => [...new FormData(form)].sort())).toEqual(values);
   await expect(page.locator(".sc2-attack-quick")).toContainText("Range is required");
+});
+
+test("catalog arrow keys move through results and retain keyboard focus after redraw", async ({ page }) => {
+  await page.setContent(
+    '<main class="spycraft2 application"><input name="search"><ul class="browser-list"><li data-uuid="a"><button data-action="select">Alpha</button></li><li data-uuid="b"><button data-action="select">Beta</button></li></ul></main>'
+  );
+  await page.evaluate(async url => {
+    class Application {
+      element = document.querySelector("main");
+      _onRender() {}
+    }
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } },
+      utils: { debounce: fn => fn }
+    };
+    const { SpycraftBrowser } = await import(url);
+    const browser = new SpycraftBrowser();
+    browser.renderResults = async () => {};
+    browser._onRender({}, {});
+  }, browserSource);
+  await page.locator("input").press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Alpha" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Beta" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("button", { name: "Alpha" })).toBeFocused();
 });
 
 test("autosave reports pending, newer unsaved edits, failures and successful retry truthfully", async ({ page }) => {

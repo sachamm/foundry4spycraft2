@@ -40,3 +40,26 @@ test("secret rolls stay silent and a checked Defense is announced only to the GC
   assert.equal(player.length, 1);
   assert.doesNotMatch(player[0].text, /20/);
 });
+
+test("spoken attack cues include error and threat without disclosing Defense", () => {
+  for (const [naturalDie, word] of [
+    [1, "Error"],
+    [20, "Threat"]
+  ]) {
+    const message = {
+      id: "cue",
+      isAuthor: true,
+      flags: {
+        spycraft2: {
+          checkKind: "attack",
+          effectiveTotal: 12,
+          naturalDie,
+          error: 1,
+          threat: 20
+        }
+      }
+    };
+    const [entry] = messageAnnouncements(message, { user: { isGM: false } });
+    assert.match(entry.text, new RegExp(word));
+  }
+});

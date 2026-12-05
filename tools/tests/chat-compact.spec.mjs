@@ -139,6 +139,10 @@ test("a conditional error explanation stays behind Details instead of becoming a
       '<br><span class="spycraft2-error">Error: if it misses, the other side can make it a critical miss.</span>'
   });
   await expect(page.locator(".sc2-card-mark")).toHaveText("Error");
+  await expect(page.locator(".sc2-card-mark")).toHaveAttribute("tabindex", "0");
+  await page.locator(".sc2-card-mark").focus();
+  await expect(page.locator(".sc2-card-mark")).toBeFocused();
+  await expect(page.locator(".sc2-card-mark")).toHaveAccessibleName(/Error.*error range/);
   await expect(page.locator(".sc2-card-details")).not.toHaveAttribute("open", "");
   await expect(page.locator(".sc2-card-notes")).toContainText("if it misses");
 });

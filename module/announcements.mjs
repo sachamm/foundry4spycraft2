@@ -69,9 +69,16 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
               ? loc`hit the cover`
               : loc`miss`
           : loc`waiting for Defense`;
+    const rolled = (check.checkMethod ?? "roll") === "roll" && Number.isFinite(check.naturalDie);
+    const error =
+      !check.cannotError &&
+      (check.effectiveTotal < 0 || (rolled && check.error > 0 && check.naturalDie <= check.error));
+    const threat = rolled && check.threat > 0 && check.naturalDie >= check.threat;
+    const cue =
+      check.criticalFailure || check.criticalSuccess ? "" : error ? loc` Error.` : threat ? loc` Threat.` : "";
     result.push({
-      key: `${id}:attack:${check.effectiveTotal}:${outcome}`,
-      text: loc`${name}, attack ${check.effectiveTotal}: ${outcome}.`
+      key: `${id}:attack:${check.effectiveTotal}:${outcome}:${cue}`,
+      text: loc`${name}, attack ${check.effectiveTotal}: ${outcome}.` + cue
     });
   }
   if (check.checkKind === "damage" && Number.isFinite(check.effectiveTotal))
