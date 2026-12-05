@@ -819,7 +819,7 @@ export function mobFoes(combat, group) {
     combatant =>
       combatant.actor &&
       !combatant.isDefeated &&
-      !actorUnableToAct(combatant.actor) &&
+      !actorOutOfFight(combatant.actor) &&
       !group.members.includes(combatant) &&
       combatant.token &&
       (side === undefined || combatant.token.disposition !== side)

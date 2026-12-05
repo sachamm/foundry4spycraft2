@@ -216,3 +216,18 @@ test("Your turn sits under the round tracker and attacks with the weapon in hand
     /data-action="(?:rollAttack|takeAim|takeTotalDefense|setMovementCondition|checkCombatMovement)"/
   );
 });
+
+test("Gear displays the weapon error and its recovery beside the attack", () => {
+  const env = createEnvironment(),
+    html = env.render("systems/spycraft2/templates/actor/agent-gear.hbs", {
+      weapons: [
+        {
+          item: { id: "rifle", name: "Rifle", system: {} },
+          attack: {},
+          errorState: { label: "Jammed", reason: "Clear the jam first.", recovery: "Clear jam" }
+        }
+      ]
+    });
+  assert.match(html, /role="status"[^>]*>Jammed/);
+  assert.match(html, /data-action="clearWeaponError"[^>]*>Clear jam/);
+});
