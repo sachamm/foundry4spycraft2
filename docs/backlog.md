@@ -41,7 +41,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 | --- | --- | --- |
 | B-422 | P2 | After declining a threat or critical miss, the card shortcut reopens the activate dialog and the card shows Working; the mob dialog's move-past box does not move the turn (XG31-01, XG34-06, XG34-05) |
 | B-423 | P2 | After Ready to play the sheet stays in edit mode and hides the turn strip; the approval step does not send its request or confirm it; Wealth entries lose scroll and focus on Tab (NP34-01, NP34-02, NP34-03, UX34-05) |
-| B-424 | P2 | Focus lands on chat cards off screen after Resolve, the cover review and closing dialogs; browsers reopened behind the sheet keep the keyboard; Escape in an item sheet field does nothing (UX32-05, UX24-02, XP34-12, UX34-03) |
 | B-425 | P2 | The Charisma-loss step focuses a gear column with no picks and the warning does not link to the field; the feat browser closes with a slot open; feat and ammunition choices need the whole item sheet (UX34-01, UX34-02, XP34-14, XP34-13, DS33-02, XP33-01) |
 | B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
 | B-427 | P3 | The target's player is not told the damage taken, what is left or a save owed; cover held is told to nobody; Delay, an NPC's Ready and a lapsed Ready stay whispered to the GC (UX34-08, UX33-03, XP29-07, XP30-08) |
@@ -60,7 +59,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 | B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; enemies are not listed nearest first; Remove weapon sits inside a closed fold; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, NP26-08, NP35-04, XP35-02) |
 | B-435 | P3 | Spoken cues: the attack line does not say error or threat; the Error tooltip is not reachable by keyboard; with no GC online the Defense outcome is not spoken; arrow keys do not move through browser results (UX35-02, UX35-03, UX35-04, UX35-09, D35-01) |
 | B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays; Check Defense does not tick attacker adjacent from the map (XP35-03, XP35-06, XP35-05) |
-| B-437 | P3 | Delayed focus repair can pull focus back from a second sheet the user chose (U35-01, B-424) |
 
 ## Open findings from the live UI/UX council, round 36
 
@@ -69,7 +67,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-439 | P2 | Typed text is lost when two GC updates redraw the sheet in a row, and the header keeps "Unsaved changes" afterwards; the Wealth table loses focus and scroll on save (FV25-03, FV36-03, NP35-01, DS36-02, DS36-03, XP36-02) |
-| B-440 | P2 | Focus can land on an off-screen chat card or move on another client's redraw; delayed focus moves still fire after a dialog opens (UX32-05, UX36-04, UX31-11) |
 | B-441 | P2 | The attack preview does not name the range penalty; NPC firearm dialogs focus range before target, and a typed range beats the map (NP36-03, XG36-06) |
 | B-442 | P3 | The console says "already acted" with a half action left; Begin combat offers to roll for NPCs who already have a Count; "Start Combat" and "Begin combat" are two names for one step (XP34-08, DS36-15, DS36-16) |
 | B-443 | P3 | Generated tooltips and descriptions repeat the label or run a select's options together; the movement distance is described as range (DS36-07, UX36-05, UX36-06) |

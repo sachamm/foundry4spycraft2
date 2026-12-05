@@ -162,7 +162,8 @@ export async function runChatAction(button, run) {
         : message?.querySelector(".sc2-result-guide .sc2-guide-title, button[data-roll-control]");
       if (destination) {
         if (destination.tagName !== "BUTTON") destination.tabIndex = -1;
-        destination.focus();
+        destination.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        destination.focus({ preventScroll: true });
       }
     }
   }

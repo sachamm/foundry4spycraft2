@@ -5,8 +5,7 @@
  */
 
 /** The last control focused outside any dialog, with what is needed to find its copy after a redraw. */
-let lastOutside = null,
-  lastOutsideAt = 0;
+let lastOutside = null;
 /** A control that moves the turn on: a stray Enter on it ends someone's turn, so a dialog it did not open never
  * hands the focus back to it. */
 const movesTurn = record => /^(nextTurn|endTurn|nextRound)$/.test(record?.element?.dataset?.action ?? "");
@@ -117,7 +116,10 @@ export function restore(record, doc) {
     );
     return void first?.focus?.({ preventScroll: true });
   }
-  if (record.element?.isConnected) return record.element.focus({ preventScroll: true });
+  if (record.element?.isConnected) {
+    record.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    return record.element.focus({ preventScroll: true });
+  }
   const app = containerOf(record, doc);
   if (!app) return;
   // A pressed Remove took its row away: the copy now at that place belongs to the next row, and a second Enter there
@@ -172,6 +174,7 @@ export function restore(record, doc) {
     (record.messageId ? app : null);
   if (!target) return;
   if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
+  target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   target.focus({ preventScroll: true });
 }
 
@@ -183,7 +186,6 @@ export function installFocusReturn(doc = globalThis.document) {
       const element = event.target;
       if (element && element !== doc.body && !inDialog(element)) {
         lastOutside = describe(element);
-        lastOutsideAt = Date.now();
       }
     },
     true
@@ -225,7 +227,6 @@ export function installFocusReturn(doc = globalThis.document) {
       const control = event.target?.closest?.("button, [role='button'], a[data-action]");
       if (!inDialog(event.target)) {
         lastOutside = control ? describe(control) : null;
-        lastOutsideAt = Date.now();
       }
     },
     true
@@ -239,7 +240,6 @@ export function installFocusReturn(doc = globalThis.document) {
       const record = describe(control);
       if (record) {
         lastOutside = record;
-        lastOutsideAt = Date.now();
         pressed = { record, at: Date.now(), windows: windowsOpened };
       }
     },
@@ -260,7 +260,7 @@ export function installFocusReturn(doc = globalThis.document) {
   Hooks.on("renderDialogV2", (app, element, context, options) => {
     // A dialog that opens a while after a turn control was last touched was opened by something else (a card, a
     // player's request): the focus does not go back to the turn control when it closes.
-    if (movesTurn(lastOutside) && Date.now() - lastOutsideAt > 1500) return;
+    if (movesTurn(lastOutside)) return;
     if (lastOutside && !opened.has(app)) {
       opened.set(app, lastOutside);
       app._sc2Opener = lastOutside.element;
@@ -284,15 +284,27 @@ export function installFocusReturn(doc = globalThis.document) {
  */
 export function laterUnlessMoved(doc, repair, delays) {
   if (!doc?.addEventListener || !delays?.length) return;
-  let moved = false;
-  const onMove = () => (moved = true);
+  let moved = false,
+    repairing = false;
+  const onMove = () => {
+    if (!repairing) moved = true;
+  };
+  doc.addEventListener("focusin", onMove, { capture: true });
   doc.addEventListener("pointerdown", onMove, { capture: true, once: true });
   doc.addEventListener("keydown", onMove, { capture: true, once: true });
   const last = Math.max(...delays);
   for (const delay of delays)
     setTimeout(() => {
-      if (!moved) repair();
+      if (!moved) {
+        repairing = true;
+        try {
+          repair();
+        } finally {
+          repairing = false;
+        }
+      }
       if (delay === last) {
+        doc.removeEventListener("focusin", onMove, { capture: true });
         doc.removeEventListener("pointerdown", onMove, { capture: true });
         doc.removeEventListener("keydown", onMove, { capture: true });
       }
