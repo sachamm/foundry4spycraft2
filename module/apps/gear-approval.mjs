@@ -18,6 +18,19 @@ export const gearApprovalWaiting = actor =>
 const asking = new Map(),
   reviewing = new Map();
 
+/** Show the whole Wealth allowance, including items approved on an earlier request. */
+export function possessionAllowanceContent(actor) {
+  const budget = actor.system.wealth?.possessions?.budget;
+  if (!budget)
+    return `<p>${loc`No Wealth Possessions allowance is available. Review other sources with the player.`}</p>`;
+  const rows = Object.entries(budget.available ?? {}).filter(([, count]) => count > 0);
+  return `<section><h3>${loc`Wealth Possessions allowance`}</h3>${
+    rows.length
+      ? `<table><thead><tr><th>${loc`Maximum Caliber`}</th><th>${loc`Picks allowed`}</th><th>${loc`Picks left`}</th></tr></thead><tbody>${rows.map(([caliber, count]) => `<tr><td>${esc(["—", "I", "II", "III", "IV", "V"][caliber])}</td><td>${esc(count)}</td><td>${esc(budget.remaining?.[caliber] ?? 0)}</td></tr>`).join("")}</tbody></table>`
+      : `<p>${loc`No Wealth Possessions picks allocated.`}</p>`
+  }${budget.unfunded ? `<p class="bad">${esc(budget.unfunded === 1 ? loc`1 Possessions pick exceeds the Wealth allowance. Review its source before approving.` : loc`${budget.unfunded} Possessions picks exceed the Wealth allowance. Review their sources before approving.`)}</p>` : ""}<p>${loc`Picks left already account for all Wealth Possessions on this character. Other sources use their own limits.`}</p></section>`;
+}
+
 export function requestPossessionApproval(actor) {
   if (!actor?.isOwner) return Promise.resolve(refuse(loc`Only this character's owner requests Possession approval.`));
   if (asking.has(actor.uuid)) return asking.get(actor.uuid);
@@ -43,7 +56,7 @@ export function requestPossessionApproval(actor) {
             ? loc`1 Possession approved.`
             : count
               ? loc`${count} Possessions approved.`
-              : loc`No Possessions approved. They remain waiting for the GC.`;
+              : loc`No Possessions approved. Review their sources before requesting approval again.`;
         ui.notifications.info(text);
         announce(text);
         return count;
@@ -104,7 +117,7 @@ registerRelay("approvePossessions", {
           items.some(item => values[`approve_${item.id}`])
             ? ""
             : loc`Select at least one Possession, or cancel to leave them waiting.`,
-        content: `<div class="spycraft2-roll-options"><p>${loc`Check each item's source and allowance before approving it for play.`}</p>${items.map(item => `<label><input type="checkbox" name="approve_${item.id}" checked /> ${esc(item.name)} · ${esc(sourceLabels[item.system.possessionSource] ?? loc`Possession`)} · ${esc(loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`)}</label>`).join("")}</div>`
+        content: `<div class="spycraft2-roll-options">${possessionAllowanceContent(actor)}<p>${loc`Check each item's source and allowance before approving it for play.`}</p>${items.map(item => `<label><input type="checkbox" name="approve_${item.id}" checked /> ${esc(item.name)} · ${esc(sourceLabels[item.system.possessionSource] ?? loc`Possession`)} · ${esc(loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`)}${item.system.possessionSource === "wealth" ? ` · ${esc(loc`Possessions picks: ${item.system.pickCount ?? 1}`)}` : ""}</label>`).join("")}</div>`
       });
       if (!input) {
         if (actor.flags.spycraft2.gearApprovalRequest?.id === request.id)

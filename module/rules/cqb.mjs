@@ -67,7 +67,7 @@ export function cqbRangePlan(system, weapon, { distanceFeet, targetOpponentConfi
       !supplied
         ? loc`CQB range not measured; resolve range-dependent benefits after confirming target distance.`
         : within
-          ? loc`CQB Range: target ${distance} ft. within ${range} ft.${basics ? (kind === "damage" ? loc` CQB Basics: damage +1.` : loc` CQB Basics: attack +1, damage +1 when resolved.`) : ""}${threatIncrease ? loc` CQB Mastery: opponent threat range +1.` : mastery && kind === "attack" ? loc` Confirm an opponent target before applying CQB Mastery’s threat benefit.` : ""}`
+          ? loc`CQB Range: target ${distance} ft. within ${range} ft.${basics ? (kind === "damage" ? loc` CQB Basics: includes +1 damage.` : loc` CQB Basics: includes +1 attack; +1 damage applies when damage is rolled.`) : ""}${threatIncrease ? loc` CQB Mastery: opponent threat range +1.` : mastery && kind === "attack" ? loc` Confirm an opponent target before applying CQB Mastery’s threat benefit.` : ""}`
           : loc`CQB Range: target ${distance} ft. beyond ${range} ft.; no CQB range bonus.`
     ]
   };

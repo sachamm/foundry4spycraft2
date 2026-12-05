@@ -1,5 +1,43 @@
 import { test, expect } from "@playwright/test";
 import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { possessionAllowanceContent } from "../../module/apps/gear-approval.mjs";
+import { systemCss } from "../lib/system-css.mjs";
+
+test("a waiting Possession request stays disabled with its reason and the allowance fits at 440px", async ({
+  page
+}) => {
+  const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-gear.hbs", {
+    editMode: true,
+    system: {},
+    pendingPossessions: 1,
+    possessionApprovalWaiting: true,
+    possessionApprovalLabel: "Approval requested",
+    possessionApprovalStatus: "Waiting for the GC's approval."
+  });
+  await page.setContent(`<style>${systemCss()}</style><div class="spycraft2 sheet agent">${html}</div>`);
+  await expect(page.getByRole("button", { name: "Approval requested" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Approval requested" })).toHaveAccessibleDescription(
+    "Waiting for the GC's approval."
+  );
+  const content = possessionAllowanceContent({
+    system: {
+      wealth: {
+        possessions: {
+          budget: {
+            available: { 1: 2, 2: 1 },
+            remaining: { 1: 0, 2: 1 },
+            unfunded: 1
+          }
+        }
+      }
+    }
+  });
+  await page.setContent(
+    `<style>${systemCss()}</style><div class="spycraft2 sc2-dialog" style="width:440px"><div class="spycraft2-roll-options">${content}</div></div>`
+  );
+  await expect(page.getByRole("columnheader", { name: "Picks left" })).toBeVisible();
+  expect(await page.locator(".sc2-dialog").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
 
 test("an approved item header keeps the single root required by native v14 rendering", async ({ page }) => {
   const hbs = createEnvironment();
