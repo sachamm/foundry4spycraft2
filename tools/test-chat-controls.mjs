@@ -106,13 +106,20 @@ test("a thrown critical damage roll retains its activation and source control fo
   const msg = message({
     checkKind: "attack",
     weaponUuid: "Item.weapon",
+    effectiveTotal: 25,
     successConfirmed: true,
     criticalSuccess: true,
     criticalActivation: { baseCost: 1, cost: 1 },
     attackResolution: { targetUuid: "Actor.target", hit: true, hits: 1 }
   });
   const controls = () =>
-    rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user: game.user });
+    rollPipeline.chatControls({
+      message: msg,
+      check: msg.flags.spycraft2,
+      actor,
+      user: game.user,
+      checkKind: "attack"
+    });
   const control = controls().find(c => c.key === "rollDamage");
   assert.ok(control);
   await assert.rejects(control.run(), /Damage roll failed/);
