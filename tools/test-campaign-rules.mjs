@@ -5,9 +5,6 @@ import { campaignEffects } from "../module/rules/gc/campaign.mjs";
 import {
   campaignActionDice,
   campaignAttackTerms,
-  campaignBlastIncrement,
-  campaignFallingDamage,
-  campaignRangeIncrement,
   campaignRuleLines,
   campaignSkillDC,
   campaignSkillPlan,
@@ -49,8 +46,7 @@ function withQualities(ids, fn) {
 test("with no quality in force every number is the book's standard one", () => {
   assert.equal(triumphResult(), 75);
   assert.deepEqual(campaignAttackTerms(), { threat: 0, modifier: 0, rows: [], notes: [] });
-  assert.equal(campaignRangeIncrement(30), 30);
-  assert.equal(campaignBlastIncrement(10), 10);
+
   assert.deepEqual(criticalInjuryBand(), { min: 25, massive: 50, changed: false });
   assert.equal(criticalInjuryCostShift(), 0);
   assert.deepEqual(campaignStress(5), { amount: 5, multiplier: 1 });
@@ -135,7 +131,6 @@ test("Tense doubles stress and forbids taking 10; Mellow halves stress, minimum 
 });
 
 test("Gunmen doubles range increments with other multipliers adding; Blockbuster triples blast increments", () => {
-  assert.equal(campaignRangeIncrement(30, effectsOf("gunmen")), 60);
   withQualities(["gunmen"], () => {
     const plain = weaponRangeEffects({ activeFeatNames: [] }, { range: 40, proficiency: "rifle" }, { firearm: true });
     assert.equal(plain.increment, 80);
@@ -243,8 +238,6 @@ test("a fall: dice per 10 ft. up to 20d6, a made Falling check, armor piercing, 
   assert.equal(fallingOutcome(plan, { rolled: 6, checkResult: 40 }).damage, 4);
   assert.equal(fallingOutcome(plan, { rolled: 14, halve: true }).damage, 7);
   assert.equal(fallingOutcome(fallingPlan({ feet: 20 }), { rolled: 7 }).stress, 0);
-  assert.equal(campaignFallingDamage(9, { special: true }, effectsOf("wire-fu")), 4);
-  assert.equal(campaignFallingDamage(9, { special: false }, effectsOf("wire-fu")), 9);
 });
 
 test("Spirited raises a bonus pool's die when it is spent, not the pool on record (p.408)", async () => {

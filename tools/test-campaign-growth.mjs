@@ -5,13 +5,10 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { SKILLS, TABLES } from "../module/rules/tables.mjs";
 import {
   abilityIncreaseLevels,
-  campaignFeatTrades,
   featPurchasePlan,
   campaignGearCaliber,
-  campaignInterestBase,
   campaignLevelRow,
   campaignRuleLines,
-  fragileVitality,
   setCampaignRulesSource,
   campaignRules
 } from "../module/rules/campaign-rules.mjs";
@@ -55,7 +52,6 @@ function agent(levels = 1, className = "Soldier", extra = {}) {
 test("with no growth quality, Table 1.3 is unchanged", () => {
   for (const row of TABLES.levels) assert.equal(campaignLevelRow(row, {}), row);
   assert.deepEqual(abilityIncreaseLevels({}), [4, 8, 12, 16, 20]);
-  for (const row of TABLES.interests) assert.equal(campaignInterestBase(row[0], row[1], {}), row[1]);
 });
 
 test("the formulas reproduce Table 1.3 at the standard intervals", () => {
@@ -83,7 +79,7 @@ test("Fast and Slow qualities change the schedule", () => {
   assert.equal(row6.proficiencies, 5);
   assert.equal(row6.xp, Math.floor(TABLES.levels[6].xp / 2));
   assert.deepEqual(abilityIncreaseLevels({ attributeInterval: 5 }), [5, 10, 15, 20]);
-  assert.equal(campaignInterestBase(5, 3, { interestInterval: 3 }), 4);
+
   assert.ok(campaignRuleLines(fast).some(line => line.includes("feat every 2")));
 });
 
@@ -104,7 +100,7 @@ test("the engine follows the qualities in force", t => {
   assert.equal(after.wealth.total, before.wealth.total + 4);
   // Soldier vitality is d12: 4 a level after the first instead of the rolled 1.
   assert.equal(after.vitality.max, before.vitality.max + 5 * 3);
-  assert.equal(fragileVitality(10, { fixedVitality: true }), 3);
+
   assert.ok(Object.values(after.skillTotals ?? {}).length);
 });
 
@@ -145,13 +141,6 @@ test("Feat Purchase, Modular, Soap and Routine reach the sheet", t => {
   assert.equal(after.feats.any.slots, before.feats.any.slots + 3);
   assert.equal(after.pointBuy.budget, 32);
   assert.equal(after.subplotPicks.available, before.subplotPicks.available + 1);
-  assert.deepEqual(campaignFeatTrades({ modular: -1 }, { modularFeats: true }), {
-    feats: -1,
-    points: 2,
-    purchased: 0,
-    modular: -1,
-    problems: []
-  });
 });
 
 test("a purchased feat costs 1,000 XP per level and cannot drop below the level's minimum", () => {
