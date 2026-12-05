@@ -1164,3 +1164,25 @@
 .spycraft2 .sc2-glossary dd {
   margin: 0;
 }
+
+.sc2-strategy-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sc2-space-1) var(--sc2-space-3);
+}
+.sc2-strategy-details dt {
+  color: var(--sc2-ink-muted);
+}
+.sc2-strategy-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sc2-conflict-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sc2-space-2);
+}
+.sc2-conflict-sides fieldset {
+  min-width: 0;
+}

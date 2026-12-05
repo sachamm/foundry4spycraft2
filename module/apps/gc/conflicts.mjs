@@ -41,8 +41,10 @@ import { spendFuel } from "../vehicle-play.mjs";
 import { recentResultsHint } from "../opposed-checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
+import { strategyChoiceContent, installStrategyChoice, validateStrategyChoice } from "../conflict-choice.mjs";
+import { characterName } from "../../rules/token-numbers.mjs";
 
-const ask = (title, content, ok) => formDialog({ title, ok, fields: [raw(content)] });
+const ask = (title, content, ok, options = {}) => formDialog({ title, ok, fields: [raw(content)], ...options });
 const options = (rows, selected) =>
   rows
     .map(
@@ -63,11 +65,11 @@ const chaseSource = uuid => {
   return actor ? { actor, kind: actor.type === "vehicle" ? "vehicle" : "foot", system: actor.system } : null;
 };
 const chaseActorOptions = () => [
-  ["", "— type ratings by hand —"],
+  ["", loc`Enter ratings manually`],
   ...[...game.actors]
     .filter(a => ["vehicle", "agent", "npc"].includes(a.type))
     .sort((a, b) => (a.type === "vehicle" ? 0 : 1) - (b.type === "vehicle" ? 0 : 1) || a.name.localeCompare(b.name))
-    .map(a => [a.uuid, `${a.name}${a.type === "vehicle" ? "" : " (on foot)"}`])
+    .map(a => [a.uuid, a.type === "vehicle" ? characterName(a) : loc`${characterName(a)} (on foot)`])
 ];
 /** The tracked chase feats a participant has: a vehicle's driver supplies them, a character their own. */
 const participantFeats = uuid => {
@@ -75,11 +77,13 @@ const participantFeats = uuid => {
     person = actor?.type === "vehicle" ? (actor.system.driver ? fromUuidSync(actor.system.driver) : null) : actor;
   return (person?.system?.activeFeatNames ?? []).filter(feat => CONFLICT_FEATS.includes(feat));
 };
-const featBoxes = (side, ticked) =>
-  `<p>${CONFLICT_FEATS.map(
-    feat =>
-      `<label><input type="checkbox" name="${side}Feat-${esc(feat)}"${ticked.includes(feat) ? " checked" : ""} /> ${esc(feat)}</label>`
-  ).join(" ")}</p>`;
+const featBoxes = (side, ticked, feats = CONFLICT_FEATS) =>
+  `<p>${feats
+    .map(
+      feat =>
+        `<label><input type="checkbox" name="${side}Feat-${esc(feat)}"${ticked.includes(feat) ? " checked" : ""} /> ${esc(feat)}</label>`
+    )
+    .join(" ")}</p>`;
 const tickedFeats = (input, side) => CONFLICT_FEATS.filter(feat => input[`${side}Feat-${feat}`] === true);
 const roomRows = () =>
   Object.entries(MANEUVERING_ROOM).map(([key, r]) => [
@@ -147,10 +151,7 @@ export function conflictRows() {
 
 export async function startConflictDialog() {
   requireGC();
-  const typeRows = Object.entries(CONFLICT_TYPES).map(([id, type]) => [
-    id,
-    `${type.name} (pp.${type.pages.join("–")})`
-  ]);
+  const typeRows = Object.entries(CONFLICT_TYPES).map(([id, type]) => [id, type.name]);
   const first = await ask(
     loc`Start a Dramatic Conflict`,
     `
@@ -177,8 +178,8 @@ export async function startConflictDialog() {
     const state = chaseState({ chase, lead: 5 }),
       start = startingLead(chase.room, state.ratings.predator ?? {}, state.ratings.prey ?? {});
     suggested = { lead: start.lead, p: state.ratings.predator, q: state.ratings.prey };
-    first.predator ||= state.predator?.actor.name ?? "";
-    first.prey ||= state.prey?.actor.name ?? "";
+    first.predator ||= characterName(state.predator?.actor);
+    first.prey ||= characterName(state.prey?.actor);
     chaseNote = `<p><b>${loc`From the vehicles:`}</b> ${loc`starting Lead ${start.lead} (${start.rating} difference ${signed(start.difference)}). ${chaseLine({ ...{ lead: start.lead }, predator: { name: first.predator }, prey: { name: first.prey } }, state)}.`}</p>`;
   }
   // An organization's Ratings fill the Infiltration, Manhunt and Seduction ratings that name them (p.389).
@@ -195,23 +196,32 @@ export async function startConflictDialog() {
   const leadRows = (rules.startingLead?.rules ?? [])
     .map(rule => `<li>${esc(rule.when)}: ${rule.lead ?? esc(rule.formula ?? rule.result ?? "")}</li>`)
     .join("");
-  const ratingInputs = (rules.powerRatings ?? [])
-    .map(
-      (rating, i) =>
-        `<label>${loc`${esc(rating)} — Predator`} <input type="number" name="p${i}" value="${suggested.p?.[rating] ?? 0}" /> ${loc`Prey`} <input type="number" name="q${i}" value="${suggested.q?.[rating] ?? 0}" /></label>`
-    )
-    .join("");
+  const feats =
+    first.type === "chase"
+      ? CONFLICT_FEATS.filter(feat => !["Breaking Points", "Hold Out"].includes(feat))
+      : first.type === "manhunt"
+        ? ["Jackrabbit Start", "Relentless Pursuit"]
+        : ["interrogation", "brainwashing"].includes(first.type)
+          ? ["Breaking Points", "Hold Out"]
+          : [];
+  const sideFields = (side, prefix) => {
+    const role = side === "predator" ? loc`Predator` : loc`Prey`;
+    const label = first[side] ? loc`${first[side]} (${role})` : role;
+    return `<fieldset><legend>${esc(label)}</legend>
+    ${(rules.powerRatings ?? []).map((rating, i) => `<label data-conflict-rating>${esc(rating)} <input type="number" name="${prefix}${i}" value="${suggested[prefix]?.[rating] ?? 0}" /></label>`).join("")}
+    ${feats.length ? `<details><summary>${loc`Conflict feats`}</summary>${featBoxes(prefix, participantFeats(chase?.[side]), feats)}</details>` : ""}</fieldset>`;
+  };
   const second = await ask(
     loc`${rules.name}: starting Lead and ratings`,
     `
-    <p>${esc(rules.startingLead?.summary ?? "")}</p><ul>${leadRows}</ul>
+    <details><summary>${loc`Starting Lead guide`}</summary><p>${esc(rules.startingLead?.summary ?? "")}</p><ul>${leadRows}</ul></details>
     <p>${loc`Predator skill: ${esc(rules.predatorSkills.join("; "))}`}<br>${loc`Prey skill: ${esc(rules.preySkills.join("; "))}`}<br>${loc`Each round: ${esc(rules.roundTime)}`}</p>
     ${chaseNote}
     <label>${loc`Starting Lead (1–9)`} <input type="number" name="lead" min="1" max="9" value="${suggested.lead ?? rules.startingLead?.default ?? 5}" required /></label>
-    ${ratingInputs}
-    <fieldset><legend>${loc`Conflict feats (pp.192–193, 208–209): Predator`}</legend>${featBoxes("p", participantFeats(chase?.predator))}</fieldset>
-    <fieldset><legend>${loc`Conflict feats: Prey`}</legend>${featBoxes("q", participantFeats(chase?.prey))}</fieldset>
-    <p>${loc`Jackrabbit Start and Relentless Pursuit move the starting Lead by 2 after the value above.`}</p>`,
+    <div class="sc2-conflict-sides">${sideFields("predator", "p")}${sideFields("prey", "q")}</div>
+    ${["chase", "manhunt"].includes(first.type) ? `<p class="hint">${loc`Jackrabbit Start and Relentless Pursuit move the starting Lead by 2 after the value above.`}</p>` : ""}
+    ${["interrogation", "brainwashing"].includes(first.type) ? `<p class="hint">${loc`Breaking Points and Hold Out move the starting Lead by 1.`}</p>` : ""}
+    <p class="hint">${loc`Reference: pp.${rules.pages.join("–")}.`}</p>`,
     loc`Start the conflict`
   );
   if (!second) return null;
@@ -251,19 +261,29 @@ export async function advanceConflict(id) {
   try {
     if (conflict.step === "strategies") {
       const side = conflict.predator.strategy ? "prey" : "predator";
-      const list = availableStrategies(conflict, side);
-      const rows = list.map(entry => [
-        entry.id,
-        `${entry.name} (${entry.modifier === null ? loc`see note` : signed(entry.modifier)}${entry.skill ? `; ${entry.skill}` : ""}${entry.roundDuration && !["—", "**"].includes(entry.roundDuration) ? `; ${entry.roundDuration}` : ""}) — ${entry.advantages.join(", ").replace("*", "any but Victory")}${entry.available ? "" : ` — needs ${entry.reasons.join("; ")}`}${entry.confirm ? loc` — GC confirms other requirement` : ""}`
-      ]);
+      const list = availableStrategies(conflict, side).map(entry => ({
+        ...entry,
+        modifier:
+          entry.modifier === null
+            ? null
+            : strategyModifier(
+                { ...conflict, instinct: null, [side]: { ...conflict[side], strategy: entry.id } },
+                side
+              ),
+        duration:
+          entry.roundDuration && !["—", "**"].includes(entry.roundDuration) ? entry.roundDuration : rules.roundTime
+      }));
       const input = await ask(
         loc`${conflict.name}: ${sideName(conflict, side)} chooses a Strategy (Lead ${conflict.lead})`,
         `
         <p>${loc`Strategies are secret until both are chosen and cannot be changed afterwards. Ask now about abilities used before the reveal.`}</p>
-        <label>${loc`Strategy`} <select name="strategy">${options(rows, list.find(entry => entry.available)?.id)}</select></label>
-        <label><input type="checkbox" name="confirmOther" /> ${loc`Other printed requirement confirmed (feat, class ability, approach, software…)`}</label>`,
+        ${strategyChoiceContent(list)}`,
         // Strategies cannot be changed once chosen, so the button says so.
-        loc`Lock in this Strategy`
+        loc`Lock in this Strategy`,
+        {
+          validate: values => validateStrategyChoice(list, values),
+          dialog: { render: (event, app) => installStrategyChoice(app?.element ?? event?.target, list) }
+        }
       );
       if (!input) return null;
       const next = chooseStrategy(conflict, side, input.strategy, { confirmOther: !!input.confirmOther });
@@ -281,7 +301,7 @@ export async function advanceConflict(id) {
     }
     if (conflict.step === "check") {
       const critical = side =>
-        `<label>${loc`${esc(sideName(conflict, side))} critical`} <select name="${side}Critical">${options(
+        `<label>${loc`Critical`} <select name="${side}Critical">${options(
           [
             ["", loc`None`],
             ["success", loc`Critical success`],
@@ -294,8 +314,10 @@ export async function advanceConflict(id) {
         `
         <p>${loc`Enter each final result with its Strategy modifier already applied (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals only shift the Lead by 1; threats and errors otherwise do nothing here.`}</p>
         <p class="hint">${recentResultsHint()}</p>
-        <label>${loc`${esc(sideName(conflict, "predator"))} result`} <input type="number" name="predator" required /></label>${critical("predator")}
-        <label>${loc`${esc(sideName(conflict, "prey"))} result`} <input type="number" name="prey" required /></label>${critical("prey")}
+        <div class="sc2-conflict-sides"><fieldset><legend>${esc(sideName(conflict, "predator"))} (${loc`Predator`})</legend>
+          <label>${loc`Final result`} <input type="number" name="predator" required /></label>${critical("predator")}</fieldset>
+        <fieldset><legend>${esc(sideName(conflict, "prey"))} (${loc`Prey`})</legend>
+          <label>${loc`Final result`} <input type="number" name="prey" required /></label>${critical("prey")}</fieldset></div>
         <label>${loc`If tied, winner`} <select name="tieWinner">${options(
           [
             ["", "—"],
