@@ -1,3 +1,4 @@
+import { isLeadGM } from "../../writers.mjs";
 /**
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
@@ -1025,7 +1026,7 @@ export async function mobAttackDialog(combat, key = null) {
   // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
   if (input.advance && (!sameTurn() || waiting.length)) {
     // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
-    if (attacked.length === attackers.length) rememberGroupPass(combat, attackers);
+    if (attacked.length === attackers.length) await rememberGroupPass(combat, attackers);
     ui.notifications.info(
       loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
     );
@@ -1037,31 +1038,69 @@ export async function mobAttackDialog(combat, key = null) {
   return attacked.length;
 }
 
-/** Mob members who attacked while their cards still waited, by fight: Next turn passes them this round. */
-const groupPasses = new Map();
-let groupPassWatch = false;
-function rememberGroupPass(combat, members) {
-  // Two groups can both be waiting in one round: their members are passed together.
-  const kept = groupPasses.get(combat.id);
-  const ids = kept?.round === combat.round ? kept.ids : new Set();
+/** Mob advancement is shared combat state, so reloads and a second GC retain the same members. */
+export async function rememberGroupPass(combat, members) {
+  const saved = combat.flags?.spycraft2?.groupPass,
+    ids = new Set(saved?.round === combat.round ? saved.ids : []);
   for (const member of members) ids.add(member.id);
-  groupPasses.set(combat.id, { round: combat.round, ids });
-  if (groupPassWatch) return;
-  groupPassWatch = true;
-  Hooks.on("updateCombat", (fight, changed, options, userId) => {
-    const pass = groupPasses.get(fight.id);
-    if (!pass || !Object.hasOwn(changed ?? {}, "turn")) return;
-    if (fight.round !== pass.round) return void groupPasses.delete(fight.id);
-    // Only a forward move by this GC's own client: a step back is the GC choosing that member on purpose.
-    if (!(options?.direction > 0) || userId !== game.user?.id) return;
-    const id = fight.combatant?.id;
-    if (!pass.ids.has(id)) return;
-    pass.ids.delete(id);
-    if (!pass.ids.size) groupPasses.delete(fight.id);
-    ui.notifications.info(loc`${combatantName(fight.combatant)} already attacked with the group: passing on.`);
-    fight.nextTurn().catch(error => ui.notifications.warn(error.message));
-  });
+  await combat.update({ "flags.spycraft2.groupPass": { round: combat.round, ids: [...ids] } });
 }
+const groupPassTimers = new Map(),
+  passingGroups = new WeakSet();
+function queueGroupPass(combat) {
+  if (groupPassTimers.has(combat.id)) return;
+  groupPassTimers.set(
+    combat.id,
+    setTimeout(() => {
+      groupPassTimers.delete(combat.id);
+      passWaitingGroup(combat)
+        .then(moved => {
+          if (moved) queueGroupPass(combat);
+        })
+        .catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+    }, 0)
+  );
+}
+
+/** Automatic advancement never acknowledges its own pending-card warning. */
+export async function passWaitingGroup(combat) {
+  const saved = combat.flags?.spycraft2?.groupPass,
+    acting = combat.combatant;
+  if (!saved || passingGroups.has(combat)) return false;
+  if (saved.round !== combat.round) {
+    await combat.update({ "flags.spycraft2.groupPass": null });
+    return false;
+  }
+  if (
+    !saved.ids.includes(acting?.id) ||
+    pendingDamageCard(acting) ||
+    pendingAttackOf(acting) ||
+    triggeredReadied(acting, combat)
+  )
+    return false;
+  passingGroups.add(combat);
+  try {
+    const round = combat.round,
+      id = acting.id;
+    await combat.nextTurn();
+    if (combat.round === round && combat.combatant?.id === id) return false;
+    const current = combat.flags?.spycraft2?.groupPass,
+      ids = (current?.round === round ? current.ids : []).filter(member => member !== id);
+    await combat.update({ "flags.spycraft2.groupPass": combat.round === round && ids.length ? { round, ids } : null });
+    return true;
+  } finally {
+    passingGroups.delete(combat);
+  }
+}
+globalThis.Hooks?.on?.("updateCombat", (combat, changed, options) => {
+  if (
+    isLeadGM() &&
+    Object.hasOwn(changed ?? {}, "turn") &&
+    options?.direction > 0 &&
+    combat.flags?.spycraft2?.groupPass
+  )
+    queueGroupPass(combat);
+});
 
 /** Move the turn on until it reaches someone outside the group, within the round. */
 export async function passGroup(combat, members) {
