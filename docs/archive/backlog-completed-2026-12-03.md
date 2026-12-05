@@ -28,6 +28,16 @@ forged and unowned acquisition, allowed owned acquire/release, refused cleanup o
 an unowned actor and cleared the owned actor's stale lock; the unowned lock remained
 in place and neither client reported page errors.
 
+## Unused rule alternatives removed on 2026-12-05
+
+The maintenance review removed seven unused campaign-rule helpers and eleven unused
+damage exports, plus the two private helpers only those exports called. Production
+imports and internal calls were checked before removal. The active campaign,
+falling, independent acid-source and laser workflows remain in their existing
+modules. Tests of those workflows remain; obsolete assertions for the removed
+alternatives were deleted, and laser distance coverage now uses the production
+weapon-damage planner. Legacy acid-record shape coverage remains explicit.
+
 ## Reopened audits reviewed on 2026-12-05
 
 The parked findings were reopened at Sacha's request. These bounded reviews resolve
