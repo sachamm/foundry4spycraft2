@@ -3166,6 +3166,37 @@ test("mob advancement survives reload and is consumed only after the turn moves"
   }
 });
 
+test("a mob member that attacks loses flat-footed immediately while reeling preserves it", async () => {
+  const { finishMobAction } = await import("../module/apps/gc/console-turn.mjs");
+  const first = makeActor("mob-first-action", "npc", npcSystem(), { statuses: new Set(["flat-footed"]) });
+  const second = makeActor("mob-second-action", "npc", npcSystem(), { statuses: new Set(["flat-footed"]) });
+  const fight = makeCombat([
+    ["mob-acted-first", first, 20, false],
+    ["mob-acted-second", second, 20, false]
+  ]);
+  first.participatingCombat = second.participatingCombat = fight;
+  second.effects = [
+    {
+      id: "flat-mob",
+      statuses: new Set(["flat-footed"]),
+      changes: [],
+      toObject: () => ({ _id: "flat-mob", statuses: ["flat-footed"], changes: [] })
+    }
+  ];
+  second.deleteEmbeddedDocuments = async () => {
+    second.effects = [];
+    second.statuses.delete("flat-footed");
+  };
+  const message = { flags: { spycraft2: { checkKind: "attack", attackContext: { trained: true } } } };
+  await finishMobAction(fight.combatants.get("mob-acted-second"), message);
+  assert.equal(second.statuses.has("flat-footed"), false);
+  assert.equal(first.statuses.has("flat-footed"), true, "a member that has not attacked keeps its state");
+  second.statuses.add("flat-footed");
+  second.statuses.add("reeling");
+  await finishMobAction(fight.combatants.get("mob-acted-second"), message);
+  assert.equal(second.statuses.has("flat-footed"), true);
+});
+
 test("Next turn asks before skipping an untouched NPC or an owed turn", async () => {
   const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
   const actor = makeActor("idle-npc", "npc", npcSystem()),

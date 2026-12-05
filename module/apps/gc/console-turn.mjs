@@ -7,6 +7,7 @@ import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { sortedWeapons } from "../../rules/item-order.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorOutOfFight, actorUnableToAct } from "../../rules/condition-context.mjs";
+import { setConditionStatus } from "../../rules/condition-status.mjs";
 import { pendingCoverFire } from "../combat-actions.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
@@ -28,6 +29,7 @@ import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
   combatantLabels,
   delayUnavailable,
+  flatFootedEndsOnTurn,
   halfActionsLeft,
   halfActionsSpent,
   jointCount,
@@ -763,6 +765,7 @@ export function mobAttackPlan(attackers, targets, weapon, { beyondReach = false 
       actorOutOfFight(target.actor)
     )
       blocked = loc`Out of the fight`;
+    else if (attacker.actor.statuses?.has?.("reeling")) blocked = loc`Reeling: the next 2 half actions are lost.`;
     else if (!cqbRanged(item.system)) {
       let extra = 0;
       try {
@@ -836,9 +839,31 @@ export function mobAttackBlocked(combat, group) {
  * Act for a mob: every standing member of one group on the acting Count makes one attack with the same weapon, the
  * targets shared out in order, and the turn then moves past those members.
  */
+export async function finishMobAction(combatant, message) {
+  const combat = combatant.parent ?? combatant.combat,
+    actor = combatant.actor;
+  if (combatant.id === combat.combatant?.id)
+    await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
+  else await spendTurnAction(combatant, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+  if (!actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
+  if (
+    !flatFootedEndsOnTurn(
+      { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null },
+      { playerSide: actor.hasPlayerOwner === true }
+    )
+  )
+    return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+  } catch (error) {
+    globalThis.ui?.notifications?.warn?.(loc`${actor.name} acted; flat-footed needs GC review: ${error.message}`);
+  }
+}
+
 export async function mobAttackDialog(combat, key = null) {
   if (!combat?.started) return refuse(loc`Start the combat first.`);
   const openedTurn = JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]);
+  const openedRound = combat.round;
   const sameTurn = () =>
     combat.started && JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]) === openedTurn;
   const groups = mobGroups(combat);
@@ -956,6 +981,7 @@ export async function mobAttackDialog(combat, key = null) {
   const before = [...(game.user?.targets ?? [])].map(token => token.id),
     selected = [...(canvas?.tokens?.controlled ?? [])].map(token => token.id);
   const attacked = [],
+    batchCards = [],
     waiting = [],
     leftOut = weapon.without.map(member => loc`${member.name} (no ${weapon.name})`);
   try {
@@ -987,9 +1013,15 @@ export async function mobAttackDialog(combat, key = null) {
         continue;
       }
       // Each member that attacked spends the time on its own turn record, the acting one as from the sheet.
-      if (attacker.id === combat.combatant?.id)
-        await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
-      else await spendTurnAction(attacker, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+      batchCards.push(message.id);
+      await combat.update({
+        "flags.spycraft2.mobAttack": {
+          round: openedRound,
+          members: attackers.map(member => member.id),
+          cards: [...batchCards]
+        }
+      });
+      await finishMobAction(attacker, message);
       await resolveQuickAttack(message);
       const check = message.flags?.spycraft2;
       if (

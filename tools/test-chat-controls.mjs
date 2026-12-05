@@ -586,7 +586,7 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
   };
   let sidebar = [],
     popout = [];
-  const guard = { name: "Guard", actor: { id: "guard", isOwner: true } };
+  const guard = { id: "guard-turn", name: "Guard", actor: { id: "guard", isOwner: true } };
   globalThis.document = { querySelector: () => ({ querySelectorAll: () => sidebar }) };
   globalThis.ui = { notifications: { info() {} }, chat: { popout: { element: { querySelectorAll: () => popout } } } };
   globalThis.game = {
@@ -628,6 +628,31 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
     assert.equal(pressed.pop(), "older-review", "oldest required GC step is reached in one press");
     assert.equal(pressNextStep("button"), true);
     assert.equal(pressed.pop(), "newer-review", "a canceled step is not revisited through fallback");
+    const firstMob = card("mob-first", 4, {}, gm, { actor: "guard" });
+    const secondMob = card("mob-second", 6, {}, gm, { actor: "another-guard" });
+    game.combat.flags = {
+      spycraft2: { mobAttack: { round: 1, members: [guard.id], cards: ["mob-first", "mob-second"] } }
+    };
+    sidebar = [firstMob, secondMob];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "mob-first", "mob cards are handled in attack order");
+    firstMob.querySelectorAll = () => [];
+    const firstDamage = card("mob-first-damage", 10, {
+      checkKind: "damage",
+      sourceAttack: { uuid: "ChatMessage.mob-first", hitIndex: 1 }
+    });
+    const secondDamage = card("mob-second-damage", 20, {
+      checkKind: "damage",
+      sourceAttack: { uuid: "ChatMessage.mob-second", hitIndex: 1 }
+    });
+    sidebar.push(firstDamage, secondDamage);
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "mob-first-damage", "the first member's damage precedes a newer member's damage");
+    messages.get("mob-first-damage").flags.spycraft2.resolved = true;
+    messages.get("mob-second-damage").flags.spycraft2.resolved = true;
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "mob-second", "the next member follows the finished first member");
+    delete game.combat.flags;
     const defenseWait = card("defense-wait", 15, { playerFirstActor: "Actor.target" });
     const unrelatedDamage = card("unrelated-damage", 11, { checkKind: "damage" });
     const optional = card("old-optional", 12, { gcStep: true, gcOptional: true }, player, { actor: "agent" });
