@@ -6,7 +6,6 @@
  */
 import { loc } from "../i18n.mjs";
 import { resolutionGuide } from "../apps/resolution-guide.mjs";
-import { outcomeLabel } from "../rules/outcome-labels.mjs";
 import { spendProfile } from "../rules/gc/npc-state.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
@@ -110,6 +109,13 @@ export function compactChatCard(message, html) {
     was.textContent = ` ${loc`(rolled ${rolledTotal})`}`;
     total.append(was);
   }
+  if (check.checkKind === "damage" && total && !total.dataset.sc2DamageBasis) {
+    total.dataset.sc2DamageBasis = "true";
+    const basis = total.ownerDocument.createElement("small");
+    basis.className = "sc2-rolled-total";
+    basis.textContent = ` ${loc`rolled before defenses`}`;
+    total.append(basis);
+  }
   if (!content || content.querySelector(":scope > .sc2-card-details")) return;
   const doc = content.ownerDocument;
   const primary = [...html.querySelectorAll("button.sc2-primary-action")];
@@ -140,10 +146,9 @@ export function compactChatCard(message, html) {
     }
   }
   // Keep outcome words in sight; the full explanation remains in closed Details, including on an error.
-  const marks = check.criticalFailure
-    ? [{ label: outcomeLabel(check, "criticalFailure"), bad: true }]
-    : check.criticalSuccess
-      ? [{ label: outcomeLabel(check, "criticalSuccess"), bad: false }]
+  const marks =
+    check.criticalFailure || check.criticalSuccess
+      ? []
       : [
           ...(body.querySelector(".spycraft2-error")
             ? [

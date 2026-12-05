@@ -961,6 +961,9 @@ test("the focus release leaves Foundry's own sidebar buttons alone", async () =>
 test("a damage card shows what applying it did, as text, one line per outcome", async () => {
   const { renderDamageResults } = await import("../module/rolls/chat-controls.mjs");
   const html = new Element("li");
+  html.querySelector(".message-content").prepend = function (...nodes) {
+    this.children.unshift(...nodes);
+  };
   renderDamageResults(
     {
       checkKind: "damage",

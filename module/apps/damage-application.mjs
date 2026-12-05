@@ -2272,31 +2272,7 @@ export async function applyDamage(message, options = {}) {
             .split(esc(name))
             .join(loc`the target`);
     }
-    const report = reportText(lines),
-      inline =
-        !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
-    let reportCard = null;
-    if (!inline && lines.filter(Boolean).length)
-      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
-    if (failed) return null;
-    const entryId = foundry.utils.randomID();
-    const marked = await markCard(
-      message,
-      "damageAppliedEntry",
-      {
-        targetUuid: target.uuid,
-        name: input.hideTargetName ? loc`the target` : tokenName(target),
-        damage,
-        kind,
-        ...(ouch ? { ouch: true, net: result.net } : {}),
-        ...(inline ? { report } : {})
-      },
-      { quiet: true, entryId }
-    );
-    if (inline && !marked)
-      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
-    const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
-    // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
+    // The card and Undo note name what got through as well as what was rolled, when damage reduction took some of it.
     const through = Number.isFinite(result?.net) ? result.net : landed,
       net = Number.isFinite(through) && through !== damage ? through : null,
       // DR that stopped the hit leaves only a subdual bruise, which is not lethal damage after DR.
@@ -2319,11 +2295,38 @@ export async function applyDamage(message, options = {}) {
           : 1,
       appliedLabel = bruised
         ? bruise > 0
-          ? loc`${damage} ${kind} damage stopped by DR (${bruise} subdual bruise) applied to ${tokenName(target)}`
+          ? loc`${bruise} subdual bruising damage applied to ${tokenName(target)} (${damage} ${kind} damage stopped by DR)`
           : loc`${damage} ${kind} damage stopped by DR, and no subdual got through, for ${tokenName(target)}`
         : net === null
           ? loc`${damage} ${kind} damage applied to ${tokenName(target)}`
-          : loc`${damage} ${kind} damage (${net} after DR) applied to ${tokenName(target)}`;
+          : loc`${net} ${kind} damage applied to ${tokenName(target)} (${damage} before defenses)`;
+    const report = reportText(lines),
+      inline =
+        !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
+    let reportCard = null;
+    if (!inline && lines.filter(Boolean).length)
+      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
+    if (failed) return null;
+    const entryId = foundry.utils.randomID();
+    const marked = await markCard(
+      message,
+      "damageAppliedEntry",
+      {
+        targetUuid: target.uuid,
+        name: input.hideTargetName ? loc`the target` : tokenName(target),
+        damage,
+        kind,
+        summary: reportText([
+          input.hideTargetName ? appliedLabel.split(tokenName(target)).join(loc`the target`) : appliedLabel
+        ])[0],
+        ...(ouch ? { ouch: true, net: result.net } : {}),
+        ...(inline ? { report } : {})
+      },
+      { quiet: true, entryId }
+    );
+    if (inline && !marked)
+      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
+    const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
     if (!failed) {
       await finishDamageApplication(application, true, {
         undoEntry: entry,

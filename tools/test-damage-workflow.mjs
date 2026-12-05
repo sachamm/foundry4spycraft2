@@ -534,11 +534,12 @@ test("lethal damage comes off a special character's vitality and wounds and sets
   assert.match(onCard(damage), /takes 9 damage \(11 less damage reduction 2\)/);
   assert.match(onCard(damage), /Damage reduction 2 before armor piercing/);
   const note = undoNotes.at(-1).flags.spycraft2.undo;
-  assert.equal(note.label, "11 lethal damage (9 after DR) applied to Kevin");
+  assert.equal(note.label, "9 lethal damage applied to Kevin (11 before defenses)");
+  assert.equal(appliedDamageEntries(damage.flags.spycraft2).at(-1).summary, note.label);
   assert.ok(note.entries[0].restore.some(([path]) => path.startsWith("system.vitality")));
   assert.equal(note.damageCard.targetUuid, note.entries[0].uuid);
   assert.deepEqual(
-    appliedDamageEntries(damage.flags.spycraft2).map(({ report, ...entry }) => entry),
+    appliedDamageEntries(damage.flags.spycraft2).map(({ report, summary, ...entry }) => entry),
     [{ targetUuid: kevin.uuid, name: "Kevin", damage: 11, kind: "lethal" }]
   );
   // A critical hit while vitality remains goes to wounds; armor-piercing lowers the DR.

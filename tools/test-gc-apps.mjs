@@ -3229,6 +3229,35 @@ test("current-round cover requests stay pending after reload even before an acti
   }
 });
 
+test("the Console names pending damage as before defenses rather than claiming the target loses that amount", async () => {
+  const { actingBlock } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("damage-basis", "npc", npcSystem());
+  const fight = makeCombat([["damage-basis-entry", actor, 20, false]]);
+  const previous = { messages: game.messages, targets: game.user.targets };
+  try {
+    game.user.targets = new Set([
+      { actor: { uuid: "Actor.basis-target", name: "Protected target", type: "agent", isOwner: true } }
+    ]);
+    game.messages = [
+      {
+        speaker: { actor: actor.id },
+        flags: {
+          spycraft2: {
+            checkKind: "damage",
+            rawTotal: 12,
+            effectiveTotal: 12,
+            rollCombat: { id: fight.id, round: fight.round }
+          }
+        }
+      }
+    ];
+    assert.equal(actingBlock(fight).applyLabel, "Apply to Protected target (12 before defenses)");
+  } finally {
+    game.messages = previous.messages;
+    game.user.targets = previous.targets;
+  }
+});
+
 test("Next turn asks before skipping an untouched NPC or an owed turn", async () => {
   const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
   const actor = makeActor("idle-npc", "npc", npcSystem()),

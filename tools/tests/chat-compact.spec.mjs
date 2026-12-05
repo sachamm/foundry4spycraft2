@@ -80,6 +80,44 @@ test("an attack card shows a short name and one header line, with the notes and 
   await expect(details.getByText("System:")).toBeVisible();
 });
 
+test("damage labels identify the rolled amount before defenses and critical outcomes have one heading", async ({
+  page
+}) => {
+  await render(page, { checkData: { checkKind: "damage", rawTotal: 12 } });
+  await expect(page.locator(".dice-total")).toContainText("rolled before defenses");
+  await render(page, { checkData: { checkKind: "attack", rawTotal: 21, criticalSuccess: true } });
+  await expect(page.locator(".sc2-guide-title")).toContainText("Critical hit");
+  await expect(page.locator(".sc2-card-mark")).toHaveCount(0);
+});
+
+test("an applied damage summary precedes the rolled amount and retains each target's separate result", async ({
+  page
+}) => {
+  const checkData = {
+    checkKind: "damage",
+    rawTotal: 12,
+    damageAppliedBy: {
+      one: {
+        name: "Guard",
+        summary: "7 lethal damage applied to Guard (12 before defenses)",
+        report: ["Guard takes 7 damage."]
+      },
+      two: { name: "Agent", summary: "1 subdual bruising damage applied to Agent (12 lethal damage stopped by DR)" }
+    }
+  };
+  await render(page, { checkData });
+  await page.evaluate(
+    async ({ url, check }) => {
+      (await import(url)).renderDamageResults(check, document.querySelector(".chat-message"));
+    },
+    { url: uiModuleUrl("module/rolls/damage-results.mjs"), check: checkData }
+  );
+  const summaries = page.locator(".sc2-damage-results strong");
+  await expect(summaries).toHaveText([checkData.damageAppliedBy.one.summary, checkData.damageAppliedBy.two.summary]);
+  expect((await summaries.first().boundingBox()).y).toBeLessThan((await page.locator(".dice-total").boundingBox()).y);
+  await expect(page.locator(".dice-total")).toContainText("rolled before defenses");
+});
+
 test("teammates see the settled outcome and the hand-set map comparison outside Details", async ({ page }) => {
   await render(page, {
     isAuthor: false,
