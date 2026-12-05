@@ -50,8 +50,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; enemies are not listed nearest first; Remove weapon sits inside a closed fold; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, NP26-08, NP35-04, XP35-02) |
-| B-435 | P3 | Spoken cues: the attack line does not say error or threat; the Error tooltip is not reachable by keyboard; arrow keys do not move through browser results (UX35-02, UX35-03, UX35-09, D35-01) |
+| B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, XP35-02) |
 | B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays; Check Defense does not tick attacker adjacent from the map (XP35-03, XP35-06, XP35-05) |
 
 ## Open findings from the live UI/UX council, round 36

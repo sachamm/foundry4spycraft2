@@ -863,6 +863,30 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     // Escape clears a search first, then closes the browser alone, never the sheet behind it.
     html.addEventListener("keydown", ev => {
+      if (["ArrowDown", "ArrowUp"].includes(ev.key) && (ev.target === search || ev.target.closest?.(".browser-list"))) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
+        const current = rows.findIndex(row => row.dataset.uuid === this.selected);
+        const index =
+          current < 0
+            ? ev.key === "ArrowDown"
+              ? 0
+              : rows.length - 1
+            : Math.max(0, Math.min(rows.length - 1, current + (ev.key === "ArrowDown" ? 1 : -1)));
+        const row = rows[index];
+        if (row) {
+          this.selected = row.dataset.uuid;
+          this.typedSinceSelect = false;
+          this.renderResults().then(() => {
+            focusEntry(this.element, this.selected);
+            this.element
+              .querySelector(`.browser-list [data-uuid="${CSS.escape(this.selected)}"]`)
+              ?.scrollIntoView?.({ block: "nearest" });
+          });
+        }
+        return;
+      }
       if (ev.key !== "Escape") return;
       ev.preventDefault();
       ev.stopPropagation();
