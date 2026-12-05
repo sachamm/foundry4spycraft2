@@ -22,10 +22,17 @@ import {
 
 /** When this client saw the current turn begin (0 when not seen): cards from before it belong to an earlier turn. */
 let turnSeenAt = 0,
-  turnSeenFor = "";
+  turnSeenFor = "",
+  roundSeenAt = 0,
+  roundSeenFor = "";
 globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
   // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
+  const round = `${combat.id}:${combat.round}`;
+  if (round !== roundSeenFor) {
+    roundSeenFor = round;
+    roundSeenAt = Date.now();
+  }
   const now = `${combat.round}:${combat.combatant?.id ?? ""}`;
   if (now === turnSeenFor) return;
   turnSeenFor = now;
@@ -38,6 +45,14 @@ const thisTurn = card => {
   if (at && fightStart && at < fightStart) return false;
   return !turnSeenAt || at >= turnSeenAt - 2000;
 };
+/** Whether a card belongs to this round of the fight (any card when no fight is running). */
+const thisRound = card => {
+  if (!globalThis.game?.combat?.started) return true;
+  const at = Number(cardMessage(card)?.timestamp) || 0;
+  const fightStart = Number(globalThis.game.combat._stats?.createdTime) || 0;
+  if (at && fightStart && at < fightStart) return false;
+  return !roundSeenAt || at >= roundSeenAt - 2000;
+};
 /** Whether a card speaks for the combatant now acting: its token, or its actor for a card with no token. */
 const actingCard = (card, acting) => {
   const speaker = cardMessage(card)?.speaker ?? {},
@@ -47,7 +62,37 @@ const actingCard = (card, acting) => {
 };
 
 /** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
-const gcStepsPressed = new Set();
+// Kept for this browser tab, so a GC who reloads is not offered again a step they already opened and left.
+const GC_STEPS_STORE = "spycraft2.gcStepsPressed";
+const gcStepsPressed = (() => {
+  let saved = [];
+  try {
+    saved = JSON.parse(globalThis.sessionStorage?.getItem(GC_STEPS_STORE) ?? "[]");
+  } catch {
+    saved = [];
+  }
+  const set = new Set(Array.isArray(saved) ? saved.slice(-200) : []);
+  const save = () => {
+    try {
+      globalThis.sessionStorage?.setItem(GC_STEPS_STORE, JSON.stringify([...set].slice(-200)));
+    } catch {
+      // Without storage the set lasts until the page reloads.
+    }
+  };
+  const add = set.add.bind(set),
+    remove = set.delete.bind(set);
+  set.add = key => {
+    add(key);
+    save();
+    return set;
+  };
+  set.delete = key => {
+    const had = remove(key);
+    save();
+    return had;
+  };
+  return set;
+})();
 /** A GC step by its card and the step's words: the same after any redraw of the card. */
 const gcStepKey = button => {
   const message = cardMessage(button.closest?.("[data-message-id]") ?? button);
@@ -364,9 +409,20 @@ export function pressNextStep(selector, { event } = {}) {
   };
   // So does a Defense check this user's character owes an attack: the card is found whoever's turn it is, with no
   // need for a fresh notice (a reconnect loses it).
-  const saveButton =
-    newestChatButton(selector, owedSave) ??
-    newestChatButton('button.sc2-primary-action[data-roll-control="targetCheckDefense"]');
+  // An attack from an earlier round still open (its review was left) is not this round's Defense, and the step the
+  // newest notice named comes before it.
+  const saveButton = newestChatButton(selector, owedSave);
+  if (!saveButton && pressAnnounced()) return true;
+  const defenseButton = saveButton
+    ? null
+    : newestChatButton('button.sc2-primary-action[data-roll-control="targetCheckDefense"]', thisRound);
+  if (defenseButton) {
+    const { label, who } = describePress(defenseButton);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(defenseButton);
+    defenseButton.click();
+    return true;
+  }
   if (saveButton) {
     const { label, who } = describePress(saveButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
@@ -883,7 +939,11 @@ export function installShortcutFocusRelease() {
   document.addEventListener("click", event => setTimeout(() => releaseFocusAfterClick(event), 0));
   // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
   // key again: only a step left on an unchanged card is passed over.
-  globalThis.Hooks?.on?.("updateChatMessage", message => {
+  globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => {
+    // A change that only records which steps were declined or pressed is not the card moving on.
+    const flags = Object.keys(changed?.flags?.spycraft2 ?? {}).filter(key => key !== "gcDeclinedSteps");
+    const moved = Object.hasOwn(changed ?? {}, "content") || Object.hasOwn(changed ?? {}, "rolls") || flags.length;
+    if (!moved) return;
     for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
   });
 }
