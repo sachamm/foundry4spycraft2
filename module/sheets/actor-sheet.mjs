@@ -390,8 +390,15 @@ function recoveryReason(actor, state) {
   if (!state?.cost) return "";
   const need = state.cost === "full" ? 2 : 1;
   // The refusal names the recovery itself, not another action that happens to cost the same.
+  const combat = actor?.participatingCombat;
+  // Off the character's turn only a triggered readied action allows it, and that is one half action.
+  const offTurnFull =
+    need === 2 && !globalThis.game?.user?.isGM && combat?.started && combat.combatant?.actor?.uuid !== actor.uuid
+      ? loc`${state.recovery} takes a full action, and a readied action gives one half action.`
+      : "";
   return (
     offTurnReloadReason(actor, state.recovery) ||
+    offTurnFull ||
     (turnCostReason(actor, need)
       ? need === 2
         ? loc`${state.recovery} takes a full action, and less is left this turn.`

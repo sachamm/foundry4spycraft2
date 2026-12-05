@@ -572,8 +572,9 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
   const own = actor?.isOwner
     ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
     : [];
+  // A step the GC declined is not the card's next step, as on the rendered card.
   const control = byEmphasis([...response, ...own]).find(
-    control => control.emphasis === "primary" && !control.disabled
+    control => control.emphasis === "primary" && !control.disabled && !check.gcDeclinedSteps?.[control.id]
   );
   return control ? localizedLabel(control) : null;
 }
@@ -639,6 +640,13 @@ export function renderCheckControls(message, html) {
   if (inContent.length) html.querySelector(".message-content")?.append(row(inContent));
   if (onCard.length) html.append(row(onCard));
   for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control));
+  // A step the GC declined stays on the card for a second try, but not as its next step (kept across redraws).
+  for (const step of Object.keys(check.gcDeclinedSteps ?? {}))
+    for (const element of html.querySelectorAll?.("button[data-roll-control]") ?? [])
+      if (element.dataset.rollControl === step) {
+        element.dataset.gcDeclined = "true";
+        element.classList.remove("sc2-primary-action");
+      }
 }
 
 function tidyFormula(html) {

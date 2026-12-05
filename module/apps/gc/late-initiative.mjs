@@ -7,6 +7,8 @@
  * player, reads the same state.
  */
 import { isLeadGM } from "../../writers.mjs";
+import { loc } from "../../i18n.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 
 /**
  * Where a forward turn change should go instead, or null to let it stand.
@@ -15,27 +17,40 @@ import { isLeadGM } from "../../writers.mjs";
  */
 export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late }) {
   if (!late || late.round !== round) return null;
-  // The round ends: whatever was owed this round is dropped.
-  if (nextRound !== round) return { turn: nextTurn, late: null };
   const acting = order[turn];
-  // A late roller just had its turn: back to the one who would have come next.
-  if (late.resume && late.current === acting) {
-    const index = order.indexOf(late.resume);
-    const rest = { ...late, current: null, resume: null };
-    if (index >= 0) return { turn: index, late: rest };
-    return { turn: nextTurn, late: rest };
+  // A turn kept inside this round: when the change would have ended the round, the round is held.
+  const stay = (to, rest) => (nextRound !== round ? { turn: to, round, late: rest } : { turn: to, late: rest });
+  const pending = (late.ids ?? []).filter(id => order.includes(id));
+  // A late turn just ended: the next owed one, else back to where play stood, else the round ends.
+  if (late.current && late.current === acting) {
+    if (pending.length) {
+      const [first, ...others] = pending;
+      return stay(order.indexOf(first), { ...late, ids: others, current: first });
+    }
+    const index = late.resume ? order.indexOf(late.resume) : -1;
+    if (index >= 0) return stay(index, null);
+    // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
+    if (late.afterOwn || late.endRound) return { turn: 0, round: round + 1, late: null };
+    return { turn: nextTurn, late: null };
   }
-  const owed = (late.ids ?? []).filter(id => {
-    const index = order.indexOf(id);
-    return index >= 0 && index < nextTurn;
-  });
+  // The round would end with turns still owed: they come first, then the round ends.
+  if (nextRound !== round) {
+    if (!pending.length) return { turn: nextTurn, late: null };
+    const [first, ...others] = pending;
+    return {
+      turn: order.indexOf(first),
+      round,
+      late: { round, ids: others, current: first, resume: null, endRound: true }
+    };
+  }
+  const owed = pending.filter(id => order.indexOf(id) < nextTurn);
   if (!owed.length) return null;
   const [first, ...others] = owed;
   return {
     turn: order.indexOf(first),
     late: {
       round,
-      ids: [...others, ...(late.ids ?? []).filter(id => !owed.includes(id))],
+      ids: [...others, ...pending.filter(id => !owed.includes(id))],
       current: first,
       resume: late.resume ?? order[nextTurn] ?? null
     }
@@ -69,11 +84,48 @@ export function installLateInitiative() {
   Hooks.on("updateCombatant", async (combatant, changed, options) => {
     const combat = combatant.parent;
     if (!rolledLate(combatant, options, changed)) return;
+    // The roller hears what happens next on their own screen.
+    const passed = () => {
+      const index = (combatant.parent?.turns ?? []).findIndex(entry => entry.id === combatant.id);
+      return index >= 0 && index < (combatant.parent?.turn ?? 0);
+    };
+    if (!game.user?.isGM && combatant.isOwner && options?.spycraft2LateRolls?.includes?.(combatant.id) && passed())
+      ui.notifications.info(
+        loc`${combatant.name} rolled after their Count passed: they take the next turn once the GC records it.`
+      );
     if (!isLeadGM()) return;
+    // Who is acting is read before the order re-sorts: the roller's new place can take the current index before the
+    // turn pointer follows the acting combatant.
+    const actingId = combat.current?.combatantId ?? combat.combatant?.id;
+    // The order as play stood, before the re-sort: who still had a turn to come after the acting combatant.
+    const before = (combat.turns ?? []).map(entry => entry.id);
     combat.setupTurns?.();
     const index = combat.turns.findIndex(entry => entry.id === combatant.id);
-    // A Count still to come this round needs nothing; one already passed is owed a turn.
-    if (index < 0 || index >= combat.turn) return;
+    // Rolled on their own turn: the order re-sorts them to the top, so the turn must go on from where it was, not
+    // to the combatants after their new place who have already acted.
+    if (index >= 0 && actingId === combatant.id) {
+      // Only an unrolled combatant after this one in the order as it stood has still to act: one before it has had
+      // its turn.
+      const from = before.indexOf(combatant.id);
+      const waiting = combat.turns.find(
+        entry => entry.id !== combatant.id && entry.initiative === null && before.indexOf(entry.id) > from
+      );
+      // Turns already owed this round stay owed.
+      const prior = combat.flags?.spycraft2?.late;
+      await combat.update({
+        "flags.spycraft2.late": {
+          round: combat.round,
+          ids: prior?.round === combat.round ? (prior.ids ?? []).filter(id => id !== combatant.id) : [],
+          current: combatant.id,
+          resume: waiting?.id ?? null,
+          afterOwn: true
+        }
+      });
+      return;
+    }
+    // A Count still to come this round needs nothing; one already passed (before the acting combatant) is owed a turn.
+    const actingIndex = combat.turns.findIndex(entry => entry.id === actingId);
+    if (index < 0 || index >= (actingIndex >= 0 ? actingIndex : combat.turn)) return;
     await combat.update({
       "flags.spycraft2.late": lateEntry(combat.flags?.spycraft2?.late ?? null, {
         round: combat.round,
@@ -97,6 +149,42 @@ export function installLateInitiative() {
     });
     if (!redirect) return;
     changed.turn = redirect.turn;
-    foundry.utils.setProperty(changed, "flags.spycraft2.late", redirect.late);
+    if (redirect.round) changed.round = redirect.round;
+    if (game.user?.isGM) {
+      foundry.utils.setProperty(changed, "flags.spycraft2.late", redirect.late);
+      return;
+    }
+    // A player may change only the turn of a combat: the new late record goes to the lead GC through the player's own
+    // combatant, which they can write, and the GC stores it on the combat.
+    const own = combat.combatant;
+    if (own?.isOwner)
+      own.update({ "flags.spycraft2.lateHandoff": { late: redirect.late, round: combat.round } }).catch(() => null);
+  });
+  // A late roll made while no GC was connected is caught up when the lead GC joins: the flag the roll wrote says so.
+  Hooks.once("ready", async () => {
+    const combat = game.combat;
+    if (!combat?.started || !isLeadGM()) return;
+    combat.setupTurns?.();
+    let late = combat.flags?.spycraft2?.late ?? null;
+    const before = JSON.stringify(late);
+    for (const [index, entry] of (combat.turns ?? []).entries())
+      if (entry.flags?.spycraft2?.lateRoll === combat.round && index < combat.turn)
+        late = lateEntry(late, { round: combat.round, id: entry.id });
+    if (JSON.stringify(late) !== before) await combat.update({ "flags.spycraft2.late": late });
+  });
+  // A late roller whose turn has come is served: their mark is cleared, so a GC who reloads later this round does
+  // not owe them a second turn.
+  Hooks.on("updateCombat", async combat => {
+    if (!isLeadGM() || !combat.started) return;
+    const acting = combat.combatant;
+    if (acting?.flags?.spycraft2?.lateRoll !== undefined && acting.flags.spycraft2.lateRoll !== null)
+      await acting.update(Object.fromEntries([deletionEntry("flags.spycraft2.lateRoll")]));
+  });
+  Hooks.on("updateCombatant", async (combatant, changed) => {
+    const handoff = changed?.flags?.spycraft2?.lateHandoff;
+    if (!handoff || !isLeadGM()) return;
+    const combat = combatant.parent;
+    if (!combat || handoff.round !== combat.round) return;
+    await combat.update({ "flags.spycraft2.late": handoff.late ?? null });
   });
 }

@@ -153,6 +153,9 @@ export const askTimeoutSeconds = () => {
 
 /** How many requests wait for this GC's answer: shown in the console's status strip. */
 export const pendingRequests = () => waiting.size;
+/** Requests this client has sent to the GC and is still waiting on (a player's side of the relay). */
+let outgoing = 0;
+export const outgoingRequests = () => outgoing;
 const pendingChanged = () => {
   try {
     globalThis.Hooks?.callAll?.("spycraft2.relayPending", waiting.size);
@@ -309,13 +312,16 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   let answer;
   // A chat button's status line says the request is now with the GC (chat-action-feedback.mjs).
   globalThis.Hooks?.callAll?.("spycraft2.relaySent", action);
+  outgoing += 1;
   try {
     answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
   } catch (error) {
+    outgoing = Math.max(0, outgoing - 1);
     const reason = loc`The request did not reach the GC (${error.message}).`;
     globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason);
     throw new Error(reason);
   }
+  outgoing = Math.max(0, outgoing - 1);
   globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error, answer?.error ?? "");
   if (answer?.error) throw new Error(answer.error);
   return answer?.value ?? null;

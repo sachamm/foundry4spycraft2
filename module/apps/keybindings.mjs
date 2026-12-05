@@ -3,7 +3,7 @@
  * The actions that move a combat or spend GC action dice are for the GC only; a player has End my turn, Open my
  * character sheet and the next step on a card.
  */
-import { askTimeoutSeconds } from "./gc-relay.mjs";
+import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
@@ -19,6 +19,32 @@ import {
   halfActionsLeft,
   stepBackTurn
 } from "./gc/combat.mjs";
+
+/** When this client saw the current turn begin (0 when not seen): cards from before it belong to an earlier turn. */
+let turnSeenAt = 0,
+  turnSeenFor = "";
+globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
+  if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
+  // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
+  const now = `${combat.round}:${combat.combatant?.id ?? ""}`;
+  if (now === turnSeenFor) return;
+  turnSeenFor = now;
+  turnSeenAt = Date.now();
+});
+const thisTurn = card => {
+  const at = Number(cardMessage(card)?.timestamp) || 0;
+  // Never a card from before this fight, even when this client has not seen a turn change yet (a reload).
+  const fightStart = Number(globalThis.game?.combat?._stats?.createdTime) || 0;
+  if (at && fightStart && at < fightStart) return false;
+  return !turnSeenAt || at >= turnSeenAt - 2000;
+};
+/** Whether a card speaks for the combatant now acting: its token, or its actor for a card with no token. */
+const actingCard = (card, acting) => {
+  const speaker = cardMessage(card)?.speaker ?? {},
+    tokenId = acting?.tokenId ?? acting?.token?.id;
+  if (tokenId && speaker.token) return speaker.token === tokenId;
+  return !!acting?.actor && speaker.actor === acting.actor.id;
+};
 
 /** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
 const gcStepsPressed = new Set();
@@ -281,12 +307,9 @@ export function pressNextStep(selector, { event } = {}) {
     const newest = chatCards()
       .reverse()
       .find(card => [...(card.querySelectorAll?.("button[data-roll-control]") ?? [])].some(pressable));
-    const actingActor = globalThis.game?.combat?.started ? game.combat.combatant?.actor : null;
-    const current = card =>
-      card === newest ||
-      (!!actingActor &&
-        (cardMessage(card)?.speaker?.actor === actingActor.id ||
-          cardMessage(card)?.flags?.spycraft2?.actorUuid === actingActor.uuid));
+    const actingNow = globalThis.game?.combat?.started ? game.combat.combatant : null;
+    // The acting token's own cards from this turn: another token of the same NPC, or an earlier round, waits.
+    const current = card => card === newest || (!!actingNow && actingCard(card, actingNow) && thisTurn(card));
     // A GC step pressed once whose card has not changed since (the dialog closed with nothing done, a refusal) is
     // passed over: it stays on the card for a click, and the key moves on to the turn's own steps.
     const gcStep = newestChatButton(
@@ -416,6 +439,11 @@ export function pressNextStep(selector, { event } = {}) {
   // surprise. A second press within twelve seconds takes this user's own newest card.
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
   if (!globalThis.game?.user?.isGM) {
+    // A request of theirs is with the GC: the card waits on that answer, not on a choice, and focus stays put.
+    if (outgoingRequests() > 0) {
+      ui.notifications.info(loc`Waiting for the GC to answer your request.`);
+      return true;
+    }
     if (!pressNewestCard(selector, { notify: true, mineOnly: true, quietMiss: true })) {
       // A card of theirs with buttons but no single next step (a threat: ask for the critical, or roll damage and give
       // it up) is a choice, not nothing: the keyboard is put on it.
@@ -616,9 +644,8 @@ function gcBoostShortcut() {
       // In a fight, with no card pointed at, only the acting combatant's own cards: an earlier NPC's card is not
       // boosted in its place.
       if (!acting) return true;
-      const speaker = message?.speaker ?? {},
-        tokenId = acting.tokenId ?? acting.token?.id;
-      return (tokenId && speaker.token === tokenId) || (!speaker.token && speaker.actor === acting.actor?.id);
+      const card = { dataset: { messageId: id } };
+      return actingCard(card, acting) && thisTurn(card);
     };
   const button = boostCardButton(document.querySelector("#chat") ?? document, mine, undefined, document);
   if (!button) {

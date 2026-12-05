@@ -1,5 +1,6 @@
 import { isRefusal, lastRefusalMessage, plainErrorMessage, refusalCount } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 
 // Chat actions running now. The GC's answers carry no link to the button that asked, so while two run at once
@@ -17,6 +18,14 @@ export async function runChatAction(button, run) {
   button.setAttribute("aria-busy", "true");
   // Asking again is a fresh request: the keyboard may take it next time unless the GC declines it again.
   if (button.dataset) delete button.dataset.gcDeclined;
+  {
+    const message = globalThis.game?.messages?.get?.(messageId),
+      step = button.dataset?.rollControl;
+    if (step && message?.isOwner && message.flags?.spycraft2?.gcDeclinedSteps?.[step])
+      message
+        .update?.(Object.fromEntries([deletionEntry(`flags.spycraft2.gcDeclinedSteps.${step}`)]))
+        ?.catch?.(() => null);
+  }
   if (doc) {
     button.nextElementSibling?.matches(".sc2-action-feedback") && button.nextElementSibling.remove();
     status = doc.createElement("p");
@@ -75,6 +84,12 @@ export async function runChatAction(button, run) {
   const declined = () => {
     button.dataset.gcDeclined = "true";
     button.classList.remove("sc2-primary-action");
+    // Kept on the card as well, so a redraw or a reload still shows the step as declined and the keyboard and the
+    // turn's warnings pass over it. A fresh press clears it again.
+    const message = globalThis.game?.messages?.get?.(messageId),
+      step = button.dataset?.rollControl;
+    if (message?.isOwner && step)
+      message.setFlag?.("spycraft2", "gcDeclinedSteps", { [step]: true })?.catch?.(() => null);
   };
   inFlight += 1;
   try {

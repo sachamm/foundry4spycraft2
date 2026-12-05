@@ -38,7 +38,7 @@
   --sc2-step-3: #c2b21f;
   --sc2-step-4: #d08a1c;
   --sc2-step-5: #cf6220;
-  --sc2-step-6: #c03a2b;
+  --sc2-step-6: #1f7f86;
   --sc2-step-7: #2f4fa3;
   --sc2-step-8: #6a3a9b;
   --sc2-step-9: #a23a8f;
@@ -112,7 +112,7 @@ body.theme-dark
   --sc2-rule: #3a4343;
   --sc2-rule-strong: #6e7876;
   /* The creation track's cool and red hues, lifted to 3:1 on the dark surfaces. */
-  --sc2-step-6: #d14333;
+  --sc2-step-6: #3aa6ad;
   --sc2-step-7: #4e70cc;
   --sc2-step-8: #905fc3;
   --sc2-step-9: #bc44a6;

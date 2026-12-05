@@ -106,7 +106,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-453 | P1 | A player's late Initiative must get its owed turn live: confirm the flag written with the roll reaches the lead GC and the turn order does not shift the current combatant on re-sort (DS38-01, UX38-02, FV38-05) |
-| B-454 | P2 | Keep a GC-declined mark on the message, not the pressed button, so a redraw does not let the player's key re-send it; say when a second decline arrives (UX37-02, NP38-09) |
 | B-455 | P2 | The Wealth table: Tab lands on the appearance hint and each commit drops focus off-screen; Next step returns to Lifestyle (UX38-01, NP38-01, DS36-02) |
 | B-456 | P2 | Called Shot's own Count penalty goes to the GC as a request and is lost when it lapses; apply it directly or offer Re-send (XP38-03) |
 | B-457 | P2 | While the acting NPC waits on a Defense, unrelated older damage is applied first; with chat hidden, the "pick a button" notice leaves chat hidden (U38-01, D38-01) |
@@ -115,6 +114,21 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 | B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01); the Initiative reminder whisper has no Roll button (XP38-05) |
 | B-461 | P3 | The damage headline and Console show damage before reduction; the Console's Next names a combatant the late turn passes over (DS38-02, DS38-06) |
 | B-462 | P3 | Small accessibility items: forte fields cut off values, the preview name runs together, Begin combat's label overflows, the contact rank select is named "rank", the Defense result has no description, Esc does not close the item sheet (UX38-06 to UX38-11) |
+
+## Open findings from the live UI/UX council, round 39
+
+Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats `DS39-` to `XP39-`, ChatGPT `D39-` to `U39-`).
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-463 | P1 | Tooltips: one rule to hide them on any redraw, removed anchor, scroll or new window; a filtered browser's + button kept another row's tooltip (DS39-01, DS36-01, NP38-08, XP37-06) |
+| B-464 | P2 | Toasts cover the control they name (Next turn, the setup track, the Console); place them away from it (DS37-04, XP33-05) |
+| B-465 | P2 | A Possession above the Caliber allowance is refused as "No Wealth is available"; warn on add and default the browser's Caliber filter (NP39-01); Remove weapon sits in a closed fold (NP39-02); the Charisma penalty can take a pick from an empty category (NP39-03) |
+| B-466 | P2 | A player's attack off their turn rolls and spends ammunition with only a tooltip warning, and the card does not tell the GC (XP39-02) |
+| B-467 | P2 | The Begin combat dialog defaults to Roll for NPCs when all have rolled and its label overflows (DS39-04, DS36-15, XP38-02); the Console's Next line ignores an owed turn (XG39-04); Delay at Count 4 says below 5 (XG39-06, FV39-05) |
+| B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
+| B-469 | P3 | The Defense dialog total does not update for a cover choice (XP39-04); the autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
+| B-470 | P3 | Approvals: a queue in the GC Console instead of the item editor (DS39-03); the startup notice and the key pick different cards (U39-02) |
 
 ## Parked findings from the 2026-11-28 review
 

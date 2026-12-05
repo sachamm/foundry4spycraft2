@@ -609,7 +609,7 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
     popout = [];
     assert.equal(pressNextStep("button"), true);
     assert.equal(pressed.pop(), "request", "a player's request during an NPC turn is reached in one press");
-    const review = card("review", 5, { gcStep: true }, player, { actor: "agent" });
+    const review = card("review", 9, { gcStep: true }, player, { actor: "agent" });
     sidebar = [old, review, latest];
     assert.equal(pressNextStep("button"), true);
     assert.equal(pressed.pop(), "review", "a GC-only step on a player's card is the GC's first press");
