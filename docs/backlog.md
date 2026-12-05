@@ -39,7 +39,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-426 | P3 | Console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-11, XP26-09) |
+| B-426 | P3 | "Allow it?" after it was allowed; "(s)" plurals (XP34-11, XP26-09). Damage now distinguishes before-defenses amounts and applied results; critical outcomes have one heading. |
 
 ## Open findings from the live UI/UX council, round 35
 
@@ -63,7 +63,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the first Check Defense line ignores a None cover choice (DS37-05, XP37-04, XP37-09) |
 
 ## Open findings from the live UI/UX council, round 38
 
@@ -71,7 +70,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |
 
 ## Open findings from the live UI/UX council, round 39
 
@@ -82,7 +80,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one sentence per field error (UX40-04). Combat start now has one flat-footed announcement. |
-| B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
+| B-481 | P3 | The setup step names only one open feat slot (XP41-01). Player-paid critical activation now confirms payment in its effect review; damage Undo notes name the applied amount before the original roll. |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
 | B-486 | P3 | One pending-step model for the card, startup cue and keys (ChatGPT round 42 top fix 1). Shortcuts use Foundry's viewed fight; relay outcomes now retain per-request identity and distinguish decline from timeout or failure. |

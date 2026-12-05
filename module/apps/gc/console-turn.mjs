@@ -386,7 +386,7 @@ function applyStepLabel(combatant) {
   const check = pending.card.flags.spycraft2;
   const amount =
     coverOutcomeOf(pending.card)?.amount ?? Math.max(0, Math.trunc(check.effectiveTotal ?? check.rawTotal ?? 0));
-  return loc`Apply ${amount} to ${pending.name}`;
+  return loc`Apply to ${pending.name} (${amount} before defenses)`;
 }
 
 /** Whether this viewer owns the character the waiting damage card would hurt, and so can apply it without the GC. */

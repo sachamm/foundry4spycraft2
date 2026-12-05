@@ -363,6 +363,7 @@ const MARKS = {
     typeof value?.name === "string" &&
     Number.isFinite(value?.damage) &&
     typeof value?.kind === "string" &&
+    (value.summary === undefined || (typeof value.summary === "string" && value.summary.length <= 400)) &&
     validReport(value?.report)
 };
 
