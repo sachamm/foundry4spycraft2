@@ -79,7 +79,7 @@ function containerOf(record, doc) {
   if (record.messageId) {
     // A pop-up copy that is fading out (or hidden) cannot hold the focus.
     const cards = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(record.messageId)}"]`)].filter(
-      card => !card.closest(".deleting, [hidden]")
+      card => !card.closest(".deleting") && (card.closest("#chat-log, .chat-log") || !card.closest("[hidden]"))
     );
     return cards.find(card => card.closest("#chat-log, .chat-log")) ?? cards[0] ?? null;
   }
@@ -104,7 +104,8 @@ export function restore(record, doc) {
   const active = doc.activeElement;
   // A dialog that handed the focus somewhere on purpose (a new row, another dialog) is left alone.
   const placeholder = active?.classList?.contains("window-content") || (record.appId && active?.id === record.appId);
-  if (active && active !== doc.body && active.isConnected !== false && !placeholder) return;
+  const unsafeTurn = movesTurn({ element: active }) && !movesTurn(record);
+  if (active && active !== doc.body && active.isConnected !== false && !placeholder && !unsafeTurn) return;
   // An open dialog owns the keyboard: a redraw behind it never takes the focus (an Enter meant for the dialog would
   // press whatever got it). The dialog gets the focus back instead.
   const dialog = [...(doc.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
@@ -116,12 +117,24 @@ export function restore(record, doc) {
     );
     return void first?.focus?.({ preventScroll: true });
   }
-  if (record.element?.isConnected) {
+  const app = containerOf(record, doc);
+  if (!app) return;
+  if (record.messageId && app.closest?.("#chat, #chat-log, .chat-log")) {
+    if (globalThis.ui?.sidebar?.expanded === false) globalThis.ui.sidebar.toggleExpanded?.(true);
+    globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
+  }
+  const usable = element =>
+    element &&
+    !element.disabled &&
+    !element.closest?.("[hidden], [inert], .deleting") &&
+    (element.checkVisibility?.() ?? true)
+      ? element
+      : null;
+  if (record.element?.isConnected && usable(record.element) && (!record.messageId || app.contains(record.element))) {
+    if (!record.element.matches("button, input, select, textarea, a[href], [tabindex]")) record.element.tabIndex = -1;
     record.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return record.element.focus({ preventScroll: true });
   }
-  const app = containerOf(record, doc);
-  if (!app) return;
   // A pressed Remove took its row away: the copy now at that place belongs to the next row, and a second Enter there
   // would remove that row too. The row's first field takes the focus instead (or the window when no row is left).
   // A Remove that was only focused (Tab) when a save redrew the sheet keeps the focus on its own copy, as any control.
@@ -163,11 +176,9 @@ export function restore(record, doc) {
     return safe.focus({ preventScroll: true });
   }
   // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
-  const usable = element =>
-    element && !element.disabled && !element.closest?.("[hidden], [inert], .deleting") ? element : null;
   const target =
     (record.summary &&
-      [...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary)) ||
+      usable([...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary))) ||
     (record.exact && usable(app.querySelector(record.exact))) ||
     (record.loose && usable(nearest(app, record))) ||
     app.querySelector(".window-content") ||
@@ -260,7 +271,13 @@ export function installFocusReturn(doc = globalThis.document) {
   Hooks.on("renderDialogV2", (app, element, context, options) => {
     // A dialog that opens a while after a turn control was last touched was opened by something else (a card, a
     // player's request): the focus does not go back to the turn control when it closes.
-    if (movesTurn(lastOutside)) return;
+    if (movesTurn(lastOutside)) {
+      const owner = containerOf(lastOutside, doc),
+        safe = owner?.querySelector(".window-content") ?? owner;
+      if (safe && !opened.has(app))
+        opened.set(app, { ...lastOutside, element: safe, exact: "", loose: "", summary: "" });
+      return;
+    }
     if (lastOutside && !opened.has(app)) {
       opened.set(app, lastOutside);
       app._sc2Opener = lastOutside.element;
@@ -286,7 +303,16 @@ export function laterUnlessMoved(doc, repair, delays) {
   if (!doc?.addEventListener || !delays?.length) return;
   let moved = false,
     repairing = false;
-  const onMove = () => {
+  const onMove = event => {
+    // Dialog teardown can focus the body, a window placeholder or its former turn button automatically.
+    // A real click or key still cancels the repair before any of those targets receive focus.
+    if (
+      event.type === "focusin" &&
+      (event.target === doc.body ||
+        event.target?.classList?.contains("window-content") ||
+        movesTurn({ element: event.target }))
+    )
+      return;
     if (!repairing) moved = true;
   };
   doc.addEventListener("focusin", onMove, { capture: true });

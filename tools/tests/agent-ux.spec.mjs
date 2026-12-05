@@ -1007,6 +1007,64 @@ test("an unrelated dialog never inherits Next turn as its opener", async ({ page
   expect(await page.evaluate(() => window.unrelatedOpener)).toBe(null);
 });
 
+test("closing an unrelated native dialog repairs automatic Next turn focus to its window", async ({ page }) => {
+  await page.setContent(
+    '<div class="application" id="console"><div class="window-content"><button data-action="nextTurn">Next turn</button></div></div>'
+  );
+  await page.evaluate(async url => {
+    const hooks = new Map();
+    window.Hooks = {
+      on: (name, fn) => {
+        const list = hooks.get(name) ?? [];
+        list.push(fn);
+        hooks.set(name, list);
+      }
+    };
+    (await import(url)).installFocusReturn();
+    document.querySelector("button").focus();
+    const dialog = document.createElement("dialog");
+    dialog.innerHTML = "<input />";
+    document.body.append(dialog);
+    dialog.showModal();
+    const app = {};
+    hooks.get("renderDialogV2").forEach(fn => fn(app));
+    dialog.close();
+    dialog.remove();
+    document.querySelector("button").focus();
+    hooks.get("closeDialogV2").forEach(fn => fn(app));
+    setTimeout(() => document.querySelector("button").focus(), 10);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.locator(".window-content")).toBeFocused();
+  await page.waitForTimeout(450);
+  await expect(page.getByRole("button", { name: "Next turn" })).not.toBeFocused();
+});
+
+test("restoring a popup's control opens Chat and focuses its matching persistent card", async ({ page }) => {
+  await page.setContent(
+    '<div id="chat" hidden><ol id="chat-log"><li data-message-id="card"><button data-action="resolve">Resolve in Chat</button></li></ol></div><article data-message-id="card"><button data-action="resolve">Popup Resolve</button></article>'
+  );
+  await page.evaluate(async url => {
+    const { describe, restore } = await import(url);
+    window.ui = {
+      sidebar: {
+        expanded: false,
+        toggleExpanded(value) {
+          this.expanded = value;
+        },
+        changeTab(tab) {
+          window.openedTab = tab;
+          document.querySelector("#chat").hidden = false;
+        }
+      }
+    };
+    const record = describe(document.querySelector("article button"));
+    restore(record, document);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByRole("button", { name: "Resolve in Chat" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Resolve in Chat" })).toBeInViewport();
+  expect(await page.evaluate(() => window.openedTab)).toBe("chat");
+});
+
 test("Next Wealth keeps the allocation column the player was editing", async ({ page }) => {
   await page.setContent(
     '<div id="sheet" data-sc2-last-wealth="system.wealthAllocation.possessions"><section data-tab="gear"><label>Lifestyle<input type="number" name="system.wealthAllocation.lifestyle" value="0" /></label><label>Possessions<input type="number" name="system.wealthAllocation.possessions" value="1" /></label></section></div>'

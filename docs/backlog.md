@@ -80,7 +80,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one sentence per field error (UX40-04). Combat start now has one flat-footed announcement. |
 | B-482 | P2 | The cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04). Finish-only cards now present Finish as their next step. |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
-| B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
+| B-488 | P2 | Verify focus after GC cover review alongside the explicit-review change (B-474). Movement, Defense and dice setup now return to their opener; hidden chat opens before focus returns, and unrelated dialogs return to a safe window instead of Next turn. |
 | B-490 | P3 | The gear step moves a weapon into Wealth Possessions where its Caliber can never fit, and the fix text says to raise Possessions (NP43-02); the over-pick message does not name the skill (XP43-04); contact and feat-slot counts read unclearly (NP43-04, NP43-05) |
 
 ## Parked findings from the 2026-11-28 review
