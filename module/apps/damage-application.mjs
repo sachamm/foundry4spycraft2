@@ -1131,6 +1131,7 @@ rollPipeline.register({
           placement: "card",
           emphasis: "primary",
           ...(playerFirst ? { playerFirst: true } : {}),
+          playerFirstActor: known.actor.type === "agent" ? known.actor.uuid : null,
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
       }

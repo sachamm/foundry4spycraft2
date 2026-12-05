@@ -282,7 +282,10 @@ core("criticalControl", 9130, ctx => {
     periods: actor.usagePeriods
   });
   // A miss is activated by the other side: on a player's card that is the GC's step.
-  if (controls[0]) controls[0].gcStep = true;
+  if (controls[0]) {
+    controls[0].gcStep = true;
+    controls[0].gcOptional = true;
+  }
   if (funding) {
     controls[0].disabled = funding;
     delete controls[0].emphasis;
@@ -505,8 +508,10 @@ function button(control) {
   if (control.key) element.dataset.rollKey = control.key;
   // A step only the GC can take: the GC's card shortcut never leaves it for the card's player.
   if (control.gcStep) element.dataset.gcStep = "true";
+  if (control.gcOptional) element.dataset.gcOptional = "true";
   // A step that waits for a connected player first (their Defense): the GC's card shortcut leaves it for a click.
   if (control.playerFirst) element.dataset.playerFirst = "true";
+  if (control.playerFirstActor) element.dataset.playerFirstActor = control.playerFirstActor;
   // A control that is not legal now is shown disabled with its reason (style guide 8.6), and does nothing.
   if (control.disabled) {
     element.disabled = true;
