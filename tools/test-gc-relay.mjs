@@ -199,6 +199,9 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   assert.match(cards[0].content, /Declined/);
   const allowed = await answer(true, () => handleRelay({ action: "testAction", userId: "owner", data: { n: 2 } }));
   assert.deepEqual(allowed, { value: "done" });
+  assert.match(cards[1].content, /Allowed and applied/);
+  assert.match(cards[1].content, /<details><summary>Request details<\/summary><p>Allow\?<\/p><\/details>/);
+  assert.doesNotMatch(cards[1].content, /Applying…|Answer by/);
   assert.equal(cards.length, 2);
   assert.equal(confirms.length, 0, "no blocking dialog");
   settings.relayAutoApprove = true;
@@ -364,6 +367,13 @@ test("a request card the GC's reload dropped says it was lost, and the timeout i
   assert.equal(await markLostRequests([card, { flags: {} }]), 1);
   assert.match(updated[0].content, /Lost when this GC's client reloaded/);
   assert.equal(updated[0]["flags.spycraft2.relayState"], "lost");
+  const interrupted = {
+    ...card,
+    flags: { spycraft2: { relayAsk: "interrupted", relayAnswered: true, relayState: "applying" } }
+  };
+  assert.equal(await markLostRequests([interrupted]), 1);
+  assert.match(updated.at(-1).content, /Check whether it was applied before retrying/);
+  assert.equal(updated.at(-1)["flags.spycraft2.relayState"], "review");
   assert.equal(pendingRequests(), 0);
   settings.relayTimeout = 60;
   assert.equal(askTimeoutSeconds(), 60);

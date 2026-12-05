@@ -39,7 +39,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-426 | P3 | "Allow it?" after it was allowed; "(s)" plurals (XP34-11, XP26-09). Damage now distinguishes before-defenses amounts and applied results; critical outcomes have one heading. |
+| B-426 | P3 | "(s)" plurals (XP34-11, XP26-09). Damage distinguishes before-defenses amounts and applied results; critical outcomes have one heading; answered GC requests show their outcome with the original question folded away. |
 
 ## Open findings from the live UI/UX council, round 35
 
