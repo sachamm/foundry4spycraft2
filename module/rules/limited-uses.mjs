@@ -349,7 +349,7 @@ export function limitedUseAbilities(system, items, cfg) {
       id: "twoWeaponFinalAttack",
       name: loc`Two-weapon final attacks (recorded declaration)`,
       period: "two-weapon declaration",
-      limit: twoWeapon.extraAttacks,
+      limit: twoWeapon.allowedAttacks,
       workflow: "twoWeaponFinalAttack",
       hidden: true,
       requiresEpochReceipt: true,

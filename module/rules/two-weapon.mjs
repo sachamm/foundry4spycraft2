@@ -78,6 +78,7 @@ export function twoWeaponFinalAttackPlan(system, combat, items, { weaponId, leas
     record = system.twoWeaponStyle;
   if (!state.active || state.needsReview)
     throw new Error(state.reason || loc`No current two-weapon final attacks are granted.`);
+  if (state.suspended) throw new Error(state.suspensionLabel);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex || combat.round !== record.startRound)
     throw new Error(loc`Take this free final attack during the declaring Initiative Count.`);
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });

@@ -337,3 +337,30 @@ test("suspended final attacks keep their penalty visible and hide the attack but
   await expect(page.getByText(label, { exact: true })).toBeVisible();
   await expect(page.locator('[data-action="takeDartingFinalAttack"]')).toHaveCount(0);
 });
+
+test("two-weapon suspension keeps its explanation visible and hides the final attack", async ({ page }) => {
+  const label = "Two-weapon final attacks suspended while Drained. The original penalty and expiry still apply.";
+  const system = {
+    twoWeaponStyle: { id: "original" },
+    twoWeaponStyleState: {
+      active: true,
+      suspended: true,
+      penalty: 4,
+      skillPenalty: 4,
+      extraAttacks: 2,
+      dueRound: 6,
+      suspensionLabel: label
+    }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system,
+    twoWeaponFinalAttack: { remaining: 0, used: 1, limit: 0 }
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="takeTwoWeaponFinalAttack"]')).toHaveCount(0);
+});
