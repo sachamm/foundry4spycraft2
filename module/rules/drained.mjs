@@ -295,13 +295,18 @@ export function reviewDrainedPlan(system, items, record, input) {
     throw Error(loc`Review the Drained level count before retaining build options.`);
   if (input.confirmed !== true || !input.note?.trim() || !input.reviewer || !Number.isFinite(input.at))
     throw Error(loc`The GC must confirm the retained build and review note.`);
-  const level = system.progression.length - levels;
+  const level = system.progression.length - levels,
+    signature = drainedBuildSignature(system, items);
   return {
     ...record,
     version: 1,
     levels,
-    signature: drainedBuildSignature(system, items),
-    builds: { ...record?.builds, ...(levels ? { [`l${level}`]: drainedSelection(system, items, level, input) } : {}) },
+    signature,
+    // Older level views refer to the old choices by index. A changed owned build invalidates every cached view.
+    builds: {
+      ...(record.signature === signature ? record.builds : {}),
+      ...(levels ? { [`l${level}`]: drainedSelection(system, items, level, input) } : {})
+    },
     review: {
       reviewer: input.reviewer,
       note: input.note.trim(),

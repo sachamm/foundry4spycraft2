@@ -220,6 +220,45 @@ test("mission-end recovery preserves one original attempt, restores only one lev
   assert.equal(s.progression.length, 4);
 });
 
+test("reviewing changed owned choices invalidates other retained-level views before partial recovery", () => {
+  const s = source();
+  const first = apply(s, null, { retained: ["focus:science:0"] });
+  const second = apply(s, first, { id: "second", retained: [] });
+  assert.deepEqual(Object.keys(second.builds).sort(), ["l2", "l3"]);
+  s.focuses.science.unshift("New focus");
+  const reviewed = reviewDrainedPlan(s, items, second, {
+    confirmed: true,
+    retained: [],
+    wealth: { lifestyle: 0, possessions: 0, spendingCash: 0 },
+    reviewer: "gc",
+    note: "Changed choices reviewed at the current retained level",
+    at: 2
+  });
+  assert.deepEqual(Object.keys(reviewed.builds), ["l2"]);
+  const staged = beginDrainedRecovery(s, items, reviewed, { mission: "m", attempt: "r", confirmed: true, at: 3 });
+  const message = {
+    flags: {
+      spycraft2: {
+        checkKind: "skill",
+        skillKey: "resolve",
+        ability: "wis",
+        checkId: "drained-recovery",
+        checkMethod: "roll",
+        resolved: true,
+        successConfirmed: true,
+        effectiveTotal: 30,
+        rawTotal: 30,
+        naturalDie: 20,
+        drainedRecovery: { mission: "m", attempt: "r", levels: 2, dc: 25, mode: "Active" }
+      }
+    }
+  };
+  const recovered = settleDrainedRecovery(s, items, staged, "m", message, 4);
+  assert.equal(recovered.levels, 1);
+  assert.equal(drainedState(s, items, recovered).needsReview, true);
+  assert.equal(recovered.builds.l3, undefined, "the old index must not retain the newly inserted focus");
+});
+
 test("recovery requires the finished original Wisdom/Resolve result; a failure consumes this mission's opportunity", () => {
   const s = source(),
     record = apply(s),
