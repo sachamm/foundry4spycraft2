@@ -85,7 +85,7 @@ export async function editMission() {
     const shifted = tl.base + tl.adjust;
     return (
       loc`Threat Level ${tl.value}: ${levels.length} ${countNoun(levels.length, loc`agent`, loc`agents`)}, career levels ${levels.reduce((a, b) => a + b, 0)} ÷ 5 rounded up = ${tl.base}` +
-      (tl.adjust ? loc`, ${signed(tl.adjust)} adjustment` : "") +
+      (tl.adjust ? ", " + loc`${signed(tl.adjust)} adjustment` : "") +
       (shifted !== tl.value ? loc` (kept within 1 to 20)` : "") +
       "."
     );
@@ -167,7 +167,7 @@ export async function editMission() {
         window: { title: loc`Apply the new Threat Level?` },
         rejectClose: false,
         content: `<p>${esc(loc`The mission is running at Threat Level ${saved.threatLevel}. The record now works out to ${next.value}.`)}</p><p>${esc(
-          loc`Apply it now: the starting dice and the standing reward follow it${following.length ? loc`, and ${following.length} ${countNoun(following.length, loc`NPC`, loc`NPCs`)} that follow the mission's Threat Level change their numbers` : ""}.`
+          loc`Apply it now: the starting dice and the standing reward follow it${following.length ? ", " + loc`and ${following.length} ${countNoun(following.length, loc`NPC`, loc`NPCs`)} that follow the mission's Threat Level change their numbers` : ""}.`
         )}</p>`,
         yes: { label: loc`Apply Threat Level ${next.value}` },
         no: { label: loc`Keep ${saved.threatLevel}` }

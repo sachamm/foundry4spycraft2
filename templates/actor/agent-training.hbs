@@ -1,7 +1,7 @@
 <div class="pane training" data-pane="training">
   <div class="play-only training-summary">
     <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.WeaponProficiencies"}}</h3>
-    {{#each proficiencies}}{{#if proficient}}<span class="tag">{{label}}{{#if forte}} {{localize "SPYCRAFT.Template.ActorAgentTraining.Forte"}}{{/if}}</span>{{/if}}{{/each}}
+    {{#each proficiencies}}{{#if proficient}}<span class="tag">{{label}}{{#if forte}} · {{localize "SPYCRAFT.Template.ActorAgentTraining.Forte"}}{{/if}}</span>{{/if}}{{/each}}
     <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Focuses"}}</h3>
     {{#each focusGroups}}<p><b>{{label}}:</b> {{#each options}}{{#if checked}}<span class="tag">{{name}}</span>{{/if}}{{/each}}</p>{{/each}}
     <p><b>{{localize "SPYCRAFT.Template.ActorAgentTraining.Profession"}}</b> {{professionText}}</p>
@@ -31,7 +31,7 @@
     <ul class="plain">
       {{#each subplotRows}}
         <li><b>{{name}}</b> <span class="tag">{{kindLabel}}</span>
-          {{#if complete}} {{localize "SPYCRAFT.Template.ActorAgentTraining.Complete"}}{{/if}} {{notes}}
+          {{#if complete}} · {{localize "SPYCRAFT.Template.ActorAgentTraining.Complete"}}{{/if}} {{notes}}
         </li>
       {{else}}
         <li>{{localize "SPYCRAFT.Template.ActorAgentTraining.NoSubplotsRecorded"}}</li>

@@ -154,7 +154,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: burstError,
       shots: rule.shots,
       notes: [
-        loc`Two-Shot Burst: 2 shots${burstError ? loc`, error range +1` : ""}. One shot hits; two if the result beats Defense by 5; never a third (p.180).`
+        loc`Two-Shot Burst: 2 shots${burstError ? ", " + loc`error range +1` : ""}. One shot hits; two if the result beats Defense by 5; never a third (p.180).`
       ]
     };
   }
@@ -208,8 +208,8 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
   if (!Number.isSafeInteger(chosen) || chosen < 1 || chosen > limit)
     return stop(
       action === "autofire"
-        ? loc`Choose 1 to ${limit} volleys (${rule.shotsEach} shots each${rock ? "" : loc`, 10 at most`}).`
-        : loc`Choose 1 to ${limit} squares (${rule.shotsEach} shots each${rock ? "" : loc`, 10 at most`}).`
+        ? loc`Choose 1 to ${limit} volleys (${rule.shotsEach} shots each${rock ? "" : ", " + loc`10 at most`}).`
+        : loc`Choose 1 to ${limit} squares (${rule.shotsEach} shots each${rock ? "" : ", " + loc`10 at most`}).`
     );
   if (action === "autofire")
     return {

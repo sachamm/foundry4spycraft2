@@ -17,7 +17,7 @@
         <button type="button" data-action="actingSpendDice" data-combatant="{{combat.acting.id}}" data-tooltip="{{tips.spendDice}}"{{#if shortcuts.spendDice}}
           aria-keyshortcuts="{{shortcuts.spendDice}}"{{/if}}>{{localize "SPYCRAFT.Console.SpendDiceActing" dice=dice.value}}</button>{{/if}}
     </div>
-    {{#if combat.surprise}}<p>{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound"}} {{combat.surprise.winners}} {{localize "SPYCRAFT.Template.AppsGcConsole.Act"}}</p>{{/if}}
+    {{#if combat.surprise}}<p>· {{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound"}} {{combat.surprise.winners}} {{localize "SPYCRAFT.Template.AppsGcConsole.Act"}}</p>{{/if}}
     {{#with combat.acting}}
     <section class="gc-acting" aria-label="{{localize 'SPYCRAFT.Console.Acting'}}">
       <h3>

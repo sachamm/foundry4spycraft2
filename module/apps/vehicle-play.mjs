@@ -137,7 +137,7 @@ export async function rollObjectDamageSave(doc, options = {}) {
     state = breakState(size, after);
 
   const lines = [
-    `<strong>${esc(doc.name)}</strong> ${loc`— Damage save, DC ${dc} (${damage} damage${fireDoubled ? ", fire doubled" : ""}${input.blast ? ", blast" : ""}${input.critical ? ", critical hit" : ""})`}`
+    `<strong>${esc(doc.name)}</strong> ${"— " + loc`Damage save, DC ${dc} (${damage} damage${fireDoubled ? ", fire doubled" : ""}${input.blast ? ", blast" : ""}${input.critical ? ", critical hit" : ""})`}`
   ];
   if (vehicle && bonus !== doc.system.damageSave)
     lines.push(
@@ -220,7 +220,7 @@ export async function rollVehicleDamageResult(
   const counter = COUNTER_BY_LOCATION[location.code];
   const saveBonus = actor.system.damageSaveNow ?? actor.system.damageSave ?? 0;
   const lines = [
-    `<strong>${esc(actor.name)}</strong> ${loc`— Vehicle Damage result:`} <strong>${esc(location.label)}</strong> ${loc`×${failed} (p.${VEHICLE_RULES.damagePage})${rerolls ? ` after ${rerolls} reroll${rerolls === 1 ? "" : "s"}` : ""}`}`
+    `<strong>${esc(actor.name)}</strong> ${"— " + loc`Vehicle Damage result:`} <strong>${esc(location.label)}</strong> ${loc`×${failed} (p.${VEHICLE_RULES.damagePage})${rerolls ? ` after ${rerolls} reroll${rerolls === 1 ? "" : "s"}` : ""}`}`
   ];
   const passOn = (min = 1) =>
     Number.isSafeInteger(damage) ? secondaryDamage({ damage, saveBonus, armorPiercing, minimum: min }) : null;
@@ -293,12 +293,12 @@ export async function rollFuelExplosion(actor) {
   if (!plan.explodes)
     return ChatMessage.create({
       speaker: speakerFor(actor),
-      content: `<strong>${esc(actor.name)}</strong> ${loc`— no fuel explosion. ${esc(plan.reason)}`}`
+      content: `<strong>${esc(actor.name)}</strong> ${"— " + loc`no fuel explosion. ${esc(plan.reason)}`}`
     });
   const roll = await new Roll(plan.formula).evaluate();
   return roll.toMessage({
     speaker: speakerFor(actor),
-    flavor: `<strong>${esc(actor.name)}</strong> ${loc`— fuel explosion (Table ${VEHICLE_RULES.explosions.table}, p.${plan.page}): ${plan.dice} explosive fire × ${plan.multiplier} hour${plan.multiplier === 1 ? "" : "s"} of fuel, blast increment ${plan.blast} square${plan.blast === 1 ? "" : "s"}, AP ${plan.ap}.${plan.houseRule ? ` ${esc(plan.houseRule)}` : ""}`}`,
+    flavor: `<strong>${esc(actor.name)}</strong> ${"— " + loc`fuel explosion (Table ${VEHICLE_RULES.explosions.table}, p.${plan.page}): ${plan.dice} explosive fire × ${plan.multiplier} hour${plan.multiplier === 1 ? "" : "s"} of fuel, blast increment ${plan.blast} square${plan.blast === 1 ? "" : "s"}, AP ${plan.ap}.${plan.houseRule ? ` ${esc(plan.houseRule)}` : ""}`}`,
     flags: {
       spycraft2: { fuelExplosion: { uuid: actor.uuid, total: roll.total, blast: plan.blast, armorPiercing: plan.ap } }
     }
@@ -327,7 +327,7 @@ export async function rollTyreSave(actor, options = {}) {
     punctured = roll.total < dc;
   const message = await roll.toMessage({
     speaker: speakerFor(actor),
-    flavor: `<strong>${esc(actor.name)}</strong> ${loc`— tire Damage save, DC ${dc}${tracked ? loc` (tracks: half damage)` : ""} (bonus +${bonus}${houseRule ? loc`, house rule` : ""})`}<br>${punctured ? loc`Punctured: recorded on the vehicle.` : loc`The tire holds.`}`
+    flavor: `<strong>${esc(actor.name)}</strong> ${"— " + loc`tire Damage save, DC ${dc}${tracked ? loc` (tracks: half damage)` : ""} (bonus +${bonus}${houseRule ? ", " + loc`house rule` : ""})`}<br>${punctured ? loc`Punctured: recorded on the vehicle.` : loc`The tire holds.`}`
   });
   if (punctured && actor.isOwner)
     await actor.update({ "system.damage.traction": (actor.system.damage?.traction ?? 0) + 1 });
@@ -413,7 +413,7 @@ export async function bailOutOf(actor, uuid) {
   const plan = bailOut(actor.system, { role });
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: occupant }),
-    content: `<strong>${esc(occupant.name)}</strong> ${loc`bails out of ${esc(characterName(actor))}: Reflex save DC ${plan.dc}${plan.bonus ? loc`, +${plan.bonus} from the ejection seat` : ""}. Pass or fail, it uses the next bonus 5-ft. step.`}`
+    content: `<strong>${esc(occupant.name)}</strong> ${loc`bails out of ${esc(characterName(actor))}: Reflex save DC ${plan.dc}${plan.bonus ? ", " + loc`+${plan.bonus} from the ejection seat` : ""}. Pass or fail, it uses the next bonus 5-ft. step.`}`
   });
   return occupant.rollSave?.("ref", { askContext: true });
 }
@@ -622,7 +622,7 @@ export async function crashVehicle(actor) {
     .map(uuid => fromUuidSync(uuid))
     .filter(Boolean);
   const lines = [
-    loc`${characterName(actor)} crashes at ${input.mph} MPH: ${damage} ${plan.type} collision damage, armor-piercing (${plan.ap})${plan.takedown ? loc`, takedown` : ""}${damage !== raw ? loc` (Demolition Derby: 1 less per die from ${raw})` : ""}. Apply it to the vehicle with its Damage save.`,
+    loc`${characterName(actor)} crashes at ${input.mph} MPH: ${damage} ${plan.type} collision damage, armor-piercing (${plan.ap})${plan.takedown ? ", " + loc`takedown` : ""}${damage !== raw ? loc` (Demolition Derby: 1 less per die from ${raw})` : ""}. Apply it to the vehicle with its Damage save.`,
     ...people.map(p => crashOccupantNote(p.name, crashOccupantPlan(p.system, damage, dice))),
     loc`A crashed participant leaves any chase (p.366).`
   ];

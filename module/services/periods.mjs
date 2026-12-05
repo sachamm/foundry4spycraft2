@@ -395,7 +395,7 @@ export async function reviewUsagePeriod(options = {}) {
               i +
               '" type="checkbox" ' +
               (entered ? "checked" : "") +
-              ` ${loc`/> This character has entered play with starting dice`}</label>`
+              ` ${"/> " + loc`This character has entered play with starting dice`}</label>`
             : "")
         );
       })

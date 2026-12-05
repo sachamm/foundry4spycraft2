@@ -54,7 +54,7 @@ export function deviceCard(device) {
     [loc`Repeats`, device.repeats ? loc`attacks each round until disabled` : null],
     ["XP", device.xp ?? device.xpPrinted]
   ].filter(([, value]) => value !== null && value !== undefined && value !== "");
-  return `<b>${esc(device.name)}</b> ${loc`— ${esc(device.kind)}, Power Rating ${device.powerRating} (p.${device.page})`}<br>${rows.map(([label, value]) => `${esc(label)}: ${esc(value)}`).join("<br>")}<br><i>${esc(device.summary)}</i>`;
+  return `<b>${esc(device.name)}</b> ${"— " + loc`${esc(device.kind)}, Power Rating ${device.powerRating} (p.${device.page})`}<br>${rows.map(([label, value]) => `${esc(label)}: ${esc(value)}`).join("<br>")}<br><i>${esc(device.summary)}</i>`;
 }
 
 /** Show a security device's numbers at a Power Rating and optionally roll its Awareness check or attack. */

@@ -105,7 +105,7 @@ const chaseLine = (conflict, state) => {
     distance = leadDistance(conflict.lead, r.leadFeet),
     smash = smashState(conflict.chase?.smash);
   const smashText = smash
-    ? ` ${loc`· ${esc(sideName(conflict, smash.side))} holds`} <b>${loc`${smash.points} Smash`}</b> ${loc`(attacks on them use Lead ${smashRangeLead(conflict.lead, smash)} for range)`}`
+    ? ` ${"· " + loc`${esc(sideName(conflict, smash.side))} holds`} <b>${loc`${smash.points} Smash`}</b> ${loc`(attacks on them use Lead ${smashRangeLead(conflict.lead, smash)} for range)`}`
     : "";
   const eased = ["predator", "prey"]
     .map(side => {
@@ -270,7 +270,7 @@ export async function advanceConflict(id) {
       await saveConflict(id, next);
       if (next.step === "check")
         await say(
-          `<b>${esc(conflict.name)}</b> ${loc`— round ${next.round}, Lead ${next.lead}. Strategies revealed: ${esc(sideName(next, "predator"))}`} <b>${esc(strategy(next, "predator").name)}</b> (${signed(strategyModifier(next, "predator"))}); ${esc(sideName(next, "prey"))} <b>${esc(strategy(next, "prey").name)}</b> ${loc`(${signed(strategyModifier(next, "prey"))}). Make the opposed check.`}`
+          `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round}, Lead ${next.lead}. Strategies revealed: ${esc(sideName(next, "predator"))}`} <b>${esc(strategy(next, "predator").name)}</b> (${signed(strategyModifier(next, "predator"))}); ${esc(sideName(next, "prey"))} <b>${esc(strategy(next, "prey").name)}</b> ${loc`(${signed(strategyModifier(next, "prey"))}). Make the opposed check.`}`
         );
       for (const target of ["predator", "prey"])
         if (instinctPenalty(next, target))
@@ -389,7 +389,7 @@ export async function advanceConflict(id) {
       }
       await saveConflict(id, next);
       await say(
-        `<b>${esc(conflict.name)}</b> ${loc`— round ${next.round} (${esc(rules.roundTime)}). Lead ${next.lead}.${state ? ` ${chaseLine(next, state)}.` : ""} Choose Strategies.`}`
+        `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round} (${esc(rules.roundTime)}). Lead ${next.lead}.${state ? ` ${chaseLine(next, state)}.` : ""} Choose Strategies.`}`
       );
       return next;
     }
@@ -527,7 +527,7 @@ export async function manageConflict(id) {
         next = guessStrategy(conflict, side, input.instinctGuess, Number(input.instinctFeats));
       await saveConflict(id, next);
       return say(
-        `<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} ${loc`— Driving Instincts guess recorded; it is checked when the Strategies are revealed.`}`
+        `<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} ${"— " + loc`Driving Instincts guess recorded; it is checked when the Strategies are revealed.`}`
       );
     }
     if (input.action.startsWith("feat-")) {

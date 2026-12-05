@@ -261,7 +261,7 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
     if (sys.ammunitionOnly) {
       context.calibers = { ...cfg.calibers, 0: loc`Ammunition stockpile (no Caliber pick)` };
-      context.pickOptions = { "": loc`— (upgrade/Common Item stockpile)` };
+      context.pickOptions = { "": "— " + loc`(upgrade/Common Item stockpile)` };
       if (sys.pick) context.pickOptions[sys.pick] = loc`${sys.pick} — review legacy ammunition pick`;
     }
     if (sys.fireMode && !Object.hasOwn(context.fireModeOptions, sys.fireMode))

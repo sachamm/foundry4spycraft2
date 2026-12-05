@@ -12,7 +12,7 @@
         <label>{{localize "SPYCRAFT.Caliber"}} <select name="system.caliber" data-dtype="Number">{{selectOptions calibers selected=system.caliber}}</select></label>
         {{#if system.sourceItem}}<button type="button" class="sc2-action" data-action="openSource">{{localize "SPYCRAFT.Template.ActorVehicleSheet.OpenGearPick"}}</button>{{/if}}
       </div>
-      {{#if control}}<p class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.ControlledWith"}} {{control.skill}}{{#if control.focus}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.DriveFocus"}} {{control.focus}}{{/if}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.Untrained"}} {{control.untrainedPenalty}}</p>{{/if}}
+      {{#if control}}<p class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.ControlledWith"}} {{control.skill}}{{#if control.focus}} · {{localize "SPYCRAFT.Template.ActorVehicleSheet.DriveFocus"}} {{control.focus}}{{/if}} · {{localize "SPYCRAFT.Template.ActorVehicleSheet.Untrained"}} {{control.untrainedPenalty}}</p>{{/if}}
     </div>
   </header>
 
@@ -21,17 +21,17 @@
   {{#if conditionTrack.length}}<div class="sc2-track" role="img" aria-label="{{system.failedSaves}} / {{system.breakState.destroyedAt}}">{{#each conditionTrack}}<i class="{{#if filled}}on{{/if}}{{#if broken}} mark-broken{{/if}}{{#if destroyed}} mark-destroyed{{/if}}"></i>{{/each}}</div>{{/if}}
   <p>
     <strong class="{{#unless (sc2eq system.breakState.state 'intact')}}bad{{/unless}}">{{system.breakState.state}}</strong>
-    {{localize "SPYCRAFT.Template.ActorVehicleSheet.FailedDamageSaves"}} <input name="system.failedSaves" type="number" min="0" value="{{system.failedSaves}}" class="w-2" aria-label="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.FailedDamageSaves'}}" />
+    · {{localize "SPYCRAFT.Template.ActorVehicleSheet.FailedDamageSaves"}} <input name="system.failedSaves" type="number" min="0" value="{{system.failedSaves}}" class="w-2" aria-label="· {{localize 'SPYCRAFT.Template.ActorVehicleSheet.FailedDamageSaves'}}" />
     {{localize "SPYCRAFT.VehicleSheet.Thresholds" broken=system.breakState.brokenAt destroyed=system.breakState.destroyedAt}}
     {{#if system.condition.immobilized}}· <strong class="bad">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Immobilized"}}</strong>{{/if}}
   </p>
   <p>
     {{#if system.mountUp}}<span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.MountUpReflex"}} {{signed system.mountUp.reflex}}</span> {{/if}}    {{localize "SPYCRAFT.Template.ActorVehicleSheet.Defense"}} <strong>{{#if system.defenseNow}}{{system.defenseNow.total}}{{else}}—{{/if}}</strong>{{#if system.defenseNow.rows.length}} <span class="muted">({{#each system.defenseNow.rows}}{{label}} {{signed value}}{{#unless @last}}, {{/unless}}{{/each}})</span>{{/if}}
-    {{localize "SPYCRAFT.Template.ActorVehicleSheet.DamageSave"}} <strong>{{#if (sc2eq system.damageSaveNow null)}}—{{else}}{{signed system.damageSaveNow}}{{/if}}</strong>
-    {{localize "SPYCRAFT.Template.ActorVehicleSheet.Acceleration"}} <strong>{{#if (sc2eq system.condition.acceleration null)}}{{#if system.accelerationTurning}}{{system.accelerationTurning}}{{else}}—{{/if}}{{else}}{{system.condition.acceleration}}{{/if}}</strong>
-    {{localize "SPYCRAFT.Template.ActorVehicleSheet.Turning"}} <strong>{{#if (sc2eq system.condition.turning null)}}—{{else}}{{system.condition.turning}}{{/if}}</strong>
-    {{localize "SPYCRAFT.Template.ActorVehicleSheet.MPH"}} <strong>{{#if (sc2eq system.condition.cruiseMph null)}}{{#if system.mph}}{{system.mph}}{{else}}—{{/if}}{{else}}{{system.condition.cruiseMph}}/{{system.condition.topMph}}{{/if}}</strong>
-    {{#if system.condition.maneuverErrorIncrease}}{{localize "SPYCRAFT.Template.ActorVehicleSheet.ManeuverError"}}{{system.condition.maneuverErrorIncrease}}{{/if}}
+    · {{localize "SPYCRAFT.Template.ActorVehicleSheet.DamageSave"}} <strong>{{#if (sc2eq system.damageSaveNow null)}}—{{else}}{{signed system.damageSaveNow}}{{/if}}</strong>
+    · {{localize "SPYCRAFT.Template.ActorVehicleSheet.Acceleration"}} <strong>{{#if (sc2eq system.condition.acceleration null)}}{{#if system.accelerationTurning}}{{system.accelerationTurning}}{{else}}—{{/if}}{{else}}{{system.condition.acceleration}}{{/if}}</strong>
+    · {{localize "SPYCRAFT.Template.ActorVehicleSheet.Turning"}} <strong>{{#if (sc2eq system.condition.turning null)}}—{{else}}{{system.condition.turning}}{{/if}}</strong>
+    · {{localize "SPYCRAFT.Template.ActorVehicleSheet.MPH"}} <strong>{{#if (sc2eq system.condition.cruiseMph null)}}{{#if system.mph}}{{system.mph}}{{else}}—{{/if}}{{else}}{{system.condition.cruiseMph}}/{{system.condition.topMph}}{{/if}}</strong>
+    {{#if system.condition.maneuverErrorIncrease}}· {{localize "SPYCRAFT.Template.ActorVehicleSheet.ManeuverError"}}{{system.condition.maneuverErrorIncrease}}{{/if}}
   </p>
   <p>
     <label><input type="checkbox" name="system.moving" {{checked system.moving}} /> {{localize "SPYCRAFT.Template.ActorVehicleSheet.InMotion"}}</label>
@@ -64,7 +64,7 @@
   {{#if signatures.length}}<p>{{localize "SPYCRAFT.Template.ActorVehicleSheet.SignatureDefenseDC"}} {{#each signatures}}<strong data-tooltip="{{detail}}">{{label}} {{value}}</strong>{{#unless @last}} · {{/unless}}{{/each}}
     {{#if hasJamming}}· <label><input type="checkbox" name="system.jamming" {{checked system.jamming}} /> {{localize "SPYCRAFT.Template.ActorVehicleSheet.JammingOn"}}</label>{{/if}}
     <span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Table475ManeuveringRoomAdds"}}</span></p>{{/if}}
-  {{#if acceleration}}<p>{{localize "SPYCRAFT.Template.ActorVehicleSheet.AccelerationToDistance"}} <strong>{{acceleration.first}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.InRound1"}}{{acceleration.firstShare}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.TopMPHThen"}} <strong>{{acceleration.later}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.ARound"}}{{acceleration.laterShare}}){{#if acceleration.rounds}}{{localize "SPYCRAFT.Template.ActorVehicleSheet.TopMPHAfter"}} {{acceleration.rounds}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.Round"}}{{#unless (sc2eq acceleration.rounds 1)}}s{{/unless}}{{/if}} <span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Table474ADrawnVehicle"}}</span></p>{{/if}}
+  {{#if acceleration}}<p>{{localize "SPYCRAFT.Template.ActorVehicleSheet.AccelerationToDistance"}} <strong>{{acceleration.first}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.InRound1"}} ({{acceleration.firstShare}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.TopMPHThen"}} <strong>{{acceleration.later}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.ARound"}} ({{acceleration.laterShare}}){{#if acceleration.rounds}}, {{localize "SPYCRAFT.Template.ActorVehicleSheet.TopMPHAfter"}} {{acceleration.rounds}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.Round"}}{{#unless (sc2eq acceleration.rounds 1)}}s{{/unless}}{{/if}} <span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Table474ADrawnVehicle"}}</span></p>{{/if}}
 
   </details>
 
@@ -72,8 +72,8 @@
     <summary>{{localize "SPYCRAFT.Template.ActorVehicleSheet.Aboard"}}</summary>
   <p>
     {{localize "SPYCRAFT.Template.ActorVehicleSheet.Driver"}} {{#if system.driverName}}<strong>{{system.driverName}}</strong> <button type="button" class="sc2-action" data-action="clearDriver" aria-label="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.RemoveDriver'}}" data-tooltip="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.RemoveDriver'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>{{else}}<span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.DropACharacterHere"}}</span>{{/if}}
-    {{#if (sc2eq system.vehicleClass 'M/AD')}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.Mount"}} {{#if system.mountName}}<strong>{{system.mountName}}</strong> <button type="button" class="sc2-action" data-action="clearMount" aria-label="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.UnlinkTheAnimal'}}" data-tooltip="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.UnlinkTheAnimal'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>{{else}}<span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.DropAnNPCToUseIts"}}</span>{{/if}}{{/if}}
-    {{localize "SPYCRAFT.Template.ActorVehicleSheet.EnterOrLeave"}} {{system.entryFeet}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.FtOfMovement"}}
+    {{#if (sc2eq system.vehicleClass 'M/AD')}} · {{localize "SPYCRAFT.Template.ActorVehicleSheet.Mount"}} {{#if system.mountName}}<strong>{{system.mountName}}</strong> <button type="button" class="sc2-action" data-action="clearMount" aria-label="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.UnlinkTheAnimal'}}" data-tooltip="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.UnlinkTheAnimal'}}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>{{else}}<span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.DropAnNPCToUseIts"}}</span>{{/if}}{{/if}}
+    · {{localize "SPYCRAFT.Template.ActorVehicleSheet.EnterOrLeave"}} {{system.entryFeet}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.FtOfMovement"}}
   </p>
   {{#if system.occupantList.length}}<table class="items"><tbody>
     {{#each system.occupantList}}<tr><td>{{name}}</td><td><button type="button" class="sc2-action" data-action="toggleRole" data-index="{{index}}" data-tooltip="{{localize 'SPYCRAFT.Template.ActorVehicleSheet.SwitchCrewPassenger'}}">{{role}}</button></td>
@@ -83,7 +83,7 @@
   {{#if system.driverName}}<p><button type="button" class="sc2-action" data-action="bailOut" data-uuid="{{system.driver}}"><i class="fa-solid fa-person-falling" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorVehicleSheet.DriverBailsOut"}}</button></p>{{/if}}
   <p>
     <label>{{localize "SPYCRAFT.Template.ActorVehicleSheet.AcquiredAs"}} <select name="system.acquiredAs">{{selectOptions acquiredOptions selected=system.acquiredAs}}</select></label>
-    {{#if skeletonCrew}}{{localize "SPYCRAFT.Template.ActorVehicleSheet.SkeletonCrew"}} <strong>{{skeletonCrew.count}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.TierIVehicleCrew"}} <span class="muted">({{skeletonCrew.source}})</span>{{/if}}
+    {{#if skeletonCrew}}· {{localize "SPYCRAFT.Template.ActorVehicleSheet.SkeletonCrew"}} <strong>{{skeletonCrew.count}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.TierIVehicleCrew"}} <span class="muted">({{skeletonCrew.source}})</span>{{/if}}
   </p>
 
   </details>
@@ -91,9 +91,9 @@
   <details class="sc2-tool-section">
     <summary>{{localize "SPYCRAFT.Template.ActorVehicleSheet.Fuel"}}</summary>
   {{#if fuel}}<p>
-    <strong class="{{#if fuel.empty}}bad{{/if}}">{{fuel.remainingLabel}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Of"}} {{fuel.capacityLabel}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.HoursLeft"}} {{fuel.fuelName}}
+    <strong class="{{#if fuel.empty}}bad{{/if}}">{{fuel.remainingLabel}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Of"}} {{fuel.capacityLabel}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.HoursLeft"}} · {{fuel.fuelName}}
     <button type="button" class="sc2-action" data-action="spendFuel"><i class="fa-solid fa-gas-pump" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorVehicleSheet.RecordUse"}}</button> <button type="button" class="sc2-action" data-action="refuel"><i class="fa-solid fa-rotate" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Refuel"}}</button>
-    <label class="vehicle-fuel-used">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Used"}} <input name="system.fuelUsed" type="number" min="0" step="any" value="{{system.fuelUsed}}" class="w-3" /> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Hr"}}</label>
+    <label class="vehicle-fuel-used">· {{localize "SPYCRAFT.Template.ActorVehicleSheet.Used"}} <input name="system.fuelUsed" type="number" min="0" step="any" value="{{system.fuelUsed}}" class="w-3" /> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Hr"}}</label>
   </p>{{else}}<p class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.NoFuelRangeToTrack"}}</p>{{/if}}
 
   </details>
@@ -107,7 +107,7 @@
 
   <details class="sc2-tool-section">
     <summary>{{localize "SPYCRAFT.Template.ActorVehicleSheet.UpgradesAndWeapons"}}</summary>
-  <p>{{localize "SPYCRAFT.Template.ActorVehicleSheet.UpgradesUsed"}} <strong class="{{#if upgradesOver}}bad{{/if}}">{{system.upgraded.used}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Of"}} {{system.upgraded.free}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.FreeWeaponSpaces"}} {{weapons.length}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.Of"}} {{system.weaponSpaces}}{{#if weaponsOver}} <strong class="bad">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Over"}}</strong>{{/if}} <span class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.DropUpgradesAndVehicleWeaponsHere"}}</span></p>
+  <p>{{localize "SPYCRAFT.Template.ActorVehicleSheet.UpgradesUsed"}} <strong class="{{#if upgradesOver}}bad{{/if}}">{{system.upgraded.used}}</strong> {{localize "SPYCRAFT.Template.ActorVehicleSheet.Of"}} {{system.upgraded.free}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.FreeWeaponSpaces"}} {{weapons.length}} {{localize "SPYCRAFT.Template.ActorVehicleSheet.Of"}} {{system.weaponSpaces}}{{#if weaponsOver}} <strong class="bad">{{localize "SPYCRAFT.Template.ActorVehicleSheet.Over"}}</strong>{{/if}} <span class="muted">· {{localize "SPYCRAFT.Template.ActorVehicleSheet.DropUpgradesAndVehicleWeaponsHere"}}</span></p>
   {{#if upgrades.length}}<table class="items"><tbody>{{#each upgrades}}<tr><td><button type="button" class="sc2-action" data-action="openItem" data-item-id="{{id}}">{{name}}</button></td><td>{{cost}}</td><td><button type="button" class="sc2-action" data-action="removeItem" data-item-id="{{id}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveNamed' name=name}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveNamed' name=name}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></td></tr>{{/each}}</tbody></table>{{/if}}
   {{#if system.upgraded.addedQualities.length}}<p class="muted">{{localize "SPYCRAFT.Template.ActorVehicleSheet.AddedByUpgrades"}} {{#each system.upgraded.addedQualities}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}
   {{#if weapons.length}}<table class="items"><tbody>{{#each weapons}}<tr><td><button type="button" class="sc2-action" data-action="openItem" data-item-id="{{id}}">{{name}}</button></td><td>{{damage}}</td><td>{{errorThreat}}</td>

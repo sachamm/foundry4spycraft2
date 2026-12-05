@@ -91,7 +91,7 @@ export function diversionCheckPlan(
     evidence,
     notes: [
       role === "attacker"
-        ? loc`Diversion: ${key === "impress" ? loc`Impress (Cha) through Fan Service` : loc`Bluff (Dex)`} against ${evidence.opponentName}’s Sense Motive (Wis); Vision; error +1; a half action${key === "impress" ? loc`, or a full action against every opponent in range, each resisting separately` : ""}. Settle it from this card (p.357).`
+        ? loc`Diversion: ${key === "impress" ? loc`Impress (Cha) through Fan Service` : loc`Bluff (Dex)`} against ${evidence.opponentName}’s Sense Motive (Wis); Vision; error +1; a half action${key === "impress" ? ", " + loc`or a full action against every opponent in range, each resisting separately` : ""}. Settle it from this card (p.357).`
         : loc`Resist Diversion: Sense Motive (Wis) against ${evidence.opponentName}; Vision; error +1 (p.357).`
     ]
   };

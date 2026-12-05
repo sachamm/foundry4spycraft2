@@ -41,7 +41,7 @@ const parts = [
         <label><input type="checkbox" name="includeSneakAttack"`
   ],
   [60, ({ sideHits, trickSneakHit }) => (sideHits.length === 1 || trickSneakHit ? " checked" : "")],
-  [70, () => ` ${loc`/> Include earned sneak attack damage`}</label>`],
+  [70, () => ` ${"/> " + loc`Include earned sneak attack damage`}</label>`],
   [
     80,
     ({ sideHits, targetChoices }) =>
@@ -60,13 +60,13 @@ const parts = [
   ],
   [
     110,
-    () => ` ${loc`/> This was a successful Standard Attack`}</label>
+    () => ` ${"/> " + loc`This was a successful Standard Attack`}</label>
         <label><input type="checkbox" name="targetCharacter"`
   ],
   [120, ({ sideHits, attackFacts }) => (sideHits.length === 1 || attackFacts?.targetActorUuid ? " checked" : "")],
   [
     130,
-    ({ attackFacts }) => ` ${loc`/> Target is a character, not an object`}</label>
+    ({ attackFacts }) => ` ${"/> " + loc`Target is a character, not an object`}</label>
         <label><input type="checkbox" name="targetFlanked"${attackFacts?.targetFlanked ? " checked" : ""} /> ${loc`I am flanking this target with this attack`}</label><label><input type="checkbox" name="targetHelpless" /> ${loc`Target is helpless`}</label><label><input type="checkbox" name="targetVulnerable" /> ${loc`Target is vulnerable`}</label>
         <label><input type="checkbox" name="targetVitalsConfirmed" /> ${loc`Target is not immune to critical hits or sneak attack damage, is not hidden to me and has reachable vitals`}</label>
         <label>${loc`Damage type`} <select name="damageType"><option value="lethal">${loc`Lethal`}</option><option value="subdual">${loc`Subdual`}</option></select></label>

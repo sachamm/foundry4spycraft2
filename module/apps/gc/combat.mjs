@@ -546,7 +546,7 @@ export function fluidPreviewLine(id, { count, due, immediate } = {}) {
   if (!due || !Number.isFinite(count)) return loc`Applies when the round ends.`;
   const sign = value => `${value > 0 ? "+" : ""}${value}`;
   return due.rows.length
-    ? loc`Applies when the round ends. As recorded so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? loc`, limited to ±10` : ""}).`
+    ? loc`Applies when the round ends. As recorded so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? ", " + loc`limited to ±10` : ""}).`
     : loc`Applies when the round ends; nothing is recorded for this combatant yet.`;
 }
 

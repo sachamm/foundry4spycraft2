@@ -56,12 +56,12 @@ for (const [name, pattern] of Object.entries(HARD))
 
 // Old text still to be reworded (backlog B-155 to B-158). Lower a cap whenever its count falls.
 const RATCHET = {
-  "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 159],
+  "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
   'the internal word "receipt"': [/receipt/i, 132],
   'the internal word "recorded"': [/\brecorded\b/i, 454],
-  "the first person": [/^I |I am/, 90],
-  "more than 160 characters": [/^.{161,}$/s, 400],
-  "more than 300 characters": [/^.{301,}$/s, 50]
+  "the first person": [/^I |I am/, 89],
+  "more than 160 characters": [/^.{161,}$/s, 398],
+  "more than 300 characters": [/^.{301,}$/s, 49]
 };
 for (const [name, [pattern, cap]] of Object.entries(RATCHET))
   test(`strings with ${name} do not grow past ${cap}`, () => {
