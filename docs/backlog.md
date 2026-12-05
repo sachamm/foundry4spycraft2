@@ -60,7 +60,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-441 | P2 | The attack preview does not name the range penalty; NPC firearm dialogs focus range before target, and a typed range beats the map (NP36-03, XG36-06) |
-| B-442 | P3 | The console says "already acted" with a half action left; Begin combat offers to roll for NPCs who already have a Count; "Start Combat" and "Begin combat" are two names for one step (XP34-08, DS36-15, DS36-16) |
 | B-443 | P3 | Generated tooltips and descriptions repeat the label or run a select's options together; the movement distance is described as range (DS36-07, UX36-05, UX36-06) |
 | B-444 | P3 | Aim needs a token hover; give it a keyboard target list (UX36-03) |
 | B-445 | P3 | Resource locks log a SocketError for an existing lock id in the GM console during an ordinary apply (FV36-04) |
@@ -81,8 +80,8 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04); the reeling NPC panel says "already acted" (XG38-07) |
-| B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01); the Initiative reminder whisper has no Roll button (XP38-05) |
+| B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04) |
+| B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01) |
 | B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |
 | B-462 | P3 | Small accessibility items: forte fields cut off values, the preview name runs together, Begin combat's label overflows, the contact rank select is named "rank", the Defense result has no description, Esc does not close the item sheet (UX38-06 to UX38-11) |
 
@@ -93,7 +92,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
-| B-467 | P2 | The Begin combat dialog defaults to Roll for NPCs when all have rolled and its label overflows (DS39-04, DS36-15, XP38-02); Delay at Count 4 says below 5 (XG39-06, FV39-05) |
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
 | B-469 | P3 | The autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
 | B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |

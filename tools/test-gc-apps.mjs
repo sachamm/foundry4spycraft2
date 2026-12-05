@@ -3035,6 +3035,21 @@ test("incapacitated combatants cannot Ready, Delay or trigger a readied action",
   assert.equal(actorUnableToAct(actor), true);
 });
 
+test("Delay explains a spent action without implying the remaining half action is gone", async () => {
+  const { actingBlock } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("half-left", "npc", { defense: { total: 10 } });
+  const fight = makeCombat([["half-left-entry", actor, 20, false]]),
+    entry = fight.combatant;
+  entry.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+  assert.match(combat.delayUnavailable(entry), /1 half action is still left/);
+  assert.equal(actingBlock(fight).halfActions, "1 half action left");
+  entry.flags.spycraft2.actions.used = 2;
+  assert.match(combat.delayUnavailable(entry), /no actions left/);
+  entry.flags.spycraft2.actions.used = 0;
+  entry.initiative = 4;
+  assert.match(combat.delayUnavailable(entry), /At Count 4.*minimum Count is 5/);
+});
+
 test("attack entry points refuse an incapacitated actor before opening a dialog", async () => {
   const { ActorAttackRolls } = await import("../module/documents/actor/attack-rolls.mjs");
   const actor = new (ActorAttackRolls(class {}))();
