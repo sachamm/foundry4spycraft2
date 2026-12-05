@@ -70,10 +70,15 @@ export function incomingDefensePlan(system, options = {}) {
   const uncanny = uncannyDodgePlan(system),
     manual = system.conditionContext ?? {},
     collapse = system.attributeCollapse ?? attributeCollapsePlan(system);
+  const attackFlatFooted =
+    (typeof options.flatFootedAtAttack === "boolean" ? options.flatFootedAtAttack : manual.flatFooted) || flatFooted;
   const state = attributeDefensePlan({
     ...system,
     uncannyDodge: uncanny,
-    conditionContext: { ...manual, flatFooted: manual.flatFooted || flatFooted }
+    conditionContext: {
+      ...manual,
+      flatFooted: attackFlatFooted
+    }
   });
   const vulnerable = state.vulnerable || invisibleAttacker,
     dexterity = state.vulnerable
@@ -178,7 +183,7 @@ export function incomingDefensePlan(system, options = {}) {
     eyeOfStorm: ignoreDodge ? 0 : eyeOfStorm,
     vulnerable,
     helpless: state.helpless,
-    flatFooted: !!(manual.flatFooted || flatFooted) && !uncanny.cannotBeFlatFooted,
+    flatFooted: !!attackFlatFooted && !uncanny.cannotBeFlatFooted,
     flanked: whirling.flanked && !uncanny.cannotBeFlanked,
     blindedAttackerBonus: manual.blinded === true || manual.sleeping === true ? 2 : 0,
     helplessAttackerBonus: state.helpless && (withinMeleeRange || adjacent) ? 4 : 0,

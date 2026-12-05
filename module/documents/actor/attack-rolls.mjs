@@ -3,7 +3,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
-import { actorUnableToAct } from "../../rules/condition-context.mjs";
+import { actorUnableToAct, actorConditionContext } from "../../rules/condition-context.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
@@ -777,6 +777,7 @@ export const ActorAttackRolls = Base =>
       const targetRole = declaredTargetUuid
         ? targetRoleCriticalRules(globalThis.fromUuidSync?.(declaredTargetUuid)?.system)
         : null;
+      const defenseTarget = declaredTargetUuid ? globalThis.fromUuidSync?.(declaredTargetUuid) : null;
       // On a player's own turn the time the declared attack takes is checked before the roll, once the firing mode
       // and training are known: a full action with less left is refused, and the GC can allow it from the Console.
       if (!game.user?.isGM) {
@@ -874,6 +875,10 @@ export const ActorAttackRolls = Base =>
             feintBonus: feintBonusProof,
             combatStance: combatStanceProof(this.system, { ranged: atk.ranged }),
             targetActorUuid: declaredTargetUuid,
+            targetDefense:
+              defenseTarget?.type === "agent" && Number.isFinite(defenseTarget.system?.abilities?.dex?.mod)
+                ? { flatFooted: actorConditionContext(defenseTarget).flatFooted }
+                : null,
             targetRole,
             // The threat number before any villain role, so Resolve can re-read the role of the actual target.
             baseThreat: atk.threat,
