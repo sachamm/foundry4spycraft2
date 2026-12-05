@@ -3367,6 +3367,7 @@ test("Sharpshooter incoming preview exposes a ranged source and reachable cover/
     content = result;
     await render(page, 768);
     // The layout harness opens all disclosures; restore the result's initial fold for the keyboard check.
+    await expect(page.locator("b[data-tooltip]").first()).toHaveAccessibleDescription(/.+/);
     await page.locator(".sc2-defense-breakdown").evaluate(element => (element.open = false));
     await page.locator(".sc2-defense-breakdown > summary").focus();
     await page.keyboard.press("Enter");

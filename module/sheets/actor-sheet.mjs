@@ -2255,6 +2255,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.trailblazer = sys.coreClassIds?.includes("scout");
 
     // Training
+    context.skillForteSkillLabel = loc`Skill for this forte`;
+    context.skillForteFocusLabel = loc`Owned focus for this forte`;
+    context.skillForteLabel = loc`Forte specialization`;
+    context.contactGradeLabel = loc`Contact grade`;
     context.contactPickLabel = loc`Contact picks ${sys.contactPicks.used} / ${sys.contactPicks.available}`;
     context.wealthAllocationLabel = loc`Allocated ${sys.wealth.allocated} / ${sys.wealth.total}`;
     context.proficiencies = Object.entries(cfg.proficiencies).map(([k, p]) => ({
@@ -3045,7 +3049,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         const { promptItemChoice } = await import("../apps/item-choices.mjs");
         return promptItemChoice(this.actor.items.get(id));
       }
-      return this.actor.items.get(id)?.sheet.render({ force: true, focusField: field });
+      const { openItemEditor } = await import("../apps/item-choices.mjs");
+      return openItemEditor(this.actor.items.get(id), field);
     }
     if (focus && tab === "training" && Number(target.dataset.order) === 53) {
       const empty = [...this.element.querySelectorAll('[name^="contacts."][name$=".name"]')].find(
@@ -3207,8 +3212,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     browser._sc2OpenedAt = Date.now();
     return browser.render(true);
   }
-  static #onItemEdit(event, target) {
-    return this._item(target)?.sheet.render(true);
+  static async #onItemEdit(event, target) {
+    const { openItemEditor } = await import("../apps/item-choices.mjs");
+    return openItemEditor(this._item(target));
   }
   static async #onItemDelete(event, target) {
     const item = this._item(target);
@@ -3982,8 +3988,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   static #onRollDamage(event, target) {
     return this.actor.rollDamage(this._item(target), skipDialog(event) ? { quick: true } : {});
   }
-  static #onItemEdit(event, target) {
-    return this._item(target)?.sheet.render(true);
+  static async #onItemEdit(event, target) {
+    const { openItemEditor } = await import("../apps/item-choices.mjs");
+    return openItemEditor(this._item(target));
   }
   static #onItemDelete(event, target) {
     return removeSheetItem(this._item(target));

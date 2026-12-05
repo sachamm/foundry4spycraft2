@@ -190,7 +190,7 @@ test("Defense results name the participants, announce hit or miss, and fold an e
     assert.match(dialogs[0].content, /name="actorUuid" value="Actor.target"/);
     assert.match(html, new RegExp(`attack ${attackTotal}: ${outcome}`));
     assert.match(html, /<details class="sc2-defense-breakdown"><summary>/);
-    assert.match(html, /title="Sheet Defense \+15; Cover \+6"/);
+    assert.match(html, /aria-description="Sheet Defense \+15; Cover \+6"/);
     assert.match(html, /Sheet Defense \+15; Cover \+6 = 21/);
     assert.ok(html.indexOf(`attack ${attackTotal}:`) < html.indexOf("<details"));
   }
