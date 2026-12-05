@@ -4,6 +4,22 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Backlog closeout, 2026-12-05
+
+At Sacha's request to wrap up, completed implementation through PR 222 was merged.
+The backlog now reports 5,196 Node cases, 393 browser checks, 988 engine fixture
+checks and 13 pack checks, with native schemas and the other required checks.
+The native schema run covered 80 NPC template/package systems, 38 sample
+actor/companion systems, 20 native package replacement/restoration cases, 36
+RollTables and 638 TableResults.
+
+Empty December 2 comparison and council rounds 34–39 tables were removed. The
+implemented single-console Prep/Play/Wrap-up view choice was removed from open
+design follow-ups. Remaining implementation and architectural reviews were kept,
+with obsolete reopening/approval wording removed. Paid directed-check error
+penalties, spreading hazards and gadget housings remain unfinished under B-191.
+Physical tablet and spoken/Braille acceptance remain manual release checks.
+
 ## Directed teaching success benefits (B-191), 2026-12-05
 
 The GC Console's Directed check tool selects an owned agent, a named check and
