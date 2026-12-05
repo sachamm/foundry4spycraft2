@@ -9,6 +9,8 @@ import { combatExpertiseState, combatExpertisePlan } from "../module/rules/comba
 
 import { superiorCoverPlan, superiorCoverReviewPlan, superiorCoverState } from "../module/rules/superior-cover.mjs";
 
+import { snakeStrikeOpen, snakeStrikePlan } from "../module/rules/snake-strike.mjs";
+
 function fixture() {
   const system = {
     classLevels: { schemer: 9 },
@@ -285,4 +287,64 @@ test("cover review keeps the suspension identity and malformed cover still requi
   actor.system.superiorCover.reflexBonus = 99;
   assert.equal(superiorCoverState(actor.system).needsReview, true);
   assert.deepEqual(drainedTimedBenefitRows(actor), []);
+});
+
+test("Snake Strike suspension preserves spent-die history, targets and original round expiry", () => {
+  const combat = { id: "fight", started: true, round: 5 },
+    system = { activeFeatNames: ["Snake Strike"], bonusPoolCombats: { fight: combat } };
+  const record = {
+    ...snakeStrikePlan(system, combat, { targetUuid: "Actor.opponent", weaponId: "blade", feintWonConfirmed: true }),
+    id: "strike"
+  };
+  system.snakeStrikes = [record];
+  const actor = { system },
+    original = structuredClone(record),
+    query = { combatId: "fight", round: 5, weaponId: "blade", targetUuid: "Actor.opponent" };
+  system.activeFeatNames = [];
+  assert.equal(snakeStrikeOpen(system, query).id, "strike");
+  assert.equal(drainedTimedBenefitRows(actor)[0].key, "snakeStrike:strike");
+  assert.throws(() => drainedTimedBenefitsPlan(actor, { levels: 1 }, {}), /Choose whether/);
+  system.drainedBenefitPolicy = drainedTimedBenefitsPlan(actor, { levels: 1 }, { drainedBenefit0: "1" });
+  assert.equal(snakeStrikeOpen(system, query), null);
+  assert.equal(snakeStrikeOpen(system, { ...query, posted: [{ checkKind: "damage", snakeStrike: "strike" }] }), null);
+  assert.equal(drainedTimedBenefitRows(actor).length, 1);
+  system.drainedBenefitPolicy.levels = 0;
+  assert.equal(snakeStrikeOpen(system, query).id, "strike");
+  assert.equal(snakeStrikeOpen(system, { ...query, weaponId: "other" }), null);
+  assert.equal(snakeStrikeOpen(system, { ...query, targetUuid: "Actor.other" }), null);
+  assert.equal(snakeStrikeOpen(system, { ...query, posted: [{ checkKind: "damage", snakeStrike: "strike" }] }), null);
+  combat.round = 6;
+  assert.equal(snakeStrikeOpen(system, { ...query, round: 6 }), null);
+  assert.deepEqual(drainedTimedBenefitRows(actor), []);
+  assert.deepEqual(system.snakeStrikes, [original]);
+});
+
+test("Snake Strike review labels identify the original weapon and opponent, with independent choices", () => {
+  const originalResolver = globalThis.fromUuidSync;
+  try {
+    globalThis.fromUuidSync = uuid => ({ name: uuid === "Actor.first" ? "First opponent" : "Second opponent" });
+    const actor = {
+      items: new Map([["blade", { name: "Readied blade" }]]),
+      system: {
+        bonusPoolCombats: { fight: { started: true, round: 2 } },
+        snakeStrikes: [
+          { version: 1, id: "one", combatId: "fight", round: 2, weaponId: "blade", targetUuid: "Actor.first" },
+          { version: 1, id: "two", combatId: "fight", round: 2, weaponId: "blade", targetUuid: "Actor.second" }
+        ]
+      }
+    };
+    const rows = drainedTimedBenefitRows(actor);
+    assert.match(rows[0].label, /Readied blade against First opponent/);
+    assert.match(rows[1].label, /Second opponent/);
+    actor.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(
+      actor,
+      { levels: 2 },
+      { timedBenefitChoices: { "snakeStrike:one": 1, "snakeStrike:two": 0 } }
+    );
+    const query = { combatId: "fight", round: 2, weaponId: "blade" };
+    assert.equal(snakeStrikeOpen(actor.system, { ...query, targetUuid: "Actor.first" }), null);
+    assert.equal(snakeStrikeOpen(actor.system, { ...query, targetUuid: "Actor.second" }).id, "two");
+  } finally {
+    globalThis.fromUuidSync = originalResolver;
+  }
 });

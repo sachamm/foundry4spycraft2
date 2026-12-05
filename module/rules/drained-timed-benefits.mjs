@@ -10,6 +10,18 @@ import { loc } from "../i18n.mjs";
 
 const BONUS_SOURCES = new Set([...UNRESTRICTED_POOL_SOURCES, "favoredGear", "iKnowWhatDoing"]);
 
+function snakeStrikeLabel(actor, row, index) {
+  let target;
+  try {
+    target = globalThis.fromUuidSync?.(row.targetUuid);
+  } catch {
+    // A deleted opponent does not erase the accepted declaration's history.
+  }
+  const opponent = target?.name ?? loc`opponent ${index + 1}`,
+    weapon = actor.items?.get?.(row.weaponId)?.name ?? loc`drawn weapon`;
+  return loc`Snake Strike: ${weapon} against ${opponent}`;
+}
+
 /** Each family exposes its active benefit and original evidence, without changing its lifetime or payment. */
 export function drainedTimedBenefitRows(actor) {
   const system = actor.system ?? {},
@@ -80,6 +92,30 @@ export function drainedTimedBenefitRows(actor) {
       label: loc`Two-weapon final attacks`,
       data: structuredClone(system.twoWeaponStyle)
     });
+  for (const [index, row] of (Array.isArray(system.snakeStrikes) ? system.snakeStrikes : []).entries()) {
+    const combat = system.bonusPoolCombats?.[row?.combatId];
+    if (
+      row?.version !== 1 ||
+      typeof row.id !== "string" ||
+      !row.id ||
+      typeof row.weaponId !== "string" ||
+      !row.weaponId ||
+      typeof row.targetUuid !== "string" ||
+      !row.targetUuid ||
+      !Number.isSafeInteger(row.round) ||
+      row.round < 1 ||
+      !combat?.started ||
+      combat.round !== row.round
+    )
+      continue;
+    rows.push({
+      kind: "snakeStrike",
+      id: row.id,
+      key: `snakeStrike:${row.id}`,
+      label: snakeStrikeLabel(actor, row, index),
+      data: structuredClone(row)
+    });
+  }
   const epoch = period => String(system.usagePeriods?.[period] ?? "initial");
   for (const [id, pool] of Object.entries(system.bonusActionDice ?? {})) {
     if (
