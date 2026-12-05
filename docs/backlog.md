@@ -72,7 +72,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-447 | P2 | Roll the cover save inside the cover review dialog instead of sending the GC back to the card (DS37-01, XG35-04) |
 | B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
 | B-452 | P3 | The Gear step names no Caliber when it refuses a weapon; the item editor opens behind the sheet; a redrawn tooltip suppression can carry to the next row's identical control (NP37-01, NP37-02, D37-01, U37-02) |
 

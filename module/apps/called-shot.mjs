@@ -28,7 +28,7 @@ rollPipeline.register({
       return [
         {
           label: loc`Called Shot: Initiative Count −${called.countCost}`,
-          disabled: loc`Already recorded for this round.`,
+          disabled: loc`Already queued for this round.`,
           run: () => null
         }
       ];

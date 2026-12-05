@@ -15,6 +15,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { holdUntilValid } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
+import { refuse } from "../error-notices.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 
@@ -248,6 +249,52 @@ function coverRowNote(values, index) {
   return "";
 }
 
+/** Roll a declared contact's save against the frozen original damage, leaving penetration to the GC. */
+export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }) {
+  requireGC();
+  if (!Number.isSafeInteger(bonus) || !Number.isSafeInteger(dc) || dc < 1)
+    throw Error(loc`Enter a whole cover save bonus and a positive whole DC, including the agreed adjustments.`);
+  const valid = async () => {
+    const damage = checkOf(await fromUuid(row.damageUuid));
+    if (
+      !sameValues(checkOf(message).coverAwaiting, pending) ||
+      checkOf(message).coverInterception?.state === "complete" ||
+      row.index <= pending.basis.directHits ||
+      damage?.effectiveTotal !== row.originalDamage ||
+      damage.coverDamageFrozen !== pending.id ||
+      damage.damageApplicationStarted
+    )
+      throw Error(loc`The original damage or cover review changed. Reopen the review before rolling a save.`);
+  };
+  await valid();
+  const roll = await new Roll("1d20 + @bonus", { bonus }).evaluate();
+  await valid();
+  const summary = loc`Cover save ${roll.total} vs DC ${dc}: ${roll.total >= dc ? loc`passed` : loc`failed`}.`;
+  await roll.toMessage({
+    speaker: { alias: pending.criticalName || loc`Cover` },
+    flavor: esc(loc`Shot ${row.index}: ${summary}`),
+    ...(message.whisper?.length
+      ? { whisper: [...message.whisper] }
+      : message.blind
+        ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+        : {}),
+    flags: {
+      spycraft2: {
+        coverSaveFor: {
+          attackUuid: message.uuid,
+          damageUuid: row.damageUuid,
+          reviewId: pending.id,
+          shot: row.index,
+          bonus,
+          dc,
+          total: roll.total
+        }
+      }
+    }
+  });
+  return summary;
+}
+
 export async function reviewCoverSaves(message, attacker, { input } = {}) {
   requireGC();
   const pending = structuredClone(checkOf(message).coverAwaiting),
@@ -287,6 +334,37 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
       rejectClose: false,
       render: (event, dialog) => {
         const root = dialog?.element ?? event?.target;
+        for (const button of root?.querySelectorAll?.("button[data-cover-save]") ?? []) {
+          button.addEventListener("click", async () => {
+            if (button.disabled) return;
+            const index = Number(button.dataset.coverSave),
+              row = originals.find(row => row.index === index);
+            const bonus = root.querySelector(`[name="coverBonus${index}"]`),
+              dc = root.querySelector(`[name="coverDC${index}"]`);
+            const status = root.querySelector(`[data-cover-save-status="${index}"]`);
+            button.disabled = true;
+            try {
+              if (!bonus?.value?.trim() || !dc?.value?.trim())
+                throw Error(loc`Enter the cover save bonus and DC first.`);
+              const summary = await rollCoverSaveInReview(message, pending, row, {
+                bonus: Number(bonus.value),
+                dc: Number(dc.value)
+              });
+              if (status) status.textContent = summary;
+              const note = root.querySelector(`[name="note${index}"]`);
+              if (note) {
+                note.value = [note.value.trim(), summary].filter(Boolean).join("\n");
+                note.dispatchEvent(new Event("input", { bubbles: true }));
+              }
+              button.textContent = loc`Roll another contact save`;
+            } catch (error) {
+              if (status) status.textContent = error.message;
+              refuse(error.message);
+            } finally {
+              button.disabled = false;
+            }
+          });
+        }
         // A shot the cover stopped has nothing left: its amount is 0 and locked, and an amount typed for a
         // penetrating shot comes back if the outcome is switched back.
         for (const select of root?.querySelectorAll?.('select[name^="result"]') ?? []) {
@@ -334,11 +412,11 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
-          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${esc(saveLine(row))}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
+          return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${esc(saveLine(row))}</p><label>${loc`Cover save bonus (after adjustments)`} <input name="coverBonus${row.index}" type="number" step="1" value="${specialCover && Number.isSafeInteger(coverCharacter.system?.abilities?.con?.value) ? coverCharacter.system.abilities.con.value : ""}" /></label><label>${loc`Damage save DC (after DR and other adjustments)`} <input name="coverDC${row.index}" type="number" min="1" step="1" value="${damageSaveDC(row.originalDamage)}" /></label><button type="button" data-cover-save="${row.index}">${loc`Roll cover save`}</button><p role="status" data-cover-save-status="${row.index}"></p><p class="hint">${loc`Roll each contact in order, then choose the cover outcome and damage remaining. This save does not apply damage to the cover.`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
         })
         .join(
           ""
-        )}<label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the saves and each original damage card; no replacement damage was rolled.`}</label></div>`
+        )}<label><input name="confirmed" type="checkbox" /> ${loc`Saves and original damage reviewed; no replacement damage rolled.`}</label></div>`
     });
     if (!input) return null;
   }

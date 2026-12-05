@@ -123,7 +123,7 @@ export function flushPendingCountShifts(actor) {
         ) {
           await reserveCountReview(source, actor, request.data.amount, request.data.flag, request.data.label);
           state = "review";
-          reason = loc`Count change from round ${request.context.round} was not delivered. Use Review Count modifier on the original card to record its history and any current Count correction.`;
+          reason = loc`Undelivered Count change from round ${request.context.round}. Use Review Count modifier on the original card to review history or correct the current Count.`;
         }
         if (!reason) {
           const answer = await handleRelay({ action: "recordCountShift", data: request.data, userId: request.userId });

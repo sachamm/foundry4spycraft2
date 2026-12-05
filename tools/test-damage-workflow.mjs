@@ -1101,6 +1101,18 @@ test("the connected cover review freezes original burst damage, keeps direct sho
     damage.push(message);
   }
   shooter.flags.spycraft2 = { attackDamageHits: { [source.id]: ledger } };
+  const originalInput = foundry.applications.api.DialogV2.input;
+  foundry.applications.api.DialogV2.input = async options => {
+    assert.match(options.content, /Roll cover save/);
+    assert.match(options.content, /name="coverBonus3"/);
+    assert.match(options.content, /name="coverDC3"/);
+    return null;
+  };
+  try {
+    assert.equal(await reviewCoverSaves(source, shooter), null);
+  } finally {
+    foundry.applications.api.DialogV2.input = originalInput;
+  }
   await assert.rejects(
     () =>
       reviewCoverSaves(source, shooter, {
@@ -3963,5 +3975,41 @@ test("standard NPC electrical saves roll independent dice and preserve both dama
     assert.equal(actor.system.damageTrack.state, "active");
   } finally {
     Roll.prototype.evaluate = original;
+  }
+});
+
+test("a cover-review save uses its declared bonus and DC, posts the original shot identity, and refuses stale damage", async () => {
+  reset();
+  const { rollCoverSaveInReview } = await import("../module/apps/cover-interception.mjs");
+  const pending = { id: "inline-cover-review", basis: { directHits: 0 }, criticalName: "Stone wall" };
+  const source = card("inline-cover-source", { coverAwaiting: pending });
+  const damage = card("inline-cover-damage", { effectiveTotal: 12, coverDamageFrozen: pending.id });
+  const row = { index: 1, damageUuid: damage.uuid, originalDamage: 12 };
+  const NativeRoll = globalThis.Roll;
+  globalThis.Roll = class {
+    constructor(formula, data) {
+      this.formula = formula;
+      this.total = 7 + data.bonus;
+    }
+    async evaluate() {
+      return this;
+    }
+    async toMessage(data) {
+      return ChatMessage.create({ ...data, rolls: [this] });
+    }
+  };
+  try {
+    const before = structuredClone(damage.flags);
+    const summary = await rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 });
+    assert.match(summary, /Cover save 10 vs DC 16: failed/);
+    assert.equal(posted.at(-1).speaker.alias, "Stone wall");
+    assert.equal(posted.at(-1).flags.spycraft2.coverSaveFor.damageUuid, damage.uuid);
+    assert.deepEqual(damage.flags, before, "rolling the save does not apply damage or replace original dice");
+    await assert.rejects(rollCoverSaveInReview(source, pending, row, { bonus: NaN, dc: 16 }), /whole/);
+    damage.flags.spycraft2.effectiveTotal++;
+    await assert.rejects(rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 }), /changed/);
+    assert.equal(posted.length, 1);
+  } finally {
+    globalThis.Roll = NativeRoll;
   }
 });
