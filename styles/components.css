@@ -1,6 +1,12 @@
 /* Shared components. Text carries data; pictograms carry verbs.
  * Loaded after the base and dossier styles, and built on styles/tokens.css. */
 
+/* Keep transient notices below the creation track and the Console's turn bar. */
+#notifications {
+  top: auto;
+  bottom: var(--sc2-space-4);
+}
+
 .sc2-movement-label {
   color: var(--sc2-ink);
   background: var(--sc2-surface);

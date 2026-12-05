@@ -4,6 +4,7 @@
 .spycraft2-roll-options,
 .chat-message.sc2-card,
 .sc2-chat-dice,
+#notifications,
 [data-sc2-tooltip-scope] {
   /* Roles */
   --sc2-surface: #f2eee3;
