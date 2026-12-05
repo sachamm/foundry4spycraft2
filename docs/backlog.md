@@ -107,7 +107,6 @@ The completed audit results and native measurements are in [the archive](archive
 | --- | --- | --- |
 | GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
 | Token roots with `light-dark()`; `@layer` | C5, C7 | Invisible to users and fragile in mixed-theme setups. |
-| GM relay trusting a client-supplied user id | W2 | Nothing more can be done until core passes the sender to the query handler. |
 | Strict data-model schemas | W10 | A stricter schema can invalidate actors on load. Reopen with `migrateData`, one record at a time, on a copy of a live world. |
 | Removing the re-render after a usage-period reset | W16 | That render is what refreshes the counters. |
 | Roll dialogs as `.hbs` templates | HBS-05 part 3 | Rule modules assemble those dialogs field by field. |

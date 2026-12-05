@@ -10,10 +10,10 @@ import { deletionEntry } from "../rules/record-patch.mjs";
  * A module registers what it can do for a player with `registerRelay(action, { describe, run, concerns })` and calls
  * `askGC(action, data)`. For the GC himself `askGC` runs the action directly.
  *
- * Trust: the requesting user's id travels in the request, so it is a claim, not proof. A GC never sends a relay
- * request (askGC runs locally for any GC), so a request claiming to come from a GC is refused. `concerns` lists what
- * does not fit the card (the requester did not roll it, the amount was raised); any concern puts the request on an
- * Allow card even when the world applies requests without asking.
+ * Trust: Foundry supplies the querying User in the handler context. The payload's user id must match that sender;
+ * it never establishes identity. A GC runs askGC locally, so a GC sender is refused here. `concerns` lists what does
+ * not fit the card (the requester did not roll it, the amount was raised); any concern puts the request on an Allow
+ * card even when the world applies requests without asking.
  */
 import { readSetting } from "../settings.mjs";
 import { alreadyAppliedBatch, damageBatchLines } from "./damage-batch.mjs";
@@ -45,11 +45,15 @@ const autoApprove = () => {
 };
 
 /** The GC's side: check the request, ask if needed, do it. Always answers with { value } or { error }. */
-export async function handleRelay({ action, data, userId } = {}) {
+export async function handleRelay({ action, data, userId } = {}, { user: sender } = {}) {
   let card = null;
   try {
     const handler = actions.get(action),
-      user = game.users.get(userId);
+      user = sender?.id ? game.users.get(sender.id) : null;
+    if (!user || user.id !== userId)
+      throw new Error(
+        loc`The request's player does not match its sender. Send the request again from your own client.`
+      );
     if (!handler || !user) throw new Error(loc`The GC's client does not know this request.`);
     // A GC's own client never relays, so this claim is false.
     if (user.isGM) throw new Error(loc`A relayed request cannot come from a GC.`);

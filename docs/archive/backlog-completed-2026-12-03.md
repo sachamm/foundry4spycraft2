@@ -4,6 +4,21 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Relay sender authentication (W2), 2026-12-05
+
+Foundry 14 supplies the querying User in the handler's second argument. The relay
+now resolves that sender from the world's users and requires the payload's user id
+to match. Missing context, an unknown sender and another player's claimed identity
+are refused before handlers run. A GC sender remains refused because GC actions run
+locally.
+
+In the isolated Foundry 14.370 world, Player A queried the GC while claiming the
+GC's id; the context still identified Player A. With the fix installed, queries
+claiming the GC or another player were refused without marking the card, while the
+actual owner's query succeeded. Native cover and critical reviews still opened
+only after the GC pressed Review, returned focus on Cancel and left three action
+dice unchanged. Both client sessions reported no page errors.
+
 ## Reopened audits reviewed on 2026-12-05
 
 The parked findings were reopened at Sacha's request. These bounded reviews resolve
