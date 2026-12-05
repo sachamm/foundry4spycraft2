@@ -51,7 +51,8 @@ import {
   defenseBoostState,
   flatFootedDefense,
   enhanceAgentSheet,
-  buildCreationTrack
+  buildCreationTrack,
+  scrollWithin
 } from "./agent-ux.mjs";
 import { COMBAT_STANCES } from "../rules/combat-stance.mjs";
 import { manageThreadNeedle } from "../apps/thread-needle.mjs";
@@ -2968,8 +2969,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         field => !field.value.trim()
       );
       if (empty) {
-        empty.scrollIntoView({ block: "center" });
-        empty.focus();
+        scrollWithin(empty);
+        empty.focus({ preventScroll: true });
         return;
       }
       return SpycraftAgentSheet.#onAddRow.call(this, event, { dataset: { list: "contacts" } });
@@ -2982,8 +2983,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       );
       if (index >= 0) {
         const field = this.element.querySelector(`[name="skillFortes.${index}.${ownedFocus ? "forte" : "focus"}"]`);
-        field?.scrollIntoView({ block: "center" });
-        field?.focus();
+        if (field) scrollWithin(field);
+        field?.focus({ preventScroll: true });
         return;
       }
       this._focusNewRow = "skillFortes";

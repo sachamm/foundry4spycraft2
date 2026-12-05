@@ -385,7 +385,11 @@ export function pressNextStep(selector, { event } = {}) {
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   const pressAnnounced = () => {
     if (!announced) return false;
-    const button = newestChatButton(selector, card => card.dataset?.messageId === announced);
+    // A Defense this client already checked is not opened again, even when it is the card announced.
+    const button = newestChatButton(
+      selector,
+      card => card.dataset?.messageId === announced && !defenseChecked.has(card.dataset.messageId)
+    );
     if (button) {
       showPressed(button);
       button.click();

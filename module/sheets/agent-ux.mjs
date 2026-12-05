@@ -326,7 +326,7 @@ export function focusSetupTask(element, { tab, order, field: named, skillLevel }
   for (let parent = field.parentElement; parent && parent !== section; parent = parent.parentElement) {
     if (parent.tagName === "DETAILS") parent.open = true;
   }
-  field.scrollIntoView({ block: "center" });
+  scrollWithin(field);
   field.focus({ preventScroll: true });
   // A number already in the field is selected, so typing replaces it (a 1 typed before a 0 is not 10).
   if (field.tagName === "INPUT" && ["number", "text", ""].includes(field.type ?? "")) field.select?.();
@@ -681,4 +681,20 @@ export function pinCombatTools(element, context = {}, state = {}) {
     },
     true
   );
+}
+
+/**
+ * Bring a field to the middle of the pane that scrolls around it, and move nothing else: scrollIntoView would also
+ * scroll the window's own content, hiding the sheet's header and step tiles.
+ */
+export function scrollWithin(field) {
+  const view = field?.ownerDocument?.defaultView;
+  for (let node = field?.parentElement; node && node !== field.ownerDocument.body; node = node.parentElement) {
+    const overflow = view?.getComputedStyle?.(node)?.overflowY ?? "";
+    if (!/(auto|scroll)/.test(overflow) || node.scrollHeight <= node.clientHeight) continue;
+    const box = field.getBoundingClientRect(),
+      outer = node.getBoundingClientRect();
+    node.scrollTop += box.top - outer.top - (outer.height - box.height) / 2;
+    return;
+  }
 }

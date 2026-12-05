@@ -174,7 +174,7 @@ test("continuing setup enters Edit at the requested skill level and focuses the 
   await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.setupTask.call(sheet, null, {
     dataset: { tab: "skills", skillLevel: "4", order: "30" }
   });
-  assert.deepEqual(visits, [["skills", "primary"], "render", "reveal", "focus"]);
+  assert.deepEqual(visits, [["skills", "primary"], "render", "focus"]);
   assert.equal(sheet._open.todo, false);
 });
 
