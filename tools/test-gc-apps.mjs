@@ -2961,3 +2961,51 @@ test("after a reload, End turn reads this combatant's cards back to another comb
     game.user.targets = keepTargets;
   }
 });
+
+test("turn advance admits one in-flight call and releases the guard after rejection", async () => {
+  let release,
+    calls = 0;
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        calls++;
+        await new Promise((resolve, reject) => {
+          release = calls === 1 ? reject : resolve;
+        });
+        return this;
+      }
+    }
+  );
+  const fight = new Guarded();
+  const first = fight.nextTurn({ spycraft2Checked: true });
+  await fight.nextTurn({ spycraft2Checked: true });
+  assert.equal(calls, 1);
+  release(new Error("advance failed"));
+  await assert.rejects(first, /advance failed/);
+  const next = fight.nextTurn({ spycraft2Checked: true });
+  assert.equal(calls, 2);
+  release();
+  assert.equal(await next, fight);
+});
+
+test("a new unresolved attack or a changed step needs a fresh skip warning", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["warning-owner", guard, 15, false]]),
+    before = game.messages;
+  fight.id = "changed-waiting-step";
+  fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+  const card = id => ({ id, speaker: { actor: guard.id }, flags: { spycraft2: { checkKind: "attack" } } });
+  game.messages = [card("a")];
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    game.messages.push(card("b"));
+    assert.equal(nextTurnAllowed(fight), false, "card B cannot inherit card A's warning");
+    assert.equal(nextTurnAllowed(fight), true);
+    assert.equal(nextTurnAllowed(fight), false);
+    game.messages.at(-1).flags.spycraft2.successConfirmed = false;
+    assert.equal(nextTurnAllowed(fight), false, "a changed card needs a fresh answer");
+    assert.equal(nextTurnAllowed(fight), true);
+  } finally {
+    game.messages = before;
+  }
+});
