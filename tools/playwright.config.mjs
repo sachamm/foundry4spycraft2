@@ -14,6 +14,7 @@ export default defineConfig({
     "ui-tooltips.spec.mjs",
     "approval-header.spec.mjs",
     "relay-request-card.spec.mjs",
+    "conflict-choice.spec.mjs",
     "ui-lab.spec.mjs",
     "ux-improvements.spec.mjs",
     "readable-dialogs.spec.mjs",
