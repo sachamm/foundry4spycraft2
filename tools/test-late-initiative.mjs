@@ -101,3 +101,80 @@ test("a resume point with only skipped combatants after it ends the round", () =
     late: null
   });
 });
+
+test("a Count loss preserves crossed unacted turns and resumes below the acting character", async () => {
+  const { countLossTurns } = await import("../module/apps/gc/late-initiative.mjs");
+  const context = { acting: "a", still: ["b", "c", "d"] },
+    order = ["earlier", "b", "c", "a", "d"];
+  assert.deepEqual(countLossTurns(context, order), ["b", "c"]);
+  let late = null;
+  for (const id of countLossTurns(context, order)) late = lateEntry(late, { round: 1, id });
+  let step = lateTurnRedirect({ round: 1, turn: 3, nextTurn: 4, nextRound: 1, order, late });
+  assert.equal(order[step.turn], "b");
+  step = lateTurnRedirect({ round: 1, turn: step.turn, nextTurn: 2, nextRound: 1, order, late: step.late });
+  assert.equal(order[step.turn], "c");
+  step = lateTurnRedirect({ round: 1, turn: step.turn, nextTurn: 3, nextRound: 1, order, late: step.late });
+  assert.equal(order[step.turn], "d", "the acting character and earlier turns do not repeat");
+  assert.equal(step.late, null);
+  assert.deepEqual(countLossTurns(context, ["earlier", "a", "b", "c", "d"]), []);
+});
+
+test("Count-loss context reaches the lead GC as data and records durable owed turns", async () => {
+  const { installLateInitiative } = await import("../module/apps/gc/late-initiative.mjs");
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game, foundry: globalThis.foundry };
+  const hooks = new Map();
+  globalThis.Hooks = {
+    on(name, fn) {
+      if (!hooks.has(name)) hooks.set(name, []);
+      hooks.get(name).push(fn);
+    },
+    once() {}
+  };
+  globalThis.foundry = {
+    utils: {
+      setProperty(object, path, value) {
+        const keys = path.split(".");
+        for (const key of keys.slice(0, -1)) object = object[key] ??= {};
+        object[keys.at(-1)] = value;
+      }
+    }
+  };
+  globalThis.game = {
+    user: { id: "gc", isGM: true },
+    users: { activeGM: { id: "gc" } },
+    settings: { get: () => ({ skipDefeated: true }) }
+  };
+  try {
+    installLateInitiative();
+    const a = { id: "a", initiative: 20 },
+      b = { id: "b", initiative: 18 },
+      c = { id: "c", initiative: 10 };
+    const fight = {
+      started: true,
+      round: 1,
+      turn: 0,
+      combatant: a,
+      turns: [a, b, c],
+      flags: {},
+      async update(patch) {
+        this.flags.spycraft2 = { late: structuredClone(patch["flags.spycraft2.late"]) };
+      }
+    };
+    a.parent = fight;
+    const changed = { initiative: 16 };
+    hooks.get("preUpdateCombatant")[0](a, changed, {});
+    assert.deepEqual(changed.flags.spycraft2.countLossContext.still, ["b", "c"]);
+    fight.turns = [b, a, c];
+    fight.turn = 1;
+    a.initiative = 16;
+    await hooks.get("updateCombatant")[0](a, structuredClone(changed));
+    assert.deepEqual(fight.flags.spycraft2.late, { round: 1, ids: ["b"] });
+    await hooks.get("updateCombatant")[0](a, structuredClone(changed));
+    assert.deepEqual(fight.flags.spycraft2.late.ids, ["b"], "one debt per crossed turn");
+    const delay = { initiative: 12 };
+    hooks.get("preUpdateCombatant")[0](a, delay, { spycraft2HandOver: true });
+    assert.equal(delay.flags, undefined, "Delay retains its own handover");
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
