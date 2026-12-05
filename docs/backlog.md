@@ -61,7 +61,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 | --- | --- | --- |
 | B-441 | P2 | The attack preview does not name the range penalty; NPC firearm dialogs focus range before target, and a typed range beats the map (NP36-03, XG36-06) |
 | B-443 | P3 | Generated tooltips and descriptions repeat the label or run a select's options together; the movement distance is described as range (DS36-07, UX36-05, UX36-06) |
-| B-444 | P3 | Aim needs a token hover; give it a keyboard target list (UX36-03) |
 | B-445 | P3 | Resource locks log a SocketError for an existing lock id in the GM console during an ordinary apply (FV36-04) |
 | B-446 | P3 | Wording: "1 action dice" left in other notices; one naming rule for a character across notices, dialogs and cards; a plain-language flat-footed and DR line (FV35-05, NP35-05, NP36-05) |
 
