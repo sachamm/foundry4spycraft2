@@ -41,7 +41,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 | --- | --- | --- |
 | B-419 | P1 | A failed stress save applied on the acting character's own turn lowers its Count and re-sorts an un-acted combatant above the turn pointer, which then loses its turn; the save's line does not state the Count change (FV34-01) |
 | B-420 | P1 | A GC Resolve dialog opened before a player's shot struck cover can still settle it while the cover request waits; a stale Resolve can write threat range and target role before it refuses; two quick GC presses can answer one request twice (XG34-02, E34-01, G34-01) |
-| B-421 | P2 | Unconscious opponents are left off attack target lists, so a finishing shot is logged as unrecorded; list them after standing opponents, marked (XG34-04) |
 | B-422 | P2 | After declining a threat or critical miss, the card shortcut reopens the activate dialog and the card shows Working; the mob dialog's move-past box does not move the turn (XG31-01, XG34-06, XG34-05) |
 | B-423 | P2 | After Ready to play the sheet stays in edit mode and hides the turn strip; the approval step does not send its request or confirm it; Wealth entries lose scroll and focus on Tab (NP34-01, NP34-02, NP34-03, UX34-05) |
 | B-424 | P2 | Focus lands on chat cards off screen after Resolve, the cover review and closing dialogs; browsers reopened behind the sheet keep the keyboard; Escape in an item sheet field does nothing (UX32-05, UX24-02, XP34-12, UX34-03) |

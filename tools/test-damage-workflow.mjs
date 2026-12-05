@@ -3575,7 +3575,7 @@ test("the grapple's Undo note does not take in changes made while the benefit di
   assert.ok(!note || !JSON.stringify(note.entries).includes('"vitality"'), "the vitality loss is not on the note");
 });
 
-test("ordinary target suggestions omit down and defeated characters, retaining deliberately selected targets", async () => {
+test("attack targets list living down opponents after standing opponents, retaining deliberate selections", async () => {
   const { targetChoices } = await import("../module/apps/damage-application.mjs");
   const { attackCharacterTargetChoices, observedAttackTargetChoices } =
     await import("../module/apps/character-target.mjs");
@@ -3591,8 +3591,9 @@ test("ordinary target suggestions omit down and defeated characters, retaining d
   const uuids = rows => rows.map(a => a.uuid);
   try {
     assert.deepEqual(uuids(targetChoices().actors), [up.uuid]);
-    assert.deepEqual(uuids(attackCharacterTargetChoices()), [up.uuid]);
-    assert.deepEqual(uuids(observedAttackTargetChoices()), [up.uuid]);
+    assert.deepEqual(uuids(attackCharacterTargetChoices()), [up.uuid, down.uuid]);
+    assert.deepEqual(uuids(observedAttackTargetChoices()), [up.uuid, down.uuid]);
+    assert.match(observedAttackTargetChoices().at(-1).name, /Down.*\(down\)/);
     game.user.targets = [{ actor: down }];
     assert.ok(uuids(targetChoices().actors).includes(down.uuid));
     assert.ok(uuids(attackCharacterTargetChoices()).includes(down.uuid));
