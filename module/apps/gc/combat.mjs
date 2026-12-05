@@ -4,6 +4,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
+import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
@@ -1153,6 +1154,24 @@ export async function keepActingTurn(combat, { handOver = false, handOverTurn = 
     let next = combat.turns?.[handOverTurn] ?? null;
     if (skipsDefeated())
       for (let at = handOverTurn; next && next.id !== delayer && next.isDefeated;) next = combat.turns?.[++at] ?? null;
+    // A turn owed to a late roller comes before whoever now stands in the delayer's old place, as at any turn's end.
+    const order = (combat.turns ?? []).map(entry => entry.id);
+    const owed =
+      next && next.id !== delayer && combat.flags?.spycraft2?.late?.current !== delayer
+        ? lateTurnRedirect({
+            round: combat.round,
+            turn: order.indexOf(delayer),
+            nextTurn: order.indexOf(next.id),
+            nextRound: combat.round,
+            order,
+            late: combat.flags?.spycraft2?.late ?? null,
+            skip: skippedIds(combat)
+          })
+        : null;
+    if (owed && !owed.round && combat.turns?.[owed.turn] && owed.turn !== order.indexOf(next.id)) {
+      next = combat.turns[owed.turn];
+      await combat.update({ "flags.spycraft2.late": owed.late ?? null });
+    }
     // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
     if (next && next.id === delayer) {
       if (combat.combatant?.id !== delayer)
@@ -1625,6 +1644,15 @@ export async function delayCombatant(combatant, counts = null) {
       return refuse(why || loc`${combatantName(combatant)} cannot Delay any lower this round.`);
     }
     const reachable = later.filter(other => other.initiative > floor);
+    // Late rollers still owed a turn this round take it before anyone after this character.
+    const lateRecord = combatant.parent?.flags?.spycraft2?.late;
+    const owedNames =
+      lateRecord?.round === combatant.parent?.round
+        ? (lateRecord.ids ?? [])
+            .map(id => turns.find(other => other.id === id))
+            .filter(other => other && other.id !== combatant.id && !other.isDefeated)
+            .map(other => combatantName(other))
+        : [];
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
@@ -1637,6 +1665,8 @@ export async function delayCombatant(combatant, counts = null) {
             reachable.length
               ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
               : ""
+          }${
+            owedNames.length ? `<p class="hint">${esc(loc`Owed a late turn first: ${owedNames.join(", ")}.`)}</p>` : ""
           }`
         )
       ],
