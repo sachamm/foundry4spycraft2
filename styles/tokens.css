@@ -62,6 +62,7 @@
 
   --sc2-radius: 2px;
   --sc2-control: 36px;
+  --sc2-control-touch: 44px;
   /* In-row controls of a dense table (guide 5.5), and the hair spacing between them. */
   --sc2-control-compact: 28px;
   --sc2-space-hair: 2px;
