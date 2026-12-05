@@ -12,6 +12,22 @@ import {
 import { COMBAT_STANCES } from "../module/rules/combat-stance.mjs";
 import { systemDialog } from "../module/apps/dialog-theme.mjs";
 
+test("an ongoing Intense Stance keeps its status group after qualification is lost, then disappears on expiry", () => {
+  for (const state of [
+    { holding: true, bonus: 0 },
+    { holding: false, bonus: 2 },
+    { holding: false, bonus: 0, suspended: true }
+  ]) {
+    const tools = combatToolVisibility({ activeFeatNames: [], intenseStanceState: state });
+    assert.equal(tools.styles, true);
+    assert.equal(tools.intense, false);
+  }
+  assert.equal(
+    combatToolVisibility({ intenseStance: { version: 1 }, intenseStanceState: { holding: false, bonus: 0 } }).styles,
+    false
+  );
+});
+
 test("the dialog skin preserves caller options, callbacks, cancellation and rejected operations", async () => {
   const previous = globalThis.foundry,
     render = () => {},

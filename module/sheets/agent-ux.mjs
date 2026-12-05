@@ -219,7 +219,15 @@ export function combatToolVisibility(system = {}, stances = {}, { showAll = fals
   };
   // The GC can reveal every shortcut, for example to settle a record left by a feat the character has lost.
   if (showAll) for (const key of Object.keys(tools)) tools[key] = true;
-  return { ...tools, styles: tools.stance || tools.movement || tools.darting || tools.twoWeapon };
+  return {
+    ...tools,
+    styles:
+      tools.stance ||
+      tools.movement ||
+      tools.darting ||
+      tools.twoWeapon ||
+      !!(system.intenseStanceState?.holding || system.intenseStanceState?.bonus || system.intenseStanceState?.suspended)
+  };
 }
 
 /** Reveal the actual build field, including any collapsed ancestors, after navigation. */

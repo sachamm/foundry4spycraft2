@@ -1,12 +1,26 @@
 /** Combat Expertise p.172; full-round duration p.346. */
 import { validOwnCountClock as validClock, ownCountDurationActive } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+export const expertiseBenefitId = record => `${record?.combatId}:${record?.combatantId}:${record?.startRound}`;
 export function combatExpertiseState(system) {
   const r = system.combatExpertise,
     c = system.expertiseCombatContext;
   if (!ownCountDurationActive(r, c) || !Number.isSafeInteger(r.penalty) || r.penalty < 1 || r.penalty > 6)
     return { active: false, penalty: 0, dodgeBonus: 0 };
-  return { active: true, penalty: r.penalty, dodgeBonus: r.penalty, dueRound: r.dueRound };
+  const suspended = drainedTimedBenefitSuppressed(system, "combatExpertise", expertiseBenefitId(r));
+  return {
+    active: true,
+    penalty: r.penalty,
+    dodgeBonus: suspended ? 0 : r.penalty,
+    dueRound: r.dueRound,
+    ...(suspended
+      ? {
+          suspended: true,
+          suspensionLabel: loc`Combat Expertise: Defense bonus suspended while Drained. The original −${r.penalty} attack/skill penalty remains.`
+        }
+      : {})
+  };
 }
 export function combatExpertisePlan(system, combat, { penalty, confirmed = false } = {}) {
   if (!system.activeFeatNames?.includes("Combat Expertise"))
