@@ -170,7 +170,7 @@ export async function reviewAttackTurn(actor, options = {}) {
   if (JSON.stringify(options.offTurnReview) === JSON.stringify(context)) return options;
   const allowed = await systemDialog.confirm({
     window: { title: loc`Attack outside your turn?` },
-    content: `<p>${loc`This is not ${esc(actor.name)}'s turn or a triggered readied action. Continue only if the GC has allowed this attack. It will roll and spend ammunition, and the card will record this exception.`}</p>`,
+    content: `<p>${loc`This is not ${esc(actor.name)}'s turn or a triggered readied action. Continue only with GC permission.`}</p><p>${loc`This attack rolls and spends ammunition. Its card will show that it was outside your turn.`}</p>`,
     yes: { label: loc`GC allowed this attack` },
     no: { label: loc`Cancel` },
     defaultYes: false,
