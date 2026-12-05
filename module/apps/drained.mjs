@@ -12,6 +12,8 @@ import {
   drainedRestorationReview
 } from "../rules/drained.mjs";
 import { npcDrainedBuildSignature } from "../rules/npc-drained.mjs";
+import { drainedEffectRows, drainedEffectsPlan } from "../rules/drained-effects.mjs";
+import { drainedEffectFields } from "./drained-effects.mjs";
 import { rollNpcSkill } from "./gc/npc-play.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { sameValues } from "../rules/equal.mjs";
@@ -31,12 +33,13 @@ function requireGC(actor, recovery = false) {
 }
 const proof = actor => ({
   record: structuredClone(recordOf(actor)),
+  effects: drainedEffectRows(actor),
   signature:
     actor.type === "npc" ? npcDrainedBuildSignature(actor) : drainedBuildSignature(actor.system, itemsOf(actor))
 });
 function unchanged(actor, expected) {
   if (!sameValues(proof(actor), expected))
-    throw Error(loc`The owned build or Drained history changed. Reopen the review.`);
+    throw Error(loc`The build, effects or Drained history changed. Reopen the review.`);
 }
 function narrowSnapshot(actor) {
   const value = snapshot(actor);
@@ -77,13 +80,15 @@ async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, re
       { note: loc`Apply ${levels} ${countNoun(levels, loc`level`, loc`levels`)}, stopping at Career Level 1.` }
     );
   fields.push({
-    note: loc`Retain only choices actually acquired by Career Level ${effectiveLevel}. Resolve unknown history with the GC; do not select later benefits. The complete owned build stays saved.`
+    note: loc`Keep only choices acquired by Career Level ${effectiveLevel}. The GC resolves uncertain acquisition history; the original build stays saved.`
   });
   rows.forEach((row, index) => {
     if (row.later) fields.push({ note: loc`${row.label}: suspended with a later level.` });
     else
       fields.push({ check: `keep${index}`, label: row.label, checked: selection?.retained.includes(row.id) ?? false });
   });
+  const lostLevels = actor.system.progression.length - effectiveLevel;
+  fields.push(...drainedEffectFields(actor, lostLevels));
   for (const [key, label] of [
     ["lifestyle", loc`Retained Lifestyle allocation`],
     ["possessions", loc`Retained Possessions allocation`],
@@ -103,14 +108,22 @@ async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, re
     {
       check: "confirmed",
       agreed: true,
-      label: loc`The GC verified these retained options and separately resolved item effects, existing timed benefits and other character options affected by the lost levels`
+      label: loc`The GC verified retained choices and resolved other affected benefits`
     }
   );
   const input = await formDialog({
     title: review ? loc`GC: review Drained build` : loc`GC: apply Drained`,
     ok: review ? loc`Save retained build` : loc`Apply Drained`,
-    intro: loc`Drained temporarily forfeits the newest career levels and their benefits (pp.340–341). This changes prepared totals, not the original advancement record. Equipment and current money are not removed.`,
-    fields
+    intro: loc`Drained suspends the newest career levels (pp.340–341). The original build, equipment and current money remain saved.`,
+    fields,
+    validate: values => {
+      try {
+        drainedEffectsPlan(actor, { levels: lostLevels }, values);
+        return null;
+      } catch (error) {
+        return error.message;
+      }
+    }
   });
   return (
     input && {
@@ -140,7 +153,7 @@ export async function applyDrained(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, record, loc`Drained: ${characterName(actor)}`);
+    return write(actor, drainedEffectsPlan(actor, record, input), loc`Drained: ${characterName(actor)}`);
   });
 }
 export async function reviewDrainedBuild(actor, options = {}) {
@@ -192,7 +205,7 @@ export async function reviewDrainedBuild(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, next, loc`Drained build review: ${characterName(actor)}`);
+    return write(actor, drainedEffectsPlan(actor, next, input), loc`Drained build review: ${characterName(actor)}`);
   });
 }
 function recoveryMessage(actor, recovery) {

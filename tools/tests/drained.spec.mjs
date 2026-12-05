@@ -1,8 +1,51 @@
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
 import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { uiModuleUrl } from "../lib/ui-test-module.mjs";
+import { drainedEffectFields } from "../../module/apps/drained-effects.mjs";
+import { optionsMarkup } from "../../module/apps/dialog-kit.mjs";
 const css = systemCss(),
   environment = createEnvironment();
+
+for (const theme of ["light", "dark"])
+  test(`Drained effect choices identify the item and preserve corrections in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const actor = {
+      flags: {},
+      allApplicableEffects: () => [
+        { uuid: "Actor.test.ActiveEffect.first", name: "Heightened awareness", changes: [{}], toObject: () => ({}) },
+        {
+          uuid: "Actor.test.Item.kit.ActiveEffect.second",
+          name: "Enhanced protection",
+          parent: { documentName: "Item", name: "Field kit" },
+          changes: [{}],
+          toObject: () => ({})
+        }
+      ]
+    };
+    const content = optionsMarkup({ fields: drainedEffectFields(actor, 2) });
+    await page.setContent(
+      `<style>${css}.application{position:fixed;left:100px;top:40px;width:560px;display:flex;flex-direction:column}.window-content{padding:12px}.standard-form{display:flex;flex-direction:column}</style><dialog open class="application spycraft2 sc2-dialog theme-${theme}"><header class="window-header">Apply Drained</header><div class="window-content"><form class="standard-form"><div class="dialog-content">${content}</div><footer class="form-footer"><button type="button" data-action="ok">Apply Drained</button><button type="button" data-action="cancel">Cancel</button></footer></form></div></dialog>`
+    );
+    await page.evaluate(async url => {
+      const { holdUntilValid } = await import(url);
+      holdUntilValid(document.querySelector("dialog"), values =>
+        values.drainedEffect0 && values.drainedEffect1 ? null : "Choose a treatment for both effects."
+      );
+    }, uiModuleUrl("module/apps/hold-until-valid.mjs"));
+    const first = page.getByRole("combobox", { name: "Heightened awareness" }),
+      second = page.getByRole("combobox", { name: "Field kit: Enhanced protection" });
+    await first.selectOption("1");
+    await page.getByRole("button", { name: "Apply Drained", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("Choose a treatment for both effects.");
+    await expect(first).toHaveValue("1");
+    await second.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowDown");
+    await expect(second).toHaveValue("0");
+    await expect(page.getByRole("button", { name: "Apply Drained", exact: true })).toBeInViewport();
+    expect(await page.locator("dialog").evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  });
 
 for (const theme of ["light", "dark"])
   test(`NPC condition tools and pinned health remain usable in a narrow ${theme} sheet`, async ({ page }) => {

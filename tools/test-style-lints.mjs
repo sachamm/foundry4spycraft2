@@ -60,7 +60,7 @@ const RATCHET = {
   'the internal word "receipt"': [/receipt/i, 132],
   'the internal word "recorded"': [/\brecorded\b/i, 454],
   "the first person": [/^I |I am/, 89],
-  "more than 160 characters": [/^.{161,}$/s, 398],
+  "more than 160 characters": [/^.{161,}$/s, 395],
   "more than 300 characters": [/^.{301,}$/s, 49]
 };
 for (const [name, [pattern, cap]] of Object.entries(RATCHET))

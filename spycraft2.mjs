@@ -83,6 +83,7 @@ import * as gcTables from "./module/apps/gc/tables.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
+import { drainedActiveEffectClass } from "./module/rules/drained-effects.mjs";
 import { SpycraftAgentSheet, SpycraftNpcSheet } from "./module/sheets/actor-sheet.mjs";
 import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
 import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
@@ -290,6 +291,7 @@ Hooks.once("init", () => {
   installFuriousStanceHooks();
   CONFIG.Actor.documentClass = SpycraftActor;
   CONFIG.Item.documentClass = SpycraftItem;
+  CONFIG.ActiveEffect.documentClass = drainedActiveEffectClass(CONFIG.ActiveEffect.documentClass);
   Object.assign(CONFIG.Actor.dataModels, dataModels.actor);
   Object.assign(CONFIG.Item.dataModels, dataModels.item);
   CONFIG.Actor.trackableAttributes = {
