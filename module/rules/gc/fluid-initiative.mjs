@@ -89,7 +89,11 @@ export function thresholds(value) {
 export function delay(countNow, steps, { initiativeBonus = 0, usedThisRound = 0 } = {}) {
   if (!count(steps) || steps < 1) throw new Error(loc`Enter how many Counts to delay.`);
   const limit = Math.max(0, initiativeBonus + 10 - usedThisRound);
-  if (steps > limit) throw new Error(loc`Only ${limit} more Delay action(s) are available this round.`);
+  if (steps > limit) throw new Error(loc`Delay can lower your Count by ${limit} more this round.`);
+  if (countNow <= F.delayFloor)
+    throw new Error(
+      loc`At Count ${countNow}, Delay is unavailable: its minimum Count is ${F.delayFloor}. Choose another action.`
+    );
   if (countNow - steps < F.delayFloor) throw new Error(loc`Delay cannot lower the Count below ${F.delayFloor}.`);
   return { count: countNow - steps, used: usedThisRound + steps };
 }

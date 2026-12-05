@@ -61,6 +61,7 @@ import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
+import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
@@ -116,7 +117,15 @@ export async function confirmInitiativeBeforeStart(combat) {
     content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
     rejectClose: false,
     buttons: [
-      ...(npcs.length ? [{ action: "roll", label: loc`Roll for NPCs and remind players`, default: true }] : []),
+      ...(npcs.length
+        ? [
+            {
+              action: "roll",
+              label: npcs.length === 1 ? loc`Roll 1 NPC` : loc`Roll ${npcs.length} NPCs`,
+              default: true
+            }
+          ]
+        : []),
       { action: "remind", label: loc`Remind players`, default: !npcs.length },
       { action: "begin", label: loc`Begin anyway` }
     ]
@@ -126,16 +135,71 @@ export async function confirmInitiativeBeforeStart(combat) {
   if (choice === "roll" && npcs.length) await combat.rollInitiative(npcs.map(c => c.id));
   missing = unrolledCombatants(combat).filter(c => c.hasPlayerOwner);
   if (missing.length) {
-    const owners = [...new Set(missing.flatMap(c => c.players?.map(user => user.id) ?? []))];
-    await ChatMessage.create({
-      content: `<p>${loc`Roll Initiative before the fight begins: ${missing.map(c => esc(c.name)).join(", ")}.`}</p>`,
-      whisper: owners
-    });
+    for (const entry of missing) {
+      const owners = entry.players?.map(user => user.id) ?? [];
+      if (!owners.length) continue;
+      await ChatMessage.create({
+        content: `<p>${loc`Roll Initiative before the fight begins: ${esc(entry.name)}.`}</p>`,
+        whisper: owners,
+        ...(entry.actor?.uuid
+          ? {
+              flags: {
+                spycraft2: {
+                  actorUuid: entry.actor.uuid,
+                  checkKind: "note",
+                  initiativeReminder: { combatUuid: combat.uuid, combatantId: entry.id }
+                }
+              }
+            }
+          : {})
+      });
+    }
     ui.notifications.info(loc`Players reminded. Begin combat again once everyone has rolled.`);
     return false;
   }
   return true;
 }
+
+rollPipeline.register({
+  id: "initiativeReminder",
+  kinds: ["note"],
+  order: 9800,
+  chatControls({ check, actor, message }) {
+    const reminder = check.initiativeReminder;
+    if (!reminder || !actor?.isOwner) return null;
+    const combat = [...(globalThis.game?.combats ?? [])].find(c => c.uuid === reminder.combatUuid);
+    const entry = [...(combat?.combatants ?? [])].find(
+      c => c.id === reminder.combatantId && c.actor?.uuid === actor.uuid
+    );
+    if (!entry?.isOwner || entry.isDefeated) return null;
+    if (Number.isFinite(entry.initiative))
+      return [
+        {
+          label: loc`Initiative Count ${entry.initiative}`,
+          disabled: loc`Initiative is already rolled.`,
+          run: () => null
+        }
+      ];
+    return [
+      {
+        label: loc`Roll Initiative`,
+        placement: "card",
+        emphasis: "primary",
+        run: () =>
+          queueInitiative(async () => {
+            const current = [...(combat.combatants ?? [])].find(c => c.id === entry.id && c.actor?.uuid === actor.uuid);
+            if (![...(globalThis.game?.combats ?? [])].includes(combat))
+              return refuse(loc`The original combat is no longer available. Review the tracker.`);
+            if (!current?.isOwner || current.isDefeated || Number.isFinite(current.initiative))
+              return refuse(loc`This Initiative is already rolled or the combatant changed. Review the tracker.`);
+            await combat.rollInitiative([current.id]);
+            globalThis.ui?.chat?.updateMessage?.(message);
+            return true;
+          })
+      }
+    ];
+  }
+});
 
 /** The Count a combatant acts on this round: the joint action's while one covers the round, else their own. */
 export function jointCount(combatant, round) {
@@ -1515,6 +1579,13 @@ export function installFluidInitiativeHooks() {
     }
   });
   Hooks.on("updateCombatant", (combatant, changed, options) => {
+    if (Object.hasOwn(changed ?? {}, "initiative"))
+      for (const message of game.messages ?? [])
+        if (
+          message.flags?.spycraft2?.initiativeReminder?.combatantId === combatant.id &&
+          message.flags.spycraft2.initiativeReminder.combatUuid === combatant.parent?.uuid
+        )
+          globalThis.ui?.chat?.updateMessage?.(message);
     // The sheet's half-action pips read the same record as the tracker's menu.
     if (changed.flags?.spycraft2?.actions && combatant.actor?.sheet?.rendered) combatant.actor.sheet.render();
     if (!isLeadGM()) return;
@@ -1529,6 +1600,11 @@ export function installFluidInitiativeHooks() {
   // Beside each name: what is left of the acting combatant's turn, and the states that change how it is attacked.
   Hooks.on("renderCombatTracker", (_app, html) => {
     const root = html instanceof HTMLElement ? html : html?.[0];
+    const start = root?.querySelector?.('[data-action="startCombat"]');
+    if (start) {
+      (start.querySelector?.("span") ?? start).textContent = loc`Begin combat`;
+      start.setAttribute("aria-label", loc`Begin combat`);
+    }
     const combat = game.combat;
     for (const combatant of combat?.combatants ?? []) {
       const row = root?.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
@@ -1617,14 +1693,22 @@ function actionUnavailable(combatant) {
     : "";
 }
 
+const delayAfterAction = combatant => {
+  if (combatant.parent?.combatant?.id !== combatant.id)
+    return loc`${combatantName(combatant)}'s turn has passed this round. Use Fluid initiative event to correct its Count.`;
+  const left = halfActionsLeft(combatant);
+  return left === 1
+    ? loc`${combatantName(combatant)} has spent an action and cannot Delay; 1 half action is still left.`
+    : loc`${combatantName(combatant)} has no actions left this turn. Use Fluid initiative event to correct its Count.`;
+};
+
 /** Why this combatant cannot Delay at all right now, or "": shown on the Console's Delay button before a press. */
 export function delayUnavailable(combatant) {
   if (!combatant) return "";
   if (actionUnavailable(combatant)) return actionUnavailable(combatant);
   try {
     if (onOwedTurn(combatant)) return owedTurnNoDelay(combatant);
-    if (hasActed(combatant))
-      return loc`${combatantName(combatant)} has already acted this round. To move its Count anyway, use Fluid initiative event.`;
+    if (hasActed(combatant)) return delayAfterAction(combatant);
     const now = combatant.initiative ?? 0;
     for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
       if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return "";
@@ -1642,10 +1726,7 @@ export async function delayCombatant(combatant, counts = null) {
   if (!combatant) return null;
   if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
   // Delay is chosen on a character's own turn, or before it: after it, a lower Count would be a second turn.
-  if (hasActed(combatant))
-    return refuse(
-      loc`${combatantName(combatant)} has already acted this round. To move its Count anyway, use Fluid initiative event.`
-    );
+  if (hasActed(combatant)) return refuse(delayAfterAction(combatant));
   // An owed late turn is already out of order: a lower Count would hand the turn to those who have acted.
   if (onOwedTurn(combatant)) return refuse(owedTurnNoDelay(combatant));
   let times = counts;
