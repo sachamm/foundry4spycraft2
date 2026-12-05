@@ -127,7 +127,14 @@ export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [],
       .map(line => `<p>${line}</p>`)
       .join("")}</div>`,
     ...(rolls.length ? { rolls } : {}),
-    ...(pendingSave ? { flags: { spycraft2: { actorUuid: actor.uuid, checkKind: "note", pendingSave } } } : {})
+    flags: {
+      spycraft2: {
+        actorUuid: actor.uuid,
+        checkKind: "note",
+        damageReport: reportText(lines),
+        ...(pendingSave ? { pendingSave } : {})
+      }
+    }
   });
 
 const post = postDamageReport;

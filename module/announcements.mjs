@@ -1,4 +1,5 @@
 import { loc } from "./i18n.mjs";
+import { appliedDamageEntries, reportText } from "./rules/damage-application.mjs";
 
 const heard = new Set(),
   queued = [];
@@ -51,8 +52,16 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
     }
   };
   const actor = resolve(check.actorUuid),
-    target = resolve(check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid);
-  const audience = user.isGM || message.isAuthor || owned(actor, user) || owned(target, user);
+    target = resolve(
+      check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid || check.sourceAttack?.targetUuid
+    ),
+    applied = appliedDamageEntries(check);
+  const audience =
+    user.isGM ||
+    message.isAuthor ||
+    owned(actor, user) ||
+    owned(target, user) ||
+    applied.some(entry => owned(resolve(entry.targetUuid), user));
   if (!audience) return [];
   const name = actor?.isOwner || actor?.visible ? actor.name : message.speaker?.alias || loc`Unknown attacker`;
   const result = [],
@@ -83,6 +92,47 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
   }
   if (check.checkKind === "damage" && Number.isFinite(check.effectiveTotal))
     result.push({ key: `${id}:damage:${check.effectiveTotal}`, text: loc`${name}, damage ${check.effectiveTotal}.` });
+  if (
+    check.checkKind === "damage" &&
+    !check.resolved &&
+    !check.superseded &&
+    Number.isFinite(check.effectiveTotal) &&
+    target &&
+    owned(target, user) &&
+    !applied.some(entry => entry.targetUuid === target.uuid)
+  )
+    result.push({
+      key: `${id}:damageWaiting:${target.uuid}:${check.effectiveTotal}`,
+      text: loc`${target.name}: ${check.effectiveTotal} damage before damage reduction is waiting to be applied.`,
+      notify: true
+    });
+  for (const [index, entry] of applied.entries()) {
+    if (!user.isGM && !owned(resolve(entry.targetUuid), user) && !message.isAuthor && !owned(actor, user)) continue;
+    for (const [lineIndex, text] of reportText(entry.report).entries())
+      result.push({ key: `${id}:damageApplied:${index}:${lineIndex}:${text}`, text });
+  }
+  if (check.damageReport && (user.isGM || owned(actor, user)))
+    for (const [index, text] of reportText(check.damageReport).entries())
+      result.push({ key: `${id}:damageReport:${index}:${text}`, text });
+  if (
+    check.pendingSave &&
+    !check.pendingSave.rolled &&
+    Number.isFinite(check.pendingSave.dc) &&
+    (user.isGM || owned(actor, user))
+  )
+    result.push({
+      key: `${id}:saveDue:${check.pendingSave.saveKey}:${check.pendingSave.dc}`,
+      text: loc`${actor?.name ?? loc`The target`}: ${{ fort: loc`Fortitude`, ref: loc`Reflex`, will: loc`Will` }[check.pendingSave.saveKey] ?? loc`Required`} save DC ${check.pendingSave.dc} is due. Use Roll save on this result card.`,
+      notify: true
+    });
+  const cover = check.coverInterception?.record;
+  const stopped = cover?.rows?.filter(row => row.result === "held").length ?? 0;
+  if (stopped)
+    result.push({
+      key: `${id}:coverHeld:${cover.id}:${stopped}`,
+      text: loc`Cover stopped ${stopped} shot${stopped === 1 ? "" : "s"} aimed at ${target?.isOwner || target?.visible ? target.name : loc`the target`}.`,
+      notify: true
+    });
   if (user.isGM && check.incomingDefense?.targetUuid && Number.isSafeInteger(check.incomingDefense.total))
     result.push({
       key: `${id}:defense:${JSON.stringify(check.incomingDefense)}`,
@@ -93,7 +143,10 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
 
 export function installAnnouncements() {
   const readMessage = message => {
-    for (const entry of messageAnnouncements(message)) announce(entry.text, { key: entry.key });
+    for (const entry of messageAnnouncements(message)) {
+      const fresh = announce(entry.text, { key: entry.key });
+      if (fresh && entry.notify) globalThis.ui?.notifications?.info?.(entry.text);
+    }
   };
   Hooks.on("createChatMessage", readMessage);
   Hooks.on("updateChatMessage", readMessage);

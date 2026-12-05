@@ -2,6 +2,85 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { announce, messageAnnouncements } from "../module/announcements.mjs";
 
+test("a damage target hears waiting damage, then the applied DR report without another waiting notice", () => {
+  const target = { uuid: "Actor.target", name: "Defender", isOwner: true };
+  const attacker = { uuid: "Actor.hidden", name: "Hidden attacker", isOwner: false, visible: false };
+  const lookup = uuid => (uuid === target.uuid ? target : uuid === attacker.uuid ? attacker : null);
+  const user = { id: "player", isGM: false };
+  const message = {
+    id: "damage-notice",
+    isAuthor: false,
+    speaker: { alias: "Unknown attacker" },
+    flags: {
+      spycraft2: {
+        actorUuid: attacker.uuid,
+        checkKind: "damage",
+        effectiveTotal: 9,
+        sourceAttack: { targetUuid: target.uuid }
+      }
+    }
+  };
+  const waiting = messageAnnouncements(message, { user, lookup });
+  assert.match(waiting.find(entry => entry.notify).text, /Defender: 9 damage before damage reduction is waiting/);
+  assert.doesNotMatch(JSON.stringify(waiting), /Hidden attacker/);
+  message.flags.spycraft2.damageAppliedBy = {
+    receipt: { targetUuid: target.uuid, report: ["DR stopped 4. Defender loses 5 vitality; 8 vitality remain."] }
+  };
+  const applied = messageAnnouncements(message, { user, lookup });
+  assert.ok(applied.some(entry => /DR stopped 4/.test(entry.text)));
+  assert.equal(
+    applied.some(entry => entry.key.includes("damageWaiting")),
+    false
+  );
+  message.whisper = ["gc"];
+  assert.deepEqual(messageAnnouncements(message, { user, lookup }), []);
+});
+
+test("damage reports and pending saves address the affected owner, and cover outcomes identify stopped shots", () => {
+  const target = { uuid: "Actor.target", name: "Defender", isOwner: true };
+  const user = { isGM: false },
+    lookup = uuid => (uuid === target.uuid ? target : null);
+  const report = {
+    id: "save-notice",
+    flags: {
+      spycraft2: {
+        actorUuid: target.uuid,
+        checkKind: "note",
+        damageReport: ["Defender: 3 wounds remain."],
+        pendingSave: { saveKey: "fort", dc: 15 }
+      }
+    }
+  };
+  const rows = messageAnnouncements(report, { user, lookup });
+  assert.ok(rows.some(entry => entry.text.includes("3 wounds remain")));
+  assert.match(rows.find(entry => entry.notify).text, /Defender: Fortitude save DC 15 is due/);
+  report.flags.spycraft2.pendingSave.rolled = true;
+  assert.equal(
+    messageAnnouncements(report, { user, lookup }).some(entry => entry.notify),
+    false
+  );
+  const attack = {
+    id: "cover-notice",
+    flags: {
+      spycraft2: {
+        checkKind: "attack",
+        attackContext: { targetActorUuid: target.uuid },
+        coverInterception: { record: { id: "cover", rows: [{ result: "held" }, { result: "penetrated" }] } }
+      }
+    }
+  };
+  assert.equal(
+    messageAnnouncements(attack, { user, lookup }).find(entry => entry.notify).text,
+    "Cover stopped 1 shot aimed at Defender."
+  );
+  target.isOwner = false;
+  assert.deepEqual(
+    messageAnnouncements(report, { user, lookup }),
+    [],
+    "unrelated owners do not hear private health details"
+  );
+});
+
 test("attack outcomes include the total and word, hide Defense, and deduplicate event delivery", () => {
   const actor = { name: "Agent", isOwner: true };
   const message = {
