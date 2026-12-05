@@ -7,6 +7,9 @@ import { loc } from "../../i18n.mjs";
 
 export const VIEWS = ["prep", "play", "wrap"];
 
+/** First opened below the notices at the top of the screen, so a "press again" notice never covers Next turn. */
+const TOAST_CLEARANCE = 120;
+
 /** The turn bar belongs to the scrolling Console, so it remains available beyond the Combat section. */
 export function pinConsoleTurnBar(root) {
   const body = root?.matches?.(".gc-console-body") ? root : root?.querySelector?.(".gc-console-body");
@@ -30,7 +33,10 @@ export function consoleWindowPosition(
       margin,
       Math.min(Number.isFinite(saved.left) ? saved.left : sidebarLeft - width - margin, screenWidth - width - margin)
     ),
-    top: Math.max(margin, Math.min(Number.isFinite(saved.top) ? saved.top : margin, screenHeight - height - margin))
+    top: Math.max(
+      margin,
+      Math.min(Number.isFinite(saved.top) ? saved.top : TOAST_CLEARANCE, screenHeight - height - margin)
+    )
   };
 }
 
