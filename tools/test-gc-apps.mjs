@@ -3111,3 +3111,42 @@ test("Reeling is visible and its lost actions preserve pre-action flat-footednes
   assert.equal(actor.statuses.has("reeling"), false);
   assert.equal(actor.statuses.has("flat-footed"), true);
 });
+
+test("mob advancement survives reload and is consumed only after the turn moves", async () => {
+  const { rememberGroupPass, passWaitingGroup } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([
+    ["mob-a", guard, 20, false],
+    ["mob-b", boss, 15, false],
+    ["other", actors.get("a1"), 10, true]
+  ]);
+  fight.flags = {};
+  await rememberGroupPass(fight, [fight.combatants.get("mob-a"), fight.combatants.get("mob-b")]);
+  assert.deepEqual(fight.flags.spycraft2.groupPass.ids, ["mob-a", "mob-b"]);
+  const reloaded = makeCombat([
+    ["mob-a", guard, 20, false],
+    ["mob-b", boss, 15, false],
+    ["other", actors.get("a1"), 10, true]
+  ]);
+  reloaded.flags = structuredClone(fight.flags);
+  reloaded.nextTurn = async () => {
+    reloaded.turn++;
+  };
+  const previous = game.messages;
+  game.messages = [];
+  try {
+    assert.equal(await passWaitingGroup(reloaded), true);
+    assert.equal(reloaded.combatant.id, "mob-b");
+    assert.deepEqual(reloaded.flags.spycraft2.groupPass.ids, ["mob-b"]);
+    reloaded.nextTurn = async () => {};
+    assert.equal(await passWaitingGroup(reloaded), false);
+    assert.deepEqual(reloaded.flags.spycraft2.groupPass.ids, ["mob-b"], "a refused advance retains its member");
+    reloaded.nextTurn = async () => {
+      reloaded.turn++;
+    };
+    assert.equal(await passWaitingGroup(reloaded), true);
+    assert.equal(reloaded.combatant.id, "other");
+    assert.equal(reloaded.flags.spycraft2.groupPass, null);
+  } finally {
+    game.messages = previous;
+  }
+});

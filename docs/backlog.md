@@ -79,7 +79,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-447 | P2 | Roll the cover save inside the cover review dialog instead of sending the GC back to the card (DS37-01, XG35-04) |
-| B-448 | P2 | Mob advance waiting for members lives on one GC client; keep the round and member ids on the combat so a reload or a second GC keeps it (G37-01, B-422) |
 | B-449 | P2 | The card shortcut keeps a defender's presence from when the card was drawn, and a second press can revisit a step through the plain fallback; use one attempt check on every route (G37-03, G37-04) |
 | B-450 | P2 | Withdraw accepts a 0 or 1 ft. route beside a threatening opponent; ask whether the route clears the first square (N37-01) |
 | B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
