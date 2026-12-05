@@ -8,6 +8,7 @@
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 
 const rows = system => (Array.isArray(system?.snakeStrikes) ? system.snakeStrikes : []);
 
@@ -41,6 +42,7 @@ export function snakeStrikeOpen(system, { combatId, round, weaponId, targetUuid,
         r.round === round &&
         r.weaponId === weaponId &&
         r.targetUuid === targetUuid &&
+        !drainedTimedBenefitSuppressed(system, "snakeStrike", r.id) &&
         !used.has(r.id)
     ) ?? null
   );

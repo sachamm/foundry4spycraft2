@@ -4,6 +4,42 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained ability-history audit completed (B-195), 2026-12-05
+
+Snake Strike's saved next-hit die now has an explicit GC keep/suspend choice for
+each weapon/opponent declaration. The choice includes a used declaration because
+Undo may make it available again during the original round. Suspension changes
+neither that history nor its weapon, opponent, consumption evidence or expiry.
+The review names the original weapon and opponent; missing documents keep a
+fallback label without deleting the declaration.
+
+The remaining stored ability histories were reviewed against the agent schema
+and their contribution paths. Dueling Basics, active stances, Stone Cold and
+Flawless Identity already read current qualified feats. No Fear checks the current
+class source and original Count/session; Fortunes of War uses the current grade
+and its original Count/session; Eagle Eye requires the retained core class and
+original scene. Equilibrium and Tribesman modifiers use current retained feats
+and level. Temporary feats already participate in the explicit retained-build
+selection and their original period check. Ordinary Defense boosts, Total Defense,
+Fight Defensively and Refresh retain their paid/basic-action histories. Posted
+attack outcomes and condition penalties remain historical outcomes. Physical
+items and summoned NPC groups keep their own histories and expiry; Drained does
+not delete those documents.
+
+Together with the preceding changes, native actor/item effects, Mental Leap,
+Berserker, Intense Stance, Combat Expertise, Superior Cover, Darting-family and
+two-weapon grants, temporary dice and Snake Strike have explicit treatment where
+saved benefits outlive their initiating source. Owned advancement remains saved;
+GC-reviewed Add Level and retained-build invalidation preserve the Drained view.
+No current contagion applies Drained automatically.
+
+Two new Snake Strike cases cover independent choices, spent evidence, targets,
+weapon, recovery and original expiry. Native Foundry at 1280×720 showed a named
+GC choice, suppressed the die, restored it with Undo, kept a used die consumed,
+and preserved the original round expiry and declaration, with no page errors.
+All 5,179 Node cases, 988 engine fixtures, ESLint, formatting and copy scan passed.
+B-195 is removed from the open backlog.
+
 ## Drained two-weapon final attacks (B-195), 2026-12-05
 
 Saved two-weapon final attacks have an explicit GC keep/suspend choice. Suspension
