@@ -259,17 +259,24 @@ export async function jointActionDialog() {
 }
 
 export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
+  const advancing = new WeakSet();
   return class extends Base {
     async nextTurn({ spycraft2Checked = false } = {}) {
+      if (advancing.has(this)) return this;
       if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
-      let result = await super.nextTurn();
-      for (
-        let skipped = 0;
-        skipped < (this.turns?.length ?? 0) && this.combatant?.flags?.spycraft2?.readiedTurnSpentRound === this.round;
-        skipped++
-      )
-        result = await super.nextTurn();
-      return result;
+      advancing.add(this);
+      try {
+        let result = await super.nextTurn();
+        for (
+          let skipped = 0;
+          skipped < (this.turns?.length ?? 0) && this.combatant?.flags?.spycraft2?.readiedTurnSpentRound === this.round;
+          skipped++
+        )
+          result = await super.nextTurn();
+        return result;
+      } finally {
+        advancing.delete(this);
+      }
     }
 
     async startCombat() {

@@ -298,7 +298,26 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
     skipArmed = null;
     return true;
   }
-  const key = `${combat.id}:${acting.id}:${combat.round}:${combat.turn}:${pendingReady?.id ?? ""}`;
+  // A new card or a changed pending step needs its own answer, even within the same turn.
+  const tokenId = acting?.tokenId ?? acting?.token?.id,
+    cards = [...(globalThis.game?.messages ?? [])].filter(
+      card =>
+        ["attack", "damage"].includes(card.flags?.spycraft2?.checkKind) &&
+        ((tokenId && card.speaker?.token === tokenId) ||
+          (!card.speaker?.token && card.speaker?.actor === acting?.actor?.id))
+    ),
+    waiting = JSON.stringify(cards.map(card => [card.uuid ?? card.id, card.flags.spycraft2]));
+  const key = JSON.stringify([
+    combat.id,
+    acting?.id,
+    combat.round,
+    combat.turn,
+    pendingReady?.id,
+    target,
+    attack,
+    halfActionsLeft(acting),
+    waiting
+  ]);
   if (skipArmed?.key === key && Date.now() - skipArmed.at < SKIP_CONFIRM_MS) {
     // The second press is the answer: its "press again" notice goes.
     dismissNotice(skipArmed.notice);
