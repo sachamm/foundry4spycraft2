@@ -7,6 +7,8 @@ import { preparedBerserkerRageState, berserkerEndPlan } from "../module/rules/be
 import { intenseStanceState, intenseStancePlan, intenseDamage } from "../module/rules/intense-stance.mjs";
 import { combatExpertiseState, combatExpertisePlan } from "../module/rules/combat-expertise.mjs";
 
+import { superiorCoverPlan, superiorCoverReviewPlan, superiorCoverState } from "../module/rules/superior-cover.mjs";
+
 function fixture() {
   const system = {
     classLevels: { schemer: 9 },
@@ -224,4 +226,63 @@ test("forms retain suspended choices and their proof detects changes to the orig
   const before = drainedBenefitProof(actor);
   actor.system.mentalLeaps[0].bonus = 6;
   assert.notDeepEqual(drainedBenefitProof(actor), before);
+});
+
+function coverFixture() {
+  const clock = { id: "fight", started: true, round: 5, turn: 0, ownTurnIndex: 0, combatantId: "own" };
+  const system = { activeFeatNames: ["Superior Cover"], superiorCoverCombatContext: clock };
+  system.superiorCover = {
+    ...superiorCoverPlan(system, clock, {
+      personalCover: 1,
+      sceneryCover: 2,
+      confirmed: true,
+      note: "GC reviewed wall and shield"
+    }),
+    id: "originalCover"
+  };
+  return { system };
+}
+
+test("Superior Cover suspension preserves physical cover, its penalty and its original expiry", () => {
+  const actor = coverFixture(),
+    original = structuredClone(actor.system.superiorCover);
+  actor.system.activeFeatNames = [];
+  assert.throws(() => drainedTimedBenefitsPlan(actor, { levels: 1 }, {}), /Choose whether/);
+  actor.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(actor, { levels: 1 }, { drainedBenefit0: "1" });
+  const state = superiorCoverState(actor.system);
+  assert.equal(state.active, true);
+  assert.equal(state.dr, 0);
+  assert.equal(state.penalty, 2);
+  assert.equal(state.coverLost, false);
+  assert.equal(state.suspended, true);
+  assert.equal(drainedTimedBenefitRows(actor)[0].key, "superiorCover:originalCover");
+  assert.deepEqual(actor.system.superiorCover, original);
+  actor.system.drainedBenefitPolicy.levels = 0;
+  assert.equal(superiorCoverState(actor.system).dr, 3);
+  actor.system.superiorCoverCombatContext.round = 6;
+  assert.equal(superiorCoverState(actor.system).dr, 0);
+  assert.equal(superiorCoverState(actor.system).penalty, 0);
+  assert.deepEqual(drainedTimedBenefitRows(actor), []);
+  assert.deepEqual(actor.system.superiorCover, original);
+});
+
+test("cover review keeps the suspension identity and malformed cover still requires review", () => {
+  const actor = coverFixture();
+  actor.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(actor, { levels: 1 }, { drainedBenefit0: "1" });
+  actor.system.superiorCover = superiorCoverReviewPlan(actor.system, {
+    personalCover: 0,
+    sceneryCover: 1,
+    confirmed: true,
+    note: "GC confirmed reduced physical cover"
+  });
+  assert.equal(actor.system.superiorCover.id, "originalCover");
+  assert.equal(actor.system.superiorCover.startRound, 5);
+  assert.equal(actor.system.superiorCover.dueRound, 6);
+  assert.equal(superiorCoverState(actor.system).dr, 0);
+  actor.system.drainedBenefitPolicy.levels = 0;
+  assert.equal(superiorCoverState(actor.system).dr, 1);
+  actor.system.drainedBenefitPolicy.levels = 1;
+  actor.system.superiorCover.reflexBonus = 99;
+  assert.equal(superiorCoverState(actor.system).needsReview, true);
+  assert.deepEqual(drainedTimedBenefitRows(actor), []);
 });

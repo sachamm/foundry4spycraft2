@@ -3,6 +3,7 @@ import { preparedBerserkerRageState, berserkerBenefitId } from "./berserker.mjs"
 import { intenseStanceState, intenseBenefitId } from "./intense-stance.mjs";
 import { combatExpertiseState, expertiseBenefitId } from "./combat-expertise.mjs";
 import { UNRESTRICTED_POOL_SOURCES } from "./bonus-pools.mjs";
+import { superiorCoverState } from "./superior-cover.mjs";
 import { loc } from "../i18n.mjs";
 
 const BONUS_SOURCES = new Set([...UNRESTRICTED_POOL_SOURCES, "favoredGear", "iKnowWhatDoing"]);
@@ -49,6 +50,15 @@ export function drainedTimedBenefitRows(actor) {
       key: `combatExpertise:${expertiseBenefitId(system.combatExpertise)}`,
       label: loc`Combat Expertise Defense bonus`,
       data: structuredClone(system.combatExpertise)
+    });
+  const cover = superiorCoverState({ ...system, drainedBenefitPolicy: null });
+  if (cover.active)
+    rows.push({
+      kind: "superiorCover",
+      id: system.superiorCover.id,
+      key: `superiorCover:${system.superiorCover.id}`,
+      label: loc`Superior Cover DR`,
+      data: structuredClone(system.superiorCover)
     });
   const epoch = period => String(system.usagePeriods?.[period] ?? "initial");
   for (const [id, pool] of Object.entries(system.bonusActionDice ?? {})) {

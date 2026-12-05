@@ -4,6 +4,21 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained Superior Cover review (B-195), 2026-12-05
+
+Superior Cover joins the GC's explicit keep/suspend review. Suspension removes
+only its DR contribution. Physical cover, the accepted −2 attack/skill penalty,
+the original declaration identity and the original Initiative Count expiry remain.
+Changing physical cover keeps the suspension attached to that declaration;
+malformed cover still requires review. Recovery cannot restart an expired benefit.
+The Defense group explains the suspension even after its feat is lost.
+
+Two new rules cases and a full-Play browser case cover these boundaries. The
+native 1280×720 flow passed Cancel, numeric DR suppression, retained skill penalty,
+sheet explanation, Undo and original expiry, with unchanged saved history and no
+page errors. All 5,172 Node tests, 33 focused browser checks, 988 engine fixtures,
+ESLint and the copy scan passed.
+
 ## Drained temporary bonus-die review (B-195), 2026-12-05
 
 Current Master Plan, Strut, Adrenaline Junkie, Fortunate, Favored Gear and compulsory
