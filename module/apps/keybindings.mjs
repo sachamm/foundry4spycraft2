@@ -505,10 +505,12 @@ export function pressNextStep(selector, { event } = {}) {
     ui.notifications.info(loc`Waiting for the GC to answer your request.`);
     return true;
   }
+  // In a fight only this round's damage goes first: an older card left unapplied waits behind the acting card.
   const damage = damageButtons(
     selector,
     card =>
       !theirs(card) &&
+      (!acting || thisRound(card)) &&
       (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
   )[0];
   if (damage) {
