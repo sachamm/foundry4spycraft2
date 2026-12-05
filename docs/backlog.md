@@ -19,12 +19,6 @@ The findings below remain unfinished or await a decision. They are retained with
 their original IDs and reopening conditions. Source keys and report locations are
 listed in [the archive](archive/backlog-completed-2026-12-03.md#how-to-read-it).
 
-## Findings from the current completion pass
-
-| ID | Priority | Remaining work and reproduction |
-| --- | --- | --- |
-| B-493 | P2 | A background missing-ActiveEffect error toast appeared during native Count cleanup. Reproduced by starting an isolated combat, advancing to round 5 and reviewing saved rage/Intense Stance benefits while automatic status and mirror effects update. The numeric workflow, Undo and expiry pass; identify and eliminate the conflicting effect writes without hiding unrelated errors. |
-
 ## Open findings from the December 2 worktree comparison
 
 Compared `codex/complete-todo-dec02` at `fafdf9ab`, including its uncommitted weapon
