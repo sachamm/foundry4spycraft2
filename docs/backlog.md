@@ -128,7 +128,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-467 | P2 | The Begin combat dialog defaults to Roll for NPCs when all have rolled and its label overflows (DS39-04, DS36-15, XP38-02); Delay at Count 4 says below 5 (XG39-06, FV39-05) |
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
 | B-469 | P3 | The Defense dialog total does not update for a cover choice (XP39-04); the autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
-| B-470 | P3 | Approvals: a queue in the GC Console instead of the item editor (DS39-03); the startup notice and the key pick different cards (U39-02) |
+| B-470 | P3 | Approvals: a queue in the GC Console instead of the item editor (DS39-03) |
 | B-471 | P2 | The GC's Alt+Enter during an NPC turn needs two presses per player card and the second can roll the player's own damage; go to the oldest GC step in one press, never a player's roll (XP40-05, XP40-06) |
 | B-472 | P2 | Count changes queued for a GC expire when the round ends with no GC connected, and the note tells the GC to ask the GC (XP40-04) |
 | B-473 | P3 | The skills table's Pts column moves with the filter (XP40-02); the GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07) |
@@ -140,6 +140,11 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-479 | P2 | The Defense figure shown to the player can change before the GC resolves (flat-footed state at roll time) (NP41-02); the public Defense line names the wrong side (NP39-12) |
 | B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02); after End combat Alt+B can still offer a boost on that fight's cards (XG41-02) |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
+| B-482 | P2 | Setup: the sheet stays in Edit mode after setup ends (NP42-02); a Finish-only card is named as needing a choice (NP42-03); the cover step has four names (DS42-06); Style Over Caliber is unclear (NP42-04) |
+| B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10); proficiency order (XP42-06) |
+| B-484 | P2 | Damage results are not spoken to screen readers (UX42-02, UX42-04, UX42-09); the GC's Alt+Enter can open an older optional critical-miss dialog (UX42-03) |
+| B-485 | P2 | Cancel on "Cover struck" or an agent's critical dialog does not stick: the next Alt+Enter reopens it (XG42-02); a player's Alt+Enter after checking Defense says nothing (XG42-04); the Console's "has not acted" prompt skips NPCs and owed turns (XG41-04, DS41-04) |
+| B-486 | P3 | One pending-step model for the card, startup cue and keys; shortcuts bound to the viewed fight; relay decline identity per request (ChatGPT round 42 top fixes 1 to 3) |
 
 ## Parked findings from the 2026-11-28 review
 
