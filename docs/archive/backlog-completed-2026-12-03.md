@@ -28,6 +28,20 @@ forged and unowned acquisition, allowed owned acquire/release, refused cleanup o
 an unowned actor and cleared the owned actor's stale lock; the unowned lock remained
 in place and neither client reported page errors.
 
+## Terminal Situation player funding, 2026-12-05
+
+The GC spend dialog can charge an agent's ordinary action dice for a Terminal
+Situation. It shows the payer and cost, applies Shaken surcharges, refuses combat
+and Shaken IV, and keeps the existing GC ruling for the victim's outcome. A cost
+that changes while the dialog is open requires another press after review. The
+resource transaction rechecks the cost and ownership before payment; the result
+names the payer and leaves an Undo note.
+
+Native Foundry at 1280×720 showed 3 → 2 for an ordinary spend and 3 → 1 for Shaken
+II. Cancel preserved the balance; the changed surcharge required a second press.
+Neither spend rolled dice or changed GC dice, and Undo restored three personal
+dice. Both result and Undo paths completed with no page errors.
+
 ## Unused rule alternatives removed on 2026-12-05
 
 The maintenance review removed seven unused campaign-rule helpers and eleven unused
