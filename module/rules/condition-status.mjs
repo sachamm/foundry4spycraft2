@@ -4,7 +4,7 @@ export async function setConditionStatus(
   actor,
   id,
   active,
-  { label = id, aliases = [], operationId = null, duration = null } = {}
+  { label = id, aliases = [], operationId = null, duration = null, quiet = false } = {}
 ) {
   if (
     typeof active !== "boolean" ||
@@ -30,29 +30,33 @@ export async function setConditionStatus(
     const timed = Number.isSafeInteger(duration?.value) && duration.value > 0 && typeof duration.units === "string";
     const operation = operationId ?? globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2);
     try {
-      const [effect] = await actor.createEmbeddedDocuments("ActiveEffect", [
-        {
-          name: globalThis.game?.i18n?.localize(status.name) ?? label,
-          img: status.img,
-          statuses: [id],
-          // In combat, a round completes when the originating Count returns, rather than at the round boundary.
-          // Foundry records that Count in effect.start and gates expiry on its turnStart event.
-          ...(timed
-            ? {
-                duration: {
-                  value: duration.value,
-                  units: duration.units,
-                  expiry: Object.hasOwn(duration, "expiry")
-                    ? duration.expiry
-                    : duration.units === "rounds"
-                      ? "turnStart"
-                      : null
+      const [effect] = await actor.createEmbeddedDocuments(
+        "ActiveEffect",
+        [
+          {
+            name: globalThis.game?.i18n?.localize(status.name) ?? label,
+            img: status.img,
+            statuses: [id],
+            // In combat, a round completes when the originating Count returns, rather than at the round boundary.
+            // Foundry records that Count in effect.start and gates expiry on its turnStart event.
+            ...(timed
+              ? {
+                  duration: {
+                    value: duration.value,
+                    units: duration.units,
+                    expiry: Object.hasOwn(duration, "expiry")
+                      ? duration.expiry
+                      : duration.units === "rounds"
+                        ? "turnStart"
+                        : null
+                  }
                 }
-              }
-            : {}),
-          flags: { spycraft2: { conditionOperation: operation, ...(timed ? { timed: true } : {}) } }
-        }
-      ]);
+              : {}),
+            flags: { spycraft2: { conditionOperation: operation, ...(timed ? { timed: true } : {}) } }
+          }
+        ],
+        quiet ? { animate: false, spycraft2QuietStatus: true } : {}
+      );
       if (!effect || !actor.statuses?.has(id)) throw new Error(loc`The condition was not applied.`);
       return { active: true, changed: true, effectId: effect.id };
     } catch (error) {

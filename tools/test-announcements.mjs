@@ -2,6 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { announce, messageAnnouncements } from "../module/announcements.mjs";
 
+test("one combat-start notice reaches players without exposing a hidden roster", () => {
+  const message = {
+    id: "start-summary",
+    flags: { spycraft2: { combatStartNotice: "Combat begins. Characters start flat-footed." } }
+  };
+  const rows = messageAnnouncements(message, { user: { id: "player", isGM: false } });
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].text, /Characters start flat-footed/);
+  message.whisper = ["gc"];
+  assert.deepEqual(messageAnnouncements(message, { user: { id: "player", isGM: false } }), []);
+});
+
 test("a damage target hears waiting damage, then the applied DR report without another waiting notice", () => {
   const target = { uuid: "Actor.target", name: "Defender", isOwner: true };
   const attacker = { uuid: "Actor.hidden", name: "Hidden attacker", isOwner: false, visible: false };
