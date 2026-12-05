@@ -145,6 +145,11 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-484 | P2 | Damage results are not spoken to screen readers (UX42-02, UX42-04, UX42-09); the GC's Alt+Enter can open an older optional critical-miss dialog (UX42-03) |
 | B-485 | P2 | Cancel on "Cover struck" or an agent's critical dialog does not stick: the next Alt+Enter reopens it (XG42-02); a player's Alt+Enter after checking Defense says nothing (XG42-04); the Console's "has not acted" prompt skips NPCs and owed turns (XG41-04, DS41-04) |
 | B-486 | P3 | One pending-step model for the card, startup cue and keys; shortcuts bound to the viewed fight; relay decline identity per request (ChatGPT round 42 top fixes 1 to 3) |
+| B-487 | P2 | A player's Resolve that fails with no GC connected leaves the card uncounted: the Console and the GC's Alt+Enter say nothing waits, stale "No GC" notes stay, and the first cover confirmation is refused (DS43-07, DS43-08); the Console shows no line for a card waiting on the GC (DS43-13) |
+| B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
+| B-489 | P2 | Cancel on the GC's agent critical-activation dialog reopens on the next Alt+Enter (XG42-02); after an arrow-key change in a select the first Enter does nothing (UX43-03); the "Cover struck" dialog opens unprompted (UX43-06) |
+| B-490 | P3 | The gear step moves a weapon into Wealth Possessions where its Caliber can never fit, and the fix text says to raise Possessions (NP43-02); the over-pick message does not name the skill (XP43-04); contact and feat-slot counts read unclearly (NP43-04, NP43-05) |
+| B-491 | P3 | A stun-gun hit's receipt adds an unexplained stress line (XG43-02, p.335); the critical-miss dialog defaults to None while the critical-hit one defaults to the 1-die effect (XG43-03); the GC confirms a player's own critical-miss payment twice (FV43-06); start-of-fight flat-footed text floats over hidden NPCs on a player's canvas (FV43-05) |
 
 ## Parked findings from the 2026-11-28 review
 
