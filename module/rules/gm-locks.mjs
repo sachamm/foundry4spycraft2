@@ -1,5 +1,5 @@
 import { loc } from "../i18n.mjs";
-import { isResourceLock } from "./resource-locks.mjs";
+import { isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID } from "./resource-locks.mjs";
 /**
  * Resource locks arbitrated by the Game Control's client.
  *
@@ -125,6 +125,43 @@ export function lockQueryHandler(table = lockTable, { resolve = uuid => globalTh
   };
 }
 
+/** Network requests use Foundry's sender, owned actor scopes and the lock's original holder. */
+export function networkLockQueryHandler(table = lockTable, { resolve = uuid => globalThis.fromUuidSync?.(uuid) } = {}) {
+  const handle = lockQueryHandler(table, { resolve });
+  return (request = {}, { user } = {}) => {
+    const denied = () => ({
+      ok: false,
+      busy: [],
+      error: loc`Only the requesting character's owner may manage this lock.`
+    });
+    if (!globalThis.game?.user?.isGM || !user?.id || request.userId !== user.id) return denied();
+    const { action, keys } = request;
+    if (!Array.isArray(keys) || !keys.length || keys.some(key => typeof key !== "string")) return denied();
+    if (
+      keys.some(key => {
+        const holder = table.holder(key);
+        return holder && holder.userId !== user.id && (action === "release" || holder.token === request.token);
+      })
+    )
+      return denied();
+    if (action === "acquire") {
+      for (const key of keys) {
+        const at = key.lastIndexOf(":");
+        if (at < 1 || ![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(key.slice(at + 1)))
+          return denied();
+        let actor;
+        try {
+          actor = resolve(key.slice(0, at));
+        } catch {
+          return denied();
+        }
+        if (actor?.documentName !== "Actor" || !actor.testUserPermission?.(user, "OWNER")) return denied();
+      }
+    }
+    return handle(request);
+  };
+}
+
 /** Whether this world asks the GM to arbitrate, and one is connected. */
 export function gmLockingActive(game = globalThis.game) {
   let mode = "items";
@@ -189,7 +226,7 @@ export function registerGmLocks() {
     choices: { items: "SPYCRAFT.Settings.LockMode.Items", gm: "SPYCRAFT.Settings.LockMode.Gm" },
     default: "items"
   });
-  CONFIG.queries[LOCK_QUERY] = lockQueryHandler();
+  CONFIG.queries[LOCK_QUERY] = networkLockQueryHandler();
   Hooks.on("userConnected", (user, connected) => {
     if (!connected) lockTable.releaseUser(user.id);
   });

@@ -6676,6 +6676,7 @@
    "OnlyTheOwningGCCanDisclose_1k738jp": "Only the owning GC can disclose Mark’s target bonuses.",
    "OnlyTheOwningGCCanSettle_1wqudkz": "Only the owning GC can settle these agent attribute effects.",
    "OnlyTheOwningGCMayInitialize_1uvv8sj": "Only the owning GC may initialize or correct accumulated totals.",
+   "OnlyTheRequestingCharacterSOwner_1foolcy": "Only the requesting character's owner may manage this lock.",
    "OnlyTheRollerOrTheGC_1u4vys4": "Only the roller or the GC can change this attack.",
    "OnlyTheTriggeringCharacterSPlayer_0nru6xd": "Only the triggering character's player may request this reviewed Count modifier.",
    "OnlyThisCharacterSOwnerRequests_1j42fp0": "Only this character's owner requests Possession approval.",

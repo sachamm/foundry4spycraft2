@@ -19,6 +19,15 @@ actual owner's query succeeded. Native cover and critical reviews still opened
 only after the GC pressed Review, returned focus on Cancel and left three action
 dice unchanged. Both client sessions reported no page errors.
 
+The follow-up query audit also restricted network resource-lock acquisition to the
+sender's owned actor scopes. A holder cannot borrow another user's token or release
+that user's lock. The original holder can still release after ownership changes.
+Abandoned-lock cleanup requires the querying user's ownership as well as the elected
+writer and existing stale-bookkeeping checks. Native two-client checks refused
+forged and unowned acquisition, allowed owned acquire/release, refused cleanup on
+an unowned actor and cleared the owned actor's stale lock; the unowned lock remained
+in place and neither client reported page errors.
+
 ## Reopened audits reviewed on 2026-12-05
 
 The parked findings were reopened at Sacha's request. These bounded reviews resolve
