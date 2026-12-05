@@ -2145,6 +2145,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         });
       })
     );
+    context.featAnySlotLabel = loc`${sys.feats.any.spent} filled of ${sys.feats.any.slots}, ${sys.feats.any.remaining} open`;
     context.featTrees = Object.entries(sys.feats?.trees ?? {})
       .filter(([, v]) => v.slots || v.spent || v.owned)
       .map(([k, v]) => {
@@ -2156,6 +2157,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           label: cfg.featTrees[k],
           ...v,
           filled,
+          slotLabel: v.slots
+            ? loc`${filled} filled of ${v.slots}, ${Math.max(0, v.slots - v.spent - (v.lent ?? 0))} open`
+            : loc`${v.owned} owned`,
+          lentLabel: v.lent ? loc`${v.lent} lent to another tree` : "",
           inAny: inAny ? loc`+${inAny} in Any` : "",
           inAnyTip: inAny
             ? loc`${inAny} more ${cfg.featTrees[k]} ${countNoun(inAny, loc`feat`, loc`feats`)} ${inAny === 1 ? loc`fills an Any slot` : loc`fill Any slots`}, counted on the Any chip.`
@@ -2263,7 +2268,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.skillForteFocusLabel = loc`Owned focus for this forte`;
     context.skillForteLabel = loc`Forte specialization`;
     context.contactGradeLabel = loc`Contact grade`;
-    context.contactPickLabel = loc`Contact picks ${sys.contactPicks.used} / ${sys.contactPicks.available}`;
+    context.contactPickLabel = loc`Contact choices: ${sys.contactPicks.used} spent of ${sys.contactPicks.available}, ${sys.contactPicks.remaining} left`;
+    context.contactCostHint = loc`Each contact spends choices equal to its grade (1–4).`;
     context.wealthAllocationLabel = loc`Allocated ${sys.wealth.allocated} / ${sys.wealth.total}`;
     context.proficiencies = Object.entries(cfg.proficiencies).map(([k, p]) => ({
       key: k,

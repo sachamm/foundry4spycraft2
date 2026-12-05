@@ -297,7 +297,7 @@ test("cross-class Drive costs two points a rank, and an imported class-skill cla
 
   const ticked = computeAgent(agentWith(advocate(), { drive: { classSkill: true } }), [advocate()], cfg);
   assert.equal(ticked.skillTotals.drive.ranks, 2);
-  assert.ok(ticked.warnings.some(w => /Drive is bought as a class skill only because/.test(w)));
+  assert.ok(ticked.warnings.some(w => /untick Drive's manual class-skill box unless the GC allowed it/.test(w)));
 
   const edited = advocate();
   edited.system.classSkills.push("drive");

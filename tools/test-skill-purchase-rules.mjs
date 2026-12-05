@@ -146,6 +146,10 @@ test("structured purchase issues distinguish invalid costs, malformed allocation
   const over = computeAgent(raw, [native], cfg);
   assert.equal(over.skillPoints[0].remaining, -4);
   assert.ok(over.skillPurchaseIssues.some(i => i.code === "career-budget"));
+  const budgetTask = over.todo.find(task => task.over === 4 && task.skillLevel === 1);
+  const firstSkill = Object.keys(cfg.skills)[0];
+  assert.equal(budgetTask.field, `skillpts.${firstSkill}`);
+  assert.ok(budgetTask.text.includes(cfg.skills[firstSkill].name), "the correction names a paid skill");
   const training = compute([feat("Training", { trainingSkills: { analysis: 6, unknown: 1, bluff: "bad" } })], [{}]);
   for (const code of ["training-budget", "training-rank-limit", "training-allocation"])
     assert.ok(
