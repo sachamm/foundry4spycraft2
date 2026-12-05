@@ -5,6 +5,7 @@
 import { readSetting } from "../settings.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
+import { watchDialogSpace } from "./dialog-space.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
 export { formValues } from "./hold-until-valid.mjs";
@@ -84,6 +85,7 @@ export function themeSystemDialog(dialog) {
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
   focusWithinDialog(element);
+  watchDialogSpace(element);
 }
 
 /** Start on the first missing requirement and keep keyboard navigation inside the active dialog. */

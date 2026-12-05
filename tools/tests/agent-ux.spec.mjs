@@ -390,6 +390,7 @@ const inline = source =>
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
+    .replace('"./dialog-space.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-space.mjs")))
     .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
     .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")))
     .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")))
