@@ -573,10 +573,12 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
     ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
     : [];
   // A step the GC declined is not the card's next step, as on the rendered card.
-  const control = byEmphasis([...response, ...own]).find(
-    control =>
-      control.emphasis === "primary" && !control.disabled && !check.gcDeclinedSteps?.[control.key || control.id]
-  );
+  const all = byEmphasis([...response, ...own]);
+  const declined = control => !!check.gcDeclinedSteps?.[control.key || control.id];
+  let control = all.find(control => control.emphasis === "primary" && !control.disabled && !declined(control));
+  // With its lead declined, the card's Roll damage becomes the next step, as the rendered card shows it.
+  if (!control && Object.keys(check.gcDeclinedSteps ?? {}).length)
+    control = all.find(control => control.key === "rollDamage" && !control.disabled && !declined(control));
   return control ? localizedLabel(control) : null;
 }
 
