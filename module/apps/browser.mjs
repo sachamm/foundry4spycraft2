@@ -861,6 +861,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     search.addEventListener(
       "input",
       foundry.utils.debounce(ev => {
+        // A search still waiting when the browser closed (an add closes it) has nothing left to draw.
+        if (!this.rendered || !this.element?.isConnected) return;
         if (this.filters.search === ev.target.value) return;
         const focused = this.element.ownerDocument.activeElement;
         const selectedUuid = this.element.contains(focused)

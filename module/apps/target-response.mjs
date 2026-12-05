@@ -6,7 +6,7 @@
  * die while the attack is open, and take the damage once it has been rolled. Each button opens the same step the
  * agent's sheet offers; nothing is settled here.
  */
-import { noteAnnouncedCard } from "./keybindings.mjs";
+import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings.mjs";
 import { refuse } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
@@ -40,6 +40,11 @@ function oneDefenseCheck(message, work) {
   if (defenseChecks.has(key)) return defenseChecks.get(key);
   const pending = Promise.resolve()
     .then(work)
+    .then(result => {
+      // Checked here, whether or not it could reach the card yet (no GC online): the key leaves it.
+      if (result !== null && result !== false) noteDefenseChecked(message.id);
+      return result;
+    })
     .finally(() => defenseChecks.delete(key));
   defenseChecks.set(key, pending);
   return pending;
