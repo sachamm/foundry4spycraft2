@@ -711,6 +711,9 @@ test("weapon error state and lost Aim are restored if the critical card cannot b
   a.flags.spycraft2 = { aim: { weaponId: "rifle", targetUuid: b.uuid } };
   const aim = clone(a.flags.spycraft2.aim);
   const weapon = {
+    type: "weapon",
+    parent: a,
+    uuid: "Actor.typed.Item.rifle",
     system: { errorState: "", errorStateByRoll: "" },
     async update(patch) {
       for (const [path, value] of Object.entries(patch)) this.system[path.slice(7)] = value;
@@ -3526,4 +3529,115 @@ test("cancelled work whose wallet restoration fails remains held for GC review w
   assert.equal(a.system.resourceUses.meticulous.used, 1);
   assert.equal(a.flags.spycraft2.actionDiceSettlementReview.needsReview, true);
   assert.equal(a.flags.spycraft2.actionDiceSettlementReview.limitedUseSettlement[0].id, "meticulous");
+});
+
+function weaponErrorFixture() {
+  const a = actor(),
+    aim = { weaponId: "rifle", targetUuid: "Actor.target" };
+  a.flags.spycraft2 = { aim: clone(aim) };
+  const weapon = {
+    type: "weapon",
+    parent: a,
+    uuid: a.uuid + ".Item.rifle",
+    system: { errorState: "", errorStateByRoll: "" },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) this.system[path.slice(7)] = value;
+    }
+  };
+  const check = {
+    checkKind: "attack",
+    weaponUuid: weapon.uuid,
+    criticalFailure: true,
+    criticalActivation: { preset: "miss.firearm.jam" }
+  };
+  return { a, weapon, check, aim };
+}
+
+test("weapon errors require the original weapon and owner", async () => {
+  const { a, weapon, check } = weaponErrorFixture(),
+    previous = globalThis.fromUuidSync;
+  try {
+    globalThis.fromUuidSync = () => null;
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /original weapon/);
+    globalThis.fromUuidSync = () => weapon;
+    weapon.parent = { uuid: "Actor.other" };
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /original weapon/);
+    assert.equal(weapon.system.errorState, "");
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("weapon and Aim lost responses recognize committed writes and retain a conditional rollback", async () => {
+  const { a, weapon, check, aim } = weaponErrorFixture(),
+    previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = () => weapon;
+  const updateWeapon = weapon.update.bind(weapon),
+    updateActor = a.update.bind(a);
+  weapon.update = async patch => {
+    await updateWeapon(patch);
+    throw Error("weapon response lost");
+  };
+  a.update = async patch => {
+    await updateActor(patch);
+    if (patch["flags.spycraft2.aim"] === null) throw Error("Aim response lost");
+    return a;
+  };
+  try {
+    const restore = await a.syncRollErrorEffect(check, "ChatMessage.jam");
+    assert.equal(weapon.system.errorState, "jam");
+    assert.equal(a.flags.spycraft2.aim, null);
+    await restore();
+    assert.equal(weapon.system.errorState, "");
+    assert.deepEqual(a.flags.spycraft2.aim, aim);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("a rejected weapon write does not clear Aim or return a successful activation", async () => {
+  const { a, weapon, check, aim } = weaponErrorFixture(),
+    previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = () => weapon;
+  weapon.update = async () => {
+    throw Error("write refused");
+  };
+  try {
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /write refused/);
+    assert.equal(weapon.system.errorState, "");
+    assert.deepEqual(a.flags.spycraft2.aim, aim);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("weapon rollback preserves newer errors, newer Aim and independent damage", async () => {
+  const previous = globalThis.fromUuidSync;
+  try {
+    for (const newer of ["error", "aim"]) {
+      const { a, weapon, check, aim } = weaponErrorFixture();
+      globalThis.fromUuidSync = () => weapon;
+      const restore = await a.syncRollErrorEffect(check, "ChatMessage.jam");
+      if (newer === "error")
+        Object.assign(weapon.system, { errorState: "broken", errorStateByRoll: "ChatMessage.new" });
+      else a.flags.spycraft2.aim = { ...aim, targetUuid: "Actor.new-target" };
+      weapon.system.destroyed = true;
+      await restore();
+      if (newer === "error") {
+        assert.equal(weapon.system.errorState, "broken");
+        assert.equal(a.flags.spycraft2.aim, null);
+      } else {
+        assert.equal(weapon.system.errorState, "");
+        assert.equal(a.flags.spycraft2.aim.targetUuid, "Actor.new-target");
+      }
+      assert.equal(weapon.system.destroyed, true);
+    }
+    const { a, weapon, check } = weaponErrorFixture();
+    globalThis.fromUuidSync = () => weapon;
+    weapon.system = { errorState: "broken", errorStateByRoll: "ChatMessage.other" };
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /another attack/);
+    assert.equal(weapon.system.errorState, "broken");
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
 });

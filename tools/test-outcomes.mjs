@@ -105,6 +105,9 @@ globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = { utils: { escapeHTML: s => s } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const weapon = {
+  type: "weapon",
+  uuid: "Actor.test.Item.weapon",
+  parent: { uuid: "Actor.test" },
   system: { destroyed: false, destroyedByRoll: "" },
   async update(data) {
     for (const [key, value] of Object.entries(data)) this.system[key.slice(7)] = value;

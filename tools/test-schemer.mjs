@@ -434,6 +434,8 @@ test("failed writes refund the scene use and restore only this check’s improvi
   const a = new SpycraftActor();
   let weapon = {
     uuid: "Item.weapon",
+    type: "weapon",
+    parent: a,
     system: { destroyed: true, destroyedByRoll: "ChatMessage.cunning" },
     async update(patch) {
       for (const [k, v] of Object.entries(patch)) this.system[k.slice(7)] = v;
