@@ -78,10 +78,8 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one sentence per field error (UX40-04). Combat start now has one flat-footed announcement. |
-| B-481 | P3 | The setup step names only one open feat slot (XP41-01). Player-paid critical activation now confirms payment in its effect review; damage Undo notes name the applied amount before the original roll. |
-| B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
+| B-482 | P2 | The cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04). Finish-only cards now present Finish as their next step. |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
-| B-486 | P3 | One pending-step model for the card, startup cue and keys (ChatGPT round 42 top fix 1). Shortcuts use Foundry's viewed fight; relay outcomes now retain per-request identity and distinguish decline from timeout or failure. |
 | B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
 | B-490 | P3 | The gear step moves a weapon into Wealth Possessions where its Caliber can never fit, and the fix text says to raise Possessions (NP43-02); the over-pick message does not name the skill (XP43-04); contact and feat-slot counts read unclearly (NP43-04, NP43-05) |
 
