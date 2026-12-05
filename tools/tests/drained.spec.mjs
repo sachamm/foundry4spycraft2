@@ -5,8 +5,26 @@ import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 import { drainedEffectFields } from "../../module/apps/drained-effects.mjs";
 import { optionsMarkup } from "../../module/apps/dialog-kit.mjs";
 import { mentalLeapState } from "../../module/rules/mental-leap.mjs";
+import { combatToolVisibility } from "../../module/sheets/agent-ux.mjs";
 const css = systemCss(),
   environment = createEnvironment();
+
+test("Combat Expertise keeps its penalty explanation visible when its feat is suspended", async ({ page }) => {
+  const label =
+    "Combat Expertise: Defense bonus suspended while Drained. The original −3 attack/skill penalty remains.";
+  const system = {
+    combatExpertiseState: { active: true, suspended: true, penalty: 3, dodgeBonus: 0, suspensionLabel: label }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+});
 
 test("an ongoing rage remains endable after its feat is suspended, without offering another activation", async ({
   page
@@ -35,9 +53,12 @@ test("an ongoing rage remains endable after its feat is suspended, without offer
 
 test("Intense Stance suspension stays visible after the initiating feat is lost", async ({ page }) => {
   const label = "Intense Stance: bonus suspended while Drained. The declared holding round still applies.";
-  const html = environment.render("systems/spycraft2/templates/actor/play/combat-movement.hbs", {
-    combatTools: { intense: false },
-    system: { intenseStanceState: { holding: false, bonus: 0, suspended: true, suspensionLabel: label } }
+  const system = { intenseStanceState: { holding: false, bonus: 0, suspended: true, suspensionLabel: label } };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system
   });
   await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
   await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));

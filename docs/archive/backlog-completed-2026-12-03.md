@@ -4,6 +4,25 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained Combat Expertise review and status visibility (B-195), 2026-12-05
+
+The GC can keep or suspend a saved Combat Expertise Defense bonus. Its original
+attack/skill penalty and full-round window remain in force, and another declaration
+cannot replace the tradeoff during that window. Undo or recovery before expiry
+restores the original bonus; restoration after expiry restarts nothing. The
+explanation appears in Defense, where it remains reachable without stance tools.
+
+An ongoing Intense Stance also keeps its status group while holding, paying off
+or suspended, even if the initiating feat and saved stance are absent. An expired
+history alone does not leave an empty group. Browser checks render the full Play
+template with its real visibility decisions to cover both cases.
+
+The native 1280×720 Expertise flow passed Cancel, numeric bonus suppression,
+retained −3 skill penalty, the full sheet label, Undo and original expiry, with
+the saved tradeoff unchanged and no page errors. The instrumented rage/stance
+flow passed again, including the full-sheet stance explanation, with no
+missing-effect notices or page errors.
+
 ## Concurrent Count condition cleanup (B-493), 2026-12-05
 
 Native instrumentation traced the missing-effect notification to two turn-start

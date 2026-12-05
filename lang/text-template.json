@@ -2358,6 +2358,8 @@
    "CombatBeginsCharactersStartFlatFooted_1ewgen3": "Combat begins. Characters start flat-footed until they can act, unless an ability prevents it.",
    "CombatExpertiseAttackSkillCheckPenalty_1ykc4mb": "Combat Expertise: attack/skill check penalty −{0}. ",
    "CombatExpertiseAttacksAndSkillsDodge_1hvr3i1": "Combat Expertise: attacks and skills −{0}, dodge +{1}, {2}",
+   "CombatExpertiseDefenseBonusSuspendedWhil_0fnfxpk": "Combat Expertise: Defense bonus suspended while Drained. The original −{0} attack/skill penalty remains.",
+   "CombatExpertiseDefenseBonus_0g34225": "Combat Expertise Defense bonus",
    "CombatExpertiseHasNotBeenEarned_1mhulr4": "Combat Expertise has not been earned.",
    "CombatExpertiseIsActiveButIts_1qq0taw": "Combat Expertise is active, but its chat notice could not be confirmed. Review the character sheet before declaring another use.",
    "CombatExpertiseIsAlreadyActiveFor_0s36wfk": "Combat Expertise is already active for this full round.",

@@ -83,4 +83,5 @@
   {{/with}}
   {{#each system.unrestrictedBonusPools}}<p>{{label}}: {{available}} d{{die}} {{localize "SPYCRAFT.Template.ActorAgentMain.BonusDiceAvailableUntil"}} {{expiryLabel}}{{#if reason}} · {{reason}}{{/if}}</p>{{/each}}
   {{#if system.actionDieDefense}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.ActionDie2DefenseThroughRound"}} {{system.actionDieDefense.lastRound}}.</p>{{/if}}
+  {{#if system.combatExpertiseState.suspended}}<p class="hint">{{system.combatExpertiseState.suspensionLabel}}</p>{{/if}}
 </details>

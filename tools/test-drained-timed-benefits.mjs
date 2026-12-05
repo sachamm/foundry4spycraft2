@@ -5,6 +5,7 @@ import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rul
 import { drainedEffectFields, reviewedDrainedBenefits, drainedBenefitProof } from "../module/apps/drained-effects.mjs";
 import { preparedBerserkerRageState, berserkerEndPlan } from "../module/rules/berserker.mjs";
 import { intenseStanceState, intenseStancePlan, intenseDamage } from "../module/rules/intense-stance.mjs";
+import { combatExpertiseState, combatExpertisePlan } from "../module/rules/combat-expertise.mjs";
 
 function fixture() {
   const system = {
@@ -41,6 +42,34 @@ function combatFixture() {
     flags: { spycraft2: {} }
   };
 }
+
+test("Combat Expertise loses only its Defense bonus and cannot redeclare away the original penalty", () => {
+  const actor = {
+    system: {
+      combatExpertise: { combatId: "fight", combatantId: "own", startRound: 4, dueRound: 5, penalty: 3 },
+      expertiseCombatContext: { id: "fight", started: true, round: 4, turn: 0, ownTurnIndex: 0, combatantId: "own" },
+      activeFeatNames: ["Combat Expertise"],
+      defense: { base: 6 }
+    }
+  };
+  const original = structuredClone(actor.system.combatExpertise);
+  assert.equal(drainedTimedBenefitRows(actor)[0].kind, "combatExpertise");
+  actor.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(actor, { levels: 1 }, { drainedBenefit0: "1" });
+  assert.equal(combatExpertiseState(actor.system).active, true);
+  assert.equal(combatExpertiseState(actor.system).penalty, 3);
+  assert.equal(combatExpertiseState(actor.system).dodgeBonus, 0);
+  assert.throws(
+    () => combatExpertisePlan(actor.system, actor.system.expertiseCombatContext, { penalty: 1, confirmed: true }),
+    /already active/
+  );
+  actor.system.drainedBenefitPolicy.levels = 0;
+  assert.equal(combatExpertiseState(actor.system).dodgeBonus, 3);
+  actor.system.expertiseCombatContext.round = 5;
+  assert.equal(combatExpertiseState(actor.system).dodgeBonus, 0);
+  assert.equal(combatExpertiseState(actor.system).penalty, 0);
+  assert.deepEqual(drainedTimedBenefitRows(actor), []);
+  assert.deepEqual(actor.system.combatExpertise, original);
+});
 
 test("rage and stance choices suppress positive bonuses without ending their original clocks", () => {
   const actor = combatFixture(),

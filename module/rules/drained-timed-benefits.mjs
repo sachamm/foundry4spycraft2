@@ -1,6 +1,7 @@
 import { mentalLeapState } from "./mental-leap.mjs";
 import { preparedBerserkerRageState, berserkerBenefitId } from "./berserker.mjs";
 import { intenseStanceState, intenseBenefitId } from "./intense-stance.mjs";
+import { combatExpertiseState, expertiseBenefitId } from "./combat-expertise.mjs";
 import { loc } from "../i18n.mjs";
 
 /** Each family exposes its active benefit and original evidence, without changing its lifetime or payment. */
@@ -36,6 +37,15 @@ export function drainedTimedBenefitRows(actor) {
       key: `intenseStance:${intenseBenefitId(system.intenseStance)}`,
       label: loc`Intense Stance attack and damage bonus`,
       data: structuredClone(system.intenseStance)
+    });
+  const expertise = combatExpertiseState({ ...system, drainedBenefitPolicy: null });
+  if (expertise.active)
+    rows.push({
+      kind: "combatExpertise",
+      id: expertiseBenefitId(system.combatExpertise),
+      key: `combatExpertise:${expertiseBenefitId(system.combatExpertise)}`,
+      label: loc`Combat Expertise Defense bonus`,
+      data: structuredClone(system.combatExpertise)
     });
   return rows;
 }
