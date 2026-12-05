@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { startDirectedCheck, directedBenefitContent } from "../../module/apps/directed-checks.mjs";
 import { createAnalysisTaskPlan } from "../../module/rules/analysis-tasks.mjs";
 import { taskPressureUseSpec } from "../../module/rules/task-pressure.mjs";
 import { readFileSync } from "node:fs";
@@ -174,6 +175,68 @@ const recoveryContent = content;
 content = ordinaryContent;
 
 const css = readFileSync(new URL("../../styles/spycraft2.css", import.meta.url), "utf8");
+test("directed teaching and the observer's Brain Trust choice remain readable and keyboard reachable", async ({
+  page
+}) => {
+  const prior = content,
+    oldGame = globalThis.game,
+    oldResolver = globalThis.fromUuid,
+    oldRandomId = globalThis.foundry.utils.randomID;
+  try {
+    const actor = {
+      uuid: "Actor.tutor",
+      type: "agent",
+      isOwner: true,
+      system: { skillTotals: { analysis: { ranks: 8 } } }
+    };
+    globalThis.game = { user: { isGM: true } };
+    globalThis.foundry.utils.randomID = () => "layout-lesson";
+    globalThis.fromUuid = async () => actor;
+    {
+      await startDirectedCheck({ tutorUuid: actor.uuid });
+      await render(page, 720);
+      await page.getByRole("combobox", { name: "Teaching check", exact: true }).selectOption("analysis:authenticate");
+      await page.getByLabel("Exact task being taught", { exact: true }).fill("Authenticate this document format");
+      await page.getByLabel("Teaching takes ten times the ordinary check time", { exact: true }).check();
+      await expect(page.getByText(/GC rolls in secret/)).toBeVisible();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const button = await page.locator("#confirm").boundingBox();
+      expect(button.y + button.height).toBeLessThanOrEqual(720);
+    }
+    const grant = {
+      version: 1,
+      id: "lesson",
+      kind: "replacement",
+      value: 13,
+      skillKey: "analysis",
+      task: "Authenticate this document format",
+      completedAt: 0,
+      expiresAt: 480,
+      scene: "a",
+      sceneSequence: 1,
+      expiresAtSceneSequence: 2,
+      usedBy: null
+    };
+    const html = directedBenefitContent(
+      {
+        flags: { spycraft2: { directedBenefits: { lesson: grant } } },
+        system: { worldTime: 10, usagePeriods: { scene: "a", sceneSequence: 1 } }
+      },
+      "analysis"
+    );
+    await render(page, 720, html);
+    await page.getByRole("combobox", { name: "Teaching result", exact: true }).selectOption("lesson");
+    await page.getByLabel("Use the tutor’s skill bonus (Brain Trust)", { exact: true }).check();
+    await page.getByLabel("This is the identical task, check and focus that was taught", { exact: true }).check();
+    await expect(page.getByText("Leave clear for the ordinary +2 synergy.", { exact: true })).toBeVisible();
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+    globalThis.fromUuid = oldResolver;
+    if (oldRandomId) globalThis.foundry.utils.randomID = oldRandomId;
+    else delete globalThis.foundry.utils.randomID;
+  }
+});
 test("the advancement review separates original history from a GC grant and remains usable at 720px", async ({
   page
 }) => {

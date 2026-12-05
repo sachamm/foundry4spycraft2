@@ -36,6 +36,7 @@ import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-
 
 /** Plan fields a skill check records as the rules returned them. */
 const SKILL_PLAN_FIELDS = [
+  "directedBenefit",
   "skillTiming",
   "grappleFeats",
   "dispositionSkill",
@@ -159,9 +160,14 @@ const GUARDED_SKILL_FIELDS = [
   "gamblingDice"
 ];
 const guardedFacts = plan =>
-  JSON.stringify([...GUARDED_SKILL_FIELDS.map(field => plan[field]), plan.skillGear?.toolShedKit]);
+  JSON.stringify([
+    ...GUARDED_SKILL_FIELDS.map(field => plan[field]),
+    plan.skillGear?.toolShedKit,
+    plan.directedBenefit
+  ]);
 const hasGuardedFacts = plan =>
   Object.hasOwn(plan, "campaignSkillChecks") ||
+  !!plan.directedBenefit ||
   GUARDED_SKILL_FIELDS.some(field => plan[field]) ||
   !!plan.skillGear?.toolShedKit;
 
@@ -220,6 +226,11 @@ export const ActorSkillRolls = Base =>
           grappleConversionWeapon: this.items?.get?.(values.grappleConversionWeaponId),
           gearCategory: equipmentCategory(gear),
           optionalRules,
+          directedBenefitId: values.directedBenefitId,
+          directedAttemptId: values.directedAttemptId,
+          directedTaskConfirmed: values.directedTaskConfirmed,
+          directedUseTutorBonus: values.directedUseTutorBonus,
+          directedTeaching: options.directedTeaching,
           ability: values.ability ?? ability
         });
       const validate = raw => {
@@ -574,6 +585,13 @@ export const ActorSkillRolls = Base =>
             checkId: check.id,
             ...(options.combatPersuasion ? { combatPersuasion: options.combatPersuasion } : {}),
             ...(options.drainedRecovery ? { drainedRecovery: options.drainedRecovery } : {}),
+            ...(options.directedTeaching
+              ? {
+                  directedTeaching: options.directedTeaching,
+                  directedTutorBonus: fresh.normalSkillBonus,
+                  rollMode: "blindroll"
+                }
+              : {}),
             focus: input.focus || checkFocus(key, check),
             cleanAndPolished: cleanAndPolishedApplies(this.system, currentGear?.system),
             gearUuid: currentGear?.uuid ?? "",
