@@ -11,6 +11,29 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+for (const theme of ["light", "dark"])
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 640, height: 360 }
+  ])
+    test(`notifications leave setup and turn controls visible in ${theme} at ${viewport.width}×${viewport.height}`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.setContent(`<style>
+        #notifications{position:fixed;top:10vh;width:100%;margin:0;padding:0 20%;display:flex;flex-direction:column;list-style:none;pointer-events:none;box-sizing:border-box}
+        .notification{padding:12px;pointer-events:auto}.controls{position:fixed;top:64px;left:20%;height:80px}
+        ${css}</style><body class="theme-${theme}"><div class="spycraft2 controls"><nav class="creation-track"><button>Next setup step</button></nav><div class="gc-turn-bar"><button>Next turn</button></div></div>
+        <ol id="notifications"><li class="notification">Review this setup choice before continuing.</li></ol></body>`);
+      const toast = await page.locator(".notification").boundingBox();
+      for (const name of ["Next setup step", "Next turn"]) {
+        const control = await page.getByRole("button", { name, exact: true }).boundingBox();
+        expect(toast.y).toBeGreaterThanOrEqual(control.y + control.height);
+        await page.getByRole("button", { name, exact: true }).click();
+      }
+      expect(toast.y + toast.height).toBeLessThan(viewport.height);
+    });
+
 test("forte fields retain usable width in a narrow Training column and contact grade has a specific name", async ({
   page
 }) => {
