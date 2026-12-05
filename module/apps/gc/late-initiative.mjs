@@ -119,15 +119,24 @@ export function installLateInitiative() {
       foundry.utils.setProperty(changed, "flags.spycraft2.lateContext", rollContext(combat, combatant.id));
     } else if (
       combatant.parent?.started &&
-      Number.isFinite(changed?.initiative) &&
-      (combatant.parent.turns ?? []).some(entry => entry.flags?.spycraft2?.lateRoll === combatant.parent.round)
-    )
-      // A later change to a Count this round (a tie-break) can move a late roller past the acting combatant: who was
-      // acting is recorded with it, so the lead GC can look again.
-      foundry.utils.setProperty(changed, "flags.spycraft2.lateRecheck", {
-        acting: combatant.parent.combatant?.id ?? null,
-        nonce: foundry.utils.randomID()
-      });
+      // A new Count, or the random tie-break that orders equal Counts.
+      (Number.isFinite(changed?.initiative) || Object.hasOwn(changed?.flags?.spycraft2 ?? {}, "tiebreak")) &&
+      // The acting combatant's own Count changing (a Delay) moves them, not a late roller past them.
+      combatant.id !== combatant.parent.combatant?.id &&
+      combatant.flags?.spycraft2?.lateRoll === combatant.parent.round
+    ) {
+      // A later change to a late roller's own Count this round (a tie-break) can move them past the acting combatant:
+      // who was acting, and whether the roller was still to come, are recorded with it so the lead GC can look again.
+      const turns = combatant.parent.turns ?? [];
+      const acting = combatant.parent.combatant?.id ?? null;
+      const ahead = turns.findIndex(entry => entry.id === combatant.id) > turns.findIndex(entry => entry.id === acting);
+      if (ahead)
+        foundry.utils.setProperty(changed, "flags.spycraft2.lateRecheck", {
+          acting,
+          round: combatant.parent.round,
+          nonce: foundry.utils.randomID()
+        });
+    }
   });
   // A tie-break or other change to a Count after a late roll: a late roller now before the acting combatant, and not
   // yet owed a turn, is owed one.
@@ -137,13 +146,17 @@ export function installLateInitiative() {
     const recheck = combatant.flags?.spycraft2?.lateRecheck ?? {};
     const combat = combatant.parent;
     if (!combat?.started || !isLeadGM()) return;
+    // A re-check made in an earlier round is stale.
+    if (recheck.round !== combat.round) return;
     combat.setupTurns?.();
     const order = (combat.turns ?? []).map(entry => entry.id);
     const actingIndex = order.indexOf(recheck.acting ?? combat.combatant?.id);
     if (actingIndex < 0) return;
     let late = combat.flags?.spycraft2?.late ?? null;
     const before = JSON.stringify(late);
+    // Only the roller whose Count changed, and who was still to come before it did.
     for (const [index, entry] of combat.turns.entries()) {
+      if (entry.id !== combatant.id) continue;
       if (index >= actingIndex || entry.flags?.spycraft2?.lateRoll !== combat.round) continue;
       if (late?.round === combat.round && (late.ids?.includes(entry.id) || late.current === entry.id)) continue;
       late = lateEntry(late, { round: combat.round, id: entry.id });
@@ -253,6 +266,10 @@ export function installLateInitiative() {
     const acting = combat.combatant;
     if (acting?.flags?.spycraft2?.lateRoll !== undefined && acting.flags.spycraft2.lateRoll !== null)
       await acting.update(Object.fromEntries([deletionEntry("flags.spycraft2.lateRoll")]));
+    // A combatant owed a late turn whose own turn has come by the order is served by it: the debt goes.
+    const late = combat.flags?.spycraft2?.late;
+    if (acting && late?.round === combat.round && late.current !== acting.id && late.ids?.includes(acting.id))
+      await combat.update({ "flags.spycraft2.late": { ...late, ids: late.ids.filter(id => id !== acting.id) } });
   });
   Hooks.on("updateCombatant", async (combatant, changed) => {
     // The update carries only the keys that changed (a hand-off from the same turn as the last one sends just its

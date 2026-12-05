@@ -42,6 +42,11 @@ globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   turnSeenFor = now;
   turnSeenAt = Date.now();
 });
+/** When this client saw the last fight end: with none running, the key leaves that fight's cards alone. */
+let fightEndedAt = 0;
+globalThis.Hooks?.on?.("deleteCombat", () => {
+  if (!globalThis.game?.combat?.started) fightEndedAt = Date.now();
+});
 const thisTurn = card => {
   const at = Number(cardMessage(card)?.timestamp) || 0;
   // Never a card from before this fight, even when this client has not seen a turn change yet (a reload).
@@ -49,10 +54,17 @@ const thisTurn = card => {
   if (at && fightStart && at < fightStart) return false;
   return !turnSeenAt || at >= turnSeenAt - 2000;
 };
-/** Attack cards whose Defense this client has checked: the key does not open that check again. */
-const defenseChecked = new Set();
+/**
+ * Attack cards whose Defense this client has checked, with the attack roll as it stood: the key does not open that
+ * check again, unless the attack on the card has changed since.
+ */
+const defenseChecked = new Map();
+const attackRevision = messageId =>
+  JSON.stringify((globalThis.game?.messages?.get?.(messageId)?.rolls ?? []).map(roll => roll?.total ?? null));
 /** Called when this client finishes a Defense check against an attack card. */
-export const noteDefenseChecked = messageId => messageId && defenseChecked.add(messageId);
+export const noteDefenseChecked = messageId => messageId && defenseChecked.set(messageId, attackRevision(messageId));
+const defenseDone = messageId =>
+  defenseChecked.has(messageId) && defenseChecked.get(messageId) === attackRevision(messageId);
 
 /** Whether a card belongs to this round of the fight (any card when no fight is running). */
 const thisRound = card => {
@@ -385,7 +397,11 @@ export function pressNextStep(selector, { event } = {}) {
   const announced = globalThis.game?.user?.isGM ? null : announcedCard();
   const pressAnnounced = () => {
     if (!announced) return false;
-    const button = newestChatButton(selector, card => card.dataset?.messageId === announced);
+    // A Defense this client already checked is not opened again, even when it is the card announced.
+    const button = newestChatButton(
+      selector,
+      card => card.dataset?.messageId === announced && !defenseDone(card.dataset.messageId)
+    );
     if (button) {
       showPressed(button);
       button.click();
@@ -426,7 +442,7 @@ export function pressNextStep(selector, { event } = {}) {
     ? null
     : newestChatButton(
         'button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
-        card => thisRound(card) && !defenseChecked.has(card.dataset?.messageId)
+        card => thisRound(card) && !defenseDone(card.dataset?.messageId)
       );
   if (defenseButton) {
     const { label, who } = describePress(defenseButton);
@@ -507,7 +523,7 @@ export function pressNextStep(selector, { event } = {}) {
   if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
-  if (!acting) return pressNewestCard(selector, { notify: true });
+  if (!acting) return pressNewestCard(selector, { notify: true, since: fightEndedAt });
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.

@@ -42,7 +42,8 @@ function oneDefenseCheck(message, work) {
     .then(work)
     .then(result => {
       // Checked here, whether or not it could reach the card yet (no GC online): the key leaves it.
-      if (result !== null && result !== false) noteDefenseChecked(message.id);
+      // Only a dialog closed without checking (null) leaves it for the key; a check that could not be sent still was.
+      if (result !== null && result !== undefined) noteDefenseChecked(message.id);
       return result;
     })
     .finally(() => defenseChecks.delete(key));

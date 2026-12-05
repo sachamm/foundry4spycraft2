@@ -51,7 +51,8 @@ import {
   defenseBoostState,
   flatFootedDefense,
   enhanceAgentSheet,
-  buildCreationTrack
+  buildCreationTrack,
+  scrollWithin
 } from "./agent-ux.mjs";
 import { COMBAT_STANCES } from "../rules/combat-stance.mjs";
 import { manageThreadNeedle } from "../apps/thread-needle.mjs";
@@ -1621,7 +1622,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       track: buildCreationTrack(sys.todo, {
         firstClassMissing: !(Number(sys.level) >= 1),
         warnings: (sys.warnings ?? []).length,
-        gcPending: actor.items.filter(item => item.system?.possessionSource && !item.system.possessionApproved).length
+        gcPending: actor.items.filter(item => item.system?.possessionSource && !item.system.possessionApproved).length,
+        empty: {
+          subplot: !(sys.subplots ?? []).some(row => String(row?.name ?? "").trim()),
+          describe:
+            !String(sys.biography ?? "")
+              .replace(/<[^>]*>/g, "")
+              .trim() && !Object.values(sys.details ?? {}).some(value => String(value ?? "").trim())
+        }
       }),
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],
       pinMode: this.isEditable && this._pinMode,
@@ -2961,8 +2969,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         field => !field.value.trim()
       );
       if (empty) {
-        empty.scrollIntoView({ block: "center" });
-        empty.focus();
+        scrollWithin(empty);
+        empty.focus({ preventScroll: true });
         return;
       }
       return SpycraftAgentSheet.#onAddRow.call(this, event, { dataset: { list: "contacts" } });
@@ -2975,8 +2983,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       );
       if (index >= 0) {
         const field = this.element.querySelector(`[name="skillFortes.${index}.${ownedFocus ? "forte" : "focus"}"]`);
-        field?.scrollIntoView({ block: "center" });
-        field?.focus();
+        if (field) scrollWithin(field);
+        field?.focus({ preventScroll: true });
         return;
       }
       this._focusNewRow = "skillFortes";
