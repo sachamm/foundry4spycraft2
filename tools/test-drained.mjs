@@ -220,6 +220,17 @@ test("mission-end recovery preserves one original attempt, restores only one lev
   assert.equal(s.progression.length, 4);
 });
 
+test("a new Drained application after full recovery cannot revive views from an earlier owned build", () => {
+  const s = source();
+  const prior = { ...apply(s, null, { levels: 2 }), levels: 0 };
+  s.focuses.science.unshift("New focus");
+  const next = apply(s, prior, { id: "new-event" });
+  assert.deepEqual(Object.keys(next.builds), ["l3"]);
+  assert.equal(next.builds.l2, undefined);
+  assert.equal(next.applications.event.applied, 2);
+  assert.equal(next.applications["new-event"].applied, 1);
+});
+
 test("reviewing changed owned choices invalidates other retained-level views before partial recovery", () => {
   const s = source();
   const first = apply(s, null, { retained: ["focus:science:0"] });

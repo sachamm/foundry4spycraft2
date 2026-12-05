@@ -223,13 +223,14 @@ export function drainedApplicationPlan(system, items, record, input) {
     effectiveLevel = old.ownedLevel - levels;
   if (levels === old.levels && old.ownedLevel > 1)
     throw Error(loc`Drained cannot reduce this character below Career Level 1.`);
-  const selection = drainedSelection(system, items, effectiveLevel, input);
+  const selection = drainedSelection(system, items, effectiveLevel, input),
+    signature = drainedBuildSignature(system, items);
   return {
     version: 1,
     ...record,
     levels,
-    signature: drainedBuildSignature(system, items),
-    builds: { ...record?.builds, [`l${effectiveLevel}`]: selection },
+    signature,
+    builds: { ...(record?.signature === signature ? record.builds : {}), [`l${effectiveLevel}`]: selection },
     applications: {
       ...record?.applications,
       [input.id]: {
