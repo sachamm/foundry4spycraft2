@@ -929,3 +929,14 @@ test("an unrelated dialog never inherits Next turn as its opener", async ({ page
   }, uiModuleUrl("module/apps/focus-return.mjs"));
   expect(await page.evaluate(() => window.unrelatedOpener)).toBe(null);
 });
+
+test("Next Wealth keeps the allocation column the player was editing", async ({ page }) => {
+  await page.setContent(
+    '<div id="sheet" data-sc2-last-wealth="system.wealthAllocation.possessions"><section data-tab="gear"><label>Lifestyle<input type="number" name="system.wealthAllocation.lifestyle" value="0" /></label><label>Possessions<input type="number" name="system.wealthAllocation.possessions" value="1" /></label></section></div>'
+  );
+  await page.evaluate(async url => {
+    const { focusSetupTask } = await import(url);
+    focusSetupTask(document.querySelector("#sheet"), { tab: "gear", order: "60" });
+  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+  await expect(page.getByRole("spinbutton", { name: "Possessions" })).toBeFocused();
+});

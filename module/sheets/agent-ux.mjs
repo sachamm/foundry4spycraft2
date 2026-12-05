@@ -311,7 +311,12 @@ export function focusSetupTask(element, { tab, order, field: named, skillLevel }
       element.dataset.sc2NextSkill = skillField.name;
     }
   }
+  const wealthField =
+    tab === "gear" && Number(order) === 60
+      ? candidates.find(control => control.name === element.dataset.sc2LastWealth)
+      : null;
   const field =
+    wealthField ??
     skillField ??
     candidates.find(control => control.tagName === "SELECT" && !control.value) ??
     candidates.find(

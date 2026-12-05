@@ -472,3 +472,16 @@ test("historical Intelligence edits retain fresh class gains; invalid or unplann
   );
   await assert.rejects(sheet._processSubmitData(null, null, { "system.progression": [] }, {}), /career form/);
 });
+
+test("Ready to play exits Edit and opens the Play tab", async () => {
+  const sheet = new SpycraftAgentSheet({});
+  sheet.isEditable = true;
+  sheet._editMode = true;
+  sheet.tabGroups = { primary: "gear" };
+  let renders = 0;
+  sheet.render = () => renders++;
+  SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleEditMode.call(sheet);
+  assert.equal(sheet._editMode, false);
+  assert.equal(sheet.tabGroups.primary, "play");
+  assert.equal(renders, 1);
+});
