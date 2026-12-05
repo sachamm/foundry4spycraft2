@@ -142,6 +142,35 @@ test("each weapon's Aim uses its own proficiency cost, infers a sole opponent, a
     const { spendTurnAction } = await import("../module/apps/gc/combat.mjs");
     await spendTurnAction(combatant, "reset");
     assert.equal(actor.flags.aim, null);
+    const other = { ...opponent, uuid: "Actor.other-aim-target", name: "Other target" };
+    game.actors.push(other);
+    const oldDialog = foundry.applications.api.DialogV2;
+    let asked;
+    foundry.applications.api.DialogV2 = {
+      input: async options => {
+        asked = options;
+        return { targetUuid: other.uuid };
+      }
+    };
+    try {
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.match(asked.content, /name="targetUuid"/);
+      assert.equal(actor.flags.aim.targetUuid, other.uuid);
+      assert.equal(game.user.targets.size, 0, "keyboard choice needs no token hover or target mutation");
+      await spendTurnAction(combatant, "reset");
+      foundry.applications.api.DialogV2.input = async () => null;
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.equal(actor.flags.aim, null, "cancellation does not arm Aim");
+      assert.equal(combatant.flags.spycraft2.actions.used, 0);
+      foundry.applications.api.DialogV2.input = async () => {
+        combat.round++;
+        return { targetUuid: other.uuid };
+      };
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.equal(actor.flags.aim, null, "a changed turn cannot inherit the old choice");
+    } finally {
+      foundry.applications.api.DialogV2 = oldDialog;
+    }
   } finally {
     Object.assign(globalThis, previous);
   }

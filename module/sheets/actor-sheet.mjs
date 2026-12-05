@@ -564,11 +564,9 @@ function aimUnavailable(actor, combat, cost = "half") {
       : loc`No half actions left this turn for Aim.`;
   // Aim taken at one target does not stop a new Aim at another: the map's current target is the one compared.
   const targeted = aimTarget(actor)?.actor.uuid ?? "";
-  // Several tokens targeted would leave the one aimed at to chance.
-  if ((globalThis.game?.user?.targets?.size ?? 0) > 1)
-    return loc`Aim is taken at one target: keep only one token targeted.`;
-  if (!targeted) return loc`Choose whom to aim at first: hover their token on the map and press T.`;
-  if (aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
+  const choices = targetChoices({ exclude: actor.uuid, offScene: "fallback" });
+  if (!choices.actors.length) return loc`No visible target is available for Aim.`;
+  if (targeted && choices.actors.length === 1 && aimMarked(actor.getFlag?.("spycraft2", "aim"), combat, targeted))
     return loc`Already aiming at this target. Standard Attacks keep the bonus while the target stays in place.`;
   return "";
 }
@@ -1007,8 +1005,45 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             ui.notifications.info(why);
             return null;
           }
-          // The map's target when Aim is taken is the one it is taken at; with none, the next aimed attack names it.
-          const aimedAt = aimTarget(this.actor);
+          const opened = JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]);
+          let aimedAt = aimTarget(this.actor);
+          if (!aimedAt || aimMarked(this.actor.getFlag?.("spycraft2", "aim"), combat, aimedAt.actor.uuid)) {
+            const choices = targetChoices({ exclude: this.actor.uuid, offScene: "fallback" });
+            const pick = await formDialog({
+              title: loc`Aim at a target`,
+              ok: loc`Take Aim`,
+              fields: [
+                {
+                  select: "targetUuid",
+                  label: loc`Target`,
+                  selected: aimedAt?.actor.uuid ?? choices.selected,
+                  options: choices.actors.map(actor => [
+                    actor.uuid,
+                    numberedName(actor.token?.name || actor.name, actor)
+                  ])
+                }
+              ]
+            });
+            if (!pick) return null;
+            if (
+              this.actor.participatingCombat !== combat ||
+              JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]) !== opened ||
+              this._prepareAimCost(weaponId) !== cost ||
+              (weaponId && (this.actor.items.get(weaponId) !== weapon || weaponErrorState(weapon.system)))
+            )
+              return refuse(loc`The turn or Aim cost changed. Choose the target again on the current turn.`);
+            const current = targetChoices({ exclude: this.actor.uuid, offScene: "fallback" }).actors.find(
+              actor => actor.uuid === pick.targetUuid
+            );
+            if (!current) return refuse(loc`That Aim target is no longer available. Choose a current target.`);
+            const reason = aimUnavailable(this.actor, combat, cost);
+            if (reason) return refuse(reason);
+            if (aimMarked(this.actor.getFlag?.("spycraft2", "aim"), combat, current.uuid))
+              return refuse(
+                loc`Already aiming at this target. Standard Attacks keep the bonus while the target stays in place.`
+              );
+            aimedAt = { actor: current, token: current.token ?? current.getActiveTokens?.(true)?.[0]?.document };
+          }
           const targetToken = aimedAt?.token;
           const targetActor = aimedAt?.actor;
           const targetUuid = targetActor?.uuid;
