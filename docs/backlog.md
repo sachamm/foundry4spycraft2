@@ -40,7 +40,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
-| B-427 | P3 | Delay, an NPC's Ready and a lapsed Ready stay whispered to the GC (XP29-07, XP30-08). Target damage, remaining health, save and cover-result announcements are complete. |
 | B-428 | P3 | Layout: Gear and Skills tables wider than their column; Next step button height and alignment change with its text; stress figure split from its threshold; GC Console pinned left at 1600x900 (DS31-10, DS27-04, DS33-06, DS33-08, DS33-12) |
 
 ## Open findings from the live UI/UX council, round 35
@@ -92,14 +91,13 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-473 | P3 | The skills table's Pts column moves with the filter (XP40-02); the GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07) |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
 | B-475 | P2 | After a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
-| B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
+| B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one sentence per field error (UX40-04). Combat start now has one flat-footed announcement. |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
 | B-486 | P3 | One pending-step model for the card, startup cue and keys (ChatGPT round 42 top fix 1). Shortcuts use Foundry's viewed fight; relay outcomes now retain per-request identity and distinguish decline from timeout or failure. |
 | B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
 | B-490 | P3 | The gear step moves a weapon into Wealth Possessions where its Caliber can never fit, and the fix text says to raise Possessions (NP43-02); the over-pick message does not name the skill (XP43-04); contact and feat-slot counts read unclearly (NP43-04, NP43-05) |
-| B-491 | P3 | A stun-gun hit's receipt adds an unexplained stress line (XG43-02, p.335); start-of-fight flat-footed text floats over hidden NPCs on a player's canvas (FV43-05) |
 
 ## Parked findings from the 2026-11-28 review
 

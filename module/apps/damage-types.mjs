@@ -712,7 +712,12 @@ async function sufferElectrical(actor, { amount, source, hitContext }) {
     );
   if (actor.type === "npc" && !npcIsSpecial(actor)) {
     const stress = typedStress("electrical", applied.net);
-    if (stress.points) lines.push(await sufferStress(actor, stress.points, DAMAGE_TYPE_LABELS.electrical));
+    if (stress.points) {
+      lines.push(
+        loc`Electrical damage adds ${stress.points} stress before stress resistance: ¼ of ${applied.net}, rounded down (p.335).`
+      );
+      lines.push(await sufferStress(actor, stress.points, DAMAGE_TYPE_LABELS.electrical));
+    }
   }
   // Electrical injuries count a single attack, so each attack is its own source.
   const tracked = addExposure(hazardState(actor.system), {

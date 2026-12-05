@@ -43,6 +43,8 @@ const visible = (message, user) =>
 export function messageAnnouncements(message, { user = globalThis.game?.user, lookup = globalThis.fromUuidSync } = {}) {
   const check = message?.flags?.spycraft2;
   if (!user || !check || !visible(message, user)) return [];
+  if (typeof check.combatStartNotice === "string")
+    return [{ key: `${message.uuid ?? message.id}:combatStart`, text: check.combatStartNotice.slice(0, 400) }];
   const resolve = uuid => {
     if (!uuid) return null;
     try {
@@ -184,7 +186,8 @@ export function installAnnouncements() {
     ["createActiveEffect", false],
     ["deleteActiveEffect", true]
   ])
-    Hooks.on(hook, effect => {
+    Hooks.on(hook, (effect, options) => {
+      if (options?.spycraft2QuietStatus) return;
       const actor = effect.parent;
       if (!owned(actor, game.user) || actor?.documentName !== "Actor") return;
       for (const status of effect.statuses ?? []) {

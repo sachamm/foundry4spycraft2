@@ -38,7 +38,9 @@ export function announceInitiativeAction(combatant, changed) {
   )
     return false;
   let text;
-  if (flags.readied?.trigger)
+  if (flags.readiedTriggered?.lapsed || flags.readied === null)
+    text = loc`${combatantName(combatant)}: the readied action ended.`;
+  else if (flags.readied?.trigger)
     text = loc`${combatantName(combatant)} readied: ${flags.readied.trigger}. The GC triggers this half action when it happens.`;
   else if (
     Number.isFinite(flags.readiedTriggered?.round) &&

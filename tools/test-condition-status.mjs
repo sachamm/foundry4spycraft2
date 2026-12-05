@@ -44,7 +44,8 @@ function makeActor(data = []) {
   };
   a.effects = data.map(effect);
   Object.defineProperty(a, "appliedEffects", { get: () => [...a.effects, ...a.foreign].filter(e => e.active) });
-  a.createEmbeddedDocuments = async (type, rows) => {
+  a.createEmbeddedDocuments = async (type, rows, options) => {
+    a.lastCreateOptions = options;
     a.calls.push(["create", type, structuredClone(rows)]);
     if (a.fail === "createBefore") throw Error("create failed");
     const made = rows.map(d => effect({ ...d, _id: d._id ?? "new" + ++sequence }));
@@ -437,6 +438,15 @@ test("condition stamps clear sleep aliases and Shaken grades, with deleted effec
   assert.equal(notes.length, 2);
   assert.match(JSON.stringify(notes[0].flags.spycraft2.undo), /sleep/);
   assert.match(JSON.stringify(notes[1].flags.spycraft2.undo), /shaken-4/);
+});
+
+test("batch condition creation suppresses floating text and individual status announcements", async () => {
+  const a = makeActor();
+  await setConditionStatus(a, "sickened", true, { quiet: true });
+  assert.deepEqual(a.lastCreateOptions, { animate: false, spycraft2QuietStatus: true });
+  const b = makeActor();
+  await setConditionStatus(b, "sickened", true);
+  assert.deepEqual(b.lastCreateOptions, {});
 });
 
 test("condition stamps explain source-derived states and refuse unowned changes", async () => {

@@ -91,7 +91,7 @@ const say = (content, { whisper = false } = {}) =>
 async function condition(actor, id, label) {
   if (!actor) return;
   try {
-    await setConditionStatus(actor, id, true, { label });
+    await setConditionStatus(actor, id, true, { label, quiet: true });
   } catch (error) {
     console.warn(loc`Field Agent's Handbook | ${label} not applied to ${actor.name}`, error);
   }
@@ -1423,6 +1423,12 @@ export function installFluidInitiativeHooks() {
     flatFootedFights.add(combat.id);
     startPass = (async () => {
       for (const combatant of combat.combatants) await condition(combatant.actor, "flat-footed", "Flat-footed");
+      const text = loc`Combat begins. Characters start flat-footed until they can act, unless an ability prevents it.`;
+      await ChatMessage.create({
+        content: `<p>${text}</p>`,
+        speaker: { alias: loc`Game Control` },
+        flags: { spycraft2: { combatStartNotice: text } }
+      });
     })();
     return startPass;
   });
@@ -1608,8 +1614,15 @@ const rowCombatant = li => {
 };
 
 /** Report one immediate fluid event for a combatant, or say why it cannot be recorded. */
-/** An NPC no player runs: what it plans stays between the GCs. */
-const gcOnly = combatant => ({ whisper: !(combatant?.hasPlayerOwner || combatant?.actor?.hasPlayerOwner) });
+/** Hidden combatants keep their posture private. Visible NPCs share the same turn notices as player characters. */
+export const combatNoticeAudience = combatant => ({
+  whisper:
+    combatant?.hidden === true ||
+    combatant?.token?.hidden === true ||
+    (!(combatant?.hasPlayerOwner || combatant?.actor?.hasPlayerOwner) &&
+      (!combatant?.token || combatant.token.object?.visible === false))
+});
+const gcOnly = combatNoticeAudience;
 /**
  * Whether the combatant has acted this round: its place in the order is behind the turn pointer, or it is the acting
  * combatant and has already spent a half action this turn (Delay is chosen instead of acting, p.357).
@@ -1819,11 +1832,14 @@ export async function readyCombatant(combatant) {
     "flags.spycraft2.actions": now.state,
     "flags.spycraft2.readied": { round: combat.round, ...(trigger ? { trigger } : {}) }
   });
+  const audience = gcOnly(combatant);
+  if (!audience.whisper && !(combatant.hasPlayerOwner || combatant.actor?.hasPlayerOwner))
+    await say(loc`${esc(combatantName(combatant))} readies an action.`);
   await say(
     trigger
       ? loc`${esc(combatantName(combatant))} readies an action: ${esc(trigger)}. When it happens, press Readied action triggered in the GC Console or on its tracker row.`
       : loc`${esc(combatantName(combatant))} readies an action. When its trigger happens, press Readied action triggered in the GC Console or on its tracker row.`,
-    gcOnly(combatant)
+    combatant.hasPlayerOwner || combatant.actor?.hasPlayerOwner ? audience : { whisper: true }
   );
   if (input.endTurn && combat.combatant?.id === combatant.id) await combat.nextTurn();
   return true;

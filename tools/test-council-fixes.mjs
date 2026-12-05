@@ -26,6 +26,14 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
   globalThis.Hooks = { on: (name, fn) => (hooks[name] ??= []).push(fn), once() {} };
   globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id" } };
   globalThis.ui = { notifications: { warn() {}, info() {} }, combat: null };
+  const notes = [],
+    creations = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      notes.push(data);
+      return data;
+    }
+  };
   const gm = { id: "gm", isGM: true };
   const settings = { fluidInitiative: false, startFlatFooted: true };
   globalThis.game = {
@@ -51,7 +59,8 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
     get statuses() {
       return new Set(this.effects.flatMap(e => [...e.statuses]));
     },
-    async createEmbeddedDocuments(_type, rows) {
+    async createEmbeddedDocuments(_type, rows, options) {
+      creations.push(options);
       const made = rows.map(row => ({
         ...row,
         id: `e${++n}`,
@@ -86,6 +95,8 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
   for (const fn of hooks.updateCombat) await fn(fight, { round: 1, turn: 0 }, { direction: 1 });
   assert.ok(!a.actor.statuses.has("flat-footed"), "A acts first and is no longer flat-footed");
   assert.ok(b.actor.statuses.has("flat-footed"), "B has not acted yet");
+  assert.equal(notes.filter(note => note.flags?.spycraft2?.combatStartNotice).length, 1);
+  assert.ok(creations.every(options => options.animate === false && options.spycraft2QuietStatus));
   fight.turn = 1;
   for (const fn of hooks.updateCombat) await fn(fight, { turn: 1 }, { direction: 1 });
   assert.ok(!b.actor.statuses.has("flat-footed"));

@@ -57,3 +57,16 @@ test("owners hear Ready, its trigger and Delay changes, and an exhausted turn is
   );
   assert.equal(notices.length, before + 3);
 });
+
+test("visible NPC turn notices are public, while hidden or unplaced NPCs remain private", async () => {
+  const { combatNoticeAudience } = await import("../module/apps/gc/combat.mjs");
+  assert.deepEqual(combatNoticeAudience({ token: { hidden: false, object: { visible: true } } }), { whisper: false });
+  assert.deepEqual(combatNoticeAudience({ token: { hidden: true, object: { visible: true } } }), { whisper: true });
+  assert.deepEqual(combatNoticeAudience({ hidden: true, token: { hidden: false } }), { whisper: true });
+  assert.deepEqual(combatNoticeAudience({}), { whisper: true });
+  assert.deepEqual(combatNoticeAudience({ hasPlayerOwner: true }), { whisper: false });
+  const { announceInitiativeAction } = await import("../module/apps/turn-cue.mjs");
+  const own = combat("u1").combatant;
+  assert.equal(announceInitiativeAction(own, { flags: { spycraft2: { readied: null } } }), true);
+  assert.match(notices.at(-1), /readied action ended/);
+});
