@@ -80,7 +80,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01) |
 | B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |
 | B-462 | P3 | Small accessibility items: forte fields cut off values, the preview name runs together, Begin combat's label overflows, the contact rank select is named "rank", the Defense result has no description, Esc does not close the item sheet (UX38-06 to UX38-11) |
 
