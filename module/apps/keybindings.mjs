@@ -239,6 +239,49 @@ function damageButtons(selector, keep = () => true) {
       .flatMap(card => [...card.querySelectorAll(selector)].filter(pressable))
   );
 }
+
+/** A mob's cards keep attack order, including each member's rolled damage, after redraw or reload. */
+function mobNextStep(selector) {
+  const combat = globalThis.game?.combat,
+    batch = combat?.flags?.spycraft2?.mobAttack;
+  if (
+    !game.user?.isGM ||
+    !combat?.started ||
+    !batch ||
+    batch.round !== combat.round ||
+    !batch.members?.includes(actingCombatantFor(combat)?.id)
+  )
+    return null;
+  const timeline = chatCards();
+  for (const id of batch.cards ?? []) {
+    const message = game.messages?.get?.(id),
+      check = message?.flags?.spycraft2;
+    if (!check || check.superseded) continue;
+    const damage = timeline
+      .filter(card => {
+        const c = cardMessage(card)?.flags?.spycraft2;
+        return (
+          c?.sourceAttack?.uuid === message.uuid && !c.resolved && !c.superseded && !appliedDamageEntries(c).length
+        );
+      })
+      .sort(
+        (a, b) =>
+          (cardMessage(a).flags.spycraft2.sourceAttack.hitIndex ?? 0) -
+          (cardMessage(b).flags.spycraft2.sourceAttack.hitIndex ?? 0)
+      );
+    for (const card of damage) {
+      const button = [...card.querySelectorAll(selector)].find(pressable);
+      if (button) return { button };
+    }
+    const card = timeline.find(card => card.dataset.messageId === id);
+    if (!card) continue;
+    if (!check.attackResolution && !check.resolved && [...card.querySelectorAll("button")].some(playerAnswerPending))
+      return { waiting: true };
+    const button = newestCardButton({ querySelectorAll: () => [card] }, selector);
+    if (button && !(button.dataset?.gcOptional === "true" && check.attackResolution?.hit === false)) return { button };
+  }
+  return null;
+}
 /** The button's own words and the card's speaker, for the notice that says what was pressed. */
 function describePress(button) {
   const id = button.closest?.("[data-message-id]")?.dataset.messageId,
@@ -445,14 +488,19 @@ export function pressNextStep(selector, { event } = {}) {
           button => button.dataset?.gcOptional !== "true" && pressable(button)
         )
       )[0];
+    const mob = mobNextStep(selector);
     const gcStep =
       required ??
-      newestChatButton(
-        "button[data-gc-step]:not([disabled])",
-        card =>
-          current(card) &&
-          ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(gcStepKey(b)))
-      );
+      (mob
+        ? mob.button?.dataset?.gcStep === "true"
+          ? mob.button
+          : null
+        : newestChatButton(
+            "button[data-gc-step]:not([disabled])",
+            card =>
+              current(card) &&
+              ![...(card.querySelectorAll?.("button[data-gc-step]") ?? [])].some(b => gcStepsPressed.has(gcStepKey(b)))
+          ));
     if (gcStep) {
       gcStepsPressed.add(gcStepKey(gcStep));
       const { label, who } = describePress(gcStep);
@@ -490,6 +538,10 @@ export function pressNextStep(selector, { event } = {}) {
     return false;
   };
   const acting = globalThis.game?.combat?.started ? game.combat.combatant : null;
+  if (mobNextStep(selector)?.waiting) {
+    ui.notifications.info(loc`Waiting for the target's player to check Defense on the mob's next attack card.`);
+    return true;
+  }
   if (globalThis.game?.user?.isGM && acting) {
     const card = chatCards()
       .filter(card => actingCard(card, acting) && thisTurn(card))
@@ -586,13 +638,15 @@ export function pressNextStep(selector, { event } = {}) {
     return true;
   }
   // In a fight only this round's damage goes first: an older card left unapplied waits behind the acting card.
-  const damage = damageButtons(
-    selector,
-    card =>
-      !theirs(card) &&
-      thisRound(card) &&
-      (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
-  )[0];
+  const damage =
+    mobNextStep(selector)?.button ??
+    damageButtons(
+      selector,
+      card =>
+        !theirs(card) &&
+        thisRound(card) &&
+        (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
+    )[0];
   if (damage) {
     const { label, who } = describePress(damage);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);

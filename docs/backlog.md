@@ -80,7 +80,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04) |
 | B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01) |
 | B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |
 | B-462 | P3 | Small accessibility items: forte fields cut off values, the preview name runs together, Begin combat's label overflows, the contact rank select is named "rank", the Defense result has no description, Esc does not close the item sheet (UX38-06 to UX38-11) |
@@ -99,7 +98,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
 | B-475 | P2 | After a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
-| B-477 | P3 | A mob turn's Alt+Enter goes to the newest member's card first (XG40-04) |
 | B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02) |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
