@@ -286,12 +286,7 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
     attack = !target && canAct && pendingAttackOf(acting);
-    idle =
-      (ownTurn || acting?.hasPlayerOwner || acting?.actor?.hasPlayerOwner) &&
-      !target &&
-      !attack &&
-      canAct &&
-      halfActionsLeft(acting) >= 2;
+    idle = !target && !attack && canAct && halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
   }

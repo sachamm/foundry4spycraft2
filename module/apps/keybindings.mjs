@@ -65,6 +65,15 @@ const attackRevision = messageId =>
 export const noteDefenseChecked = messageId => messageId && defenseChecked.set(messageId, attackRevision(messageId));
 const defenseDone = messageId =>
   defenseChecked.has(messageId) && defenseChecked.get(messageId) === attackRevision(messageId);
+function noPlayerStepNotice() {
+  const checked = [...defenseChecked.keys()].some(id => {
+    const check = globalThis.game?.messages?.get?.(id)?.flags?.spycraft2;
+    return check && defenseDone(id) && !check.resolved && !check.superseded && !check.attackResolution;
+  });
+  return checked
+    ? loc`Defense is checked. Wait for the attacker to resolve the attack.`
+    : loc`No card of yours is waiting for a next step.`;
+}
 
 /** Whether a card can still be live: during a fight any card, else one posted since the last fight ended. */
 const sinceFightEnded = card =>
@@ -528,7 +537,11 @@ export function pressNextStep(selector, { event } = {}) {
   if (acting && !ownTurn && pressActorCard(acting, selector, { quiet: true, keep: card => !theirs(card) })) return true;
   // Outside a fight a request put to the GC still comes first.
   if (!acting && globalThis.game?.user?.isGM && pressWaitingRequest()) return true;
-  if (!acting) return pressNewestCard(selector, { notify: true, since: fightEndedAt });
+  if (!acting) {
+    if (pressNewestCard(selector, { notify: true, quietMiss: true, since: fightEndedAt })) return true;
+    ui.notifications.info(game.user?.isGM ? loc`No chat card is waiting for a next step.` : noPlayerStepNotice());
+    return true;
+  }
   // During a fight the acting combatant has nothing waiting: say so first, so another NPC's card is never pressed by
   // surprise. A second press within twelve seconds takes this user's own newest card.
   // A player has only their own cards to press, so nothing can surprise them: their newest waiting card goes at once.
@@ -549,7 +562,7 @@ export function pressNextStep(selector, { event } = {}) {
         const { who } = describePress(choice);
         choice.focus?.();
         ui.notifications.info(loc`${who} needs a choice rather than one next step: pick a button on it.`);
-      } else ui.notifications.info(loc`No card of yours is waiting for a next step.`);
+      } else ui.notifications.info(noPlayerStepNotice());
     }
     return true;
   }
@@ -975,15 +988,22 @@ export function releaseFocusAfterClick(event, active = globalThis.document?.acti
   button.blur?.();
   return true;
 }
+/** Request bookkeeping alone does not make a canceled optional step ready again. */
+export function shortcutProgress(changed = {}) {
+  const bookkeeping = new Set(["gcDeclinedSteps", "criticalRequest", "coverRequest"]);
+  const flags = Object.keys(changed.flags?.spycraft2 ?? {}).filter(key => !bookkeeping.has(key.split(".")[0]));
+  const freshRequest = [changed.flags?.spycraft2?.criticalRequest, changed.flags?.spycraft2?.coverRequest].some(
+    request => request?.state === "waiting"
+  );
+  return Object.hasOwn(changed, "content") || Object.hasOwn(changed, "rolls") || flags.length > 0 || freshRequest;
+}
 export function installShortcutFocusRelease() {
   document.addEventListener("click", event => setTimeout(() => releaseFocusAfterClick(event), 0));
   // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
   // key again: only a step left on an unchanged card is passed over.
   globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => {
     // A change that only records which steps were declined or pressed is not the card moving on.
-    const flags = Object.keys(changed?.flags?.spycraft2 ?? {}).filter(key => key !== "gcDeclinedSteps");
-    const moved = Object.hasOwn(changed ?? {}, "content") || Object.hasOwn(changed ?? {}, "rolls") || flags.length;
-    if (!moved) return;
+    if (!shortcutProgress(changed)) return;
     for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
   });
 }

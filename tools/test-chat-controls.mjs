@@ -919,3 +919,32 @@ test("a miss settled against a hidden Defense ends the player's boosting, with t
   });
   assert.ok(open.some(c => c.label === "Spend action dice…" && !c.disabled));
 });
+
+test("canceling a request does not reopen an optional shortcut step", async () => {
+  const { shortcutProgress } = await import("../module/apps/keybindings.mjs");
+  for (const key of ["criticalRequest", "coverRequest"])
+    for (const state of ["cancelled", "failed", "complete"])
+      assert.equal(shortcutProgress({ flags: { spycraft2: { [key]: { state } } } }), false);
+  assert.equal(shortcutProgress({ flags: { spycraft2: { criticalRequest: { state: "waiting" } } } }), true);
+  assert.equal(shortcutProgress({ flags: { spycraft2: { coverInterception: { state: "reviewed" } } } }), true);
+});
+
+test("the player's next-step key explains that a checked Defense waits on the attacker", async () => {
+  const { pressNextStep, noteDefenseChecked } = await import("../module/apps/keybindings.mjs");
+  const previous = { document, game, ui: globalThis.ui },
+    notices = [];
+  globalThis.document = { querySelector: () => ({ querySelectorAll: () => [] }) };
+  globalThis.game = {
+    user: { id: "player", isGM: false },
+    actors: [],
+    messages: new Map([["checked-defense", { rolls: [], flags: { spycraft2: { checkKind: "attack" } } }]])
+  };
+  globalThis.ui = { notifications: { info: text => notices.push(text) } };
+  try {
+    noteDefenseChecked("checked-defense");
+    assert.equal(pressNextStep("button"), true);
+    assert.match(notices.at(-1), /Defense is checked/);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

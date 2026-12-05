@@ -39,7 +39,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-422 | P2 | After declining a threat or critical miss, the card shortcut reopens the activate dialog and the card shows Working; the mob dialog's move-past box does not move the turn (XG31-01, XG34-06, XG34-05) |
 | B-425 | P2 | The Charisma-loss step focuses a gear column with no picks and the warning does not link to the field; the feat browser closes with a slot open; feat and ammunition choices need the whole item sheet (UX34-01, UX34-02, XP34-14, XP34-13, DS33-02, XP33-01) |
 | B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
 | B-427 | P3 | The target's player is not told the damage taken, what is left or a save owed; cover held is told to nobody; Delay, an NPC's Ready and a lapsed Ready stay whispered to the GC (UX34-08, UX33-03, XP29-07, XP30-08) |
@@ -52,7 +51,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-431 | P2 | A declined critical miss leaves its card on Working and keeps it in the shortcut queue; a jammed weapon still opens its ranged dialog (XG34-06, XG31-01, E35-01, B-417) |
 | B-432 | P2 | The Wealth table loses scroll and focus on Tab and a point lands in the wrong column; weapons above the Caliber allowance are not marked in the browser and the overspend does not name Caliber (NP35-01, NP34-03, NP35-03) |
 | B-433 | P2 | The Defense record names the attacker, not the defending character; the public Defense line with no GC online is spoken by the attacker (NP35-06, UX35-05, XG35-03) |
 | B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; enemies are not listed nearest first; Remove weapon sits inside a closed fold; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, NP26-08, NP35-04, XP35-02) |
@@ -118,14 +116,12 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-475 | P2 | The Defense dialog opens with the cover rules unfolded when the map has measured cover (DS40-05); after a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
 | B-477 | P3 | Alt+B after a mid-fight reload can take the same token's earlier-round card (E39-01); a mob turn's Alt+Enter goes to the newest member's card first (XG40-04) |
-| B-478 | P2 | Focus after the GC's cover dialog lands on the Console's Next turn mid-turn (DS41-03); the Console's Next ends an unacted PC turn in one press while the tracker asks twice (DS41-04, XG41-04, XP34-08) |
 | B-479 | P2 | The Defense figure shown to the player can change before the GC resolves (flat-footed state at roll time) (NP41-02); the public Defense line names the wrong side (NP39-12) |
 | B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02) |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
 | B-484 | P2 | The target is not told damage is waiting and DR results are not spoken (UX42-04, UX42-09, UX43-04); the GC's Alt+Enter can open an older optional critical-miss dialog (UX42-03) |
-| B-485 | P2 | Cancel on "Cover struck" or an agent's critical dialog does not stick: the next Alt+Enter reopens it (XG42-02); a player's Alt+Enter after checking Defense says nothing (XG42-04); the Console's "has not acted" prompt skips NPCs and owed turns (XG41-04, DS41-04) |
 | B-486 | P3 | One pending-step model for the card, startup cue and keys; shortcuts bound to the viewed fight; relay decline identity per request (ChatGPT round 42 top fixes 1 to 3) |
 | B-487 | P2 | A player's Resolve that fails with no GC connected leaves the card uncounted: the Console and the GC's Alt+Enter say nothing waits, stale "No GC" notes stay, and the first cover confirmation is refused (DS43-07, DS43-08); the Console shows no line for a card waiting on the GC (DS43-13) |
 | B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
