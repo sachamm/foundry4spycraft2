@@ -641,6 +641,22 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   globalThis.Hooks?.on?.("renderApplicationV2", (app, element, context, options) => {
     if (options?.isFirstRender) tooltip()?.deactivate?.();
   });
+  // So does any drawing of a window of the older application class, and any window that closes: its controls are
+  // gone or redrawn.
+  globalThis.Hooks?.on?.("renderApplication", () => tooltip()?.deactivate?.());
+  for (const hook of ["closeApplicationV2", "closeApplication"])
+    globalThis.Hooks?.on?.(hook, () => tooltip()?.deactivate?.());
+  // A scroll moves the control out from under its help; help being read (the pointer on it) stays.
+  doc?.addEventListener?.(
+    "scroll",
+    event => {
+      const anchor = tooltip()?.element;
+      if (!anchor || !event.target?.contains?.(anchor)) return;
+      if (doc.querySelector?.("#tooltip:hover, .locked-tooltip:hover")) return;
+      tooltip().deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
   helpStands = held;
   return setInterval(() => {
     const anchor = tooltip()?.element;

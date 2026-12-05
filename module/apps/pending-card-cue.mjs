@@ -81,7 +81,12 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
 
 export function installPendingCardCue({ primaryStep } = {}) {
   const catchUp = () => {
-    const text = startupPendingCardNotice(game.messages ?? [], { user: game.user, primaryStep });
+    // Cards from before the running fight began are not news for it.
+    const fightStart = game.combat?.started ? Number(game.combat._stats?.createdTime) || 0 : 0;
+    const messages = [...(game.messages ?? [])].filter(
+      message => !fightStart || (message.timestamp ?? 0) >= fightStart
+    );
+    const text = startupPendingCardNotice(messages, { user: game.user, primaryStep });
     if (text) {
       ui.notifications.info(text);
       announce(text);

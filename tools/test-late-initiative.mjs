@@ -60,3 +60,34 @@ test("a combatant who rolls on their own turn hands on to whoever had still to a
     { turn: 0, round: 2, late: null }
   );
 });
+
+test("a late roll records who was acting and who had still to act, before the order re-sorts", async () => {
+  const { rollContext } = await import("../module/apps/gc/late-initiative.mjs");
+  const turns = [
+    { id: "a", initiative: 15 },
+    { id: "roller", initiative: null },
+    { id: "b", initiative: null },
+    { id: "c", initiative: null }
+  ];
+  assert.deepEqual(rollContext({ turns, turn: 1 }, "roller"), { acting: "roller", still: ["b", "c"] });
+  assert.deepEqual(rollContext({ turns, turn: 0 }, "c"), { acting: "a", still: ["roller", "b"] });
+});
+
+test("owed turns and the new round pass over combatants the tracker skips", () => {
+  const order = ["down", "late", "a", "b"];
+  const late = { round: 1, ids: ["down"], current: "late", resume: null, endRound: true };
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late, skip: ["down"] }), {
+    turn: 1,
+    round: 2,
+    late: null
+  });
+});
+
+test("a skipped resume point hands on to the next combatant after it", () => {
+  const order = ["roller", "acted", "down", "waiting"];
+  const late = { round: 1, ids: [], current: "roller", resume: "down", afterOwn: true };
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 0, nextTurn: 1, nextRound: 1, order, late, skip: ["down"] }), {
+    turn: 3,
+    late: null
+  });
+});

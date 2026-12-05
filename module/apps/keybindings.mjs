@@ -22,11 +22,22 @@ import {
 
 /** When this client saw the current turn begin (0 when not seen): cards from before it belong to an earlier turn. */
 let turnSeenAt = 0,
-  turnSeenFor = "";
+  turnSeenFor = "",
+  roundSeenAt = 0,
+  roundSeenFor = "";
 globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
+  // Another scene's fight moving on says nothing about the cards of the one in front.
+  if (globalThis.game?.combat && combat !== globalThis.game.combat) return;
   // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
-  const now = `${combat.round}:${combat.combatant?.id ?? ""}`;
+  const round = `${combat.id}:${combat.round}`;
+  if (round !== roundSeenFor) {
+    // The first change this client sees (after a reload or a join) is not the round's start: that is unknown, and
+    // the fight's start stands in for it.
+    if (roundSeenFor) roundSeenAt = Date.now();
+    roundSeenFor = round;
+  }
+  const now = `${combat.id}:${combat.round}:${combat.combatant?.id ?? ""}`;
   if (now === turnSeenFor) return;
   turnSeenFor = now;
   turnSeenAt = Date.now();
@@ -38,6 +49,14 @@ const thisTurn = card => {
   if (at && fightStart && at < fightStart) return false;
   return !turnSeenAt || at >= turnSeenAt - 2000;
 };
+/** Whether a card belongs to this round of the fight (any card when no fight is running). */
+const thisRound = card => {
+  if (!globalThis.game?.combat?.started) return true;
+  const at = Number(cardMessage(card)?.timestamp) || 0;
+  const fightStart = Number(globalThis.game.combat._stats?.createdTime) || 0;
+  if (at && fightStart && at < fightStart) return false;
+  return !roundSeenAt || at >= roundSeenAt - 2000;
+};
 /** Whether a card speaks for the combatant now acting: its token, or its actor for a card with no token. */
 const actingCard = (card, acting) => {
   const speaker = cardMessage(card)?.speaker ?? {},
@@ -47,7 +66,37 @@ const actingCard = (card, acting) => {
 };
 
 /** GC steps the key has pressed: the same button still on screen means its card has not moved on since. */
-const gcStepsPressed = new Set();
+// Kept for this browser tab, so a GC who reloads is not offered again a step they already opened and left.
+const GC_STEPS_STORE = "spycraft2.gcStepsPressed";
+const gcStepsPressed = (() => {
+  let saved = [];
+  try {
+    saved = JSON.parse(globalThis.sessionStorage?.getItem(GC_STEPS_STORE) ?? "[]");
+  } catch {
+    saved = [];
+  }
+  const set = new Set(Array.isArray(saved) ? saved.slice(-200) : []);
+  const save = () => {
+    try {
+      globalThis.sessionStorage?.setItem(GC_STEPS_STORE, JSON.stringify([...set].slice(-200)));
+    } catch {
+      // Without storage the set lasts until the page reloads.
+    }
+  };
+  const add = set.add.bind(set),
+    remove = set.delete.bind(set);
+  set.add = key => {
+    add(key);
+    save();
+    return set;
+  };
+  set.delete = key => {
+    const had = remove(key);
+    save();
+    return had;
+  };
+  return set;
+})();
 /** A GC step by its card and the step's words: the same after any redraw of the card. */
 const gcStepKey = button => {
   const message = cardMessage(button.closest?.("[data-message-id]") ?? button);
@@ -364,9 +413,20 @@ export function pressNextStep(selector, { event } = {}) {
   };
   // So does a Defense check this user's character owes an attack: the card is found whoever's turn it is, with no
   // need for a fresh notice (a reconnect loses it).
-  const saveButton =
-    newestChatButton(selector, owedSave) ??
-    newestChatButton('button.sc2-primary-action[data-roll-control="targetCheckDefense"]');
+  // An attack from an earlier round still open (its review was left) is not this round's Defense, and the step the
+  // newest notice named comes before it.
+  const saveButton = newestChatButton(selector, owedSave);
+  if (!saveButton && pressAnnounced()) return true;
+  const defenseButton = saveButton
+    ? null
+    : newestChatButton('button.sc2-primary-action[data-roll-control="targetCheckDefense"]', thisRound);
+  if (defenseButton) {
+    const { label, who } = describePress(defenseButton);
+    ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
+    showPressed(defenseButton);
+    defenseButton.click();
+    return true;
+  }
   if (saveButton) {
     const { label, who } = describePress(saveButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
@@ -416,6 +476,11 @@ export function pressNextStep(selector, { event } = {}) {
   };
   // The step the newest notice named comes before older damage cards still on the log.
   if (pressAnnounced()) return true;
+  // A player's request is with the GC: an older card is not pressed while they wait on that answer.
+  if (!globalThis.game?.user?.isGM && outgoingRequests() > 0) {
+    ui.notifications.info(loc`Waiting for the GC to answer your request.`);
+    return true;
+  }
   const damage = damageButtons(
     selector,
     card =>
@@ -760,6 +825,21 @@ export function myTurnCombat({ user, combats = [], active = null } = {}) {
   return fights.find(fight => actingCombatantFor(fight)?.isOwner === true) ?? null;
 }
 
+/** Whether the fight's turn moves off the given combatant within a few seconds. */
+function turnMoved(fight, acting, ms = 4000, round = fight.round) {
+  return new Promise(resolve => {
+    const done = moved => {
+      Hooks.off("updateCombat", hook);
+      clearTimeout(timer);
+      resolve(moved);
+    };
+    const hook = Hooks.on("updateCombat", combat => {
+      if (combat === fight && (combat.combatant?.id !== acting || combat.round !== round)) done(true);
+    });
+    const timer = setTimeout(() => done(false), ms);
+  });
+}
+
 /** End my turn: the same as the sheet's End turn, from any window. Says why when it is not this user's turn. */
 function endMyTurn() {
   const fight = myTurnCombat({ user: game.user, combats: [...(game.combats ?? [])], active: game.combat });
@@ -773,12 +853,19 @@ function endMyTurn() {
       return true;
     }
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
-    const acting = fight.combatant?.id;
+    const acting = fight.combatant?.id,
+      round = fight.round;
     oneTurnChange(() =>
       import("./gc/console-turn.mjs").then(async module => {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
         if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
+        // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.
+        // A round that moved on counts, even when the same combatant acts first in it.
+        if (fight.combatant?.id === acting && fight.round === round && !(await turnMoved(fight, acting, 4000, round))) {
+          ui.notifications.info(loc`Waiting for the GC to move the turn.`);
+          return result;
+        }
         // The keyboard user hears that the turn ended and who acts now.
         const next = fight.combatant ? combatantName(fight.combatant) : "";
         ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
@@ -863,7 +950,11 @@ export function installShortcutFocusRelease() {
   document.addEventListener("click", event => setTimeout(() => releaseFocusAfterClick(event), 0));
   // A card that changed since its step was pressed (a review now ready, a cover save rolled) offers that step to the
   // key again: only a step left on an unchanged card is passed over.
-  globalThis.Hooks?.on?.("updateChatMessage", message => {
+  globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => {
+    // A change that only records which steps were declined or pressed is not the card moving on.
+    const flags = Object.keys(changed?.flags?.spycraft2 ?? {}).filter(key => key !== "gcDeclinedSteps");
+    const moved = Object.hasOwn(changed ?? {}, "content") || Object.hasOwn(changed ?? {}, "rolls") || flags.length;
+    if (!moved) return;
     for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
   });
 }
