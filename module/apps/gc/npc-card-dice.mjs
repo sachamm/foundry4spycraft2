@@ -354,6 +354,7 @@ export async function requestCriticalReview(message, actor) {
 }
 
 registerRelay("activatePlayerCritical", {
+  describe: () => loc`Review this player’s critical? Allow opens its effect and payment choices.`,
   async run(data, user) {
     const message = await fromUuid(data.messageUuid);
     const check = message?.flags?.spycraft2;

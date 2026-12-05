@@ -76,6 +76,7 @@ test("a queued Enter from a select is discarded after Cancel, Escape, removal or
     assert.equal(f.rolls(), 0, action);
   }
   const normal = fixture();
+  normal.handlers.change({ target: normal.select });
   normal.enter();
   normal.enter();
   await new Promise(resolve => setTimeout(resolve, 70));

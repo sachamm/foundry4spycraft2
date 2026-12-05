@@ -143,3 +143,19 @@ test("canceling a critical dialog removes Working and re-enables its card contro
   await expect(page.getByRole("button")).toBeEnabled();
   await expect(page.locator(".sc2-action-feedback")).toHaveCount(0);
 });
+
+test("Enter submits a closed select immediately after an arrow-key choice", async ({ page }) => {
+  await page.setContent(
+    '<dialog open><select aria-label="Target"><option>One</option><option>Two</option></select><footer class="form-footer"><button data-action="ok">Roll</button></footer></dialog>'
+  );
+  await page.evaluate(async url => {
+    const { enterFromSelect } = await import(url);
+    window.submissions = 0;
+    document.querySelector("button").onclick = () => window.submissions++;
+    enterFromSelect(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  await page.getByRole("combobox").focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.submissions)).toBe(1);
+});
