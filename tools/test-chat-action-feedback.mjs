@@ -39,6 +39,82 @@ function card() {
   return button;
 }
 
+test("concurrent cards retain their own relay outcome and transport failures remain retryable", async () => {
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game };
+  const listeners = new Map();
+  globalThis.Hooks = {
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      return fn;
+    },
+    off(event, fn) {
+      listeners.get(event)?.delete(fn);
+    },
+    callAll(event, ...args) {
+      for (const fn of listeners.get(event) ?? []) fn(...args);
+    }
+  };
+  const first = card(),
+    second = card(),
+    messages = new Map();
+  for (const [id, button] of [
+    ["first", first],
+    ["second", second]
+  ]) {
+    button.dataset = { rollControl: "resolve" };
+    button.classList = { remove() {} };
+    button.closest = () => ({ dataset: { messageId: id } });
+    messages.set(id, {
+      isOwner: true,
+      flags: { spycraft2: {} },
+      async update(patch) {
+        this.flags.spycraft2.gcDeclinedSteps =
+          patch["flags.spycraft2.gcDeclinedSteps"] ?? this.flags.spycraft2.gcDeclinedSteps;
+        this.updates = [...(this.updates ?? []), patch];
+      }
+    });
+  }
+  globalThis.game = { messages };
+  let finishFirst, finishSecond;
+  const gateFirst = new Promise(resolve => (finishFirst = resolve)),
+    gateSecond = new Promise(resolve => (finishSecond = resolve));
+  try {
+    const one = runChatAction(first, async () => {
+      Hooks.callAll("spycraft2.relaySent", "resolve", { id: "one", messageId: "first" });
+      await gateFirst;
+      Hooks.callAll("spycraft2.relayAnswered", "resolve", false, "Connection lost", {
+        id: "one",
+        messageId: "first",
+        state: "failed"
+      });
+      return false;
+    });
+    const two = runChatAction(second, async () => {
+      Hooks.callAll("spycraft2.relaySent", "resolve", { id: "two", messageId: "second" });
+      await gateSecond;
+      Hooks.callAll("spycraft2.relayAnswered", "resolve", false, "The GC declined", {
+        id: "two",
+        messageId: "second",
+        state: "declined"
+      });
+      return false;
+    });
+    finishSecond();
+    await two;
+    finishFirst();
+    await one;
+    assert.match(first.status.textContent, /Connection lost/);
+    assert.match(second.status.textContent, /The GC declined/);
+    assert.equal(first.dataset.gcDeclined, undefined);
+    assert.equal(messages.get("first").updates, undefined);
+    assert.equal(second.dataset.gcDeclined, "true");
+    assert.equal(first.disabled, false);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("a chat-card action reports finished, refused or cancelled, and nothing else", async () => {
   let button = card();
   await runChatAction(button, async () => ({ done: true }));
@@ -86,6 +162,8 @@ test("a chat-card action reports finished, refused or cancelled, and nothing els
   await runChatAction(button, async () => null.missing);
   console.error = error;
   assert.match(button.status.textContent, /^Action failed/);
+  assert.equal(button.disabled, false, "a thrown Roll damage error cannot leave the original card locked");
+  assert.equal(button.attributes["aria-busy"], undefined);
 });
 
 test("refusal helpers return the value a limited-use callback needs, and Refusal is told apart from a fault", () => {

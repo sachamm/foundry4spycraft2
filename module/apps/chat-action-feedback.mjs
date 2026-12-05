@@ -3,9 +3,10 @@ import { loc } from "../i18n.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 
-// Chat actions running now. The GC's answers carry no link to the button that asked, so while two run at once
-// neither claims them: each says only what its own step returned.
+// Request IDs and source cards identify relay replies. Older callers without identity are attributed only while
+// one action is running; two simultaneous actions on the same card also leave ambiguous replies unclaimed.
 let inFlight = 0;
+const activeCards = new Map();
 
 /**
  * The name a declined step is kept under on its card: the step's own key where it has one, so two buttons drawn by
@@ -45,21 +46,30 @@ export async function runChatAction(button, run) {
   // be caught by the step and not reach here as an error, so it is tracked on its own.
   let sentToGC = false,
     gcRefused = false,
+    gcFailed = false,
     finished = false;
   let shared = false;
+  let identified = false;
+  const requests = new Set();
   const alone = () => {
     if (inFlight > 1) shared = true;
     return !shared;
   };
-  const relayed = () => {
-    if (!alone()) return;
+  const relayed = (action, request) => {
+    if (request?.id) {
+      if (!messageId || request.messageId !== messageId || activeCards.get(messageId) !== 1) return;
+      requests.add(request.id);
+      identified = true;
+    } else if (!alone()) return;
     sentToGC = true;
     if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
   };
   let gcReason = "";
-  const answered = (action, ok, reason = "") => {
-    if (!alone() || ok) return;
-    gcRefused = true;
+  const answered = (action, ok, reason = "", request) => {
+    if (request?.id ? !requests.has(request.id) : !alone()) return;
+    if (ok) return;
+    gcFailed = true;
+    gcRefused ||= !request?.id || request.state === "declined";
     gcReason ||= reason;
   };
   const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
@@ -99,6 +109,7 @@ export async function runChatAction(button, run) {
       message.setFlag?.("spycraft2", "gcDeclinedSteps", { [step]: reason || true })?.catch?.(() => null);
   };
   inFlight += 1;
+  if (messageId) activeCards.set(messageId, (activeCards.get(messageId) ?? 0) + 1);
   try {
     const refusedBefore = refusalCount();
     const result = await run();
@@ -107,12 +118,14 @@ export async function runChatAction(button, run) {
     // status line. Anything else ran to the end.
     if (refusalCount() > refusedBefore) {
       // A request the GC answered with no is a refusal too: it stops being the card's next step the same way.
-      if (sentToGC || gcRefused) declined(lastRefusalMessage());
+      if (gcRefused) declined(lastRefusalMessage());
       say(loc`Not done: ${lastRefusalMessage()}`);
-    } else if (result === false && (sentToGC || gcRefused) && !shared) {
-      // The GC said no (or the request was lost): the reason is given, and the step stops being the next one.
-      declined(gcReason);
-      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC declined the request.`, { notice: true });
+    } else if (result === false && (sentToGC || gcFailed) && (!shared || identified)) {
+      // Only an explicit decline passes over this step. A failed or expired query stays available to retry.
+      if (gcRefused) declined(gcReason);
+      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
+        notice: true
+      });
     } else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
     // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
@@ -122,11 +135,11 @@ export async function runChatAction(button, run) {
     else if (result?.documentName === "ChatMessage" && result.id !== messageId)
       say(loc`Done. The next step is on the new card below.`);
     // A request the GC declined, or that could not reach the GC, is not done, even when the step went on without it.
-    else if (shared) say(loc`Done.`);
-    else if (gcRefused) {
+    else if (shared && !identified) say(loc`Done.`);
+    else if (gcFailed) {
       // The declined step stays on the card for a second try, but no longer as its next step: the keyboard passes
       // over it and it loses its primary look until the card is redrawn.
-      declined(gcReason);
+      if (gcRefused) declined(gcReason);
       say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
         notice: true
       });
@@ -139,7 +152,7 @@ export async function runChatAction(button, run) {
   } catch (error) {
     if (!status) throw error;
     status.setAttribute("role", "alert");
-    if (isRefusal(error) && (gcRefused || sentToGC)) declined(plainErrorMessage(error));
+    if (isRefusal(error) && gcRefused) declined(plainErrorMessage(error));
     // A thrown refusal is a rule saying no; anything else is a fault in the code.
     say(
       isRefusal(error)
@@ -150,6 +163,11 @@ export async function runChatAction(button, run) {
     if (!isRefusal(error)) console.error(error);
   } finally {
     inFlight -= 1;
+    if (messageId) {
+      const count = (activeCards.get(messageId) ?? 1) - 1;
+      if (count) activeCards.set(messageId, count);
+      else activeCards.delete(messageId);
+    }
     if (relayHook !== null) Hooks.off("spycraft2.relaySent", relayHook);
     if (answerHook !== null) Hooks.off("spycraft2.relayAnswered", answerHook);
     button.disabled = finished;

@@ -194,6 +194,7 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   registerRelay("testAction", { describe: () => "Allow?", run: data => (ran.push(data), "done") });
   const declined = await answer(false, () => handleRelay({ action: "testAction", userId: "owner", data: { n: 1 } }));
   assert.match(declined.error, /declined/);
+  assert.equal(declined.state, "declined");
   assert.equal(ran.length, 0);
   assert.match(cards[0].content, /Declined/);
   const allowed = await answer(true, () => handleRelay({ action: "testAction", userId: "owner", data: { n: 2 } }));
@@ -300,6 +301,37 @@ test("a player's request goes to the active GC and its refusal comes back as an 
   await assert.rejects(askGC("testAction", {}), /did not reach the GC/);
   await assert.rejects(askGC("unregistered", {}), /does not know/);
   game.users.activeGM = null;
+});
+
+test("each outgoing query carries its own card and request identity in feedback hooks", async () => {
+  const before = globalThis.Hooks,
+    priorGM = game.users.activeGM,
+    events = [];
+  globalThis.Hooks = { callAll: (event, ...args) => events.push([event, ...args]) };
+  game.users.activeGM = {
+    query: async () => {
+      throw Error("Disconnected");
+    }
+  };
+  try {
+    await assert.rejects(askGC("testAction", { messageUuid: "ChatMessage.first" }), /did not reach/);
+    await assert.rejects(askGC("testAction", { messageId: "second" }), /did not reach/);
+    const sent = events.filter(e => e[0] === "spycraft2.relaySent"),
+      answered = events.filter(e => e[0] === "spycraft2.relayAnswered");
+    assert.notEqual(sent[0][2].id, sent[1][2].id);
+    assert.deepEqual(
+      sent.map(e => e[2].messageId),
+      ["first", "second"]
+    );
+    assert.deepEqual(
+      answered.map(e => e[4].id),
+      sent.map(e => e[2].id)
+    );
+    assert.ok(answered.every(e => e[4].state === "failed"));
+  } finally {
+    globalThis.Hooks = before;
+    game.users.activeGM = priorGM;
+  }
 });
 
 test("marking a card someone else posted goes through the GC, and a failure warns once", async () => {

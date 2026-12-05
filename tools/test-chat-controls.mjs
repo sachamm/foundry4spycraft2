@@ -77,6 +77,49 @@ const labels = (msg, user = game.user) =>
     .chatControls({ message: msg, check: msg.flags.spycraft2, actor, user, checkKind: msg.flags.spycraft2.checkKind })
     .map(c => `${c.placement}:${c.label}`);
 
+test("a critical request confirms the named actor's activation on its source card", async () => {
+  const { requestCriticalReview } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const previous = { foundry: globalThis.foundry, users: game.users };
+  globalThis.foundry = { utils: { randomID: () => "critical-request" } };
+  game.users = { activeGM: { query: async () => ({ value: true }) } };
+  const msg = message({ threatConfirmed: true, effectiveTotal: 25 });
+  msg.update = async patch => {
+    if (patch["flags.spycraft2.criticalRequest"])
+      msg.flags.spycraft2.criticalRequest = patch["flags.spycraft2.criticalRequest"];
+  };
+  try {
+    const result = await requestCriticalReview(msg, { name: "Paying agent", uuid: "Actor.a" });
+    assert.match(result.cardStatus, /GC activated Paying agent's critical/);
+    assert.equal(msg.flags.spycraft2.criticalRequest.id, "critical-request");
+  } finally {
+    globalThis.foundry = previous.foundry;
+    game.users = previous.users;
+  }
+});
+
+test("a thrown critical damage roll retains its activation and source control for review", async () => {
+  actor = makeActor({
+    rollDamage: async () => {
+      throw TypeError("Damage roll failed");
+    }
+  });
+  const msg = message({
+    checkKind: "attack",
+    weaponUuid: "Item.weapon",
+    successConfirmed: true,
+    criticalSuccess: true,
+    criticalActivation: { baseCost: 1, cost: 1 },
+    attackResolution: { targetUuid: "Actor.target", hit: true, hits: 1 }
+  });
+  const controls = () =>
+    rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user: game.user });
+  const control = controls().find(c => c.key === "rollDamage");
+  assert.ok(control);
+  await assert.rejects(control.run(), /Damage roll failed/);
+  assert.equal(msg.flags.spycraft2.criticalSuccess, true);
+  assert.ok(controls().find(c => c.key === "rollDamage"));
+});
+
 test("a player sees why an error awaits the GC, rather than a decline checkbox", () => {
   actor = makeActor({ system: { actionDice: { value: 3, die: 4 }, activeFeatNames: [] } });
   const msg = message({ errorConfirmed: true, naturalDie: 1, error: 1, effectiveTotal: 3 });

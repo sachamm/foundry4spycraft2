@@ -2142,7 +2142,7 @@
    "FluidInitiative_1d7s9kb": "Fluid initiative",
    "GCBoostOnYourNewestNPC_1s8rmb9": "GC boost on your newest NPC card",
    "GCConsoleInItsOwnWindow_10c5eh9": "GC Console in its own window",
-   "HowLongARequestCardWaits_1vbirih": "How long a request card waits for Allow before it is declined. The player's client waits ten seconds longer.",
+   "HowLongARequestCardWaits_05uczmj": "How long a request card waits for Allow before it expires. The player's client waits ten seconds longer.",
    "Limited_0wcwj7p": "Limited",
    "MarkEveryCombatantFlatFootedWhen_0s3oiwj": "Mark every combatant flat-footed when a combat begins (p.323). It clears by itself as each character’s turn begins or when the character is hit.",
    "MobAttackForTheActingNPC_15nyfm7": "Mob attack for the acting NPC's group",
