@@ -9,6 +9,7 @@ import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { combatantName, numberedName } from "../apps/token-labels.mjs";
 import { laterUnlessMoved } from "../apps/focus-return.mjs";
 import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs";
+import { proficiencyTotals } from "../rules/training.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
 import { abilityCounterRows, refreshCounterDay } from "./ability-counter-rows.mjs";
@@ -2648,6 +2649,42 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   /* -------------------------------------------- */
   /*  Form handling                                */
   /* -------------------------------------------- */
+
+  _onChangeForm(formConfig, event) {
+    const control = event.target,
+      sys = this.actor.system;
+    const match = /^system\.proficiencies\.(\w+)\.(proficient|forte)$/.exec(control?.name ?? "");
+    if (
+      match &&
+      control.checked &&
+      !sys.proficiencies?.[match[1]]?.[match[2]] &&
+      Number.isFinite(sys.proficiencyPicks?.available)
+    ) {
+      const selections = Object.fromEntries(
+        Object.entries(sys.proficiencies ?? {}).map(([key, value]) => [key, { ...value }])
+      );
+      for (const field of control.form?.elements ?? []) {
+        const picked = /^system\.proficiencies\.(\w+)\.(proficient|forte)$/.exec(field.name ?? "");
+        if (picked) (selections[picked[1]] ??= {})[picked[2]] = field.checked === true;
+      }
+      const cfg = CONFIG.SPYCRAFT;
+      const draft = proficiencyTotals(
+        { proficiencies: selections },
+        cfg,
+        key => {
+          const [kind, name] = key.split(".");
+          return sys.proficiencyTotals?.[name]?.[kind === "prof" ? "granted" : "forteGranted"] ? 1 : 0;
+        },
+        sys.proficiencyPicks.available
+      );
+      if (draft.picks.used > draft.picks.available) {
+        control.checked = false;
+        const label = cfg.proficiencies[match[1]]?.label ?? match[1];
+        refuseStep(loc`${label}: no weapon picks remain for this choice. Uncheck a selection before choosing another.`);
+      }
+    }
+    return super._onChangeForm(formConfig, event);
+  }
 
   /** Merge array/embedded edits (progression, contacts, subplots, class choices) before update. */
   _prepareSubmitData(event, form, formData, updateData) {

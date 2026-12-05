@@ -10,6 +10,9 @@ class StubSheet {
   _prepareSubmitData(_event, _form, formData) {
     return formData.object;
   }
+  _onChangeForm(_config, event) {
+    return event.target.checked;
+  }
   async _processSubmitData(_event, _form, submitData) {
     return { updated: submitData };
   }
@@ -31,6 +34,43 @@ Math.clamp ??= (n, low, high) => Math.max(low, Math.min(high, n));
 const { SpycraftAgentSheet } = await import("../module/sheets/actor-sheet.mjs");
 const { SpycraftItemSheet } = await import("../module/sheets/item-sheet.mjs");
 const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
+
+test("a new proficiency tick cannot displace an earlier pick, including two unsaved ticks", () => {
+  const before = { CONFIG: globalThis.CONFIG, ui: globalThis.ui };
+  const warnings = [];
+  globalThis.ui = { notifications: { warn: text => warnings.push(text) } };
+  globalThis.CONFIG = { SPYCRAFT: { proficiencies: { handgun: { label: "Handgun" }, rifle: { label: "Rifle" } } } };
+  const actor = {
+    system: {
+      proficiencies: { rifle: { proficient: true } },
+      proficiencyTotals: {},
+      proficiencyPicks: { available: 1 }
+    }
+  };
+  const sheet = new SpycraftAgentSheet(actor);
+  const rifle = { name: "system.proficiencies.rifle.proficient", checked: true };
+  const handgun = { name: "system.proficiencies.handgun.proficient", checked: true };
+  const form = { elements: [handgun, rifle] };
+  handgun.form = rifle.form = form;
+  try {
+    assert.equal(sheet._onChangeForm({}, { target: handgun }), false);
+    assert.equal(rifle.checked, true);
+    assert.equal(actor.system.proficiencies.rifle.proficient, true);
+    assert.match(warnings.at(-1), /Handgun.*no weapon picks/);
+    rifle.checked = false;
+    handgun.checked = true;
+    assert.equal(sheet._onChangeForm({}, { target: handgun }), true, "unticking a pick frees room in the same draft");
+    actor.system.proficiencies = {};
+    rifle.checked = true;
+    assert.equal(sheet._onChangeForm({}, { target: rifle }), false, "the newest unsaved tick is rejected");
+    assert.equal(handgun.checked, true);
+    actor.system.proficiencyPicks.available = 0;
+    actor.system.proficiencyTotals = { handgun: { granted: true } };
+    assert.equal(sheet._onChangeForm({}, { target: handgun }), true, "a granted proficiency spends no pick");
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
 
 test("each weapon's Aim uses its own proficiency cost, infers a sole opponent, and a refunded Aim pip clears it", async () => {
   const previous = { game: globalThis.game, canvas: globalThis.canvas, ui: globalThis.ui };
