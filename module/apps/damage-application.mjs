@@ -827,6 +827,7 @@ registerRelay("endFlatFooted", {
 });
 
 registerRelay("resolveCoverAttack", {
+  describe: () => loc`Review the cover struck by this attack? Allow opens the cover review on this card.`,
   question: ({ messageId }, user) => loc`${user.name} asks the GC to resolve cover on attack ${messageId}.`,
   async run({ messageId, input }) {
     const message = game.messages.get(messageId);

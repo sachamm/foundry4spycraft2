@@ -568,7 +568,15 @@ let pressedKey = "";
 function controlKey(control) {
   const own = control?.closest?.(".application, .app")?.id ?? "";
   const data = control?.dataset ?? {};
-  return [own, data.action ?? "", data.tooltip ?? data.tooltipHtml ?? "", control?.textContent?.trim() ?? ""].join("|");
+  const row = control?.closest?.("[data-uuid], [data-item-id], [data-index]"),
+    identity = row?.dataset?.uuid ?? row?.dataset?.itemId ?? row?.dataset?.index ?? "";
+  return [
+    own,
+    identity,
+    data.action ?? "",
+    data.tooltip ?? data.tooltipHtml ?? "",
+    control?.textContent?.trim() ?? ""
+  ].join("|");
 }
 
 /**
@@ -638,9 +646,7 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   });
   globalThis.window?.addEventListener?.("blur", () => tooltip()?.deactivate?.());
   // A window that opens takes the help away: it was about a control the new window may now cover.
-  globalThis.Hooks?.on?.("renderApplicationV2", (app, element, context, options) => {
-    if (options?.isFirstRender) tooltip()?.deactivate?.();
-  });
+  globalThis.Hooks?.on?.("renderApplicationV2", () => tooltip()?.deactivate?.());
   // So does any drawing of a window of the older application class, and any window that closes: its controls are
   // gone or redrawn.
   globalThis.Hooks?.on?.("renderApplication", () => tooltip()?.deactivate?.());
@@ -673,6 +679,12 @@ export function dismissStaleTooltips(doc = globalThis.document) {
     { capture: true, passive: true }
   );
   helpStands = held;
+  if (globalThis.MutationObserver && doc?.body) {
+    const observer = new MutationObserver(() => {
+      if (tooltip()?.element?.isConnected === false) tooltip().deactivate?.();
+    });
+    observer.observe(doc.body, { childList: true, subtree: true });
+  }
   return setInterval(() => {
     const anchor = tooltip()?.element;
     if (!anchor) return;
