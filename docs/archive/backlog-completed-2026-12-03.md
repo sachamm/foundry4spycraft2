@@ -4,6 +4,22 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained two-weapon final attacks (B-195), 2026-12-05
+
+Saved two-weapon final attacks have an explicit GC keep/suspend choice. Suspension
+blocks the public attack API and available allowance while preserving original
+weapons, penalties, used attacks and expiry. A changed decision during the roll
+returns an unposted reserved use. The Play sheet explains suspension and hides
+the attack control. Recovery restores only the unspent allowance. The current
+Both Guns Blazing qualification still determines its penalty waiver; an unresolved
+mixed-weapon scope still requires review.
+
+All 5,177 Node cases, 35 focused browser checks, 988 engine fixtures, ESLint,
+formatting and copy scan passed. Native Foundry at 1280×720 retained a spent
+attack, refused a suspended public attack, preserved the −4 penalty, showed the
+explanation, restored only one unspent attack on Undo, and retained expiry and
+original history with no page errors.
+
 ## Drained Darting-family final attacks (B-195), 2026-12-05
 
 The GC can keep or suspend the final attacks granted by Darting/Flashing Weapon,

@@ -34,14 +34,18 @@
   {{#with opportunist}}{{> "systems/spycraft2/templates/actor/play/round-counter.hbs" label="SPYCRAFT.Template.ActorAgentMain.OpportunistUses" action="takeOpportunist" actionLabel="SPYCRAFT.Template.ActorAgentMain.OpportunistTake" resource="opportunist" review="SPYCRAFT.Template.ActorAgentMain.GCReviewReactionsAlreadyUsed" startHint="SPYCRAFT.Template.ActorAgentMain.OpportunistStartACombat"}}{{/with}}
   {{#with twoWeaponFinalAttack}}
 <p>
-{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs" nameKey="SPYCRAFT.Uses.TwoWeapon" periodText=(localize "SPYCRAFT.Uses.Declaration")}} {{#if counterReview}}
+{{#unless @root.system.twoWeaponStyleState.suspended}}
+{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs" nameKey="SPYCRAFT.Uses.TwoWeapon" periodText=(localize "SPYCRAFT.Uses.Declaration")}}
+{{/unless}} {{#if counterReview}}
 <span class="bad">
 {{localize "SPYCRAFT.Template.ActorAgentMain.SavedUseHistoryNeedsGCVerification"}}
 </span>
 {{else}}
+{{#unless @root.system.twoWeaponStyleState.suspended}}
 <button {{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}} type="button" class="sc2-action" data-action="takeTwoWeaponFinalAttack">
 {{localize "SPYCRAFT.Template.ActorAgentMain.TakeFinalAttack"}}
 </button>
+{{/unless}}
 {{/if}}{{#if @root.isGM}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="twoWeaponFinalAttack" label="SPYCRAFT.Template.ActorAgentMain.GCReviewAttacksAlreadyUsed"}}{{else}}{{#if counterReview}}{{localize "SPYCRAFT.Template.ActorAgentMain.AskTheGCToReviewThis"}}{{/if}}{{/if}}
 </p>
 {{/with}}

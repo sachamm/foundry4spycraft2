@@ -220,6 +220,9 @@ export async function reviewTwoWeapon(actor, options = {}) {
 
 export async function takeTwoWeaponFinalAttack(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
+  const state = twoWeaponStyleState({ ...actor.system, twoWeaponCombatContext: expertiseCombatContext(actor) });
+  if (state.needsReview) throw new Error(state.reason);
+  if (state.suspended) throw new Error(state.suspensionLabel);
   if (options.disarm) throw new Error(loc`A final attack cannot combine with a Disarm action.`);
   for (const key of [
     "oneInAMillion",

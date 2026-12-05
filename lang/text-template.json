@@ -12293,6 +12293,8 @@
    "TwoWeaponFighting_18l56tu": "Two-weapon fighting",
    "TwoWeaponFinalAttack_16htsl0": "Two-weapon final attack",
    "TwoWeaponFinalAttacksRecordedDeclaration_0lrh11k": "Two-weapon final attacks (recorded declaration)",
+   "TwoWeaponFinalAttacksSuspendedWhile_1mlfekr": "Two-weapon final attacks suspended while Drained. The original penalty and expiry still apply.",
+   "TwoWeaponFinalAttacks_18ktzt1": "Two-weapon final attacks",
    "TwoWeaponFinalStandardAttackOf_01bjcle": "Two-weapon final Standard Attack {0} of {1}; least-used weapon confirmed.",
    "TwoWeaponStyleBaseAttackPenalty_0y51iw1": "Two-weapon style: base attack penalty −{0}.",
    "TwoWeaponStyleSkillCheckPenalty_0t0y56x": "Two-weapon style: skill check penalty −{0}. ",

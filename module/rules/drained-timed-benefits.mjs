@@ -5,6 +5,7 @@ import { combatExpertiseState, expertiseBenefitId } from "./combat-expertise.mjs
 import { UNRESTRICTED_POOL_SOURCES } from "./bonus-pools.mjs";
 import { superiorCoverState } from "./superior-cover.mjs";
 import { dartingStyleState } from "./darting-state.mjs";
+import { twoWeaponStyleState } from "./two-weapon-state.mjs";
 import { loc } from "../i18n.mjs";
 
 const BONUS_SOURCES = new Set([...UNRESTRICTED_POOL_SOURCES, "favoredGear", "iKnowWhatDoing"]);
@@ -69,6 +70,15 @@ export function drainedTimedBenefitRows(actor) {
       key: `dartingStyle:${system.dartingStyle.id}`,
       label: loc`Final attacks from the accepted tradeoff`,
       data: structuredClone(system.dartingStyle)
+    });
+  const twoWeapon = twoWeaponStyleState({ ...system, drainedBenefitPolicy: null });
+  if (twoWeapon.active)
+    rows.push({
+      kind: "twoWeaponStyle",
+      id: system.twoWeaponStyle.id,
+      key: `twoWeaponStyle:${system.twoWeaponStyle.id}`,
+      label: loc`Two-weapon final attacks`,
+      data: structuredClone(system.twoWeaponStyle)
     });
   const epoch = period => String(system.usagePeriods?.[period] ?? "initial");
   for (const [id, pool] of Object.entries(system.bonusActionDice ?? {})) {
