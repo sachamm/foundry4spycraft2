@@ -1241,6 +1241,10 @@ export async function catchUpFlatFooted(combat) {
     // A turn lost to reeling is not acted, so its flat-footedness stays (see turnStart).
     const sources = actionsOf(combatant).sources ?? [];
     if (sources.includes(loc`Reeling`)) continue;
+    // A late roller still owed their turn this round has not acted: flat-footed stays until that turn.
+    const late = combat.flags?.spycraft2?.late;
+    if (late?.round === combat.round && late.ids?.includes(combatant.id)) continue;
+    if (combatant.flags?.spycraft2?.lateRoll === combat.round && combatant !== combat.combatant) continue;
     // The acting combatant counts only once it has acted: until then a flat-footed mark may be newer than its turn.
     // Its first action, or its turn ending, clears it then (see installFluidInitiativeHooks).
     if (combatant === combat.combatant && !sources.length) {

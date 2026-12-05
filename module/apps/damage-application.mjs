@@ -2809,6 +2809,7 @@ rollPipeline.register({
       const recipients = [...targeted];
       controls.push({
         label: loc`Apply ${amount} to ${recipients.length} targets`,
+        key: "applyEach",
         hint: `${loc`Apply ${amount} damage to each of: ${recipients.map(targetLabel).join(", ")}.`} ${assumes}`,
         emphasis: "primary",
         run: () => applyDamageToEach(message, recipients)

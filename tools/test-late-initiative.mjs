@@ -91,3 +91,13 @@ test("a skipped resume point hands on to the next combatant after it", () => {
     late: null
   });
 });
+
+test("a resume point with only skipped combatants after it ends the round", () => {
+  const order = ["a", "roller", "down"];
+  const late = { round: 1, ids: [], current: "roller", resume: "down", afterOwn: false };
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late, skip: ["down"] }), {
+    turn: 0,
+    round: 2,
+    late: null
+  });
+});

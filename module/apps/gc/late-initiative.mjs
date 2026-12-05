@@ -35,7 +35,8 @@ export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late
     // A resume point the tracker now skips hands on to the next combatant after it who is not skipped.
     let index = late.resume ? order.indexOf(late.resume) : -1;
     while (index >= 0 && index < order.length && skip.includes(order[index])) index += 1;
-    if (index >= order.length) index = -1;
+    // Everyone from the resume point on is skipped: nobody is left to act, so the round ends.
+    if (index >= order.length) return { turn: opening, round: round + 1, late: null };
     if (index >= 0) return stay(index, null);
     // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
     if (late.afterOwn || late.endRound) return { turn: opening, round: round + 1, late: null };
@@ -116,14 +117,50 @@ export function installLateInitiative() {
       options.spycraft2LateRolls = [...(options.spycraft2LateRolls ?? []), combatant.id];
       foundry.utils.setProperty(changed, "flags.spycraft2.lateRoll", combat.round);
       foundry.utils.setProperty(changed, "flags.spycraft2.lateContext", rollContext(combat, combatant.id));
+    } else if (
+      combatant.parent?.started &&
+      Number.isFinite(changed?.initiative) &&
+      (combatant.parent.turns ?? []).some(entry => entry.flags?.spycraft2?.lateRoll === combatant.parent.round)
+    )
+      // A later change to a Count this round (a tie-break) can move a late roller past the acting combatant: who was
+      // acting is recorded with it, so the lead GC can look again.
+      foundry.utils.setProperty(changed, "flags.spycraft2.lateRecheck", {
+        acting: combatant.parent.combatant?.id ?? null,
+        nonce: foundry.utils.randomID()
+      });
+  });
+  // A tie-break or other change to a Count after a late roll: a late roller now before the acting combatant, and not
+  // yet owed a turn, is owed one.
+  Hooks.on("updateCombatant", async (combatant, changed) => {
+    // Read as stored: the update carries only the keys that changed.
+    if (!changed?.flags?.spycraft2?.lateRecheck) return;
+    const recheck = combatant.flags?.spycraft2?.lateRecheck ?? {};
+    const combat = combatant.parent;
+    if (!combat?.started || !isLeadGM()) return;
+    combat.setupTurns?.();
+    const order = (combat.turns ?? []).map(entry => entry.id);
+    const actingIndex = order.indexOf(recheck.acting ?? combat.combatant?.id);
+    if (actingIndex < 0) return;
+    let late = combat.flags?.spycraft2?.late ?? null;
+    const before = JSON.stringify(late);
+    for (const [index, entry] of combat.turns.entries()) {
+      if (index >= actingIndex || entry.flags?.spycraft2?.lateRoll !== combat.round) continue;
+      if (late?.round === combat.round && (late.ids?.includes(entry.id) || late.current === entry.id)) continue;
+      late = lateEntry(late, { round: combat.round, id: entry.id });
+      ui.notifications.info(game.i18n.format("SPYCRAFT.Console.LateTurn", { name: entry.name }));
     }
+    if (JSON.stringify(late) !== before) await combat.update({ "flags.spycraft2.late": late });
   });
   Hooks.on("updateCombatant", async (combatant, changed, options) => {
     const combat = combatant.parent;
     if (!rolledLate(combatant, options, changed)) return;
+    // A roll from an earlier round reaching this client late is not a late roll in this one.
+    const rolledIn = changed?.flags?.spycraft2?.lateRoll;
+    if (Number.isFinite(rolledIn) && rolledIn !== combat.round) return;
     // Who was acting, and who still had a turn to come, as the rolling client saw it before the order re-sorted;
     // by the time this hook runs the order here has already changed.
-    const context = changed?.flags?.spycraft2?.lateContext ?? null;
+    // Read as stored once updated: the update itself carries only the keys that changed.
+    const context = changed?.flags?.spycraft2?.lateContext ? (combatant.flags?.spycraft2?.lateContext ?? null) : null;
     const actingId = context?.acting ?? combat.current?.combatantId ?? combat.combatant?.id;
     combat.setupTurns?.();
     const index = combat.turns.findIndex(entry => entry.id === combatant.id);
@@ -189,6 +226,8 @@ export function installLateInitiative() {
       // recorded while this was on its way is kept.
       const handoff = { from: { round: combat.round, turn: combat.turn }, nonce: foundry.utils.randomID() };
       own.update({ "flags.spycraft2.lateHandoff": handoff }).catch(() => null);
+      // Whichever control pressed it (the tracker's own included) hears where the change went.
+      ui.notifications.info(loc`The GC moves the turn on for the late turn.`);
       return false;
     }
     changed.turn = redirect.turn;
@@ -216,8 +255,10 @@ export function installLateInitiative() {
       await acting.update(Object.fromEntries([deletionEntry("flags.spycraft2.lateRoll")]));
   });
   Hooks.on("updateCombatant", async (combatant, changed) => {
-    const handoff = changed?.flags?.spycraft2?.lateHandoff;
-    if (!handoff || !isLeadGM()) return;
+    // The update carries only the keys that changed (a hand-off from the same turn as the last one sends just its
+    // nonce), so the whole hand-off is read from the combatant as stored.
+    if (!changed?.flags?.spycraft2?.lateHandoff || !isLeadGM()) return;
+    const handoff = combatant.flags?.spycraft2?.lateHandoff ?? {};
     const combat = combatant.parent;
     // A hand-off made against a turn that has since moved is stale.
     if (!combat || handoff.from?.round !== combat.round || handoff.from?.turn !== combat.turn) return;

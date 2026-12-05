@@ -861,6 +861,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     search.addEventListener(
       "input",
       foundry.utils.debounce(ev => {
+        // A search still waiting when the browser closed (an add closes it) has nothing left to draw.
+        if (!this.rendered || !this.element?.isConnected) return;
         if (this.filters.search === ev.target.value) return;
         const focused = this.element.ownerDocument.activeElement;
         const selectedUuid = this.element.contains(focused)
@@ -945,7 +947,14 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this._adding) return null;
     // The results moved under the pointer just before this click (rows grew as their details arrived): the row it
     // landed on may not be the one the user aimed at, so nothing is added.
-    if (event?.isTrusted && target?.closest?.(".browser-list") && Date.now() - (this._sc2ListMovedAt ?? 0) < 400) {
+    // A pointer press only (a click reports how many presses it was; Enter, Space and assistive tools report none):
+    // a key acts on the focused row, which moving rows do not change.
+    if (
+      event?.isTrusted &&
+      event.detail > 0 &&
+      target?.closest?.(".browser-list") &&
+      Date.now() - (this._sc2ListMovedAt ?? 0) < 400
+    ) {
       ui.notifications.info(loc`The list moved as you clicked, so nothing was added. Click again.`);
       return null;
     }

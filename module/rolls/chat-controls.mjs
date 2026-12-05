@@ -658,6 +658,12 @@ export function renderCheckControls(message, html) {
           element.after(status);
         }
       }
+  // A card whose lead the GC declined (a critical asked for) still has Roll damage to take: it becomes the next step.
+  if (
+    Object.keys(check.gcDeclinedSteps ?? {}).length &&
+    !html.querySelector?.("button.sc2-primary-action:not([disabled])")
+  )
+    html.querySelector?.('button[data-roll-key="rollDamage"]:not([disabled])')?.classList.add("sc2-primary-action");
 }
 
 function tidyFormula(html) {

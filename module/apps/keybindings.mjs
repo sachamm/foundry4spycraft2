@@ -49,6 +49,11 @@ const thisTurn = card => {
   if (at && fightStart && at < fightStart) return false;
   return !turnSeenAt || at >= turnSeenAt - 2000;
 };
+/** Attack cards whose Defense this client has checked: the key does not open that check again. */
+const defenseChecked = new Set();
+/** Called when this client finishes a Defense check against an attack card. */
+export const noteDefenseChecked = messageId => messageId && defenseChecked.add(messageId);
+
 /** Whether a card belongs to this round of the fight (any card when no fight is running). */
 const thisRound = card => {
   if (!globalThis.game?.combat?.started) return true;
@@ -419,7 +424,10 @@ export function pressNextStep(selector, { event } = {}) {
   if (!saveButton && pressAnnounced()) return true;
   const defenseButton = saveButton
     ? null
-    : newestChatButton('button.sc2-primary-action[data-roll-control="targetCheckDefense"]', thisRound);
+    : newestChatButton(
+        'button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
+        card => thisRound(card) && !defenseChecked.has(card.dataset?.messageId)
+      );
   if (defenseButton) {
     const { label, who } = describePress(defenseButton);
     ui.notifications.info(loc`Pressed “${label}” on ${who}.`);
