@@ -119,7 +119,8 @@ export function installLateInitiative() {
       foundry.utils.setProperty(changed, "flags.spycraft2.lateContext", rollContext(combat, combatant.id));
     } else if (
       combatant.parent?.started &&
-      Number.isFinite(changed?.initiative) &&
+      // A new Count, or the random tie-break that orders equal Counts.
+      (Number.isFinite(changed?.initiative) || Object.hasOwn(changed?.flags?.spycraft2 ?? {}, "tiebreak")) &&
       // The acting combatant's own Count changing (a Delay) moves them, not a late roller past them.
       combatant.id !== combatant.parent.combatant?.id &&
       combatant.flags?.spycraft2?.lateRoll === combatant.parent.round
@@ -130,7 +131,11 @@ export function installLateInitiative() {
       const acting = combatant.parent.combatant?.id ?? null;
       const ahead = turns.findIndex(entry => entry.id === combatant.id) > turns.findIndex(entry => entry.id === acting);
       if (ahead)
-        foundry.utils.setProperty(changed, "flags.spycraft2.lateRecheck", { acting, nonce: foundry.utils.randomID() });
+        foundry.utils.setProperty(changed, "flags.spycraft2.lateRecheck", {
+          acting,
+          round: combatant.parent.round,
+          nonce: foundry.utils.randomID()
+        });
     }
   });
   // A tie-break or other change to a Count after a late roll: a late roller now before the acting combatant, and not
@@ -141,6 +146,8 @@ export function installLateInitiative() {
     const recheck = combatant.flags?.spycraft2?.lateRecheck ?? {};
     const combat = combatant.parent;
     if (!combat?.started || !isLeadGM()) return;
+    // A re-check made in an earlier round is stale.
+    if (recheck.round !== combat.round) return;
     combat.setupTurns?.();
     const order = (combat.turns ?? []).map(entry => entry.id);
     const actingIndex = order.indexOf(recheck.acting ?? combat.combatant?.id);

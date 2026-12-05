@@ -49,10 +49,17 @@ const thisTurn = card => {
   if (at && fightStart && at < fightStart) return false;
   return !turnSeenAt || at >= turnSeenAt - 2000;
 };
-/** Attack cards whose Defense this client has checked: the key does not open that check again. */
-const defenseChecked = new Set();
+/**
+ * Attack cards whose Defense this client has checked, with the attack roll as it stood: the key does not open that
+ * check again, unless the attack on the card has changed since.
+ */
+const defenseChecked = new Map();
+const attackRevision = messageId =>
+  JSON.stringify((globalThis.game?.messages?.get?.(messageId)?.rolls ?? []).map(roll => roll?.total ?? null));
 /** Called when this client finishes a Defense check against an attack card. */
-export const noteDefenseChecked = messageId => messageId && defenseChecked.add(messageId);
+export const noteDefenseChecked = messageId => messageId && defenseChecked.set(messageId, attackRevision(messageId));
+const defenseDone = messageId =>
+  defenseChecked.has(messageId) && defenseChecked.get(messageId) === attackRevision(messageId);
 
 /** Whether a card belongs to this round of the fight (any card when no fight is running). */
 const thisRound = card => {
@@ -388,7 +395,7 @@ export function pressNextStep(selector, { event } = {}) {
     // A Defense this client already checked is not opened again, even when it is the card announced.
     const button = newestChatButton(
       selector,
-      card => card.dataset?.messageId === announced && !defenseChecked.has(card.dataset.messageId)
+      card => card.dataset?.messageId === announced && !defenseDone(card.dataset.messageId)
     );
     if (button) {
       showPressed(button);
@@ -430,7 +437,7 @@ export function pressNextStep(selector, { event } = {}) {
     ? null
     : newestChatButton(
         'button.sc2-primary-action[data-roll-control="targetCheckDefense"]',
-        card => thisRound(card) && !defenseChecked.has(card.dataset?.messageId)
+        card => thisRound(card) && !defenseDone(card.dataset?.messageId)
       );
   if (defenseButton) {
     const { label, who } = describePress(defenseButton);
