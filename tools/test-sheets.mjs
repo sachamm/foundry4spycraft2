@@ -555,6 +555,25 @@ test("Ready to play exits Edit and opens the Play tab", async () => {
   assert.equal(renders, 1);
 });
 
+test("a gear setup correction opens the source editor without assigning Wealth or changing the weapon", async () => {
+  const renders = [];
+  const item = {
+    id: "high-caliber",
+    system: { caliber: 5, possessionSource: "" },
+    sheet: { render: async options => renders.push(options), bringToFront() {} }
+  };
+  const sheet = new SpycraftAgentSheet({ items: new Map([[item.id, item]]) });
+  sheet.isEditable = true;
+  sheet._open = {};
+  sheet.changeTab = () => {};
+  sheet.render = async () => {};
+  await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.setupTask.call(sheet, null, {
+    dataset: { tab: "gear", order: "61", field: `item:${item.id}:system.possessionSource` }
+  });
+  assert.deepEqual(item.system, { caliber: 5, possessionSource: "" });
+  assert.deepEqual(renders, [{ force: true, focusField: "system.possessionSource" }]);
+});
+
 test("a triggered readied attack stays bright only during its unspent interrupted turn", async () => {
   const { markOffTurn } = await import("../module/sheets/actor-sheet.mjs");
   const before = globalThis.game;

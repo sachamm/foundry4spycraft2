@@ -848,6 +848,7 @@ test("attribute and rank errors mark their fields, speak once and clear after co
       skillLevel: 1,
       system: {
         todo: [{ order: 9, error: true, text: "Attribute budget exceeded." }],
+        skillPoints: [{ level: 1, remaining: -1 }],
         skillPurchaseIssues: [{ level: 1, skill: "athletics", message: "Athletics exceeds its rank limit." }]
       }
     };
@@ -860,10 +861,16 @@ test("attribute and rank errors mark their fields, speak once and clear after co
   );
   await expect(page.locator("#sc2-announcements")).toContainText("Attribute budget exceeded.");
   await page.evaluate(() => {
-    window.validationContext.system = { todo: [], skillPurchaseIssues: [] };
+    window.validationContext.system = { todo: [], skillPurchaseIssues: [], skillPoints: [{ level: 1, remaining: 6 }] };
     window.validateSheet(document.querySelector(".agent"), window.validationContext, window.validationState);
   });
   await expect(page.locator('[name="skillpts.athletics"]')).not.toHaveAttribute("aria-invalid");
+  await expect(page.locator("#sc2-announcements")).toContainText("Level 1 skill points: 6 left.");
+  await page.evaluate(() => {
+    window.validationContext.system.skillPoints[0].remaining = 0;
+    window.validateSheet(document.querySelector(".agent"), window.validationContext, window.validationState);
+  });
+  await expect(page.locator("#sc2-announcements")).toContainText("Level 1 skill points: complete, 0 left.");
 });
 
 test("a range refusal marks the number and speaks its reason, then accepts a corrected value", async ({ page }) => {

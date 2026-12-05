@@ -466,6 +466,55 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
   return { available: true, roundStart: true };
 }
 
+/** Remaining setup budgets, read from the same derived state the sheet shows. */
+export function setupBudgets(context) {
+  const system = context.system ?? {},
+    budgets = {};
+  const add = (key, label, remaining) => {
+    if (Number.isFinite(remaining)) budgets[key] = { label, remaining };
+  };
+  for (const row of system.skillPoints ?? [])
+    add(`skills:${row.level}`, loc`Level ${row.level} skill points`, row.remaining);
+  add("contacts", loc`Contact choices`, system.contactPicks?.remaining);
+  add("proficiencies", loc`Weapon picks`, system.proficiencyPicks?.remaining);
+  for (const [key, row] of Object.entries(system.focusPicks ?? {}))
+    add(
+      `focus:${key}`,
+      {
+        language: loc`Language focuses`,
+        culture: loc`Culture focuses`,
+        profession: loc`Profession focuses`,
+        generic: loc`Flexible focuses`
+      }[key] ?? loc`Focus choices`,
+      row.remaining
+    );
+  if (system.feats?.any) {
+    const remaining =
+      system.feats.any.remaining +
+      Object.values(system.feats.trees ?? {}).reduce(
+        (sum, row) => sum + Math.max(0, row.slots - row.spent - (row.lent ?? 0)),
+        0
+      );
+    add("feats", loc`Feat slots`, remaining);
+  }
+  if (Number.isFinite(system.wealth?.total) && Number.isFinite(system.wealth?.allocated))
+    add("wealth", loc`Wealth points`, system.wealth.total - system.wealth.allocated);
+  return budgets;
+}
+
+export function changedSetupBudgets(previous, current) {
+  if (!previous) return [];
+  return Object.entries(current)
+    .filter(([key, row]) => previous[key] && previous[key].remaining !== row.remaining)
+    .map(([, { label, remaining }]) =>
+      remaining < 0
+        ? loc`${label}: over by ${-remaining}.`
+        : remaining === 0
+          ? loc`${label}: complete, 0 left.`
+          : loc`${label}: ${remaining} left.`
+    );
+}
+
 /** Apply view behavior after each complete or partial sheet render. */
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
@@ -500,7 +549,18 @@ export function enhanceAgentSheet(element, context, state) {
   }
   const freshErrors = [...errors.keys()].filter(text => !state._validationMessages?.has(text));
   state._validationMessages = new Set(errors.keys());
-  if (context.editMode && freshErrors.length) announce(freshErrors.slice(0, 3).join(" "));
+  const budgets = setupBudgets(context),
+    changedBudgets = changedSetupBudgets(state._setupBudgets, budgets);
+  state._setupBudgets = budgets;
+  const completedSteps = (context.track?.steps ?? []).filter(
+    step => step.done && state._setupSteps?.[step.key] === false
+  );
+  state._setupSteps = Object.fromEntries((context.track?.steps ?? []).map(step => [step.key, step.done]));
+  const progress = changedBudgets.length
+    ? changedBudgets
+    : completedSteps.map(step => loc`${game.i18n.localize(step.label)} setup complete.`);
+  if (context.editMode && (freshErrors.length || progress.length))
+    announce((freshErrors.length ? freshErrors : progress).slice(0, 3).join(" "));
   if (!element.dataset.sc2ColumnTab) {
     element.dataset.sc2ColumnTab = "true";
     element.addEventListener("keydown", event => {

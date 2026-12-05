@@ -948,7 +948,7 @@ function deriveAttributes(state) {
     }
     // The box allows −20 to +20; a value past that is a slip at any level (a Tab into Misc while typing scores).
     if (Math.abs(Number(a.misc) || 0) > 20) {
-      const text = loc`${k.toUpperCase()} Misc ${a.misc} is outside −20 to +20. Correct it.`;
+      const text = loc`${k.toUpperCase()} Misc ${a.misc} must be between −20 and +20.`;
       warnings.push(text);
       todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.misc`, text });
     }
@@ -1270,7 +1270,7 @@ function deriveSkillRanks(state) {
       spent += pts;
       const classSkill = isClassSkillAt(sd.key, idx);
       if (classSkill && !ruleClassSkillAt(sd.key, idx)) {
-        const message = loc`Level ${idx + 1}: ${sd.name} is bought as a class skill only because its manual class-skill box is ticked; no class, talent, specialty or feat makes it one. Untick it unless the GC allowed it.`;
+        const message = loc`Level ${idx + 1}: untick ${sd.name}'s manual class-skill box unless the GC allowed it, as no class, origin or feat grants it.`;
         warnings.push(message);
         purchaseIssue("manual-class-skill", idx + 1, message, { skill: sd.key });
       }
@@ -2205,6 +2205,9 @@ function deriveSkillTotals(state) {
     sp.remaining = sp.available - sp.spent;
     sp.className = ci?.name ?? "?";
     if (sp.remaining < 0) {
+      const paidSkills = Object.entries(progression[idx].skills ?? {})
+        .filter(([key, points]) => cfg.skills[key] && Number(points) > 0)
+        .sort((a, b) => Number(b[1]) - Number(a[1]));
       const message = loc`Level ${idx + 1}: ${-sp.remaining} ${countNoun(-sp.remaining, loc`skill point`, loc`skill points`)} overspent.`;
       warnings.push(message);
       purchaseIssue("career-budget", idx + 1, message);
@@ -2215,7 +2218,8 @@ function deriveSkillTotals(state) {
         over: -sp.remaining,
         tab: "skills",
         skillLevel: idx + 1,
-        text: loc`Level ${idx + 1} skill points overspent by ${-sp.remaining}: lower a skill.`
+        ...(paidSkills.length ? { field: `skillpts.${paidSkills[0][0]}` } : {}),
+        text: loc`Level ${idx + 1} skill points overspent by ${-sp.remaining}: reduce ${paidSkills.map(([key]) => cfg.skills[key].name).join(", ") || loc`the allocation`}.`
       });
     }
     sp.issues = skillPurchaseIssues.filter(issue => issue.level === idx + 1);
@@ -2588,7 +2592,7 @@ function deriveWealthAndGear(state) {
       text: loc`Possessions cannot fund ${sys.wealth.possessions.budget.assignments
         .filter(row => row.unfunded)
         .map(row => `${row.name} (Caliber ${["I", "II", "III", "IV", "V"][row.caliber - 1]})`)
-        .join(", ")}. Review each item’s Caliber and source, or remove it.`
+        .join(", ")}; review each item’s Caliber and source, or remove it.`
     });
   const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
   for (const item of unclassified) {
