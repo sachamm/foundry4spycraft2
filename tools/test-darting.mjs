@@ -10,6 +10,7 @@ import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { limitedUseAbilities, resourceStatus } from "../module/rules/limited-uses.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
+import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rules/drained-timed-benefits.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 }),
   input = (n = 1) => ({ extraAttacks: n, atStartOfInitiative: true, confirmed: true }),
@@ -368,4 +369,54 @@ test("Darting penalties stack with independent tradeoffs; Both Guns Blazing waiv
     resolveKnowledgeCheck(b, { skill: "search" }).total - 8
   );
   assert.equal(weaponAttack(s, weapon().system, cfg).total, weaponAttack(b, weapon().system, cfg).total - 10);
+});
+
+test("Drained reviews every final-attack tradeoff while preserving its penalty, count and expiry", () => {
+  for (const kind of ["darting", "followUp", "twoHit"]) {
+    const a = actor(2);
+    if (kind !== "darting") a.system.dartingStyle.kind = kind;
+    a.system.activeFeatNames = [];
+    a.system.resourceUses.dartingFinalAttack.used = 1;
+    const original = structuredClone({ record: a.system.dartingStyle, uses: a.system.resourceUses });
+    assert.equal(drainedTimedBenefitRows(a)[0].key, "dartingStyle:declaration");
+    assert.throws(() => drainedTimedBenefitsPlan(a, { levels: 1 }, {}), /Choose whether/);
+    a.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(a, { levels: 1 }, { drainedBenefit0: "1" });
+    assert.equal(state(a.system).active, true);
+    assert.equal(state(a.system).penalty, 4);
+    assert.equal(state(a.system).extraAttacks, 2);
+    assert.equal(state(a.system).suspended, true);
+    const status = () =>
+      resourceStatus(
+        limitedUseAbilities(a.system, [], cfg).find(s => s.id === "dartingFinalAttack"),
+        a.system.resourceUses,
+        a.usagePeriods
+      );
+    assert.equal(status().remaining, 0);
+    assert.equal(status().used, 1);
+    assert.equal(drainedTimedBenefitRows(a).length, 1);
+    assert.throws(() => finalPlan(a.system, clock(), a.items, finalInput), /suspended while Drained/);
+    a.system.drainedBenefitPolicy.levels = 0;
+    assert.equal(status().remaining, 1);
+    assert.equal(state(a.system).penalty, 4);
+    a.system.dartingCombatContext = { ...clock(), round: 3 };
+    assert.equal(state(a.system).active, false);
+    assert.deepEqual(drainedTimedBenefitRows(a), []);
+    assert.deepEqual({ record: a.system.dartingStyle, uses: a.system.resourceUses }, original);
+  }
+});
+
+test("a suspended final attack cannot roll or consume a use; changed policy during a roll restores its reserved use", async () => {
+  const a = actor(2);
+  const policy = { levels: 1, timedBenefitSuspensions: [{ kind: "dartingStyle", id: "declaration", untilLosses: 1 }] };
+  a.system.drainedBenefitPolicy = policy;
+  await assert.rejects(takeDartingFinalAttack(a, finalInput), /suspended while Drained/);
+  assert.equal(a.system.resourceUses.dartingFinalAttack.used, 0);
+  assert.equal(game.messages.length, 0);
+  a.system.drainedBenefitPolicy = null;
+  a.hook = () => {
+    a.system.drainedBenefitPolicy = policy;
+  };
+  await assert.rejects(takeDartingFinalAttack(a, finalInput), /suspended while Drained|changed/);
+  assert.equal(a.system.resourceUses.dartingFinalAttack.used, 0);
+  assert.equal(game.messages.length, 0);
 });
