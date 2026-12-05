@@ -2,7 +2,8 @@
     {{#if startedCharacterCombat}}<div class="round-tracker" role="group" aria-label="{{localize 'SPYCRAFT.Round.Title'}}">
       <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.Round.Hint'}}">{{localize "SPYCRAFT.Round.Title"}}</span>
       {{#each roundActions}}<button type="button" class="round-pip{{#if spent}} spent{{/if}}" data-sc2-display="text" data-action="toggleHalfAction" data-index="{{index}}" aria-pressed="{{spent}}" aria-label="{{label}}" data-tooltip="{{tip}}">{{localize "SPYCRAFT.Round.Half"}}</button>{{/each}}<span class="round-left" role="status">{{localize "SPYCRAFT.Round.Left" count=roundActionsLeft}}</span>
-    </div>{{/if}}
+    </div>
+{{/if}}
     {{!-- Your turn sits right under the round tracker, so Attack and End turn are in view when the tab opens. --}}
     <div class="quick-actions{{#if ownTurn}} own-turn{{/if}}" role="group" aria-label="{{turnHeading}}">
       <h3>{{turnHeading}}</h3>
@@ -49,7 +50,8 @@
 </div>
     <div class="dashboard-skills">
       <h3>{{localize "SPYCRAFT.Play.TrainedSkills"}}</h3>
-      {{#if playSkills.length}}<div
+      {{#if playSkills.length}}
+<div
         class="tool-actions">{{#each playSkills}}<button type="button"
         class="sc2-roll sc2-action"
         data-action="rollSkill"
@@ -63,14 +65,21 @@
       <ul
         class="plain uses-strip">{{#each limitedUses}}<li>{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs"}}{{#if (sc2eq workflow "manual")}} <button type="button"
         class="sc2-action"
-        data-action="useLimitedAbility"
+        data-action="useLimitedAbility" {{#if counterReview}}disabled data-tooltip="{{localize 'SPYCRAFT.AbilityCounters.Review'}}"{{else}}{{#unless hideCount}}{{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}}{{/unless}}{{/if}}
         data-resource="{{id}}"
-        data-name="{{name}}"{{#unless remaining}} disabled
-        data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}}>{{localize "SPYCRAFT.Template.ActorAgentClasses.Use"}}</button>{{/if}}</li>{{/each}}</ul>
-    </div>{{/if}}
+        data-name="{{name}}">
+{{localize "SPYCRAFT.Template.ActorAgentClasses.Use"}}
+</button>
+{{/if}}
+</li>
+{{/each}}
+</ul>
+    </div>
+{{/if}}
     {{#if featPlayActions.length}}<div class="dashboard-uses" aria-label="{{localize 'SPYCRAFT.Play.FeatActions'}}">
       {{#unless limitedUses.length}}<h3>{{localize "SPYCRAFT.Play.AbilitiesInPlay"}}</h3>{{/unless}}
       <p class="tool-actions">{{#each featPlayActions}}<button type="button" class="sc2-action" data-action="{{action}}"{{#if resource}}
         data-resource="{{resource}}"{{/if}} data-tooltip="{{feat}}">{{localize label}}</button> {{/each}}</p>
-    </div>{{/if}}
+    </div>
+{{/if}}
   </div>

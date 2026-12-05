@@ -1,11 +1,19 @@
 import { loc } from "../i18n.mjs";
 import { pageReference } from "../rules/references.mjs";
 import { manualUsePeriods } from "../rules/manual-uses.mjs";
+
+export const useCounterContext = row => ({
+  ...row,
+  hideCount: !!row.manualScope && !row.scopeKey && row.scopeLimit === undefined,
+  periodText:
+    row.period === "never" ? loc`Does not replenish` : row.period?.startsWith("custom:") ? loc`Custom period` : ""
+});
+
 export function abilityCounterRows(actor) {
   return (actor.limitedUseStatus ?? [])
     .filter(row => row.limit !== Number.MAX_SAFE_INTEGER)
     .map(row => ({
-      ...row,
+      ...useCounterContext(row),
       counterReviewHint:
         row.period === "day" && !actor.usagePeriods?.day
           ? loc`Set a campaign date on the clock to use a daily counter.`
@@ -21,12 +29,6 @@ export function abilityCounterRows(actor) {
       configureLabel: loc`Edit counter: ${row.name}`,
       resetLabel: loc`Start custom period: ${row.name}`,
       customPeriod: row.customCounter && row.period.startsWith("custom:"),
-      periodLabel:
-        row.period === "never"
-          ? loc`Does not replenish`
-          : row.period.startsWith("custom:")
-            ? loc`Custom period`
-            : row.period,
       reference: row.page ? pageReference([row.page]) : (row.source ?? "")
     }));
 }

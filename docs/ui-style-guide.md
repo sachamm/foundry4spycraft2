@@ -346,6 +346,7 @@ One partial for every limited use, everywhere (`templates/actor/parts/use-counte
 `[2/3] Name · per session [Use]`
 
 - The count chip (`.sc2-uses`) comes first; it turns `spent` at 0.
+- The shared partial also accepts a condition or scope qualifier; a use whose scope is not chosen yet hides the speculative count, and non-replenishing counters say so.
 - The Use button is disabled at 0, with a tooltip saying when uses return.
 - On Play, all limited uses are listed once, under "Abilities in play", grouped Combat / Social / Gear / Other.
 - Activations are declared in item data and rendered generically; templates do not branch on item names. (The Play tab list exists; declaring activations in item data is still open, A12.)
