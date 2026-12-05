@@ -11,6 +11,34 @@ const sheetUX = readFileSync(new URL("../../module/sheets/agent-ux.mjs", import.
 const skillUX = readFileSync(new URL("../../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
 const css = systemCss();
 
+test("forte fields retain usable width in a narrow Training column and contact grade has a specific name", async ({
+  page
+}) => {
+  const context = {
+    editMode: true,
+    system: {
+      skillFortes: [{ skill: "drive", focus: "Standard", forte: "Heavy vehicles" }],
+      contacts: [{ name: "Sam", rank: 2 }]
+    },
+    forteSkills: { drive: "Drive" },
+    contactGrades: { 1: "I", 2: "II" },
+    skillForteSkillLabel: "Skill for this forte",
+    skillForteFocusLabel: "Owned focus for this forte",
+    skillForteLabel: "Forte specialization",
+    contactGradeLabel: "Contact grade"
+  };
+  const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-training.hbs", context);
+  await page.setContent(
+    `<style>${css}</style><div class="spycraft2 sheet agent edit-mode" style="width:520px">${html}</div>`
+  );
+  const focus = page.getByRole("textbox", { name: "Owned focus for this forte" });
+  const forte = page.getByRole("textbox", { name: "Forte specialization" });
+  expect((await forte.boundingBox()).width).toBeGreaterThan(140);
+  expect((await forte.boundingBox()).y).toBeGreaterThan((await focus.boundingBox()).y);
+  await expect(forte).toHaveValue("Heavy vehicles");
+  await expect(page.getByRole("combobox", { name: "Contact grade" })).toBeVisible();
+});
+
 test("compact Play keeps its turn pane beside a scrolling rail", async ({ page }) => {
   await page.setContent(`<style>${css}*{box-sizing:border-box}.application{width:640px;height:650px;display:flex;flex-direction:column}.window-content{flex:1;min-height:0}.window-header{height:40px}</style>
     <div class="application spycraft2 sheet agent play-mode"><header class="window-header">Agent</header><form class="window-content">

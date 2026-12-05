@@ -101,10 +101,12 @@
       <h3>{{localize "SPYCRAFT.ProfessionFocuses"}} <span class="points">{{system.focusPicks.profession.used}} / {{system.focusPicks.profession.available}}</span></h3>
       <textarea name="professionText" rows="2" placeholder="{{localize 'SPYCRAFT.FocusExample.profession'}}" aria-label="{{localize 'SPYCRAFT.ProfessionFocuses'}}">{{professionText}}</textarea>
       <h3 aria-label="{{localize 'SPYCRAFT.Template.ActorAgentTraining.SkillFortes'}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.SkillFortes"}} <span class="controls"><button type="button" class="sc2-action" data-action="addRow" data-list="skillFortes" aria-label="{{localize 'SPYCRAFT.Action.AddSkillForte'}}" data-tooltip="{{localize 'SPYCRAFT.Action.AddSkillForte'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.AddSkillForte"}}</span></button></span></h3>
-      <ul class="rows">{{#each system.skillFortes}}<li>
-        <select name="skillFortes.{{@index}}.skill">{{selectOptions ../forteSkills selected=skill}}</select>
-        <input type="text" name="skillFortes.{{@index}}.focus" value="{{focus}}" placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.OwnedFocus'}}" />
-        <input type="text" name="skillFortes.{{@index}}.forte" value="{{forte}}" placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.CountryVehicleTypeTaskGearType'}}" />
+      <ul class="rows skill-forte-rows">{{#each system.skillFortes}}<li>
+        <select name="skillFortes.{{@index}}.skill" aria-label="{{../skillForteSkillLabel}}">{{selectOptions ../forteSkills selected=skill}}</select>
+        <input type="text" name="skillFortes.{{@index}}.focus" value="{{focus}}" aria-label="{{../skillForteFocusLabel}}"
+          placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.OwnedFocus'}}" />
+        <input type="text" name="skillFortes.{{@index}}.forte" value="{{forte}}" aria-label="{{../skillForteLabel}}"
+          placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.CountryVehicleTypeTaskGearType'}}" />
         <button type="button" class="sc2-action" data-action="removeRow" data-list="skillFortes" data-index="{{@index}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveSkillForte'}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveSkillForte'}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </li>{{/each}}</ul>
       <label data-tooltip="{{localize 'SPYCRAFT.FocusExample.startingIntHint'}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.INTModifierAtCareerLevel1"}} <input type="number" name="system.startingIntelligenceModifier" value="{{system.startingIntelligenceModifier}}" placeholder="{{startingIntPlaceholder}}" class="w-2" /></label>
@@ -121,7 +123,9 @@
       <ul class="rows contact-rows">
         {{#each system.contacts}}
           <li><input type="text" name="contacts.{{@index}}.name" value="{{name}}" placeholder="{{localize 'Name'}}" />
-            <select name="contacts.{{@index}}.rank" data-dtype="Number">{{selectOptions ../contactGrades selected=rank}}</select>
+            <select name="contacts.{{@index}}.rank" data-dtype="Number" aria-label="{{../contactGradeLabel}}">
+              {{selectOptions ../contactGrades selected=rank}}
+            </select>
             <input type="text" name="contacts.{{@index}}.notes" value="{{notes}}" placeholder="{{localize 'SPYCRAFT.Notes'}}" />
             <button type="button" class="sc2-action" data-action="removeRow" data-list="contacts" data-index="{{@index}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveContact'}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveContact'}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
             {{#if @root.hasContactFeatUpgrades}}<details class="contact-upgrade" data-key="networkingContact{{@index}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentTraining.NewNetworkingContactThemedFeatUpgrade"}}</summary><p>{{localize "SPYCRAFT.Template.ActorAgentTraining.OnlyANewContactGainedAfter"}}</p><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.NetworkingMilestone"}} <select name="contacts.{{@index}}.networkingMilestone" data-dtype="Number">{{selectOptions @root.contactMilestones selected=networkingMilestone}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.ContactFeat"}} <select name="contacts.{{@index}}.networkingFeat">{{selectOptions @root.contactFeatOptions selected=networkingFeat}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.MatchingTheme"}} <input name="contacts.{{@index}}.networkingTheme" maxlength="200" value="{{networkingTheme}}" /></label><label><input name="contacts.{{@index}}.networkingFeatConfirmed" type="checkbox" {{checked networkingFeatConfirmed}} {{#unless @root.canApprove}}disabled{{/unless}} /> {{localize "SPYCRAFT.Template.ActorAgentTraining.GCConfirmsThisNewContactWas"}}</label></details>{{/if}}</li>

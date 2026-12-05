@@ -3,6 +3,16 @@ import { esc } from "../html.mjs";
 import { announce } from "../announcements.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 
+/** Finish rendering before raising the editor above the sheet that opened it. */
+export async function openItemEditor(item, focusField) {
+  const sheet = item?.sheet;
+  if (!sheet) return null;
+  const result = await sheet.render({ force: true, ...(focusField ? { focusField } : {}) });
+  sheet.bringToFront?.();
+  if (!focusField) sheet.element?.querySelector('input[name="name"]')?.focus({ preventScroll: true });
+  return result;
+}
+
 /** Ask only for the required choice; cancellation leaves the same setup reminder available. */
 export async function promptItemChoice(item) {
   const actor = item?.actor ?? item?.parent;

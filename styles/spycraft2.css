@@ -391,6 +391,20 @@
 .spycraft2 ul.rows li select {
   width: auto;
 }
+.spycraft2 ul.skill-forte-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sc2-space-1);
+}
+.spycraft2 ul.skill-forte-rows li > :is(select, input) {
+  grid-column: 1;
+  width: 100%;
+  min-width: 0;
+}
+.spycraft2 ul.skill-forte-rows li > button {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
 .spycraft2 ul.rows .subplot-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
