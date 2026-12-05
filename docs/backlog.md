@@ -83,7 +83,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-456 | P2 | Called Shot's own Count penalty goes to the GC as a request and is lost when it lapses; apply it directly or offer Re-send (XP38-03) |
 | B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04); the reeling NPC panel says "already acted" (XG38-07) |
 | B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01); the Initiative reminder whisper has no Roll button (XP38-05) |
 | B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |
@@ -101,7 +100,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
 | B-469 | P3 | The Defense dialog total does not update for a cover choice (XP39-04); the autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
 | B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |
-| B-472 | P2 | Count changes queued for a GC expire when the round ends with no GC connected, and the note tells the GC to ask the GC (XP40-04) |
 | B-473 | P3 | The skills table's Pts column moves with the filter (XP40-02); the GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07) |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
 | B-475 | P2 | The Defense dialog opens with the cover rules unfolded when the map has measured cover (DS40-05); after a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |

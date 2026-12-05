@@ -28,7 +28,7 @@ rollPipeline.register({
       return [
         {
           label: loc`Called Shot: Initiative Count −${called.countCost}`,
-          disabled: loc`Already sent to the GC.`,
+          disabled: loc`Already recorded for this round.`,
           run: () => null
         }
       ];
@@ -59,7 +59,7 @@ rollPipeline.register({
 });
 
 // The Count cost is part of the Called Shot: it is recorded once the attack card is posted, not left to a later press.
-// A player's goes to the GC to record, as the button's would. The button stays for a card where this did not run.
+// The owner records this cost directly. The button stays for a card where this did not run.
 globalThis.Hooks?.on?.("createChatMessage", async message => {
   const check = message?.flags?.spycraft2,
     called = check?.attackContext?.calledShot;

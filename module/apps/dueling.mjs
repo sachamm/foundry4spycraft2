@@ -12,6 +12,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import {
   recordCountShift,
+  reserveCountReview,
   countContextFor,
   countClaims,
   undoCountShift,
@@ -33,15 +34,15 @@ export function expiredCountTrigger(message) {
   if (!context?.triggerId) return "";
   const combat = [...(globalThis.game?.combats ?? [])].find(row => row.uuid === context.combatUuid);
   if (!combat?.started)
-    return loc`Expired Count trigger: its original combat has ended. Ask the GC to review its Count history.`;
+    return loc`The original combat has ended. Review this Count change with its original round and later actions.`;
   if (combat.round !== context.round)
-    return loc`Expired Count trigger from round ${context.round}. Ask the GC to review its Count history.`;
+    return loc`Count change from round ${context.round}: review its original round and later actions.`;
   const own = [...combat.combatants].find(row => row.uuid === context.combatantUuid);
   if (
     own?.flags?.spycraft2?.fluidSettlement?.round === context.round &&
     own.flags.spycraft2.fluidSettlement.state === "complete"
   )
-    return loc`Expired Count trigger: round ${context.round} has already settled. Ask the GC to review its Count history.`;
+    return loc`Round ${context.round} has already settled. Review this Count change with its later actions.`;
   return "";
 }
 export function countRequestReason(message, actor, flag) {
@@ -110,6 +111,20 @@ export function flushPendingCountShifts(actor) {
             ? loc`The original Count trigger changed or is unavailable. Ask the GC to review it.`
             : expiredCountTrigger(source);
         let state = "expired";
+        if (
+          source &&
+          reason &&
+          reason === expiredCountTrigger(source) &&
+          request.data?.actorUuid === actor.uuid &&
+          source.flags?.spycraft2?.actorUuid === actor.uuid &&
+          ["triggerId", "combatUuid", "combatantUuid", "round"].every(
+            field => source.flags.spycraft2.countContext?.[field] === request.context?.[field]
+          )
+        ) {
+          await reserveCountReview(source, actor, request.data.amount, request.data.flag, request.data.label);
+          state = "review";
+          reason = loc`Count change from round ${request.context.round} was not delivered. Use Review Count modifier on the original card to record its history and any current Count correction.`;
+        }
         if (!reason) {
           const answer = await handleRelay({ action: "recordCountShift", data: request.data, userId: request.userId });
           reason = answer.error ?? "";
@@ -172,6 +187,7 @@ const countStateLabel = state =>
     settled: loc`applied at round end`,
     undone: loc`withdrawn; trigger consumed`,
     reviewPending: loc`GC correction pending`,
+    reviewRequired: loc`undelivered; GC history review needed`,
     reviewed: loc`GC review complete`
   })[state] ?? loc`history needs review`;
 const meleeWeaponHit = check =>
@@ -183,7 +199,18 @@ const meleeWeaponHit = check =>
   !check.superseded;
 
 export async function shiftCount(message, actor, amount, flag, label) {
-  if (!game.user?.isGM) return queueCountRequest(message, actor, amount, flag, label);
+  const check = message.flags?.spycraft2;
+  const ownCost =
+    actor?.isOwner &&
+    check?.actorUuid === actor.uuid &&
+    check.countContext?.triggerId &&
+    (message.isAuthor === true || message.author?.id === game.user?.id) &&
+    ((flag === "calledShotCount" &&
+      Number.isSafeInteger(check.attackContext?.calledShot?.countCost) &&
+      check.attackContext.calledShot.countCost > 0 &&
+      amount === -check.attackContext.calledShot.countCost) ||
+      (flag === "untrainedCount" && check.attackContext?.trained === false && amount === -4));
+  if (!game.user?.isGM && !ownCost) return queueCountRequest(message, actor, amount, flag, label);
   if (!message.flags?.spycraft2?.countContext?.triggerId) {
     const context = countContextFor(actor);
     if (
@@ -370,11 +397,12 @@ export async function reviewCountDialog(message) {
   if (!game.user?.isGM) throw Error(loc`The GC reviews Count history.`);
   const rows = countRowsFor(message);
   if (!rows.length) throw Error(loc`This source has no recorded Count modifier to review.`);
+  const reviewOnly = rows.every(({ row }) => row.state === "reviewRequired");
   const input = await systemDialog.input({
     window: { title: loc`Review Count modifier` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`}</p><label>${loc`Recorded modifier`} <select name="event">${rows.map(({ actor, row }, i) => `<option value="${i}">${esc(actor.name)}: ${esc(row.label)} ${row.amount}, ${loc`round ${row.round}`}, ${esc(countStateLabel(row.state))}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="withdraw">${loc`Withdraw this pending modifier`}</option><option value="review">${loc`Review history and consume the trigger`}</option><option value="finish">${loc`Finish the already recorded GC correction`}</option></select></label><label><input type="checkbox" name="correct" /> ${loc`Set the GC-reviewed current Count`}</label><label>${loc`Reviewed current Count`} <input name="currentCount" type="number" step="1" /></label><label>${loc`History and later actions`} <textarea name="note"></textarea></label>${rows
+    content: `<div class="spycraft2-roll-options"><p>${loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`}</p><label>${loc`Recorded modifier`} <select name="event">${rows.map(({ actor, row }, i) => `<option value="${i}">${esc(actor.name)}: ${esc(row.label)} ${row.amount}, ${loc`round ${row.round}`}, ${esc(countStateLabel(row.state))}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision">${reviewOnly ? "" : `<option value="withdraw">${loc`Withdraw this pending modifier`}</option>`}<option value="review">${loc`Review history and consume the trigger`}</option><option value="finish">${loc`Finish the already recorded GC correction`}</option></select></label><label><input type="checkbox" name="correct" /> ${loc`Set the GC-reviewed current Count`}</label><label>${loc`Reviewed current Count`} <input name="currentCount" type="number" step="1" /></label><label>${loc`History and later actions`} <textarea name="note"></textarea></label>${rows
       .filter(({ row }) => row.state === "reviewPending" && row.reviewIntent)
       .map(
         ({ actor, row }) =>

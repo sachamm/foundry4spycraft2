@@ -153,20 +153,65 @@ test("offline requests from an expired round remain for review and never move to
   const { join, notes } = playerRequestSetup();
   await shiftCount(message, actor, -5, "calledShotCount", "Called Shot");
   combat.round++;
-  assert.match(countRequestReason(message, actor, "calledShotCount"), /Expired.*round 1/);
+  assert.match(countRequestReason(message, actor, "calledShotCount"), /round 1.*review/);
   join();
   await flushPendingCountShifts(actor);
   assert.equal(fluid(), undefined);
-  assert.equal(countRequest(message, actor, "calledShotCount").state, "expired");
-  assert.match(notes.at(-1).content, /Expired Count trigger/);
+  assert.equal(countRequest(message, actor, "calledShotCount").state, "review");
+  assert.match(notes.at(-1).content, /Use Review Count modifier/);
   assert.deepEqual(notes.at(-1).whisper, ["player", "gc"]);
   await import("../module/apps/called-shot.mjs");
   const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
   const check = { ...message.flags.spycraft2, checkKind: "attack", attackContext: { calledShot: { countCost: 5 } } };
   actor.system = {};
+  game.actors = [actor];
   const buttons = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: "attack" });
-  const expired = buttons.find(button => /Expired Count trigger/.test(button.label));
+  const expired = buttons.find(button => /round 1.*review/.test(button.label));
   assert.ok(expired?.disabled);
+  assert.ok(
+    buttons.find(button => /GC: review Count modifier/.test(button.label)),
+    "GC retains an actionable review"
+  );
+  let dialog;
+  foundry.applications = {
+    api: {
+      DialogV2: {
+        input: async options => {
+          dialog = options;
+          return {
+            event: "0",
+            decision: "review",
+            correct: true,
+            currentCount: "15",
+            note: "Reviewed round 1 and the later turn."
+          };
+        }
+      }
+    }
+  };
+  await reviewCountDialog(message);
+  assert.doesNotMatch(dialog.content, /option value="withdraw"/);
+  assert.equal(combatant.initiative, 15, "only the GC's explicit current Count correction is applied");
+  assert.equal(fluid(), undefined);
+});
+
+test("an owned Called Shot cost records directly with no GC and cannot be delivered twice", async () => {
+  playerRequestSetup();
+  message.flags.spycraft2.attackContext = { calledShot: { countCost: 5 } };
+  await shiftCount(message, actor, -5, "calledShotCount", "Called Shot");
+  await shiftCount(message, actor, -5, "calledShotCount", "Called Shot");
+  assert.equal(fluid().modifiers.length, 1);
+  assert.equal(fluid().modifiers[0].amount, -5);
+  assert.equal(actor.flags.spycraft2.pendingCountShifts, undefined);
+  assert.equal(message.flags.spycraft2.calledShotCount.pending, true);
+});
+
+test("an owned untrained-attack cost records directly with no GC", async () => {
+  playerRequestSetup();
+  message.flags.spycraft2.attackContext = { trained: false };
+  await shiftCount(message, actor, -4, "untrainedCount", "Untrained attack");
+  assert.equal(fluid().modifiers[0].amount, -4);
+  assert.equal(actor.flags.spycraft2.pendingCountShifts, undefined);
 });
 
 test("a copied queued request cannot change another character's Count", async () => {
