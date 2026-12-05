@@ -1,3 +1,4 @@
+import { refuse } from "../error-notices.mjs";
 /**
  * Undo for a step that wrote to characters. The step runs between two pictures of each character; what differs is
  * kept on a short note in chat, whispered to whoever did it, with an Undo button that puts the earlier values back.
@@ -368,7 +369,9 @@ export function postUndo(
           missionRow,
           placedTokens,
           combatSurprise,
-          combatTurn,
+          combatTurn: combatTurn
+            ? { ...combatTurn, after: delayTurnEvidence(game.combats?.get?.(combatTurn.combat)) }
+            : null,
           closeSaves,
           missionCaliber,
           nextScene,
@@ -381,6 +384,24 @@ export function postUndo(
 
 /** Puts a fight's turn back on a combatant; the combat tracker code fills it in (it imports this file, not the reverse). */
 export const turnRestorer = { run: null };
+const delayTurnEvidence = fight =>
+  fight?.started
+    ? {
+        round: fight.round,
+        combatant: fight.combatant?.id ?? null,
+        actions: structuredClone(fight.combatant?.flags?.spycraft2?.actions ?? null)
+      }
+    : null;
+
+/** A Delay may hand a turn back only before the next character acts or the turn moves on. */
+export function delayUndoReason(record) {
+  const turn = record?.combatTurn;
+  if (!turn) return "";
+  const fight = game.combats?.get?.(turn.combat);
+  return !turn.after || !same(delayTurnEvidence(fight), turn.after)
+    ? loc`The fight has moved on since this Delay. Keep the current turn; ask the GC to correct the Count by hand.`
+    : "";
+}
 
 const running = new Set();
 const chatDocument = uuid => {
@@ -532,6 +553,8 @@ export function trustedRecord(record, author) {
 }
 
 async function undoRecord(message, record) {
+  const delayReason = delayUndoReason(record);
+  if (delayReason) return refuse(delayReason);
   record = trustedRecord(record, message.author);
   let hitAttack = null;
   let dcSource = null,

@@ -3042,3 +3042,36 @@ test("attack entry points refuse an incapacitated actor before opening a dialog"
   assert.equal(await actor.rollAttack(null), false);
   assert.equal(await actor.rollRangedAttack(null), false);
 });
+
+test("a Delay Undo is refused after the handed-on turn acts or moves", async () => {
+  const { delayUndoReason } = await import("../module/apps/undo.mjs");
+  const previous = game.combats,
+    fight = makeCombat([
+      ["next", guard, 15, false],
+      ["delayed", boss, 10, false]
+    ]);
+  fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 0 } };
+  game.combats = new Map([[fight.id, fight]]);
+  const record = {
+    combatTurn: {
+      combat: fight.id,
+      combatant: "delayed",
+      round: 1,
+      after: { round: 1, combatant: "next", actions: { round: 1, used: 0 } }
+    }
+  };
+  try {
+    assert.equal(delayUndoReason(record), "");
+    fight.combatant.flags.spycraft2.actions.used = 1;
+    assert.match(delayUndoReason(record), /fight has moved on/);
+    fight.turn = 1;
+    assert.ok(delayUndoReason(record));
+    fight.turn = 0;
+    fight.combatant.flags.spycraft2.actions.used = 0;
+    fight.round = 2;
+    assert.ok(delayUndoReason(record));
+    assert.ok(delayUndoReason({ combatTurn: { combat: fight.id } }), "older Undo needs GC review");
+  } finally {
+    game.combats = previous;
+  }
+});
