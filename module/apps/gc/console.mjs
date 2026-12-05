@@ -1306,6 +1306,13 @@ export function registerGCConsoleTab() {
   Sidebar.TABS = Object.fromEntries(tabs);
 }
 
+/** Opening the Console from another surface moves the keyboard into its tool search. */
+function focusOpenedConsole(app) {
+  const root = app?.element;
+  if (root?.contains?.(root.ownerDocument?.activeElement)) return;
+  root?.querySelector?.(".sc2-tool-search input")?.focus?.({ preventScroll: true });
+}
+
 /**
  * Open the console. By default it opens in its own window, so the chat log, where the cards are resolved, stays in
  * the sidebar beside it; the "GC Console in its own window" setting turns that off. The sidebar tab still works.
@@ -1331,9 +1338,11 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();
+    focusOpenedConsole(popout ?? instance);
     return popout ?? instance;
   }
   await instance.render({ force: true });
   instance.activate();
+  focusOpenedConsole(instance);
   return instance;
 }

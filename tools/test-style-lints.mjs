@@ -44,7 +44,7 @@ const HARD = {
   "a parenthesized plural placeholder": /\b\w+\(s\)/,
   "banned terms (4.2)":
     /\b(GM|HP|VP|WP|AD)\b|Game Master|Game Controller|game moderator|Threat level|GC pool|session pool|[Ss]aving throw|[Ff]lat ?[Ff]ooted|defence|Tyre/,
-  "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use)\d|[a-z]{3,}\d+[a-z]/,
+  "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use|or)\d|[a-z]{3,}\d+[a-z]/,
   "a hyphen in a number range; use the en dash (4.4)": /\d+-\d+/,
   "developer words (4.3)": /\bRAW\b|\bnpm\b|flags must|\b[Aa]ctual\b/
 };
