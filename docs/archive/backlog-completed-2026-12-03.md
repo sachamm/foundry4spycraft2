@@ -4,6 +4,29 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained native effect review (B-195), 2026-12-05
+
+Agent and NPC Drained forms now list native actor and transferred item effects
+that change numbers or statuses. The GC must explicitly keep each unchanged or
+choose how many lost levels may remain before it resumes. Earlier suspensions
+appear with their chosen threshold. The saved effect documents, timers, disabled
+states and expiry are untouched; only their applicability is temporarily
+suppressed. Partial recovery follows the selected threshold, and Undo removes
+the associated suppression. An effect changed while a review is open invalidates
+that review before it writes.
+
+Seven focused cases cover actor/item decisions, agent/NPC recovery, expiry,
+disabled effects, status-only effects, malformed imports and later applications.
+The native agent form required both decisions, suppressed the corresponding
+numeric modifiers, restored them through Undo, respected partial restoration,
+kept an expired effect inactive and refused a concurrent edit. The NPC form
+passed Cancel, suppression and restoration without changing its effect. Both
+native clients reported no page errors. Two browser cases cover named choices,
+keyboard correction and layout in light and dark themes at 1280×720.
+
+Ability-specific timed histories remain under B-195; this pass does not treat
+those histories as native Active Effects.
+
 ## Dialog actions above notifications (B-492), 2026-12-05
 
 System dialogs now follow late notifications, form growth and viewport changes.
