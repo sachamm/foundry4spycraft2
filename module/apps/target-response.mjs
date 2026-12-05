@@ -24,7 +24,7 @@ export { closedDamageTarget };
 import { loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { tokenName } from "./damage-application.mjs";
-import { coverBetween } from "./map.mjs";
+import { coverBetween, adjacentBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
 import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
@@ -200,15 +200,18 @@ export function targetResponseControls({ message, check, user }) {
               );
             const evidence = rollEvidence(message.flags.spycraft2);
             // The walls the map shows between the two tokens start as the scenery cover (p.345).
-            let sceneryCover = null;
+            let sceneryCover = null,
+              adjacent = null;
             try {
               const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
               sceneryCover = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+              adjacent = adjacentBetween(attacker, target, { tokenId: message.speaker?.token });
             } catch {
               sceneryCover = null;
             }
             return checkIncomingDefense(target, {
               ...incomingFacts(check),
+              ...(typeof adjacent === "boolean" ? { adjacent } : {}),
               attackerUuid: check.actorUuid,
               attackerName: (() => {
                 const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;

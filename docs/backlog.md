@@ -51,7 +51,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, XP35-02) |
-| B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays; Check Defense does not tick attacker adjacent from the map (XP35-03, XP35-06, XP35-05) |
+| B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays (XP35-03, XP35-06) |
 
 ## Open findings from the live UI/UX council, round 36
 
@@ -95,11 +95,11 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
 | B-467 | P2 | The Begin combat dialog defaults to Roll for NPCs when all have rolled and its label overflows (DS39-04, DS36-15, XP38-02); Delay at Count 4 says below 5 (XG39-06, FV39-05) |
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
-| B-469 | P3 | The Defense dialog total does not update for a cover choice (XP39-04); the autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
+| B-469 | P3 | The autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
 | B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |
 | B-473 | P3 | The skills table's Pts column moves with the filter (XP40-02); the GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07) |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
-| B-475 | P2 | The Defense dialog opens with the cover rules unfolded when the map has measured cover (DS40-05); after a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
+| B-475 | P2 | After a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
 | B-477 | P3 | A mob turn's Alt+Enter goes to the newest member's card first (XG40-04) |
 | B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02) |
