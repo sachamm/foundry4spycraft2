@@ -293,3 +293,21 @@ for (const theme of ["light", "dark"])
       expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     });
   }
+
+test("Superior Cover explains its suspended DR after its feat is lost", async ({ page }) => {
+  const label = "Superior Cover: DR suspended while Drained. The original −2 attack/skill penalty remains.";
+  const system = {
+    superiorCover: { id: "original" },
+    superiorCoverState: { active: true, suspended: true, penalty: 2, dr: 0, dueRound: 6, suspensionLabel: label }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="reviewSuperiorCover"]')).toBeVisible();
+});
