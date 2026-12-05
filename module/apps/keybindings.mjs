@@ -66,10 +66,13 @@ export const noteDefenseChecked = messageId => messageId && defenseChecked.set(m
 const defenseDone = messageId =>
   defenseChecked.has(messageId) && defenseChecked.get(messageId) === attackRevision(messageId);
 
-/** Whether a card belongs to this round of the fight (any card when no fight is running). */
+/** Whether a card can still be live: during a fight any card, else one posted since the last fight ended. */
+const sinceFightEnded = card =>
+  !!globalThis.game?.combat?.started || !fightEndedAt || (Number(cardMessage(card)?.timestamp) || 0) >= fightEndedAt;
+/** Whether a card belongs to this round of the fight (with none running, any card since the last fight ended). */
 const thisRound = card => {
-  if (!globalThis.game?.combat?.started) return true;
   const at = Number(cardMessage(card)?.timestamp) || 0;
+  if (!globalThis.game?.combat?.started) return !fightEndedAt || !at || at >= fightEndedAt;
   const fightStart = Number(globalThis.game.combat._stats?.createdTime) || 0;
   if (at && fightStart && at < fightStart) return false;
   return !roundSeenAt || at >= roundSeenAt - 2000;
@@ -400,7 +403,7 @@ export function pressNextStep(selector, { event } = {}) {
     // A Defense this client already checked is not opened again, even when it is the card announced.
     const button = newestChatButton(
       selector,
-      card => card.dataset?.messageId === announced && !defenseDone(card.dataset.messageId)
+      card => card.dataset?.messageId === announced && !defenseDone(card.dataset.messageId) && sinceFightEnded(card)
     );
     if (button) {
       showPressed(button);
@@ -510,7 +513,7 @@ export function pressNextStep(selector, { event } = {}) {
     selector,
     card =>
       !theirs(card) &&
-      (!acting || thisRound(card)) &&
+      thisRound(card) &&
       (globalThis.game?.user?.isGM || (cardMessage(card)?.author?.id ?? cardMessage(card)?.author) === game.user?.id)
   )[0];
   if (damage) {
