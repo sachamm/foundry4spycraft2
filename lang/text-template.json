@@ -8599,6 +8599,7 @@
    "ShadowWalkYouMayFirstMove_13t28yw": "Shadow Walk: you may first move up to your Speed, and opponents and the squares around them don’t block you (p.187).",
    "ShakenAddsSurchargeDiceDoNot_0rneatn": "Shaken adds {0}. Surcharge dice do not increase its benefit.",
    "ShakenApplicationNeedsGCReview_1kqw0i2": "Shaken application needs GC review.",
+   "ShakenChangesInitiativeCount_1oglwfo": "{0}: Shaken changes Initiative Count {1} → {2}.",
    "ShakenHasNoIdentifiedActiveEffect_1ys9hfn": "Shaken has no identified active effect source.",
    "ShakenIII_0jh4umc": "Shaken III",
    "ShakenII_1kjvb51": "Shaken II",

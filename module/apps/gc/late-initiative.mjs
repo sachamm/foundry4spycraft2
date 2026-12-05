@@ -108,7 +108,46 @@ export function skippedIds(combat) {
   return skip ? combat.turns.filter(entry => entry.isDefeated).map(entry => entry.id) : [];
 }
 
+/** Characters crossed by the acting character's Count loss still owe their turns this round. */
+export function countLossTurns(context, order) {
+  const at = order.indexOf(context?.acting);
+  return at < 0 ? [] : (context.still ?? []).filter(id => order.indexOf(id) >= 0 && order.indexOf(id) < at);
+}
+
 export function installLateInitiative() {
+  Hooks.on("preUpdateCombatant", (combatant, changed, options) => {
+    const combat = combatant.parent;
+    if (
+      !combat?.started ||
+      combat.combatant?.id !== combatant.id ||
+      options?.spycraft2HandOver ||
+      !Number.isFinite(combatant.initiative) ||
+      !Number.isFinite(changed.initiative) ||
+      changed.initiative >= combatant.initiative ||
+      combat.flags?.spycraft2?.late?.current === combatant.id
+    )
+      return;
+    foundry.utils.setProperty(changed, "flags.spycraft2.countLossContext", {
+      round: combat.round,
+      acting: combatant.id,
+      still: combat.turns.slice(combat.turn + 1).map(entry => entry.id)
+    });
+  });
+  Hooks.on("updateCombatant", async (combatant, changed) => {
+    const context = changed.flags?.spycraft2?.countLossContext,
+      combat = combatant.parent;
+    if (!isLeadGM() || !context || !combat?.started || context.round !== combat.round) return;
+    combat.setupTurns?.();
+    const skipped = skippedIds(combat),
+      owed = countLossTurns(
+        context,
+        combat.turns.map(entry => entry.id)
+      ).filter(id => !skipped.includes(id));
+    if (!owed.length) return;
+    let late = combat.flags?.spycraft2?.late ?? null;
+    for (const id of owed) late = lateEntry(late, { round: combat.round, id });
+    await combat.update({ "flags.spycraft2.late": late });
+  });
   // Only the client that rolls sees the Count before it was set, and only the lead GC records the late turn. The
   // rolling client marks the update itself, so the GC's client reads it from the changed data.
   Hooks.on("preUpdateCombatant", (combatant, changed, options) => {
