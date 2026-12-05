@@ -180,10 +180,17 @@ async function requestLockClear(actor, scope) {
 }
 /** Answer other clients' requests to clear an abandoned bookkeeping lock. Call during `init`. */
 export function registerLockRecovery() {
-  CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}) => {
+  CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
+    if (!user?.id) return false;
     if (![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(scope)) return false;
     const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null;
-    if (actor?.documentName !== "Actor" || !actor.isOwner || lockClearer(actor)?.id !== game.user.id) return false;
+    if (
+      actor?.documentName !== "Actor" ||
+      !actor.isOwner ||
+      !actor.testUserPermission?.(user, "OWNER") ||
+      lockClearer(actor)?.id !== game.user.id
+    )
+      return false;
     return clearAbandonedLock(actor, scope);
   };
 }
