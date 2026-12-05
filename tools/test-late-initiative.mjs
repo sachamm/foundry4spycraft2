@@ -72,3 +72,13 @@ test("a late roll records who was acting and who had still to act, before the or
   assert.deepEqual(rollContext({ turns, turn: 1 }, "roller"), { acting: "roller", still: ["b", "c"] });
   assert.deepEqual(rollContext({ turns, turn: 0 }, "c"), { acting: "a", still: ["roller", "b"] });
 });
+
+test("owed turns and the new round pass over combatants the tracker skips", () => {
+  const order = ["down", "late", "a", "b"];
+  const late = { round: 1, ids: ["down"], current: "late", resume: null, endRound: true };
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 1, nextTurn: 2, nextRound: 1, order, late, skip: ["down"] }), {
+    turn: 1,
+    round: 2,
+    late: null
+  });
+});

@@ -15,32 +15,37 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
  * @param {{round:number, turn:number, nextTurn:number, nextRound:number, order:string[], late:object|null}} state
  * @returns {{turn:number, late:object|null}|null}
  */
-export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late }) {
+export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late, skip = [] }) {
   if (!late || late.round !== round) return null;
+  // A combatant the tracker passes over (defeated, when it skips them) is owed nothing and does not open a round.
+  const opening = Math.max(
+    0,
+    order.findIndex(id => !skip.includes(id))
+  );
   const acting = order[turn];
   // A turn kept inside this round: when the change would have ended the round, the round is held.
   const stay = (to, rest) => (nextRound !== round ? { turn: to, round, late: rest } : { turn: to, late: rest });
-  const pending = (late.ids ?? []).filter(id => order.includes(id));
+  const pending = (late.ids ?? []).filter(id => order.includes(id) && !skip.includes(id));
   // A late turn just ended: the next owed one, else back to where play stood, else the round ends.
   if (late.current && late.current === acting) {
     if (pending.length) {
       const [first, ...others] = pending;
       return stay(order.indexOf(first), { ...late, ids: others, current: first });
     }
-    const index = late.resume ? order.indexOf(late.resume) : -1;
+    const index = late.resume && !skip.includes(late.resume) ? order.indexOf(late.resume) : -1;
     if (index >= 0) return stay(index, null);
     // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
-    if (late.afterOwn || late.endRound) return { turn: 0, round: round + 1, late: null };
+    if (late.afterOwn || late.endRound) return { turn: opening, round: round + 1, late: null };
     return { turn: nextTurn, late: null };
   }
   // The round would end with turns still owed: they come first, then the round ends.
   if (nextRound !== round) {
     if (!pending.length) return { turn: nextTurn, late: null };
-    const [first, ...others] = pending;
+    const [owedFirst, ...others] = pending;
     return {
-      turn: order.indexOf(first),
+      turn: order.indexOf(owedFirst),
       round,
-      late: { round, ids: others, current: first, resume: null, endRound: true }
+      late: { round, ids: others, current: owedFirst, resume: null, endRound: true }
     };
   }
   const owed = pending.filter(id => order.indexOf(id) < nextTurn);
@@ -86,6 +91,17 @@ export function rollContext(combat, rollerId) {
       .filter(entry => entry.id !== rollerId && entry.initiative === null)
       .map(entry => entry.id)
   };
+}
+
+/** The combatants the tracker passes over: the defeated, when its setting skips them. */
+function skippedIds(combat) {
+  let skip = false;
+  try {
+    skip = !!game.settings.get("core", "combatTrackerConfig")?.skipDefeated;
+  } catch {
+    skip = false;
+  }
+  return skip ? combat.turns.filter(entry => entry.isDefeated).map(entry => entry.id) : [];
 }
 
 export function installLateInitiative() {
@@ -157,7 +173,8 @@ export function installLateInitiative() {
       nextTurn: changed.turn ?? combat.turn,
       nextRound: changed.round ?? combat.round,
       order: combat.turns.map(entry => entry.id),
-      late
+      late,
+      skip: skippedIds(combat)
     });
     if (!redirect) return;
     const own = combat.combatant;
@@ -165,13 +182,9 @@ export function installLateInitiative() {
     // held and handed to the lead GC through the player's own combatant, which they can write; the GC makes the turn
     // and the record change together, so neither can overtake the other.
     if (!game.user?.isGM && own?.isOwner && game.users?.activeGM) {
-      const handoff = {
-        from: { round: combat.round, turn: combat.turn },
-        turn: redirect.turn,
-        round: redirect.round ?? changed.round ?? combat.round,
-        late: redirect.late,
-        nonce: foundry.utils.randomID()
-      };
+      // Only the request to move on goes: the GC works out where against its own, current late record, so a debt
+      // recorded while this was on its way is kept.
+      const handoff = { from: { round: combat.round, turn: combat.turn }, nonce: foundry.utils.randomID() };
       own.update({ "flags.spycraft2.lateHandoff": handoff }).catch(() => null);
       return false;
     }
@@ -205,9 +218,6 @@ export function installLateInitiative() {
     const combat = combatant.parent;
     // A hand-off made against a turn that has since moved is stale.
     if (!combat || handoff.from?.round !== combat.round || handoff.from?.turn !== combat.turn) return;
-    await combat.update(
-      { turn: handoff.turn, round: handoff.round, "flags.spycraft2.late": handoff.late ?? null },
-      { direction: 1, spycraft2KeepTurn: true }
-    );
+    await combat.nextTurn();
   });
 }

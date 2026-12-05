@@ -27,13 +27,15 @@ let turnSeenAt = 0,
   roundSeenFor = "";
 globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   if (!Object.hasOwn(changed ?? {}, "turn") && !Object.hasOwn(changed ?? {}, "round")) return;
+  // Another scene's fight moving on says nothing about the cards of the one in front.
+  if (globalThis.game?.combat && combat !== globalThis.game.combat) return;
   // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
   const round = `${combat.id}:${combat.round}`;
   if (round !== roundSeenFor) {
     roundSeenFor = round;
     roundSeenAt = Date.now();
   }
-  const now = `${combat.round}:${combat.combatant?.id ?? ""}`;
+  const now = `${combat.id}:${combat.round}:${combat.combatant?.id ?? ""}`;
   if (now === turnSeenFor) return;
   turnSeenFor = now;
   turnSeenAt = Date.now();
@@ -472,6 +474,11 @@ export function pressNextStep(selector, { event } = {}) {
   };
   // The step the newest notice named comes before older damage cards still on the log.
   if (pressAnnounced()) return true;
+  // A player's request is with the GC: an older card is not pressed while they wait on that answer.
+  if (!globalThis.game?.user?.isGM && outgoingRequests() > 0) {
+    ui.notifications.info(loc`Waiting for the GC to answer your request.`);
+    return true;
+  }
   const damage = damageButtons(
     selector,
     card =>
