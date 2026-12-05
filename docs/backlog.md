@@ -42,7 +42,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 | B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
 | B-427 | P3 | The target's player is not told the damage taken, what is left or a save owed; cover held is told to nobody; Delay, an NPC's Ready and a lapsed Ready stay whispered to the GC (UX34-08, UX33-03, XP29-07, XP30-08) |
 | B-428 | P3 | Layout: Gear and Skills tables wider than their column; Next step button height and alignment change with its text; stress figure split from its threshold; GC Console pinned left at 1600x900 (DS31-10, DS27-04, DS33-06, DS33-08, DS33-12) |
-| B-429 | P3 | The shortcut's damage fallback reads each chat view separately; the critical card stays locked when Roll damage throws; Ask GC to activate a critical gives no confirmation and names the wrong actor in its record (G34-02, XP34-01, XP34-07) |
 
 ## Open findings from the live UI/UX council, round 35
 
@@ -98,7 +97,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
 | B-484 | P2 | The target is not told damage is waiting and DR results are not spoken (UX42-04, UX42-09, UX43-04) |
-| B-486 | P3 | One pending-step model for the card, startup cue and keys; shortcuts bound to the viewed fight; relay decline identity per request (ChatGPT round 42 top fixes 1 to 3) |
+| B-486 | P3 | One pending-step model for the card, startup cue and keys (ChatGPT round 42 top fix 1). Shortcuts use Foundry's viewed fight; relay outcomes now retain per-request identity and distinguish decline from timeout or failure. |
 | B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |
 | B-490 | P3 | The gear step moves a weapon into Wealth Possessions where its Caliber can never fit, and the fix text says to raise Possessions (NP43-02); the over-pick message does not name the skill (XP43-04); contact and feat-slot counts read unclearly (NP43-04, NP43-05) |
 | B-491 | P3 | A stun-gun hit's receipt adds an unexplained stress line (XG43-02, p.335); start-of-fight flat-footed text floats over hidden NPCs on a player's canvas (FV43-05) |

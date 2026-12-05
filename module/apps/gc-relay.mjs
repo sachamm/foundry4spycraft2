@@ -70,10 +70,13 @@ export async function handleRelay({ action, data, userId } = {}) {
         return { value: action === "applyDamageMany" ? asked.result : true };
       }
       if (!asked.allowed)
-        throw new Error(
-          asked.timedOut
-            ? loc`The GC did not answer in time. Ask again, or ask the GC at the table.`
-            : loc`The GC declined the request.`
+        throw Object.assign(
+          new Error(
+            asked.timedOut
+              ? loc`The GC did not answer in time. Ask again, or ask the GC at the table.`
+              : loc`The GC declined the request.`
+          ),
+          { relayState: asked.timedOut ? "expired" : "declined" }
         );
       card = asked.message;
     }
@@ -85,7 +88,7 @@ export async function handleRelay({ action, data, userId } = {}) {
   } catch (error) {
     const reason = error?.message || loc`The request failed on the GC's client.`;
     if (card) await recordAnswer(card, loc`Allowed, but it failed: ${reason}`);
-    return { error: reason };
+    return { error: reason, state: error.relayState ?? "failed" };
   }
 }
 
@@ -182,7 +185,7 @@ export async function askInChat(question, user, { concern = false, subject = nul
   const message = await ChatMessage.create({
     whisper: [game.user.id],
     speaker: { alias: loc`${user.name} asks` },
-    content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or it is declined. The name is the one the player's client sent.`}</p></div>`,
+    content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or this request expires.`}</p></div>`,
     flags: { spycraft2: { relayAsk: id, relayConcern: concern, relayState: "waiting" } }
   });
   if (tracked && subjects.has(id)) {
@@ -194,7 +197,7 @@ export async function askInChat(question, user, { concern = false, subject = nul
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    settleAsk(id, false, message, loc`No answer in time: declined.`);
+    settleAsk(id, false, message, loc`No answer in time. Ask again.`, "expired");
   }, seconds * 1000);
   const allowed = await answer;
   clearTimeout(timer);
@@ -222,7 +225,7 @@ async function recordAnswer(message, note, state = "done") {
   }
 }
 
-async function settleAsk(id, allowed, message, note) {
+async function settleAsk(id, allowed, message, note, state = "declined") {
   const resolve = waiting.get(id);
   if (!resolve) return;
   waiting.delete(id);
@@ -230,7 +233,7 @@ async function settleAsk(id, allowed, message, note) {
   pendingChanged();
   resolve(allowed);
   // An allowed request is recorded once it has run (handleRelay); a declined one ends here.
-  if (!allowed) await recordAnswer(message, note, "declined");
+  if (!allowed) await recordAnswer(message, note, state);
 }
 
 /** Allow and Decline on a waiting request card (the `renderChatMessageHTML` hook). */
@@ -298,10 +301,15 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   const handler = actions.get(action);
   if (!handler) throw new Error(loc`The GC's client does not know this request.`);
   if (game.user.isGM) return handler.run(data, game.user);
+  const request = {
+    id: foundry.utils.randomID(),
+    messageId: data.messageId ?? data.messageUuid?.split(".").at(-1) ?? null
+  };
   const gm = game.users.activeGM;
   if (!gm) {
     const reason = loc`No GC is connected to do this. Ask again when the GC is here.`;
-    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason);
+    globalThis.Hooks?.callAll?.("spycraft2.relaySent", action, request);
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
     throw new Error(reason);
   }
   // Foundry lets a player send a request to another user only with the "Query users" permission.
@@ -311,18 +319,21 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
     );
   let answer;
   // A chat button's status line says the request is now with the GC (chat-action-feedback.mjs).
-  globalThis.Hooks?.callAll?.("spycraft2.relaySent", action);
+  globalThis.Hooks?.callAll?.("spycraft2.relaySent", action, request);
   outgoing += 1;
   try {
     answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
   } catch (error) {
     outgoing = Math.max(0, outgoing - 1);
     const reason = loc`The request did not reach the GC (${error.message}).`;
-    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason);
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
     throw new Error(reason);
   }
   outgoing = Math.max(0, outgoing - 1);
-  globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error, answer?.error ?? "");
+  globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error, answer?.error ?? "", {
+    ...request,
+    state: answer?.state ?? (answer?.error ? "failed" : "complete")
+  });
   if (answer?.error) throw new Error(answer.error);
   return answer?.value ?? null;
 }
@@ -496,7 +507,7 @@ export function installGCRelay() {
   });
   game.settings.register("spycraft2", "relayTimeout", {
     name: locKey`Time to answer a player's request (seconds)`,
-    hint: locKey`How long a request card waits for Allow before it is declined. The player's client waits ten seconds longer.`,
+    hint: locKey`How long a request card waits for Allow before it expires. The player's client waits ten seconds longer.`,
     scope: "world",
     config: true,
     type: Number,

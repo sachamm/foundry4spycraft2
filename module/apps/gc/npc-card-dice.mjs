@@ -339,11 +339,14 @@ export async function requestCriticalReview(message, actor) {
   };
   await message.update({ "flags.spycraft2.criticalRequest": request });
   try {
-    return await askGC("activatePlayerCritical", {
+    const activated = await askGC("activatePlayerCritical", {
       messageUuid: message.uuid,
       actorUuid: actor.uuid,
       requestId: request.id
     });
+    return activated
+      ? { cardStatus: loc`The GC activated ${actor.name}'s critical. Continue from the updated roll card.` }
+      : null;
   } catch (error) {
     if (message.flags.spycraft2.criticalRequest?.id === request.id)
       await message.update({
@@ -355,7 +358,10 @@ export async function requestCriticalReview(message, actor) {
 }
 
 registerRelay("activatePlayerCritical", {
-  describe: () => loc`Review this player’s critical? Allow opens its effect and payment choices.`,
+  async describe(data) {
+    const actor = await fromUuid(data.actorUuid);
+    return loc`Review ${esc(actor?.name ?? loc`Character`)}'s critical? Allow opens its effect and payment choices.`;
+  },
   async run(data, user) {
     const message = await fromUuid(data.messageUuid);
     const check = message?.flags?.spycraft2;
@@ -439,6 +445,7 @@ export function playerCriticalControls({ actor, check, message, user }) {
           ? loc`Ask GC to activate critical hit…`
           : loc`Ask GC to activate critical success…`,
       placement: "card",
+      key: "requestCritical",
       ...(!reason && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
       ...(reason ? { disabled: reason } : {}),
       run: () => requestCriticalReview(message, actor)
