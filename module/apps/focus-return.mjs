@@ -5,7 +5,11 @@
  */
 
 /** The last control focused outside any dialog, with what is needed to find its copy after a redraw. */
-let lastOutside = null;
+let lastOutside = null,
+  lastOutsideAt = 0;
+/** A control that moves the turn on: a stray Enter on it ends someone's turn, so a dialog it did not open never
+ * hands the focus back to it. */
+const movesTurn = record => /^(nextTurn|endTurn|nextRound)$/.test(record?.element?.dataset?.action ?? "");
 const opened = new WeakMap();
 
 const inDialog = element => !!element?.closest?.(".application.dialog, dialog");
@@ -177,7 +181,10 @@ export function installFocusReturn(doc = globalThis.document) {
     "focusin",
     event => {
       const element = event.target;
-      if (element && element !== doc.body && !inDialog(element)) lastOutside = describe(element);
+      if (element && element !== doc.body && !inDialog(element)) {
+        lastOutside = describe(element);
+        lastOutsideAt = Date.now();
+      }
     },
     true
   );
@@ -216,7 +223,10 @@ export function installFocusReturn(doc = globalThis.document) {
     "pointerdown",
     event => {
       const control = event.target?.closest?.("button, [role='button'], a[data-action]");
-      if (!inDialog(event.target)) lastOutside = control ? describe(control) : null;
+      if (!inDialog(event.target)) {
+        lastOutside = control ? describe(control) : null;
+        lastOutsideAt = Date.now();
+      }
     },
     true
   );
@@ -229,6 +239,7 @@ export function installFocusReturn(doc = globalThis.document) {
       const record = describe(control);
       if (record) {
         lastOutside = record;
+        lastOutsideAt = Date.now();
         pressed = { record, at: Date.now(), windows: windowsOpened };
       }
     },
@@ -247,6 +258,9 @@ export function installFocusReturn(doc = globalThis.document) {
   Hooks.on("renderChatMessageHTML", afterRedraw);
   Hooks.on("updateCombat", afterRedraw);
   Hooks.on("renderDialogV2", (app, element, context, options) => {
+    // A dialog that opens a while after a turn control was last touched was opened by something else (a card, a
+    // player's request): the focus does not go back to the turn control when it closes.
+    if (movesTurn(lastOutside) && Date.now() - lastOutsideAt > 1500) return;
     if (lastOutside && !opened.has(app)) {
       opened.set(app, lastOutside);
       app._sc2Opener = lastOutside.element;
