@@ -1,5 +1,6 @@
 import { actionDiceGain, allowsAdditionalActionDice } from "./action-dice.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 
 export const favoredPeriodKey = value => encodeURIComponent(value).replaceAll(".", "%2E");
 const epoch = (system, period) => String(system.usagePeriods?.[period] ?? "initial");
@@ -479,6 +480,8 @@ export function favoredGearPoolStatus(
           check.successConfirmed !== true))
   )
     reason = loc`These dice may only boost skill checks or activate threats using their specific favored item.`;
+  else if (drainedTimedBenefitSuppressed(system, "bonusPool", id))
+    reason = loc`These bonus dice are suspended while Drained.`;
   return {
     ...pool,
     id,

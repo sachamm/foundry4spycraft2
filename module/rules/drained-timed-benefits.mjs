@@ -2,7 +2,10 @@ import { mentalLeapState } from "./mental-leap.mjs";
 import { preparedBerserkerRageState, berserkerBenefitId } from "./berserker.mjs";
 import { intenseStanceState, intenseBenefitId } from "./intense-stance.mjs";
 import { combatExpertiseState, expertiseBenefitId } from "./combat-expertise.mjs";
+import { UNRESTRICTED_POOL_SOURCES } from "./bonus-pools.mjs";
 import { loc } from "../i18n.mjs";
+
+const BONUS_SOURCES = new Set([...UNRESTRICTED_POOL_SOURCES, "favoredGear", "iKnowWhatDoing"]);
 
 /** Each family exposes its active benefit and original evidence, without changing its lifetime or payment. */
 export function drainedTimedBenefitRows(actor) {
@@ -47,6 +50,31 @@ export function drainedTimedBenefitRows(actor) {
       label: loc`Combat Expertise Defense bonus`,
       data: structuredClone(system.combatExpertise)
     });
+  const epoch = period => String(system.usagePeriods?.[period] ?? "initial");
+  for (const [id, pool] of Object.entries(system.bonusActionDice ?? {})) {
+    if (
+      !BONUS_SOURCES.has(pool?.source) ||
+      !Number.isSafeInteger(pool.remaining) ||
+      pool.remaining < 0 ||
+      pool.forfeited
+    )
+      continue;
+    if (pool.session && pool.session !== epoch("session")) continue;
+    if (
+      ["masterPlan", "adrenalineJunkie", "fortunate"].includes(pool.source) &&
+      pool.scene &&
+      pool.scene !== epoch("scene")
+    )
+      continue;
+    if (pool.source === "strut" && system.bonusPoolCombats?.[pool.combatId]?.started !== true) continue;
+    rows.push({
+      kind: "bonusPool",
+      id,
+      key: `bonusPool:${id}`,
+      label: loc`${pool.label ?? loc`Bonus dice`} (${pool.remaining} remaining)`,
+      data: structuredClone(pool)
+    });
+  }
   return rows;
 }
 

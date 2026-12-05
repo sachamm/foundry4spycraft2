@@ -31,6 +31,13 @@ export function drainedEffectFields(actor, levels) {
     {
       note: loc`Review existing item, actor and timed benefits. Suspend only benefits lost to Drained. Original clocks, costs and later consequences still apply.`
     },
+    ...(timed.some(row => row.kind === "bonusPool" && row.data.remaining === 0)
+      ? [
+          {
+            note: loc`Choose a treatment even for spent bonus dice; Undo may return them before their original expiry.`
+          }
+        ]
+      : []),
     ...rows.map((row, i) => {
       const previous = Array.isArray(record?.effectSuspensions)
         ? record.effectSuspensions.find(effect => effect?.uuid === row.uuid)?.untilLosses

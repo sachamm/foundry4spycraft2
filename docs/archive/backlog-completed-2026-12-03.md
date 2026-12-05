@@ -4,6 +4,29 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained temporary bonus-die review (B-195), 2026-12-05
+
+Current Master Plan, Strut, Adrenaline Junkie, Fortunate, Favored Gear and compulsory
+skill-check dice join the explicit review. Suspension blocks their use for payment
+and excludes them from possessed-die counts without changing balances, original
+grant evidence or expiry. Spent grants are included because Undo may return their
+dice before expiry. Each grant retains its own decision and recovery threshold.
+Payments read the current Drained decision at their funding boundary.
+
+Existing item/check restrictions, invalid-grant review and source ownership checks
+still apply. Suspension does not hide malformed dice or a missing compulsory
+check, and recovery cannot reactivate a grant after its scene, session or combat
+has ended.
+
+Eight new cases cover all six sources, independent choices, spent/refunded balances,
+original expiry and malformed histories. In native Foundry at 1280×720, the public
+spending API spent the original Strut die, the GC reviewed its empty balance under
+Drained, and Undo of that earlier spend returned the die while keeping it
+suspended. A new public spend performed no action and changed neither balance.
+Undo of Drained restored the original die; ending only the QA combat then kept
+it expired after restoration. The original grant remained unchanged and no page
+errors occurred.
+
 ## Drained Combat Expertise review and status visibility (B-195), 2026-12-05
 
 The GC can keep or suspend a saved Combat Expertise Defense bonus. Its original
