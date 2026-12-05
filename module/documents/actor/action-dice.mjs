@@ -80,6 +80,7 @@ export const ActorActionDice = Base =>
         ...this.system,
         ...this.attributeRuleContext,
         actorUuid: this.uuid,
+        drainedBenefitPolicy: this.flags?.spycraft2?.drained ?? null,
         favoredGearSessions: this.flags?.spycraft2?.favoredGearSessions ?? {},
         favoredGearForfeits: this.flags?.spycraft2?.favoredGearForfeits ?? {},
         favoredGearSources: [...(this.items ?? [])].filter(i => ["weapon", "armor", "gear"].includes(i.type)),

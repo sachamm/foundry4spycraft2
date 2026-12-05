@@ -6,6 +6,7 @@ import { validFortunatePool } from "./fortunate.mjs";
 import { campaignActionDice } from "./campaign-rules.mjs";
 import { loc } from "../i18n.mjs";
 import { favoredGearPoolStatus } from "./favored-gear-session.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 
 /**
  * The die a bonus pool rolls when spent: Spirited (p.408) raises every player character action die one type, bonus
@@ -98,6 +99,8 @@ export function bonusPoolForCheck(system, id, message, { periods = system.usageP
     reason = loc`This check has been resolved or replaced.`;
   else if (check.criticalFailure) reason = loc`An activated critical failure cannot be boosted.`;
   else if (!remaining) reason = loc`This bonus pool is already spent.`;
+  else if (drainedTimedBenefitSuppressed(system, "bonusPool", id))
+    reason = loc`These bonus dice are suspended while Drained.`;
   return { ...pool, remaining, available: reason ? 0 : remaining, reason };
 }
 export function checkBonusBoostPlan(
@@ -293,6 +296,8 @@ export function unrestrictedBonusPoolStatus(system, id, { periods = system.usage
   )
     reason = loc`These bonus dice expired when their combat ended.`;
   else if (!pool.remaining) reason = loc`These bonus dice are already spent.`;
+  else if (drainedTimedBenefitSuppressed(system, "bonusPool", id))
+    reason = loc`These bonus dice are suspended while Drained.`;
   return {
     ...pool,
     id,
@@ -502,8 +507,12 @@ export function possessedActionDice(system, { periods = system.usagePeriods } = 
       if (system.actorUuid && check.actorUuid !== system.actorUuid)
         throw new Error(loc`Review the owner of the compulsory bonus die.`);
       if (check.resolved || check.superseded || check.criticalFailure) continue;
-      const status = bonusPoolForCheck(system, id, message, { periods });
+      const suspended = drainedTimedBenefitSuppressed(system, "bonusPool", id);
+      const status = bonusPoolForCheck(suspended ? { ...system, drainedBenefitPolicy: null } : system, id, message, {
+        periods
+      });
       if (!status.available) throw new Error(status.reason);
+      if (suspended) continue;
       sources.push({ id, source: pool.source, label: pool.label, die: pool.die, count: status.available });
       continue;
     }
