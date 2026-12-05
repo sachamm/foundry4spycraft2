@@ -5,7 +5,7 @@
 import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { sortedWeapons } from "../../rules/item-order.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
-import { actorOutOfFight } from "../../rules/condition-context.mjs";
+import { actorOutOfFight, actorUnableToAct } from "../../rules/condition-context.mjs";
 import { pendingCoverFire } from "../combat-actions.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
@@ -151,7 +151,7 @@ export function readiedRows(combat) {
       combatant =>
         liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant) &&
         !combatant.isDefeated &&
-        !actorOutOfFight(combatant.actor) &&
+        !actorUnableToAct(combatant.actor) &&
         combatant.isOwner !== false
     )
     .map(combatant => {
@@ -176,7 +176,7 @@ export function actingBlock(combat) {
   const ready = triggeredReadied(combatant, combat),
     left = ready ? 1 : halfActionsLeft(combatant),
     // A combatant who is down has no actions to offer: the block names it and leaves Next turn.
-    defeated = !!combatant.isDefeated || actorOutOfFight(actor);
+    defeated = !!combatant.isDefeated || actorUnableToAct(actor);
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
@@ -261,10 +261,11 @@ let skipArmed = null;
  * stays, a second press within twelve seconds moves on. Returns whether the turn may change.
  */
 export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
-  const acting = combat?.started ? combat.combatant : null;
+  const acting = combat?.started ? combat.combatant : null,
+    canAct = acting && !acting.isDefeated && !actorUnableToAct(acting.actor);
   const ready = actingCombatantFor(combat),
-    pendingReady = triggeredReadied(ready, combat) ? ready : null;
-  let target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
+    pendingReady = !actorUnableToAct(ready?.actor) && triggeredReadied(ready, combat) ? ready : null;
+  let target = canAct ? pendingDamageTarget(acting) : "";
   // A player with no GC online cannot apply damage to someone else's character: asking twice over it gains nothing.
   // The turn ends, and the player is told the damage waits for the GC.
   // Damage the player can apply themselves (to a character they own) is still asked about.
@@ -283,13 +284,12 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
     attack = false;
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
-    attack = !target && acting && !acting.isDefeated && pendingAttackOf(acting);
+    attack = !target && canAct && pendingAttackOf(acting);
     idle =
       (ownTurn || acting?.hasPlayerOwner || acting?.actor?.hasPlayerOwner) &&
       !target &&
       !attack &&
-      acting &&
-      !acting.isDefeated &&
+      canAct &&
       halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
@@ -710,7 +710,7 @@ export function hoverCombatant(combat, id, on) {
 
 /** Attack with one of the acting character's weapons: straight to hit or miss with one target, else the dialog. */
 export async function attackWith(actor, itemId, event = null, combatant = null) {
-  if (combatant?.isDefeated || actorOutOfFight(actor))
+  if (combatant?.isDefeated || actorUnableToAct(actor))
     return refuse(loc`${actor.name} cannot attack while down. Pass the turn or remove the condition first.`);
   const item = actor?.items?.get(itemId);
   if (!item) return refuse(loc`That weapon is no longer on the sheet.`);
@@ -763,7 +763,7 @@ export function mobAttackPlan(attackers, targets, weapon, { beyondReach = false 
     else if (
       attacker.isDefeated ||
       target.isDefeated ||
-      actorOutOfFight(attacker.actor) ||
+      actorUnableToAct(attacker.actor) ||
       actorOutOfFight(target.actor)
     )
       blocked = loc`Out of the fight`;
@@ -819,7 +819,7 @@ export function mobFoes(combat, group) {
     combatant =>
       combatant.actor &&
       !combatant.isDefeated &&
-      !actorOutOfFight(combatant.actor) &&
+      !actorUnableToAct(combatant.actor) &&
       !group.members.includes(combatant) &&
       combatant.token &&
       (side === undefined || combatant.token.disposition !== side)

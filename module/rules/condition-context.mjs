@@ -61,3 +61,10 @@ export function actorDamageFinished(actor) {
       context[state] || observed[state] || actor?.statuses?.has?.(state) || actor?.system?.damageTrack?.state === state
   );
 }
+
+/** Conditions that prohibit every action; kept separate from targeting and melee threats. */
+export function actorUnableToAct(actor) {
+  const context = actor?.system?.conditionContext ?? {},
+    observed = actorConditionContext(actor);
+  return actorOutOfFight(actor) || ["dazed", "stunned"].some(state => context[state] || observed[state]);
+}

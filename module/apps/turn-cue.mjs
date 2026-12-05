@@ -7,7 +7,7 @@ import { readSetting } from "../settings.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { actionBudget } from "../rules/action-budget.mjs";
-import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
 
 /** Whether this user should hear that the acting combatant is theirs. */
 export function isMyTurn(combat, user = game.user) {
@@ -21,7 +21,7 @@ export function isMyTurn(combat, user = game.user) {
     actor.testUserPermission?.(user, "OWNER") === true &&
     !combatant.defeated &&
     !combatant.isDefeated &&
-    !actorOutOfFight(actor) &&
+    !actorUnableToAct(actor) &&
     actionBudget(flags.actions, { round: combat.round }).used < limit
   );
 }
