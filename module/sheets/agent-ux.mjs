@@ -97,7 +97,10 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = [], { firstClassMissing = null, warnings = 0, gcPending = 0 } = {}) {
+export function buildCreationTrack(
+  tasks = [],
+  { firstClassMissing = null, warnings = 0, gcPending = 0, empty = {} } = {}
+) {
   // A warning that waits on the GC alone (a Possession to approve) is not the player's to clear: it does not hold
   // Ready back, and the tile says what is still waited for.
   const own = Math.max(0, warnings - gcPending);
@@ -134,6 +137,8 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
     const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
     const blocked = !open && classOpen && index > classAt;
     const done = !open && !blocked;
+    // A step that asks for nothing (a Subplot, a description) and holds nothing yet is optional, not done.
+    const optional = done && !!empty[step.key];
     return {
       key: step.key,
       number: index + 1,
@@ -150,12 +155,16 @@ export function buildCreationTrack(tasks = [], { firstClassMissing = null, warni
           : open?.fixes
             ? loc`${open.fixes} fixes`
             : "",
-      done,
+      done: done && !optional,
+      optional,
+      doneKey: optional ? "SPYCRAFT.Track.Optional" : "SPYCRAFT.Track.Done",
       blocked,
       // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
       tip: blocked
         ? loc`Best done after Class: the class sets much of what this step offers`
-        : ((open?.firstError ?? open?.first)?.text ?? ""),
+        : optional
+          ? loc`Optional: nothing is needed here, and nothing is entered yet. Click to add it.`
+          : ((open?.firstError ?? open?.first)?.text ?? ""),
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,
