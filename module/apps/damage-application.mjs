@@ -863,8 +863,21 @@ registerRelay("endFlatFooted", {
 });
 
 registerRelay("resolveCoverAttack", {
-  describe: () => loc`Review the cover struck by this attack? Allow opens the cover review on this card.`,
-  question: ({ messageId }, user) => loc`${user.name} asks the GC to resolve cover on attack ${messageId}.`,
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Review cover`;
+  },
+  resultLabel: value =>
+    value
+      ? loc`Cover review updated. Continue from the attack card.`
+      : loc`Cover review closed. Continue from the attack card.`,
+  async describe({ messageId, input }, user) {
+    const check = game.messages.get(messageId)?.flags?.spycraft2;
+    const attacker = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+    const targetUuid = input?.targetUuid ?? check?.attackContext?.targetActorUuid;
+    const target = targetUuid ? await fromUuid(targetUuid) : null;
+    return loc`${esc(user.name)} asks to review cover on ${esc(attacker ? tokenName(attacker) : loc`the attacker`)}'s attack against ${esc(target ? tokenName(target) : loc`the target`)}.`;
+  },
   async run({ messageId, input }) {
     const message = game.messages.get(messageId);
     if (!message) throw Error(loc`The original attack is unavailable.`);

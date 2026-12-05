@@ -31,7 +31,8 @@ const actions = new Map();
 /**
  * @param {string} action
  * @param {object} handler { run: async (data, user) => result, describe?: (data, user) => string|null,
- *                         concerns?: (data, user) => string[] }
+ *                         concerns?: (data, user) => string[], alwaysAsk?: boolean, acceptLabel?: string,
+ *                         resultLabel?: result => string }
  *                         describe returns the question put to the GC, or null to run without asking; concerns are
  *                         reasons to ask even when requests are applied without asking
  */
@@ -54,11 +55,11 @@ export async function handleRelay({ action, data, userId } = {}) {
     if (user.isGM) throw new Error(loc`A relayed request cannot come from a GC.`);
     const question = handler.describe ? await handler.describe(data ?? {}, user) : null;
     const concerns = handler.concerns ? ((await handler.concerns(data ?? {}, user)) ?? []).filter(Boolean) : [];
-    if (question && (!autoApprove() || concerns.length)) {
+    if (question && (handler.alwaysAsk || !autoApprove() || concerns.length)) {
       const asked = await askInChat(
         [question, ...concerns.map(concern => `<span class="bad">${esc(concern)}</span>`)].join("<br>"),
         user,
-        { concern: concerns.length > 0, subject: damageSubject(action, data) }
+        { concern: concerns.length > 0, subject: damageSubject(action, data), acceptLabel: handler.acceptLabel }
       );
       // The GC applied the same damage from the card or the Console while the request waited: nothing is left to do.
       if (asked.allowed === "done") {
@@ -84,7 +85,15 @@ export async function handleRelay({ action, data, userId } = {}) {
     const value = (await handler.run(data ?? {}, user)) ?? null;
     // The card's last word is what happened, not only what the GC chose.
     if (card)
-      await recordAnswer(card, action === "applyDamageMany" ? damageBatchLines(value) : loc`Allowed and applied.`);
+      await recordAnswer(
+        card,
+        handler.resultLabel
+          ? handler.resultLabel(value)
+          : action === "applyDamageMany"
+            ? damageBatchLines(value)
+            : loc`Allowed and applied.`,
+        handler.alwaysAsk && !value ? "cancelled" : "done"
+      );
     return { value };
   } catch (error) {
     const reason = error?.message || loc`The request failed on the GC's client.`;
@@ -174,7 +183,7 @@ const pendingChanged = () => {
  * kept as a record: its flags say whether it is still waiting, and a GC reload marks the ones it loses.
  * @returns {Promise<{allowed: boolean, message: object|null}>}
  */
-export async function askInChat(question, user, { concern = false, subject = null } = {}) {
+export async function askInChat(question, user, { concern = false, subject = null, acceptLabel = "" } = {}) {
   const id = foundry.utils.randomID(12),
     seconds = askTimeoutSeconds(),
     by = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -188,7 +197,13 @@ export async function askInChat(question, user, { concern = false, subject = nul
     speaker: { alias: loc`${user.name} asks` },
     content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or this request expires.`}</p></div>`,
     flags: {
-      spycraft2: { relayAsk: id, relayConcern: concern, relayState: "waiting", relayPrompt: `<p>${question}</p>` }
+      spycraft2: {
+        relayAsk: id,
+        relayConcern: concern,
+        relayState: "waiting",
+        relayPrompt: `<p>${question}</p>`,
+        ...(acceptLabel ? { relayAcceptLabel: acceptLabel } : {})
+      }
     }
   });
   if (tracked && subjects.has(id)) {
@@ -233,7 +248,11 @@ async function settleAsk(id, allowed, message, note, state = "declined") {
   subjects.delete(id);
   pendingChanged();
   // Remove the question and controls before the requested work begins; its final result replaces this status.
-  await recordAnswer(message, allowed ? loc`Allowed. Applying…` : note, allowed ? "applying" : state);
+  await recordAnswer(
+    message,
+    allowed ? (message.flags?.spycraft2?.relayAcceptLabel ? loc`Review in progress…` : loc`Allowed. Applying…`) : note,
+    allowed ? "applying" : state
+  );
   resolve(allowed);
 }
 
@@ -252,7 +271,7 @@ export function renderRelayAsk(message, html) {
     // A request the system flagged is not Allow-by-default: neither button leads.
     const concern = message.flags.spycraft2.relayConcern === true;
     for (const [label, allowed, className] of [
-      [loc`Allow`, true, concern ? "" : "sc2-primary-action"],
+      [message.flags.spycraft2.relayAcceptLabel || loc`Allow`, true, concern ? "" : "sc2-primary-action"],
       [loc`Decline`, false, ""]
     ]) {
       const button = document.createElement("button");

@@ -358,9 +358,17 @@ export async function requestCriticalReview(message, actor) {
 }
 
 registerRelay("activatePlayerCritical", {
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Review critical`;
+  },
+  resultLabel: value =>
+    value
+      ? loc`Critical activated. Continue from the updated roll card.`
+      : loc`Critical review closed. Continue from the roll card.`,
   async describe(data) {
     const actor = await fromUuid(data.actorUuid);
-    return loc`Review ${esc(actor?.name ?? loc`Character`)}'s critical? Allow opens its effect and payment choices.`;
+    return loc`${esc(actor?.name ?? loc`Character`)} requests a critical. Review its effect and payment before spending dice.`;
   },
   async run(data, user) {
     const message = await fromUuid(data.messageUuid);
@@ -472,6 +480,14 @@ async function requestActors(data, user) {
 }
 
 registerRelay("opponentCritical", {
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Review critical miss`;
+  },
+  resultLabel: value =>
+    value
+      ? loc`Critical miss activated. Continue from the updated roll card.`
+      : loc`Critical miss review closed. Continue from the roll card.`,
   async describe(data, user) {
     const { actor, payer } = await requestActors(data, user);
     return loc`${esc(payer.name)} asks to activate ${esc(actor.name)}'s critical miss using their own action dice. Choose the effect and review the cost.`;

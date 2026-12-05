@@ -273,6 +273,26 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   assert.ok(completed.value.outcomes.every(row => row.status === "alreadyApplied"));
   assert.doesNotMatch(JSON.stringify(completed), /Private NPC/);
   delete damageCards.batch;
+  settings.relayAutoApprove = true;
+  let reviewed = 0;
+  registerRelay("explicitReview", {
+    alwaysAsk: true,
+    acceptLabel: "Review critical",
+    describe: () => "Review this critical before spending dice.",
+    resultLabel: value => (value ? "Activated." : "Review closed."),
+    run() {
+      reviewed++;
+      assert.match(cards.at(-1).content, /Review in progress/);
+      return false;
+    }
+  });
+  const closed = await answer(true, () => handleRelay({ action: "explicitReview", userId: "owner" }));
+  assert.deepEqual(closed, { value: false });
+  assert.equal(reviewed, 1);
+  assert.equal(cards.at(-1).flags.spycraft2.relayAcceptLabel, "Review critical");
+  assert.match(cards.at(-1).content, /Review closed/);
+  assert.doesNotMatch(cards.at(-1).content, /Allowed and applied|Review in progress/);
+  settings.relayAutoApprove = false;
 });
 
 test("a relayed request claiming to come from a GC is refused: a GC's client never relays", async () => {
