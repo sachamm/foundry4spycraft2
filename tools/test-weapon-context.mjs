@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { weaponAttack, weaponDamage, weaponGrip } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { weaponErrorState, weaponUnavailable } from "../module/rules/weapon-use.mjs";
+import { reviewAttackTurn, ActorAttackRolls } from "../module/documents/actor/attack-rolls.mjs";
 
 test("critical-miss weapon states block attacks and expose the required recovery cost", () => {
   for (const [errorState, cost] of [
@@ -19,6 +20,89 @@ test("critical-miss weapon states block attacks and expose the required recovery
     assert.equal(weaponAttack(system(), weapon, cfg).blocked, true, errorState);
   }
   assert.equal(weaponErrorState(blade), null);
+});
+
+test("off-turn attacks require one current permission declaration while triggered Ready needs none", async () => {
+  const before = { user: game.user, applications: foundry.applications };
+  foundry.applications = { api: { DialogV2: {} } };
+  const actor = { uuid: "Actor.offturn", name: "Off-turn agent" };
+  const combat = {
+    uuid: "Combat.turn-review",
+    started: true,
+    round: 2,
+    turn: 1,
+    combatants: [],
+    combatant: { id: "other", actor: { uuid: "Actor.other" } }
+  };
+  actor.participatingCombat = combat;
+  let confirmations = 0;
+  foundry.applications.api.DialogV2.confirm = async () => {
+    confirmations++;
+    return false;
+  };
+  game.user = { isGM: false };
+  try {
+    assert.equal(await reviewAttackTurn(actor), null);
+    foundry.applications.api.DialogV2.confirm = async () => {
+      confirmations++;
+      return true;
+    };
+    const allowed = await reviewAttackTurn(actor);
+    assert.equal(allowed.offTurnReview.round, 2);
+    await reviewAttackTurn(actor, allowed);
+    assert.equal(confirmations, 2, "the ranged and basic paths share the same review");
+    combat.turn++;
+    await reviewAttackTurn(actor, allowed);
+    assert.equal(confirmations, 3, "another turn needs another decision");
+    combat.combatants = [{ actor, flags: { spycraft2: { readiedTriggered: { round: 2, turn: 2 } } } }];
+    assert.equal((await reviewAttackTurn(actor, allowed)).offTurnReview, null);
+    assert.equal(confirmations, 3, "triggered Ready is the character acting");
+  } finally {
+    game.user = before.user;
+    foundry.applications = before.applications;
+  }
+});
+
+test("canceling an off-turn attack exits the real weapon entry point before dice or ammunition writes", async () => {
+  const before = { user: game.user, applications: foundry.applications };
+  game.user = { isGM: false };
+  foundry.applications = { api: { DialogV2: { confirm: async () => false } } };
+  let writes = 0,
+    rolls = 0;
+  const actor = new (ActorAttackRolls(class {}))();
+  Object.assign(actor, {
+    uuid: "Actor.canceled-turn",
+    name: "Canceled attacker",
+    isOwner: true,
+    system: {},
+    participatingCombat: {
+      uuid: "Combat.canceled-turn",
+      started: true,
+      round: 1,
+      turn: 1,
+      combatant: { actor: { uuid: "Actor.somebody-else" } }
+    },
+    rollCheck: async () => {
+      rolls++;
+    }
+  });
+  try {
+    assert.equal(
+      await actor.rollAttack({
+        name: "Pistol",
+        system: {},
+        update: async () => {
+          writes++;
+        }
+      }),
+      null
+    );
+    assert.equal(writes, 0);
+    assert.equal(rolls, 0);
+  } finally {
+    game.user = before.user;
+    foundry.applications = before.applications;
+  }
 });
 const system = () => ({
   size: "Medium",

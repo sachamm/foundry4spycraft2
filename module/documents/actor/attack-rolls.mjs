@@ -4,6 +4,7 @@ import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../.
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorUnableToAct, actorConditionContext } from "../../rules/condition-context.mjs";
+import { actingCombatantFor } from "../../rules/action-budget.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
@@ -154,6 +155,35 @@ function halfActionFireUse(actor, fireAction) {
   return status && status.remaining > 0 && !status.counterReview ? "autofireBasics" : "";
 }
 
+/** A deliberate table exception before an off-turn attack can roll or spend ammunition. */
+export async function reviewAttackTurn(actor, options = {}) {
+  const combat = actor.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started || options.freeFinalAttack) return options;
+  if (actingCombatantFor(combat)?.actor?.uuid === actor.uuid)
+    return options.offTurnReview ? { ...options, offTurnReview: null } : options;
+  const context = {
+    combatUuid: combat.uuid,
+    round: combat.round,
+    turn: combat.turn,
+    actingId: actingCombatantFor(combat)?.id
+  };
+  if (JSON.stringify(options.offTurnReview) === JSON.stringify(context)) return options;
+  const allowed = await systemDialog.confirm({
+    window: { title: loc`Attack outside your turn?` },
+    content: `<p>${loc`This is not ${esc(actor.name)}'s turn or a triggered readied action. Continue only if the GC has allowed this attack. It will roll and spend ammunition, and the card will record this exception.`}</p>`,
+    yes: { label: loc`GC allowed this attack` },
+    no: { label: loc`Cancel` },
+    defaultYes: false,
+    rejectClose: false
+  });
+  if (!allowed) return null;
+  if (actorUnableToAct(actor)) {
+    refuse(loc`${actor.name} cannot attack while unable to act. Recover from the condition first.`);
+    return null;
+  }
+  return { ...options, offTurnReview: context };
+}
+
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
@@ -165,6 +195,8 @@ export const ActorAttackRolls = Base =>
       }
       const errorState = weaponErrorState(item?.system);
       if (errorState) return refuse(loc`${item.name}: ${errorState.reason}`);
+      options = await reviewAttackTurn(this, options);
+      if (!options) return null;
       // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.
       if (this.type === "agent" && item?.type === "weapon" && item.system?.equipped === false)
         globalThis.ui?.notifications?.info?.(
@@ -800,6 +832,8 @@ export const ActorAttackRolls = Base =>
           );
         }
       }
+      options = await reviewAttackTurn(this, options);
+      if (!options) return null;
       const message = await this.rollCheck(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
@@ -813,7 +847,7 @@ export const ActorAttackRolls = Base =>
             { label: loc`Situational modifier`, value: situational }
           ]),
           featReminders: options.featReminders,
-          flavor: `${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}`,
+          flavor: `${options.offTurnReview ? loc`Off-turn attack (GC permission confirmed): ` : ""}${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}`,
           strikingLease: options.strikingLease,
           tripFinalLease: options.tripFinalLease,
           validateCQBRange,
@@ -875,6 +909,7 @@ export const ActorAttackRolls = Base =>
             feintBonus: feintBonusProof,
             combatStance: combatStanceProof(this.system, { ranged: atk.ranged }),
             targetActorUuid: declaredTargetUuid,
+            offTurnReview: options.offTurnReview ?? null,
             targetDefense:
               defenseTarget?.type === "agent" && Number.isFinite(defenseTarget.system?.abilities?.dex?.mod)
                 ? { flatFooted: actorConditionContext(defenseTarget).flatFooted }
@@ -996,6 +1031,8 @@ export const ActorAttackRolls = Base =>
       }
       if (actorUnableToAct(this))
         return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
+      input = await reviewAttackTurn(this, input);
+      if (!input) return null;
       const currentError = weaponErrorState(item?.system);
       if (currentError) return refuse(loc`${item.name}: ${currentError.reason}`);
       input = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, input);

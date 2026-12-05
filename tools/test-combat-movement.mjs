@@ -133,6 +133,39 @@ test("movement declarations enforce Speed, posture, Run permissions, counted pat
     assert.throws(() => combatMovementPlan(x, input()), condition);
   }
 });
+
+test("Withdraw must clear its initial threatening adjacency in the first square or two", () => {
+  const route = { ...input(), action: "withdraw", adjacentThreateningOpponent: true };
+  for (const distanceFeet of [0, 1, 4.9])
+    assert.throws(
+      () => combatMovementPlan(system(), { ...route, distanceFeet, withdrawClearsFirstSquare: true }),
+      /at least/
+    );
+  assert.throws(() => combatMovementPlan(system(), route), /Confirm.*first 5/);
+  assert.equal(
+    combatMovementPlan(system(), { ...route, distanceFeet: 5, withdrawClearsFirstSquare: true }).distanceFeet,
+    5
+  );
+  assert.throws(
+    () =>
+      combatMovementPlan(system(), {
+        ...route,
+        distanceFeet: 5,
+        withdrawClearsFirstSquare: true,
+        withdrawBetweenOpponents: true
+      }),
+    /first 10/
+  );
+  assert.equal(
+    combatMovementPlan(system(), {
+      ...route,
+      distanceFeet: 10,
+      withdrawClearsFirstSquare: true,
+      withdrawBetweenOpponents: true
+    }).distanceFeet,
+    10
+  );
+});
 test("Mobile Defense and Uncanny Dodge V prevent Run flat-footedness without granting extra distance, turns or a free dodge bonus", () => {
   for (const s of [
     { ...system(), activeFeatNames: ["Mobile Defense"] },
