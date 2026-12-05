@@ -2723,6 +2723,56 @@ test("a GC ruling is written on the roll card with its reason and can be taken o
   assert.doesNotMatch(checkFlavor(check), /GC ruling/);
 });
 
+test("a Terminal Situation can use an agent's ordinary die without spending GC dice or rolling", async () => {
+  const { ActorActionDice } = await import("../module/documents/actor/action-dice.mjs");
+  const payer = Object.assign(new (ActorActionDice(class {}))(), agent("terminalPayer", 5));
+  payer.system.actionDice.die = 6;
+  actors.set(payer.id, payer);
+  const priorFromUuidSync = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => [...actors.values()].find(actor => actor.uuid === uuid) ?? null;
+  const before = gcDiceStatus().value;
+  try {
+    const line = spend.spendCostLine(
+      { id: "terminalSituation", payerId: payer.uuid },
+      { dramatic: false, status: { value: 0, current: false } }
+    );
+    assert.match(line, /pays 1 action die: 3 → 2/);
+    const result = await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid });
+    assert.equal(result.cost, 1);
+    assert.equal(result.die, null);
+    assert.equal(payer.system.actionDice.value, 2);
+    assert.equal(gcDiceStatus().value, before);
+    const receipt = messages.findLast(message => message.flags?.spycraft2?.terminalSituation);
+    assert.equal(receipt.flags.spycraft2.terminalSituation.payment.count, 1);
+    assert.match(receipt.content, /No die rolled/);
+    assert.deepEqual(receipt.whisper, ["gm"]);
+    assert.ok(messages.findLast(message => message.flags?.spycraft2?.undo)?.content.includes("Terminal Situation"));
+    assert.equal(
+      await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid, expectedTerminalCost: 99 }),
+      false
+    );
+    assert.equal(payer.system.actionDice.value, 2);
+    assert.match(warnings.at(-1), /cost changed/);
+    payer.system.conditionContext = { shakenGrade: 4 };
+    assert.equal(await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid }), false);
+    assert.equal(payer.system.actionDice.value, 2);
+    assert.match(warnings.at(-1), /Shaken IV/);
+    payer.system.conditionContext = {};
+    const oldCombat = game.combat;
+    game.combat = { started: true };
+    try {
+      assert.equal(await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid }), false);
+      assert.equal(payer.system.actionDice.value, 2);
+      assert.match(warnings.at(-1), /outside combat/);
+    } finally {
+      game.combat = oldCombat;
+    }
+  } finally {
+    actors.delete(payer.id);
+    globalThis.fromUuidSync = priorFromUuidSync;
+  }
+});
+
 test("the spend dialog states the cost and the pool before and after (B-042)", () => {
   const context = { dramatic: false, status: { value: 5, current: true } };
   const line = spend.spendCostLine({ id: "boostDC", dcCheck: "vault door" }, context);
