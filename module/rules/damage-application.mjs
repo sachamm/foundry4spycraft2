@@ -20,6 +20,12 @@ import { damageResistancePlan, subdualTypeSource } from "./resistances.mjs";
 const whole = value => Number.isSafeInteger(value) && value >= 0;
 const int = value => Math.trunc(Number(value) || 0);
 
+/** Shared by damage cards, the target's response and the Console, including after reload. */
+export const applyDamageLabel = (amount, target, { request = false } = {}) =>
+  request
+    ? loc`Ask GC: apply to ${target} (${amount} before defenses)`
+    : loc`Apply to ${target} (${amount} before defenses)`;
+
 /** The target's checked total already includes its exact cover bonus. */
 export function checkedDefenseInput(check, targetUuid = check?.attackContext?.targetActorUuid) {
   const reported = check?.incomingDefense;

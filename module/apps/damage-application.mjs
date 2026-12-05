@@ -34,6 +34,7 @@ import {
   attackKindOf,
   checkedDefenseInput,
   appliedDamageEntries,
+  applyDamageLabel,
   reportText,
   attackOutcome,
   criticalDamageDefaults,
@@ -1068,10 +1069,11 @@ rollPipeline.register({
             run: () => reviewDamageHitDialog(actor, message)
           });
         controls.push({
-          label:
+          label: loc`Review cover`,
+          hint:
             check.successConfirmed !== true
-              ? loc`GC: confirm cover contact`
-              : loc`GC: finish cover saves and target hits`,
+              ? loc`Confirm what the attack struck first.`
+              : loc`Settle the cover's saves and the hits reaching the target.`,
           placement: "card",
           // Finishing the saves needs the original damage first: until it is rolled this is no step for the GC's key.
           ...(check.successConfirmed !== true || rolled >= pending.basis.potentialHits ? { gcStep: true } : {}),
@@ -2867,7 +2869,7 @@ rollPipeline.register({
     if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete") {
       if (game.user?.isGM)
         controls.push({
-          label: loc`Damage the cover first`,
+          label: loc`Review cover`,
           gcStep: true,
           hint: loc`Cover: ${attack.coverAwaiting.criticalName || loc`unrecorded cover`}. Protecting ${attack.attackResolution?.targetName || loc`the target`}: settle the cover's save, then apply what gets through.`,
           emphasis: "primary",
@@ -2933,7 +2935,7 @@ rollPipeline.register({
       // The recipients are fixed when the card is drawn and named on it: a target changed since does not join.
       const recipients = [...targeted];
       controls.push({
-        label: loc`Apply ${amount} to ${recipients.length} targets`,
+        label: applyDamageLabel(amount, loc`${recipients.length} targets`),
         key: "applyEach",
         hint: `${loc`Apply ${amount} damage to each of: ${recipients.map(targetLabel).join(", ")}.`} ${assumes}`,
         emphasis: "primary",
@@ -2949,9 +2951,7 @@ rollPipeline.register({
       (named.isOwner || gcAvailable())
     )
       controls.push({
-        label: named.isOwner
-          ? loc`Apply ${amount} to ${targetLabel(named)}`
-          : loc`Ask GC: apply ${amount} to ${targetLabel(named)}`,
+        label: applyDamageLabel(amount, targetLabel(named), { request: !named.isOwner }),
         hint: assumes,
         emphasis: "primary",
         // Its own key, so a decline of this one-press step leaves the full dialog offered.
@@ -2960,7 +2960,7 @@ rollPipeline.register({
       });
     if (recordedHidden && gcAvailable() && !applied.length && attack?.attackResolution?.hit !== false)
       controls.push({
-        label: loc`Ask GC: apply ${amount} to the attack's target`,
+        label: applyDamageLabel(amount, loc`the attack's target`, { request: true }),
         hint: assumes,
         emphasis: "primary",
         run: () =>

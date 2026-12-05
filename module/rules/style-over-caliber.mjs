@@ -34,7 +34,7 @@ rollPipeline.register({
     {
       at: 46,
       html: styleOverCaliberEligible(actor?.system, item?.system)
-        ? `<label><input type="checkbox" name="styleOverCaliber" /> ${loc`Style Over Caliber: deal 1d10+2 instead of this pistol’s standard damage (p.183)`}</label>`
+        ? `<label><input type="checkbox" name="styleOverCaliber" /> ${loc`Style Over Caliber: use 1d10+2 standard damage`}</label><p class="hint">${loc`Replaces this pistol’s standard damage. Extra damage, qualities and effects still apply (p.183).`}</p>`
         : ""
     }
   ],

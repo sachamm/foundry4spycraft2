@@ -3158,12 +3158,12 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   game.messages.pop();
   delete attack.flags.spycraft2.weaponUuid;
   const apply = controls(damage).filter(c => c.id === "applyDamageControl");
-  assert.equal(apply[0].label, "Apply 7 to Guard (not on the scene)");
+  assert.equal(apply[0].label, "Apply to Guard (not on the scene) (7 before defenses)");
   assert.equal(apply[0].emphasis, "primary");
   await apply[0].run();
   assert.equal(guard.system.vitality.value, 13);
   assert.equal(
-    controls(damage).some(c => c.label.startsWith("Apply 7 to Guard")),
+    controls(damage).some(c => c.label.startsWith("Apply to Guard")),
     false,
     "not offered twice for one target"
   );
@@ -3172,12 +3172,12 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   const second = character("Guard2", { vitality: { value: 20, max: 20 }, wounds: { value: 12, max: 12 }, dr: {} });
   game.user.targets = [{ actor: guard }, { actor: second }];
   assert.equal(
-    controls(damage).find(c => c.label === "Apply 7 to 2 targets"),
+    controls(damage).find(c => c.label === "Apply to 2 targets (7 before defenses)"),
     undefined,
     "the resolved target stays"
   );
   const loose = card("q3", { actorUuid: attacker.uuid, checkKind: "damage", effectiveTotal: 7 });
-  const each = controls(loose).find(c => c.label === "Apply 7 to 2 targets");
+  const each = controls(loose).find(c => c.label === "Apply to 2 targets (7 before defenses)");
   assert.match(each.hint, /Guard \(not on the scene\), Guard2/, "the recipients are named");
   // Targets changed after the card was drawn do not join the batch.
   game.user.targets = [];
@@ -3389,7 +3389,7 @@ test("the player whose agent is attacked gets Defense buttons on the attack card
   });
   const [apply] = targetResponseControls({ message: damage, check: damage.flags.spycraft2, user: player });
   assert.equal(apply.id, "targetTakeDamage");
-  assert.match(apply.label, /^Apply 6 to Latch/);
+  assert.match(apply.label, /^Apply to Latch.*6 before defenses/);
   await apply.run();
   assert.equal(mine.system.vitality.value, 14);
   assert.deepEqual(ids(damage), [], "not offered twice");
@@ -3752,7 +3752,7 @@ test("a hidden named target retains a one-press GC request and its damage report
         checkKind: "damage"
       })
       .find(c => c.id === "applyDamageControl" && c.emphasis === "primary");
-    assert.equal(control.label, "Ask GC: apply 5 to the attack's target");
+    assert.equal(control.label, "Ask GC: apply to the attack's target (5 before defenses)");
     registry.delete(target.uuid);
     await control.run();
     assert.equal(queries.length, 1);

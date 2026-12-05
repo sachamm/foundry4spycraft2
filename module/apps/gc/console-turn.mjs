@@ -24,7 +24,7 @@ import {
   targetedForDamage
 } from "../damage-application.mjs";
 import { damageHitCount } from "../../documents/actor/damage-hits.mjs";
-import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+import { appliedDamageEntries, applyDamageLabel } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
   combatantLabels,
@@ -382,11 +382,11 @@ function applyStepLabel(combatant) {
     attack = null;
   }
   if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
-    return loc`Damage the cover first: ${attack.coverAwaiting.criticalName || loc`Cover`} (protecting ${pending.name})`;
+    return loc`Review cover: ${attack.coverAwaiting.criticalName || loc`Scenery`} (protecting ${pending.name})`;
   const check = pending.card.flags.spycraft2;
   const amount =
     coverOutcomeOf(pending.card)?.amount ?? Math.max(0, Math.trunc(check.effectiveTotal ?? check.rawTotal ?? 0));
-  return loc`Apply to ${pending.name} (${amount} before defenses)`;
+  return applyDamageLabel(amount, pending.name);
 }
 
 /** Whether this viewer owns the character the waiting damage card would hurt, and so can apply it without the GC. */
