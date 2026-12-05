@@ -69,7 +69,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-438 | P1 | Undoing a Delay whose Count has already passed makes that character current again, and Next turn gives the others a second turn; restore the Count only, or warn (XG36-04, G4-01) |
 | B-439 | P2 | Typed text is lost when two GC updates redraw the sheet in a row, and the header keeps "Unsaved changes" afterwards; the Wealth table loses focus and scroll on save (FV25-03, FV36-03, NP35-01, DS36-02, DS36-03, XP36-02) |
 | B-440 | P2 | Focus can land on an off-screen chat card or move on another client's redraw; delayed focus moves still fire after a dialog opens (UX32-05, UX36-04, UX31-11) |
 | B-441 | P2 | The attack preview does not name the range penalty; NPC firearm dialogs focus range before target, and a typed range beats the map (NP36-03, XG36-06) |
