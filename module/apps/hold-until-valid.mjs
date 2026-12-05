@@ -129,14 +129,16 @@ export function holdUntilValid(root, validate = () => null) {
     if (!event.target?.matches?.('input:not([type="checkbox"]):not([type="radio"]), textarea')) return;
     if (showing() && !checking) check().catch(() => null);
   });
-  const isCancel = button => ["cancel", "close", "no"].includes(button?.dataset?.action);
+  const skipsValidation = button =>
+    button?.formNoValidate || ["cancel", "close", "no"].includes(button?.dataset?.action);
   // Foundry runs a dialog button's press from its click, without a submit event: the press is checked first too,
   // with the fields' own limits (required, min, max), before the dialog's handler sees it.
   root.addEventListener(
     "click",
     event => {
       const button = event.target?.closest?.("button[data-action]");
-      if (!button || !form.contains(button) || isCancel(button) || !button.closest(".form-footer, footer")) return;
+      if (!button || !form.contains(button) || skipsValidation(button) || !button.closest(".form-footer, footer"))
+        return;
       // The one replay a passed check allows goes through once; any later press is checked again.
       if (clicked === button && recentlyPassed()) {
         clicked = null;
@@ -174,7 +176,7 @@ export function holdUntilValid(root, validate = () => null) {
     "submit",
     event => {
       const submitter = event.submitter;
-      if (isCancel(submitter) || passed || recentlyPassed()) {
+      if (skipsValidation(submitter) || passed || recentlyPassed()) {
         passed = false;
         return;
       }

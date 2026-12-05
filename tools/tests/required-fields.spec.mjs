@@ -103,6 +103,35 @@ test("a dialog missing a required entry stays open with the reason", async ({ pa
   await expect.poll(() => page.evaluate(() => window.pressed)).toBe(1);
 });
 
+test("Back bypasses field and custom checks while the commit button still validates", async ({ page }) => {
+  await page.setContent(`<dialog open><form><label>Starting Lead <input name="lead" required></label>
+    <footer><button type="button" data-action="ok">Start</button><button type="submit" data-action="back" formnovalidate>Back</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { holdUntilValid } = await import(url);
+    const root = document.querySelector("dialog");
+    window.backCount = 0;
+    window.commitCount = 0;
+    window.checkCount = 0;
+    holdUntilValid(root, () => {
+      window.checkCount++;
+      return "Choose a valid Lead.";
+    });
+    root.querySelector('[data-action="ok"]').addEventListener("click", () => window.commitCount++);
+    root.querySelector("form").addEventListener("submit", event => {
+      event.preventDefault();
+      window.backCount++;
+    });
+  }, uiModuleUrl("module/apps/hold-until-valid.mjs"));
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  expect(await page.evaluate(() => window.commitCount)).toBe(0);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  expect(await page.evaluate(() => [window.backCount, window.checkCount])).toEqual([1, 0]);
+  await page.getByLabel("Starting Lead").fill("3");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Choose a valid Lead.");
+  expect(await page.evaluate(() => window.commitCount)).toBe(0);
+});
+
 test("a dialog that asks for something gains a Cancel that closes it as the cross does", async ({ page }) => {
   await page.setContent(`<div id="asks"><form><label>Note <input name="note" /></label>
     <footer class="form-footer"><button type="submit" data-action="ok" class="default">Save</button></footer></form></div>
