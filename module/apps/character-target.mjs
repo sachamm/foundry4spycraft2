@@ -4,7 +4,7 @@ import { loc } from "../i18n.mjs";
 import { tokenNumber } from "./token-labels.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
-import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { formDialog, raw as rawHtml } from "./dialog-kit.mjs";
 const canRead = a =>
   !!a &&
@@ -31,7 +31,7 @@ export const cleaveTargetRequired = (actor, weapon) =>
 export function attackCharacterTargetChoices() {
   const actors = new Map();
   const defeated = defeatedActors();
-  const up = a => !actorOutOfFight(a) && !defeated.has(a?.uuid);
+  const up = a => !actorDamageFinished(a) && (!defeated.has(a?.uuid) || actorOutOfFight(a));
   for (const token of values(game.user?.targets))
     if (["agent", "npc"].includes(token.actor?.type) && canRead(token.actor)) actors.set(token.actor.uuid, token.actor);
   for (const c of values(game.combats))
@@ -40,7 +40,7 @@ export function attackCharacterTargetChoices() {
         actors.set(t.actor.uuid, t.actor);
   for (const a of values(game.actors))
     if (["agent", "npc"].includes(a.type) && canRead(a) && up(a)) actors.set(a.uuid, a);
-  return [...actors.values()];
+  return [...actors.values()].sort((a, b) => Number(actorOutOfFight(a)) - Number(actorOutOfFight(b)));
 }
 export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fixedTargetName } = {}) {
   if (!actor?.system?.activeFeatNames?.some(n => ["Cleave Mastery", "Cleave Supremacy"].includes(n))) return "";
@@ -54,7 +54,10 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
     picker = fixed
       ? `<input name="targetActorUuid" type="hidden" value="${esc(fixedTargetUuid)}" /><p>${loc`Original opponent: ${esc(chosen?.name ?? fixedTargetName ?? "The attacking opponent")}`}</p>`
       : `<label>${loc`Target`} <select name="targetActorUuid"><option value="">${loc`Unrecorded target`}</option>${attackCharacterTargetChoices()
-          .map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`)
+          .map(
+            a =>
+              `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(actorOutOfFight(a) ? loc`${a.name} (down)` : a.name)}</option>`
+          )
           .join("")}</select></label>`;
   return `<fieldset class="spycraft2-character-target"><legend>${loc`Target for Cleave bonuses`}</legend><p>${loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`}</p>${picker}<label>${loc`GC classification for unrecorded target, animal or object`} <select name="targetCharacterType"><option value="">${loc`Use the selected sheet`}</option><option value="standard"${input.targetCharacterType === "standard" ? " selected" : ""}>${loc`Standard character`}</option><option value="special"${input.targetCharacterType === "special" ? " selected" : ""}>${loc`Special character`}</option><option value="object"${input.targetCharacterType === "object" ? " selected" : ""}>${loc`Object / non-character`}</option></select></label><label>${loc`Unrecorded target name`} <input name="targetName" maxlength="200" value="${esc(fixedTargetName ?? input.targetName ?? "")}"${fixed ? " readonly" : ""} /></label></fieldset>`;
 }
@@ -150,8 +153,13 @@ export function observedAttackTargetChoices(actor) {
   const defeated = defeatedActors();
   const add = (a, name, token = null, explicit = false) => {
     if (!a || !["agent", "npc"].includes(a.type) || a.uuid === actor?.uuid || rows.has(a.uuid)) return;
-    if (!explicit && (actorOutOfFight(a) || defeated.has(a.uuid))) return;
-    rows.set(a.uuid, { uuid: a.uuid, name: name || a.name || "", number: tokenNumber(token ?? a) });
+    if (!explicit && (actorDamageFinished(a) || (defeated.has(a.uuid) && !actorOutOfFight(a)))) return;
+    rows.set(a.uuid, {
+      uuid: a.uuid,
+      name: name || a.name || "",
+      number: tokenNumber(token ?? a),
+      down: actorOutOfFight(a)
+    });
   };
   for (const token of values(game.user?.targets))
     add(token.actor, token.name ?? token.document?.name, token.document ?? token, true);
@@ -167,18 +175,20 @@ export function observedAttackTargetChoices(actor) {
   const totals = new Map(),
     seen = new Map();
   for (const row of rows.values()) totals.set(row.name, (totals.get(row.name) ?? 0) + 1);
-  return opponentsFirst([...rows.values()], actor, row => globalThis.fromUuidSync?.(row.uuid)).map(
-    ({ number, ...row }) => {
-      // The token's own number, as the tracker and Console show it, even when only one of its name is in this list;
-      // list order only when there is no token.
-      if (number && !row.name.endsWith(` ${number}`)) return { ...row, name: `${row.name} ${number}` };
-      if (totals.get(row.name) < 2) return row;
-      if (number) return { ...row, name: `${row.name} ${number}` };
-      const n = (seen.get(row.name) ?? 0) + 1;
-      seen.set(row.name, n);
-      return { ...row, name: `${row.name} #${n}` };
-    }
+  const choices = opponentsFirst([...rows.values()], actor, row => globalThis.fromUuidSync?.(row.uuid)).sort(
+    (a, b) => Number(a.down) - Number(b.down)
   );
+  return choices.map(({ number, down, ...row }) => {
+    const marked = name => (down ? loc`${name} (down)` : name);
+    // The token's own number, as the tracker and Console show it, even when only one of its name is in this list;
+    // list order only when there is no token.
+    if (number && !row.name.endsWith(` ${number}`)) return { ...row, name: marked(`${row.name} ${number}`) };
+    if (totals.get(row.name) < 2) return { ...row, name: marked(row.name) };
+    if (number) return { ...row, name: `${row.name} ${number}` };
+    const n = (seen.get(row.name) ?? 0) + 1;
+    seen.set(row.name, n);
+    return { ...row, name: marked(`${row.name} #${n}`) };
+  });
 }
 
 /** Optional actual target for attacks that do not require Cleave classification. */
