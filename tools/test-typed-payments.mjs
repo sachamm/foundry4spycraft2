@@ -838,6 +838,26 @@ function criticalMessage(a, { failure = false, fail = null } = {}) {
   a.syncRollErrorEffect = async () => null;
   return m;
 }
+
+test("a GC reviewing a player's critical sees that character named as payer", async () => {
+  const a = actor(),
+    m = criticalMessage(a),
+    dialog = foundry.applications.api.DialogV2,
+    old = dialog.input;
+  a.name = "Paying agent";
+  let content = "";
+  dialog.input = async options => {
+    content = options.content;
+    return null;
+  };
+  try {
+    assert.equal(await a.activateCritical(m), null);
+    assert.match(content, /Critical hit \(Paying agent pays\)/);
+    assert.doesNotMatch(content, /you pay/);
+  } finally {
+    dialog.input = old;
+  }
+});
 test("own critical activation spends only the selected unrestricted grant and records one typed receipt", async () => {
   const a = actor(),
     m = criticalMessage(a);

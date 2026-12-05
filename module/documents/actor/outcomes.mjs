@@ -107,6 +107,8 @@ export const ActorOutcomes = Base =>
         if (!check || check.actorUuid !== this.uuid) return refuseStep(loc`Choose a recorded roll made by this actor.`);
         if (message.blind && !game.user?.isGM) return refuseStep(loc`The GC resolves secret results.`);
         if (hiddenMissSettled(check) && !game.user?.isGM) return refuseStep(hiddenMissBoostReason());
+        if (errorDecisionPending(check) && !game.user?.isGM)
+          return refuseStep(loc`The GC must finish the opponents' error decision before this result can be boosted.`);
         if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
           return refuseStep(loc`Action dice cannot boost electrical or explosive damage (p.338).`);
         const expected = rollEvidence(check);
@@ -157,13 +159,13 @@ export const ActorOutcomes = Base =>
           <p class="hint">${loc`Action dice left: ${this.system.actionDice?.value ?? 0} (d${this.system.actionDice?.die ?? 4}). Each die spent adds its roll to this result.`}</p>
           <label>${loc`Boosting dice (excluding surcharge)`} <input type="number" name="count" min="1" value="1" /></label>
           ${(this.system.coreClassIds ?? []).includes("counterterrorist") ? `<label><input type="checkbox" name="openingRound"${openingRound() ? " checked" : ""} /> ${loc`Surprise round or first standard combat round`}</label>` : ""}
-          ${errorDecisionPending(check) ? `<label><input type="checkbox" name="errorDeclined" /> ${loc`Opponents declined to activate this error as a critical failure`}</label>` : ""}
+          ${game.user?.isGM && errorDecisionPending(check) ? `<label><input type="checkbox" name="errorDeclined" /> ${loc`Opponents declined to activate this error as a critical failure`}</label>` : ""}
           ${(this.system.coreClassIds ?? []).includes("schemer") ? `<label><input type="checkbox" name="calculating" checked /> ${loc`Use Calculating if replacing the lowest action die improves the result`}</label>` : ""}</div>`
           });
           if (!input) return null;
         }
         check = message.flags?.spycraft2;
-        if (input.bonusPoolId && errorDecisionPending(check) && input.errorDeclined === undefined) {
+        if (game.user?.isGM && input.bonusPoolId && errorDecisionPending(check) && input.errorDeclined === undefined) {
           const decision = await systemDialog.input({
             window: { title: loc`Decide the error before spending the bonus` },
             rejectClose: false,
@@ -328,6 +330,8 @@ export const ActorOutcomes = Base =>
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       if (hiddenMissSettled(message.flags.spycraft2) && !game.user?.isGM) return refuse(hiddenMissBoostReason());
+      if (errorDecisionPending(message.flags.spycraft2) && !game.user?.isGM)
+        return refuse(loc`The GC must finish the opponents' error decision before this result can be boosted.`);
       const expected = rollEvidence(message.flags.spycraft2),
         expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem)),
         expectedPaid = paidBoostSurcharge(this, message);
@@ -367,7 +371,7 @@ export const ActorOutcomes = Base =>
         <label>${loc`Funding from the donor`} <select name="funding"><option value="">${loc`Ordinary action dice`}</option>${pools}</select></label>
         <label><input type="checkbox" name="teammate" /> ${loc`Donor is a teammate`}</label>
         <label><input type="checkbox" name="perceivedAtRoll" /> ${loc`The acting character could see or hear the donor when this roll was made`}</label>
-        ${errorDecisionPending(message.flags.spycraft2) ? `<label><input type="checkbox" name="errorDeclined" /> ${loc`Opponents declined error activation before this boost`}</label>` : ""}
+        ${game.user?.isGM && errorDecisionPending(message.flags.spycraft2) ? `<label><input type="checkbox" name="errorDeclined" /> ${loc`Opponents declined error activation before this boost`}</label>` : ""}
         <label><input type="checkbox" name="calculating" /> ${loc`Use the donor’s Calculating if applicable`}</label>
         <p>${loc`Only one Generous die may benefit a roll. The donor uses their own die and modifiers. The GC can resolve donations from other players’ actors.`}</p></div>`
         });
@@ -1128,7 +1132,7 @@ export const ActorOutcomes = Base =>
               ? loc`An opponent pays for this failure. Choose the effect; who pays and from where are under the headings below.`
               : loc`${this.name}'s action dice left: ${this.system.actionDice?.value ?? 0}. Choose the effect; who pays and from where are under the headings below.`
         }</p>
-        <label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (you pay)` : loc`Critical success (you pay)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>
+        <label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (${esc(this.name)} pays)` : loc`Critical success (${esc(this.name)} pays)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>
         ${message.flags.spycraft2.checkKind === "attack" && typeof message.flags.spycraft2.attackContext?.vehicleMounted !== "boolean" && (this.system.classOptionSelections ?? []).some(e => e.classId === "wheelman" && e.name === "Most Lethal") ? `<label><input type="checkbox" name="vehicleMountedConfirmed" /> ${loc`Unrecorded attack platform: confirm this weapon was vehicle-mounted when the attack was rolled (Most Lethal)`}</label>` : ""}
         ${cleaveLegacyTargetEligible(this.system, check) ? `<label><input type="checkbox" name="legacyStandardTargetConfirmed" /> ${loc`Unrecorded original target: the GC confirms this melee attack was against a standard character (Cleave Supremacy)`}</label>` : ""}
         ${criticalPresetContent(check)}

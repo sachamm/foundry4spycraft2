@@ -334,6 +334,15 @@ core("boostControl", 9140, ctx => {
   if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
     return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
+  if (errorDecisionPending(ctx.check) && !(ctx.user ?? globalThis.game?.user)?.isGM)
+    return [
+      {
+        label: loc`Spend action dice…`,
+        placement: "card",
+        disabled: loc`The GC must finish the opponents' error decision before this result can be boosted.`,
+        run: () => null
+      }
+    ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
   if (quickBoost(actor, ctx.check))
     return [
@@ -351,6 +360,7 @@ core("boostControl", 9140, ctx => {
 core("generousControl", 9150, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || !spendsActionDice(ctx) || check.generousBoost || !generousDonorExists(actor)) return null;
+  if (errorDecisionPending(check) && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
   return card("Generous teammate die", () => actor.boostWithGenerous(message));
 });
 
