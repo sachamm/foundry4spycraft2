@@ -13,7 +13,7 @@ import { focusName, focusSelections, knownFocus } from "../rules/focus-names.mjs
 import { proficiencyTotals } from "../rules/training.mjs";
 import { focusGroupRows } from "./focus-rows.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
-import { abilityCounterRows, refreshCounterDay } from "./ability-counter-rows.mjs";
+import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse, refuseStep } from "../error-notices.mjs";
@@ -1621,7 +1621,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       : null;
     // The status getter is not cached: it reads a setting, scans the combats and maps every limited-use ability.
     // Read it once per render.
-    const uses = actor.limitedUseStatus ?? [];
+    const uses = (actor.limitedUseStatus ?? []).map(useCounterContext);
     // A new or unfinished character opens ready for building: Career Level 0, or setup reminders still open before
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
     // An agent in a started fight is being played, whatever reminders are open.

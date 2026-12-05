@@ -3,14 +3,23 @@
   <p>{{localize "SPYCRAFT.AbilityCounters.Help"}}</p>
   {{#if isGM}}<p><button type="button" class="sc2-action" data-action="configureAbilityCounter">{{localize "SPYCRAFT.AbilityCounters.Track"}}</button></p>{{/if}}
   <ul class="plain">{{#each abilityCounterRows}}<li>
-    <b>{{name}}</b>{{#if showCount}}: {{remaining}}/{{limit}}{{/if}} · {{periodLabel}}
-    {{#if cost}} · {{cost}} {{localize "SPYCRAFT.Template.ActorAgentClasses.ActionDie"}}{{/if}}
+    {{> "systems/spycraft2/templates/actor/parts/use-counter.hbs"}}
     {{#if counterReview}}<span class="bad">{{localize "SPYCRAFT.AbilityCounters.Review"}}</span>{{/if}}
     {{#if counterReviewHint}}<span class="hint">{{counterReviewHint}}</span>{{/if}}
     {{#if reference}}<small>{{reference}}</small>{{/if}}
-    {{#if manual}}<button type="button" class="sc2-action" data-action="useLimitedAbility" data-resource="{{id}}">{{recordLabel}}</button>{{else}}<span class="muted">{{localize "SPYCRAFT.AbilityCounters.Automatic"}}</span>{{/if}}
+    {{#if manual}}
+<button type="button" class="sc2-action" data-action="useLimitedAbility" {{#if counterReview}}disabled data-tooltip="{{localize 'SPYCRAFT.AbilityCounters.Review'}}"{{else}}{{#unless hideCount}}{{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}}{{/unless}}{{/if}} data-resource="{{id}}">
+{{recordLabel}}
+</button>
+{{else}}
+<span class="muted">
+{{localize "SPYCRAFT.AbilityCounters.Automatic"}}
+</span>
+{{/if}}
     {{#if @root.isGM}}{{#if tableRecordable}}<button type="button" class="sc2-action" data-action="recordTableLimitedUse" data-resource="{{id}}">{{tableRecordLabel}}</button>{{/if}}{{#if showCount}}<button type="button" class="sc2-action" data-action="reviewLimitedUseCounter" data-resource="{{id}}">{{correctionLabel}}</button>{{/if}}
     {{#if customCounter}}<button type="button" class="sc2-action" data-action="configureAbilityCounter" data-counter="{{definitionId}}">{{configureLabel}}</button>
     {{#if customPeriod}}<button type="button" class="sc2-action" data-action="resetCustomAbilityPeriod" data-counter="{{definitionId}}">{{resetLabel}}</button>{{/if}}{{/if}}{{/if}}
-  </li>{{/each}}</ul>
+  </li>
+{{/each}}
+</ul>
 </details>
