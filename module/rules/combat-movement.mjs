@@ -34,6 +34,8 @@ export function combatMovementPlan(
     distanceFeet,
     turnDegrees = [],
     adjacentThreateningOpponent = false,
+    withdrawClearsFirstSquare = false,
+    withdrawBetweenOpponents = false,
     passesThreateningAdjacency = false,
     routeConfirmed = false,
     stanceDistanceFeet = null,
@@ -55,7 +57,15 @@ export function combatMovementPlan(
     throw Error(
       loc`This movement route needs an active Wire Fu campaign quality or a separately adjudicated movement ability.`
     );
-  if ([adjacentThreateningOpponent, passesThreateningAdjacency, routeConfirmed].some(v => typeof v !== "boolean"))
+  if (
+    [
+      adjacentThreateningOpponent,
+      passesThreateningAdjacency,
+      routeConfirmed,
+      withdrawClearsFirstSquare,
+      withdrawBetweenOpponents
+    ].some(v => typeof v !== "boolean")
+  )
     throw new Error(loc`Confirm each movement circumstance.`);
   const block = restraintActionBlock(system) || attributeActionBlock(system, { kind: "skill", ability: "dex" });
   if (block || system.wounds?.value < 0) throw new Error(block || loc`This character cannot take a movement action.`);
@@ -82,6 +92,17 @@ export function combatMovementPlan(
     );
   if (action === "withdraw" && system.postureMovement?.withdraw === false)
     throw new Error(loc`The current posture or immobility prevents Withdraw.`);
+  if (action === "withdraw" && adjacentThreateningOpponent) {
+    const firstFeet = withdrawBetweenOpponents ? 10 : 5;
+    if (distanceFeet < firstFeet)
+      throw Error(
+        loc`Withdraw must clear the starting opponents within the first ${firstFeet} ft.; enter at least that distance.`
+      );
+    if (!withdrawClearsFirstSquare)
+      throw Error(
+        loc`Confirm that Withdraw leaves no opponent adjacent within the first ${firstFeet} ft. of the route.`
+      );
+  }
   if (action === "run" && system.canRun !== true)
     throw new Error(loc`A condition stops this character from running (see Conditions). Use Standard Move instead.`);
   if (

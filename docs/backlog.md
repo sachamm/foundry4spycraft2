@@ -73,7 +73,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-447 | P2 | Roll the cover save inside the cover review dialog instead of sending the GC back to the card (DS37-01, XG35-04) |
-| B-450 | P2 | Withdraw accepts a 0 or 1 ft. route beside a threatening opponent; ask whether the route clears the first square (N37-01) |
 | B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
 | B-452 | P3 | The Gear step names no Caliber when it refuses a weapon; the item editor opens behind the sheet; a redrawn tooltip suppression can carry to the next row's identical control (NP37-01, NP37-02, D37-01, U37-02) |
 
@@ -95,7 +94,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
-| B-466 | P2 | A player's attack off their turn rolls and spends ammunition with only a tooltip warning, and the card does not tell the GC (XP39-02) |
 | B-467 | P2 | The Begin combat dialog defaults to Roll for NPCs when all have rolled and its label overflows (DS39-04, DS36-15, XP38-02); Delay at Count 4 says below 5 (XG39-06, FV39-05) |
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
 | B-469 | P3 | The Defense dialog total does not update for a cover choice (XP39-04); the autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
