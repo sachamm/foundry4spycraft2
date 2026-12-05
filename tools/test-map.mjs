@@ -277,6 +277,12 @@ test("an attack is measured from the character's token to the single targeted to
   fields.distanceFeet.value = "40";
   applyMeasurement(element, shot);
   assert.equal(fields.distanceFeet.value, "40", "what the player typed stays");
+  applyMeasurement(element, shot, { overwriteDistance: true });
+  assert.equal(
+    fields.distanceFeet.value,
+    String(shot.distanceFeet),
+    "a fresh target replaces the previous saved distance"
+  );
   assert.equal(applyMeasurement(null, melee), false);
   assert.equal(applyMeasurement(element, null), false);
 });

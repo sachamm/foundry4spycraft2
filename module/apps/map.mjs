@@ -345,13 +345,13 @@ export function measurementLine(m) {
  * Put what was measured into an open roll dialog: the distance, the flanking and adjacency boxes and the target.
  * Fields the dialog does not have are skipped; fields already filled in are left alone.
  */
-export function applyMeasurement(element, m) {
+export function applyMeasurement(element, m, { overwriteDistance = false } = {}) {
   if (!element || !m) return false;
   const form = element.querySelector?.("form") ?? element;
   const field = name => form.querySelector?.(`[name="${name}"]`);
   const distance = field("distanceFeet");
-  // A distance the map filled in follows the target; one typed by hand stays.
-  if (distance && (distance.value === "" || distance.dataset?.sc2Measured === distance.value)) {
+  // A fresh target uses its current map distance. Later manual corrections stay until another target is chosen.
+  if (distance && (overwriteDistance || distance.value === "" || distance.dataset?.sc2Measured === distance.value)) {
     distance.value = String(m.distanceFeet);
     if (distance.dataset) distance.dataset.sc2Measured = distance.value;
   }
@@ -464,7 +464,7 @@ export function measureInto(actor, reach = {}) {
       const picked = select?.value ? globalThis.fromUuidSync?.(select.value) : null;
       const token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
       const measurement = measureAttack(actor, reach, token);
-      if (measurement) applyMeasurement(element, measurement);
+      if (measurement) applyMeasurement(element, measurement, { overwriteDistance: true });
       else showUnknown();
     } catch (error) {
       console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
@@ -475,7 +475,7 @@ export function measureInto(actor, reach = {}) {
         const picked = select.value ? globalThis.fromUuidSync?.(select.value) : null,
           token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
         const measurement = token ? measureAttack(actor, reach, token) : null;
-        if (measurement) applyMeasurement(element, measurement);
+        if (measurement) applyMeasurement(element, measurement, { overwriteDistance: true });
         else {
           clearMeasurement(element);
           showUnknown();

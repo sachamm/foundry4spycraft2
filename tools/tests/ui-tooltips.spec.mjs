@@ -31,15 +31,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("system fields, actions, tabs, editors and compact table cells receive contextual help", async ({ page }) => {
-  await expect(page.locator('[name="attackAction"]')).toHaveAttribute("data-tooltip", "Attack action");
-  await expect(page.locator('[name="distanceFeet"]')).toHaveAttribute("aria-description", "Range (ft)");
+  await expect(page.locator('[name="attackAction"]')).not.toHaveAttribute("data-tooltip");
+  await expect(page.locator('[name="attackAction"]')).not.toHaveAttribute("aria-description");
+  await expect(page.locator('[name="attackAction"]')).toHaveAccessibleName("Attack action");
+  await expect(page.locator('[name="distanceFeet"]')).toHaveAttribute("aria-description", "Distance (ft)");
   await expect(page.locator(".form-group input")).toHaveAttribute("data-tooltip", "Mission budget (0–10)");
   await expect(page.locator('[data-action="itemDelete"]')).toHaveAttribute("data-tooltip", "Remove item");
   // A tab or link whose visible words are its whole help gets no tooltip repeating them.
   await expect(page.locator('[data-tab="gear"]')).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("#skills-tab")).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("prose-mirror")).toHaveAttribute("data-tooltip", "Biography");
-  await expect(page.locator("td input")).toHaveAttribute("data-tooltip", "Skill ranks");
+  await expect(page.locator("td input")).toHaveAccessibleName("Skill ranks");
+  await expect(page.locator("td input")).not.toHaveAttribute("aria-description");
   await expect(page.locator("summary")).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("#portrait")).toHaveAttribute("data-tooltip", "Change image");
   await expect(page.locator("#icon-only")).toHaveAttribute("data-tooltip", "review Special Case");

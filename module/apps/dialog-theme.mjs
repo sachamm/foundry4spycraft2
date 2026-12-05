@@ -114,6 +114,7 @@ export function focusWithinDialog(element) {
     control => !control.disabled && !control.closest("[hidden], [inert]") && control.validity?.valueMissing
   );
   const preferred =
+    controls().find(control => control.matches("[data-sc2-first]")) ??
     missing ??
     controls().find(control => control.matches("input, select, textarea")) ??
     element.querySelector("[autofocus]");
