@@ -28,6 +28,16 @@ forged and unowned acquisition, allowed owned acquire/release, refused cleanup o
 an unowned actor and cleared the owned actor's stale lock; the unowned lock remained
 in place and neither client reported page errors.
 
+## Drained retained-build invalidation, 2026-12-05
+
+Reviewing a changed owned build now discards retained-level views saved against the
+old build. Only the newly reviewed level keeps its choices, so later partial
+recovery cannot retain a different option that now occupies an old array index.
+An unchanged owned build keeps its other reviewed views. Regression coverage also
+checks that reviewing an imported career gain retains the complete advancement
+record, consumes one original recovery roll and restores the full new career.
+The normal reviewed level-add workflow and held-benefit handling remain open.
+
 ## Terminal Situation player funding, 2026-12-05
 
 The GC spend dialog can charge an agent's ordinary action dice for a Terminal

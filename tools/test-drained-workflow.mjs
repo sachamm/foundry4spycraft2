@@ -236,6 +236,36 @@ test("releasing an unused recovery needs both attestations, and earlier mission 
   assert.equal(drainedView(actor).canRoll, true);
 });
 
+test("reviewing an advanced owned career preserves its levels and original recovery without stale retained views", async () => {
+  const { actor, input, post } = fixture();
+  await applyDrained(actor, input);
+  const originalApplications = structuredClone(actor.flags.spycraft2.drained.applications);
+  const progression = [
+    ...actor.system.progression,
+    { classId: "test", careerEntryId: "level4", skills: { analysis: 1 } }
+  ];
+  await actor.update({ "system.progression": progression });
+  assert.equal(actor.system.drainedState.needsReview, true);
+  assert.equal(actor.system.drainedState.effectiveLevel, 3);
+  await reviewDrainedBuild(actor, { ...input, note: "Advanced owned career and retained benefits reviewed" });
+  assert.equal(actor.system.drainedState.needsReview, false);
+  assert.deepEqual(Object.keys(actor.flags.spycraft2.drained.builds), ["l3"]);
+  assert.deepEqual(actor.system.progression, progression);
+  assert.deepEqual(actor.flags.spycraft2.drained.applications, originalApplications);
+  let rolls = 0;
+  actor.rollSkill = async (_key, _ability, options) => {
+    rolls++;
+    return post(options, true);
+  };
+  await rollDrainedRecovery(actor, { confirmed: true });
+  assert.equal(rolls, 1);
+  await settleDrainedRecoveryCheck(actor);
+  assert.equal(actor.flags.spycraft2.drained.levels, 0);
+  assert.equal(actor.system.level, 4);
+  assert.deepEqual(actor.system.progression, progression);
+  assert.equal(actor.system.actionDice.value, 2);
+});
+
 test("stale GC build forms cannot overwrite later advancement choices", async () => {
   const { actor, input } = fixture();
   await applyDrained(actor, input);
