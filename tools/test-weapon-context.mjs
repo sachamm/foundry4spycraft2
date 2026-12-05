@@ -486,3 +486,13 @@ test("Gunnery changes only a mounted weapon’s full-action or two-half-action f
   assert.match(result.options.flavor, /Gunnery/);
   assert.equal(await a.rollAttack(item, { vehicleMounted: false, weaponOperationTime: "full" }), false);
 });
+
+test("ranged attacks refuse weapon errors before a dialog or fire-action dispatch", async () => {
+  const actor = new SpycraftActor();
+  for (const state of ["jam", "dud", "broken", "drop", "stuck", "destroyed"]) {
+    const weapon = { name: "Rifle", system: { errorState: state } };
+    assert.equal(await actor.rollRangedAttack(weapon), false, state);
+    for (const fireAction of ["coverFire", "suppressiveFire"])
+      assert.equal(await actor.rollRangedAttack(weapon, { fireAction }), false);
+  }
+});

@@ -972,6 +972,8 @@ export const ActorAttackRolls = Base =>
       if (!this.isOwner) return null;
       if (actorUnableToAct(this))
         return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
+      const unavailable = weaponErrorState(item?.system);
+      if (unavailable) return refuse(loc`${item.name}: ${unavailable.reason}`);
       let input = options;
       if (!Object.keys(input).length) {
         const preview = this.weaponAttack(item),
@@ -987,6 +989,10 @@ export const ActorAttackRolls = Base =>
         });
         if (!input) return null;
       }
+      if (actorUnableToAct(this))
+        return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
+      const currentError = weaponErrorState(item?.system);
+      if (currentError) return refuse(loc`${item.name}: ${currentError.reason}`);
       input = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, input);
       const ammunition = weaponAmmunition(item);
       if (ammunition) input = { ...input, shotsRemaining: ammunition.loaded };

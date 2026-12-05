@@ -31,7 +31,6 @@ state rather than introducing the prototype's separate actor flags.
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-417 | P1 | Finish the weapon prototype's missing surfaces using `weaponErrorState`: the Gear tab has no weapon-state stamp or recovery button, Console weapon buttons show no state, and the turn strip can prefer a jammed equipped weapon over a usable one. The direct `rollRangedAttack` route also opens a dialog before checking the weapon state and dispatches Cover/Suppressive Fire before `rollAttack` can refuse it. Show recovery where the affected weapon appears and validate eligibility before opening or dispatching a ranged action. |
 
 ## Open findings from the live UI/UX council, round 34
 

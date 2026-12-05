@@ -2351,9 +2351,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     // The Your turn strip attacks with the weapon in hand: the first one equipped that the character is trained
     // with, else the first equipped, or the only weapon carried.
-    const equipped = context.weapons.filter(row => row.item.system?.equipped === true);
+    const equipped = context.weapons.filter(row => row.item.system?.equipped === true),
+      usable = equipped.filter(row => !row.attackUnavailable);
     const inHand =
-      equipped.find(row => row.attack?.trained !== false) ??
+      usable.find(row => row.attack?.trained !== false) ??
+      usable[0] ??
       equipped[0] ??
       (context.weapons.length === 1 ? context.weapons[0] : null);
     // Aim, for a ranged weapon in hand: a half action, or a full one untrained (p.352).
