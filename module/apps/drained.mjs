@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   drainedApplicationPlan,
   drainedBuildSignature,
@@ -137,7 +138,7 @@ export async function applyDrained(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, record, loc`Drained: ${actor.name}`);
+    return write(actor, record, loc`Drained: ${characterName(actor)}`);
   });
 }
 export async function reviewDrainedBuild(actor, options = {}) {
@@ -189,7 +190,7 @@ export async function reviewDrainedBuild(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, next, loc`Drained build review: ${actor.name}`);
+    return write(actor, next, loc`Drained build review: ${characterName(actor)}`);
   });
 }
 function recoveryMessage(actor, recovery) {
@@ -357,7 +358,7 @@ export async function settleDrainedRecoveryCheck(actor, options = {}) {
       reviewer: game.user.id
     });
     if (next === record) return record;
-    return write(actor, next, loc`Drained recovery: ${actor.name}`);
+    return write(actor, next, loc`Drained recovery: ${characterName(actor)}`);
   });
 }
 export async function reviewDrainedRecovery(actor, options = {}) {
@@ -429,7 +430,7 @@ export async function reviewDrainedRecovery(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, next, loc`Drained recovery review: ${actor.name}`);
+    return write(actor, next, loc`Drained recovery review: ${characterName(actor)}`);
   });
 }
 export function drainedView(actor) {

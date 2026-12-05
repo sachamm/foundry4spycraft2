@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
@@ -406,7 +407,7 @@ export async function exposeToContagion(actor, options = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  return withUndo([actor], loc`Contagion: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Contagion: ${characterName(actor)}`, async () => {
     await writeHazards(actor, plan.hazards);
     await post(
       actor,
@@ -451,7 +452,7 @@ export async function cureHazard(actor, id) {
   const state = hazardState(actor.system),
     entry = state.contagions[id];
   if (!entry) return null;
-  return withUndo([actor], loc`Contagion ended: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Contagion ended: ${characterName(actor)}`, async () => {
     await writeHazards(actor, cureContagion(state, id));
     await post(actor, [loc`${esc(entry.label)} ended (antidote or GC ruling).`]);
     return true;
@@ -685,7 +686,7 @@ export async function fightFire(actor, method) {
     next = reduceFire(state, rolled.total);
     line = loc`The fire is fought (${reduction.formula}): −${rolled.total}.`;
   }
-  return withUndo([actor], loc`Fire fought: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Fire fought: ${characterName(actor)}`, async () => {
     await writeHazards(actor, next);
     await post(
       actor,
@@ -726,7 +727,7 @@ export async function extinguish(actor) {
   if (!owned(actor)) return null;
   const state = hazardState(actor.system);
   if (!state.fire) return null;
-  return withUndo([actor], loc`Fire put out: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Fire put out: ${characterName(actor)}`, async () => {
     await writeHazards(actor, { ...state, fire: null });
     await post(actor, [loc`The fire is out.`]);
     return true;
@@ -773,7 +774,7 @@ export async function resolveHazardSave(actor, message) {
   // Undo restores effects while the original outcome stays consumed; retry never rolls secondary dice anew.
   return withUndo(
     [actor],
-    loc`${save.label || loc`Save result`}: ${actor.name}`,
+    loc`${save.label || loc`Save result`}: ${characterName(actor)}`,
     async () => {
       if (hazardSaveResolvers.has(save.kind))
         await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);

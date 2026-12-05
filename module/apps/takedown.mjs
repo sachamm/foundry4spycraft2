@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   stableTakedown as stable,
   takedownMessages,
@@ -216,7 +217,7 @@ async function stampOutcome(actor, message, prepared, result = {}) {
 /** The settlement, with one Undo note for both characters; Undo also clears the card's settled mark. */
 export function settleTakedown(actor, message) {
   const actors = [actor].filter(Boolean);
-  return withUndo(actors, loc`Takedown save: ${actor.name}`, () => settleTakedownWork(actor, message), {
+  return withUndo(actors, loc`Takedown save: ${characterName(actor)}`, () => settleTakedownWork(actor, message), {
     cardMarks: [{ messageId: message?.id, key: "takedownSettlement" }]
   });
 }

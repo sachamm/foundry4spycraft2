@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Fortunate on the Main tab: the GC grants the requested d4 and its match (see module/rules/fortunate.mjs). */
 import { fortunatePool, fortunateMatchNote, FORTUNATE_MATCH } from "../rules/fortunate.mjs";
 import { adjustGCDice, gcDiceStatus } from "../services/gc-dice.mjs";
@@ -11,7 +12,7 @@ export async function grantFortunate(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Fortunate` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${foundry.utils.escapeHTML(actor.name)} takes 1 bonus d4 action die as a free action; it expires at the end of the scene if unspent. The GC also gains 1 d4 action die, or hands it to an opponent of their choosing (p.189).`}</p><label>${loc`Matching die goes to`} <select name="match"><option value="gc">${loc`The GC’s pool`}</option><option value="opponent">${loc`An opponent`}</option></select></label><label>${loc`Opponent (if chosen)`} <input name="opponentName" maxlength="200" /></label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${foundry.utils.escapeHTML(characterName(actor))} takes 1 bonus d4 action die as a free action; it expires at the end of the scene if unspent. The GC also gains 1 d4 action die, or hands it to an opponent of their choosing (p.189).`}</p><label>${loc`Matching die goes to`} <select name="match"><option value="gc">${loc`The GC’s pool`}</option><option value="opponent">${loc`An opponent`}</option></select></label><label>${loc`Opponent (if chosen)`} <input name="opponentName" maxlength="200" /></label></div>`
     });
     if (!input) return null;
   }
@@ -33,14 +34,14 @@ export async function grantFortunate(actor, options = {}) {
       let matchNote = fortunateMatchNote(input.match, opponentName);
       if (input.match === "gc")
         try {
-          await adjustGCDice(1, loc`Fortunate: ${actor.name}`);
+          await adjustGCDice(1, loc`Fortunate: ${characterName(actor)}`);
         } catch (error) {
           matchNote = loc`The GC’s matching d4 could not be added (${error.message}); add it from the GC Console.`;
           ui.notifications.warn(matchNote);
         }
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: loc`Fortunate: ${foundry.utils.escapeHTML(actor.name)} gains ${pool.granted} bonus d${pool.die} action die, lost if unused by the end of the scene. ${foundry.utils.escapeHTML(matchNote)}`,
+        content: loc`Fortunate: ${foundry.utils.escapeHTML(characterName(actor))} gains ${pool.granted} bonus d${pool.die} action die, lost if unused by the end of the scene. ${foundry.utils.escapeHTML(matchNote)}`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,

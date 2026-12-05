@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Taunt in play: the skill dialog's section and the GC's outcome control on the Taunt card (p.361; Undermine p.205). */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -68,7 +69,7 @@ export async function settleTaunt(message) {
       raw(
         paired
           ? `<p>${loc`Paired with ${esc(target.name)}’s Resist Taunt: ${check.effectiveTotal} against ${paired.f.effectiveTotal}.`}</p><label>${loc`On a tie, the winner`} <select name="tieWinner"><option value="">—</option><option value="attacker">${esc(actor.name)}</option><option value="defender">${esc(target.name)}</option></select></label>`
-          : `<p>${loc`No resolved Resist Taunt from ${esc(target.name)} was found; enter the outcome.`}</p><label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(actor.name)} wins`}</option><option value="wonCritical">${loc`${esc(actor.name)} wins with a critical (or the opponent’s critical failure)`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical (or the taunter’s critical failure)`}</option></select></label>`
+          : `<p>${loc`No resolved Resist Taunt from ${esc(target.name)} was found; enter the outcome.`}</p><label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(characterName(actor))} wins`}</option><option value="wonCritical">${loc`${esc(characterName(actor))} wins with a critical (or the opponent’s critical failure)`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical (or the taunter’s critical failure)`}</option></select></label>`
       ),
       raw(
         venomous
@@ -98,7 +99,7 @@ export async function settleTaunt(message) {
     await target.update({ "system.tauntBonuses": rows });
     return say(
       target,
-      loc`Taunt fails: ${target.name} gains +${outcome.bonus} on their next attack check against ${actor.name}, until used or the combat ends (p.361).`
+      loc`Taunt fails: ${target.name} gains +${outcome.bonus} on their next attack check against ${characterName(actor)}, until used or the combat ends (p.361).`
     );
   }
   if (input.venomous === true && venomous)
@@ -111,7 +112,7 @@ export async function settleTaunt(message) {
   else {
     await say(
       actor,
-      loc`Taunt succeeds: ${target.name} must attack ${actor.name} with their next available action, unless physically unable (p.361).`
+      loc`Taunt succeeds: ${target.name} must attack ${characterName(actor)} with their next available action, unless physically unable (p.361).`
     );
     if (outcome.critical) {
       const roll = await new Roll("2d4").evaluate();

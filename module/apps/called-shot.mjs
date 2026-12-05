@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** The Called Shot's Initiative Count cost on the attack card (see module/rules/called-shot.mjs). */
 import { shiftCount, countRequestReason, countRequest } from "./dueling.mjs";
 import { countClaims } from "../documents/actor/count-shifts.mjs";
@@ -218,7 +219,7 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     if (distance <= 5) continue;
     actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
-      loc`${actor.name}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
+      loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
     );
   }
 });

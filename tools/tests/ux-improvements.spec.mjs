@@ -9,6 +9,7 @@ const feedback = data(read("module/sheets/save-feedback.mjs").replace('"../i18n.
 const attackUX = uiModuleUrl("module/apps/attack-dialog-ux.mjs");
 const browserSource = data(
   read("module/apps/browser.mjs")
+    .replace('"../rules/token-numbers.mjs"', JSON.stringify(uiModuleUrl("module/rules/token-numbers.mjs")))
     .replace(
       'import { campaignPickCaliber } from "../rules/campaign-gear.mjs";',
       "const campaignPickCaliber = value => value;"

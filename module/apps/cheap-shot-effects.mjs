@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { unarmedWeapon } from "../rules/kick.mjs";
 import {
   cheapShotApplyPlan,
@@ -17,7 +18,7 @@ export function settleCheapShot(actor, message) {
     actor,
     globalThis.fromUuidSync?.(message?.flags?.spycraft2?.attackContext?.cheapShot?.targetUuid ?? "")
   ].filter(Boolean);
-  return withUndo(actors, loc`Cheap Shot: ${actor.name}`, () => settleCheapShotWork(actor, message), {
+  return withUndo(actors, loc`Cheap Shot: ${characterName(actor)}`, () => settleCheapShotWork(actor, message), {
     cardMarks: [{ messageId: message?.id, key: "cheapShotSettlement" }]
   });
 }

@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
 import { deletionEntry, recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
@@ -980,7 +981,7 @@ export const ActorActionDice = Base =>
           if (!Number.isSafeInteger(value)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
           const beforeLedger = structuredClone(this.system.actionDieAwards?.[plan.key] ?? null),
             beforeBalance = this.system.actionDice.value,
-            next = { ...pool, value, lastReason: loc`Player action-die award: ${this.name}` },
+            next = { ...pool, value, lastReason: loc`Player action-die award: ${characterName(this)}` },
             transaction = {
               id,
               key: plan.key,
@@ -1018,7 +1019,7 @@ export const ActorActionDice = Base =>
             try {
               await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: this }),
-                content: loc`${foundry.utils.escapeHTML(this.name)} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
+                content: loc`${foundry.utils.escapeHTML(characterName(this))} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
                 flags: {
                   spycraft2: {
                     actorUuid: this.uuid,
@@ -1228,7 +1229,7 @@ export const ActorActionDice = Base =>
           );
       }
       // Undo takes the XP and this mission's reward record back off, so a wrong settlement can be settled again.
-      return undoHook.run([this], loc`Mission XP settled: ${this.name}`, () =>
+      return undoHook.run([this], loc`Mission XP settled: ${characterName(this)}`, () =>
         this.#settleMissionXP(input, settlementContext, expectedContext)
       );
     }

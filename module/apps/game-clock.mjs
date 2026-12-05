@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * The game clock: what time it is, the GC moving it on, timers that anyone can set, and conditions that end by it.
@@ -498,7 +499,7 @@ export async function liftExpiredCondition(effect) {
       await effect.delete();
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(actor.name)}: ${esc(name)} has run its time and ends.`}</p></div>`
+        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(characterName(actor))}: ${esc(name)} has run its time and ends.`}</p></div>`
       });
     }
   } catch (error) {
@@ -530,7 +531,7 @@ export function announceDueHazards() {
       const key = `${actor.uuid}:${entry.id}:${entry.dueAt}`;
       if (announcedOnsets.has(key)) continue;
       announcedOnsets.add(key);
-      ui.notifications.info(loc`${actor.name}: a save against ${entry.label ?? loc`a contagion`} is due.`);
+      ui.notifications.info(loc`${characterName(actor)}: a save against ${entry.label ?? loc`a contagion`} is due.`);
     }
   }
 }

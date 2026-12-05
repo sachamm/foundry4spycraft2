@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Play actions for gear and vehicles: Damage saves (p.224), Vehicle Damage results (p.290), tyres, fuel, occupants,
  * control checks, mounted weapons and placing a vehicle pick on a scene. The arithmetic lives in
@@ -309,7 +310,7 @@ export async function rollTyreSave(actor, options = {}) {
   let damage = options.damage;
   if (!Number.isSafeInteger(damage)) {
     const input = await ask(
-      loc`${actor.name}: tire Damage save`,
+      loc`${characterName(actor)}: tire Damage save`,
       `<label>${loc`Damage of the attack that hit the tire`} <input name="damage" type="number" min="1" step="1" required autofocus /></label>`
     );
     if (!input) return null;
@@ -347,10 +348,10 @@ export function repairVehicle(actor) {
 
 /** Record hours of travel (double above cruising speed) or combat/chase rounds (a minute each). */
 export async function spendFuel(actor, { hours = null, rounds = 0, aboveCruising = false } = {}) {
-  if (!actor.system.fuel) return refuse(loc`${actor.name} has no fuel range to track.`);
+  if (!actor.system.fuel) return refuse(loc`${characterName(actor)} has no fuel range to track.`);
   if (hours === null && !rounds) {
     const input = await ask(
-      loc`${actor.name}: fuel used`,
+      loc`${characterName(actor)}: fuel used`,
       `
       <label>${loc`Hours of travel`} <input name="hours" type="number" min="0" step="any" value="1" /></label>
       <label><input name="aboveCruising" type="checkbox"${actor.system.aboveCruising ? " checked" : ""} /> ${loc`Above cruising speed (uses fuel twice as fast)`}</label>
@@ -412,7 +413,7 @@ export async function bailOutOf(actor, uuid) {
   const plan = bailOut(actor.system, { role });
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: occupant }),
-    content: `<strong>${esc(occupant.name)}</strong> ${loc`bails out of ${esc(actor.name)}: Reflex save DC ${plan.dc}${plan.bonus ? loc`, +${plan.bonus} from the ejection seat` : ""}. Pass or fail, it uses the next bonus 5-ft. step.`}`
+    content: `<strong>${esc(occupant.name)}</strong> ${loc`bails out of ${esc(characterName(actor))}: Reflex save DC ${plan.dc}${plan.bonus ? loc`, +${plan.bonus} from the ejection seat` : ""}. Pass or fail, it uses the next bonus 5-ft. step.`}`
   });
   return occupant.rollSave?.("ref", { askContext: true });
 }
@@ -440,7 +441,7 @@ export async function rollControlCheck(actor, { modifier = null, topMphBonus = f
   const hazardNote = hazards?.rows?.length ? actor.system.hazardSummary : "";
   if (modifier === null) {
     const input = await ask(
-      loc`${actor.name}: control check (${plan.skillName}/Maneuver)`,
+      loc`${characterName(actor)}: control check (${plan.skillName}/Maneuver)`,
       `
       <p>${esc(plan.note)}</p>${hazardNote ? `<p>${esc(hazardNote)}</p>` : ""}
       <label>${loc`Other modifier (Strategy, situation)`} <input name="modifier" type="number" step="1" value="0" /></label>
@@ -599,7 +600,7 @@ export function loadVehicleStats(actor, item) {
 export async function crashVehicle(actor) {
   const size = sizeCode(objectSize(actor));
   const input = await ask(
-    loc`${actor.name}: crash`,
+    loc`${characterName(actor)}: crash`,
     `<p>${loc`The vehicle takes collision damage at its own Size for its speed; each occupant saves against half of it.`}</p><label>${loc`Speed (MPH)`} <input name="mph" type="number" min="10" step="1" value="${actor.system.topMph ?? 30}" /></label>`
   );
   if (!input) return null;
@@ -612,13 +613,16 @@ export async function crashVehicle(actor) {
     damage = roll ? demolitionDerbyDamage(driver?.system, faces) : plan.flat,
     dice = plan.dice || plan.flat;
   if (roll)
-    await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor }), flavor: esc(loc`${actor.name} crashes`) });
+    await roll.toMessage({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      flavor: esc(loc`${characterName(actor)} crashes`)
+    });
   const people = [actor.system.driver, ...(actor.system.occupants ?? []).map(o => o.uuid)]
     .filter(Boolean)
     .map(uuid => fromUuidSync(uuid))
     .filter(Boolean);
   const lines = [
-    loc`${actor.name} crashes at ${input.mph} MPH: ${damage} ${plan.type} collision damage, armor-piercing (${plan.ap})${plan.takedown ? loc`, takedown` : ""}${damage !== raw ? loc` (Demolition Derby: 1 less per die from ${raw})` : ""}. Apply it to the vehicle with its Damage save.`,
+    loc`${characterName(actor)} crashes at ${input.mph} MPH: ${damage} ${plan.type} collision damage, armor-piercing (${plan.ap})${plan.takedown ? loc`, takedown` : ""}${damage !== raw ? loc` (Demolition Derby: 1 less per die from ${raw})` : ""}. Apply it to the vehicle with its Damage save.`,
     ...people.map(p => crashOccupantNote(p.name, crashOccupantPlan(p.system, damage, dice))),
     loc`A crashed participant leaves any chase (p.366).`
   ];

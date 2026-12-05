@@ -2,6 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { announce, messageAnnouncements } from "../module/announcements.mjs";
 
+test("a character's spoken attack uses the same numbered scene name as its cards", () => {
+  const token = {
+    documentName: "Token",
+    name: "Lookout",
+    parent: { tokens: [] },
+    flags: { spycraft2: { tokenNumber: 4 } }
+  };
+  const actor = { uuid: "Actor.guard", name: "Security guard", token, isOwner: true };
+  const message = {
+    id: "numbered",
+    flags: { spycraft2: { actorUuid: actor.uuid, checkKind: "attack", effectiveTotal: 17 } }
+  };
+  const rows = messageAnnouncements(message, { user: { id: "owner", isGM: false }, lookup: () => actor });
+  assert.match(rows[0].text, /^Lookout #4, attack 17/);
+  assert.doesNotMatch(rows[0].text, /Security guard/);
+});
+
 test("one combat-start notice reaches players without exposing a hidden roster", () => {
   const message = {
     id: "start-summary",

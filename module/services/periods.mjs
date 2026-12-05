@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { renderOpenSheet } from "./refresh.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
@@ -63,11 +64,13 @@ export function sessionDicePlan(actors) {
       try {
         starting = nextSessionStartingDice(actor.system);
       } catch (error) {
-        throw new Error(loc`${actor.name}: review starting dice before starting a session. ${error.message}`);
+        throw new Error(loc`${characterName(actor)}: review starting dice before starting a session. ${error.message}`);
       }
       const before = actor.system.actionDice?.value;
       if (!Number.isSafeInteger(starting) || starting < 0 || !Number.isSafeInteger(before) || before < 0)
-        throw new Error(loc`${actor.name}: review the starting/current action-die count before starting a session.`);
+        throw new Error(
+          loc`${characterName(actor)}: review the starting/current action-die count before starting a session.`
+        );
       return {
         actor,
         before,

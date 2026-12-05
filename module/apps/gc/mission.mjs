@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Mission record dialogs (pp.423–440): Threat Level, Caliber, objectives, complications, antagonists, exposure and rewards. */
 import { honorExposureMultiplier } from "../../rules/campaign-rules.mjs";
 import { esc } from "../../html.mjs";
@@ -74,7 +75,7 @@ export async function editMission() {
   const team = agents
     .map(
       actor =>
-        `<label><input type="checkbox" name="team-${actor.id}" data-level="${Number(actor.system.level) || 0}" ${mission.team.includes(actor.id) || (!mission.team.length && actor.hasPlayerOwner) ? "checked" : ""} /> ${loc`${esc(actor.name)} (level ${actor.system.level ?? "?"})`}</label>`
+        `<label><input type="checkbox" name="team-${actor.id}" data-level="${Number(actor.system.level) || 0}" ${mission.team.includes(actor.id) || (!mission.team.length && actor.hasPlayerOwner) ? "checked" : ""} /> ${loc`${esc(characterName(actor))} (level ${actor.system.level ?? "?"})`}</label>`
     )
     .join("");
   // The Threat Level the record gives now, said in words: base from the team, the shift, and what applies (pp.422–423).
@@ -176,7 +177,7 @@ export async function editMission() {
           result = await fixThreatLevel();
         if (gcDiceStatus().current) await applySessionDiceAdjustments({ quiet: true });
         ui.notifications.info(
-          loc`Threat Level ${before} → ${result.value}.${following.length ? ` ${loc`NPCs following it: ${following.map(actor => actor.name).join(", ")}.`}` : ""}`
+          loc`Threat Level ${before} → ${result.value}.${following.length ? ` ${loc`NPCs following it: ${following.map(actor => characterName(actor)).join(", ")}.`}` : ""}`
         );
         return getMission();
       }
@@ -358,7 +359,7 @@ export async function markAntagonistPromoted(actor) {
         : entry
     )
   }));
-  return loc`${actor.name} is special until the mission ends; its XP counts 300 for each scene it appears in. Add scenes on the console's Antagonists list.`;
+  return loc`${characterName(actor)} is special until the mission ends; its XP counts 300 for each scene it appears in. Add scenes on the console's Antagonists list.`;
 }
 
 export async function startMission() {
@@ -480,7 +481,7 @@ export async function rollLiquidations(team) {
             {
               key: foundry.utils.randomID(),
               id: "marked-for-death",
-              name: loc`Marked for Death: ${actor.name}`,
+              name: loc`Marked for Death: ${characterName(actor)}`,
               actor: actor.id,
               source: "liquidation"
             }
@@ -490,8 +491,8 @@ export async function rollLiquidations(team) {
         speaker: { alias: loc`Game Control` },
         content: esc(
           check.marked
-            ? loc`Liquidation check for ${actor.name}: ${roll.total} on 1d20, needing ${check.target} or less. Marked for Death: ${actor.name} is the target, and their former network the aggressors (pp.399, 440).`
-            : loc`Liquidation check for ${actor.name}: ${roll.total} on 1d20, needing ${check.target} or less. No Marked for Death event this mission (p.440).`
+            ? loc`Liquidation check for ${characterName(actor)}: ${roll.total} on 1d20, needing ${check.target} or less. Marked for Death: ${characterName(actor)} is the target, and their former network the aggressors (pp.399, 440).`
+            : loc`Liquidation check for ${characterName(actor)}: ${roll.total} on 1d20, needing ${check.target} or less. No Marked for Death event this mission (p.440).`
         ),
         rolls: [roll],
         whisper: gm()
@@ -1324,7 +1325,7 @@ export async function recordInfraction() {
   // The loss and its row go on one Undo note, so a mistaken infraction can be taken back whole.
   await withUndo(
     [actor],
-    loc`Exposure: ${actor.name}, ${infraction.name}`,
+    loc`Exposure: ${characterName(actor)}, ${infraction.name}`,
     async () => {
       await actor.update({ [path]: before + penalty });
       await updateMission(m => ({ infractions: [...(m.infractions ?? []), row] }));
@@ -1368,7 +1369,7 @@ export async function removeInfraction(key) {
   );
   ui.notifications.info(
     actor
-      ? loc`Removed ${entry.name} and gave ${actor.name} back ${Math.abs(Number(entry.penalty) || 0)} ${entry.currency === "netWorth" ? loc`Net Worth` : loc`Reputation`}.`
+      ? loc`Removed ${entry.name} and gave ${characterName(actor)} back ${Math.abs(Number(entry.penalty) || 0)} ${entry.currency === "netWorth" ? loc`Net Worth` : loc`Reputation`}.`
       : loc`Removed ${entry.name}; its character is no longer in this world, so nothing was given back.`
   );
   return entry;
@@ -1416,7 +1417,7 @@ async function adjustTeamDice(team, { session, effects, bonus, delta, applied })
       change = target - starting,
       before = applied(actor);
     if (before && (before.change === null || before.change === change)) {
-      lines.push(loc`${esc(actor.name)}: already adjusted this session`);
+      lines.push(loc`${esc(characterName(actor))}: already adjusted this session`);
       continue;
     }
     const flag = actor.flags?.spycraft2?.sessionDiceAdjusted,
@@ -1436,7 +1437,7 @@ async function adjustTeamDice(team, { session, effects, bonus, delta, applied })
       });
       lines.push(`${esc(actor.name)}: ${signed(step)} → ${value}`);
     } catch (error) {
-      lines.push(loc`${esc(actor.name)}: not adjusted (${esc(error.message)}). Run the adjustment again.`);
+      lines.push(loc`${esc(characterName(actor))}: not adjusted (${esc(error.message)}). Run the adjustment again.`);
     }
   }
   return lines;
@@ -1479,7 +1480,7 @@ export async function missionReport({ planned = false, whisper = true } = {}) {
             : "";
         return `${esc(actor.name)}: (${xp.total} + ${result.awardXP}) × ${result.multiplier}${result.crossroadsXP ? ` + ${result.crossroadsXP}` : ""} = <b>${result.total}</b>${policy.needsReview ? loc` core XP; total pending eligibility review` : ""}${titleBonus ? `<br>${esc(titleBonus)}` : ""}`;
       } catch (error) {
-        return loc`${esc(actor.name)}: review this character before settlement (${esc(error.message)})`;
+        return loc`${esc(characterName(actor))}: review this character before settlement (${esc(error.message)})`;
       }
     })
     .join("<br>");
@@ -1509,8 +1510,8 @@ export async function awardStanding() {
   const rows = team
     .map(actor =>
       paid[actor.id]
-        ? `<li>${loc`${esc(actor.name)}: already paid ${label(paid[actor.id])}`}</li>`
-        : `<li>${loc`${esc(actor.name)}: not paid yet`}</li>`
+        ? `<li>${loc`${esc(characterName(actor))}: already paid ${label(paid[actor.id])}`}</li>`
+        : `<li>${loc`${esc(characterName(actor))}: not paid yet`}</li>`
     )
     .join("");
   const anyPaid = team.some(actor => paid[actor.id]),
@@ -1593,7 +1594,7 @@ export async function awardStanding() {
       loc`Mission standing awarded by affiliation: ${esc(
         done
           .map(actor => {
-            return `${actor.name}: ${label(plans.get(actor.id))}`;
+            return `${characterName(actor)}: ${label(plans.get(actor.id))}`;
           })
           .join(", ")
       )}.`,
@@ -1602,7 +1603,7 @@ export async function awardStanding() {
     return Object.fromEntries(plans);
   }
   await say(
-    loc`Mission standing awarded: ${esc(done.map(actor => `${actor.name} (${label(plans.get(actor.id))})`).join(", "))}.`,
+    loc`Mission standing awarded: ${esc(done.map(actor => `${characterName(actor)} (${label(plans.get(actor.id))})`).join(", "))}.`,
     false
   );
   return standing[input.currency];

@@ -53,7 +53,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-446 | P3 | One naming rule for a character across notices, dialogs and cards; a plain-language flat-footed and DR line (FV35-05, NP35-05, NP36-05). Counted action dice now use the singular at one. |
 
 ## Open findings from the live UI/UX council, round 37
 

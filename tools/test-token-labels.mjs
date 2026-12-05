@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { characterName } from "../module/rules/token-numbers.mjs";
 import {
   tokenNumber,
   numberedName,
@@ -7,6 +8,35 @@ import {
   numberedTokenClass,
   installTokenNumbers
 } from "../module/apps/token-labels.mjs";
+
+test("character labels keep the scene name and number before and after canvas load", () => {
+  const before = { canvas: globalThis.canvas, game: globalThis.game };
+  const scene = { tokens: [] };
+  const token = {
+    id: "token",
+    actorId: "actor",
+    documentName: "Token",
+    name: "Lookout",
+    parent: scene,
+    flags: { spycraft2: { tokenNumber: 4, tokenNumberName: "Lookout" } }
+  };
+  scene.tokens.push(token);
+  const actor = { id: "actor", name: "Security guard", getActiveTokens: () => [] };
+  try {
+    globalThis.canvas = null;
+    globalThis.game = { scenes: { viewed: scene } };
+    assert.equal(characterName(actor), "Lookout #4");
+    actor.getActiveTokens = () => [{ document: token }];
+    globalThis.canvas = { scene };
+    assert.equal(characterName(actor), "Lookout #4");
+    actor.token = { ...token, name: "Specific lookout", flags: {} };
+    assert.equal(characterName(actor), "Specific lookout");
+    assert.equal(characterName({ name: "Off scene" }), "Off scene");
+    assert.equal(characterName(null), "");
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
 
 class CoreToken {
   constructor(document) {

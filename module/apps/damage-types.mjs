@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { currentDamageSaveMessage } from "../rules/damage-saves.mjs";
@@ -349,7 +350,7 @@ export async function sufferTypedDamage(actor, preset = {}) {
   const label = DAMAGE_TYPE_LABELS[type];
   // A damage card that routes its hit here keeps its own Undo (`undo: false`); otherwise this step leaves one.
   const take = () => takeTypedDamage(actor, { input, type, amount, reduction, source, label, preset });
-  return preset.undo === false ? take() : withUndo([actor], loc`${label}: ${actor.name}`, take);
+  return preset.undo === false ? take() : withUndo([actor], loc`${label}: ${characterName(actor)}`, take);
 }
 
 async function takeTypedDamage(actor, { input, type, amount, reduction, source, label, preset }) {
@@ -928,7 +929,7 @@ function acidStepSnapshot(actor, id, attempt = "") {
 /** Cold, heat or electrical: the Fortitude save against its subdual damage failed. */
 export const exposureFailedSave = actor =>
   owned(actor)
-    ? withUndo([actor], loc`Failed exposure save: ${actor.name}`, () => exposureFailedSaveWork(actor))
+    ? withUndo([actor], loc`Failed exposure save: ${characterName(actor)}`, () => exposureFailedSaveWork(actor))
     : null;
 async function exposureFailedSaveWork(actor) {
   if (!owned(actor)) return null;
@@ -968,7 +969,9 @@ async function exposureFailedSaveWork(actor) {
 
 /** The character leaves the source of cold, heat, vacuum or the shock. */
 export const endTypedExposure = actor =>
-  owned(actor) ? withUndo([actor], loc`Clear of the source: ${actor.name}`, () => endTypedExposureWork(actor)) : null;
+  owned(actor)
+    ? withUndo([actor], loc`Clear of the source: ${characterName(actor)}`, () => endTypedExposureWork(actor))
+    : null;
 async function endTypedExposureWork(actor) {
   if (!owned(actor)) return null;
   await writeHazards(actor, endExposure(hazardState(actor.system)));
@@ -1010,7 +1013,9 @@ export async function survivalSave(actor, preset = {}) {
 
 /** The survival hazard has ended: the next save starts at its base DC. */
 export const endSurvivalHazard = (actor, kind) =>
-  owned(actor) ? withUndo([actor], loc`Hazard over: ${actor.name}`, () => endSurvivalHazardWork(actor, kind)) : null;
+  owned(actor)
+    ? withUndo([actor], loc`Hazard over: ${characterName(actor)}`, () => endSurvivalHazardWork(actor, kind))
+    : null;
 async function endSurvivalHazardWork(actor, kind) {
   if (!owned(actor)) return null;
   await writeHazards(actor, survivalReset(hazardState(actor.system), kind));

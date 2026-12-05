@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Tools for the combat actions in module/rules/combat-options.mjs: recording an Anticipate result, a Stand Off,
  * settling Tire, the Coup de Grace survival save and cancelling a Ready action.
@@ -58,9 +59,9 @@ async function subdual(actor, amount, source) {
       damageMode: "subdualBeforeDefenses",
       confirmed: true
     });
-    return loc`${esc(actor.name)}: ${amount} subdual damage recorded.`;
+    return loc`${esc(characterName(actor))}: ${amount} subdual damage recorded.`;
   } catch (error) {
-    return loc`${esc(actor.name)}: ${amount} subdual damage could not be recorded (${esc(error.message)}); record it by hand.`;
+    return loc`${esc(characterName(actor))}: ${amount} subdual damage could not be recorded (${esc(error.message)}); record it by hand.`;
   }
 }
 
@@ -153,7 +154,7 @@ export async function standOff(actor, options = {}) {
   if (input.step === "lost") {
     const roll = await rollTotal("1d6"),
       stress = standOffStress(roll.total, input.winnerWis);
-    return withUndo([actor], loc`Stand Off: ${actor.name}`, async () => {
+    return withUndo([actor], loc`Stand Off: ${characterName(actor)}`, async () => {
       const line = await sufferStress(actor, stress, loc`Stand off`);
       return post(
         actor,
@@ -212,7 +213,9 @@ export async function tireResult(actor, options = {}) {
     return refuse(error.message);
   }
   const opponent = opponents(actor).find(o => o.uuid === input.opponentUuid) ?? null;
-  return withUndo([actor, opponent], loc`Tire: ${actor.name}`, () => settleTire(actor, opponent, input, outcome));
+  return withUndo([actor, opponent], loc`Tire: ${characterName(actor)}`, () =>
+    settleTire(actor, opponent, input, outcome)
+  );
 }
 
 async function settleTire(actor, opponent, input, outcome) {

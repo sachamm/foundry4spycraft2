@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Organizations (pp.389–395): the GC records the Agency and its rivals; the console lists them and posts a summary. */
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -152,11 +153,11 @@ export async function linkOrganizationNpc(id, actor) {
   if (actor?.type !== "npc") return refuse(loc`Only an NPC can be linked to an organization.`);
   const npcs = org.npcs ?? [];
   if (npcs.some(entry => entry.uuid === actor.uuid)) {
-    ui.notifications.info(loc`${actor.name} is already linked to ${org.name}.`);
+    ui.notifications.info(loc`${characterName(actor)} is already linked to ${org.name}.`);
     return null;
   }
   await saveOrganization(id, { ...org, npcs: [...npcs, { uuid: actor.uuid, name: actor.name }] });
-  ui.notifications.info(loc`${actor.name} is linked to ${org.name}.`);
+  ui.notifications.info(loc`${characterName(actor)} is linked to ${org.name}.`);
   return actor.uuid;
 }
 

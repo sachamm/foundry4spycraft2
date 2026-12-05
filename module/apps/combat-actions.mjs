@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
@@ -758,7 +759,7 @@ async function grappleConditions(actor, input, outcome) {
     return [
       await set(opponent, "held", loc`Held`),
       await set(actor, "vulnerable", loc`Vulnerable`),
-      loc`Clear Vulnerable from ${esc(actor.name)} when the grapple ends.`
+      loc`Clear Vulnerable from ${esc(characterName(actor))} when the grapple ends.`
     ];
   const decisive = input.opponentCritical === true || input.criticalFailure === true;
   return [decisive ? await set(actor, "sprawled", loc`Sprawled`) : await set(actor, "flat-footed", loc`Flat-footed`)];
@@ -848,7 +849,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
   });
   await withUndo(
     [...new Set([winner, loser, ...recipients])].filter(who => who?.isOwner),
-    loc`Grapple: ${actor.name}`,
+    loc`Grapple: ${characterName(actor)}`,
     async () => {
       for (const [index, id] of chosen.entries()) {
         const recipient = recipients[index];
@@ -1033,7 +1034,7 @@ export async function settleGrapple(actor, options = {}) {
     ...benefits,
     ...(await withUndo(
       [actor, input.opponentUuid ? await fromUuid(input.opponentUuid) : null].filter(who => who?.isOwner),
-      loc`Grapple: ${actor.name}`,
+      loc`Grapple: ${characterName(actor)}`,
       () => grappleConditions(actor, input, outcome)
     ))
   ]);

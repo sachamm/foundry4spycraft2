@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { validateCounterTripReceipt, tripActiveCombatantId } from "./counter-trip.mjs";
 import { tripOutcomePlan } from "../rules/trip-outcomes.mjs";
@@ -92,7 +93,7 @@ export function settleTripOutcome(actor, a, d, input = {}) {
   const actors = [actor, ...[a, d].map(m => globalThis.fromUuidSync?.(m?.flags?.spycraft2?.actorUuid ?? ""))].filter(
     Boolean
   );
-  return withUndo(actors, loc`Trip: ${actor.name}`, () => settleTripOutcomeWork(actor, a, d, input), {
+  return withUndo(actors, loc`Trip: ${characterName(actor)}`, () => settleTripOutcomeWork(actor, a, d, input), {
     cardMarks: [a, d].map(m => ({ messageId: m?.id, key: "tripSettlement" }))
   });
 }
@@ -271,7 +272,7 @@ registerRelay("settleTrip", {
     if (!actor.testUserPermission(user, "OWNER"))
       throw new Error(loc`That player does not own the tripping character.`);
     const esc = foundry.utils.escapeHTML;
-    return loc`${esc(user.name)} asks to settle ${esc(actor.name)}'s Trip against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
+    return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Trip against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
   async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed, tieResolvedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;

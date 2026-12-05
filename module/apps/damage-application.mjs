@@ -1,7 +1,7 @@
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
-import { numberedName } from "./token-labels.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { meleeReach } from "./map.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
@@ -242,9 +242,8 @@ export function defenseVisibleToPlayers() {
 
 /** A target's label in a picker: its token's name when it differs, and a mark for an actor not on the scene. */
 export function targetLabel(actor) {
-  const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
   // A name shared on the scene carries the token's own number, the same in every picker, card and the tracker.
-  const name = token ? numberedName(token.name || actor.name, token) : actor.name;
+  const name = characterName(actor);
   // The scene's token records count too: a card drawn before the canvas is ready (a reload) has no live tokens yet.
   const onScene =
     !!actor.token ||
@@ -275,12 +274,7 @@ function appliedLabel(entry) {
 }
 
 /** The name a target goes by on the map: its token's name, or the actor's when it has no token here. */
-export const tokenName = actor => {
-  const token = actor?.token ?? actor?.getActiveTokens?.()?.[0]?.document ?? null;
-  const name = token?.name || actor?.name || "";
-  // Same-named tokens carry their number here too, as in every list and card.
-  return token ? numberedName(name, token) : name;
-};
+export const tokenName = characterName;
 
 /** Number repeated labels ("Thug 1", "Thug 2") so identical tokens can be told apart in a picker. */
 export function distinctLabels(labels) {
@@ -515,7 +509,7 @@ async function resolveAttackOnce(message, options = {}) {
     return refuse(loc`This attack was resolved while the dialog was open. Review the current card before changing it.`);
 
   if (target && target.uuid === attacker.uuid)
-    return refuse(loc`${attacker.name} cannot be the target of its own attack. Choose another target.`);
+    return refuse(loc`${characterName(attacker)} cannot be the target of its own attack. Choose another target.`);
   const entered = input.defense === "" || input.defense === null || input.defense === undefined;
   const laser = check.attackContext?.damageType === "laser";
   const baseDefense = entered
@@ -1599,9 +1593,9 @@ rollPipeline.register({
 hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded) => {
   if (succeeded)
     return postDamageReport(actor, [
-      loc`${esc(actor.name)} makes the save against massive damage: no critical injury.`
+      loc`${esc(characterName(actor))} makes the save against massive damage: no critical injury.`
     ]);
-  const lines = [loc`${esc(actor.name)} fails the save against massive damage.`],
+  const lines = [loc`${esc(characterName(actor))} fails the save against massive damage.`],
     rolls = [];
   const reference = `massive-${message?.id ?? foundry.utils.randomID(8)}`,
     source = loc`Massive damage: ${save.damage} in one hit`;
@@ -1632,7 +1626,7 @@ hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded)
 
 /** A stress or subdual threshold on a character without a ledger (pp.339–340). */
 hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded, check) => {
-  if (succeeded) return post(actor, [loc`${esc(actor.name)} makes the save: no further effect.`]);
+  if (succeeded) return post(actor, [loc`${esc(characterName(actor))} makes the save: no further effect.`]);
   if (save.damageKind === "stress") {
     const legacyGrade = { "Shaken I": 1, "Shaken II": 2, "Shaken III": 3, "Shaken IV": 4 }[save.failureOutcome];
     const grade = save.stressGrade ?? legacyGrade;
@@ -1656,16 +1650,18 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
       });
       if (!application)
         throw new Error(loc`Shaken was not recorded. Review ownership and the stress event before retrying.`);
-      return post(actor, [loc`${esc(actor.name)} fails the stress save: Shaken grade ${grade} recorded.`]);
+      return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} recorded.`]);
     }
     if (actor.type === "npc" && (save.stressTier === 5 || save.failureOutcome === "Drained")) {
       await applyNpcStressDrained(actor, message, save);
-      return post(actor, [loc`${esc(actor.name)} fails the stress save: the reviewed Drained loss is recorded.`]);
+      return post(actor, [
+        loc`${esc(characterName(actor))} fails the stress save: the reviewed Drained loss is recorded.`
+      ]);
     }
     return post(actor, [
       save.failureOutcome
-        ? loc`${esc(actor.name)} fails the save: ${esc(save.failureOutcome)}. The GC resolves this effect.`
-        : loc`${esc(actor.name)} fails the save from a critical hit below every threshold: the GC decides the effect.`
+        ? loc`${esc(characterName(actor))} fails the save: ${esc(save.failureOutcome)}. The GC resolves this effect.`
+        : loc`${esc(characterName(actor))} fails the save from a critical hit below every threshold: the GC decides the effect.`
     ]);
   }
   const time = knockoutDuration(save.knockoutBase, save.dc, Number(check?.effectiveTotal));
@@ -1673,8 +1669,8 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
   if (save.typedDamageType === "electrical") await applyElectricalOutcome(actor, message, { undo: false });
   return postDamageReport(actor, [
     time
-      ? loc`${esc(actor.name)} fails the save and is unconscious for ${time.count} ${countNoun(time.count, time.unit, time.unit + "s")}. The game clock ends it.`
-      : loc`${esc(actor.name)} fails the save and is unconscious; the GC sets how long.`,
+      ? loc`${esc(characterName(actor))} fails the save and is unconscious for ${time.count} ${countNoun(time.count, time.unit, time.unit + "s")}. The game clock ends it.`
+      : loc`${esc(characterName(actor))} fails the save and is unconscious; the GC sets how long.`,
     unconscious
   ]);
 });
@@ -3200,7 +3196,7 @@ globalThis.Hooks?.on?.("updateActor", (actor, _changed, options, userId) => {
   const lost =
     Math.max(0, (Number(before.vitality) || 0) - vitality) + Math.max(0, (Number(before.wounds) || 0) - wounds);
   if (lost <= 0) return;
-  const text = loc`${actor.name} took ${lost} damage: ${vitality} vitality and ${wounds} wounds left.`;
+  const text = loc`${characterName(actor)} took ${lost} damage: ${vitality} vitality and ${wounds} wounds left.`;
   globalThis.ui?.notifications?.info?.(text);
   announce(text);
 });

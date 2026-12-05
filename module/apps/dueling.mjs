@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Dueling Mastery and Supremacy on attack cards (p.178).
  *
@@ -232,8 +233,8 @@ export async function shiftCount(message, actor, amount, flag, label) {
     return message.update({
       content: foundry.utils.escapeHTML(
         message.flags.spycraft2.aimTargetName
-          ? loc`${actor.name} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
-          : loc`${actor.name} aims: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+          ? loc`${characterName(actor)} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+          : loc`${characterName(actor)} aims: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
       ),
       "flags.spycraft2.aimCountPending": false
     });
@@ -245,7 +246,7 @@ export async function shiftCount(message, actor, amount, flag, label) {
         ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
         : {}),
     content: foundry.utils.escapeHTML(
-      loc`${label}: ${actor.name}’s Count modifier ${amount > 0 ? "+" : ""}${amount} is ${countStateLabel(row.state)}. Queued modifiers apply at the end of round ${row.round}, with the shared ±10 limit.`
+      loc`${label}: ${characterName(actor)}’s Count modifier ${amount > 0 ? "+" : ""}${amount} is ${countStateLabel(row.state)}. Queued modifiers apply at the end of round ${row.round}, with the shared ±10 limit.`
     ),
     flags: { spycraft2: { countShiftReceipt: { actorUuid: actor.uuid, key, id: row.id } } }
   });
@@ -406,7 +407,7 @@ export async function reviewCountDialog(message) {
       .filter(({ row }) => row.state === "reviewPending" && row.reviewIntent)
       .map(
         ({ actor, row }) =>
-          `<p>${loc`Saved correction for ${esc(actor.name)}: ${esc(row.reviewIntent.decision.note)}. Reviewed Count: ${row.reviewIntent.decision.currentCount ?? loc`unchanged`}.`}</p>`
+          `<p>${loc`Saved correction for ${esc(characterName(actor))}: ${esc(row.reviewIntent.decision.note)}. Reviewed Count: ${row.reviewIntent.decision.currentCount ?? loc`unchanged`}.`}</p>`
       )
       .join("")}</div>`,
     ok: { label: loc`Record Count review` }

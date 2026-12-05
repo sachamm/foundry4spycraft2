@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * NPCs imported from the system's compendiums (B-064). Foundry's Import puts the copy at the root of the Actors
  * directory, closes the compendium sheet and says nothing, so the GC is left with two actors of the same name and no
@@ -32,7 +33,7 @@ export function installNpcImport() {
       console.warn("Field Agent's Handbook | The imported NPC could not be filed.", error);
     }
     if (options?.spycraft2Placing) return;
-    ui.notifications.info(loc`${actor.name} was imported into the ${IMPORT_FOLDER()} folder.`);
+    ui.notifications.info(loc`${characterName(actor)} was imported into the ${IMPORT_FOLDER()} folder.`);
     actor.sheet?.render(true);
   });
 }

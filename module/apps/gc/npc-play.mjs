@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Running NPCs at the table: skill checks, standard-NPC Damage saves and disposition (pp.331–332, 452, 457–458). */
 import { withUndo } from "../undo.mjs";
@@ -161,7 +162,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
   const graded = actor.system.npcProfile?.enabled === true;
   if (!input && context.drainedRecovery) {
     const result = await formDialog({
-      title: loc`${actor.name}: Drained recovery`,
+      title: loc`${characterName(actor)}: Drained recovery`,
       ok: loc`Make original recovery check`,
       intro: loc`Resolve (Wis), DC ${context.drainedRecovery.dc}. Include only eligible modifiers. The original attempt keeps its category and one saved result.`,
       fields: [
@@ -210,7 +211,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
       .filter(([key]) => !context.combatPersuasion || key === "cha")
       .map(([key, label]) => [key, game.i18n.localize(label)]);
     input = await ask(
-      loc`${actor.name}: skill check`,
+      loc`${characterName(actor)}: skill check`,
       `
       <p>${loc`An NPC uses the higher of Competence and its skilled bonus, which also sets the result cap (p.452). The key attribute modifier is added.`}</p>
       ${context.combatPersuasion ? `<p>${loc`This is the side's reserved Impress/Persuasion attempt. Its target and attitude were confirmed before this roll.`}</p>` : ""}
@@ -641,7 +642,7 @@ export async function manageDisposition(actor) {
   ];
   const D = GC_DATA.core.disposition;
   const input = await ask(
-    loc`${actor.name}: disposition`,
+    loc`${characterName(actor)}: disposition`,
     `
     ${villain ? `<p class="hint">${loc`Villains use temporary skill-check effects for disposition shifts (p.458). This grade record does not apply those scene effects.`}</p>` : ""}
     <p>${loc`No NPC shifts more than ${D.maxShiftPerMission} grades either way in one mission. Intimacy checks: ${esc(D.intimacyChecks.join(", "))}. Fondness checks: ${esc(D.fondnessChecks.join(", "))}.`}</p>
@@ -720,7 +721,7 @@ export async function manageDisposition(actor) {
       await actor.update(update);
       return say(
         actor,
-        `${loc`${esc(actor.name)} is now`} <b>${esc(dispositionGrade(next.grade).name)}</b> ${loc`toward ${esc(name)}${next.limited ? loc` (limited to 2 grades per mission)` : ""}.`}`,
+        `${loc`${esc(characterName(actor))} is now`} <b>${esc(dispositionGrade(next.grade).name)}</b> ${loc`toward ${esc(name)}${next.limited ? loc` (limited to 2 grades per mission)` : ""}.`}`,
         { whisper: true }
       );
     }
@@ -749,15 +750,15 @@ export async function manageDisposition(actor) {
       });
       if (!plan.allowed) return refuse(plan.reason);
       // An Undo note gives the attempt back if the GC recorded the wrong result or side.
-      await withUndo([actor], loc`Persuade to join: ${actor.name}`, () =>
+      await withUndo([actor], loc`Persuade to join: ${characterName(actor)}`, () =>
         actor.setFlag("spycraft2", "persuadedJoin", plan.record)
       );
       const against = plan.needsTriumph ? loc`a Triumph` : loc`DC ${plan.dc}`;
       return say(
         actor,
         plan.success
-          ? loc`${esc(actor.name)} (${esc(dispositionGrade(gradeNow).name)} toward ${esc(name)}) is won over against ${against} and joins ${esc(name)}'s side for this fight. No other side may try (p.458).`
-          : loc`${esc(actor.name)} (${esc(dispositionGrade(gradeNow).name)} toward ${esc(name)}) is not won over against ${against}. That side cannot try again this fight (p.458).`,
+          ? loc`${esc(characterName(actor))} (${esc(dispositionGrade(gradeNow).name)} toward ${esc(name)}) is won over against ${against} and joins ${esc(name)}'s side for this fight. No other side may try (p.458).`
+          : loc`${esc(characterName(actor))} (${esc(dispositionGrade(gradeNow).name)} toward ${esc(name)}) is not won over against ${against}. That side cannot try again this fight (p.458).`,
         { whisper: true }
       );
     }

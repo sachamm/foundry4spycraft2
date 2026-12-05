@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Entering and ending a berserker rage from the Main tab (see module/rules/berserker.mjs). */
 import {
   berserkerTier,
@@ -42,7 +43,7 @@ export async function enterBerserkerRage(actor, options = {}) {
       await roll.toMessage({
         speaker: ChatMessage.getSpeaker({ actor }),
         flavor: foundry.utils.escapeHTML(
-          loc`${actor.name} flies into a berserker rage for ${rage.rounds} rounds: Strength and Constitution +${rage.bonus}, enraged.`
+          loc`${characterName(actor)} flies into a berserker rage for ${rage.rounds} rounds: Strength and Constitution +${rage.bonus}, enraged.`
         )
       });
       return rage;

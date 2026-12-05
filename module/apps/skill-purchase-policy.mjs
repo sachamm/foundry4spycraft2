@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { skillPurchasePolicy, skillPurchasePolicyRecord } from "../rules/skill-purchase-policy.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { withUndo } from "./undo.mjs";
@@ -18,7 +19,7 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
   let input = options;
   if (input.confirmed !== true)
     input = await systemDialog.input({
-      window: { title: loc`${actor.name}: skill-cost history` },
+      window: { title: loc`${characterName(actor)}: skill-cost history` },
       position: { width: 620 },
       rejectClose: false,
       ok: { label: loc`Record purchase rules` },
@@ -61,7 +62,7 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
     next[level - 1].skillPolicy = record;
     await withUndo(
       [actor],
-      loc`${actor.name}: level ${level} skill costs reviewed as ${input.policy === "all" ? loc`Jack-of-All-Trades` : loc`normal class-skill rules`}`,
+      loc`${characterName(actor)}: level ${level} skill costs reviewed as ${input.policy === "all" ? loc`Jack-of-All-Trades` : loc`normal class-skill rules`}`,
       async () => {
         try {
           await actor.update({ "system.progression": next });

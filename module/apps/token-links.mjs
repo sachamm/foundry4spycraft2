@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Agent tokens linked to their characters.
  *
@@ -63,9 +64,9 @@ export function pendingLinkProposals(scenes, { dismissed = {} } = {}) {
 
 /** One line of plain text describing what linking a token does. */
 export function describeLinkProposal({ token, scene, actor, changes }) {
-  const where = scene?.name ? loc`${token.name ?? actor.name} on ${scene.name}` : (token.name ?? actor.name);
-  if (!changes.count) return loc`${where}: link to ${actor.name}. The token has no changes of its own.`;
-  return loc`${where}: copy the ${changes.count} ${countNoun(changes.count, loc`change`, loc`changes`)} made through this token to ${actor.name}, then link it.`;
+  const where = scene?.name ? loc`${token.name ?? characterName(actor)} on ${scene.name}` : (token.name ?? actor.name);
+  if (!changes.count) return loc`${where}: link to ${characterName(actor)}. The token has no changes of its own.`;
+  return loc`${where}: copy the ${changes.count} ${countNoun(changes.count, loc`change`, loc`changes`)} made through this token to ${characterName(actor)}, then link it.`;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /**
  * Add NPC to scene: the GC picks an NPC from the world or from the system's NPC compendiums and one or more tokens
  * are placed around the centre of the current view, on free squares, with numbered names. A compendium NPC is
@@ -368,7 +369,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
   const done = [
     placedNames.length && placedNames.length <= 3
       ? loc`Added ${placedNames.join(", ")} to ${scene.name}.`
-      : loc`Added ${tokens.length} copies of ${placedNames[0] ?? actor.name} to ${scene.name}.`
+      : loc`Added ${tokens.length} copies of ${placedNames[0] ?? characterName(actor)} to ${scene.name}.`
   ];
   if (!typed && squad) done.push(loc`They are a Minion squad the size of the team.`);
   else if (!typed) done.push(loc`How many was left blank, so one was placed.`);
@@ -400,7 +401,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   ui.notifications.info(done.join(" "));
   // A slip (the wrong NPC, too many) is taken back from the note: the tokens go, and their combatants with them.
   await postUndo(
-    tokens.length === 1 ? loc`Placed ${actor.name}` : loc`Placed ${tokens.length} copies of ${actor.name}`,
+    tokens.length === 1
+      ? loc`Placed ${characterName(actor)}`
+      : loc`Placed ${tokens.length} copies of ${characterName(actor)}`,
     [],
     {
       // The antagonist row this placing recorded goes too; a row that was there before stays.

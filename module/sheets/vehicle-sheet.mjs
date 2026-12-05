@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { compareByName, sortedWeapons } from "../rules/item-order.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -120,7 +121,7 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
       },
       async repair() {
         const confirmed = await systemDialog.confirm({
-          window: { title: loc`${this.actor.name}: repairs` },
+          window: { title: loc`${characterName(this.actor)}: repairs` },
           content: `<p>${loc`Clear every failed Damage save and Vehicle Damage result recorded on this vehicle?`}</p>`,
           rejectClose: false
         });

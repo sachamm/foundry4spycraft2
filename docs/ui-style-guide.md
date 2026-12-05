@@ -153,6 +153,8 @@ Definitions are our own short summaries for the `?` tooltip. They say what the t
 
 Capitalisation: **Defense**, **Initiative**, **Threat Level**, **Caliber**, **Career Level** and save names are always capitalised. **vitality**, **wounds**, **flat-footed**, **action dice** are lower case in running text and capitalised only as a field label or heading.
 
+Character names in notices, dialogs and cards use `characterName`: the token's name and persistent number on the scene, otherwise the actor's name. Pickers may append “not on the scene” as context. Visibility checks still decide whether a name may be shown.
+
 ### 4.3 Words that never reach a player
 
 Internal mechanics vocabulary describes how the code works, not what happened at the table. Do not use these in user-facing strings: _receipt, actual, recorded, settlement, candidate, supported, adjudication, RAW, client, relay, lock, flags, record_ (as a noun for game state), _npm_. Write "this attack", "the damage already applied", "the roll on this card" instead. Developer errors (`Roll contributor … flags must return an object`) go to `console.warn`, never to `lang/en.json`.

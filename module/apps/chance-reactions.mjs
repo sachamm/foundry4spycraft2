@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** GC controls on attack cards for Lucky Break, Peculiar Dodge, Misfortune and Fortune’s Fool. */
 import {
   reactableHit,
@@ -34,7 +35,10 @@ rollPipeline.register({
             "luckyBreak",
             async () => {
               await turnToMiss(message, "luckyBreak", target.uuid);
-              return say(target, loc`Lucky Break: ${actor.name}’s attack on ${target.name} misses instead (p.190).`);
+              return say(
+                target,
+                loc`Lucky Break: ${characterName(actor)}’s attack on ${target.name} misses instead (p.190).`
+              );
             },
             { workflow: "chanceReaction" }
           )
@@ -104,7 +108,7 @@ rollPipeline.register({
         run: async () => {
           const payer = check.criticalActivation.payerUuid;
           await message.update({ "flags.spycraft2.fortunesFool": payer });
-          if (payer === "GC") await adjustGCDice(1, loc`Fortune’s Fool: traded die from ${actor.name}`);
+          if (payer === "GC") await adjustGCDice(1, loc`Fortune’s Fool: traded die from ${characterName(actor)}`);
           else {
             const opponent = fromUuidSync(payer);
             if (opponent)
@@ -112,7 +116,7 @@ rollPipeline.register({
           }
           return say(
             actor,
-            loc`Fortune’s Fool: ${actor.name} trades 1 action die for 1 the opponent spent; the opponent gets 1 die back and ${actor.name} keeps their count, now holding a die of the spent type (p.190).`
+            loc`Fortune’s Fool: ${characterName(actor)} trades 1 action die for 1 the opponent spent; the opponent gets 1 die back and ${characterName(actor)} keeps their count, now holding a die of the spent type (p.190).`
           );
         }
       });

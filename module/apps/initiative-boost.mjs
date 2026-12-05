@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * An action die on Initiative (B-105). Initiative is a check, so an agent may spend action dice on it like any other
  * (p.61). Foundry posts the Initiative roll itself; this adds a "Spend 1 action die" button under it for whoever owns
@@ -68,7 +69,7 @@ async function boost(message) {
   if (plan.blocked) return refuse(plan.reason);
   let report = null;
   // The Undo note puts back the dice, the Count and the boost record together.
-  const after = await withUndo([actor], loc`Action die on Initiative: ${actor.name}`, () =>
+  const after = await withUndo([actor], loc`Action die on Initiative: ${characterName(actor)}`, () =>
     actor.spendActionDice(plan.cost, async () => {
       const roll = await new Roll(plan.formula).evaluate();
       const added = roll.total + plan.bonusEach * plan.rolls,
