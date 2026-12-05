@@ -3150,3 +3150,23 @@ test("mob advancement survives reload and is consumed only after the turn moves"
     game.messages = previous;
   }
 });
+
+test("Next turn asks before skipping an untouched NPC or an owed turn", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("idle-npc", "npc", npcSystem()),
+    fight = makeCombat([["idle-npc", actor, 20, false]]);
+  const previous = game.messages;
+  game.messages = [];
+  fight.id = "npc-skip-warning";
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+    fight.flags = { spycraft2: { late: { round: 1, current: "idle-npc", ids: [] } } };
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+    fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+    assert.equal(nextTurnAllowed(fight), true, "a spent half action is sufficient to avoid the idle warning");
+  } finally {
+    game.messages = previous;
+  }
+});

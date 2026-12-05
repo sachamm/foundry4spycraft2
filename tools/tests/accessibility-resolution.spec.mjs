@@ -130,3 +130,16 @@ for (const theme of ["light", "dark"])
       await page.getByRole("button", { name: "Long talent name" }).evaluate(e => getComputedStyle(e).outlineWidth)
     ).toBe("3px");
   });
+
+test("canceling a critical dialog removes Working and re-enables its card control", async ({ page }) => {
+  await page.setContent(
+    '<article data-message-id="critical"><button data-roll-key="critical">Activate critical miss</button></article>'
+  );
+  await page.evaluate(async url => {
+    const { runChatAction } = await import(url);
+    const button = document.querySelector("button");
+    await runChatAction(button, async () => null);
+  }, uiModuleUrl("module/apps/chat-action-feedback.mjs"));
+  await expect(page.getByRole("button")).toBeEnabled();
+  await expect(page.locator(".sc2-action-feedback")).toHaveCount(0);
+});
