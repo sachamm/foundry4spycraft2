@@ -554,3 +554,38 @@ test("Ready to play exits Edit and opens the Play tab", async () => {
   assert.equal(sheet.tabGroups.primary, "play");
   assert.equal(renders, 1);
 });
+
+test("a triggered readied attack stays bright only during its unspent interrupted turn", async () => {
+  const { markOffTurn } = await import("../module/sheets/actor-sheet.mjs");
+  const before = globalThis.game;
+  const fired = { round: 3, turn: 1, used: false };
+  const actor = { uuid: "Actor.ready" };
+  const own = { actor, flags: { spycraft2: { readiedTriggered: fired } } };
+  actor.participatingCombat = {
+    started: true,
+    round: 3,
+    turn: 1,
+    combatant: { actor: { uuid: "Actor.interrupted" } },
+    combatants: [own]
+  };
+  globalThis.game = { user: { isGM: false } };
+  const draw = () => {
+    const classes = new Set();
+    const button = { dataset: {}, getAttribute() {}, setAttribute() {}, classList: { add: name => classes.add(name) } };
+    markOffTurn({ querySelectorAll: selector => (selector.includes("rollAttack") ? [button] : []) }, actor);
+    return classes.has("sc2-off-turn");
+  };
+  try {
+    assert.equal(draw(), false);
+    fired.used = true;
+    assert.equal(draw(), true);
+    fired.used = false;
+    fired.lapsed = true;
+    assert.equal(draw(), true);
+    fired.lapsed = false;
+    actor.participatingCombat.turn++;
+    assert.equal(draw(), true);
+  } finally {
+    globalThis.game = before;
+  }
+});

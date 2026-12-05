@@ -461,7 +461,7 @@ async function useTriggeredReady(actor) {
   await own.update({ "flags.spycraft2.readiedTriggered.used": true });
 }
 /** Off the player's own turn an attack is a readied action or the GC's call: the button says so. */
-function markOffTurn(root, actor) {
+export function markOffTurn(root, actor) {
   const combat = actor?.participatingCombat;
   if (globalThis.game?.user?.isGM || !combat?.started || combat.combatant?.actor?.uuid === actor.uuid) return;
   const reload = offTurnReloadReason(actor);
@@ -472,6 +472,8 @@ function markOffTurn(root, actor) {
     button.dataset.tooltip = reload;
     delete button.dataset.tooltipHtml;
   }
+  const own = combat.combatants?.find?.(row => row.actor?.uuid === actor.uuid);
+  if (triggeredReadied(own, combat)) return;
   const note = loc`Not your turn: use this for a readied action, or when the GC allows it.`;
   for (const button of root?.querySelectorAll?.('[data-action="rollAttack"]') ?? []) {
     if (button.getAttribute("aria-disabled") === "true") continue;

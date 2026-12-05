@@ -578,7 +578,8 @@ export async function suppressiveFire(actor, item, input = {}) {
 export async function countFireActionHits(message) {
   const check = message.flags?.spycraft2,
     action = check?.attackContext?.fireAction;
-  if (!action) return null;
+  if (!action || check.coverAwaiting || check.attackResolution?.hitsCover || check.attackResolution?.hit === false)
+    return null;
   const total = check.effectiveTotal,
     feats = fromUuidSync(check.actorUuid)?.system?.activeFeatNames ?? [],
     supreme = feats.includes("Autofire Supremacy");
@@ -645,6 +646,9 @@ rollPipeline.register({
       action &&
       ["burst", "twoShotBurst", "autofire", "strafe"].includes(action.action) &&
       !check.superseded &&
+      // Cover has its own saved per-shot review; counting again would invent a second target result.
+      !check.coverAwaiting &&
+      !check.attackResolution?.hitsCover &&
       // A settled miss has no shots to count.
       check.attackResolution?.hit !== false
     )

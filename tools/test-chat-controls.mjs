@@ -77,6 +77,22 @@ const labels = (msg, user = game.user) =>
     .chatControls({ message: msg, check: msg.flags.spycraft2, actor, user, checkKind: msg.flags.spycraft2.checkKind })
     .map(c => `${c.placement}:${c.label}`);
 
+test("cover interception never offers a second manual shot count, including a stale direct invocation", async () => {
+  const { countFireActionHits } = await import("../module/apps/combat-actions.mjs");
+  actor = makeActor();
+  const check = { checkKind: "attack", attackContext: { fireAction: { action: "burst" } } };
+  const offered = extra => labels(message({ ...check, ...extra })).some(label => label.includes("Count the shots"));
+  assert.equal(offered({}), true);
+  for (const extra of [
+    { coverAwaiting: { id: "cover-review" } },
+    { attackResolution: { hitsCover: true, hit: true } },
+    { attackResolution: { hit: false } }
+  ]) {
+    assert.equal(offered(extra), false);
+    assert.equal(await countFireActionHits(message({ ...check, ...extra })), null);
+  }
+});
+
 test("a critical request confirms the named actor's activation on its source card", async () => {
   const { requestCriticalReview } = await import("../module/apps/gc/npc-card-dice.mjs");
   const previous = { foundry: globalThis.foundry, users: game.users };
