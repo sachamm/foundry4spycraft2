@@ -25,7 +25,7 @@ import "../apps/feint-bonus.mjs";
 import "../apps/feint.mjs";
 import "../apps/gc/npc-card-dice.mjs";
 import "../apps/hand-of-god.mjs";
-import "../apps/initiative-reminder.mjs";
+import "./initiative-reminder.mjs";
 import "../apps/kick.mjs";
 import "../apps/old-school.mjs";
 import "../apps/opportunist.mjs";

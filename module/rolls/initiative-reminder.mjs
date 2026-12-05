@@ -1,4 +1,4 @@
-/** The owned Initiative step on a pre-combat reminder card. */
+/** The roll control on an owned pre-combat Initiative reminder card. */
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { queueInitiative } from "../services/combat-queue.mjs";
 import { refuse } from "../error-notices.mjs";

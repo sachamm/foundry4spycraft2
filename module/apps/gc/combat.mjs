@@ -61,7 +61,7 @@ import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
-import "../initiative-reminder.mjs";
+import "../../rolls/initiative-reminder.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
