@@ -92,7 +92,7 @@
   <details class="reference-panel" data-key="gearPlanning"{{#if chaPickOwed}} open data-force-open="chaPick"{{/if}}><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthMissionPlanningAndAcquisitions"}}</summary>
   {{#if favoredGearSessionControl}}<p>{{#if canSettleFavoredGear}}<button type="button" class="sc2-action" data-action="settleFavoredGearSession">{{favoredGearSessionLabel}}</button>{{/if}} {{#if canRecordFavoredLevelChoices}}<button type="button" class="sc2-action" data-action="recordFavoredGearLevelChoices">{{favoredGearLevelLabel}}</button>{{/if}} <button type="button" class="sc2-action" data-action="reviewFavoredGearSession">{{favoredGearReviewLabel}}</button></p>{{/if}}
   <h3>{{localize "SPYCRAFT.Wealth"}} <span class="points {{#if (sc2lt system.wealth.remaining 0)}}bad{{/if}}">{{wealthAllocationLabel}}</span></h3>
-  <table class="wealth">
+  <div class="inventory-table-wrap"><table class="wealth">
     {{#if lieutenantProvisioning}}
       <caption>
         {{localize "SPYCRAFT.Lieutenant.Provisioning"}}
@@ -112,7 +112,7 @@
       <tr><th>{{localize "SPYCRAFT.SpendingCash"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.spendingCash" value="{{system.wealthAllocation.spendingCash}}" min="0" /></td>
         <td>{{system.wealth.spendingCash.rank}}</td><td class="muted">${{system.wealth.spendingCash.amount}}</td></tr>
     </tbody>
-  </table>
+  </table></div>
   {{#if system.bloodstainDefense.earned}}<label><input type="checkbox" name="system.wealthAllocation.dressedForLifestyle" {{checked system.wealthAllocation.dressedForLifestyle}} /> {{localize "SPYCRAFT.Template.ActorAgentGear.BloodstainResistantIAmDressedAccording"}}</label><p>{{localize "SPYCRAFT.Template.ActorAgentGear.BloodstainResistantDefense"}}{{system.bloodstainDefense.bonus}}. {{system.bloodstainDefense.reason}}</p>{{/if}}
   <p>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthPossessions"}} {{system.wealth.possessions.budget.spent}} / {{system.wealth.possessions.budget.total}} {{localize "SPYCRAFT.Template.ActorAgentGear.Picks"}} {{system.wealth.possessions.budget.unfunded}} {{localize "SPYCRAFT.Template.ActorAgentGear.WithoutAnEligibleCaliberSlot"}} {{system.wealth.possessions.budget.unclassified}} {{localize "SPYCRAFT.Template.ActorAgentGear.GearEntriesHaveNoAcquisitionClassification"}}</p>
   <details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.PossessionsAllowanceByMaximumCaliber"}}</summary>{{#each system.wealth.possessions.budget.available}}<span>{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}} {{@key}}: {{this}} {{localize "SPYCRAFT.Template.ActorAgentGear.Slots"}} {{lookup ../system.wealth.possessions.budget.remaining @key}} {{localize "SPYCRAFT.Template.ActorAgentGear.Remaining"}} </span>{{/each}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.LowerCaliberPicksMayUseHigher"}}</p></details>
