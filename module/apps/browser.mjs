@@ -347,6 +347,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   _onClose(options) {
     this._stopOpeningInput();
     this._openingInput = null;
+    this._sc2ListObserver?.disconnect();
+    this._sc2ListObserver = null;
     super._onClose(options);
     const focus = element => {
       if (element?.isConnected && typeof element.focus === "function") {
@@ -764,6 +766,24 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       if (context.futureReason) future.closest("label").dataset.tooltip = context.futureReason;
       else delete future.closest("label").dataset.tooltip;
     }
+    // When the list changes size (rows growing as their details arrive), a click just after it is checked.
+    const list = html.querySelector(".browser-list");
+    if (list && globalThis.ResizeObserver) {
+      // Each box's first report is its being drawn, not a change under the pointer. The rows are watched as well as
+      // the list, whose own box stays the same height when it scrolls.
+      if (!this._sc2ListObserver) {
+        const seen = new WeakSet();
+        this._sc2ListObserver = new ResizeObserver(entries => {
+          let moved = false;
+          for (const entry of entries)
+            if (seen.has(entry.target)) moved = true;
+            else seen.add(entry.target);
+          if (moved) this._sc2ListMovedAt = Date.now();
+        });
+      }
+      this._sc2ListObserver.observe(list);
+      for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);
+    }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
     // A click anywhere on a result row selects it, not only on its name.
@@ -923,6 +943,12 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static async #onAdd(event, target) {
     if (this._adding) return null;
+    // The results moved under the pointer just before this click (rows grew as their details arrived): the row it
+    // landed on may not be the one the user aimed at, so nothing is added.
+    if (event?.isTrusted && target?.closest?.(".browser-list") && Date.now() - (this._sc2ListMovedAt ?? 0) < 400) {
+      ui.notifications.info(loc`The list moved as you clicked, so nothing was added. Click again.`);
+      return null;
+    }
     this._adding = true;
     try {
       return await SpycraftBrowser.#addChosen.call(this, event, target);

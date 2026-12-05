@@ -10440,6 +10440,7 @@
    "TheLevelPeriodOrDeferredSkill_1tv4c1o": "The level, period or deferred skill source changed during the purchase.",
    "TheLimitedUseCountNeedsGC_0wlautf": "The limited-use count needs GC review before retrying.",
    "TheLimitedUseSourceChangedOr_1beak1m": "The limited-use source changed or its saved restoration is invalid. Review its current count.",
+   "TheListMovedAsYouClicked_1h492hj": "The list moved as you clicked, so nothing was added. Click again.",
    "TheLossOrBalanceChangedReopen_1hb77x8": "The loss or balance changed. Reopen the review and verify the present outcome.",
    "TheLossWasRecordedButIts_1i458mp": "The loss was recorded, but its Undo note could not be posted. Use the companion's GC loss review; do not charge again.",
    "TheMapMarksInterveningWallsConfirm_0g0znpc": "The map marks intervening walls. Confirm the shape, straight paths and all character or scenery cover when applying damage. A path through cover needs that cover's failed Damage save (p.343).",
