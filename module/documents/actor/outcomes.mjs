@@ -67,6 +67,7 @@ import { loc } from "../../i18n.mjs";
 import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-application.mjs";
 import { same } from "../../rules/equal.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
+import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
 function criticalPresetContent(check) {
@@ -81,7 +82,7 @@ function criticalPresetContent(check) {
   // With a single ready-made effect on offer it is chosen already; the GC only changes it to describe another.
   // A critical hit on a target the card names starts on the effect that fits it, so nobody has to know whether the
   // target is a standard or a special character.
-  const only = criticalOnlyPreset(check) ?? (misses.length ? null : presetForTarget(check, hits));
+  const only = criticalOnlyPreset(check) ?? (misses.length ? misses[0] : presetForTarget(check, hits));
   const markup = `<label>${loc`Ready-made effect (sets the effect and base cost; match it to the result chosen above)`} <select name="preset"><option value="">${loc`None — describe the effect below`}</option>${group(loc`Critical hit`, hits)}${group(loc`Critical miss (one per error; needs the listed error range)`, misses)}</select></label>`;
   return only
     ? markup.replace(`<option value="${esc(only.id)}" `, `<option value="${esc(only.id)}" selected `)
@@ -904,6 +905,7 @@ export const ActorOutcomes = Base =>
       const expected = rollEvidence(message.flags.spycraft2);
       const { preferredPayerUuid, ...activationOptions } = options;
       let input = activationOptions;
+      let paymentReviewed = false;
       if (!Object.keys(input).length) {
         // Payers and pools come from the agents in this fight or on this scene; every owned agent only when none are.
         const owned = [...(game.actors ?? [])].filter(a => a.type === "agent" && a.uuid !== this.uuid && a.isOwner),
@@ -974,6 +976,7 @@ export const ActorOutcomes = Base =>
             .filter(p => p.count);
         input = await systemDialog.input({
           window: { title: loc`Activate a confirmed critical result` },
+          ok: { label: loc`Pay and activate` },
           rejectClose: false,
           validate: values => {
             // Number fields read as numbers, as the dialog will return them.
@@ -1107,6 +1110,17 @@ export const ActorOutcomes = Base =>
                     : (quote.cost ?? plan.cost) === 1
                       ? loc`Final cost: 1 action die${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`
                       : loc`Final cost: ${quote.cost ?? plan.cost} action dice${plan.sources.length ? ` (${plan.sources.join(", ")})` : ""}.`;
+                if (!plan.blocked && !quote.blocked && chosen) {
+                  const cost = quote.cost ?? plan.cost;
+                  price.textContent += " " + loc`${chosen.name} pays.`;
+                  if (
+                    !values.funding &&
+                    !splitFrom(values).length &&
+                    cost > 0 &&
+                    cost === chosen.system.actionDice?.value
+                  )
+                    price.textContent += " " + loc`This leaves no ordinary action dice.`;
+                }
               } catch (error) {
                 price.textContent = error.message;
               }
@@ -1180,6 +1194,7 @@ export const ActorOutcomes = Base =>
           return null;
         }
         input.splitFunding = splitFrom(input);
+        paymentReviewed = true;
       }
       try {
         input = applyCriticalChoice(message.flags.spycraft2, input);
@@ -1292,10 +1307,9 @@ export const ActorOutcomes = Base =>
             if (plan.blocked) return refuseStep(plan.reason);
           }
         }
-        const quotedPayment =
-          !useGC && payer.uuid !== this.uuid
-            ? shakenActionDieCost(payer.actionDiceFundingSystem, { baseCost: plan.cost })
-            : null;
+        const quotedPayment = !useGC
+          ? shakenActionDieCost(payer.actionDiceFundingSystem, { baseCost: plan.cost })
+          : null;
         if (
           Number.isSafeInteger(plan.maximumCost) &&
           quotedPayment &&
@@ -1305,7 +1319,28 @@ export const ActorOutcomes = Base =>
           throw new Error(
             loc`The complete payment exceeds the campaign's ${plan.maximumCost}-die limit for this skill error.`
           );
-        if (quotedPayment?.cost > 0 && game.user?.isGM && !input.opponentPaymentConfirmed) {
+        let paymentQuote = null;
+        try {
+          if (!useGC)
+            paymentQuote = actionDieBenefitQuote(payer, {
+              baseCost: plan.cost,
+              bonusPoolId,
+              surchargeBonusPoolId,
+              allocations,
+              message,
+              benefit: plan.kind === "success" ? "criticalSuccess" : "criticalFailure"
+            });
+        } catch (error) {
+          return refuse(error.message);
+        }
+        const spendsLastDie = paymentQuote?.payments.some(p => !p.bonusPoolId && p.afterBalance === 0 && p.count > 0);
+        if (
+          quotedPayment?.cost > 0 &&
+          game.user?.isGM &&
+          !input.opponentPaymentConfirmed &&
+          !paymentReviewed &&
+          (payer.uuid !== this.uuid || spendsLastDie)
+        ) {
           const agreed = await systemDialog.confirm({
             window: { title: loc`Spend another character's action dice` },
             content: `<p>${loc`Spend ${quotedPayment.cost ?? plan.cost} of ${foundry.utils.escapeHTML(payer.name)}'s action dice to activate this critical effect on ${foundry.utils.escapeHTML(this.name)}?`}</p>`,

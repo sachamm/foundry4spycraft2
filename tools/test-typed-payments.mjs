@@ -869,6 +869,75 @@ test("own critical activation spends only the selected unrestricted grant and re
   await a.activateCritical(m, criticalOptions);
   assert.equal(a.system.bonusActionDice.mp.remaining, 3);
 });
+
+test("a direct critical activation asks before spending an absent agent's last ordinary die", async () => {
+  const a = actor(),
+    m = criticalMessage(a),
+    dialog = foundry.applications.api.DialogV2,
+    old = dialog.confirm;
+  a.name = "Absent agent";
+  a.system.actionDice.value = 1;
+  let confirmations = 0;
+  dialog.confirm = async options => {
+    confirmations++;
+    assert.match(options.content, /Absent agent/);
+    return false;
+  };
+  try {
+    assert.equal(
+      await a.activateCritical(m, { ...criticalOptions, bonusPoolId: "", opponentPaymentConfirmed: false }),
+      null
+    );
+    assert.equal(confirmations, 1);
+    assert.equal(a.system.actionDice.value, 1);
+    assert.equal(m.flags.spycraft2.criticalSuccess, undefined);
+  } finally {
+    dialog.confirm = old;
+  }
+});
+
+test("the critical effect dialog confirms payment once and defaults to the first legal miss effect", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  b.id = "opponent";
+  b.name = "Paying opponent";
+  m.flags.spycraft2.error = 1;
+  const dialog = foundry.applications.api.DialogV2,
+    oldInput = dialog.input,
+    oldConfirm = dialog.confirm;
+  const oldActors = game.actors;
+  const list = [a, b];
+  list.get = id => list.find(entry => entry.id === id);
+  game.actors = list;
+  let confirmations = 0;
+  dialog.input = async options => {
+    assert.equal(options.ok.label, "Pay and activate");
+    assert.match(options.content, /value="miss.firearm.dud" selected/);
+    return {
+      ...criticalOptions,
+      kind: "failure",
+      payerId: b.id,
+      opponent: true,
+      lineOfSight: true,
+      opponentPaymentConfirmed: false
+    };
+  };
+  dialog.confirm = async () => {
+    confirmations++;
+    return true;
+  };
+  try {
+    assert.ok(await a.activateCritical(m));
+    assert.equal(confirmations, 0, "the effect dialog's Pay button already authorized its named payer");
+    assert.equal(b.system.bonusActionDice.mp.remaining, 3);
+  } finally {
+    dialog.input = oldInput;
+    dialog.confirm = oldConfirm;
+    game.actors = oldActors;
+  }
+});
 test("opponent critical-failure funding charges its own grant, preserves both ordinary balances and avoids nested-queue deadlock", async () => {
   const a = actor(),
     b = new SpycraftActor();

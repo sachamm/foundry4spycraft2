@@ -517,7 +517,7 @@ test("free mounted-weapon activation records an explicit previously-unrecorded p
   assert.equal(a.system.actionDice.value, 0);
   a.system.actionDice.value = 1;
   const unmounted = message({ attackContext: { vehicleMounted: false } });
-  await a.activateCritical(unmounted, { ...success, vehicleMountedConfirmed: true });
+  await a.activateCritical(unmounted, { ...success, vehicleMountedConfirmed: true, opponentPaymentConfirmed: true });
   assert.equal(unmounted.flags.spycraft2.criticalActivation.cost, 1);
   assert.equal(unmounted.flags.spycraft2.attackContext.vehicleMounted, false);
   assert.equal(unmounted.flags.spycraft2.attackContext.vehicleMountDeclaredAtActivation, undefined);
