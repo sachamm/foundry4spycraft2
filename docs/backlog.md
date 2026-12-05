@@ -73,7 +73,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-447 | P2 | Roll the cover save inside the cover review dialog instead of sending the GC back to the card (DS37-01, XG35-04) |
-| B-449 | P2 | The card shortcut keeps a defender's presence from when the card was drawn, and a second press can revisit a step through the plain fallback; use one attempt check on every route (G37-03, G37-04) |
 | B-450 | P2 | Withdraw accepts a 0 or 1 ft. route beside a threatening opponent; ask whether the route clears the first square (N37-01) |
 | B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
 | B-452 | P3 | The Gear step names no Caliber when it refuses a weapon; the item editor opens behind the sheet; a redrawn tooltip suppression can carry to the next row's identical control (NP37-01, NP37-02, D37-01, U37-02) |
@@ -85,7 +84,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-456 | P2 | Called Shot's own Count penalty goes to the GC as a request and is lost when it lapses; apply it directly or offer Re-send (XP38-03) |
-| B-457 | P2 | While the acting NPC waits on a Defense, unrelated older damage is applied first; with chat hidden, the "pick a button" notice leaves chat hidden (U38-01, D38-01) |
 | B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04); the reeling NPC panel says "already acted" (XG38-07) |
 | B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01); the Initiative reminder whisper has no Roll button (XP38-05) |
 | B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |
@@ -103,18 +101,17 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
 | B-469 | P3 | The Defense dialog total does not update for a cover choice (XP39-04); the autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
 | B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |
-| B-471 | P2 | The GC's Alt+Enter during an NPC turn needs two presses per player card and the second can roll the player's own damage; go to the oldest GC step in one press, never a player's roll (XP40-05, XP40-06) |
 | B-472 | P2 | Count changes queued for a GC expire when the round ends with no GC connected, and the note tells the GC to ask the GC (XP40-04) |
 | B-473 | P3 | The skills table's Pts column moves with the filter (XP40-02); the GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07) |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
 | B-475 | P2 | The Defense dialog opens with the cover rules unfolded when the map has measured cover (DS40-05); after a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
-| B-477 | P3 | Alt+B after a mid-fight reload can take the same token's earlier-round card (E39-01); a mob turn's Alt+Enter goes to the newest member's card first (XG40-04) |
+| B-477 | P3 | A mob turn's Alt+Enter goes to the newest member's card first (XG40-04) |
 | B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02) |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |
 | B-483 | P2 | Reeling should keep flat-footed at turn start (p.344, XP42-02); a readied Attack shows dimmed (XP42-03); a cover-only hit still offers to count shots (XP42-10) |
-| B-484 | P2 | The target is not told damage is waiting and DR results are not spoken (UX42-04, UX42-09, UX43-04); the GC's Alt+Enter can open an older optional critical-miss dialog (UX42-03) |
+| B-484 | P2 | The target is not told damage is waiting and DR results are not spoken (UX42-04, UX42-09, UX43-04) |
 | B-486 | P3 | One pending-step model for the card, startup cue and keys; shortcuts bound to the viewed fight; relay decline identity per request (ChatGPT round 42 top fixes 1 to 3) |
 | B-487 | P2 | A player's Resolve that fails with no GC connected leaves the card uncounted: the Console and the GC's Alt+Enter say nothing waits, stale "No GC" notes stay, and the first cover confirmation is refused (DS43-07, DS43-08); the Console shows no line for a card waiting on the GC (DS43-13) |
 | B-488 | P2 | Focus falls to the page body after the movement result, Defense result, dice-pool set-up and cover review, or lands on off-screen chat cards (DS43-12, DS43-14, DS43-16, UX B-440 family); closing an unrelated GC dialog soon after focusing Next turn can land on Next turn (U43-01) |

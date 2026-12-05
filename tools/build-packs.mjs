@@ -78,7 +78,8 @@ system.packs = Object.entries(packs).map(([name, pack]) => ({
     name !== "sample-agents" && ["RollTable", "Actor", "Adventure"].includes(pack.type)
       ? { PLAYER: "NONE", ASSISTANT: "OWNER" }
       : { PLAYER: "OBSERVER", ASSISTANT: "OWNER" },
-  flags: {}
+  flags: {},
+  banner: `systems/spycraft2/assets/banners/${name}.svg`
 }));
 system.packFolders = [
   { name: "The Field Agent's Handbook", sorting: "m", color: "#1d2b3a", packs: Object.keys(packs) }

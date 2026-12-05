@@ -314,6 +314,7 @@ rollPipeline.register({
           ...(!refusal && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
           // A GC step: once the key has opened it and the GC let it be, the next press moves on to Roll damage.
           gcStep: true,
+          gcOptional: true,
           ...(refusal ? { disabled: refusal } : {}),
           run: () => gcActivateThreat(message, actor)
         });

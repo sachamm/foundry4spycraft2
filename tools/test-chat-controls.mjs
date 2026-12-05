@@ -565,17 +565,24 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
     messages.set(id, { id, uuid: `ChatMessage.${id}`, timestamp, author, speaker, flags: { spycraft2: check } });
     const button = {
       disabled: false,
+      dataset: {
+        ...(check.gcStep ? { gcStep: "true" } : {}),
+        ...(check.gcOptional ? { gcOptional: "true" } : {}),
+        ...(check.playerFirstActor ? { playerFirstActor: check.playerFirstActor } : {})
+      },
+      closest: () => element,
       textContent: label,
       classList: { contains: () => true },
       click: () => pressed.push(id)
     };
-    return {
+    const element = {
       dataset: { messageId: id },
       querySelector: () => null,
       // Only a card marked as holding a GC-only step answers the GC-step query.
       querySelectorAll: selector =>
         selector.includes("targetCheckDefense") || (selector.includes("data-gc-step") && !check.gcStep) ? [] : [button]
     };
+    return element;
   };
   let sidebar = [],
     popout = [];
@@ -613,6 +620,28 @@ test("card shortcuts share a timeline, prioritize saves and Apply, and apply bur
     sidebar = [old, review, latest];
     assert.equal(pressNextStep("button"), true);
     assert.equal(pressed.pop(), "review", "a GC-only step on a player's card is the GC's first press");
+    const olderReview = card("older-review", 4, { gcStep: true }, player, { actor: "agent" });
+    const newerReview = card("newer-review", 10, { gcStep: true }, player, { actor: "agent" });
+    const priorRound = card("prior-review", 1, { gcStep: true, rollCombat: { id: "fight", round: 0 } });
+    sidebar = [priorRound, olderReview, newerReview];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "older-review", "oldest required GC step is reached in one press");
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "newer-review", "a canceled step is not revisited through fallback");
+    const defenseWait = card("defense-wait", 15, { playerFirstActor: "Actor.target" });
+    const unrelatedDamage = card("unrelated-damage", 11, { checkKind: "damage" });
+    const optional = card("old-optional", 12, { gcStep: true, gcOptional: true }, player, { actor: "agent" });
+    sidebar = [unrelatedDamage, optional, defenseWait];
+    game.users = [player];
+    globalThis.fromUuidSync = () => ({ isOwner: true, testUserPermission: user => user === player });
+    assert.equal(pressNextStep("button"), true);
+    assert.deepEqual(
+      pressed,
+      [],
+      "waiting for the acting attack's Defense leaves older damage and optional criticals alone"
+    );
+    game.users = [];
+    globalThis.fromUuidSync = () => ({ isOwner: true });
     const hit1 = card("hit1", 4, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 1 } });
     const hit2 = card("hit2", 5, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 2 } });
     sidebar = [hit1, latest];
@@ -692,6 +721,31 @@ test("an informational Defense outcome can remain open while the next card is pr
       "Enter answering an open dialog is left to that dialog"
     );
     assert.equal(pressed, 1);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("GC shortcut presence is live and a player's damage roll is never taken by fallback", async () => {
+  const { newestCardButton } = await import("../module/apps/keybindings.mjs");
+  const previous = { game, fromUuidSync: globalThis.fromUuidSync };
+  const player = { id: "live-owner", isGM: false, active: true };
+  let message = { id: "live-card", author: player, flags: { spycraft2: {} } };
+  const card = { dataset: { messageId: message.id }, querySelectorAll: () => [button] };
+  const button = { dataset: { playerFirstActor: "Actor.defender" }, closest: () => card, textContent: "Resolve" };
+  globalThis.game = { user: { isGM: true }, users: [player], messages: { get: () => message } };
+  globalThis.fromUuidSync = () => ({ testUserPermission: user => user === player });
+  const root = { querySelectorAll: () => [card] };
+  try {
+    assert.equal(newestCardButton(root, "button"), null);
+    player.active = false;
+    assert.equal(newestCardButton(root, "button"), button, "disconnected defender no longer blocks Resolve");
+    player.active = true;
+    assert.equal(newestCardButton(root, "button"), null, "reconnected defender answers first");
+    button.dataset = { rollKey: "rollDamage" };
+    assert.equal(newestCardButton(root, "button"), null, "GC never rolls a player's damage");
+    message = { ...message, author: { isGM: true } };
+    assert.equal(newestCardButton(root, "button"), button);
   } finally {
     Object.assign(globalThis, previous);
   }
