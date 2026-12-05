@@ -3197,6 +3197,38 @@ test("a mob member that attacks loses flat-footed immediately while reeling pres
   assert.equal(second.statuses.has("flat-footed"), true);
 });
 
+test("current-round cover requests stay pending after reload even before an action pip is saved", async () => {
+  const { pendingAttackOf, actingBlock } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("queued-cover-actor", "npc", npcSystem());
+  const fight = makeCombat([["queued-cover-entry", actor, 20, false]]),
+    entry = fight.combatant;
+  const before = game.messages;
+  const message = {
+    speaker: { actor: actor.id },
+    flags: {
+      spycraft2: {
+        checkKind: "attack",
+        actorUuid: actor.uuid,
+        rawTotal: 14,
+        effectiveTotal: 14,
+        rollCombat: { id: fight.id, round: fight.round },
+        coverRequest: { state: "queued" }
+      }
+    }
+  };
+  game.messages = [message];
+  try {
+    assert.equal(pendingAttackOf(entry), "cover");
+    assert.match(actingBlock(fight).pendingStep, /Waiting for GC.*cover/);
+    message.flags.spycraft2.rollCombat.round--;
+    assert.equal(pendingAttackOf(entry), false, "an earlier round's request is not this turn's step");
+    message.flags.spycraft2.rollCombat = { id: "another-fight", round: fight.round };
+    assert.equal(pendingAttackOf(entry), false);
+  } finally {
+    game.messages = before;
+  }
+});
+
 test("Next turn asks before skipping an untouched NPC or an owed turn", async () => {
   const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
   const actor = makeActor("idle-npc", "npc", npcSystem()),

@@ -1035,6 +1035,65 @@ test("first cover contact identifies the attacker and protected target before an
   }
 });
 
+test("offline cover choices survive until a GC resumes them and the first confirmation succeeds", async () => {
+  reset();
+  const before = { user: game.user, users: game.users, input: foundry.applications.api.DialogV2.input };
+  const shooter = character(
+    "OfflineCoverShooter",
+    { activeFeatNames: [] },
+    {
+      async confirmCheckOutcome(message) {
+        await message.update({ "flags.spycraft2.successConfirmed": true });
+        return message.flags.spycraft2;
+      }
+    }
+  );
+  const target = character("OfflineCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
+  const source = card("offline-cover-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true, targetActorUuid: target.uuid },
+    gcDeclinedSteps: { attackResolutionControl: "No GC is connected." }
+  });
+  game.user = { id: "player", isGM: false };
+  game.users = [];
+  try {
+    const answer = await resolveAttack(source, { targetUuid: target.uuid, defense: 12, cover: 2 });
+    assert.match(answer.cardStatus, /saved for the GC/);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "queued");
+    assert.equal(source.flags.spycraft2.coverRequest.input.defense, 12);
+    assert.equal(source.flags.spycraft2.coverRequest.input.cover, 2);
+    assert.equal(source.flags.spycraft2.attackResolution, undefined);
+    game.user = { id: "gc", isGM: true };
+    foundry.applications.api.DialogV2.input = async () => ({ name: "Concrete wall", characterType: "object" });
+    const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+    const control = rollPipeline
+      .chatControls({
+        check: source.flags.spycraft2,
+        actor: shooter,
+        message: source,
+        user: game.user,
+        checkKind: "attack"
+      })
+      .find(button => button.key === "resolveQueuedCover");
+    assert.equal(control.gcStep, true);
+    await control.run();
+    assert.equal(source.flags.spycraft2.coverContactConfirmed, source.flags.spycraft2.coverAwaiting.id);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "complete");
+    assert.equal(source.flags.spycraft2.gcDeclinedSteps.attackResolutionControl, undefined);
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    foundry.applications.api.DialogV2.input = before.input;
+  }
+});
+
 test("the connected cover review freezes original burst damage, keeps direct shots and caps penetrating delivery", async () => {
   reset();
   const { prepareCoverAttack, reviewCoverSaves } = await import("../module/apps/cover-interception.mjs");

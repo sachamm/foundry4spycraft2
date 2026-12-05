@@ -180,6 +180,7 @@ export function actingBlock(combat) {
     left = ready ? 1 : halfActionsLeft(combatant),
     // A combatant who is down has no actions to offer: the block names it and leaves Next turn.
     defeated = !!combatant.isDefeated || actorUnableToAct(actor);
+  const pending = defeated ? false : pendingAttackOf(combatant);
   return {
     resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
@@ -216,6 +217,13 @@ export function actingBlock(combat) {
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
     // The card's own first step, when the cover took the shot: the button says what it opens.
     applyLabel: defeated ? "" : applyStepLabel(combatant),
+    pendingStep: defeated
+      ? ""
+      : pending === "cover"
+        ? loc`Waiting for GC: review cover on the attack card.`
+        : pending === "resolve"
+          ? loc`Attack waiting for Resolve on its card.`
+          : "",
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
     next: nextUp(combat),
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
@@ -401,19 +409,7 @@ function ownsPendingTarget(combatant) {
 
 /** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */
 export function pendingDamageCard(combatant) {
-  const tokenId = combatant?.tokenId ?? combatant?.token?.id,
-    actorId = combatant?.actor?.id;
-  const about = message =>
-    (tokenId && message.speaker?.token === tokenId) ||
-    (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
-  const newestFirst = [...(globalThis.game?.messages ?? [])].reverse(),
-    mine = newestFirst.filter(about);
-  // Every damage card of this turn counts, not just the newest card: a skill roll after the damage must not hide it.
-  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
-    since = started && started.id === combatant?.id ? started.at : null;
-  const cards = Number.isFinite(since)
-    ? mine.filter(message => (message.timestamp ?? 0) >= since)
-    : sinceOthersActed(newestFirst, about, combatant);
+  const cards = cardsForTurn(combatant);
   for (const card of cards) {
     const name = pendingOn(card);
     if (name) return { card, name };
@@ -423,23 +419,21 @@ export function pendingDamageCard(combatant) {
 
 /** True while one of this turn's attack cards still waits for its hit or miss (Resolve not pressed, not Finished). */
 export function pendingAttackOf(combatant) {
-  const tokenId = combatant?.tokenId ?? combatant?.token?.id,
-    actorId = combatant?.actor?.id;
-  const about = message =>
-    (tokenId && message.speaker?.token === tokenId) ||
-    (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
-  const newestFirst = [...(globalThis.game?.messages ?? [])].reverse();
-  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
-    since = started && started.id === combatant?.id ? started.at : null;
-  const cards = Number.isFinite(since)
-    ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
-    : freshTurn(combatant)
-      ? []
-      : sinceOthersActed(newestFirst, about, combatant);
+  const cards = cardsForTurn(combatant, { untouchedLegacy: false });
   const live = card => {
     const check = card?.flags?.spycraft2;
     return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure && !closedDamageTarget(check);
   };
+  if (
+    cards.some(
+      card =>
+        live(card) &&
+        !card.flags.spycraft2.resolved &&
+        !card.flags.spycraft2.attackResolution &&
+        ["queued", "waiting", "failed"].includes(card.flags.spycraft2.coverRequest?.state)
+    )
+  )
+    return "cover";
   if (
     cards.some(
       card =>
@@ -494,6 +488,40 @@ function freshTurn(combatant) {
   } catch {
     return false;
   }
+}
+
+/** Prefer the roll's combat and round; timing heuristics remain only for older cards without that evidence. */
+function cardsForTurn(combatant, { untouchedLegacy = true } = {}) {
+  const fight = combatant?.parent ?? combatant?.combat,
+    tokenId = combatant?.tokenId ?? combatant?.token?.id;
+  const about = message =>
+    (tokenId && message.speaker?.token === tokenId) ||
+    (!message.speaker?.token && combatant?.actor?.id && message.speaker?.actor === combatant.actor.id);
+  const newestFirst = [...(globalThis.game?.messages?.values?.() ?? globalThis.game?.messages ?? [])].reverse();
+  const started = turnStartedAt.get(fight?.id),
+    since = started && started.id === combatant?.id ? started.at : null;
+  const legacy = Number.isFinite(since)
+    ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
+    : !untouchedLegacy && freshTurn(combatant)
+      ? []
+      : sinceOthersActed(newestFirst, about, combatant);
+  const legacySet = new Set(legacy);
+  return newestFirst.filter(message => {
+    if (!about(message)) return false;
+    const check = message.flags?.spycraft2;
+    let source = null;
+    try {
+      source = check?.sourceAttack?.uuid ? globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2 : null;
+    } catch {
+      /* An unavailable original card leaves the damage card's own evidence. */
+    }
+    const evidence = source && Object.hasOwn(source, "rollCombat") ? source : check;
+    if (evidence && Object.hasOwn(evidence, "rollCombat")) {
+      const recorded = evidence.rollCombat;
+      return !!recorded && recorded.id === fight?.id && recorded.round === fight?.round;
+    }
+    return legacySet.has(message);
+  });
 }
 
 function sinceOthersActed(newestFirst, about, combatant) {
