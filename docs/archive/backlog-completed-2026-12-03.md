@@ -4,6 +4,23 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained Darting-family final attacks (B-195), 2026-12-05
+
+The GC can keep or suspend the final attacks granted by Darting/Flashing Weapon,
+Follow-Up Shot/Hail of Fire and Two-Hit Combo/Warrior's Grace. Suspension keeps
+the original attack/skill penalty, declaration, use count and Initiative Count
+expiry. The public final-attack API refuses before asking for a target or reserving
+a use. Its roll-boundary validation also catches a changed decision and returns
+an unposted reserved use. The Play sheet explains the suspension and hides the
+attack control. Recovery restores only the original unspent allowance.
+
+New rules cases cover all three families and a decision changed during a roll.
+The full-Play browser case confirms visibility. Native Foundry at 1280×720 retained
+a previously spent attack, blocked the public API, kept the −4 penalty, showed
+the explanation, restored only the one unspent attack on Undo, and retained the
+original expiry and history with no page errors. All 34 focused browser checks,
+988 engine fixtures, ESLint and the copy scan passed.
+
 ## Drained Superior Cover review (B-195), 2026-12-05
 
 Superior Cover joins the GC's explicit keep/suspend review. Suspension removes

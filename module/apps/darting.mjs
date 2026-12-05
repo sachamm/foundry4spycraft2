@@ -113,6 +113,8 @@ export async function declareDarting(actor, options = {}) {
 }
 export async function takeDartingFinalAttack(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
+  const state = dartingStyleState({ ...actor.system, dartingCombatContext: expertiseCombatContext(actor) });
+  if (state.suspended) throw new Error(state.suspensionLabel);
   const before = snapshot(actor);
   let input = options;
   if (!Object.hasOwn(input, "confirmed")) {

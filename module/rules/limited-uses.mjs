@@ -337,7 +337,7 @@ export function limitedUseAbilities(system, items, cfg) {
       id: "dartingFinalAttack",
       name: loc`Darting Weapon final attacks (recorded declaration)`,
       period: "darting declaration",
-      limit: darting.extraAttacks,
+      limit: darting.suspended ? 0 : darting.extraAttacks,
       workflow: "dartingFinalAttack",
       hidden: true,
       requiresEpochReceipt: true,

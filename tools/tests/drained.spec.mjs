@@ -311,3 +311,29 @@ test("Superior Cover explains its suspended DR after its feat is lost", async ({
   await expect(page.getByText(label, { exact: true })).toBeVisible();
   await expect(page.locator('[data-action="reviewSuperiorCover"]')).toBeVisible();
 });
+
+test("suspended final attacks keep their penalty visible and hide the attack button", async ({ page }) => {
+  const label = "Final attacks suspended while Drained. The original −4 attack/skill penalty remains.";
+  const system = {
+    dartingStyle: { id: "original" },
+    dartingStyleState: {
+      active: true,
+      suspended: true,
+      penalty: 4,
+      extraAttacks: 2,
+      dueRound: 6,
+      suspensionLabel: label
+    }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system,
+    dartingFinalAttack: { remaining: 0 }
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="takeDartingFinalAttack"]')).toHaveCount(0);
+});
