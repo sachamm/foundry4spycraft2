@@ -570,6 +570,24 @@ export const byEmphasis = controls =>
     )
     .map(entry => entry.control);
 
+/** The card, startup cue and keyboard all use this same next-step emphasis. */
+export function cardStepControls(controls, check = {}) {
+  const declined = control => !!check.gcDeclinedSteps?.[control.key || control.id];
+  const result = controls.map(control =>
+    declined(control) && control.emphasis === "primary" ? { ...control, emphasis: undefined } : control
+  );
+  if (result.length === 1 && result[0].id === "finishControl" && !result[0].disabled)
+    return [{ ...result[0], emphasis: "primary" }];
+  if (
+    !result.some(control => control.emphasis === "primary" && !control.disabled && !declined(control)) &&
+    Object.keys(check.gcDeclinedSteps ?? {}).length
+  ) {
+    const next = result.findIndex(control => control.key === "rollDamage" && !control.disabled && !declined(control));
+    if (next >= 0) result[next] = { ...result[next], emphasis: "primary" };
+  }
+  return result;
+}
+
 /** The viewer's next available step, using the same controls as the rendered card. No document writes. */
 export function primaryCardStep(message, user = globalThis.game?.user) {
   const check = message?.flags?.spycraft2;
@@ -590,12 +608,9 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
     ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
     : [];
   // A step the GC declined is not the card's next step, as on the rendered card.
-  const all = byEmphasis([...response, ...own]);
+  const all = byEmphasis(cardStepControls([...response, ...own], check));
   const declined = control => !!check.gcDeclinedSteps?.[control.key || control.id];
-  let control = all.find(control => control.emphasis === "primary" && !control.disabled && !declined(control));
-  // With its lead declined, the card's Roll damage becomes the next step, as the rendered card shows it.
-  if (!control && Object.keys(check.gcDeclinedSteps ?? {}).length)
-    control = all.find(control => control.key === "rollDamage" && !control.disabled && !declined(control));
+  const control = all.find(control => control.emphasis === "primary" && !control.disabled && !declined(control));
   return control ? localizedLabel(control) : null;
 }
 
@@ -629,10 +644,11 @@ export function renderCheckControls(message, html) {
   const actor = fromUuidSync(check.actorUuid);
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
-  if (response.length) html.append(row(response.map(control => ({ ...control, placement: "card" }))));
   renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
-  if (!actor?.isOwner) return;
-  const controls = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind });
+  const own = actor?.isOwner
+    ? rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
+    : [];
+  const controls = cardStepControls([...response.map(control => ({ ...control, placement: "card" })), ...own], check);
   const inContent = controls.filter(c => c.placement === "content");
   const onCard = controls.filter(c => c.placement === "card");
   if (inContent.length) html.querySelector(".message-content")?.append(row(inContent));
@@ -655,12 +671,6 @@ export function renderCheckControls(message, html) {
           element.after(status);
         }
       }
-  // A card whose lead the GC declined (a critical asked for) still has Roll damage to take: it becomes the next step.
-  if (
-    Object.keys(check.gcDeclinedSteps ?? {}).length &&
-    !html.querySelector?.("button.sc2-primary-action:not([disabled])")
-  )
-    html.querySelector?.('button[data-roll-key="rollDamage"]:not([disabled])')?.classList.add("sc2-primary-action");
 }
 
 function tidyFormula(html) {

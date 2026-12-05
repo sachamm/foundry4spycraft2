@@ -2313,25 +2313,22 @@ function deriveFeatSlots(state) {
     .filter(([, v]) => v.slots > v.spent + (v.lent ?? 0))
     .map(([t, v]) => `${v.slots - v.spent - (v.lent ?? 0)} ${cfg.featTrees[t]}`);
   sys.feats.unusedTreeSlots = unusedTree;
-  if (sys.feats.any.remaining > 0)
+  const openAny = Math.max(0, sys.feats.any.remaining),
+    openTree = Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent - (v.lent ?? 0)), 0),
+    openTotal = openAny + openTree;
+  if (openTotal > 0)
     todo.push({
       order: 40,
       tab: "feats",
-      weight: sys.feats.any.remaining,
+      weight: openTotal,
       // As the talent and class steps do: the step opens the browser, so letters typed next reach its search.
-      browse: { type: "feat", originType: "" },
-      text: loc`${plural(sys.feats.any.remaining, "feat slot")} open (any tree).`
-    });
-  if (unusedTree.length)
-    todo.push({
-      order: 41,
-      tab: "feats",
-      weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
       browse: {
         type: "feat",
-        originType: Object.entries(trees).find(([, value]) => value.slots > value.spent)?.[0] ?? ""
+        originType: openAny
+          ? ""
+          : (Object.entries(trees).find(([, value]) => value.slots > value.spent + (value.lent ?? 0))?.[0] ?? "")
       },
-      text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
+      text: loc`${plural(openTotal, "feat slot")} open: ${[...(openAny ? [loc`${openAny} any tree`] : []), ...unusedTree].join("; ")}.`
     });
 }
 

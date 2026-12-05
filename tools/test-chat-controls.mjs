@@ -233,6 +233,19 @@ test("an open check offers boosting and resolution, in one row under the card", 
   ]);
 });
 
+test("a Finish-only card has the same next step in rendered controls and startup discovery", async () => {
+  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  actor = makeActor();
+  const msg = message({ actionDiceAllowed: false, checkMethod: "take10" });
+  assert.equal(primaryCardStep(msg, game.user), "Finish");
+  const html = new Element("li");
+  renderCheckControls(msg, html);
+  assert.equal(html.children[0].children.length, 1);
+  assert.equal(html.children[0].children[0].className, "sc2-primary-action");
+  assert.equal(html.children[0].children[0].textContent, "Finish");
+  assert.equal(primaryCardStep(message({}), game.user), null, "multiple optional actions still need a choice");
+});
+
 test("a closed acquisition retains its completion control while delivery or the actor receipt is incomplete", () => {
   actor = makeActor({ system: { missionReserves: { epoch: "mission", attempts: { a: {} } } } });
   const receipt = { id: "receipt", epoch: "mission", attemptId: "a", stage: "rolling" };

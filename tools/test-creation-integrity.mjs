@@ -23,6 +23,22 @@ test("creation flags an invalid earned attribute increase instead of considering
   assert.ok(s.todo.some(t => t.tab === "main" && /attribute increase/.test(t.text)));
   assert.equal(s.abilities.str.increase, 0);
 });
+
+test("the next feat reminder includes all open unrestricted and tree slots in one destination", () => {
+  const s = agent(1);
+  const withBonus = {
+    ...cls,
+    system: { ...cls.system, bonuses: [{ target: "featSlots.covert", value: "2", level: 1 }] }
+  };
+  computeAgent(s, [withBonus], cfg);
+  const tasks = s.todo.filter(task => task.tab === "feats" && task.browse?.type === "feat");
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].weight, 3);
+  assert.match(tasks[0].text, /3 feat slots open: 1 any tree; 2 Covert/);
+  assert.equal(tasks[0].browse.originType, "");
+  assert.equal(s.feats.any.remaining, 1);
+  assert.equal(s.feats.trees.covert.slots, 2);
+});
 test("invalid creation scores remain visible as setup errors even when their point cost is zero", () => {
   const s = agent(1);
   s.abilities.str.base = 19;
