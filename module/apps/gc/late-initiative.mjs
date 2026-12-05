@@ -97,7 +97,7 @@ export function rollContext(combat, rollerId) {
 }
 
 /** The combatants the tracker passes over: the defeated, when its setting skips them. */
-function skippedIds(combat) {
+export function skippedIds(combat) {
   let skip = false;
   try {
     skip = !!game.settings.get("core", "combatTrackerConfig")?.skipDefeated;

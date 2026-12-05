@@ -2,7 +2,7 @@
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
-import { lateTurnRedirect } from "./late-initiative.mjs";
+import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { sortedWeapons } from "../../rules/item-order.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorOutOfFight } from "../../rules/condition-context.mjs";
@@ -236,7 +236,8 @@ function nextUp(combat) {
     nextTurn: (at + 1) % turns.length,
     nextRound: at + 1 >= turns.length ? combat.round + 1 : combat.round,
     order: turns.map(entry => entry.id),
-    late: combat.flags?.spycraft2?.late ?? null
+    late: combat.flags?.spycraft2?.late ?? null,
+    skip: skippedIds(combat)
   });
   const from =
     late && Number.isInteger(late.turn) && turns[late.turn] ? (late.turn - at - 1 + turns.length) % turns.length : 0;
