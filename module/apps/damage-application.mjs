@@ -2318,7 +2318,8 @@ export function missConcern(message, targetUuid, messages = game.messages) {
   const c = attack?.flags?.spycraft2,
     r = c?.attackResolution;
   if (!c) return null;
-  if (c.coverAwaiting || r?.hitsCover)
+  // Once the GC has recorded the cover review, its result stands and the damage is the part that got through.
+  if ((c.coverAwaiting || r?.hitsCover) && c.coverInterception?.state !== "reviewed")
     return loc`The newest attack by this character on this target hit its cover; the cover review settles what gets through.`;
   if (r?.hit === false) return loc`The newest attack by this character on this target missed.`;
   if (!r && !c.resolved) return loc`The newest attack by this character is not resolved yet.`;
