@@ -644,8 +644,23 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   // So does any drawing of a window of the older application class, and any window that closes: its controls are
   // gone or redrawn.
   globalThis.Hooks?.on?.("renderApplication", () => tooltip()?.deactivate?.());
+  // Only help on a control of the closing window, or on one no longer on the page, goes with it.
   for (const hook of ["closeApplicationV2", "closeApplication"])
-    globalThis.Hooks?.on?.(hook, () => tooltip()?.deactivate?.());
+    globalThis.Hooks?.on?.(hook, app => {
+      const anchor = tooltip()?.element;
+      if (!anchor) return;
+      const element = app?.element?.[0] ?? app?.element;
+      if (anchor.isConnected === false || element?.contains?.(anchor)) tooltip().deactivate?.();
+    });
+  // Changing a sheet's tab or section hides the control the help was about.
+  doc?.addEventListener?.(
+    "click",
+    event => {
+      if (event.target?.closest?.("[data-tab], [data-action='tab'], .sheet-tabs a, nav.tabs a"))
+        tooltip()?.deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
   // A scroll moves the control out from under its help; help being read (the pointer on it) stays.
   doc?.addEventListener?.(
     "scroll",

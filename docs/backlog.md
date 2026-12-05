@@ -136,6 +136,10 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-475 | P2 | The Defense dialog opens with the cover rules unfolded when the map has measured cover (DS40-05); after a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
 | B-477 | P3 | Alt+B after a mid-fight reload can take the same token's earlier-round card (E39-01); a mob turn's Alt+Enter goes to the newest member's card first, and the mob dialog does not move the turn past the group (XG40-04, XG40-05) |
+| B-478 | P2 | Focus after the GC's cover dialog lands on the Console's Next turn mid-turn (DS41-03); the Console's Next ends an unacted PC turn in one press while the tracker asks twice (DS41-04, XG41-04, XP34-08) |
+| B-479 | P2 | The Defense figure shown to the player can change before the GC resolves (flat-footed state at roll time) (NP41-02); the public Defense line names the wrong side (NP39-12) |
+| B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02); after End combat Alt+B can still offer a boost on that fight's cards (XG41-02) |
+| B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 
 ## Parked findings from the 2026-11-28 review
 

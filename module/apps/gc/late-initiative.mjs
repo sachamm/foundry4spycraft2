@@ -35,7 +35,8 @@ export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late
     // A resume point the tracker now skips hands on to the next combatant after it who is not skipped.
     let index = late.resume ? order.indexOf(late.resume) : -1;
     while (index >= 0 && index < order.length && skip.includes(order[index])) index += 1;
-    if (index >= order.length) index = -1;
+    // Everyone from the resume point on is skipped: nobody is left to act, so the round ends.
+    if (index >= order.length) return { turn: opening, round: round + 1, late: null };
     if (index >= 0) return stay(index, null);
     // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
     if (late.afterOwn || late.endRound) return { turn: opening, round: round + 1, late: null };
@@ -153,6 +154,9 @@ export function installLateInitiative() {
   Hooks.on("updateCombatant", async (combatant, changed, options) => {
     const combat = combatant.parent;
     if (!rolledLate(combatant, options, changed)) return;
+    // A roll from an earlier round reaching this client late is not a late roll in this one.
+    const rolledIn = changed?.flags?.spycraft2?.lateRoll;
+    if (Number.isFinite(rolledIn) && rolledIn !== combat.round) return;
     // Who was acting, and who still had a turn to come, as the rolling client saw it before the order re-sorted;
     // by the time this hook runs the order here has already changed.
     // Read as stored once updated: the update itself carries only the keys that changed.
