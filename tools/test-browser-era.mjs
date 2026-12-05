@@ -398,3 +398,44 @@ test("a filtered Common Item can be acquired through the browser's ordinary Add 
     Object.assign(globalThis, previous);
   }
 });
+
+test("gear browsers default to the character's Caliber and mark higher entries when all are shown", async () => {
+  const actor = {
+    name: "Agent",
+    items: [],
+    system: { missionCaliber: 2 },
+    checkPrerequisites: () => ({ ok: true, unmet: [] })
+  };
+  const browser = new SpycraftBrowser({ actor, itemType: "weapon" });
+  browser.filters.showFuture = true;
+  assert.equal(browser.filters.caliber, "available");
+  const filtered = await browser._prepareContext({});
+  assert.equal(
+    filtered.rows.some(row => row.id === "c"),
+    false
+  );
+  browser.filters.caliber = "";
+  const all = await browser._prepareContext({});
+  assert.match(all.rows.find(row => row.id === "c").caliberWarning, /Caliber V.*Caliber II/);
+});
+
+test("the feat browser stays open for remaining picks and follows the next available tree", async () => {
+  const actor = {
+    items: [],
+    system: {
+      feats: { any: { remaining: 0 }, trees: { Melee: { slots: 1, spent: 1 }, Ranged: { slots: 1, spent: 0 } } }
+    }
+  };
+  const browser = new SpycraftBrowser({ actor, itemType: "feat" });
+  let closed = 0,
+    rendered = 0;
+  browser.close = () => closed++;
+  browser.render = () => rendered++;
+  await browser.closeAfterAdd();
+  assert.equal(closed, 0);
+  assert.equal(rendered, 1);
+  assert.equal(browser.filters.group, "Ranged");
+  actor.system.feats.trees.Ranged.spent = 1;
+  await browser.closeAfterAdd();
+  assert.equal(closed, 1);
+});

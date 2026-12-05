@@ -268,7 +268,9 @@ export function focusSetupTask(element, { tab, order, field: named, skillLevel }
   const exact = String(named ?? "").startsWith("removeFeat:")
     ? section.querySelector(`[data-item-id="${CSS.escape(named.slice(11))}"] [data-action="itemDelete"]`)
     : named === "charismaPicks"
-      ? section.querySelector('[name^="system.gearPickLosses."]')
+      ? ([...section.querySelectorAll('[name^="system.gearPickLosses."]:not([disabled])')].find(
+          control => Number(control.max) > Number(control.value || 0)
+        ) ?? section.querySelector('[name^="system.gearPickLosses."]:not([disabled])'))
       : focusGroup
         ? focusGroup === "profession"
           ? section.querySelector('[name="professionText"]:not([disabled])')
