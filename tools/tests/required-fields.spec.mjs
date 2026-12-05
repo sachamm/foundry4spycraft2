@@ -37,6 +37,29 @@ test("conditional text requirements follow choices, retain entries and start foc
   await expect(field).toHaveJSProperty("required", true);
 });
 
+test("revealing a conditional required field adds its named caption and validation", async ({ page }) => {
+  await page.setContent(`<dialog open class="sc2-dialog"><form>
+    <label>Delivery <select name="route"><option value="contact">Contact</option><option value="inhalation">Inhalation</option></select></label>
+    <div data-when="route=inhalation"><label>Distance <input name="distance" type="number" min="0" max="100" required></label></div>
+    <footer><button type="button" data-action="ok">Expose character</button></footer></form></dialog>`);
+  await page.evaluate(
+    async ([kit, hold]) => {
+      const { wireConditionalFields } = await import(kit);
+      const { holdUntilValid } = await import(hold);
+      const root = document.querySelector("dialog");
+      wireConditionalFields(root);
+      holdUntilValid(root);
+    },
+    [uiModuleUrl("module/apps/dialog-kit.mjs"), uiModuleUrl("module/apps/hold-until-valid.mjs")]
+  );
+  const distance = page.locator('[name="distance"]');
+  await expect(distance).toBeHidden();
+  await page.getByRole("combobox").selectOption("inhalation");
+  await expect(page.getByText("Distance (required)", { exact: true })).toBeVisible();
+  await page.getByRole("button").click();
+  await expect(page.getByRole("alert")).toHaveText("Fill in Distance: it is required.");
+});
+
 test("Tab and Shift+Tab stay in a Yes/No dialog", async ({ page }) => {
   await page.setContent(
     `<button>Outside</button><dialog open><form><footer><button autofocus>Yes</button><button>No</button></footer></form></dialog><button>Behind</button>`

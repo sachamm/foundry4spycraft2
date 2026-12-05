@@ -107,6 +107,22 @@
   <button type="button" class="sc2-action" data-action="cureHazard" data-id="{{id}}">
   {{localize "SPYCRAFT.Template.ActorAgentMain.AntidoteOrEnd"}}
   </button>
+  {{#if canTransmit}}
+  <button type="button" class="sc2-action" data-action="transmitContagion" data-id="{{id}}">
+    {{localize "SPYCRAFT.Hazards.TransmitDisease"}}
+  </button>
+  {{/if}}
+  </p>
+  {{/each}}
+  {{#each hazards.interruptedTransmissions}}
+  <p class="hazard due">
+    {{localize "SPYCRAFT.Hazards.PendingTransmission" disease=label name=targetName}}
+    <button type="button" class="sc2-action" data-action="resumeContagionTransmission" data-id="{{id}}">
+      {{localize "SPYCRAFT.Hazards.ResumeExposure"}}
+    </button>
+    <button type="button" class="sc2-action" data-action="discardContagionTransmission" data-id="{{id}}">
+      {{localize "SPYCRAFT.Hazards.CancelExposure"}}
+    </button>
   </p>
   {{/each}}
   {{#if hazards.fire}}

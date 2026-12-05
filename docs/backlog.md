@@ -19,6 +19,12 @@ The findings below remain unfinished or await a decision. They are retained with
 their original IDs and reopening conditions. Source keys and report locations are
 listed in [the archive](archive/backlog-completed-2026-12-03.md#how-to-read-it).
 
+## Findings from the current completion pass
+
+| ID | Priority | Remaining work and reproduction |
+| --- | --- | --- |
+| B-492 | P2 | Bottom notifications can cover an active dialog's footer. Reproduced at 1280×720 with the NPC-import notice above the core resolution warning while correcting a transmission form. Keep the active dialog's action clear of the notification stack. |
+
 ## Open findings from the December 2 worktree comparison
 
 Compared `codex/complete-todo-dec02` at `fafdf9ab`, including its uncommitted weapon
@@ -91,8 +97,8 @@ The completed audit results and native measurements are in [the archive](archive
 | B-165 | Section heading styled four times; tabs styled twice; agent name rules | Repeated selectors from three design passes still stack (section headings, tabs, the agent name). Merging them is a cascade change that can shift any sheet by a pixel; do it with a before-and-after screenshot run in Foundry, one component per pull request, as the code council asked. |
 | B-186 | Advanced Grapple map assistance | Core Grapple is complete. The remainder (crowds of mixed Size, positions, joining, forced movement) needs token positions the system does not read; the GC reviews these by hand. Animal permissions outside Grapple are under B-269. |
 | B-188 | GC corrections for finalized NPC Defense decisions | Defense boosts and DC boosts execute with recovery and Undo. Correcting an already finalized NPC Defense decision is rare and is done today with Undo plus a fresh roll; a correction tool waits for a table that needs it. |
-| B-191 | Rules not modelled | Team checks, Joint Action, conveyance bull rush, Trip and Feint are implemented. Terminal Situations can now use an agent's ordinary action dice through the GC spend dialog, with Shaken costs and Undo; the GC declares the circumstances and applies the victim's outcome. Remaining: directed checks (timed benefits for eligible observers, p.92), spreading fire or gas, contagion between characters and weapons as gadget Housings. Table 5.6's Size change to armor-piercing is applied from its own row. |
-| B-195 | Drained: held benefits and contagion | GC-reviewed Add Level now uses the permanent career for advancement while preserving the loss and requiring retained-benefit review. Suspended levels cannot qualify expert entry; original career rows and recovery rolls survive. Changed builds invalidate older retained views. Remaining: explicit handling of held item/timed benefits and contagion (B-191). |
+| B-191 | Rules not modelled | Team checks, Joint Action, conveyance bull rush, Trip, Feint and player-funded Terminal Situations are implemented. Contagious diseases now pass between characters by GC-declared contact or qualifying inhalation, with primary incubation, resumable private history and Undo. Remaining: directed checks (timed benefits for eligible observers, p.92), spreading fire or gas, and weapons as gadget Housings. Table 5.6's Size change to armor-piercing is applied from its own row. |
+| B-195 | Drained: held benefits | GC-reviewed Add Level uses the permanent career for advancement while preserving the loss and requiring retained-benefit review. Suspended levels cannot qualify expert entry; original career rows and recovery rolls survive. Changed builds invalidate older retained views. Remaining: explicit handling of held item/timed benefits. General disease transmission is complete under B-191; no catalog contagion currently applies Drained. |
 | B-200 | No code throws Refusal | About 2,400 throw sites would each need a judgement on whether the message is a refusal meant for the user or a fault. No bug is traced to it today. Do it one module at a time when a catch block next hides a real fault. |
 | B-201 | resolveSkillCheck takes about 150 options | A large refactor of the most-tested function, with no change a player would see. Not before the first campaign; split one family at a time, behind the existing golden tests. |
 | B-202 | Dialogs built as single-line HTML strings | Mechanical and large. This pass moved every input dialog onto one Cancel, a named main button and focus return through the themed wrapper, which was the user-facing part. The string-built bodies are reworked when each dialog is next touched. |
