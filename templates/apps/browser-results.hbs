@@ -9,6 +9,7 @@
         {{#unless qualified}}<span class="tag unqualified-tag">{{localize "SPYCRAFT.Browser.NotQualified"}}</span>{{/unless}}
         {{#if owned}}{{#if ../actor}}<span class="tag owned-tag">{{localize "SPYCRAFT.Browser.OwnedTag"}}</span>{{/if}}{{/if}}
         {{#if future}}<span class="tag future-tag">{{localize "SPYCRAFT.Browser.NotYet"}}</span>{{/if}}
+        {{#if caliberWarning}}<span class="sc2-stamp" data-tooltip="{{caliberWarning}}">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}} !</span>{{/if}}
         {{#if gadget}}<span class="tag gadget-tag" data-tooltip="{{localize 'SPYCRAFT.Browser.GadgetHint'}}">{{gadget}}</span>{{/if}}
         <span class="muted">{{groupLabel}}{{#if extra}} · {{extra}}{{/if}}</span>
         {{#if prereq}}<div class="prereq {{#unless qualified}}bad{{/unless}}" data-tooltip="{{unmet}}">{{prereq}}{{#if notChecked}} <span class="tag">{{localize "SPYCRAFT.Feat.NotChecked"}}</span>{{/if}}</div>{{/if}}
@@ -20,6 +21,7 @@
 <aside class="browser-preview" aria-live="polite" {{#if preview}}data-uuid="{{preview.uuid}}"{{/if}}>
   {{#if preview}}
     <header class="preview-head">{{#if preview.img}}<img src="{{preview.img}}" alt="" />{{/if}}<div><strong class="preview-name">{{preview.name}}</strong><span class="muted">{{preview.groupLabel}}{{#if preview.extra}} · {{preview.extra}}{{/if}}</span></div></header>
+    {{#if preview.caliberWarning}}<p class="hint" role="status">{{preview.caliberWarning}}</p>{{/if}}
     {{#if preview.future}}<p class="hint">{{localize "SPYCRAFT.Browser.NotYetHint"}}</p>{{/if}}
     {{#if preview.gadget}}<p class="hint">{{localize "SPYCRAFT.Browser.GadgetHint"}}</p>{{/if}}
     {{#unless preview.qualified}}<p><span class="sc2-stamp">{{localize "SPYCRAFT.Browser.NotQualified"}}</span></p>{{/unless}}

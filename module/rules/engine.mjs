@@ -2585,10 +2585,11 @@ function deriveWealthAndGear(state) {
       error: true,
       over: unfundedPossessions,
       tab: "gear",
-      text:
-        wealthTotal > 0
-          ? loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
-          : loc`No Wealth is available for these unfunded Possessions. Remove an item or choose another permitted source.`
+      field: `item:${sys.wealth.possessions.budget.assignments.find(row => row.unfunded)?.id}:system.possessionSource`,
+      text: loc`Possessions cannot fund ${sys.wealth.possessions.budget.assignments
+        .filter(row => row.unfunded)
+        .map(row => `${row.name} (Caliber ${["I", "II", "III", "IV", "V"][row.caliber - 1]})`)
+        .join(", ")}. Review each item’s Caliber and source, or remove it.`
     });
   const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
   for (const item of unclassified) {
@@ -2635,6 +2636,7 @@ function deriveWealthAndGear(state) {
   const picks = {};
   for (const g of GEAR)
     picks[g] = {
+      classGranted: Math.max(0, gearBase[g] ?? 0),
       available:
         sys.companionOf?.feat === PERSONAL_LIEUTENANT ? 0 : gearBase[g] + B.get(`gear.${g}`) + (misc[`gear${g}`] ?? 0),
       spent: 0
@@ -2693,17 +2695,22 @@ function deriveWealthAndGear(state) {
   const penalty = Math.min(Math.max(0, -abil.cha.mod), classPicks);
   sys.chaPicksOwed = penalty;
   const lost = sys.gearPickLosses ?? {};
-  const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
+  const lossFor = key =>
+    Number.isSafeInteger(lost[key] ?? 0) ? Math.min(Math.max(0, lost[key] ?? 0), picks[key].classGranted) : 0;
+  const lostTotal = GEAR.reduce((n, key) => n + lossFor(key), 0);
   if (lostTotal !== penalty) {
     const text = loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
     warnings.push(text);
     todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
   }
   for (const key of GEAR) {
-    const value = lost[key] ?? 0,
+    const value = lossFor(key),
       name = gearName(key);
-    if (value > gearBase[key])
-      warnings.push(loc`Charisma loss: only class-granted ${name} picks can be given up. Choose another category.`);
+    if (!Number.isSafeInteger(lost[key] ?? 0) || (lost[key] ?? 0) < 0 || (lost[key] ?? 0) > picks[key].classGranted) {
+      const text = loc`Charisma loss: choose 0 to ${picks[key].classGranted} class-granted ${name} picks.`;
+      warnings.push(text);
+      todo.push({ order: 61, always: true, error: true, tab: "gear", field: `system.gearPickLosses.${key}`, text });
+    }
     picks[key].available = Math.max(0, picks[key].available - value);
     picks[key].remaining = picks[key].available - picks[key].spent;
     if (picks[key].remaining < 0)

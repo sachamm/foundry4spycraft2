@@ -2505,6 +2505,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.gearPicks = Object.entries(sys.gearPicks ?? {}).map(([k, v]) => ({
       key: k,
       label: cfg.gearPicks[k],
+      canLose: (v.classGranted ?? 0) > 0 || (sys.gearPickLosses?.[k] ?? 0) > 0,
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);

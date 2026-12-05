@@ -1,3 +1,5 @@
+import { campaignPickCaliber } from "../rules/campaign-gear.mjs";
+import { currentReserves } from "../rules/gear-acquisition.mjs";
 import { refuse } from "../error-notices.mjs";
 import { isCareerZeroCreation } from "../rules/career-zero.mjs";
 import { enrich } from "../sheets/enrich.mjs";
@@ -242,6 +244,20 @@ export function weaponGroupOptions(weaponGroups, selected = "") {
     });
 }
 
+/** The highest ordinary Caliber this character can fund from personal or current mission gear. */
+export function gearCaliberLimit(system) {
+  if (!system) return null;
+  const possessions = Object.entries(system.wealth?.possessions?.budget?.available ?? {})
+      .filter(([, count]) => count > 0)
+      .map(([caliber]) => Number(caliber)),
+    mission = currentReserves(system)?.caliber ?? system.missionCaliber,
+    limit =
+      Number.isSafeInteger(mission) && mission >= 1 && mission <= 5
+        ? campaignPickCaliber(mission, system.campaignEffects).caliber
+        : 0;
+  return Math.max(0, limit, ...possessions) || null;
+}
+
 export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   constructor({ actor, itemType = "feat", originType = null, featTree = "", acquisitionSource = "", ...options } = {}) {
     const peer = [...(foundry.applications?.instances?.values?.() ?? [])]
@@ -269,7 +285,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       qualifiedOnly: !!actor,
       acquisitionSource,
       showFuture: false,
-      caliber: "",
+      caliber: DATED.has(itemType) && gearCaliberLimit(actor?.system) ? "available" : "",
       restricted: ""
     };
     /** The entry shown in the preview pane. */
@@ -608,6 +624,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         !(this.filters.group === "kit" && group.startsWith("kit:"))
       )
         continue;
+      const limit = gearCaliberLimit(this.actor?.system);
+      if (caliber === "available" && limit && !s.common && (era.caliber ?? Number(s.caliber)) > limit) continue;
       if (caliber === "common" && (this.itemType !== "gear" || s.common !== true)) continue;
       if (Number(caliber) && (s.common === true || (era.caliber ?? Number(s.caliber)) !== Number(caliber))) continue;
       if (this.filters.restricted === "hide" && s.restricted) continue;
@@ -673,6 +691,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
                     : game.i18n.format("SPYCRAFT.Browser.AddAnother", { name: e.name })
             }
           : {}),
+        caliberWarning:
+          limit && !s.common && (era.caliber ?? Number(s.caliber)) > limit
+            ? loc`Caliber ${cfg.calibers[era.caliber ?? s.caliber]} exceeds your current Caliber ${cfg.calibers[limit]} allowance. Review another acquisition source before adding.`
+            : "",
         qualified: check.ok,
         unmet: check.unmet.join("; "),
         prereq: req ? describe(req) : "",
@@ -726,6 +748,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       dated,
       restrictable: RESTRICTABLE.has(this.itemType),
       calibers: {
+        ...(gearCaliberLimit(this.actor?.system) ? { available: loc`Within your Caliber allowance` } : {}),
         ...(this.itemType === "gear" ? { common: loc`Common Items` } : {}),
         ...Object.fromEntries([1, 2, 3, 4, 5].map(n => [String(n), loc`Caliber ${cfg.calibers[n]}`]))
       },
@@ -969,6 +992,17 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   async closeAfterAdd() {
     // The opener may be replaced by the actor update. Close only once its new control can receive focus.
     if (this.actor?.sheet?.rendered) await this.actor.sheet.render();
+    if (this.itemType === "feat" && this.actor?.system?.feats) {
+      const feats = this.actor.system.feats;
+      if ((feats.any?.remaining ?? 0) > 0 || Object.values(feats.trees ?? {}).some(tree => tree.slots > tree.spent)) {
+        this.selected = null;
+        this.filters.search = "";
+        this.filters.acquisitionSource = "";
+        if (!(feats.any?.remaining > 0))
+          this.filters.group = Object.entries(feats.trees ?? {}).find(([, tree]) => tree.slots > tree.spent)?.[0] ?? "";
+        return this.render();
+      }
+    }
     return this.close();
   }
 

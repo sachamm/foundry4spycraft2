@@ -39,7 +39,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-425 | P2 | The Charisma-loss step focuses a gear column with no picks and the warning does not link to the field; the feat browser closes with a slot open; feat and ammunition choices need the whole item sheet (UX34-01, UX34-02, XP34-14, XP34-13, DS33-02, XP33-01) |
 | B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
 | B-427 | P3 | The target's player is not told the damage taken, what is left or a save owed; cover held is told to nobody; Delay, an NPC's Ready and a lapsed Ready stay whispered to the GC (UX34-08, UX33-03, XP29-07, XP30-08) |
 | B-428 | P3 | Layout: Gear and Skills tables wider than their column; Next step button height and alignment change with its text; stress figure split from its threshold; GC Console pinned left at 1600x900 (DS31-10, DS27-04, DS33-06, DS33-08, DS33-12) |
@@ -51,7 +50,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-432 | P2 | The Wealth table loses scroll and focus on Tab and a point lands in the wrong column; weapons above the Caliber allowance are not marked in the browser and the overspend does not name Caliber (NP35-01, NP34-03, NP35-03) |
 | B-433 | P2 | The Defense record names the attacker, not the defending character; the public Defense line with no GC online is spoken by the attacker (NP35-06, UX35-05, XG35-03) |
 | B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; enemies are not listed nearest first; Remove weapon sits inside a closed fold; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, NP26-08, NP35-04, XP35-02) |
 | B-435 | P3 | Spoken cues: the attack line does not say error or threat; the Error tooltip is not reachable by keyboard; with no GC online the Defense outcome is not spoken; arrow keys do not move through browser results (UX35-02, UX35-03, UX35-04, UX35-09, D35-01) |
@@ -103,7 +101,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | --- | --- | --- |
 | B-463 | P1 | Tooltips: one rule to hide them on any redraw, removed anchor, scroll or new window; a filtered browser's + button kept another row's tooltip (DS39-01, DS36-01, NP38-08, XP37-06) |
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
-| B-465 | P2 | A Possession above the Caliber allowance is refused as "No Wealth is available"; warn on add and default the browser's Caliber filter (NP39-01); Remove weapon sits in a closed fold (NP39-02); the Charisma penalty can take a pick from an empty category (NP39-03) |
 | B-466 | P2 | A player's attack off their turn rolls and spends ammunition with only a tooltip warning, and the card does not tell the GC (XP39-02) |
 | B-467 | P2 | The Begin combat dialog defaults to Roll for NPCs when all have rolled and its label overflows (DS39-04, DS36-15, XP38-02); Delay at Count 4 says below 5 (XG39-06, FV39-05) |
 | B-468 | P3 | The GC activating an absent player's critical spends their last action die without asking (XG39-05); the critical option says "you pay" when the agent pays (FV39-03) |
