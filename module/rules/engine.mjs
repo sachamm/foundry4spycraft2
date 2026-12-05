@@ -2615,8 +2615,8 @@ function deriveWealthAndGear(state) {
       field: "gearApproval",
       text:
         approvalPending.length === 1
-          ? loc`1 Possession awaits GC approval. Request its approval.`
-          : loc`${approvalPending.length} Possessions await GC approval. Request their approval.`
+          ? loc`1 Possession awaits GC approval.`
+          : loc`${approvalPending.length} Possessions await GC approval.`
     });
   if (allocated > wealthTotal) {
     warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);

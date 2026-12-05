@@ -82,10 +82,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
-| B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |
-| B-473 | P3 | The GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07). The Skills Pts column now stays fixed while filtering. |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |
-| B-475 | P2 | After a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08). Done now opens the top of Play. |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one sentence per field error (UX40-04). Combat start now has one flat-footed announcement. |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |

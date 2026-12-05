@@ -1650,7 +1650,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       gameTermsLabel: loc`Game terms`,
       reviewCharismaPicksLabel: loc`Choose Charisma pick losses`,
       pendingPossessions: pendingPossessions(actor).length,
-      possessionApprovalLabel: game.user.isGM ? loc`Review Possession approvals` : loc`Request Possession approval`,
+      possessionApprovalWaiting: gearApprovalWaiting(actor),
+      possessionApprovalLabel: gearApprovalWaiting(actor)
+        ? loc`Approval requested`
+        : game.user.isGM
+          ? loc`Review Possession approvals`
+          : loc`Request Possession approval`,
       possessionApprovalStatus: gearApprovalWaiting(actor)
         ? loc`Waiting for the GC's approval.`
         : loc`These Possessions need GC approval before play.`,
