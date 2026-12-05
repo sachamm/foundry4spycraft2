@@ -2,6 +2,7 @@
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
+import { lateTurnRedirect } from "./late-initiative.mjs";
 import { sortedWeapons } from "../../rules/item-order.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorOutOfFight } from "../../rules/condition-context.mjs";
@@ -228,7 +229,18 @@ function nextUp(combat) {
     at = turns.findIndex(entry => entry.id === combat?.combatant?.id);
   if (at < 0) return "";
   const labels = combatantLabels(combat);
-  for (let step = 1; step < turns.length; step++) {
+  // An owed late turn comes before the order's own next, as Next turn will go.
+  const late = lateTurnRedirect({
+    round: combat.round,
+    turn: at,
+    nextTurn: (at + 1) % turns.length,
+    nextRound: at + 1 >= turns.length ? combat.round + 1 : combat.round,
+    order: turns.map(entry => entry.id),
+    late: combat.flags?.spycraft2?.late ?? null
+  });
+  const from =
+    late && Number.isInteger(late.turn) && turns[late.turn] ? (late.turn - at - 1 + turns.length) % turns.length : 0;
+  for (let step = 1 + from; step < turns.length + from; step++) {
     const entry = turns[(at + step) % turns.length];
     if (entry.isDefeated || actorOutOfFight(entry.actor)) continue;
     const name = labels.get(entry.id) ?? entry.name,

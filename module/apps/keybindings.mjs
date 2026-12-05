@@ -760,6 +760,21 @@ export function myTurnCombat({ user, combats = [], active = null } = {}) {
   return fights.find(fight => actingCombatantFor(fight)?.isOwner === true) ?? null;
 }
 
+/** Whether the fight's turn moves off the given combatant within a few seconds. */
+function turnMoved(fight, acting, ms = 4000) {
+  return new Promise(resolve => {
+    const done = moved => {
+      Hooks.off("updateCombat", hook);
+      clearTimeout(timer);
+      resolve(moved);
+    };
+    const hook = Hooks.on("updateCombat", combat => {
+      if (combat === fight && combat.combatant?.id !== acting) done(true);
+    });
+    const timer = setTimeout(() => done(false), ms);
+  });
+}
+
 /** End my turn: the same as the sheet's End turn, from any window. Says why when it is not this user's turn. */
 function endMyTurn() {
   const fight = myTurnCombat({ user: game.user, combats: [...(game.combats ?? [])], active: game.combat });
@@ -779,6 +794,11 @@ function endMyTurn() {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
         if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
+        // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.
+        if (fight.combatant?.id === acting && !(await turnMoved(fight, acting))) {
+          ui.notifications.info(loc`Waiting for the GC to move the turn.`);
+          return result;
+        }
         // The keyboard user hears that the turn ended and who acts now.
         const next = fight.combatant ? combatantName(fight.combatant) : "";
         ui.notifications.info(next ? loc`Turn ended. Next: ${next}.` : loc`Turn ended.`);
