@@ -32,8 +32,10 @@ globalThis.Hooks?.on?.("updateCombat", (combat, changed) => {
   // Only a new combatant or round starts a turn: a re-sort that keeps the same combatant acting does not.
   const round = `${combat.id}:${combat.round}`;
   if (round !== roundSeenFor) {
+    // The first change this client sees (after a reload or a join) is not the round's start: that is unknown, and
+    // the fight's start stands in for it.
+    if (roundSeenFor) roundSeenAt = Date.now();
     roundSeenFor = round;
-    roundSeenAt = Date.now();
   }
   const now = `${combat.id}:${combat.round}:${combat.combatant?.id ?? ""}`;
   if (now === turnSeenFor) return;
@@ -824,7 +826,7 @@ export function myTurnCombat({ user, combats = [], active = null } = {}) {
 }
 
 /** Whether the fight's turn moves off the given combatant within a few seconds. */
-function turnMoved(fight, acting, ms = 4000) {
+function turnMoved(fight, acting, ms = 4000, round = fight.round) {
   return new Promise(resolve => {
     const done = moved => {
       Hooks.off("updateCombat", hook);
@@ -832,7 +834,7 @@ function turnMoved(fight, acting, ms = 4000) {
       resolve(moved);
     };
     const hook = Hooks.on("updateCombat", combat => {
-      if (combat === fight && combat.combatant?.id !== acting) done(true);
+      if (combat === fight && (combat.combatant?.id !== acting || combat.round !== round)) done(true);
     });
     const timer = setTimeout(() => done(false), ms);
   });
@@ -851,14 +853,16 @@ function endMyTurn() {
       return true;
     }
     // The same guard as the sheet's End turn: newest damage still waiting asks for a second press.
-    const acting = fight.combatant?.id;
+    const acting = fight.combatant?.id,
+      round = fight.round;
     oneTurnChange(() =>
       import("./gc/console-turn.mjs").then(async module => {
         // The turn this press was for: a turn that has already moved on is not ended a second time.
         if (fight.combatant?.id !== acting || !module.nextTurnAllowed(fight, { ownTurn: true })) return null;
         const result = await fight.nextTurn({ spycraft2Checked: true });
         // A late turn is moved by the lead GC: the press is announced only once the turn has really moved.
-        if (fight.combatant?.id === acting && !(await turnMoved(fight, acting))) {
+        // A round that moved on counts, even when the same combatant acts first in it.
+        if (fight.combatant?.id === acting && fight.round === round && !(await turnMoved(fight, acting, 4000, round))) {
           ui.notifications.info(loc`Waiting for the GC to move the turn.`);
           return result;
         }

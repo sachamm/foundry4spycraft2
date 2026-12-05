@@ -32,7 +32,10 @@ export function lateTurnRedirect({ round, turn, nextTurn, nextRound, order, late
       const [first, ...others] = pending;
       return stay(order.indexOf(first), { ...late, ids: others, current: first });
     }
-    const index = late.resume && !skip.includes(late.resume) ? order.indexOf(late.resume) : -1;
+    // A resume point the tracker now skips hands on to the next combatant after it who is not skipped.
+    let index = late.resume ? order.indexOf(late.resume) : -1;
+    while (index >= 0 && index < order.length && skip.includes(order[index])) index += 1;
+    if (index >= order.length) index = -1;
     if (index >= 0) return stay(index, null);
     // Rolled on their own turn, or owed at the round's end: nobody else had still to act.
     if (late.afterOwn || late.endRound) return { turn: opening, round: round + 1, late: null };
@@ -218,6 +221,7 @@ export function installLateInitiative() {
     const combat = combatant.parent;
     // A hand-off made against a turn that has since moved is stale.
     if (!combat || handoff.from?.round !== combat.round || handoff.from?.turn !== combat.turn) return;
-    await combat.nextTurn();
+    // The player's client already ran End turn's checks (and any confirmation) before handing the move over.
+    await combat.nextTurn({ spycraft2Checked: true });
   });
 }

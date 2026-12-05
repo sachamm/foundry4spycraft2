@@ -82,3 +82,12 @@ test("owed turns and the new round pass over combatants the tracker skips", () =
     late: null
   });
 });
+
+test("a skipped resume point hands on to the next combatant after it", () => {
+  const order = ["roller", "acted", "down", "waiting"];
+  const late = { round: 1, ids: [], current: "roller", resume: "down", afterOwn: true };
+  assert.deepEqual(lateTurnRedirect({ round: 1, turn: 0, nextTurn: 1, nextRound: 1, order, late, skip: ["down"] }), {
+    turn: 3,
+    late: null
+  });
+});
