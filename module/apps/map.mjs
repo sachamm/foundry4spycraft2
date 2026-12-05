@@ -125,20 +125,31 @@ export function besideOpponent(actor) {
   }
 }
 
-/**
- * The cover from walls between an attacker's token and a target's token on this scene (p.345), as a grade 0–4, or null
- * when the map cannot say. The attacker's token is the card's speaker token when it is on the scene.
- */
-export function coverBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+/** Select the two tokens without changing targets; honor the attack card's speaker token. */
+function tokensBetween(attackerActor, targetActor, tokenId) {
   if (!mapAvailable() || !attackerActor || !targetActor) return null;
   const tokens = attackerActor.getActiveTokens?.(true) ?? [];
   const attacker = tokens.find(token => token.id === tokenId) ?? actorToken(attackerActor),
     targets = targetActor.getActiveTokens?.(true) ?? [],
     target = targets.find(token => game.user?.targets?.has?.(token)) ?? targets[0];
   if (!attacker || !target || attacker === target) return null;
+  return { attacker, target };
+}
+
+/** Wall cover as a grade 0–4, or null when this scene cannot provide a measurement (p.345). */
+export function coverBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+  const pair = tokensBetween(attackerActor, targetActor, tokenId);
+  if (!pair) return null;
+  const { attacker, target } = pair;
   const a = boxOf(attacker),
     centre = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
   return coverGrade(coverPoints(boxOf(target)).filter(point => sightBlocked(centre, point)).length);
+}
+
+/** Adjacency to this attacker's speaker token, without changing the player's targets. */
+export function adjacentBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+  const pair = tokensBetween(attackerActor, targetActor, tokenId);
+  return pair ? adjacent(boxOf(pair.attacker), boxOf(pair.target)) : null;
 }
 
 /**

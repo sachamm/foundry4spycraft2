@@ -199,6 +199,38 @@ test("Defense results name the participants, announce hit or miss, and fold an e
   assert.match(dialogs[1].content, /total cover, so the shot hits the cover unless it gets through/);
 });
 
+test("the live Defense preview uses the final calculation and keeps measured cover folded", async () => {
+  setup(null);
+  await checkIncomingDefense(target, { ranged: true, sceneryCover: 2 });
+  assert.match(dialogs[0].content, /class="sc2-defense-cover"><summary>/);
+  const listeners = {},
+    line = {};
+  const controls = [
+    { name: "ranged", type: "checkbox", checked: true },
+    { name: "sceneryCover", value: "2" },
+    { name: "personalCover", value: "0" },
+    { name: "flatFooted", type: "checkbox", checked: false }
+  ];
+  const form = {
+    elements: controls,
+    addEventListener: (name, fn) => {
+      listeners[name] = fn;
+    }
+  };
+  const root = {
+    querySelectorAll: () => [],
+    querySelector: selector => (selector === "form" ? form : selector === "[data-defense-preview]" ? line : null)
+  };
+  dialogs[0].render({}, { element: root });
+  assert.equal(line.textContent, "Defense for this attack 19");
+  controls[1].value = "0";
+  listeners.change();
+  assert.equal(line.textContent, "Defense for this attack 15", "None removes the map cover immediately");
+  controls[3].checked = true;
+  listeners.input();
+  assert.equal(line.textContent, "Defense for this attack 10");
+});
+
 test("Defense breakdown keeps restored dodge and changed Dexterity distinct from the sheet figure", () => {
   const plan = incomingDefensePlan({
     ...system,

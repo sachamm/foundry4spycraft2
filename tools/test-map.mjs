@@ -289,6 +289,28 @@ test("a blast has one ring for each halving that still does damage", async () =>
   assert.equal(blastRings(20), 5);
 });
 
+test("incoming Defense adjacency uses the attack card's token without changing selection", async () => {
+  const before = { game: globalThis.game, canvas: globalThis.canvas };
+  const distant = token("distant-attacker", "Distant", 8, 0),
+    near = token("near-attacker", "Near", 0, 0),
+    target = token("defender", "Defender", 1, 0);
+  const attacker = { getActiveTokens: () => [distant, near] },
+    defender = { getActiveTokens: () => [target] };
+  const selected = new Set([distant]);
+  globalThis.game = { settings: { get: () => true }, user: { targets: selected } };
+  globalThis.canvas = { ready: true, scene: {}, grid: { size: 100, distance: 5 } };
+  try {
+    const { adjacentBetween } = await import("../module/apps/map.mjs");
+    assert.equal(adjacentBetween(attacker, defender, { tokenId: near.id }), true);
+    assert.equal(adjacentBetween(attacker, defender, { tokenId: distant.id }), false);
+    assert.equal(game.user.targets, selected);
+    canvas.ready = false;
+    assert.equal(adjacentBetween(attacker, defender), null);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
 test("characters between an attacker and a target stand in the line of fire", async () => {
   const { inLineOfFire, lineCrossesBox } = await import("../module/rules/map.mjs");
   const box = (x, y) => ({ x, y, width: 5, height: 5 });
