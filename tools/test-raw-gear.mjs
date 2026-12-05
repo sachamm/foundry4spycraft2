@@ -883,7 +883,9 @@ test("gear readiness separates unclassified equipment, pending GC approval and C
   const unaffordable = compute([
     { ...item, system: { ...item.system, caliber: 5, possessionSource: "wealth", possessionApproved: true } }
   ]);
-  assert.ok(unaffordable.todo.some(row => row.text.includes("Possessions cannot fund") && row.text.includes("Caliber")));
+  assert.ok(
+    unaffordable.todo.some(row => row.text.includes("Possessions cannot fund") && row.text.includes("Caliber"))
+  );
 });
 
 test("innate attacks, Common Items and managed gear sources do not ask for a second acquisition source", () => {
