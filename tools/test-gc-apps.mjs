@@ -1541,6 +1541,37 @@ test("surprise round dialog flags the winners", async () => {
   assert.deepEqual(fight.flags.spycraft2.surprise.winners, ["opponents"]);
 });
 
+test("Back in conflict setup can return to participants and cancel without creating a conflict", async () => {
+  const before = conflicts.conflictRows();
+  const messageCount = messages.length;
+  answer(
+    { type: "chase", name: "Draft pursuit", predator: "Agents", prey: "Courier" },
+    { back: true, values: { lead: "", p0: "6", q0: "4" } },
+    null
+  );
+  assert.equal(await conflicts.startConflictDialog(), null);
+  assert.deepEqual(conflicts.conflictRows(), before);
+  assert.equal(messages.length, messageCount);
+});
+
+test("Back in conflict setup creates only the final revised conflict", async () => {
+  const before = conflicts.conflictRows().length;
+  answer(
+    { type: "chase", name: "Draft pursuit", predator: "Agents", prey: "Courier" },
+    { back: true, values: { lead: "2", p0: "6", q0: "4" } },
+    { type: "chase", name: "Revised pursuit", predator: "Scouts", prey: "Courier" },
+    { lead: 2, p0: 6, q0: 4 }
+  );
+  const id = await conflicts.startConflictDialog();
+  assert.equal(conflicts.conflictRows().length, before + 1);
+  const row = conflicts.conflictRows().find(row => row.id === id);
+  assert.equal(row.name, "Revised pursuit");
+  assert.equal(row.predator, "Scouts");
+  assert.equal(row.lead, 2);
+  answer({ action: "remove", lead: 2 });
+  await conflicts.manageConflict(id);
+});
+
 test("a Dramatic Conflict runs start to finish through the tracker", async () => {
   answer(
     { type: "chase", name: "Docks", predator: "Agents", prey: "Courier" },

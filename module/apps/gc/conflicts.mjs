@@ -40,7 +40,7 @@ import {
 import { spendFuel } from "../vehicle-play.mjs";
 import { recentResultsHint } from "../opposed-checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
-import { formDialog, raw } from "../dialog-kit.mjs";
+import { formDialog, raw, cancelButton, formValues } from "../dialog-kit.mjs";
 import { strategyChoiceContent, installStrategyChoice, validateStrategyChoice } from "../conflict-choice.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 
@@ -149,8 +149,31 @@ export function conflictRows() {
   }));
 }
 
-export async function startConflictDialog() {
-  requireGC();
+/** Restore a setup page; Back keeps its values without requiring a valid final submission. */
+function setupPage(draft, back = false) {
+  let form;
+  return {
+    buttons: [
+      cancelButton(),
+      ...(back
+        ? [{ action: "back", label: loc`Back`, callback: () => ({ back: true, values: formValues(form) }) }]
+        : [])
+    ],
+    render: (event, app) => {
+      const root = app?.element ?? event?.target;
+      form = root?.querySelector?.("form") ?? (root?.matches?.("form") ? root : null);
+      for (const field of form?.elements ?? []) {
+        if (!Object.hasOwn(draft, field.name)) continue;
+        if (field.type === "checkbox") field.checked = draft[field.name] === true;
+        else field.value = draft[field.name];
+      }
+      const button = root?.querySelector?.('button[data-action="back"]');
+      if (button) button.formNoValidate = true;
+    }
+  };
+}
+
+async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = null) {
   const typeRows = Object.entries(CONFLICT_TYPES).map(([id, type]) => [id, type.name]);
   const first = await ask(
     loc`Start a Dramatic Conflict`,
@@ -165,9 +188,20 @@ export async function startConflictDialog() {
       <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(), "")}</select></label>
       <label>${loc`Maneuvering Room`} <select name="room">${options(roomRows(), "close")}</select></label>
     </fieldset>`,
-    loc`Next`
+    loc`Next`,
+    { dialog: setupPage(firstDraft) }
   );
   if (!first) return null;
+  // Changing a rating source starts a fresh ratings page; names alone do not discard entered ratings.
+  const key = JSON.stringify([
+    first.type,
+    first.predatorActor,
+    first.preyActor,
+    first.predatorOrganization,
+    first.preyOrganization,
+    first.room
+  ]);
+  if (key !== previousKey) secondDraft = {};
   const rules = CONFLICT_TYPES[first.type];
   // A chase reads Acceleration, Turning and top MPH from the vehicles involved (pp.364–365).
   let chase = null,
@@ -222,9 +256,19 @@ export async function startConflictDialog() {
     ${["chase", "manhunt"].includes(first.type) ? `<p class="hint">${loc`Jackrabbit Start and Relentless Pursuit move the starting Lead by 2 after the value above.`}</p>` : ""}
     ${["interrogation", "brainwashing"].includes(first.type) ? `<p class="hint">${loc`Breaking Points and Hold Out move the starting Lead by 1.`}</p>` : ""}
     <p class="hint">${loc`Reference: pp.${rules.pages.join("–")}.`}</p>`,
-    loc`Start the conflict`
+    loc`Start the conflict`,
+    { dialog: setupPage(secondDraft, true) }
   );
   if (!second) return null;
+  if (second.back) return conflictSetup(first, second.values, key);
+  return { first, second, rules, chase };
+}
+
+export async function startConflictDialog() {
+  requireGC();
+  const setup = await conflictSetup();
+  if (!setup) return null;
+  const { first, second, rules, chase } = setup;
   const ratings = side =>
     Object.fromEntries((rules.powerRatings ?? []).map((rating, i) => [rating, Number(second[`${side}${i}`]) || 0]));
   try {
