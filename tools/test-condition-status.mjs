@@ -102,6 +102,65 @@ const combined = {
     flags: { other: { preserve: "source" } },
     duration: { seconds: 600 }
   };
+
+test("overlapping turn callbacks delete a condition source once after its native response arrives", async () => {
+  const actor = makeActor([single]),
+    original = actor.deleteEmbeddedDocuments;
+  let attempts = 0;
+  actor.deleteEmbeddedDocuments = async (...args) => {
+    attempts++;
+    await new Promise(resolve => setImmediate(resolve));
+    for (const id of args[1])
+      if (!actor.effects.some(e => e.id === id)) throw Error(`ActiveEffect "${id}" does not exist!`);
+    return original(...args);
+  };
+  const results = await Promise.all([
+    setConditionStatus(actor, "sickened", false),
+    setConditionStatus(actor, "sickened", false)
+  ]);
+  assert.equal(attempts, 1);
+  assert.deepEqual(
+    results.map(result => result.changed),
+    [true, false]
+  );
+  assert.equal(actor.statuses.has("sickened"), false);
+});
+
+test("opposing condition requests keep their order through delayed creation and deletion", async () => {
+  const actor = makeActor(),
+    create = actor.createEmbeddedDocuments;
+  actor.createEmbeddedDocuments = async (...args) => {
+    await new Promise(resolve => setImmediate(resolve));
+    return create(...args);
+  };
+  await Promise.all([setConditionStatus(actor, "sickened", true), setConditionStatus(actor, "sickened", false)]);
+  assert.equal(actor.statuses.has("sickened"), false);
+  assert.deepEqual(
+    actor.calls.map(call => call[0]),
+    ["create", "delete"]
+  );
+});
+
+test("concurrent removals from one combined effect preserve each other's latest status changes", async () => {
+  const actor = makeActor([combined]),
+    update = actor.updateEmbeddedDocuments;
+  actor.updateEmbeddedDocuments = async (...args) => {
+    await new Promise(resolve => setImmediate(resolve));
+    return update(...args);
+  };
+  await Promise.all([setConditionStatus(actor, "sickened", false), setConditionStatus(actor, "bound", false)]);
+  assert.deepEqual([...actor.statuses], []);
+  assert.deepEqual(actor.effects, []);
+});
+
+test("a failed condition write does not prevent a later request from retrying", async () => {
+  const actor = makeActor([single]);
+  actor.fail = "deleteBefore";
+  await assert.rejects(setConditionStatus(actor, "sickened", false), /delete failed/);
+  actor.fail = null;
+  await setConditionStatus(actor, "sickened", false);
+  assert.equal(actor.statuses.has("sickened"), false);
+});
 test("clearing one condition from a combined effect preserves every other status, duration and unrelated field", async () => {
   const a = makeActor([combined]),
     p = await setConditionStatus(a, "sickened", false);

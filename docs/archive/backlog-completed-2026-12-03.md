@@ -4,6 +4,22 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Concurrent Count condition cleanup (B-493), 2026-12-05
+
+Native instrumentation traced the missing-effect notification to two turn-start
+callbacks deleting the same flat-footed Active Effect before either native
+response arrived. Condition writes now run in order per actor and re-read the
+current sources after the preceding write. The second request sees the condition
+already cleared and performs no duplicate deletion. The same ordering protects
+opposing requests and independent statuses held by one combined effect; a failed
+write does not prevent a later retry. No notification filter was added.
+
+Four regression cases use delayed native-style responses to reproduce duplicate
+removal, opposing create/clear requests, combined-effect removals and retry after
+failure. The original instrumented 1280×720 combat flow now passes without a
+missing-effect notice or page error, including the Drained bonus, End/Cancel,
+Undo and original-expiry checks.
+
 ## Drained timed combat bonuses (B-195), 2026-12-05
 
 The review now includes a running Berserker rage's attribute bonus and an Intense

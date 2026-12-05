@@ -1,6 +1,20 @@
 import { loc } from "../i18n.mjs";
+const conditionWrites = new WeakMap();
+
+/** Hooks can request the same change before a native document response arrives. Read sources in write order. */
+export function setConditionStatus(actor, id, active, options = {}) {
+  const previous = conditionWrites.get(actor) ?? Promise.resolve();
+  const pending = previous.catch(() => {}).then(() => applyConditionStatus(actor, id, active, options));
+  conditionWrites.set(actor, pending);
+  const clear = () => {
+    if (conditionWrites.get(actor) === pending) conditionWrites.delete(actor);
+  };
+  pending.then(clear, clear);
+  return pending;
+}
+
 /** Change one explicitly reviewed condition, preserving independent effect data and item-owned sources. */
-export async function setConditionStatus(
+async function applyConditionStatus(
   actor,
   id,
   active,
