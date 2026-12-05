@@ -48,13 +48,15 @@ function narrowSnapshot(actor) {
   return value;
 }
 async function write(actor, record, title, { undo = true } = {}) {
-  const before = narrowSnapshot(actor);
+  const before = narrowSnapshot(actor),
+    previousLevels = recordOf(actor)?.levels ?? 0;
   try {
     await actor.update({ "flags.spycraft2.==drained": record });
   } catch (error) {
     if (!sameValues(recordOf(actor), record)) throw error;
   }
   if (!sameValues(recordOf(actor), record)) throw Error(loc`Review the Drained receipt before retrying.`);
+  if (previousLevels && !record.levels) await actor.syncGrantedFeats?.();
   if (undo) {
     const entry = undoEntry(actor, before, narrowSnapshot(actor));
     if (entry) await postUndo(title, [entry]);

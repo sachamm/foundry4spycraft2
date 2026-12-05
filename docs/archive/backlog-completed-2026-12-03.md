@@ -28,6 +28,21 @@ forged and unowned acquisition, allowed owned acquire/release, refused cleanup o
 an unowned actor and cleared the owned actor's stale lock; the unowned lock remained
 in place and neither client reported page errors.
 
+## Reviewed advancement while Drained, 2026-12-05
+
+The owning GC can approve Add Level while Drained. Advancement checks and class
+limits use a temporary full-career calculation; the active projection and loss
+history stay in place. Expert entry still uses the active career level and
+prerequisites. Pending recovery, stale approvals and unreviewed retained benefits
+block advancement. After the addition, the new retained build must be reviewed;
+full restoration reconciles grants from the permanent career.
+
+In native Foundry, Cancel kept the three-level career unchanged. Approval added
+Career Level 4, preserved the one-level loss and required retained-benefit review.
+Review completed without changing the old career rows, and full restoration
+returned Level 4. The disposable actor and receipts were removed; no page errors
+were reported.
+
 ## Drained retained-build invalidation, 2026-12-05
 
 Reviewing a changed owned build now discards retained-level views saved against the
@@ -36,7 +51,7 @@ recovery cannot retain a different option that now occupies an old array index.
 An unchanged owned build keeps its other reviewed views. Regression coverage also
 checks that reviewing an imported career gain retains the complete advancement
 record, consumes one original recovery roll and restores the full new career.
-The normal reviewed level-add workflow and held-benefit handling remain open.
+Held-benefit handling remains open.
 
 ## Terminal Situation player funding, 2026-12-05
 
