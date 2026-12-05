@@ -3978,14 +3978,14 @@
             1,
             1
           ],
-          "text": "Deviation 1 square(s), 5 ft."
+          "text": "Deviation 1 square, 5 ft."
         },
         {
           "range": [
             2,
             2
           ],
-          "text": "Deviation 2 square(s), 10 ft."
+          "text": "Deviation 2 squares, 10 ft."
         }
       ],
       "icon": "arrow"
@@ -4003,28 +4003,28 @@
             1,
             1
           ],
-          "text": "Deviation 1 square(s), 5 ft."
+          "text": "Deviation 1 square, 5 ft."
         },
         {
           "range": [
             2,
             2
           ],
-          "text": "Deviation 2 square(s), 10 ft."
+          "text": "Deviation 2 squares, 10 ft."
         },
         {
           "range": [
             3,
             3
           ],
-          "text": "Deviation 3 square(s), 15 ft."
+          "text": "Deviation 3 squares, 15 ft."
         },
         {
           "range": [
             4,
             4
           ],
-          "text": "Deviation 4 square(s), 20 ft."
+          "text": "Deviation 4 squares, 20 ft."
         }
       ],
       "icon": "arrow"
@@ -4042,42 +4042,42 @@
             1,
             1
           ],
-          "text": "Deviation 1 square(s), 5 ft."
+          "text": "Deviation 1 square, 5 ft."
         },
         {
           "range": [
             2,
             2
           ],
-          "text": "Deviation 2 square(s), 10 ft."
+          "text": "Deviation 2 squares, 10 ft."
         },
         {
           "range": [
             3,
             3
           ],
-          "text": "Deviation 3 square(s), 15 ft."
+          "text": "Deviation 3 squares, 15 ft."
         },
         {
           "range": [
             4,
             4
           ],
-          "text": "Deviation 4 square(s), 20 ft."
+          "text": "Deviation 4 squares, 20 ft."
         },
         {
           "range": [
             5,
             5
           ],
-          "text": "Deviation 5 square(s), 25 ft."
+          "text": "Deviation 5 squares, 25 ft."
         },
         {
           "range": [
             6,
             6
           ],
-          "text": "Deviation 6 square(s), 30 ft."
+          "text": "Deviation 6 squares, 30 ft."
         }
       ],
       "icon": "arrow"
@@ -4095,56 +4095,56 @@
             1,
             1
           ],
-          "text": "Deviation 1 square(s), 5 ft."
+          "text": "Deviation 1 square, 5 ft."
         },
         {
           "range": [
             2,
             2
           ],
-          "text": "Deviation 2 square(s), 10 ft."
+          "text": "Deviation 2 squares, 10 ft."
         },
         {
           "range": [
             3,
             3
           ],
-          "text": "Deviation 3 square(s), 15 ft."
+          "text": "Deviation 3 squares, 15 ft."
         },
         {
           "range": [
             4,
             4
           ],
-          "text": "Deviation 4 square(s), 20 ft."
+          "text": "Deviation 4 squares, 20 ft."
         },
         {
           "range": [
             5,
             5
           ],
-          "text": "Deviation 5 square(s), 25 ft."
+          "text": "Deviation 5 squares, 25 ft."
         },
         {
           "range": [
             6,
             6
           ],
-          "text": "Deviation 6 square(s), 30 ft."
+          "text": "Deviation 6 squares, 30 ft."
         },
         {
           "range": [
             7,
             7
           ],
-          "text": "Deviation 7 square(s), 35 ft."
+          "text": "Deviation 7 squares, 35 ft."
         },
         {
           "range": [
             8,
             8
           ],
-          "text": "Deviation 8 square(s), 40 ft."
+          "text": "Deviation 8 squares, 40 ft."
         }
       ],
       "icon": "arrow"
@@ -4162,70 +4162,70 @@
             1,
             1
           ],
-          "text": "Deviation 1 square(s), 5 ft."
+          "text": "Deviation 1 square, 5 ft."
         },
         {
           "range": [
             2,
             2
           ],
-          "text": "Deviation 2 square(s), 10 ft."
+          "text": "Deviation 2 squares, 10 ft."
         },
         {
           "range": [
             3,
             3
           ],
-          "text": "Deviation 3 square(s), 15 ft."
+          "text": "Deviation 3 squares, 15 ft."
         },
         {
           "range": [
             4,
             4
           ],
-          "text": "Deviation 4 square(s), 20 ft."
+          "text": "Deviation 4 squares, 20 ft."
         },
         {
           "range": [
             5,
             5
           ],
-          "text": "Deviation 5 square(s), 25 ft."
+          "text": "Deviation 5 squares, 25 ft."
         },
         {
           "range": [
             6,
             6
           ],
-          "text": "Deviation 6 square(s), 30 ft."
+          "text": "Deviation 6 squares, 30 ft."
         },
         {
           "range": [
             7,
             7
           ],
-          "text": "Deviation 7 square(s), 35 ft."
+          "text": "Deviation 7 squares, 35 ft."
         },
         {
           "range": [
             8,
             8
           ],
-          "text": "Deviation 8 square(s), 40 ft."
+          "text": "Deviation 8 squares, 40 ft."
         },
         {
           "range": [
             9,
             9
           ],
-          "text": "Deviation 9 square(s), 45 ft."
+          "text": "Deviation 9 squares, 45 ft."
         },
         {
           "range": [
             10,
             10
           ],
-          "text": "Deviation 10 square(s), 50 ft."
+          "text": "Deviation 10 squares, 50 ft."
         }
       ],
       "icon": "arrow"

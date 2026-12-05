@@ -37,7 +37,7 @@ import {
 import { recentResults, recentResultsHint } from "./opposed-checks.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { grappleCardFacts } from "../rules/grapple-check.mjs";
 import { withUndo } from "./undo.mjs";
 import { measureAttack, measureInto } from "./map.mjs";
@@ -627,7 +627,7 @@ export async function countFireActionHits(message) {
         : autofireHits(total, defense, action.volleys, { perPoints: supreme ? 3 : 4 });
   return post(fromUuidSync(check.actorUuid), [
     hits
-      ? loc`${action.action === "autofire" ? loc`Autofire` : loc`Burst`}: result ${total} against Defense ${defense} — ${hits} shot(s) hit. Roll damage once for each; a critical hit sends only the first to wounds.`
+      ? loc`${action.action === "autofire" ? loc`Autofire` : loc`Burst`}: result ${total} against Defense ${defense} — ${hits} ${countNoun(hits, loc`shot`, loc`shots`)} hit. Roll damage once for each; a critical hit sends only the first to wounds.`
       : loc`${action.action === "autofire" ? loc`Autofire` : loc`Burst`}: result ${total} against Defense ${defense} — a miss.`
   ]);
 }
@@ -794,7 +794,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
     const picked = await systemDialog.input({
       position: { width: 520, height: 600 },
       window: {
-        title: loc`${winner?.name ?? loc`The opponent`}: ${outcome.benefits} grapple benefit(s)`
+        title: loc`${winner?.name ?? loc`The opponent`}: ${outcome.benefits} ${countNoun(outcome.benefits, loc`grapple benefit`, loc`grapple benefits`)}`
       },
       rejectClose: false,
       ok: { label: loc`Take` },
@@ -1019,7 +1019,7 @@ export async function settleGrapple(actor, options = {}) {
         : loc`Opening Size difference: ${openingContext.difference}; the GC confirmed unrecorded Sizes and adjacency.`
       : "",
     openingContext
-      ? loc`This target has ${openingContext.grapplers} grappler(s), including this character, against a Size-based limit of ${openingContext.limit}.`
+      ? loc`This target has ${openingContext.grapplers} ${countNoun(openingContext.grapplers, loc`grappler`, loc`grapplers`)}, including this character, against a Size-based limit of ${openingContext.limit}.`
       : "",
     openingContext?.secondOpponent
       ? loc`Second-opponent benefit: the current opponent was held, not pinned, and the opposed Athletics result includes the −4 penalty.`

@@ -1,4 +1,4 @@
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
 import { coverRequestPending, coveredAttackOutcome } from "../rules/cover-interception.mjs";
@@ -259,7 +259,7 @@ export function renderCheckGuidance(message, check, html, user, { closedTarget }
       payment.textContent =
         check.criticalActivation.cost === 1
           ? loc`${check.criticalActivation.payerName} paid 1 action die.`
-          : loc`${check.criticalActivation.payerName} paid ${check.criticalActivation.cost} action dice.`;
+          : loc`${check.criticalActivation.payerName} paid ${check.criticalActivation.cost} ${countNoun(check.criticalActivation.cost, loc`action die`, loc`action dice`)}.`;
       box.append(payment);
     }
   }

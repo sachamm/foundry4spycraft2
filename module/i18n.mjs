@@ -87,3 +87,6 @@ export function loc(strings, ...values) {
   for (let i = 1; i < strings.length; i++) text += String(values[i - 1]) + strings[i];
   return text;
 }
+
+/** Choose between already translated singular and plural nouns in a counted label. */
+export const countNoun = (count, one, many) => (Number(count) === 1 ? one : many);

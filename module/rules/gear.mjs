@@ -51,7 +51,7 @@ import {
 import { specialistApplies } from "./weapon-specialist.mjs";
 import "./combat-actions.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { breakdownRows } from "./bonus-breakdown.mjs";
 import { possessionUnavailable, weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
 export { possessionUnavailable, weaponGrip, weaponUnavailable };
@@ -1016,7 +1016,7 @@ export function possessionBudget(items, allowance = "", system = {}) {
     unfunded += need;
     if (need)
       warnings.push(
-        loc`${item.name}: ${need} Caliber-${caliber} Possessions pick(s) exceed the available Wealth allowance.`
+        loc`${item.name}: ${need} Caliber ${["—", "I", "II", "III", "IV", "V"][caliber]} ${countNoun(need, loc`Possessions pick`, loc`Possessions picks`)} over the available Wealth allowance.`
       );
     if ((item.system.quantity ?? 1) > (item.system.bundleSize ?? 1) * count)
       warnings.push(loc`${item.name}: quantity exceeds its paid Possessions bundles.`);

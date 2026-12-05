@@ -81,7 +81,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
 import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { refuse } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
@@ -1658,7 +1658,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
   if (save.typedDamageType === "electrical") await applyElectricalOutcome(actor, message, { undo: false });
   return postDamageReport(actor, [
     time
-      ? loc`${esc(actor.name)} fails the save and is unconscious for ${time.count} ${time.unit}(s). The game clock ends it.`
+      ? loc`${esc(actor.name)} fails the save and is unconscious for ${time.count} ${countNoun(time.count, time.unit, time.unit + "s")}. The game clock ends it.`
       : loc`${esc(actor.name)} fails the save and is unconscious; the GC sets how long.`,
     unconscious
   ]);
@@ -2025,7 +2025,7 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`}</p><p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} automatic failed save(s) on top of the ordinary Damage save.`}</p><p>${loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.`}</p>`,
+      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`}</p><p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} ${countNoun(criticalDice, loc`automatic failed save`, loc`automatic failed saves`)} on top of the ordinary Damage save.`}</p><p>${loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.`}</p>`,
       yes: { label: loc`Keep critical (GC override)` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false
@@ -2560,7 +2560,9 @@ export async function applyBlast(message, options = {}) {
       input = { ...input, containedBonus: kept.bonus };
     else {
       const bonus = await new Roll(`${cutOff * 2}d6`).evaluate();
-      await bonus.toMessage({ flavor: loc`Contained blast: ${cutOff} increment(s) cut off (p.343)` });
+      await bonus.toMessage({
+        flavor: loc`Contained blast: ${cutOff} ${countNoun(cutOff, loc`increment`, loc`increments`)} cut off (p.343)`
+      });
       if (!(await markCard(message, "containedBlast", { increments: cutOff, bonus: bonus.total }, { quiet: true })))
         return refuse(loc`The contained blast's extra damage could not be kept on the card. Try again.`);
       input = { ...input, containedBonus: bonus.total };
@@ -2640,7 +2642,10 @@ export async function applyDamageBatch(message, inputs) {
   outcomes.push(...settled.outcomes);
   if (relayed.length) {
     try {
-      if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${relayed.length} target(s).`);
+      if (gcAvailable())
+        ui.notifications.info(
+          loc`Sent to the GC: damage to ${relayed.length} ${countNoun(relayed.length, loc`target`, loc`targets`)}.`
+        );
       const answer = await askGC("applyDamageMany", { messageId: message.id, inputs: relayed });
       done.push(...(answer?.done ?? []));
       missed.push(...(answer?.missed ?? []));

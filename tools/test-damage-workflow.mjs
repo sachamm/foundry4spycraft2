@@ -3046,7 +3046,7 @@ test("opening crowd overflow and unearned benefits refuse before any grapple con
   assert.equal(foe.statuses.size, 0);
   const result = await settleGrapple(grappler, { ...input, otherGrapplers: 1 });
   assert.equal(result.winner, "actor");
-  assert.match(posted.at(-1).content, /2 grappler\(s\).*limit of 2/);
+  assert.match(posted.at(-1).content, /2 grapplers.*limit of 2/);
 });
 
 test("Throw's benefit report adds at least one extra damage even when Strength is negative", async () => {

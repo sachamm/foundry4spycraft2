@@ -7,7 +7,7 @@
  */
 import { ammunitionConfiguration } from "./ammunition.mjs";
 import { campaignRules } from "./campaign-rules.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 /** Bottomless Clip uses the printed stockpile, without changing its saved supply. */
 export const unlimitedAmmunition = (weapon, effects = {}) =>
@@ -45,7 +45,9 @@ export function spendShotsPlan(state, shots) {
   if (!state?.tracked) return null;
   if (!whole(shots) || shots < 1) throw new Error(loc`Enter the shots fired as a whole number, 1 or more.`);
   if (shots > state.loaded)
-    throw new Error(loc`The weapon holds ${state.loaded} shot(s) and this takes ${shots}. Reload first.`);
+    throw new Error(
+      loc`The weapon holds ${state.loaded} ${countNoun(state.loaded, loc`shot`, loc`shots`)} and this takes ${shots}. Reload first.`
+    );
   return { shotsLoaded: state.loaded - shots, shotsSpare: state.spare, shots };
 }
 

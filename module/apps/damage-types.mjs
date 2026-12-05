@@ -56,7 +56,7 @@ import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 import { evasionSaveContext, reflexDamagePlan } from "../rules/save-avoidance.mjs";
 import { damageResistanceSource, damageResistancePlan, subdualTypeSource } from "../rules/resistances.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { recordFallingLanding } from "./falling-dispatch.mjs";
 export const sufferFall = (actor, input = {}) =>
   recordFallingLanding(actor, { ...input, distanceFeet: input.distanceFeet ?? input.feet });
@@ -122,7 +122,9 @@ const options = rows => rows.map(([value, label]) => `<option value="${esc(value
 async function condition(actor, id, rounds, label) {
   try {
     await setConditionStatus(actor, id, true, { label });
-    return rounds ? loc`${label} for ${rounds} round(s); end it when the time is up.` : loc`${label}.`;
+    return rounds
+      ? loc`${label} for ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}; end it when the time is up.`
+      : loc`${label}.`;
   } catch (error) {
     return loc`${label} could not be applied (${esc(error.message)}); apply it by hand.`;
   }
@@ -673,7 +675,7 @@ async function sufferSurroundings(actor, type, { amount, source, temperature, me
     interval = exposureInterval(type, Number(temperature), medium ?? "air");
     lines.push(
       interval
-        ? loc`At this temperature it strikes again every ${interval >= 3600 ? loc`${interval / 3600} hour(s)` : interval >= 60 ? loc`${interval / 60} minute(s)` : loc`round`}. While not fatigued, a Survival (Wis) check (DC 20) doubles the time once per increment.`
+        ? loc`At this temperature it strikes again every ${interval >= 3600 ? loc`${interval / 3600} ${countNoun(interval / 3600, loc`hour`, loc`hours`)}` : interval >= 60 ? loc`${interval / 60} ${countNoun(interval / 60, loc`minute`, loc`minutes`)}` : loc`round`}. While not fatigued, a Survival (Wis) check (DC 20) doubles the time once per increment.`
         : loc`This temperature deals no ${DAMAGE_TYPE_LABELS[type]} damage.`
     );
   }
@@ -943,7 +945,7 @@ async function exposureFailedSaveWork(actor) {
     if (failure.unconsciousMinutes !== null) {
       lines.push(await condition(actor, "unconscious", 0, loc`Unconscious`));
       lines.push(
-        loc`Instead of reeling, the character is unconscious for ${failure.unconsciousMinutes} minute(s) (p.335).`
+        loc`Instead of reeling, the character is unconscious for ${failure.unconsciousMinutes} ${countNoun(failure.unconsciousMinutes, loc`minute`, loc`minutes`)} (p.335).`
       );
     } else if (failure.countLoss) {
       lines.push(loc`Initiative Count −${failure.countLoss}; record it as a fluid initiative event (Electrical).`);
@@ -1242,7 +1244,7 @@ const resolvers = {
       if (entry.duration) {
         const time = await rollTotal(entry.duration);
         rolls.push(time.roll);
-        lines.push(loc`For ${time.total} ${entry.unit}(s).`);
+        lines.push(loc`For ${time.total} ${countNoun(time.total, entry.unit, entry.unit + "s")}.`);
       }
     }
     lines.push(...failure.notes);

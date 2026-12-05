@@ -1,7 +1,7 @@
 import { TABLES } from "./tables.mjs";
 import { stepLookup } from "./formula.mjs";
 import { NPC_RULES } from "./npc-tables.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { organizationNpcCaps } from "./npc-organization.mjs";
 import { campaignGearCaliber } from "./campaign-rules.mjs";
 export { NPC_RULES };
@@ -198,7 +198,8 @@ export function computeNpcProfile(profile, type = "standard", threatLevel = 1, a
     let max = q.max ?? (q.repeatable ? Infinity : 1);
     if (q.id === "feat") max = ids.has("mastermind") ? 15 : ids.has("henchman") || ids.has("foil") ? 10 : 5;
     if (q.id === "class-ability") max = type === "special" ? 10 : 5;
-    if (count > max) warnings.push(loc`${q.name}: maximum ${max} application(s).`);
+    if (count > max)
+      warnings.push(loc`${q.name}: maximum ${max} ${countNoun(max, loc`application`, loc`applications`)}.`);
     if (q.id === "flight" && (entry.units ?? 1) > 5) warnings.push(loc`Flight is limited to 100 ft.`);
     if (q.mode === "linked")
       manual.push(

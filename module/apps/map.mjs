@@ -22,7 +22,7 @@ import {
 } from "../rules/map.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -587,7 +587,7 @@ export async function blastOnMap(message) {
       `<ul>${caught
         .map(
           row =>
-            `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} increment(s) out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
+            `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
         )
         .join("")}</ul>`,
       loc`The map marks intervening walls. Confirm the shape, straight paths and all character or scenery cover when applying damage. A path through cover needs that cover's failed Damage save (p.343).`

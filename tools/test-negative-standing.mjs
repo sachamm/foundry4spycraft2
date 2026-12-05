@@ -84,7 +84,7 @@ test("the sheet shows the burned state and flags mission gear still held", async
   computeAgent(burned, [cls, car], cfg);
   assert.equal(burned.standingStatus.burned, true);
   assert.ok(burned.warnings.some(w => /^Burned \(p\.440\)/.test(w)));
-  assert.ok(burned.warnings.some(w => /1 mission gear pick\(s\) are still on this sheet/.test(w)));
+  assert.ok(burned.warnings.some(w => /1 mission gear pick is still on this sheet/.test(w)));
   const fine = build(3);
   computeAgent(fine, [cls, car], cfg);
   assert.equal(fine.standingStatus.burned, false);

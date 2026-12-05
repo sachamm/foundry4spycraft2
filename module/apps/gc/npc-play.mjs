@@ -29,7 +29,7 @@ import { dispositionSkillContext, dispositionTargetContent } from "../target-ski
 import { dispositionSkillPlan } from "../../rules/disposition-skills.mjs";
 import { GC_DATA } from "../../rules/gc-tables.mjs";
 import { sceneEpoch, getMission, teamActors } from "./state.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { readSetting } from "../../settings.mjs";
 import { campaignRules, campaignSkillPlan, omniPenalty } from "../../rules/campaign-rules.mjs";
 import { skillConditionCheckPenalty } from "../../rules/skill-conditions.mjs";
@@ -459,7 +459,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           : loc`${skill.name} (${ability.toUpperCase()})`) +
         (namedCheck ? ` / ${esc(namedCheck.name)}` : "") +
         (action.restraint.escape || action.restraint.grapple
-          ? ` — ${action.restraint.timeLocked ? 2 : 1} ${loc`full action(s)`}`
+          ? ` — ${action.restraint.timeLocked ? 2 : 1} ${countNoun(action.restraint.timeLocked ? 2 : 1, loc`full action`, loc`full actions`)}`
           : "") +
         (input.secret && disposition.evidence ? `<br><small>${esc(disposition.notes.join(" "))}</small>` : "") +
         (input.secret && (quality.rows.length || quality.errorIncrease)

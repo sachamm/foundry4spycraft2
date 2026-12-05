@@ -8075,7 +8075,7 @@
    "sourceName": "Charge, breaching",
    "sourceTable": "Table 4.54: Explosive charge and mine picks (descriptions: See page 312)",
    "year": "1980",
-   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit(s); listed weight and damage are per unit. Additional upgrades: 0. Complexity: 22/+1. First year: 1980. Street value: R$75. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit; listed weight and damage are per unit. Additional upgrades: 0. Complexity: 22/+1. First year: 1980. Street value: R$75. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 418,
@@ -8098,7 +8098,7 @@
    "sourceName": "Mine, anti-personnel (×2)",
    "sourceTable": "Table 4.54: Explosive charge and mine picks (descriptions: See page 312)",
    "year": "1930",
-   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 2 unit(s); listed weight and damage are per unit. Additional upgrades: 0. Complexity: 20/+1. First year: 1930. Street value: R$10. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 2 units; listed weight and damage are per unit. Additional upgrades: 0. Complexity: 20/+1. First year: 1930. Street value: R$10. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 419,
@@ -8121,7 +8121,7 @@
    "sourceName": "Mine, anti-tank",
    "sourceTable": "Table 4.54: Explosive charge and mine picks (descriptions: See page 312)",
    "year": "1930",
-   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit(s); listed weight and damage are per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1930. Street value: R$400. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit; listed weight and damage are per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1930. Street value: R$400. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 420,
@@ -8144,7 +8144,7 @@
    "sourceName": "Mine, Bouncing Betty",
    "sourceTable": "Table 4.54: Explosive charge and mine picks (descriptions: See page 312)",
    "year": "1940",
-   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit(s); listed weight and damage are per unit. Additional upgrades: 0. Complexity: 22/+1. First year: 1940. Street value: R$120. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit; listed weight and damage are per unit. Additional upgrades: 0. Complexity: 22/+1. First year: 1940. Street value: R$120. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 421,
@@ -8167,7 +8167,7 @@
    "sourceName": "Mine, directional",
    "sourceTable": "Table 4.54: Explosive charge and mine picks (descriptions: See page 312)",
    "year": "1940",
-   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit(s); listed weight and damage are per unit. Additional upgrades: 0. Complexity: 20/+1. First year: 1940. Street value: R$120. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit; listed weight and damage are per unit. Additional upgrades: 0. Complexity: 20/+1. First year: 1940. Street value: R$120. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 422,
@@ -8190,7 +8190,7 @@
    "sourceName": "Charge, satchel",
    "sourceTable": "Table 4.54: Explosive charge and mine picks (descriptions: See page 312)",
    "year": "1930",
-   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit(s); listed weight and damage are per unit. Additional upgrades: 0. Complexity: 15/+0. First year: 1930. Street value: R$850. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.54, p.268. One weapon pick supplies 1 unit; listed weight and damage are per unit. Additional upgrades: 0. Complexity: 15/+0. First year: 1930. Street value: R$850. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 423,
@@ -8213,7 +8213,7 @@
    "sourceName": "ANFO, 50 lbs. (×2)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1950",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1950. Street value: $30. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1950. Street value: $30. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 424,
@@ -8236,7 +8236,7 @@
    "sourceName": "Black powder, 1 lb. (×3)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "900",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 3 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 900. Street value: $20. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 3 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 900. Street value: $20. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 425,
@@ -8259,7 +8259,7 @@
    "sourceName": "Dynamite, 1 stick (×4)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1867",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 4 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 15/+0. First year: 1867. Street value: $2. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 4 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 15/+0. First year: 1867. Street value: $2. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 426,
@@ -8282,7 +8282,7 @@
    "sourceName": "Dynamite (expired), 1 stick (×4)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1868",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 4 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: —. First year: 1868. Street value: —. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 4 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: —. First year: 1868. Street value: —. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 427,
@@ -8305,7 +8305,7 @@
    "sourceName": "Nitroglycerine, 1/4 lb. (×3)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1846",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 3 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 1846. Street value: R$50. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 3 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 1846. Street value: R$50. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 428,
@@ -8328,7 +8328,7 @@
    "sourceName": "Plastic explosive, 1/4 lb. (×2)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1930",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1930. Street value: R$10. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1930. Street value: R$10. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 429,
@@ -8351,7 +8351,7 @@
    "sourceName": "Plastic explosive, 1-ft. strip (×2)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1940",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1940. Street value: R$1,000. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1940. Street value: R$1,000. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 430,
@@ -8374,7 +8374,7 @@
    "sourceName": "Thermite, 1 lb. (×4)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1920",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 4 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1920. Street value: R$240. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 4 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1920. Street value: R$240. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 431,
@@ -8397,7 +8397,7 @@
    "sourceName": "TNT, 1/4 lb. (×2)",
    "sourceTable": "Table 4.55: Raw explosive picks (descriptions: See page 312)",
    "year": "1860",
-   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 unit(s); listed weight and damage are per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1860. Street value: $10. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.55, p.269. One weapon pick supplies 2 units; listed weight and damage are per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1860. Street value: $10. Damage marked * is explosive (p.336). Thermite’s AP 24 belongs to damage, not its error range. Weapon Basics (p.299): Explosives proficiency, INT attack attribute, untrained penalty −8, weapon Damage save +2. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 432,
@@ -8420,7 +8420,7 @@
    "sourceName": "Watervliet Arsenal M224 60mm",
    "sourceTable": "Table 4.56: Mortar picks (descriptions: See page 315)",
    "year": "1980",
-   "rulesNote": "Printed table 4.56, p.269. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 2. Complexity: 12/+0. First year: 1980. Street value: R$11,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Assembly/disassembly each requires 6 half actions; cannot fire while disassembled (p.315).",
+   "rulesNote": "Printed table 4.56, p.269. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 2. Complexity: 12/+0. First year: 1980. Street value: R$11,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Assembly/disassembly each requires 6 half actions; cannot fire while disassembled (p.315).",
    "ammoChamber": "60mm",
    "assemblyHalfActions": 6
   },
@@ -8445,7 +8445,7 @@
    "sourceName": "Royal Ordnance L-16A2 81mm",
    "sourceTable": "Table 4.56: Mortar picks (descriptions: See page 315)",
    "year": "1984",
-   "rulesNote": "Printed table 4.56, p.269. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 2. Complexity: 12/+0. First year: 1984. Street value: R$25,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Assembly/disassembly each requires 10 half actions; cannot fire while disassembled (p.315).",
+   "rulesNote": "Printed table 4.56, p.269. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 2. Complexity: 12/+0. First year: 1984. Street value: R$25,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Assembly/disassembly each requires 10 half actions; cannot fire while disassembled (p.315).",
    "ammoChamber": "81mm",
    "assemblyHalfActions": 10
   },
@@ -8470,7 +8470,7 @@
    "sourceName": "Soltam Commando 60mm",
    "sourceTable": "Table 4.56: Mortar picks (descriptions: See page 315)",
    "year": "1990",
-   "rulesNote": "Printed table 4.56, p.269. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 2. Complexity: 15/+0. First year: 1990. Street value: R$18,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299).",
+   "rulesNote": "Printed table 4.56, p.269. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 2. Complexity: 15/+0. First year: 1990. Street value: R$18,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299).",
    "ammoChamber": "60mm"
   },
   {
@@ -8494,7 +8494,7 @@
    "sourceName": "CTS TL-1 37mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "2000",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 2. Complexity: 22/+1. First year: 2000. Street value: R$475. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 2. Complexity: 22/+1. First year: 2000. Street value: R$475. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "",
    "ammoChamber": "37mm"
   },
@@ -8519,7 +8519,7 @@
    "sourceName": "CTS TL-8 37mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "2000",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 25/+1. First year: 2000. Street value: R$1,600. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 25/+1. First year: 2000. Street value: R$1,600. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "",
    "ammoChamber": "37mm"
   },
@@ -8544,7 +8544,7 @@
    "sourceName": "RSA BS-1",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1979",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 1979. Street value: R$400. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). May fire only when attached to a rifle underbarrel location. Attached rifle recoil decreases by launcher weight rounded up. Each additional grenade weighs 0.4 lbs. and costs one upgrade or R$80. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 1979. Street value: R$400. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). May fire only when attached to a rifle underbarrel location. Attached rifle recoil decreases by launcher weight rounded up. Each additional grenade weighs 0.4 lbs. and costs one upgrade or R$80. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "underbarrel",
    "ammoChamber": "BS-1"
   },
@@ -8569,7 +8569,7 @@
    "sourceName": "RSA GP-25 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1986",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1986. Street value: R$3,500. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). May fire only when attached to a rifle underbarrel location. Attached rifle recoil decreases by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1986. Street value: R$3,500. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). May fire only when attached to a rifle underbarrel location. Attached rifle recoil decreases by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "underbarrel",
    "ammoChamber": "40mm"
   },
@@ -8594,7 +8594,7 @@
    "sourceName": "Colt M203 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1968",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 1968. Street value: R$600. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). May fire only when attached to a rifle underbarrel location. Attached rifle recoil decreases by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 1968. Street value: R$600. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). May fire only when attached to a rifle underbarrel location. Attached rifle recoil decreases by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "underbarrel",
    "ammoChamber": "40mm"
   },
@@ -8619,7 +8619,7 @@
    "sourceName": "Colt M203PI 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1984",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 25/+1. First year: 1984. Street value: R$900. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Standalone and underbarrel versions exist; the underbarrel version requires attachment to a rifle and reduces rifle recoil by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 25/+1. First year: 1984. Street value: R$900. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Standalone and underbarrel versions exist; the underbarrel version requires attachment to a rifle and reduces rifle recoil by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "optionalUnderbarrel",
    "ammoChamber": "40mm"
   },
@@ -8644,7 +8644,7 @@
    "sourceName": "Colt M79 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1961",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 1961. Street value: R$400. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 1961. Street value: R$400. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "",
    "ammoChamber": "40mm"
   },
@@ -8669,7 +8669,7 @@
    "sourceName": "H&K AG36 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1995",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 25/+1. First year: 1995. Street value: R$2,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Standalone and underbarrel versions exist; the underbarrel version requires attachment to a rifle and reduces rifle recoil by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 25/+1. First year: 1995. Street value: R$2,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Standalone and underbarrel versions exist; the underbarrel version requires attachment to a rifle and reduces rifle recoil by launcher weight rounded up. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "optionalUnderbarrel",
    "ammoChamber": "40mm"
   },
@@ -8694,7 +8694,7 @@
    "sourceName": "Hawk MM-1 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1979",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1979. Street value: R$4,500. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1979. Street value: R$4,500. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "",
    "ammoChamber": "40mm"
   },
@@ -8719,7 +8719,7 @@
    "sourceName": "Milkor MGL Mk. 1 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1983",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1983. Street value: R$4,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1983. Street value: R$4,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "mountRequirement": "",
    "ammoChamber": "40mm"
   },
@@ -8744,7 +8744,7 @@
    "sourceName": "RSA AGS-17 30mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1975",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1975. Street value: R$10,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Requires its integral tripod or attachment to a vehicle. Single-Shot/Burst/Full Auto permitted; Autofire/Strafe volleys use one shot each instead of three. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1975. Street value: R$10,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Requires its integral tripod or attachment to a vehicle. Single-Shot/Burst/Full Auto permitted; Autofire/Strafe volleys use one shot each instead of three. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "fireModes": [
     "single",
     "burst",
@@ -8774,7 +8774,7 @@
    "sourceName": "Saco Mk. 19 40mm",
    "sourceTable": "Table 4.57: Grenade launcher picks (descriptions: See page 314)",
    "year": "1983",
-   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1983. Street value: R$14,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Requires its integral tripod or attachment to a vehicle. Single-Shot/Burst/Full Auto permitted; Autofire/Strafe volleys use one shot each instead of three. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.57, p.270. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 27/+1. First year: 1983. Street value: R$14,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Weapon Basics p.299: direct fire uses Tactical/DEX (untrained −6); out-of-sight indirect fire uses Indirect/INT (untrained −10). Requires its integral tripod or attachment to a vehicle. Single-Shot/Burst/Full Auto permitted; Autofire/Strafe volleys use one shot each instead of three. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "fireModes": [
     "single",
     "burst",
@@ -8804,7 +8804,7 @@
    "sourceName": "Euromissile Milan",
    "sourceTable": "Table 4.58: Missile launcher picks (descriptions: See page 314)",
    "year": "1972",
-   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1972. Street value: R$90,000. Listed weight is the launcher; each missile weighs 14.8 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1972. Street value: R$90,000. Listed weight is the launcher; each missile weighs 14.8 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 448,
@@ -8827,7 +8827,7 @@
    "sourceName": "Raytheon FIM-92",
    "sourceTable": "Table 4.58: Missile launcher picks (descriptions: See page 314)",
    "year": "1982",
-   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1982. Street value: R$38,000. Listed weight is the launcher; each missile weighs 23 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1982. Street value: R$38,000. Listed weight is the launcher; each missile weighs 23 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 449,
@@ -8850,7 +8850,7 @@
    "sourceName": "Raytheon Javelin",
    "sourceTable": "Table 4.58: Missile launcher picks (descriptions: See page 314)",
    "year": "1992",
-   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1992. Street value: R$100,000. Listed weight is the launcher; each missile weighs 25.1 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1992. Street value: R$100,000. Listed weight is the launcher; each missile weighs 25.1 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 450,
@@ -8873,7 +8873,7 @@
    "sourceName": "RSA SA-7",
    "sourceTable": "Table 4.58: Missile launcher picks (descriptions: See page 314)",
    "year": "1972",
-   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1972. Street value: R$25,000. Listed weight is the launcher; each missile weighs 22 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.58, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 0. Complexity: 25/+1. First year: 1972. Street value: R$25,000. Listed weight is the launcher; each missile weighs 22 lbs. Additional missile stockpiles cost two upgrades. Guided weapons target only vehicles/structures (p.299). Single-Shot only; no ability or effect can increase its fire modes (p.299). Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 451,
@@ -8896,7 +8896,7 @@
    "sourceName": "Blacker PIAT",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1943",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1943. Street value: R$5,000. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 17/+0. First year: 1943. Street value: R$5,000. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 452,
@@ -8919,7 +8919,7 @@
    "sourceName": "Talley M72 LAW",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1963",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 1963. Street value: R$1,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 units; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 1963. Street value: R$1,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 453,
@@ -8942,7 +8942,7 @@
    "sourceName": "Bofors AT4 HE",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1988",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1988. Street value: R$1,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 units; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1988. Street value: R$1,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 454,
@@ -8965,7 +8965,7 @@
    "sourceName": "Bofors AT4 HEAT",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1988",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1988. Street value: R$1,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 units; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 20/+1. First year: 1988. Street value: R$1,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 455,
@@ -8988,7 +8988,7 @@
    "sourceName": "Bofors AT4 CS HE",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "2001",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 2001. Street value: R$3,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 units; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 2001. Street value: R$3,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 456,
@@ -9011,7 +9011,7 @@
    "sourceName": "Bofors AT4 CS HEAT",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "2001",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 2001. Street value: R$3,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 2 units; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 22/+1. First year: 2001. Street value: R$3,500. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   },
   {
    "num": 457,
@@ -9034,7 +9034,7 @@
    "sourceName": "Bofors Carl Gustav",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1964",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 2. Complexity: 20/+1. First year: 1964. Street value: R$5,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 2. Complexity: 20/+1. First year: 1964. Street value: R$5,000. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "ammoChamber": "Carl Gustav"
   },
   {
@@ -9058,7 +9058,7 @@
    "sourceName": "RSA RPG-7",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1962",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 1962. Street value: R$750. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 12/+0. First year: 1962. Street value: R$750. Damage and threat range depend on selected ammunition (Table 4.62, p.274); no default damage is assigned. Includes one stockpile of a first-stockpile ammunition type (∆, Table 4.62). Additional stockpiles cost the listed upgrades; initial conversion costs desired upgrades minus one. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions.",
    "ammoChamber": "RPG-7"
   },
   {
@@ -9082,7 +9082,7 @@
    "sourceName": "U.S. Arsenal M9A1 rocket launcher",
    "sourceTable": "Table 4.59: Rocket launcher picks (descriptions: See page 315)",
    "year": "1943",
-   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit(s); listed weapon weight is per unit. Additional upgrades: 1. Complexity: 15/+0. First year: 1943. Street value: R$5,000. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
+   "rulesNote": "Printed table 4.59, p.271. One weapon pick supplies 1 unit; listed weapon weight is per unit. Additional upgrades: 1. Complexity: 15/+0. First year: 1943. Street value: R$5,000. Single-Shot only; no ability or effect can increase its fire modes (p.299). Footnoted reusable launchers list launcher-only weight; each separate rocket weighs 3 lbs. Ordinary weapon upgrades do not apply to this category (p.315); use its specific ammunition/detonator rules and any explicit exceptions."
   }
  ],
  "armor": [

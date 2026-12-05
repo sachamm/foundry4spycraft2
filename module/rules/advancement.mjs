@@ -1,4 +1,4 @@
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { campaignXP } from "./campaign-creation.mjs";
 import { ownedCrossroadsTitle } from "./crossroads-xp.mjs";
 
@@ -56,7 +56,7 @@ export function advancementPlan(
   if (![1, 2].includes(limit)) return fail(loc`Review the campaign's between-mission level limit.`);
   if (next > baseline + limit)
     return fail(
-      loc`Only ${limit} career level(s) may be gained between these missions. Keep excess XP for advancement after the next mission.`
+      loc`Only ${limit} ${countNoun(limit, loc`career level`, loc`career levels`)} may be gained between these missions. Keep excess XP for advancement after the next mission.`
     );
   const minimumXP = campaignXP(cfg.tables.levels[next]?.xp, effects);
   if (!Number.isFinite(minimumXP) || !Number.isFinite(system.xp) || system.xp < minimumXP)

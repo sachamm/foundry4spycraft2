@@ -21,7 +21,7 @@
 import { campaignRules } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { ownCountDurationActive, validOwnCountClock } from "./own-count-duration.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 export const READY_CANCEL_DC = 15;
 export const STAND_OFF_COUNT = 5;
@@ -77,7 +77,8 @@ export function jointActionPlan(system, teammates = 1) {
   const most = Math.max(1, Math.trunc(Number(system?.abilities?.cha?.mod) || 0) + 1),
     count = Math.trunc(Number(teammates));
   if (!Number.isSafeInteger(count) || count < 1) throw new Error(loc`Choose at least one teammate.`);
-  if (count > most) throw new Error(loc`At most ${most} teammate(s) can join this Joint Action.`);
+  if (count > most)
+    throw new Error(loc`At most ${most} ${countNoun(most, loc`teammate`, loc`teammates`)} can join this Joint Action.`);
   return { most, teammates: count, dc: 10 * count };
 }
 

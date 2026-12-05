@@ -9,7 +9,7 @@ import {
   unlimitedAmmunition
 } from "../rules/ammunition-use.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { weaponErrorState } from "../rules/weapon-use.mjs";
 import { withUndo } from "./undo.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -101,7 +101,7 @@ export async function reloadWeapon(item) {
   await item.update({ "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare });
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: item.parent }),
-    content: `<div class="spycraft2 chat-note"><p>${loc`Reload: ${esc(item.name)} takes ${plan.moved} shot(s) — ${plan.shotsLoaded} loaded, ${plan.shotsSpare} in reserve. A half action.`}</p></div>`
+    content: `<div class="spycraft2 chat-note"><p>${loc`Reload: ${esc(item.name)} takes ${plan.moved} ${countNoun(plan.moved, loc`shot`, loc`shots`)} — ${plan.shotsLoaded} loaded, ${plan.shotsSpare} in reserve. A half action.`}</p></div>`
   });
   return plan;
 }

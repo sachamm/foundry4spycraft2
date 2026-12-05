@@ -60,7 +60,7 @@ import {
   noFearPlan
 } from "../../rules/health.mjs";
 import { actionDieAwardPlan, missionXPPlan } from "../../rules/action-dice.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { same } from "../../rules/equal.mjs";
 
 export const ActorActionDice = Base =>
@@ -204,7 +204,7 @@ export const ActorActionDice = Base =>
               }
             }
           },
-          text = loc`${kind === "refresh" ? loc`Refresh completed. ` : ""}Spent ${payment.count} action dice${payment.surcharge ? loc` (${payment.surcharge} surcharge; ${fresh.cost} benefit dice)` : ""}; recovered ${result.healedVitality} vitality and ${result.healedWounds} wounds.`;
+          text = loc`${kind === "refresh" ? loc`Refresh completed. ` : ""}Spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (${payment.surcharge} surcharge; ${fresh.cost} benefit dice)` : ""}; recovered ${result.healedVitality} vitality and ${result.healedWounds} wounds.`;
         if (roll) await roll.toMessage({ ...message, flavor: text });
         else await ChatMessage.create({ ...message, content: text });
         return result;
@@ -1018,7 +1018,7 @@ export const ActorActionDice = Base =>
             try {
               await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: this }),
-                content: loc`${foundry.utils.escapeHTML(this.name)} receives ${plan.units} d${plan.die} action dice from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
+                content: loc`${foundry.utils.escapeHTML(this.name)} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
                 flags: {
                   spycraft2: {
                     actorUuid: this.uuid,

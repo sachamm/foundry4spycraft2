@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import Handlebars from "handlebars";
 import { systemCss } from "../lib/system-css.mjs";
+import { countNoun } from "../../module/i18n.mjs";
 const source = readFileSync(new URL("../../module/apps/token-movement.mjs", import.meta.url), "utf8");
 const ruler = source.slice(source.indexOf("function color("), source.indexOf("export function installTokenMovement"));
 const renderLabel = Handlebars.compile(
@@ -20,6 +21,7 @@ for (const theme of ["light", "dark"])
     const FREE_MOVEMENT = "spycraftFree";
     const tokenMovementState = () => ({ feet: 20, speed: 30, receipts: {} });
     const loc = (parts, ...values) => parts.reduce((s, part, i) => s + part + (values[i] ?? ""), "");
+    const countNoun = ${countNoun.toString()};
     ${ruler.replace("export function", "function")}
     class Base {
       _preparePath() {}
@@ -52,7 +54,7 @@ for (const theme of ["light", "dark"])
     expect(await page.evaluate(() => window.split)).toBe(220);
     const colors = await page.locator("svg line").evaluateAll(lines => lines.map(line => line.getAttribute("stroke")));
     expect(colors).toEqual(theme === "light" ? ["#2c6440", "#8a6410"] : ["#6fbf8a", "#d8b25a"]);
-    await expect(page.getByText("50 / 30 ft. · 2 move action(s)")).toBeVisible();
+    await expect(page.getByText("50 / 30 ft. · 2 move actions")).toBeVisible();
     const labelColors = await page.locator(".sc2-movement-label").evaluate(node => {
       const style = getComputedStyle(node);
       return { background: style.backgroundColor, foreground: style.color };

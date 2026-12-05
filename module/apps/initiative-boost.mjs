@@ -4,7 +4,7 @@
  * the agent, while the combatant's Count is still the one that roll (and any earlier boost on it) produced. The die
  * raises the Count, and the combatant records the new Count so a second press builds on it.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { refuse } from "../error-notices.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { shakenActionDieCost } from "../rules/shaken.mjs";
@@ -117,7 +117,7 @@ export function renderInitiativeBoost(message, html) {
   button.textContent =
     plan.cost === 1
       ? loc`Spend 1 action die (+${plan.rolls}d${plan.die})`
-      : loc`Spend ${plan.cost} action dice (+${plan.rolls}d${plan.die}, Shaken surcharge)`;
+      : loc`Spend ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} (+${plan.rolls}d${plan.die}, Shaken surcharge)`;
   button.title = loc`Raise this Initiative Count with an action die (p.61)`;
   button.addEventListener("click", async event => {
     event.preventDefault();

@@ -32,7 +32,7 @@ test("trusting the table ticks each open GC confirmation and says how many", () 
     [true, true, false]
   );
   assert.equal(boxes[0].dispatched, 1);
-  assert.match(notes[0].textContent, /1 confirmation\(s\) ticked/);
+  assert.match(notes[0].textContent, /1 confirmation ticked/);
 });
 
 test("a queued Enter from a select is discarded after Cancel, Escape, removal or an option change", async () => {

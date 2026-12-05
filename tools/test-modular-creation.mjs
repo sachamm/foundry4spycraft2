@@ -101,7 +101,7 @@ test("surrendered choices expose an existing overspend instead of silently remov
     system: { tree: "basicCombat", bonuses: [], prerequisites: {} }
   }));
   const s = prepare(trade(0, { any: 1, basicCombat: 1 }), 1, [cls, ...feats]);
-  assert.ok(s.warnings.some(w => /more feat\(s\) taken/.test(w)));
+  assert.ok(s.warnings.some(w => /more feats? taken/.test(w)));
   assert.equal(feats.length, 3);
   assert.equal(s.modularCreation.available.basicCombat, 1);
 });
