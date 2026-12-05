@@ -13,6 +13,7 @@ export default defineConfig({
     "npc-packages.spec.mjs",
     "ui-tooltips.spec.mjs",
     "approval-header.spec.mjs",
+    "relay-request-card.spec.mjs",
     "ui-lab.spec.mjs",
     "ux-improvements.spec.mjs",
     "readable-dialogs.spec.mjs",

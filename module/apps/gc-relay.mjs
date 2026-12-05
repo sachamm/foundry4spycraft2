@@ -19,6 +19,7 @@ import { readSetting } from "../settings.mjs";
 import { alreadyAppliedBatch, damageBatchLines } from "./damage-batch.mjs";
 import { esc } from "../html.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { relayAnswerContent } from "./relay-request-card.mjs";
 import { validBlastExposureReview } from "../rules/blast-exposure.mjs";
 import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
@@ -186,7 +187,9 @@ export async function askInChat(question, user, { concern = false, subject = nul
     whisper: [game.user.id],
     speaker: { alias: loc`${user.name} asks` },
     content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or this request expires.`}</p></div>`,
-    flags: { spycraft2: { relayAsk: id, relayConcern: concern, relayState: "waiting" } }
+    flags: {
+      spycraft2: { relayAsk: id, relayConcern: concern, relayState: "waiting", relayPrompt: `<p>${question}</p>` }
+    }
   });
   if (tracked && subjects.has(id)) {
     tracked.message = message;
@@ -211,12 +214,10 @@ export async function askInChat(question, user, { concern = false, subject = nul
 
 async function recordAnswer(message, note, state = "done") {
   try {
+    const prompt = message.flags?.spycraft2?.relayPrompt ?? message.content;
     await message?.update({
-      content:
-        message.content +
-        (Array.isArray(note)
-          ? `<ul class="relay-answer" role="status">${note.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`
-          : `<p class="relay-answer" role="status"><b>${esc(note)}</b></p>`),
+      content: relayAnswerContent(prompt, note),
+      "flags.spycraft2.relayPrompt": prompt,
       "flags.spycraft2.relayAnswered": true,
       "flags.spycraft2.relayState": state
     });
@@ -231,9 +232,9 @@ async function settleAsk(id, allowed, message, note, state = "declined") {
   waiting.delete(id);
   subjects.delete(id);
   pendingChanged();
+  // Remove the question and controls before the requested work begins; its final result replaces this status.
+  await recordAnswer(message, allowed ? loc`Allowed. Applying…` : note, allowed ? "applying" : state);
   resolve(allowed);
-  // An allowed request is recorded once it has run (handleRelay); a declined one ends here.
-  if (!allowed) await recordAnswer(message, note, state);
 }
 
 /** Allow and Decline on a waiting request card (the `renderChatMessageHTML` hook). */
@@ -270,12 +271,20 @@ export async function markLostRequests(messages = globalThis.game?.messages ?? [
   const lost = [...messages].filter(
     message =>
       message.flags?.spycraft2?.relayAsk &&
-      !message.flags.spycraft2.relayAnswered &&
+      (!message.flags.spycraft2.relayAnswered || message.flags.spycraft2.relayState === "applying") &&
       !waiting.has(message.flags.spycraft2.relayAsk) &&
       message.isAuthor !== false
   );
-  for (const message of lost)
-    await recordAnswer(message, loc`Lost when this GC's client reloaded: the player asks again.`, "lost");
+  for (const message of lost) {
+    const applying = message.flags.spycraft2.relayState === "applying";
+    await recordAnswer(
+      message,
+      applying
+        ? loc`Interrupted after approval. Check whether it was applied before retrying.`
+        : loc`Lost when this GC's client reloaded: the player asks again.`,
+      applying ? "review" : "lost"
+    );
+  }
   return lost.length;
 }
 
