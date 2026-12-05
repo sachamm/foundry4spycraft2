@@ -114,7 +114,7 @@ The completed audit results and native measurements are in [the archive](archive
 
 ## Maintenance when touching existing code
 
-Left over: about 24 helpers, mostly in `module/rules/campaign-rules.mjs` and `module/rules/damage-types.mjs`, have no caller outside their own tests now that the reviewed line's versions do their job (five with no test were deleted on 2026-11-28). They are harmless; delete each with its test when that file is next touched.
+Seven unused campaign-rule helpers have been removed after checking production references; tests of the active engine paths remain. The unused alternatives in `module/rules/damage-types.mjs` still need the same review and removal.
 
 ## Manual release acceptance
 
