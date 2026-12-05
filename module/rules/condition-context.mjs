@@ -2,6 +2,7 @@
 const aliases = {
   nauseated: ["nauseated"],
   dazed: ["dazed"],
+  reeling: ["reeling"],
   stunned: ["stunned", "stun"],
   dead: ["dead"],
   paralyzed: ["paralyzed", "paralysis"],

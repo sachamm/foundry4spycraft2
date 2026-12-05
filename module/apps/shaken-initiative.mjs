@@ -133,7 +133,7 @@ export function reconcileShakenInitiative(actor) {
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               content: `<div class="spycraft2 chat-note"><p>${loc`${foundry.utils.escapeHTML(actor.name)}: Shaken changes Initiative Count ${before} → ${c.initiative}.`}</p></div>`
-            });
+            }).catch(() => null);
         } catch (error) {
           const held = hold(c, loc`The Shaken Initiative Count update could not be verified: ${error.message}`);
           try {

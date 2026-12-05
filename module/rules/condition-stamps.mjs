@@ -1,5 +1,5 @@
 const conditions = new Set(
-  "nauseated dazed stunned dead paralyzed fatigued exhausted unconscious helpless vulnerable sickened drunk crouched mute baffled incompetent entangled bound sprawled prone held pinned dying bleeding fixated frightened enraged".split(
+  "nauseated dazed stunned reeling dead paralyzed fatigued exhausted unconscious helpless vulnerable sickened drunk crouched mute baffled incompetent entangled bound sprawled prone held pinned dying bleeding fixated frightened enraged".split(
     " "
   )
 );

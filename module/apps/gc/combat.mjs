@@ -1940,6 +1940,7 @@ export function trackerRowStates(actor, { health = false } = {}) {
   const states = [];
   if (!actor) return states;
   if (actor.statuses?.has?.("flat-footed")) states.push(loc`flat-footed`);
+  if (actor.statuses?.has?.("reeling")) states.push(loc`reeling`);
   if (health && actor.system?.wounds && (actor.type !== "npc" || npcIsSpecial(actor))) {
     const state = woundState(Number(actor.system.wounds.value), actor.system.deathThreshold);
     const word = {

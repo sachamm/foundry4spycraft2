@@ -54,7 +54,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-430 | P1 | A reeling character shows no status on the banner, tracker or Defense; check against pp.342 and 356 whether a reeling character who has not acted is flat-footed, and have Check Defense read it (XP35-01) |
 | B-431 | P2 | A declined critical miss leaves its card on Working and keeps it in the shortcut queue; a jammed weapon still opens its ranged dialog (XG34-06, XG31-01, E35-01, B-417) |
 | B-432 | P2 | The Wealth table loses scroll and focus on Tab and a point lands in the wrong column; weapons above the Caliber allowance are not marked in the browser and the overspend does not name Caliber (NP35-01, NP34-03, NP35-03) |
 | B-433 | P2 | The Defense record names the attacker, not the defending character; the public Defense line with no GC online is spoken by the attacker (NP35-06, UX35-05, XG35-03) |
