@@ -1,5 +1,9 @@
 # Backlog
 
+<!-- github-backlog-index -->
+GitHub issues now track ownership and execution status. The [linked issue index](../.github/BACKLOG_ISSUES.md) maps these original entries to their issues, including any work owned by a related repository. Original scope, completion evidence and generated inventories are preserved below; use the linked issue before creating another task.
+<!-- /github-backlog-index -->
+
 One list of everything still to do. It was consolidated on 2026-11-24 from every review and to-do note that existed
 then, and it replaces the audit tables that used to be section 10 of the [UI style guide](ui-style-guide.md) and the
 old `docs/remaining-work.md`. Add new work here; delete a row when it lands.
