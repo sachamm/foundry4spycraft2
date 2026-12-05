@@ -4,6 +4,21 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Dialog actions above notifications (B-492), 2026-12-05
+
+System dialogs now follow late notifications, form growth and viewport changes.
+When a visible notice overlaps the dialog horizontally, the dialog moves up and
+its maximum height leaves room for the notification stack. The body can scroll
+while the footer remains reachable. Existing entries and focus are preserved;
+the previous height limit returns when the notices leave. Observers disconnect
+when the dialog closes or is removed.
+
+Three browser regressions cover late notices, conditional growth, a 640×360
+viewport, side notices and removal. In native Foundry at 1280×720, the corrected
+transmission form kept its action above both the NPC-import notice and core
+resolution warning. The complete transmission, interrupted Resume and Undo flow
+passed again without page errors.
+
 ## Relay sender authentication (W2), 2026-12-05
 
 Foundry 14 supplies the querying User in the handler's second argument. The relay

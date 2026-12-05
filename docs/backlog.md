@@ -19,12 +19,6 @@ The findings below remain unfinished or await a decision. They are retained with
 their original IDs and reopening conditions. Source keys and report locations are
 listed in [the archive](archive/backlog-completed-2026-12-03.md#how-to-read-it).
 
-## Findings from the current completion pass
-
-| ID | Priority | Remaining work and reproduction |
-| --- | --- | --- |
-| B-492 | P2 | Bottom notifications can cover an active dialog's footer. Reproduced at 1280×720 with the NPC-import notice above the core resolution warning while correcting a transmission form. Keep the active dialog's action clear of the notification stack. |
-
 ## Open findings from the December 2 worktree comparison
 
 Compared `codex/complete-todo-dec02` at `fafdf9ab`, including its uncommitted weapon

@@ -28,7 +28,8 @@ export default defineConfig({
     "acid-sources.spec.mjs",
     "drained.spec.mjs",
     "blast.spec.mjs",
-    "required-fields.spec.mjs"
+    "required-fields.spec.mjs",
+    "dialog-space.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,

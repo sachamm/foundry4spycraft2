@@ -1,6 +1,7 @@
-/* A dialog that keeps its choices while an entry would be refused. It imports only the required-field helper, so any
- * dialog helper can use it. */
+/* Keep choices while an entry would be refused, with validation and space helpers shared by every dialog. */
 import { limitReason } from "./required-fields.mjs";
+import { keepOnScreen } from "./dialog-space.mjs";
+export { keepOnScreen };
 
 /** The form's values by field name, as the dialog will hand them back (checkboxes as booleans). */
 export function formValues(form) {
@@ -193,15 +194,4 @@ export function holdUntilValid(root, validate = () => null) {
     },
     { capture: true }
   );
-}
-
-/** A dialog that grew with a refusal (or a row it uncovered) is moved up so its buttons stay on the screen. */
-export function keepOnScreen(form) {
-  const app = form?.closest?.(".application"),
-    view = form?.ownerDocument?.defaultView;
-  if (!app || !view) return;
-  const box = app.getBoundingClientRect(),
-    room = view.innerHeight;
-  if (box.bottom <= room) return;
-  app.style.top = `${Math.max(0, room - box.height - 8)}px`;
 }
