@@ -12,8 +12,7 @@ import {
   drainedRestorationReview
 } from "../rules/drained.mjs";
 import { npcDrainedBuildSignature } from "../rules/npc-drained.mjs";
-import { drainedEffectRows, drainedEffectsPlan } from "../rules/drained-effects.mjs";
-import { drainedEffectFields } from "./drained-effects.mjs";
+import { drainedBenefitProof, reviewedDrainedBenefits, drainedEffectFields } from "./drained-effects.mjs";
 import { rollNpcSkill } from "./gc/npc-play.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { sameValues } from "../rules/equal.mjs";
@@ -33,7 +32,7 @@ function requireGC(actor, recovery = false) {
 }
 const proof = actor => ({
   record: structuredClone(recordOf(actor)),
-  effects: drainedEffectRows(actor),
+  benefits: drainedBenefitProof(actor),
   signature:
     actor.type === "npc" ? npcDrainedBuildSignature(actor) : drainedBuildSignature(actor.system, itemsOf(actor))
 });
@@ -118,7 +117,7 @@ async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, re
     fields,
     validate: values => {
       try {
-        drainedEffectsPlan(actor, { levels: lostLevels }, values);
+        reviewedDrainedBenefits(actor, { levels: lostLevels }, values);
         return null;
       } catch (error) {
         return error.message;
@@ -153,7 +152,7 @@ export async function applyDrained(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, drainedEffectsPlan(actor, record, input), loc`Drained: ${characterName(actor)}`);
+    return write(actor, reviewedDrainedBenefits(actor, record, input), loc`Drained: ${characterName(actor)}`);
   });
 }
 export async function reviewDrainedBuild(actor, options = {}) {
@@ -205,7 +204,11 @@ export async function reviewDrainedBuild(actor, options = {}) {
       reviewer: game.user.id,
       at: now()
     });
-    return write(actor, drainedEffectsPlan(actor, next, input), loc`Drained build review: ${characterName(actor)}`);
+    return write(
+      actor,
+      reviewedDrainedBenefits(actor, next, input),
+      loc`Drained build review: ${characterName(actor)}`
+    );
   });
 }
 function recoveryMessage(actor, recovery) {

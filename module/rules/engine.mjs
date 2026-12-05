@@ -208,6 +208,8 @@ const LEVEL_ZERO_VITALITY = 6;
  * @param {object} cfg     CONFIG.SPYCRAFT
  */
 export function computeAgent(sys, givenItems, cfg, options = {}) {
+  if (options.drained) sys.drainedBenefitPolicy = options.drained;
+  else delete sys.drainedBenefitPolicy;
   if (options.drained?.levels && !options.drainedProjection)
     return computeDrainedAgent(sys, givenItems, cfg, options, computeAgent);
   if (!options.drainedProjection) delete sys.drainedState;

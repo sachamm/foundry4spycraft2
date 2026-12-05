@@ -10,6 +10,8 @@ export function validateDrainedRoll(context) {
   if (actor && phase) {
     const policy = stable({
       state: actor.system.drainedState ?? null,
+      effectSuspensions: actor.flags?.spycraft2?.drained?.effectSuspensions ?? null,
+      timedBenefitSuspensions: actor.flags?.spycraft2?.drained?.timedBenefitSuspensions ?? null,
       npcBuild: actor.type === "npc" && actor.system.drainedState?.levels ? npcDrainedBuildSignature(actor) : null
     });
     if (phase === "before") context.drainedPolicy = policy;

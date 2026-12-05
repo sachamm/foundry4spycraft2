@@ -13,8 +13,7 @@ import { formDialog } from "./dialog-kit.mjs";
 import { snapshot, undoEntry, postUndo } from "./undo.mjs";
 import { loc } from "../i18n.mjs";
 import { drainedRecoveryView } from "./drained.mjs";
-import { drainedEffectRows, drainedEffectsPlan } from "../rules/drained-effects.mjs";
-import { drainedEffectFields } from "./drained-effects.mjs";
+import { drainedBenefitProof, reviewedDrainedBenefits, drainedEffectFields } from "./drained-effects.mjs";
 
 const recordOf = actor => actor.flags?.spycraft2?.drained ?? null;
 const profileOf = actor => ownedNpcProfile(actor) ?? defaultNpcProfile();
@@ -26,7 +25,7 @@ function requireGC(actor) {
 }
 const proof = actor => ({
   record: structuredClone(recordOf(actor)),
-  effects: drainedEffectRows(actor),
+  benefits: drainedBenefitProof(actor),
   signature: stable({
     profile: profileOf(actor),
     role: npcIsSpecial(actor),
@@ -172,7 +171,7 @@ export async function applyNpcDrained(actor, options = {}) {
       ],
       validate: values => {
         try {
-          drainedEffectsPlan(actor, { levels: nextLossCount(values) }, values);
+          reviewedDrainedBenefits(actor, { levels: nextLossCount(values) }, values);
           return null;
         } catch (error) {
           return error.message;
@@ -218,7 +217,7 @@ export async function applyNpcDrained(actor, options = {}) {
     if (plan.duplicate) return plan.record;
     return write(
       actor,
-      drainedEffectsPlan(actor, plan.record, input),
+      reviewedDrainedBenefits(actor, plan.record, input),
       loc`NPC Drained: ${characterName(actor)}`,
       plan.profile
     );
@@ -270,7 +269,11 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
       ],
       validate: values => {
         try {
-          drainedEffectsPlan(actor, { levels: rows.filter((row, index) => values[`keep${index}`]).length }, values);
+          reviewedDrainedBenefits(
+            actor,
+            { levels: rows.filter((row, index) => values[`keep${index}`]).length },
+            values
+          );
           return null;
         } catch (error) {
           return error.message;
@@ -321,7 +324,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     npcDrainedProjection(baseSystem(actor), itemsOf(actor), next);
     return write(
       actor,
-      drainedEffectsPlan(actor, next, input),
+      reviewedDrainedBenefits(actor, next, input),
       loc`NPC Drained history review: ${characterName(actor)}`
     );
   });

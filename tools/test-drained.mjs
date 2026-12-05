@@ -86,6 +86,20 @@ const apply = (s, record = null, patch = {}) =>
     ...patch
   });
 
+test("a changed Drained effect decision during a roll keeps the dice for GC review", () => {
+  for (const field of ["effectSuspensions", "timedBenefitSuspensions"]) {
+    const actor = {
+      type: "agent",
+      system: { drainedState: { levels: 1 } },
+      flags: { spycraft2: { drained: { [field]: [] } } }
+    };
+    const context = { actor, phase: "before" };
+    validateDrainedRoll(context);
+    actor.flags.spycraft2.drained[field].push({ id: "new", untilLosses: 1 });
+    assert.throws(() => validateDrainedRoll({ ...context, phase: "after" }), /Keep the dice/);
+  }
+});
+
 test("Drained projects the reduced career's numbers without deleting advancement or choices", () => {
   const s = source(),
     original = structuredClone(s),
