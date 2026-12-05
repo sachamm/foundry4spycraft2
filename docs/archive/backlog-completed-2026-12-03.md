@@ -4,6 +4,37 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Drained timed combat bonuses (B-195), 2026-12-05
+
+The review now includes a running Berserker rage's attribute bonus and an Intense
+Stance's attack/damage bonus. Suppression leaves the rage, Enraged status, original
+duration and declared holding round intact. An Intense Stance cannot restart
+during a suspended payoff window. Recovery uses only the original remaining
+window and cannot revive either expired benefit.
+
+The sheet keeps an existing rage's End control when its feat is suspended, without
+offering a fresh activation or an empty use counter. Losing the feat cannot make
+calming down free: an active rage still requires the half action, while an expired
+rage can end immediately and apply its aftermath. That dialog names its action,
+validates the declared cost and preserves Cancel. The result uses the current
+character name and correct singular/plural rounds and minutes.
+
+Three new rule cases cover contribution-only suspension, retained holding costs,
+restart refusal, recovery, expiry and the lost-feat ending cost. Two browser cases
+cover the remaining End control and stance suspension after the initiating feat
+is lost. The touched rage markup is split into readable lines; the long-line and
+first-person ratchets both fall.
+
+In the isolated Foundry combat at 1280×720, both bonuses were suppressed while
+the rage and Enraged condition continued. The lost-feat End control required a
+half action, Cancel kept the rage, and Undo restored both original bonuses. After
+advancing only the QA combat beyond the saved windows, full restoration restarted
+neither bonus and both original histories remained unchanged. The run reported
+no page errors. The stale-review guard also correctly refused reviews overlapping
+automatic Count/status updates; the final run waited for those updates to settle.
+The same pass exposed a background missing-ActiveEffect notification, tracked
+separately as B-493.
+
 ## Drained Mental Leap review (B-195), 2026-12-05
 
 Active Mental Leaps join the explicit benefit choices in agent and NPC Drained

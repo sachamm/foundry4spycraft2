@@ -103,7 +103,7 @@ test("ending: Basics calms down with a half action and is exhausted; Supremacy e
   assert.equal(supreme.after, "fatigued");
   assert.equal(supreme.minutes, 1);
   assert.throws(() => berserkerEndPlan(sys(["Berserker Basics"]), combat()), /not raging/);
-  assert.match(berserkerNote("Rex", supreme), /fatigued for 1 minutes/);
+  assert.match(berserkerNote("Rex", supreme), /1 round: fatigued for 1 minute/);
 });
 
 test("the engine raises Strength and Constitution while the rage runs", () => {

@@ -8,6 +8,43 @@ import { mentalLeapState } from "../../module/rules/mental-leap.mjs";
 const css = systemCss(),
   environment = createEnvironment();
 
+test("an ongoing rage remains endable after its feat is suspended, without offering another activation", async ({
+  page
+}) => {
+  const context = {
+    berserker: { ongoingOnly: true },
+    system: {
+      berserkerRageState: {
+        active: true,
+        record: { id: "original" },
+        remaining: 4,
+        bonusSuspended: true,
+        suspensionLabel: "The rage's attribute bonus is suspended while Drained."
+      }
+    }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/play/combat-defense.hbs", context);
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.locator('[data-action="endBerserkerRage"]')).toBeVisible();
+  await expect(page.locator('[data-action="enterBerserkerRage"]')).toHaveCount(0);
+  await expect(
+    page.getByText("The rage's attribute bonus is suspended while Drained.", { exact: false })
+  ).toBeVisible();
+});
+
+test("Intense Stance suspension stays visible after the initiating feat is lost", async ({ page }) => {
+  const label = "Intense Stance: bonus suspended while Drained. The declared holding round still applies.";
+  const html = environment.render("systems/spycraft2/templates/actor/play/combat-movement.hbs", {
+    combatTools: { intense: false },
+    system: { intenseStanceState: { holding: false, bonus: 0, suspended: true, suspensionLabel: label } }
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="declareIntenseStance"]')).toHaveCount(0);
+});
+
 test("a suspended Mental Leap shows its remaining time and keeps the early-end action", async ({ page }) => {
   const system = {
     worldTime: 18,
