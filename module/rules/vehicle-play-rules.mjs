@@ -253,7 +253,7 @@ export function controlCheckPlan(vehicle, driver, { hazards = null } = {}) {
     penalty += hazards.modifier;
     errorIncrease += hazards.errorIncrease;
     notes.push(
-      loc`Hazards ${hazards.modifier >= 0 ? "+" : ""}${hazards.modifier}${hazards.errorIncrease ? loc`, error +${hazards.errorIncrease}` : ""}.`
+      loc`Hazards ${hazards.modifier >= 0 ? "+" : ""}${hazards.modifier}${hazards.errorIncrease ? ", " + loc`error +${hazards.errorIncrease}` : ""}.`
     );
   }
   const why = !ranks ? `no ${skillName} ranks` : !hasFocus ? `no Drive (${focus}) focus` : "";

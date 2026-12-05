@@ -196,11 +196,11 @@
     <summary><span class="gc-section-title">{{localize "SPYCRAFT.Template.AppsGcConsole.Complications"}}</span></summary>
     <p class="controls"><button type="button" data-action="addComplication">{{localize "SPYCRAFT.Console.AddComplication"}}</button></p>
     <ul data-sc2-display="icon">
-    <li>{{localize "SPYCRAFT.Template.AppsGcConsole.ScriptedDramaticScenes"}} {{mission.dramaticScenes}}{{#if mission.timeLimit}} {{localize "SPYCRAFT.Template.AppsGcConsole.TimeLimit"}}{{/if}}{{#if mission.bundleCommonItems}} · {{mission.bundleCommonItems}} {{localize "SPYCRAFT.Template.AppsGcConsole.CommonItemsInTheBundle"}}{{/if}}</li>
+    <li>{{localize "SPYCRAFT.Template.AppsGcConsole.ScriptedDramaticScenes"}} {{mission.dramaticScenes}}{{#if mission.timeLimit}} · {{localize "SPYCRAFT.Template.AppsGcConsole.TimeLimit"}}{{/if}}{{#if mission.bundleCommonItems}} · {{mission.bundleCommonItems}} {{localize "SPYCRAFT.Template.AppsGcConsole.CommonItemsInTheBundle"}}{{/if}}</li>
     {{#each mission.qualities}}<li>{{localize "SPYCRAFT.Template.AppsGcConsole.CampaignQuality"}} {{name}} {{#if added}}{{localize "SPYCRAFT.Template.AppsGcConsole.AddedInPlayNoXP"}}{{else}}({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP"}}{{/if}}
       <button type="button" class="sc2-action gc-danger" data-action="entry" data-list="qualities" data-key="{{key}}"
         data-change="remove" aria-label="{{localize 'SPYCRAFT.Console.RemoveNamed' name=name}}">{{localize "SPYCRAFT.Template.AppsGcConsole.Remove"}}</button></li>{{/each}}
-    {{#each mission.security}}<li>{{localize "SPYCRAFT.Template.AppsGcConsole.Security"}} {{name}} ({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP2"}}{{#if ignored}}{{localize "SPYCRAFT.Template.AppsGcConsole.IgnoredHalf"}}{{/if}})
+    {{#each mission.security}}<li>{{localize "SPYCRAFT.Template.AppsGcConsole.Security"}} {{name}} ({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP2"}}{{#if ignored}}, {{localize "SPYCRAFT.Template.AppsGcConsole.IgnoredHalf"}}{{/if}})
       <button type="button" class="sc2-action" data-action="entry" data-list="security" data-key="{{key}}" data-change="ignored" aria-pressed="{{#if ignored}}true{{else}}false{{/if}}"
         aria-label="{{localize 'SPYCRAFT.Console.IgnoredNamed' name=name}}">{{localize "SPYCRAFT.Console.IgnoredToggle"}}</button>
       <button type="button" class="sc2-action gc-danger" data-action="entry" data-list="security" data-key="{{key}}"
@@ -217,7 +217,7 @@
     {{#each mission.bundle}}<li>{{localize "SPYCRAFT.Template.AppsGcConsole.Bundle"}} {{name}} {{localize "SPYCRAFT.Template.AppsGcConsole.Caliber2"}} {{caliber}})
       <button type="button" class="sc2-action gc-danger" data-action="entry" data-list="bundle" data-key="{{key}}"
         data-change="remove" aria-label="{{localize 'SPYCRAFT.Console.RemoveNamed' name=name}}">{{localize "SPYCRAFT.Template.AppsGcConsole.Remove"}}</button></li>{{/each}}
-    {{#each mission.otherComplications}}<li>{{name}} ({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP2"}}{{#if ignored}}{{localize "SPYCRAFT.Template.AppsGcConsole.IgnoredHalf"}}{{/if}})
+    {{#each mission.otherComplications}}<li>{{name}} ({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP2"}}{{#if ignored}}, {{localize "SPYCRAFT.Template.AppsGcConsole.IgnoredHalf"}}{{/if}})
       <button type="button" class="sc2-action" data-action="entry" data-list="otherComplications" data-key="{{key}}"
         data-change="ignored" aria-pressed="{{#if ignored}}true{{else}}false{{/if}}"
         aria-label="{{localize 'SPYCRAFT.Console.IgnoredNamed' name=name}}">{{localize "SPYCRAFT.Console.IgnoredToggle"}}</button>
@@ -234,7 +234,7 @@
     <summary><span class="gc-section-title">{{localize "SPYCRAFT.Template.AppsGcConsole.DramaticConflicts"}}</span>{{#if counts.conflicts}}<span
       class="gc-note">{{counts.conflicts}}</span>{{/if}}</summary>
     <p class="controls"><button type="button" data-action="startConflict">{{localize "SPYCRAFT.Template.AppsGcConsole.Start"}}</button></p>
-    <ul data-sc2-display="icon">{{#each conflicts}}<li><b>{{name}}</b> ({{type}}{{localize "SPYCRAFT.Template.AppsGcConsole.Round2"}} {{round}}{{localize "SPYCRAFT.Template.AppsGcConsole.Lead"}} <b>{{lead}}</b>, {{predator}} {{localize "SPYCRAFT.Template.AppsGcConsole.Vs"}} {{prey}} · {{#if winner}}{{localize "SPYCRAFT.Template.AppsGcConsole.Ended"}} {{winner}} {{localize "SPYCRAFT.Template.AppsGcConsole.Wins"}}{{else}}{{localize "SPYCRAFT.Template.AppsGcConsole.Step"}} {{step}}{{/if}}
+    <ul data-sc2-display="icon">{{#each conflicts}}<li><b>{{name}}</b> ({{type}}) — {{localize "SPYCRAFT.Template.AppsGcConsole.Round2"}} {{round}}, {{localize "SPYCRAFT.Template.AppsGcConsole.Lead"}} <b>{{lead}}</b>, {{predator}} {{localize "SPYCRAFT.Template.AppsGcConsole.Vs"}} {{prey}} · {{#if winner}}{{localize "SPYCRAFT.Template.AppsGcConsole.Ended"}} {{winner}} {{localize "SPYCRAFT.Template.AppsGcConsole.Wins"}}{{else}}{{localize "SPYCRAFT.Template.AppsGcConsole.Step"}} {{step}}{{/if}}
     {{#unless winner}}<button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}"
       aria-label="{{localize 'SPYCRAFT.Console.NextStepNamed' name=name}}">{{localize "SPYCRAFT.Template.AppsGcConsole.NextStep"}}</button> · {{/unless}}
       <button type="button" class="sc2-action" data-action="manageConflict" data-id="{{id}}"
@@ -282,7 +282,7 @@
     <p class="controls"><button type="button" data-action="seasonQualities">{{localize "SPYCRAFT.Template.AppsGcConsole.SeasonQualities"}}</button>
       <button type="button" class="sc2-action" data-action="openSystemSettings" data-tooltip="{{localize 'SPYCRAFT.Console.QualitySettingsHint'}}">{{localize "SPYCRAFT.Console.QualitySettings"}}</button></p>
     <p class="sc2-caption">{{localize "SPYCRAFT.Console.QualitiesSeason"}}</p>
-    <ul data-sc2-display="icon">{{#each season}}<li data-tooltip="{{summary}}">{{name}} ({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP3"}} <span
+    <ul data-sc2-display="icon">{{#each season}}<li data-tooltip="{{summary}}">{{name}} ({{xp}} {{localize "SPYCRAFT.Template.AppsGcConsole.XP3"}} — <span
       class="tag muted">{{handling}}</span> {{summary}}</li>{{else}}<li
       class="muted">{{localize "SPYCRAFT.Template.AppsGcConsole.NoSeasonLongQualities"}}</li>{{/each}}</ul>
     {{#if mission.qualities.length}}<p class="sc2-caption">{{localize "SPYCRAFT.Console.QualitiesThisMission"}}</p>
