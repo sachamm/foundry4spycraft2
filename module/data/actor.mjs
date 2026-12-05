@@ -247,6 +247,7 @@ export class NpcData extends BaseActorData {
     this.campaignEffects = policy.effects;
     this.creationPolicyStatus = { recorded: policy.recorded, needsReview: policy.needsReview };
     this.worldTime = globalThis.game?.time?.worldTime;
+    this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.usagePeriods = globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {};
     this.conditionContext = npcSkillConditionContext(this.parent);
     this.restraintReleaseReview = this.parent ? getRestraintReleaseReview(this.parent) : {};
@@ -1035,6 +1036,7 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
     this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent);
     this.worldTime = globalThis.game?.time?.worldTime;
+    this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.conditionContext = actorConditionContext(this.parent);
     this.bonusPoolChecks = {};
     for (const pool of Object.values(this.bonusActionDice ?? {})) {

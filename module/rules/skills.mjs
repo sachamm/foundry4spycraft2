@@ -74,6 +74,7 @@ import { trackingSkillPlan, trackingFeatEvidence } from "./tracking.mjs";
 import { ambushCheckPlan } from "./ambush.mjs";
 import { fogSmokePlan, ambientLightPlan, sensorySkillEffects, sensorySkillConditionPlan } from "./senses.mjs";
 import { falseStartRestart, skillTimingPlan, requiredSkillSeconds } from "./timing.mjs";
+import "./directed-skill-terms.mjs";
 import {
   classCheckEffects,
   tenSecondSolutionEligible,
@@ -774,6 +775,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       professional,
       classEffect: classEffects,
       timeEffects: [
+        ...terms.all("timeEffects"),
         ...(targetSkillEffect.timeMultiplier === 3 ? [{ id: "faceless", name: "Faceless", multiplier: 3 }] : []),
         ...(disposition.priority !== 1
           ? [
@@ -850,7 +852,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     checkBonusEntries = allCheckEntries.filter(e => !isMoralePenalty(e)),
     shakenPenalty = skillPenaltyValue(system, shakenSkillPenalty(conditionSystem, selected)),
     moralePenalty = moraleSkillPenalty([...allSkillEntries, ...allCheckEntries], shakenPenalty);
-  const normalSkillBonus =
+  const ownNormalSkillBonus =
       total +
       rankAdjustment +
       stacked(skillBonusEntries) -
@@ -861,6 +863,10 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         system.skills?.[key]?.misc ?? 0,
         ["cultures", "impress", "networking", "profession"].includes(key) ? (system.lifestyleAppearance ?? 0) : 0
       ),
+    normalSkillBonus =
+      terms.plans.directedBenefit?.kind === "replacement" && terms.plans.directedBenefit.useTutorBonus
+        ? terms.plans.directedBenefit.value
+        : ownNormalSkillBonus,
     skillBonus = skillBonusCondition(system, normalSkillBonus).total;
   const nonSynergy = checkBonusEntries.filter(e => e.type !== "synergy"),
     skillExtra = stacked([...skillBonusEntries, ...nonSynergy]) - stacked(skillBonusEntries),

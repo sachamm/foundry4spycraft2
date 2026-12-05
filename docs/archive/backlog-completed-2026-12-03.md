@@ -4,6 +4,37 @@ This archive holds completed or withdrawn work and its verification evidence. Cu
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
 
+## Directed teaching success benefits (B-191), 2026-12-05
+
+The GC Console's Directed check tool selects an owned agent, a named check and
+an exact task. Teaching uses the ordinary skill options with tenfold time and a
+forced secret GC roll. The preparation form retains invalid entries, requires the
+teaching-time declaration and uses the canonical check focus. Resolved success
+lets the GC confirm eligible observers with at least four fewer ranks, who watched
+throughout without taking other actions.
+
+Each observer receives a private GC-authored grant. Ordinary teaching supplies
++2 synergy through the normal stacking rules; Brain Trust offers the tutor's
+original skill bonus or the ordinary synergy. Positive benefits apply to one
+matching task/check/focus. They retain the original completion time and scene;
+critical success extends both limits. Original timing survives interrupted delivery,
+Resume, consumption and recovery. A permanent delivery marker prevents a second
+grant after Undo. Spent grants stay spent, including across replacement checks;
+unposted errors and Cancel return only the reserved benefit. The GC tool also
+reviews interrupted reservations without resetting their expiry.
+
+The new rule terms stay in the rule layer. Application contributors load from
+the system entry point, keeping the upward-import ceilings unchanged; the registry
+check covers both explicit entry points and keeps contributor order deterministic.
+
+All 5,196 Node cases, 393 browser checks, 988 engine fixtures, ESLint, formatting
+and copy scan passed; final shared-field and validation changes passed focused
+checks again. Native Foundry at 1280×720 passed the public GC tool's normal roll
+options, secret roll, tenfold timing, incomplete-entry retention, Cancel, an exact
++2 on the observer's public roll, one-time consumption and duplicate application.
+A separate native Undo removed the grant, preserved its delivery marker and
+prevented replay. No page errors occurred. Paid error penalties remain in B-191.
+
 ## Drained ability-history audit completed (B-195), 2026-12-05
 
 Snake Strike's saved next-hit die now has an explicit GC keep/suspend choice for

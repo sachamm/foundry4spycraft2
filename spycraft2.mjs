@@ -1,4 +1,5 @@
 import { installUndo } from "./module/apps/undo.mjs";
+import "./module/apps/directed-checks.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
 import { installTokenNumbers } from "./module/apps/token-labels.mjs";
 import { installTokenMovement } from "./module/apps/token-movement.mjs";

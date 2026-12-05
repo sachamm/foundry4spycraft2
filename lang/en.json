@@ -442,7 +442,8 @@
    "NextStepNamed": "Next step: {name}",
    "ManageNamed": "Manage {name}",
    "PostSummaryNamed": "Post a summary of {name}",
-   "EditNamed": "Edit {name}"
+   "EditNamed": "Edit {name}",
+   "DirectedCheck": "Directed check"
   },
   "Ability": {
    "str": "Strength",
