@@ -2828,6 +2828,8 @@ rollPipeline.register({
           : loc`Ask GC: apply ${amount} to ${targetLabel(named)}`,
         hint: assumes,
         emphasis: "primary",
+        // Its own key, so a decline of this one-press step leaves the full dialog offered.
+        key: "applyNamed",
         run: () => applyDamage(message, quickApplyInput(message, named.uuid))
       });
     if (recordedHidden && gcAvailable() && !applied.length && attack?.attackResolution?.hit !== false)

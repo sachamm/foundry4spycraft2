@@ -7,6 +7,12 @@ import { systemDialog } from "./dialog-theme.mjs";
 // neither claims them: each says only what its own step returned.
 let inFlight = 0;
 
+/**
+ * The name a declined step is kept under on its card: the step's own key where it has one, so two buttons drawn by
+ * the same step (a one-press apply and the full dialog) are not declined together.
+ */
+export const declineKey = button => button?.dataset?.rollKey || button?.dataset?.rollControl || "";
+
 /** Keep feedback local to an explicit action, rather than announcing historical chat on render. */
 export async function runChatAction(button, run) {
   if (button.disabled) return;
@@ -20,7 +26,7 @@ export async function runChatAction(button, run) {
   if (button.dataset) delete button.dataset.gcDeclined;
   {
     const message = globalThis.game?.messages?.get?.(messageId),
-      step = button.dataset?.rollControl;
+      step = declineKey(button);
     if (step && message?.isOwner && message.flags?.spycraft2?.gcDeclinedSteps?.[step])
       message
         .update?.(Object.fromEntries([deletionEntry(`flags.spycraft2.gcDeclinedSteps.${step}`)]))
@@ -81,15 +87,16 @@ export async function runChatAction(button, run) {
     if (status?.isConnected) status.textContent = text;
     if (notice && !visible) globalThis.ui?.notifications?.warn?.(text);
   };
-  const declined = () => {
+  const declined = (reason = "") => {
     button.dataset.gcDeclined = "true";
     button.classList.remove("sc2-primary-action");
     // Kept on the card as well, so a redraw or a reload still shows the step as declined and the keyboard and the
     // turn's warnings pass over it. A fresh press clears it again.
+    // The reason is kept with it, so a redraw can still say why.
     const message = globalThis.game?.messages?.get?.(messageId),
-      step = button.dataset?.rollControl;
+      step = declineKey(button);
     if (message?.isOwner && step)
-      message.setFlag?.("spycraft2", "gcDeclinedSteps", { [step]: true })?.catch?.(() => null);
+      message.setFlag?.("spycraft2", "gcDeclinedSteps", { [step]: reason || true })?.catch?.(() => null);
   };
   inFlight += 1;
   try {
@@ -100,11 +107,11 @@ export async function runChatAction(button, run) {
     // status line. Anything else ran to the end.
     if (refusalCount() > refusedBefore) {
       // A request the GC answered with no is a refusal too: it stops being the card's next step the same way.
-      if (sentToGC || gcRefused) declined();
+      if (sentToGC || gcRefused) declined(lastRefusalMessage());
       say(loc`Not done: ${lastRefusalMessage()}`);
     } else if (result === false && (sentToGC || gcRefused) && !shared) {
       // The GC said no (or the request was lost): the reason is given, and the step stops being the next one.
-      declined();
+      declined(gcReason);
       say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC declined the request.`, { notice: true });
     } else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
@@ -119,7 +126,7 @@ export async function runChatAction(button, run) {
     else if (gcRefused) {
       // The declined step stays on the card for a second try, but no longer as its next step: the keyboard passes
       // over it and it loses its primary look until the card is redrawn.
-      declined();
+      declined(gcReason);
       say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
         notice: true
       });
@@ -132,7 +139,7 @@ export async function runChatAction(button, run) {
   } catch (error) {
     if (!status) throw error;
     status.setAttribute("role", "alert");
-    if (isRefusal(error) && (gcRefused || sentToGC)) declined();
+    if (isRefusal(error) && (gcRefused || sentToGC)) declined(plainErrorMessage(error));
     // A thrown refusal is a rule saying no; anything else is a fault in the code.
     say(
       isRefusal(error)

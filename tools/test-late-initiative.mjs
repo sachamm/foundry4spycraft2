@@ -60,3 +60,15 @@ test("a combatant who rolls on their own turn hands on to whoever had still to a
     { turn: 0, round: 2, late: null }
   );
 });
+
+test("a late roll records who was acting and who had still to act, before the order re-sorts", async () => {
+  const { rollContext } = await import("../module/apps/gc/late-initiative.mjs");
+  const turns = [
+    { id: "a", initiative: 15 },
+    { id: "roller", initiative: null },
+    { id: "b", initiative: null },
+    { id: "c", initiative: null }
+  ];
+  assert.deepEqual(rollContext({ turns, turn: 1 }, "roller"), { acting: "roller", still: ["b", "c"] });
+  assert.deepEqual(rollContext({ turns, turn: 0 }, "c"), { acting: "a", still: ["roller", "b"] });
+});

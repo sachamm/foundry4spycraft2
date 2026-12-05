@@ -574,7 +574,8 @@ export function primaryCardStep(message, user = globalThis.game?.user) {
     : [];
   // A step the GC declined is not the card's next step, as on the rendered card.
   const control = byEmphasis([...response, ...own]).find(
-    control => control.emphasis === "primary" && !control.disabled && !check.gcDeclinedSteps?.[control.id]
+    control =>
+      control.emphasis === "primary" && !control.disabled && !check.gcDeclinedSteps?.[control.key || control.id]
   );
   return control ? localizedLabel(control) : null;
 }
@@ -641,11 +642,21 @@ export function renderCheckControls(message, html) {
   if (onCard.length) html.append(row(onCard));
   for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control));
   // A step the GC declined stays on the card for a second try, but not as its next step (kept across redraws).
-  for (const step of Object.keys(check.gcDeclinedSteps ?? {}))
+  for (const [step, reason] of Object.entries(check.gcDeclinedSteps ?? {}))
     for (const element of html.querySelectorAll?.("button[data-roll-control]") ?? [])
-      if (element.dataset.rollControl === step) {
+      if ((element.dataset.rollKey || element.dataset.rollControl) === step) {
         element.dataset.gcDeclined = "true";
         element.classList.remove("sc2-primary-action");
+        // The redraw keeps the line that said why, unless a press has just put its own there.
+        if (!element.nextElementSibling?.matches?.(".sc2-action-feedback")) {
+          const status = element.ownerDocument.createElement("p");
+          status.className = "spycraft2 sc2-action-feedback";
+          status.textContent =
+            typeof reason === "string" && reason
+              ? loc`Not done: ${reason}`
+              : loc`Not done: the GC declined the request.`;
+          element.after(status);
+        }
       }
 }
 
