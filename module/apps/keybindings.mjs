@@ -247,7 +247,8 @@ function mobNextStep(selector) {
   if (
     !game.user?.isGM ||
     !combat?.started ||
-    batch?.round !== combat.round ||
+    !batch ||
+    batch.round !== combat.round ||
     !batch.members?.includes(actingCombatantFor(combat)?.id)
   )
     return null;

@@ -61,7 +61,7 @@ import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
 import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
-import { rollPipeline } from "../../rules/roll-pipeline.mjs";
+import "../initiative-reminder.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
@@ -159,47 +159,6 @@ export async function confirmInitiativeBeforeStart(combat) {
   }
   return true;
 }
-
-rollPipeline.register({
-  id: "initiativeReminder",
-  kinds: ["note"],
-  order: 9800,
-  chatControls({ check, actor, message }) {
-    const reminder = check.initiativeReminder;
-    if (!reminder || !actor?.isOwner) return null;
-    const combat = [...(globalThis.game?.combats ?? [])].find(c => c.uuid === reminder.combatUuid);
-    const entry = [...(combat?.combatants ?? [])].find(
-      c => c.id === reminder.combatantId && c.actor?.uuid === actor.uuid
-    );
-    if (!entry?.isOwner || entry.isDefeated) return null;
-    if (Number.isFinite(entry.initiative))
-      return [
-        {
-          label: loc`Initiative Count ${entry.initiative}`,
-          disabled: loc`Initiative is already rolled.`,
-          run: () => null
-        }
-      ];
-    return [
-      {
-        label: loc`Roll Initiative`,
-        placement: "card",
-        emphasis: "primary",
-        run: () =>
-          queueInitiative(async () => {
-            const current = [...(combat.combatants ?? [])].find(c => c.id === entry.id && c.actor?.uuid === actor.uuid);
-            if (![...(globalThis.game?.combats ?? [])].includes(combat))
-              return refuse(loc`The original combat is no longer available. Review the tracker.`);
-            if (!current?.isOwner || current.isDefeated || Number.isFinite(current.initiative))
-              return refuse(loc`This Initiative is already rolled or the combatant changed. Review the tracker.`);
-            await combat.rollInitiative([current.id]);
-            globalThis.ui?.chat?.updateMessage?.(message);
-            return true;
-          })
-      }
-    ];
-  }
-});
 
 /** The Count a combatant acts on this round: the joint action's while one covers the round, else their own. */
 export function jointCount(combatant, round) {
