@@ -99,7 +99,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-38/` (seats
 | B-455 | P2 | The Wealth table: each commit drops focus off-screen and scrolls to the top of Gear; Next step returns to Lifestyle (UX38-01, NP38-01, DS36-02) |
 | B-456 | P2 | Called Shot's own Count penalty goes to the GC as a request and is lost when it lapses; apply it directly or offer Re-send (XP38-03) |
 | B-457 | P2 | While the acting NPC waits on a Defense, unrelated older damage is applied first; with chat hidden, the "pick a button" notice leaves chat hidden (U38-01, D38-01) |
-| B-458 | P2 | An electrical hit on a standard NPC posts two saves from one d20 and the stress save overwrites the damage track (XG38-03) |
 | B-459 | P3 | Mob members stay flat-footed after the group attack until passed (XG38-04); the reeling NPC panel says "already acted" (XG38-07) |
 | B-460 | P3 | With too many proficiencies, the earliest pick in list order is dropped, not the newest tick (XP38-01); the Initiative reminder whisper has no Roll button (XP38-05) |
 | B-461 | P3 | The damage headline and Console show damage before reduction (DS38-06) |

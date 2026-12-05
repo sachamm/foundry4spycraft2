@@ -3890,3 +3890,45 @@ test("a stale GC Resolve refuses changed cover or outcome before writing target 
     game.combats = before.combats;
   }
 });
+
+test("standard NPC electrical saves roll independent dice and preserve both damage additions", async () => {
+  reset();
+  const { damageSaveState } = await import("../module/apps/gc/npc-damage-save.mjs");
+  const actor = character(
+    "Electrical-independent",
+    { npcType: "standard", damageSave: 30, vitality: { value: 0, max: 0 }, dr: {} },
+    { type: "npc" }
+  );
+  actor.system.damageTrack = { ...damageSaveState(actor).track, accumulated: 5 };
+  const original = Roll.prototype.evaluate,
+    faces = [12, 18],
+    rolled = [];
+  Roll.prototype.evaluate = async function () {
+    if (!this.formula.startsWith("1d20")) return original.call(this);
+    const face = faces.shift();
+    assert.ok(face, "exactly two independent saves");
+    this.dice = [{ total: face }];
+    this.total = face + 30;
+    rolled.push(this);
+    return this;
+  };
+  try {
+    const damage = card("electrical-independent", {
+      actorUuid: "Actor.Kevin",
+      checkKind: "damage",
+      effectiveTotal: 14
+    });
+    await applyDamage(damage, { targetUuid: actor.uuid, damage: 14, kind: "lethal", type: "electrical" });
+    const reports = posted.filter(message => message.flags?.spycraft2?.npcDamageSave);
+    assert.equal(reports.length, 2);
+    assert.notEqual(rolled[0], rolled[1]);
+    assert.deepEqual(
+      rolled.map(roll => roll.dice[0].total),
+      [12, 18]
+    );
+    assert.equal(actor.system.damageTrack.accumulated, 22, "5 existing + 14 subdual + 3 stress");
+    assert.equal(actor.system.damageTrack.state, "active");
+  } finally {
+    Roll.prototype.evaluate = original;
+  }
+});
