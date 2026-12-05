@@ -60,7 +60,7 @@ import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
 import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { tokenNumber, combatantName } from "../token-labels.mjs";
-import { actorConditionContext } from "../../rules/condition-context.mjs";
+import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
   formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
@@ -306,6 +306,7 @@ export function fluidEventRefusal(combatant, id, input = {}) {
   if (!Number.isFinite(count)) return loc`${combatantName(combatant)} has not rolled Initiative yet: roll it first.`;
   const state = fluidForRound(combatant, combatant.parent?.round);
   try {
+    if (["delay", "ready"].includes(id) && actionUnavailable(combatant)) return actionUnavailable(combatant);
     if (id === "delay")
       delay(count, Number(input.times) || 1, { initiativeBonus: bonusOf(combatant), usedThisRound: state.delayed });
     else if (id === "press") press(count, { pressedThisRound: state.pressed });
@@ -1609,9 +1610,17 @@ function onOwedTurn(combatant) {
 const owedTurnNoDelay = combatant =>
   loc`${combatantName(combatant)} is taking a turn owed for a late roll, after their Count passed: there is no later Count to Delay to this round. End the turn instead.`;
 
+/** A stale dialog or tracker action must respect current conditions before spending or changing a Count. */
+function actionUnavailable(combatant) {
+  return combatant?.isDefeated || actorUnableToAct(combatant?.actor)
+    ? loc`${combatantName(combatant)} cannot act in this condition. Recover before taking an action.`
+    : "";
+}
+
 /** Why this combatant cannot Delay at all right now, or "": shown on the Console's Delay button before a press. */
 export function delayUnavailable(combatant) {
   if (!combatant) return "";
+  if (actionUnavailable(combatant)) return actionUnavailable(combatant);
   try {
     if (onOwedTurn(combatant)) return owedTurnNoDelay(combatant);
     if (hasActed(combatant))
@@ -1631,6 +1640,7 @@ export function delayUnavailable(combatant) {
 /** Delay by a number of Counts; with no number, ask for one. */
 export async function delayCombatant(combatant, counts = null) {
   if (!combatant) return null;
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
   // Delay is chosen on a character's own turn, or before it: after it, a lower Count would be a second turn.
   if (hasActed(combatant))
     return refuse(
@@ -1730,6 +1740,7 @@ export function stepBackTurn(combat) {
 /** Mark a combatant as holding a readied action: a full action now (p.355), and a note on its tracker row. */
 export async function readyCombatant(combatant) {
   if (!combatant) return null;
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
   const combat = combatant.parent;
   if (!combat?.started) return refuse(loc`Start the combat first.`);
   if (combatant.flags?.spycraft2?.readied)
@@ -1755,6 +1766,7 @@ export async function readyCombatant(combatant) {
   if (!input) return null;
   // The dialog may have stayed open while the turn moved on or a half action was spent elsewhere: check again, and
   // take the full action from the budget as it stands now.
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
   if (combat.combatant?.id !== combatant.id || combatant.flags?.spycraft2?.readied)
     return refuse(loc`${combatantName(combatant)}'s turn changed while the dialog was open. Nothing was readied.`);
   const now = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
@@ -1816,6 +1828,7 @@ function noteTurnAdvance(combat, changed, options) {
 
 export async function triggerReadied(combatant) {
   if (!combatant) return null;
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
   const combat = combatant.parent,
     at = combat?.combatant?.initiative ?? combatant.initiative;
   const acted = hasActed(combatant),

@@ -5,7 +5,7 @@
  */
 import { askTimeoutSeconds, outgoingRequests } from "./gc-relay.mjs";
 import { sortedWeapons } from "../rules/item-order.mjs";
-import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
@@ -804,7 +804,7 @@ function actingWeapon(index) {
     actor = combatant?.actor;
   if (!actor) return false;
   // These are the Console's weapon buttons, including an agent the GC is acting for.
-  if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorOutOfFight(actor)) {
+  if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorUnableToAct(actor)) {
     ui.notifications.info(loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`);
     return true;
   }

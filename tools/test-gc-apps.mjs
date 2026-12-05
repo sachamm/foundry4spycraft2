@@ -3009,3 +3009,36 @@ test("a new unresolved attack or a changed step needs a fresh skip warning", asy
     game.messages = before;
   }
 });
+
+test("incapacitated combatants cannot Ready, Delay or trigger a readied action", async () => {
+  const { actorUnableToAct, actorOutOfFight } = await import("../module/rules/condition-context.mjs");
+  const turn = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("unable", "npc", { defense: { total: 10 } });
+  const fight = makeCombat([["unable-entry", actor, 20, false]]),
+    entry = fight.combatant;
+  for (const status of ["dazed", "stunned", "stun", "unconscious", "sleeping", "dead"]) {
+    actor.statuses = new Set([status]);
+    entry.flags.spycraft2 = { actions: { round: 1, used: 0 }, readied: { round: 1, trigger: "door opens" } };
+    assert.equal(actorUnableToAct(actor), true, status);
+    if (["dazed", "stunned", "stun"].includes(status)) assert.equal(actorOutOfFight(actor), false);
+    assert.ok(combat.delayUnavailable(entry));
+    assert.equal(await combat.delayCombatant(entry, 1), false);
+    assert.equal(await combat.readyCombatant(entry), false);
+    assert.equal(await combat.triggerReadied(entry), false);
+    assert.ok(entry.flags.spycraft2.readied, "refusal preserves the held action");
+    assert.equal(turn.actingBlock(fight).defeated, true);
+    assert.deepEqual(turn.actingBlock(fight).weapons, []);
+    assert.equal(turn.nextTurnAllowed(fight, { ownTurn: true }), true, "no idle warning for someone unable to act");
+  }
+  actor.statuses.clear();
+  actor.system.conditionContext = { stunned: true };
+  assert.equal(actorUnableToAct(actor), true);
+});
+
+test("attack entry points refuse an incapacitated actor before opening a dialog", async () => {
+  const { ActorAttackRolls } = await import("../module/documents/actor/attack-rolls.mjs");
+  const actor = new (ActorAttackRolls(class {}))();
+  Object.assign(actor, { name: "Guard", isOwner: true, statuses: new Set(["dazed"]) });
+  assert.equal(await actor.rollAttack(null), false);
+  assert.equal(await actor.rollRangedAttack(null), false);
+});

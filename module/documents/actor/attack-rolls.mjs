@@ -3,7 +3,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
-import { actorOutOfFight } from "../../rules/condition-context.mjs";
+import { actorUnableToAct } from "../../rules/condition-context.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
@@ -157,7 +157,8 @@ function halfActionFireUse(actor, fireAction) {
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
-      if (actorOutOfFight(this)) return refuse(loc`${this.name} cannot attack while unconscious or out of the fight.`);
+      if (actorUnableToAct(this))
+        return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
       if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
         const training = this.weaponAttack(item, options);
         if (training?.trainedOnly?.trainedOnly && training.trained === false) return refuse(trainedOnlyAttackReason());
@@ -969,6 +970,8 @@ export const ActorAttackRolls = Base =>
 
     async rollRangedAttack(item, options = {}) {
       if (!this.isOwner) return null;
+      if (actorUnableToAct(this))
+        return refuse(loc`${this.name} cannot attack while unable to act. Recover from the condition first.`);
       let input = options;
       if (!Object.keys(input).length) {
         const preview = this.weaponAttack(item),

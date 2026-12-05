@@ -217,7 +217,7 @@ import {
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
-import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
 import { reviewSkillPurchasePolicy } from "../apps/skill-purchase-policy.mjs";
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
@@ -2383,7 +2383,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
       actor.participatingCombat?.started === true && actor.participatingCombat.combatant?.actor?.uuid === actor.uuid;
-    context.turnUnable = actorOutOfFight(actor);
+    context.turnUnable = actorUnableToAct(actor);
     // The strip's heading says whose turn it is: "Your turn" only on this agent's own.
     const acting = actor.participatingCombat?.started ? actor.participatingCombat.combatant : null;
     const readyNow = triggeredReadied(this._roundCombatant(), actor.participatingCombat);
