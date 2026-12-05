@@ -11034,6 +11034,7 @@
    "TheRequestCostChangedBeforePayment_0019g08": "The Request cost changed before payment. Review its funding again.",
    "TheRequestDidNotReachThe_0qs348a": "The request did not reach the GC ({0}).",
    "TheRequestFailedOnTheGC_106r0eb": "The request failed on the GC's client.",
+   "TheRequestSPlayerDoesNot_1wh0jhu": "The request's player does not match its sender. Send the request again from your own client.",
    "TheRequestedHelpIsNonCombat_1aiv0wi": "The requested help is non-combat work within their skills/equipment",
    "TheRequesterSShakenConditionChanged_091szcv": "The requester’s Shaken condition changed. Confirm the Request and its cost again.",
    "TheRequiredDiceWereAlreadyDiscarded_1hg8v6g": "The required {0} dice were already discarded",

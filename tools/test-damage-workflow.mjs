@@ -3225,14 +3225,17 @@ test("the real GC batch relay retains successful targets around an interrupted t
   const damage = card("batch-relay", { actorUuid: attacker.uuid, checkKind: "damage", effectiveTotal: 5 });
   damage.author = player;
   game.messages = Object.assign([damage], { get: id => registry.get(`ChatMessage.${id}`) });
-  const response = await handleRelay({
-    action: "applyDamageMany",
-    userId: player.id,
-    data: {
-      messageId: damage.id,
-      inputs: targets.map(target => ({ targetUuid: target.uuid, damage: 5, kind: "lethal" }))
-    }
-  });
+  const response = await handleRelay(
+    {
+      action: "applyDamageMany",
+      userId: player.id,
+      data: {
+        messageId: damage.id,
+        inputs: targets.map(target => ({ targetUuid: target.uuid, damage: 5, kind: "lethal" }))
+      }
+    },
+    { user: player }
+  );
   assert.equal(response.error, undefined);
   assert.deepEqual(
     targets.map(target => target.system.vitality.value),

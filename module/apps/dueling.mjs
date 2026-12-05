@@ -127,7 +127,12 @@ export function flushPendingCountShifts(actor) {
           reason = loc`Undelivered Count change from round ${request.context.round}. Use Review Count modifier on the original card to review history or correct the current Count.`;
         }
         if (!reason) {
-          const answer = await handleRelay({ action: "recordCountShift", data: request.data, userId: request.userId });
+          // This is the lead GC replaying a stored request, not a network query. The handler still checks the
+          // requester's ownership of this original character/card before offering review or applying its Aim.
+          const answer = await handleRelay(
+            { action: "recordCountShift", data: request.data, userId: request.userId },
+            { user: game.users.get(request.userId) }
+          );
           reason = answer.error ?? "";
           state = reason ? "declined" : "recorded";
         }

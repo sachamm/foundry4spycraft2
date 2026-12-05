@@ -55,7 +55,30 @@ globalThis.game = {
 players.set("owner", { id: "owner", name: "Player", isGM: false });
 players.set("other", { id: "other", name: "Other", isGM: false });
 
-const { askGC, handleRelay, markCard, registerRelay, RELAY_QUERY } = await import("../module/apps/gc-relay.mjs");
+const {
+  askGC,
+  handleRelay: receiveRelay,
+  markCard,
+  registerRelay,
+  RELAY_QUERY
+} = await import("../module/apps/gc-relay.mjs");
+// Ordinary fixtures provide the same sender context as Foundry's query dispatcher.
+const handleRelay = payload => receiveRelay(payload, { user: players.get(payload?.userId) });
+
+test("relay identity comes from query context: another owner's id and a missing sender are refused", async () => {
+  updates.length = 0;
+  const payload = {
+    action: "markCard",
+    userId: "owner",
+    data: { messageId: "m1", key: "pendingSave.rolled", value: true }
+  };
+  for (const context of [undefined, {}, { user: players.get("other") }, { user: { id: "ghost" } }]) {
+    assert.match((await receiveRelay(payload, context)).error, /does not match its sender/);
+  }
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await receiveRelay(payload, { user: players.get("owner") }), { value: true });
+  assert.equal(updates.length, 1);
+});
 
 test("the GC's client marks a card for the character's own player and nobody else", async () => {
   updates.length = 0;
