@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { systemErrorNotice, registerErrorNotices, isRefusal } from "../module/error-notices.mjs";
+import {
+  systemErrorNotice,
+  registerErrorNotices,
+  isRefusal,
+  withoutExpectedServerError
+} from "../module/error-notices.mjs";
 
 const fromSystem = message => {
   const error = new Error(message);
@@ -42,5 +47,45 @@ test("an unhandled refusal becomes an on-screen warning; a fault stays an error"
     console.error = originalError;
     console.debug = originalDebug;
     delete globalThis.ui;
+  }
+});
+
+test("only the expected SocketError for an active lock attempt goes to debug; unrelated and later failures stay errors", async () => {
+  class SocketError extends Error {}
+  const previous = { ui: globalThis.ui, foundry: globalThis.foundry, error: console.error, debug: console.debug };
+  const errors = [],
+    debug = [],
+    toasts = [];
+  const expected = new SocketError("The _id [sc2ResourceLock1] already exists within the parent collection");
+  const other = new SocketError("The _id [ordinaryItem] already exists within the parent collection");
+  try {
+    globalThis.foundry = { helpers: { SocketError } };
+    globalThis.ui = { notifications: { error: message => toasts.push(message) } };
+    console.error = error => errors.push(error);
+    console.debug = error => debug.push(error);
+    await assert.rejects(
+      withoutExpectedServerError(/_id \[sc2ResourceLock1\] already exists/, async () => {
+        console.error(expected);
+        ui.notifications.error(expected.message);
+        console.error(other);
+        ui.notifications.error(other.message);
+        console.error(new TypeError(expected.message));
+        await Promise.resolve();
+        throw expected;
+      }),
+      error => error === expected
+    );
+    assert.deepEqual(debug, [expected]);
+    assert.equal(errors.length, 2);
+    assert.deepEqual(toasts, [other.message]);
+    console.error(expected);
+    ui.notifications.error(expected.message);
+    assert.equal(errors.at(-1), expected);
+    assert.equal(toasts.at(-1), expected.message);
+  } finally {
+    globalThis.ui = previous.ui;
+    globalThis.foundry = previous.foundry;
+    console.error = previous.error;
+    console.debug = previous.debug;
   }
 });
