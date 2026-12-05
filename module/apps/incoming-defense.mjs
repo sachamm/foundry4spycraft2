@@ -18,6 +18,7 @@ import { combatStanceState } from "../rules/combat-stance.mjs";
 import { hordeCoverFloor } from "../rules/team-feats.mjs";
 import { activeAnticipations } from "./combat-options.mjs";
 import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 
 /** What came of each result window's Defense delivery, kept until the window has drawn its line. */
@@ -118,6 +119,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     ok: loc`Check Defense`,
     focusOk: true,
     fields: [
+      raw(`<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" />`),
       raw(
         actor.system.weaponSpecialist?.abilities?.includes("Foibles")
           ? `<label>${loc`Incoming weapon proficiency`} <select name="weaponProficiency"><option value="">${loc`Unknown (no Foibles bonus)`}</option>${Object.entries(
@@ -252,6 +254,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     if (circlingSource && [source?.attacker, precision].some(a => a && a !== circlingSource))
       throw new Error(loc`The Circling Stance and cover-reduction declarations must name the same attacker.`);
     plan = incomingDefensePlan(actor.system, {
+      flatFootedAtAttack: known.flatFootedAtAttack,
       damageType: input.laserAttack === true ? "laser" : "",
       weaponProficiency: input.weaponProficiency ?? "",
       fromDuelingOpponent: input.fromDuelingOpponent === true,
@@ -330,7 +333,7 @@ export async function checkIncomingDefense(actor, known = {}) {
       if (deliveryId) paintDelivery(deliveryId, dialog?.element ?? globalThis.document);
     },
     close: () => deliveryId && deliveries.delete(deliveryId),
-    content: `<div class="spycraft2-roll-options"><p>${esc(participants)}</p><p><b data-tooltip="${esc(calculation)}" title="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0) ? loc`attack ${known.attackTotal}: miss` : plan.cover?.requiresPenetration ? loc`attack ${known.attackTotal}: total cover, so the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(actor.name)}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></details></div>`
+    content: `<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" /><div class="spycraft2-roll-options"><p>${esc(participants)}</p><p><b data-tooltip="${esc(calculation)}" title="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0) ? loc`attack ${known.attackTotal}: miss` : plan.cover?.requiresPenetration ? loc`attack ${known.attackTotal}: total cover, so the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(actor.name)}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></details></div>`
   });
   Promise.resolve(shown).catch(error => console.error(error));
   try {
@@ -362,5 +365,6 @@ export async function checkIncomingDefense(actor, known = {}) {
     if (deliveryId) showDelivery(deliveryId, loc`Not sent: ${error.message}`, true);
     return refuse(error.message);
   }
+  if (noGC && !known.reportsToCard) announce(loc`${actor.name}: Defense ${plan.total}.`);
   return plan;
 }

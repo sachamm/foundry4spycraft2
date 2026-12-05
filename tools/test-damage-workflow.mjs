@@ -3291,6 +3291,8 @@ test("the player whose agent is attacked gets Defense buttons on the attack card
     distanceFeet: 40
   });
   assert.equal(incomingFacts({ attackContext: { distanceFeet: null } }).distanceFeet, null);
+  assert.equal(incomingFacts({ attackContext: { targetDefense: { flatFooted: false } } }).flatFootedAtAttack, false);
+  assert.equal(incomingFacts({ attackContext: { targetDefense: { flatFooted: true } } }).flatFooted, true);
   // Once the attack is settled, the target's row stays, disabled, and says how it went.
   attack.flags.spycraft2.attackResolution = { hit: true, defense: 12, margin: 7, targetName: "Latch" };
   assert.deepEqual(ids(attack), ["targetResolved"]);
@@ -3324,6 +3326,37 @@ test("the player whose agent is attacked gets Defense buttons on the attack card
     ouch: { targetUuid: mine.uuid, name: "Latch", damage: 6, kind: "lethal", ouch: true, net: 6 }
   };
   assert.deepEqual(ids(damage), ["ouchInjury"]);
+});
+
+test("a Defense report without a GC is spoken publicly by the defender", async () => {
+  reset();
+  const { reportIncomingDefense } = await import("../module/apps/target-response.mjs");
+  const before = { user: game.user, users: game.users };
+  game.user = { id: "player", isGM: false };
+  game.users = [];
+  try {
+    const defender = character("Defender", {});
+    const plan = await reportIncomingDefense(card("offline-defense", {}), defender, { total: 17 });
+    assert.match(plan.cardStatus, /Not sent/);
+    assert.equal(posted.at(-1).speaker.alias, "Defender");
+    assert.equal(posted.at(-1).flags.spycraft2.actorUuid, defender.uuid);
+    assert.match(posted.at(-1).content, /Defense 17/);
+  } finally {
+    Object.assign(game, before);
+  }
+});
+
+test("Resolve uses attack-time flat-footed state even when the defender has since acted", async () => {
+  reset();
+  const target = character("LaterDefender", {
+    defense: { total: 15, dexterity: 3, dodgeBonuses: 2 },
+    abilities: { dex: { mod: 3 } },
+    conditionContext: { flatFooted: false }
+  });
+  assert.equal(defenseOf(target, "", { flatFootedAtAttack: true }), 10);
+  target.system.conditionContext.flatFooted = true;
+  target.system.defense = { total: 10, dexterity: 0, dodgeBonuses: 2, dodgeLost: 2 };
+  assert.equal(defenseOf(target, "", { flatFootedAtAttack: false }), 15);
 });
 
 test("rest, a dying roll, Stabilize, a hazard save's result and a grapple each leave an Undo note (U1)", async () => {

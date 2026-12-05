@@ -48,6 +48,7 @@ import {
   woundState
 } from "../rules/damage-application.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
+import { incomingDefensePlan } from "../rules/defense.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
@@ -187,8 +188,10 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
 }
 
 /** The Defense a target's sheet shows now, or null when it has none. */
-export function defenseOf(target, weaponProficiency = "", { laser = false } = {}) {
+export function defenseOf(target, weaponProficiency = "", { laser = false, flatFootedAtAttack } = {}) {
   const system = target?.system ?? {};
+  if (target?.type === "agent" && typeof flatFootedAtAttack === "boolean")
+    return incomingDefensePlan(system, { weaponProficiency, laser, flatFootedAtAttack }).total;
   const value = target?.type === "vehicle" ? (system.defenseNow?.total ?? system.defense) : system.defense?.total;
   const dodge =
     target?.type !== "vehicle" && !system.defense?.vulnerable && !laser
@@ -207,7 +210,13 @@ export function defenseOf(target, weaponProficiency = "", { laser = false } = {}
  */
 export function declaredTarget(check) {
   const uuid = check.attackContext?.targetActorUuid;
-  return readableTarget(uuid && uuid !== check.actorUuid ? fromUuidSync(uuid) : null);
+  const target = readableTarget(uuid && uuid !== check.actorUuid ? fromUuidSync(uuid) : null);
+  if (target)
+    target.defense = defenseOf(target.actor, check.weaponProficiency, {
+      laser: check.attackContext?.damageType === "laser",
+      flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted
+    });
+  return target;
 }
 
 /** { actor, defense } for a target whose Defense this viewer may read from its sheet, otherwise null. */
@@ -455,7 +464,15 @@ async function resolveAttackOnce(message, options = {}) {
         choices.actors,
         selected,
         actor => {
-          const defense = actor.isOwner || game.user?.isGM || defenseVisibleToPlayers() ? defenseOf(actor) : null;
+          const defense =
+            actor.isOwner || game.user?.isGM || defenseVisibleToPlayers()
+              ? defenseOf(actor, check.weaponProficiency, {
+                  laser: check.attackContext?.damageType === "laser",
+                  ...(actor.uuid === check.attackContext?.targetActorUuid
+                    ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
+                    : {})
+                })
+              : null;
           return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
         }
       )}</select></label><label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
@@ -493,7 +510,14 @@ async function resolveAttackOnce(message, options = {}) {
     return refuse(loc`${attacker.name} cannot be the target of its own attack. Choose another target.`);
   const entered = input.defense === "" || input.defense === null || input.defense === undefined;
   const laser = check.attackContext?.damageType === "laser";
-  const baseDefense = entered ? defenseOf(target, check.weaponProficiency, { laser }) : Number(input.defense);
+  const baseDefense = entered
+    ? defenseOf(target, check.weaponProficiency, {
+        laser,
+        ...(target?.uuid === check.attackContext?.targetActorUuid
+          ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
+          : {})
+      })
+    : Number(input.defense);
   if (!Number.isSafeInteger(baseDefense) || baseDefense < 0)
     return refuse(loc`Choose a target with a Defense, or enter the Defense.`);
   // With no cover chosen, the walls the map shows between the two tokens count (p.345); the card says so.

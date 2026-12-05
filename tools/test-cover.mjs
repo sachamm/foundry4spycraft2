@@ -80,6 +80,14 @@ test("incoming Defense adds only the per-attack cover bonus and preserves vulner
   assert.equal(vulnerable.dodgeLost, 2);
   assert.equal(incomingDefensePlan(system, { cover: { personalCover: 4 } }).total, 23);
 });
+
+test("attack-time flat-footed state survives both gaining and losing the live condition", () => {
+  const live = { ...system, conditionContext: { flatFooted: true } };
+  assert.equal(incomingDefensePlan(live, { flatFootedAtAttack: false }).total, 15);
+  assert.equal(incomingDefensePlan(system, { flatFootedAtAttack: true }).total, 10);
+  assert.equal(incomingDefensePlan(live).total, 10, "legacy cards use current conditions");
+  assert.equal(live.conditionContext.flatFooted, true);
+});
 let responses = [],
   dialogs = [],
   warnings = [],
@@ -164,6 +172,7 @@ test("the real incoming preview reads an attacker and weapon, presents exact Def
 
 test("Defense results name the participants, announce hit or miss, and fold an exact calculation behind a disclosure", async () => {
   target.name = "Protected agent";
+  target.uuid = "Actor.target";
   for (const [attackTotal, outcome] of [
     [10, "miss"],
     [16, "hits the cover"],
@@ -177,6 +186,8 @@ test("Defense results name the participants, announce hit or miss, and fold an e
     );
     const html = dialogs[1].content;
     assert.match(html, /Incoming guard → Protected agent/);
+    assert.match(html, /name="actorUuid" value="Actor.target"/);
+    assert.match(dialogs[0].content, /name="actorUuid" value="Actor.target"/);
     assert.match(html, new RegExp(`attack ${attackTotal}: ${outcome}`));
     assert.match(html, /<details class="sc2-defense-breakdown"><summary>/);
     assert.match(html, /title="Sheet Defense \+15; Cover \+6"/);

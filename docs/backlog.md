@@ -50,9 +50,8 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-433 | P2 | The Defense record names the attacker, not the defending character; the public Defense line with no GC online is spoken by the attacker (NP35-06, UX35-05, XG35-03) |
 | B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have; enemies are not listed nearest first; Remove weapon sits inside a closed fold; the Uzi name button is squeezed beside Attack (NP34-06, NP35-11, NP26-08, NP35-04, XP35-02) |
-| B-435 | P3 | Spoken cues: the attack line does not say error or threat; the Error tooltip is not reachable by keyboard; with no GC online the Defense outcome is not spoken; arrow keys do not move through browser results (UX35-02, UX35-03, UX35-04, UX35-09, D35-01) |
+| B-435 | P3 | Spoken cues: the attack line does not say error or threat; the Error tooltip is not reachable by keyboard; arrow keys do not move through browser results (UX35-02, UX35-03, UX35-09, D35-01) |
 | B-436 | P3 | The player's boost dialog offers the opponents-declined box and then refuses; the GC's activation dialog says you pay when the player pays; Check Defense does not tick attacker adjacent from the map (XP35-03, XP35-06, XP35-05) |
 
 ## Open findings from the live UI/UX council, round 36
@@ -112,7 +111,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | B-475 | P2 | The Defense dialog opens with the cover rules unfolded when the map has measured cover (DS40-05); after a Possession request the sheet still offers the request and the GC's approval shows no allowance (DS40-03, DS40-08); Done opens the play view partway down (DS40-04) |
 | B-476 | P2 | Speak the state after a fix ("6 left") and when picks are done (UX40-05); one flat-footed line at the fight's start instead of six, one sentence per field error (UX40-03, UX40-04) |
 | B-477 | P3 | Alt+B after a mid-fight reload can take the same token's earlier-round card (E39-01); a mob turn's Alt+Enter goes to the newest member's card first (XG40-04) |
-| B-479 | P2 | The Defense figure shown to the player can change before the GC resolves (flat-footed state at roll time) (NP41-02); the public Defense line names the wrong side (NP39-12) |
 | B-480 | P3 | With the lead GC gone, End turn on a late turn can loop back to the late roller (N41-02) |
 | B-481 | P3 | Player-paid critical miss takes the GC three steps (XP41-04); the setup step names only one open feat slot (XP41-01); the Undo note after DR reads wrongly (XP41-03) |
 | B-482 | P2 | Setup: a Finish-only card is named as needing a choice (NP42-03); the cover step has five names (DS42-06, DS43-09); Style Over Caliber is unclear (NP42-04) |

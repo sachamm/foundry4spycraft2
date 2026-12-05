@@ -74,6 +74,13 @@ export async function reportIncomingDefense(
   // a request that failed some other way.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) {
     plan.cardStatus = loc`Not sent: no GC is connected. Tell the GC: Defense ${plan.total}.`;
+    const text = loc`${target.name}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
+    announce(text);
+    await globalThis.ChatMessage?.create?.({
+      speaker: globalThis.ChatMessage.getSpeaker({ actor: target }),
+      content: `<p>${foundry.utils.escapeHTML(text)}</p>`,
+      flags: { spycraft2: { actorUuid: target.uuid, defenseReport: { total: plan.total, attackUuid: message.uuid } } }
+    });
     return plan;
   }
   // The result window's delivery line says what came of the request, once the window has drawn if it has not yet.
@@ -106,6 +113,9 @@ export function incomingFacts(check = {}) {
     ...(check.weaponProficiency ? { weaponProficiency: check.weaponProficiency } : {}),
     ...(context.damageType ? { damageType: context.damageType } : {}),
     ranged: context.ranged === true,
+    ...(typeof context.targetDefense?.flatFooted === "boolean"
+      ? { flatFootedAtAttack: context.targetDefense.flatFooted, flatFooted: context.targetDefense.flatFooted }
+      : {}),
     ...(context.laser === true ? { laser: true } : {}),
     ...(check.weaponProficiency ? { attackerProficiency: String(check.weaponProficiency) } : {}),
     adjacent: context.reachAdjacent === true,
