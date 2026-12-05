@@ -103,7 +103,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/classes.svg"
     },
     {
       "name": "origins",
@@ -115,7 +116,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/origins.svg"
     },
     {
       "name": "feats",
@@ -127,7 +129,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/feats.svg"
     },
     {
       "name": "weapons",
@@ -139,7 +142,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/weapons.svg"
     },
     {
       "name": "armor",
@@ -151,7 +155,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/armor.svg"
     },
     {
       "name": "kits",
@@ -163,7 +168,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/kits.svg"
     },
     {
       "name": "gear",
@@ -175,7 +181,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/gear.svg"
     },
     {
       "name": "vehicles",
@@ -187,7 +194,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/vehicles.svg"
     },
     {
       "name": "vehicle-upgrades",
@@ -199,7 +207,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/vehicle-upgrades.svg"
     },
     {
       "name": "equipment-upgrades",
@@ -211,7 +220,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/equipment-upgrades.svg"
     },
     {
       "name": "contagions",
@@ -223,7 +233,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/contagions.svg"
     },
     {
       "name": "gc-tables",
@@ -235,7 +246,8 @@
         "PLAYER": "NONE",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/gc-tables.svg"
     },
     {
       "name": "sample-scenes",
@@ -247,7 +259,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/sample-scenes.svg"
     },
     {
       "name": "soundtrack",
@@ -259,7 +272,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/soundtrack.svg"
     },
     {
       "name": "core-npcs",
@@ -271,7 +285,8 @@
         "PLAYER": "NONE",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/core-npcs.svg"
     },
     {
       "name": "sample-npcs",
@@ -283,7 +298,8 @@
         "PLAYER": "NONE",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/sample-npcs.svg"
     },
     {
       "name": "sample-agents",
@@ -295,7 +311,8 @@
         "PLAYER": "OBSERVER",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/sample-agents.svg"
     },
     {
       "name": "glass-wake",
@@ -307,7 +324,8 @@
         "PLAYER": "NONE",
         "ASSISTANT": "OWNER"
       },
-      "flags": {}
+      "flags": {},
+      "banner": "systems/spycraft2/assets/banners/glass-wake.svg"
     }
   ],
   "grid": {
