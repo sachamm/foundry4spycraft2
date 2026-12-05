@@ -59,7 +59,7 @@ const RATCHET = {
   "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
   'the internal word "receipt"': [/receipt/i, 132],
   'the internal word "recorded"': [/\brecorded\b/i, 454],
-  "the first person": [/^I |I am/, 89],
+  "the first person": [/^I |I am/, 88],
   "more than 160 characters": [/^.{161,}$/s, 395],
   "more than 300 characters": [/^.{301,}$/s, 49]
 };

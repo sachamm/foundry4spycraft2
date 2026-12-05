@@ -35,7 +35,7 @@ import { readiedGuardWeapons } from "./guard.mjs";
 import { polearmDefensePlan } from "./polearm-defense.mjs";
 import { knifeBasicsPlan } from "./knife-basics.mjs";
 import { swordBasicsPlan } from "./sword-basics.mjs";
-import { berserkerRageState } from "./berserker.mjs";
+import { preparedBerserkerRageState } from "./berserker.mjs";
 import { favoredGearState, featPossessionWarnings } from "./favored-gear.mjs";
 import { favoredGearAccess } from "./favored-gear-session.mjs";
 import { duelingAllDodge } from "./dueling-basics.mjs";
@@ -913,8 +913,9 @@ function deriveAttributes(state) {
       }
     }
   // Berserker rage, pp.183–184: Strength and Constitution rise while it runs.
-  sys.berserkerRageState = berserkerRageState(sys.berserkerRage, sys.bonusPoolCombats?.[sys.berserkerRage?.combatId]);
-  const rageBonus = sys.berserkerRageState.active ? sys.berserkerRage.bonus : 0;
+  sys.berserkerRageState = preparedBerserkerRageState(sys);
+  const rageBonus =
+    sys.berserkerRageState.active && !sys.berserkerRageState.bonusSuspended ? sys.berserkerRage.bonus : 0;
   if (sys.berserkerRageState.record && !sys.berserkerRageState.active)
     warnings.push(loc`The berserker rage has run out: end it to apply what follows.`);
   const increases = sys.abilityIncreases ?? {};

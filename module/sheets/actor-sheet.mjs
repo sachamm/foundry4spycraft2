@@ -2212,7 +2212,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.opportunist = uses.find(s => s.id === "opportunist");
     context.fortunate = uses.find(s => s.id === "fortunate");
     context.blackCat = uses.find(s => s.id === "blackCat");
-    context.berserker = uses.find(s => s.id === "berserkerRage");
+    context.berserker =
+      uses.find(s => s.id === "berserkerRage") ?? (sys.berserkerRageState?.record ? { ongoingOnly: true } : null);
     context.gunslinger = uses.find(s => s.id === "gunslingersEye");
     context.fireTeamSupremacy = uses.find(s => s.id === "fireTeamSupremacy");
     context.companions = this.actor.type === "agent" ? companionsContext(this.actor) : null;

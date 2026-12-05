@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mentalLeapRecord, mentalLeapState, endMentalLeapPlan } from "../module/rules/mental-leap.mjs";
 import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rules/drained-timed-benefits.mjs";
 import { drainedEffectFields, reviewedDrainedBenefits, drainedBenefitProof } from "../module/apps/drained-effects.mjs";
+import { preparedBerserkerRageState, berserkerEndPlan } from "../module/rules/berserker.mjs";
+import { intenseStanceState, intenseStancePlan, intenseDamage } from "../module/rules/intense-stance.mjs";
 
 function fixture() {
   const system = {
@@ -18,6 +20,86 @@ function fixture() {
   ];
   return { type: "agent", system, flags: { spycraft2: {} } };
 }
+
+function combatFixture() {
+  const combat = { id: "fight", started: true, round: 5, turn: 0, ownTurnIndex: 0, combatantId: "own" };
+  return {
+    system: {
+      bonusPoolCombats: { fight: combat },
+      intenseCombatContext: combat,
+      berserkerRage: {
+        version: 1,
+        id: "rage",
+        combatId: "fight",
+        startRound: 4,
+        rounds: 6,
+        bonus: 3,
+        tier: "Berserker Basics"
+      },
+      intenseStance: { version: 1, combatId: "fight", combatantId: "own", startRound: 4 }
+    },
+    flags: { spycraft2: {} }
+  };
+}
+
+test("rage and stance choices suppress positive bonuses without ending their original clocks", () => {
+  const actor = combatFixture(),
+    original = structuredClone(actor.system);
+  const rows = drainedTimedBenefitRows(actor);
+  assert.deepEqual(
+    rows.map(r => r.kind),
+    ["berserkerRage", "intenseStance"]
+  );
+  actor.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(
+    actor,
+    { levels: 1 },
+    { drainedBenefit0: "1", drainedBenefit1: "1" }
+  );
+  const rage = preparedBerserkerRageState(actor.system);
+  assert.equal(rage.active, true);
+  assert.equal(rage.remaining, 5);
+  assert.equal(rage.bonusSuspended, true);
+  assert.equal(intenseStanceState(actor.system).bonus, 0);
+  assert.equal(intenseDamage(actor.system, { range: 0, proficiency: "edged" }), 0);
+  assert.deepEqual(actor.system.berserkerRage, original.berserkerRage);
+  assert.deepEqual(actor.system.intenseStance, original.intenseStance);
+  actor.system.drainedBenefitPolicy.levels = 0;
+  assert.equal(preparedBerserkerRageState(actor.system).bonusSuspended, undefined);
+  assert.equal(intenseDamage(actor.system, { range: 0 }), 2);
+});
+
+test("suspended Intense Stance still holds attacks and cannot start another paid-off window", () => {
+  const actor = combatFixture();
+  actor.system.drainedBenefitPolicy = {
+    levels: 1,
+    timedBenefitSuspensions: [{ kind: "intenseStance", id: "fight:own:4", untilLosses: 1 }]
+  };
+  actor.system.intenseCombatContext.round = 4;
+  assert.equal(intenseStanceState(actor.system).holding, true);
+  actor.system.intenseCombatContext.round = 5;
+  actor.system.activeFeatNames = ["Whip Basics"];
+  actor.system.combatStance = { version: 1, id: "stance", key: "intense" };
+  assert.throws(
+    () => intenseStancePlan(actor.system, actor.system.intenseCombatContext, { confirmed: true }),
+    /already building/
+  );
+  actor.system.intenseCombatContext.round = 6;
+  assert.equal(intenseStanceState(actor.system).suspended, undefined);
+  assert.equal(
+    drainedTimedBenefitRows(actor).some(row => row.kind === "intenseStance"),
+    false
+  );
+});
+
+test("losing Berserker qualification cannot grant free calming or remove the aftermath", () => {
+  const actor = combatFixture(),
+    combat = actor.system.bonusPoolCombats.fight;
+  assert.throws(() => berserkerEndPlan(actor.system, combat), /half action/);
+  const ended = berserkerEndPlan(actor.system, combat, { actionConfirmed: true });
+  assert.deepEqual(ended, { after: "exhausted", minutes: 1, rounds: 1, early: true });
+  combat.round = 10;
+  assert.deepEqual(berserkerEndPlan(actor.system, combat), { after: "exhausted", minutes: 6, rounds: 6, early: false });
+});
 
 test("each active timed benefit needs an explicit decision tied to its own original history", () => {
   const actor = fixture(),
