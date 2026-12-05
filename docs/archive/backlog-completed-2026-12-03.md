@@ -1,8 +1,35 @@
-# Completed backlog history through 2026-12-03
+# Completed backlog history
 
 This archive holds completed or withdrawn work and its verification evidence. Current
 unfinished work lives in [the backlog](../backlog.md). Earlier observations describe
 their test date; later follow-ups below supersede them.
+
+## Reopened audits reviewed on 2026-12-05
+
+The parked findings were reopened at Sacha's request. These bounded reviews resolve
+the old audit placeholders; concrete missing-rule and restructuring projects remain
+in the backlog. [Native evidence](qa/native-reopened-audits-2026-12-05.json) records
+the measurements and UI checks.
+
+| Finding | Review and outcome |
+| --- | --- |
+| B-092 | At an 800×450 viewport, equivalent to the available space at 200% on 1600×900, the Console fits at 480×434 and raises above the sheet. Opening it now moves keyboard focus into tool search; an already focused Console control keeps its place. |
+| B-140 | The native Skills setup step opens Skills and focuses a skill purchase; the Feats step opens Abilities and its browser search. Closing the browser returns focus to the sheet. The screenshot review confirms a progress checklist with a separate browsing surface. |
+| B-157 | Reviewed all 89 counted strings in their source context. They are participant declarations, review attestations, nested grammatical parts or the ability name I Can Swim. These uses follow the guide's declaration exception. Corrected Home Turf's missing spaces around 1 mile; the number-spacing lint now catches that form. |
+| B-180 | The campaign-quality row was a running status list. Supported campaign paths and gear restrictions have regression coverage; scene circumstances remain GC decisions. Concrete missing-rule work is tracked separately. |
+| B-183 | Falling, elapsed time and fall-distance workflows retain recovery and historical validation coverage. No interrupted or historical defect was reproduced. |
+| B-187 | Once-per-trigger and final-attack posting tests cover claim retention through reload, deletion, partial settlement and Undo. No additional failing trigger was identified. |
+| B-189 | Reviewed the supported NPC numeric, condition, damage and save paths against their current tests. The old row supplied no additional ranked ability or failing case; missing-rule features remain separate implementation items. |
+| B-190 | Map assistance already reads token boxes, grid/diagonal distance, elevation and walls. Attack/Defense dialogs use measured distance, adjacency and estimated wall cover, with GC review of circumstances. Current map tests and the native measured-attack checks cover this implementation. |
+| B-193 | Raw classes, origins, feats, training, skills and gear checks, the engine fixtures and the local prose-copy scan pass. The old row named no remaining failing footnote or imported history; future concrete data defects belong in their own backlog rows. |
+| B-194 | Companion and Origin-only creation retain their history, recovery and Undo tests. No imported classless history is waiting for review. |
+| B-204 | A native one-die boost took 206.5ms with 13 document operations and spent exactly one die. The reservation/payment/Undo sequence preserves durability at that measured local time; this supplies the evidence the old row requested. |
+| B-205 | Searching the last of 10,000 in-memory message-shaped records with core Collection.find took a 0.1ms median and 0.2ms maximum over 100 runs. The fixture measures lookup CPU cost; the actual QA world had seven messages. No lookup bottleneck was found. |
+| B-208, WEB-05/H2 | In the 30-actor QA world, the level-10 actor prepared in a 3.4ms median (20 runs); sheet context took 3.5ms median and 13.3ms maximum (8 runs). These local measurements support the existing preparation/render structure. |
+
+The profile used a disposable level-10 copy; its actor and messages were removed.
+It measures localhost behavior. Network latency and physical device acceptance
+remain properties of a real table's environment.
 
 ## B-409–B-414 completed
 

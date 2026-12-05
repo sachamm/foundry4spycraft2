@@ -2191,10 +2191,21 @@ test("GC console registers a GM-only sidebar tab and opens the shared sidebar in
     assert.equal(game.spycraft2.gc.console, ui.gc);
     assert.deepEqual(calls, [["render", { force: true }], ["activate"]]);
     // By default it opens as a window, so the chat log stays in the sidebar.
-    const popout = { bringToFront: () => calls.push(["front"]) };
+    const popout = {
+      bringToFront: () => calls.push(["front"]),
+      element: { querySelector: () => ({ focus: () => calls.push(["focus"]) }) }
+    };
     ui.gc.renderPopout = async () => (calls.push(["popout"]), popout);
     assert.equal(await openGCConsole(), popout);
-    assert.deepEqual(calls.slice(2), [["popout"], ["front"]]);
+    assert.deepEqual(calls.slice(2), [["popout"], ["front"], ["focus"]]);
+    const reopenedAt = calls.length;
+    popout.element.contains = () => true;
+    await openGCConsole();
+    assert.deepEqual(
+      calls.slice(reopenedAt),
+      [["popout"], ["front"]],
+      "a control already focused in the Console keeps focus"
+    );
     assert.equal(await openGCConsole({ window: false }), ui.gc);
     calls.splice(2);
     delete ui.gc.renderPopout;
