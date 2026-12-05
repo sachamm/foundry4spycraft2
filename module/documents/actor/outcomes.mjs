@@ -559,66 +559,107 @@ export const ActorOutcomes = Base =>
 
     /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
     async syncRollErrorEffect(check, messageId) {
-      const weapon = check.weaponUuid && typeof fromUuidSync !== "undefined" ? fromUuidSync(check.weaponUuid) : null;
-      if (!weapon || check.checkKind !== "attack") return null;
-      const previousError = { state: weapon.system.errorState ?? "", source: weapon.system.errorStateByRoll ?? "" };
-      const preset = check.criticalFailure ? (check.criticalActivation?.preset ?? "") : "";
-      const state = preset.startsWith("miss.") ? preset.split(".").at(-1) : "";
-      let changedError = false;
-      if (weaponErrorState({ errorState: state })) {
-        if (previousError.state && previousError.source !== messageId)
-          throw new Error(
-            loc`This weapon already needs recovery from another attack. Resolve that before changing its state.`
-          );
-        await weapon.update({ "system.errorState": state, "system.errorStateByRoll": messageId });
-        changedError = true;
-      } else if (previousError.source === messageId) {
-        await weapon.update({ "system.errorState": "", "system.errorStateByRoll": "" });
-        changedError = true;
-      }
-      const restoreError = changedError
-        ? () =>
-            weapon.update({
-              "system.errorState": previousError.state,
-              "system.errorStateByRoll": previousError.source
-            })
-        : null;
-      const previousAim = this.flags?.spycraft2?.aim;
-      const loseAim = changedError && ["dud", "jam"].includes(state) && !!previousAim;
+      if (check.checkKind !== "attack") return null;
+      const preset = check.criticalFailure ? (check.criticalActivation?.preset ?? "") : "",
+        state = preset.startsWith("miss.") ? preset.split(".").at(-1) : "",
+        activated = !!weaponErrorState({ errorState: state }),
+        weapon = check.weaponUuid ? globalThis.fromUuidSync?.(check.weaponUuid) : null;
+      if (!weapon && !activated && !check.improvised) return null;
+      if (!weapon || weapon.type !== "weapon" || weapon.parent?.uuid !== this.uuid || weapon.uuid !== check.weaponUuid)
+        throw new Error(
+          loc`The original weapon is no longer on this character. Restore it before changing this attack.`
+        );
+      const currentError = () => ({
+          state: weapon.system.errorState ?? "",
+          source: weapon.system.errorStateByRoll ?? ""
+        }),
+        previousError = currentError();
+      if (activated && previousError.state && previousError.source !== messageId)
+        throw new Error(
+          loc`This weapon already needs recovery from another attack. Resolve that before changing its state.`
+        );
+      const nextError = activated
+        ? { state, source: messageId }
+        : previousError.source === messageId
+          ? { state: "", source: "" }
+          : previousError;
+      // A rejected response may follow a committed write. Accept only the complete expected state.
+      const write = async (patch, matches) => {
+        try {
+          await weapon.update(patch);
+        } catch (error) {
+          if (!matches()) throw error;
+        }
+      };
+      const changedError = !same(previousError, nextError);
+      if (changedError)
+        await write({ "system.errorState": nextError.state, "system.errorStateByRoll": nextError.source }, () =>
+          same(currentError(), nextError)
+        );
+      const restoreError = async () => {
+        if (!changedError) return true;
+        if (
+          !same(currentError(), nextError) ||
+          globalThis.fromUuidSync?.(check.weaponUuid) !== weapon ||
+          weapon.parent?.uuid !== this.uuid
+        )
+          return false;
+        await write({ "system.errorState": previousError.state, "system.errorStateByRoll": previousError.source }, () =>
+          same(currentError(), previousError)
+        );
+        return true;
+      };
+      const previousAim = structuredClone(this.flags?.spycraft2?.aim),
+        loseAim = changedError && ["dud", "jam"].includes(state) && !!previousAim;
+      const restoreState = async () => {
+        const restored = await restoreError();
+        // Do not resurrect an old Aim over a new declaration or a newer weapon error.
+        if (restored && loseAim && this.flags?.spycraft2?.aim == null)
+          await this.update(this.actorRecordRestorePatch("flags.spycraft2.aim", previousAim));
+      };
       if (loseAim) {
         try {
           await this.update({ "flags.spycraft2.aim": null });
         } catch (error) {
-          await restoreError?.();
-          await this.update(this.actorRecordRestorePatch("flags.spycraft2.aim", previousAim));
-          throw error;
+          if (this.flags?.spycraft2?.aim != null) {
+            await restoreState();
+            throw error;
+          }
         }
       }
-      const restoreState =
-        changedError || loseAim
-          ? async () => {
-              await restoreError?.();
-              if (loseAim) await this.update(this.actorRecordRestorePatch("flags.spycraft2.aim", previousAim));
-            }
-          : null;
-      if (!check.improvised) return restoreState;
-      const before = { destroyed: !!weapon.system.destroyed, destroyedByRoll: weapon.system.destroyedByRoll ?? "" };
-      const tracks = before.destroyedByRoll === messageId,
-        shouldDestroy = !!check.errorConfirmed && !check.criticalFailure;
+      if (!check.improvised) return changedError || loseAim ? restoreState : null;
+      const currentDestroyed = () => ({
+          destroyed: !!weapon.system.destroyed,
+          destroyedByRoll: weapon.system.destroyedByRoll ?? ""
+        }),
+        before = currentDestroyed(),
+        tracks = before.destroyedByRoll === messageId,
+        shouldDestroy = !!check.errorConfirmed && !check.criticalFailure,
+        after =
+          shouldDestroy && (!before.destroyed || tracks)
+            ? { destroyed: true, destroyedByRoll: messageId }
+            : !shouldDestroy && tracks
+              ? { destroyed: false, destroyedByRoll: "" }
+              : before;
+      if (same(before, after)) return changedError || loseAim ? restoreState : null;
       try {
-        if (shouldDestroy && (!before.destroyed || tracks))
-          await weapon.update({ "system.destroyed": true, "system.destroyedByRoll": messageId });
-        else if (!shouldDestroy && tracks)
-          await weapon.update({ "system.destroyed": false, "system.destroyedByRoll": "" });
-        else return restoreState;
+        await write({ "system.destroyed": after.destroyed, "system.destroyedByRoll": after.destroyedByRoll }, () =>
+          same(currentDestroyed(), after)
+        );
       } catch (error) {
-        await restoreState?.();
-        await weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+        await restoreState();
         throw error;
       }
       return async () => {
-        await restoreState?.();
-        await weapon.update({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll });
+        await restoreState();
+        if (
+          same(currentDestroyed(), after) &&
+          globalThis.fromUuidSync?.(check.weaponUuid) === weapon &&
+          weapon.parent?.uuid === this.uuid
+        )
+          await write({ "system.destroyed": before.destroyed, "system.destroyedByRoll": before.destroyedByRoll }, () =>
+            same(currentDestroyed(), before)
+          );
       };
     }
 

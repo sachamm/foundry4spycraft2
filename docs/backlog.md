@@ -32,7 +32,6 @@ state rather than introducing the prototype's separate actor flags.
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-417 | P1 | Finish the weapon prototype's missing surfaces using `weaponErrorState`: the Gear tab has no weapon-state stamp or recovery button, Console weapon buttons show no state, and the turn strip can prefer a jammed equipped weapon over a usable one. The direct `rollRangedAttack` route also opens a dialog before checking the weapon state and dispatches Cover/Suppressive Fire before `rollAttack` can refuse it. Show recovery where the affected weapon appears and validate eligibility before opening or dispatching a ranged action. |
-| B-418 | P0 | Preserve the weapon prototype's write and rollback safeguards in `syncRollErrorEffect`. A missing original weapon returns normally for an activated jam; a weapon update that commits and then rejects leaves the jam saved while reporting failure. Verify the original weapon and owner, recognize a committed lost response, and guard rollback against a newer weapon state or Aim. Retain main's refusal to overwrite an independent error and its existing payment/Undo behavior; add failure-path tests against the current item fields. |
 
 ## Open findings from the live UI/UX council, round 34
 

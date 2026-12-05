@@ -10629,6 +10629,7 @@
    "TheOriginalTripOpponentIsNo_1b7rbqb": "The original Trip opponent is no longer observed.",
    "TheOriginalUser_1uph91y": "the original user",
    "TheOriginalWeaponIsNoLonger_06kxva5": "The original weapon is no longer readied.",
+   "TheOriginalWeaponIsNoLonger_0ysboj6": "The original weapon is no longer on this character. Restore it before changing this attack.",
    "TheOriginalWeaponMustBeReadied_0o82pde": "The original weapon must be readied and both characters must still be able to act.",
    "TheOriginalWillSaveMustFail_0c1ufbb": "The original Will save must fail by at least 5 and have its result applied before this final attack.",
    "TheOriginalZeroBonusMeleeTrick_1eajwfm": "The original zero-bonus melee trick declaration or target changed.",

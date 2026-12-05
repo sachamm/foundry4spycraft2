@@ -167,6 +167,7 @@ test("an improvised error destroys its weapon; a legal reroll replacing that err
     id: "weapon",
     type: "weapon",
     name: "Improvised blade",
+    parent: actor,
     uuid: "Actor.test.Item.weapon",
     system: { ...blade, qualities: "", improvised: true },
     async update(patch) {
