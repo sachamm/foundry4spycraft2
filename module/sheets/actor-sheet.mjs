@@ -1628,7 +1628,10 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
           describe:
             !String(sys.biography ?? "")
               .replace(/<[^>]*>/g, "")
-              .trim() && !Object.values(sys.details ?? {}).some(value => String(value ?? "").trim())
+              .trim() &&
+            !Object.entries(sys.details ?? {}).some(
+              ([key, value]) => key !== "level" && typeof value === "string" && value.trim()
+            )
         }
       }),
       pinnedTools: actor.getFlag("spycraft2", "pinnedTools") ?? [],

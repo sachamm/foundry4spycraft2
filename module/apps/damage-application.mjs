@@ -975,6 +975,8 @@ rollPipeline.register({
             pending.basis.potentialHits > 1
               ? loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`
               : loc`Roll original damage`,
+          // The card's damage step, as the key and a declined lead find it.
+          key: "rollDamage",
           placement: "card",
           ...(threatOpen ? {} : { emphasis: "primary" }),
           run: async () => {
