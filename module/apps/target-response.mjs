@@ -26,7 +26,7 @@ import { numberedName } from "./token-labels.mjs";
 import { tokenName } from "./damage-application.mjs";
 import { coverBetween, adjacentBetween } from "./map.mjs";
 import { askGC, gcAvailable } from "./gc-relay.mjs";
-import { appliedDamageEntries, attackResolutionNote } from "../rules/damage-application.mjs";
+import { appliedDamageEntries, applyDamageLabel, attackResolutionNote } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
@@ -250,7 +250,7 @@ export function targetResponseControls({ message, check, user }) {
     return [
       {
         id: "targetTakeDamage",
-        label: loc`Apply ${amount} to ${targetLabel(target)}`,
+        label: applyDamageLabel(amount, targetLabel(target)),
         emphasis: "primary",
         run: () => applyDamage(message, input)
       },
