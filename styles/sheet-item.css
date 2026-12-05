@@ -120,12 +120,24 @@
 .spycraft2.browser .browser-list li {
   align-items: flex-start;
   gap: var(--sc2-space-2);
-  padding: 6px 4px;
+  padding: 0 var(--sc2-space-1);
 }
 .spycraft2.application.browser .row-main .name {
   font-weight: 700;
   color: var(--sc2-ink-strong);
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  min-height: var(--sc2-control-touch);
+  padding: 0;
+  line-height: 1.2;
+}
+.spycraft2.application.browser .row-main .name .muted {
+  font-weight: 400;
 }
 .spycraft2.application.browser .row-main .name:hover {
   color: var(--sc2-action);

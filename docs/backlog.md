@@ -75,9 +75,9 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 
-## Parked findings from the 2026-11-28 review
+## Reopened findings from the 2026-11-28 review
 
-Bring a finding back into an implementation table when its stated condition is met.
+Reopened on 2026-12-05 at Sacha's request; the earlier conditions below are review context, not deferrals.
 B-411 completed functional use coverage; B-146 still concerns counter presentation.
 
 | ID | Item | Notes |
@@ -93,7 +93,6 @@ B-411 completed functional use coverage; B-146 still concerns counter presentati
 | B-104 | Attestation-length checkbox labels | The boxes that only said the GC agreed or that a step is legal now (213, marked `data-sc2-agreed`) are no longer shown: they stay in the form ticked, and the chat logs one line saying what was done, by whom and for which character (`module/apps/table-agreements.mjs`); the agreement wording is kept on the message's flags, not shown. Left: the player's own declarations ("I spend one half action…"), which Trust the table still ticks, and the hidden agreement inputs themselves, which the rule modules still check; removing those plumbing checks changes what each roll records, so do it family by family with B-201. |
 | B-140 | Stepper and sheet tabs are two navigations; steps may open browsers in | Whether the creation stepper and the sheet tabs read as two navigations, and whether each step opens its browser the same way, has to be judged on screen; listed under Live checks owed. |
 | B-146 | One format for limited uses everywhere: combat groups, the round count | The shared use counter draws most limited uses; the eight hand-written sentences each say something the counter cannot (a condition on the use). Folding them in means a richer counter format, best done when the Feats tab is next reworked. |
-| B-139 | Browser rows about 61px; preview empty until a pick; the browser stays | The browser's row height, empty preview and redraw-on-click are one piece of work on module/apps/browser.mjs that needs to be seen with a full compendium loaded; nothing here is wrong, only slower and taller than it could be. |
 | B-165 | Section heading styled four times; tabs styled twice; agent name rules | Repeated selectors from three design passes still stack (section headings, tabs, the agent name). Merging them is a cascade change that can shift any sheet by a pixel; do it with a before-and-after screenshot run in Foundry, one component per pull request, as the code council asked. |
 | B-180 | Campaign qualities: remaining paths (pp.406–408) | A running status row, not one task. Everything it lists as executing is in code. What remains is by design the GC's call (whether the source of a scene effect succeeded; how much of a long task a timing change covers) or waits on the gear model (reserve and NPC gear Caliber). Bloodbath was found lost in a merge and restored under B-263. New gaps get their own small row. |
 | B-183 | Falling: interrupted and historical cases | Falling is settled end to end. Token movement and the action a fall costs stay table actions by design; no interrupted or historical case is known to fail, so nothing is left to schedule. |

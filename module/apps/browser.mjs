@@ -426,7 +426,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         const keyboard = event?.detail === 0;
         this.selected = target.closest("[data-uuid]")?.dataset.uuid ?? null;
         this.typedSinceSelect = false;
-        // The redraw replaces the row: the chosen one takes the focus back, by click or key, so Enter previews it,
+        // Only the preview changes: the chosen row keeps focus, by click or key, so Enter previews it,
         // unless the user has since put the focus somewhere else (the search box, another window).
         // A key or click after the choice is the user moving on: the redraw then leaves the focus where they put it.
         const doc = this.element?.ownerDocument;
@@ -437,7 +437,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           doc?.addEventListener?.("pointerdown", onMove, { capture: true, once: true });
           doc?.addEventListener?.("keydown", onMove, { capture: true, once: true });
         }, 0);
-        return this.renderResults().then(() => {
+        return this.renderPreview().then(() => {
           doc?.removeEventListener?.("pointerdown", onMove, { capture: true });
           doc?.removeEventListener?.("keydown", onMove, { capture: true });
           const active = doc?.activeElement;
@@ -451,19 +451,29 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     }
   };
 
-  // Two parts, so that searching, filtering and choosing a row redraw the results and leave the search box, with
-  // the text and caret in it, alone.
+  // Filtering replaces results; choosing a row replaces only its preview, preserving the list and its scroll.
   static PARTS = {
     filters: { template: "systems/spycraft2/templates/apps/browser-filters.hbs" },
     results: {
       template: "systems/spycraft2/templates/apps/browser-results.hbs",
-      scrollable: [".browser-list", ".browser-preview"]
-    }
+      scrollable: [".browser-list"]
+    },
+    preview: { template: "systems/spycraft2/templates/apps/browser-preview.hbs" }
   };
 
   /** Redraw the list and the preview only. */
   renderResults() {
-    return this.render({ parts: ["results"] });
+    return this.render({ parts: ["results", "preview"] });
+  }
+
+  /** Keep selection immediate without rebuilding the compendium index or replacing focused list controls. */
+  renderPreview() {
+    for (const row of this.element?.querySelectorAll?.(".browser-list [data-uuid]") ?? []) {
+      const selected = row.dataset.uuid === this.selected;
+      row.classList.toggle("selected", selected);
+      row.querySelector('[data-action="select"]')?.setAttribute("aria-current", String(selected));
+    }
+    return this.render({ parts: ["preview"] });
   }
 
   /** The game clock's date changed: gear newer than its year comes and goes. */
@@ -488,6 +498,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   async _prepareContext(options) {
+    if (options.parts?.length === 1 && options.parts[0] === "preview" && this._resultsContext)
+      return { ...this._resultsContext, preview: await this._preparePreview(this._resultsContext.rows) };
     const packs = [PACKS[this.itemType]]
       .flat()
       .map(id => game.packs.get(id))
@@ -715,23 +727,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         a.sortRank - b.sortRank ||
         a.name.localeCompare(b.name)
     );
-    if (this.itemType === "class" && !this._initialClassPicked) {
-      this._initialClassPicked = true;
-      if (!this.selected && !term) this.selected = rows.find(row => row.owned)?.uuid ?? null;
-    }
-    const chosen = rows.find(row => row.uuid === this.selected) ?? null;
-    for (const row of rows) row.selected = row === chosen;
-    let preview = null;
-    if (chosen) {
-      const doc = await fromUuid(chosen.uuid);
-      preview = {
-        ...chosen,
-        img: doc?.img,
-        description: await enrich(descriptionBody(doc?.system?.description, doc?.name), doc)
-      };
-    }
-    return {
-      preview,
+    const context = {
+      preview: await this._preparePreview(rows),
       acquisitionSources,
       showAcquisitionSources: this.itemType === "feat" && freeSources.length > 0,
       rows,
@@ -757,6 +754,21 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       era: dated ? eraStatus(year, later, this.filters.showFuture) : "",
       // With no date on the clock nothing is newer than it, so the box could change nothing.
       futureReason: dated && !Number.isSafeInteger(year) ? loc`Set a date on the game clock first.` : ""
+    };
+    this._resultsContext = context;
+    return context;
+  }
+
+  async _preparePreview(rows) {
+    const chosen = rows.find(row => row.uuid === this.selected) ?? rows[0] ?? null;
+    this.selected = chosen?.uuid ?? null;
+    for (const row of rows) row.selected = row === chosen;
+    if (!chosen) return null;
+    const doc = await fromUuid(chosen.uuid);
+    return {
+      ...chosen,
+      img: doc?.img,
+      description: await enrich(descriptionBody(doc?.system?.description, doc?.name), doc)
     };
   }
 
@@ -868,7 +880,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         ev.preventDefault();
         ev.stopPropagation();
         const rows = [...this.element.querySelectorAll(".browser-list [data-uuid]")];
-        const current = rows.findIndex(row => row.dataset.uuid === this.selected);
+        // The first arrow from Search enters the list; an automatic preview is not a prior keyboard move.
+        const current = ev.target === search ? -1 : rows.findIndex(row => row.dataset.uuid === this.selected);
         const index =
           current < 0
             ? ev.key === "ArrowDown"
@@ -879,7 +892,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         if (row) {
           this.selected = row.dataset.uuid;
           this.typedSinceSelect = false;
-          this.renderResults().then(() => {
+          this.renderPreview().then(() => {
             focusEntry(this.element, this.selected);
             this.element
               .querySelector(`.browser-list [data-uuid="${CSS.escape(this.selected)}"]`)
@@ -951,7 +964,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       if (this.selected !== row.dataset.uuid) {
         this.selected = row.dataset.uuid;
-        await this.renderResults();
+        await this.renderPreview();
       }
       const preview = this.element.querySelector(".browser-preview");
       const target =

@@ -5,8 +5,12 @@ import assert from "node:assert/strict";
 class StubApp {}
 globalThis.foundry = {
   utils: {},
-  applications: { api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: StubApp } }
+  applications: {
+    api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: StubApp },
+    ux: { TextEditor: { implementation: { enrichHTML: async text => text } } }
+  }
 };
+globalThis.fromUuid = async () => null;
 globalThis.DOMParser = class {
   parseFromString(text) {
     return { body: { textContent: String(text).replace(/<[^>]*>/g, "") } };

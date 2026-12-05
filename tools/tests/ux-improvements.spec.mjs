@@ -165,7 +165,8 @@ test("catalog arrow keys move through results and retain keyboard focus after re
     };
     const { SpycraftBrowser } = await import(url);
     const browser = new SpycraftBrowser();
-    browser.renderResults = async () => {};
+    browser.renderPreview = async () => {};
+    browser.selected = "a";
     browser._onRender({}, {});
   }, browserSource);
   await page.locator("input").press("ArrowDown");
@@ -278,6 +279,66 @@ test("catalog previews omit only a repeated introductory title and retain the de
     "<p>Choose a proficiency.</p>",
     "<h3>Other heading</h3><p>Keep this.</p>"
   ]);
+});
+
+test("choosing a catalog row preserves the list and prepares its preview without another index lookup", async ({
+  page
+}) => {
+  await page.setContent(
+    '<main><ul class="browser-list"><li data-uuid="a"><button data-action="select">First</button></li><li data-uuid="b"><button data-action="select">Second</button></li></ul></main>'
+  );
+  const result = await page.evaluate(async url => {
+    class Application {
+      element = document.querySelector("main");
+      async render(options) {
+        this.partsRequested = options.parts;
+        return this._prepareContext(options);
+      }
+    }
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } }
+    };
+    window.game = {
+      packs: {
+        get() {
+          throw Error("A selection must not reload the index");
+        }
+      }
+    };
+    let reads = 0;
+    window.fromUuid = async uuid => {
+      reads++;
+      return { name: uuid, system: { description: "<p>Details for the chosen entry.</p>" } };
+    };
+    const { SpycraftBrowser } = await import(url);
+    const browser = new SpycraftBrowser();
+    browser._resultsContext = {
+      rows: [
+        { uuid: "a", name: "First" },
+        { uuid: "b", name: "Second" }
+      ]
+    };
+    const first = await browser._preparePreview(browser._resultsContext.rows);
+    const list = document.querySelector(".browser-list");
+    browser.selected = "b";
+    const next = await browser.renderPreview();
+    return {
+      first: first.name,
+      next: next.preview.name,
+      reads,
+      sameList: list === document.querySelector(".browser-list"),
+      parts: browser.partsRequested,
+      selected: list.querySelector('[aria-current="true"]').textContent
+    };
+  }, browserSource);
+  expect(result).toEqual({
+    first: "First",
+    next: "Second",
+    reads: 2,
+    sameList: true,
+    parts: ["preview"],
+    selected: "Second"
+  });
 });
 
 test("a redraw matching the saved document clears stale Unsaved changes", async ({ page }) => {

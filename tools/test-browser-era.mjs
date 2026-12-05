@@ -5,8 +5,12 @@ import assert from "node:assert/strict";
 class StubApp {}
 globalThis.foundry = {
   utils: {},
-  applications: { api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: StubApp } }
+  applications: {
+    api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: StubApp },
+    ux: { TextEditor: { implementation: { enrichHTML: async text => text } } }
+  }
 };
+globalThis.fromUuid = async () => null;
 globalThis.DOMParser = class {
   parseFromString(text) {
     return { body: { textContent: String(text).replace(/<[^>]*>/g, "") } };
@@ -196,9 +200,9 @@ test("the class browser lists and previews an owned class first for another leve
       searched.rows.map(row => row.name),
       ["Assassin"]
     );
-    assert.equal(searched.preview, null, "typing a search does not select a different class without a press");
+    assert.equal(searched.preview.name, "Assassin", "the best search result is previewed without adding it");
     const firstClass = new SpycraftBrowser({ actor: { ...actor, items: [] }, itemType: "class" });
-    assert.equal((await firstClass._prepareContext({})).preview, null);
+    assert.equal((await firstClass._prepareContext({})).preview.name, "Assassin");
   } finally {
     game.packs = previous.packs;
     globalThis.fromUuid = previous.fromUuid;
