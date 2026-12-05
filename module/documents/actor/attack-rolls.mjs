@@ -8,13 +8,14 @@ import { actingCombatantFor } from "../../rules/action-budget.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
-import { systemDialog, formValues } from "../../apps/dialog-theme.mjs";
+import { systemDialog } from "../../apps/dialog-theme.mjs";
 import {
   enhanceAttackDialog,
   holdUntilValid,
   keepOnScreen,
   linkFireActionChoice,
-  linkCalledShotArmor
+  linkCalledShotArmor,
+  installAttackPreview
 } from "../../apps/attack-dialog-ux.mjs";
 import { calledShotPlan, calledShotTargetArmor } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
@@ -300,62 +301,23 @@ export const ActorAttackRolls = Base =>
             // so the choices made are not lost.
             const root = dialog?.element ?? event?.target;
             linkCalledShotArmor(root, calledShotArmorForTarget);
-            // The main button names what it does: Cover and Suppressive Fire make no attack check.
-            const fireSelect = root?.querySelector?.('select[name="fireAction"]'),
-              okButton = root?.querySelector?.('button[data-action="ok"]');
-            const okText =
-              okButton?.querySelector?.(".sc2-button-content") ?? okButton?.querySelector?.("span") ?? okButton;
-            const previewLine = document.createElement("p");
-            previewLine.className = "hint sc2-attack-preview";
-            previewLine.setAttribute("aria-live", "polite");
-            root.querySelector(".sc2-attack-quick")?.append(previewLine);
-            const relabel = () => {
-              if (!okText) return;
-              const action = fireSelect?.value;
-              let modifier = "";
-              if (!["coverFire", "suppressiveFire"].includes(action))
-                try {
-                  const values = formValues(root.querySelector("form"));
-                  const read = rollPipeline.read(
-                    { dialog: "attack", actor: this, item, needsCQB, entered: values },
-                    {}
-                  );
-                  const preview = this.weaponAttack(item, {
-                    ...options,
-                    ...read,
-                    ...measuredShotInput(this, item, needsCQB, values)
-                  });
-                  const net =
-                    preview.total +
-                    (Number(read.situationalModifier) || 0) -
-                    (options.finalAttack?.source === "trip" ? 4 : 0);
-                  if (Number.isFinite(net)) modifier = `${net >= 0 ? "+" : ""}${net}`;
-                  previewLine.textContent = preview.blocked
-                    ? preview.reason
-                    : modifier
-                      ? loc`Attack modifier ${modifier}`
-                      : "";
-                } catch (error) {
-                  previewLine.textContent = error.message;
-                }
-              else previewLine.textContent = "";
-              const text =
-                action === "coverFire"
-                  ? loc`Lay Cover Fire with ${item.name}`
-                  : action === "suppressiveFire"
-                    ? loc`Lay Suppressive Fire with ${item.name}`
-                    : modifier
-                      ? loc`Roll ${item.name} attack (${modifier})`
-                      : loc`Roll ${item.name} attack`;
-              okText.textContent = text;
-              // Its accessible name and hover help say the same.
-              for (const attribute of ["aria-label", "data-tooltip"])
-                if (okButton?.hasAttribute?.(attribute)) okButton.setAttribute(attribute, text);
-            };
-            fireSelect?.addEventListener?.("change", relabel);
-            root?.addEventListener("input", relabel);
-            root?.addEventListener("change", relabel);
-            relabel();
+            installAttackPreview(root, {
+              weaponName: item.name,
+              targetFirst: this.type === "npc",
+              preview: values => {
+                const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                const measured = measuredShotInput(this, item, needsCQB, values);
+                const plan = this.weaponAttack(item, { ...options, ...read, ...measured });
+                return {
+                  ...plan,
+                  distanceFeet: measured.distanceFeet ?? read.distanceFeet,
+                  total:
+                    plan.total +
+                    (Math.trunc(Number(read.situationalModifier)) || 0) -
+                    (options.finalAttack?.source === "trip" ? 4 : 0)
+                };
+              }
+            });
             // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
             // so its bonus never reaches a target it was not taken at (p.352).
             const aimBox = root?.querySelector?.('input[name="aimed"]'),
@@ -1024,6 +986,14 @@ export const ActorAttackRolls = Base =>
           render: (event, dialog) => {
             measureInto(this)(event, dialog);
             linkFireActionChoice(dialog?.element ?? event?.target);
+            installAttackPreview(dialog?.element ?? event?.target, {
+              weaponName: item.name,
+              targetFirst: this.type === "npc",
+              preview: values => {
+                const read = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, values);
+                return { ...this.weaponAttack(item, read), distanceFeet: read.distanceFeet };
+              }
+            });
           },
           content: rollPipeline.dialog({ dialog: "rangedAttack", actor: this, esc, item, options, preview })
         });

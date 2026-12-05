@@ -3,6 +3,7 @@ import { installResolutionGuide } from "./resolution-guide.mjs";
 import { briefOption, configuredOptions, organizeOptions } from "./dialog-sections.mjs";
 export { holdUntilValid } from "./dialog-kit.mjs";
 export { keepOnScreen } from "./hold-until-valid.mjs";
+export { installAttackPreview } from "./attack-preview.mjs";
 
 /** A known target supplies Called Shot coverage; manual targets retain the table's declaration. */
 export function linkCalledShotArmor(element, readArmor) {

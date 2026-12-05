@@ -449,6 +449,37 @@ test("the ordinary attack dialog offers a firearm's fire actions and reads them 
   assert.equal(read.attackAction, "autofire");
 });
 
+test("attack dialogs hide unearned class and feat choices and explain exhausted earned uses", async () => {
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const item = { system: { range: 30, sizeHands: "Medium/2h", proficiency: "rifle" } };
+  const preview = { range: 30, modes: ["single"], firearm: true, fireMode: "single" };
+  const actor = { system: { activeFeatNames: [] }, limitedUseStatus: [], weaponAttack: () => preview };
+  const content = () => rollPipeline.dialog({ dialog: "rangedAttack", actor, item, preview, options: {}, esc: String });
+  assert.doesNotMatch(
+    content(),
+    /name="(?:oneInAMillion|millionDollarSkill|cunningPlan|targetAnimal|targetFlatFooted|targetOpponentConfirmed|targetCharacter)"/
+  );
+  actor.limitedUseStatus = [
+    { id: "oneInAMillion", remaining: 0 },
+    { id: "millionDollarSkill", remaining: 1 },
+    { id: "cunningPlan", remaining: 1 }
+  ];
+  actor.system.classLevels = { sniper: 10 };
+  actor.system.activeFeatNames = ["CQB Mastery", "Night Training"];
+  actor.system.classOptionSelections = [{ classId: "scout", name: "Game Hunter" }];
+  const earned = content();
+  assert.match(earned, /name="oneInAMillion" disabled aria-description="No uses remain/);
+  for (const name of [
+    "millionDollarSkill",
+    "cunningPlan",
+    "targetAnimal",
+    "targetFlatFooted",
+    "targetOpponentConfirmed",
+    "targetCharacter"
+  ])
+    assert.ok(earned.includes(`name="${name}"`), name);
+});
+
 test("an animal cannot open a second grapple even with the earned benefit and reviewed context", () => {
   const context = { grappleContextConfirmed: true, heldOpponents: 1, secondOpponentBenefit: true };
   assert.throws(

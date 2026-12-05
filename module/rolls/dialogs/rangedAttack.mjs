@@ -8,6 +8,9 @@ import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { FIRE_MODES } from "../../rules/firearms.mjs";
 import { aimMarked } from "../../rules/combat-actions.mjs";
+import { esc } from "../../html.mjs";
+import { classFeatureLevels } from "../../rules/class-features.mjs";
+import { sniperWeapon } from "../../rules/sniper.mjs";
 
 /** The target this attack is aimed at: the one named, else the single token targeted. */
 export const aimTargetOf = options => {
@@ -15,6 +18,21 @@ export const aimTargetOf = options => {
   return options?.targetActorUuid || (targets.length === 1 ? (targets[0].actor?.uuid ?? "") : "");
 };
 import { loc } from "../../i18n.mjs";
+
+function limitedChoice(choices, id, label) {
+  const status = choices.find(entry => entry.id === id);
+  if (!status) return "";
+  const reason = status.counterReview
+    ? loc`Review this ability's use count before choosing it.`
+    : !(status.remaining > 0)
+      ? loc`No uses remain in the current period.`
+      : "";
+  return `<label><input type="checkbox" name="${id}"${reason ? ` disabled aria-description="${esc(reason)}"` : ""} /> ${esc(label)}</label>`;
+}
+const hunter = actor =>
+  actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter");
+const cqbThreat = actor =>
+  actor?.system?.activeFeatNames?.some(name => ["CQB Mastery", "CQB Supremacy"].includes(name));
 
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
 const parts = [
@@ -26,15 +44,19 @@ const parts = [
   [20, ({ preview }) => preview.range],
   [
     30,
-    () => ` ${loc`ft. Recoil uses your current Strength. Confirm Aim/Brace conditions for this roll. Action costs and Initiative Count changes are applied at the table.`}</p>
+    ({
+      actor,
+      item,
+      limitedChoices
+    }) => ` ${loc`ft. Recoil uses current Strength. Aim and Brace must already be taken.`}</p>
         <label>${loc`Target distance (feet)`} <input type="number" name="distanceFeet" min="0" step="any" required /></label>
         <div class="spycraft2-roll-options">
-        <label><input type="checkbox" name="oneInAMillion" /> ${loc`One in a Million (Soldier 14; once/session)`}</label>
-        <label><input type="checkbox" name="millionDollarSkill" /> ${loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`}</label><label><input type="checkbox" name="targetVulnerable" /> ${loc`This opponent is vulnerable against this attack`}</label>
+        ${limitedChoice(limitedChoices, "oneInAMillion", loc`One in a Million (Soldier 14; once/session)`)}
+        ${sniperWeapon(item.system) ? limitedChoice(limitedChoices, "millionDollarSkill", loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`) : ""}<label><input type="checkbox" name="targetVulnerable" /> ${loc`This opponent is vulnerable against this attack`}</label>
         <label><input type="checkbox" name="targetFlanked" /> ${loc`I am flanking this opponent with this attack; applicable position, ready-weapon and Reach/CQB requirements are met (p.341)`}</label>
-        <label><input type="checkbox" name="targetPinnedAdjacent" /> ${loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)`}</label><label><input type="checkbox" name="targetOpponentConfirmed" /> ${loc`This attack targets an opponent (CQB Mastery threat benefit)`}</label><label><input type="checkbox" name="targetAnimal" /> ${loc`This attack targets an animal (Scout Game Hunter)`}</label><label><input type="checkbox" name="targetCrouchedNonAdjacent" /> ${loc`Target is crouched and I am not adjacent (−1 ranged attack)`}</label><label><input type="checkbox" name="targetProneNonAdjacent" /> ${loc`Target is prone and I am not adjacent (−2 ranged attack)`}</label>
-        <label><input type="checkbox" name="targetFlatFooted" /> ${loc`This opponent is flat-footed against this attack (Surprise Shot)`}</label>
-        <label><input type="checkbox" name="cunningPlan" /> ${loc`Cunning Plan: Schemer 2, free action to reduce error range (shared scene uses)`}</label>
+        <label><input type="checkbox" name="targetPinnedAdjacent" /> ${loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)`}</label>${cqbThreat(actor) ? `<label><input type="checkbox" name="targetOpponentConfirmed" /> ${loc`This attack targets an opponent (CQB Mastery threat benefit)`}</label>` : ""}${hunter(actor) ? `<label><input type="checkbox" name="targetAnimal" /> ${loc`This attack targets an animal (Scout Game Hunter)`}</label>` : ""}<label><input type="checkbox" name="targetCrouchedNonAdjacent" /> ${loc`Target is crouched and I am not adjacent (−1 ranged attack)`}</label><label><input type="checkbox" name="targetProneNonAdjacent" /> ${loc`Target is prone and I am not adjacent (−2 ranged attack)`}</label>
+        ${(classFeatureLevels(actor?.system)?.sniper ?? 0) >= 2 && sniperWeapon(item.system) ? `<label><input type="checkbox" name="targetFlatFooted" /> ${loc`This opponent is flat-footed against this attack (Surprise Shot)`}</label>` : ""}
+        ${limitedChoice(limitedChoices, "cunningPlan", loc`Cunning Plan: Schemer 2, free action to reduce error range (shared scene uses)`)}
         <label><input type="checkbox" name="vehicleMounted" /> ${loc`This weapon is mounted on a vehicle for this attack`}</label>
         <label>${loc`Mounted weapon’s normal firing time`} <select name="weaponOperationTime"><option value="">${loc`Unspecified / use its source`}</option><option value="half">${loc`1 half action`}</option><option value="full">${loc`1 full action`}</option><option value="twoHalf">${loc`2 half actions`}</option></select></label>
         <label>${loc`Fog/smoke`} <select name="obscurant"><option value="">${loc`Unspecified`}</option><option value="fog">${loc`Fog`}</option><option value="smoke">${loc`Smoke`}</option></select></label>
@@ -61,8 +83,8 @@ const parts = [
   ],
   [
     70,
-    () => `
-        <label><input type="checkbox" name="blinded" /> ${loc`Additional blindness for this attack`}</label><label><input type="checkbox" name="deafened" /> ${loc`Additional deafness for this attack`}</label><label><input type="checkbox" name="targetCharacter" /> ${loc`Target is a character (Night Training's nearby hearing exception)`}</label>
+    ({ actor }) => `
+        <label><input type="checkbox" name="blinded" /> ${loc`Additional blindness for this attack`}</label><label><input type="checkbox" name="deafened" /> ${loc`Additional deafness for this attack`}</label>${actor?.system?.activeFeatNames?.includes("Night Training") ? `<label><input type="checkbox" name="targetCharacter" /> ${loc`Target is a character (Night Training's nearby hearing exception)`}</label>` : ""}
         `
   ],
   [
@@ -134,7 +156,10 @@ export const RANGED_ATTACK_DIALOG = Object.freeze({ id: "rangedAttack", anchors:
 rollPipeline.register({
   id: "rangedAttackDialog",
   dialogs: ["rangedAttack"],
-  dialog: context => parts.map(([at, render]) => ({ at, html: render(context) }))
+  dialog: context => {
+    const prepared = { ...context, limitedChoices: context.actor?.limitedUseStatus ?? [] };
+    return parts.map(([at, render]) => ({ at, html: render(prepared) }));
+  }
 });
 
 // The measured distance as a number (null when none was entered) and the vehicle mount as a yes or no.

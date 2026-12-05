@@ -39,7 +39,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-34/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-426 | P3 | Numbers that disagree: autofire button -4 against a -6 roll; console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-06, XP34-11, XP26-09) |
+| B-426 | P3 | Console damage total before DR; "Allow it?" after it was allowed; "Critical hit" printed twice; "(s)" plurals (XP34-11, XP26-09) |
 
 ## Open findings from the live UI/UX council, round 35
 
@@ -47,7 +47,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-35/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-434 | P3 | The Defense and attack dialogs offer feat options the character does not have (NP34-06, NP35-11). Weapon names now have their own full-width line. |
 
 ## Open findings from the live UI/UX council, round 36
 
@@ -55,8 +54,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-36/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-441 | P2 | The attack preview does not name the range penalty; NPC firearm dialogs focus range before target, and a typed range beats the map (NP36-03, XG36-06) |
-| B-443 | P3 | Generated tooltips and descriptions repeat the label or run a select's options together; the movement distance is described as range (DS36-07, UX36-05, UX36-06) |
 | B-445 | P3 | Resource locks log a SocketError for an existing lock id in the GM console during an ordinary apply (FV36-04) |
 | B-446 | P3 | Wording: "1 action dice" left in other notices; one naming rule for a character across notices, dialogs and cards; a plain-language flat-footed and DR line (FV35-05, NP35-05, NP36-05) |
 
@@ -66,7 +63,7 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-37/` (seats
 
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
-| B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the Burst and Autofire dialog keeps a stale Roll label after a mode change; the first Check Defense line ignores a None cover choice (DS37-05, DS37-04, XP37-04, XP37-09) |
+| B-451 | P3 | After damage is applied the card headline still reads as damage to apply; the first Check Defense line ignores a None cover choice (DS37-05, XP37-04, XP37-09) |
 | B-452 | P3 | The Gear step names no Caliber when it refuses a weapon; the item editor opens behind the sheet; a redrawn tooltip suppression can carry to the next row's identical control (NP37-01, NP37-02, D37-01, U37-02) |
 
 ## Open findings from the live UI/UX council, round 38
@@ -85,7 +82,6 @@ Reports in `/mnt/project-files/reviews/council-live-2026-11-28/round-39/` (seats
 | ID | Priority | Remaining work and reproduction |
 | --- | --- | --- |
 | B-464 | P2 | Toasts cover the control they name (the setup track, Next turn on the tracker); place them away from it (DS37-04, XP33-05) |
-| B-469 | P3 | The autofire dialog's Roll shows +0 until the mode is set (XP39-03) |
 | B-470 | P3 | Approvals: the player's Possession request still opens the full item editor (DS39-03, DS36-05) |
 | B-473 | P3 | The GC reads "Request its approval" on the setup step (XP40-03); CQB Basics note reads like a second +1 (XP40-07). The Skills Pts column now stays fixed while filtering. |
 | B-474 | P2 | GC rulings (critical, cover struck) open as dialogs unasked; the default cover step reads "Cover: Cover"; one naming rule for the apply button before and after a reload (FV39-03, FV39-07, FV40-05, FV37-07) |

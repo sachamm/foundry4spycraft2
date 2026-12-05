@@ -58,6 +58,7 @@ export function validateWhirlingAttackProof(
     throw Error(loc`The target’s Whirling Stance or the characters’ career levels changed. Review flanking again.`);
 }
 export function whirlingDefenseContent(actor) {
+  if (combatStanceState(actor.system)?.key !== "whirling") return "";
   const esc = foundry.utils.escapeHTML;
   return `<details><summary>${loc`Whirling Stance — flanking attacker`}</summary><p>${loc`While in Whirling Stance, characters with a lower career level cannot flank you. For this incoming attack, choose its attacker; the GC still confirms all ordinary flanking geometry and other participants. NPC career level uses current Threat Level, not its Tier-adjusted statistics (pp.179,452).`}</p><label>${loc`Attacker`} <select name="whirlingAttackerUuid"><option value="">${loc`Unrecorded attacker; GC level below`}</option>${attackCharacterTargetChoices()
     .filter(a => a.uuid !== actor.uuid)

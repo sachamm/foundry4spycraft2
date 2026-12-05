@@ -5,7 +5,7 @@ import { controlPages, pageReference, withReference } from "../rules/references.
 
 const fields = () => ({
   attackAction: loc`Attack action`,
-  distanceFeet: loc`Range (ft)`,
+  distanceFeet: loc`Distance (ft)`,
   modifier: loc`Modifier`,
   bonus: loc`Bonus / penalty`,
   dc: loc`DC`,
@@ -426,7 +426,7 @@ export function enhanceTooltips(root) {
       control.matches('input:not([type="hidden"]), select, textarea, prose-mirror') &&
       !control.hasAttribute("aria-label") &&
       !control.hasAttribute("aria-labelledby") &&
-      ![...(control.labels ?? [])].some(label => textWithoutControls(label)) &&
+      (control.matches("select") || ![...(control.labels ?? [])].some(label => textWithoutControls(label))) &&
       label
     )
       control.setAttribute("aria-label", label);
@@ -506,7 +506,8 @@ export function enhanceTooltips(root) {
     // together) says nothing new.
     if (control.matches("summary")) continue;
     // Nor does help that only repeats the words a button or tab already shows.
-    if (!control.matches("input, select, textarea") && repeatsVisibleLabel(control, text)) continue;
+    if (control.matches("input, select, textarea") ? bare(text) === bare(label) : repeatsVisibleLabel(control, text))
+      continue;
     control.setAttribute("data-tooltip", text);
     control.setAttribute(GENERATED, "");
     referenceTooltip(control);
