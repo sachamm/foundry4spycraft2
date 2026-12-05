@@ -101,3 +101,37 @@ test("a condition redraw retains unkeyed disclosures and their focused summary",
   await expect(page.getByText("Condition tools", { exact: true })).toBeFocused();
   await expect(page.locator("details").last()).not.toHaveAttribute("open");
 });
+
+test("consecutive redraws retain unsent text and Gear scroll when focus temporarily falls to the body", async ({
+  page
+}) => {
+  await page.setContent(
+    '<div id="sheet" style="height:180px;overflow:auto"><div style="height:500px"></div>' +
+      `${part(12, "Vector")}` +
+      "</div>"
+  );
+  await page.evaluate(async url => {
+    const { KeepPlace } = await import(url),
+      Sheet = KeepPlace(class {});
+    window.keptSheet = new Sheet();
+    window.keptSheet.element = document.querySelector("#sheet");
+    window.keptSheet.element.scrollTop = 450;
+  }, url);
+  await page.locator('[name="system.codename"]').fill("Vector draft");
+  await page.evaluate(() => {
+    const sheet = window.keptSheet;
+    for (let i = 0; i < 2; i++) {
+      const prior = document.querySelector("section"),
+        fresh = prior.cloneNode(true),
+        state = {};
+      fresh.querySelector('[name="system.codename"]').value = "Vector";
+      if (i === 1) document.activeElement.blur();
+      sheet._preSyncPartState("main", fresh, prior, state);
+      prior.replaceWith(fresh);
+      sheet.element.scrollTop = 0;
+      sheet._syncPartState("main", fresh, prior, state);
+    }
+  });
+  await expect(page.locator('[name="system.codename"]')).toHaveValue("Vector draft");
+  expect(await page.locator("#sheet").evaluate(el => el.scrollTop)).toBeGreaterThan(300);
+});

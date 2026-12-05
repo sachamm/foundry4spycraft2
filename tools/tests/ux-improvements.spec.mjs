@@ -247,3 +247,27 @@ test("catalog previews omit only a repeated introductory title and retain the de
     "<h3>Other heading</h3><p>Keep this.</p>"
   ]);
 });
+
+test("a redraw matching the saved document clears stale Unsaved changes", async ({ page }) => {
+  await page.setContent(
+    '<form><header class="window-header"><h1 class="window-title">Agent</h1></header><input name="system.wealthAllocation.possessions" value="0" /></form>'
+  );
+  await page.evaluate(async url => {
+    const { SaveFeedback } = await import(url);
+    window.feedbackSheet = new (SaveFeedback(
+      class {
+        element = document.querySelector("form");
+        isEditable = true;
+        _onRender() {}
+      }
+    ))();
+    window.feedbackSheet._onRender();
+  }, feedback);
+  await page.locator("input").fill("1");
+  await expect(page.locator(".sc2-save-status")).toHaveText("Unsaved changes");
+  await page.evaluate(() => {
+    document.querySelector("input").defaultValue = "1";
+    window.feedbackSheet._onRender();
+  });
+  await expect(page.locator(".sc2-save-status")).toHaveText("Saved");
+});
