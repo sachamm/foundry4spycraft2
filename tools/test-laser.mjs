@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { laserDistancePlan, laserWeapon } from "../module/rules/damage-types.mjs";
+import { laserWeaponDamage, laserWeapon } from "../module/rules/damage-types.mjs";
 import { criticalPlan } from "../module/rules/criticals.mjs";
 import { incomingDefensePlan } from "../module/rules/defense.mjs";
 
@@ -11,14 +11,14 @@ test("a laser is known by its damage entry or a marked damage type", () => {
 });
 
 test("laser damage drops one die per range increment past the first", () => {
-  assert.equal(laserDistancePlan("3d6", { distanceFeet: 20, increment: 50 }).expression, "3d6");
-  const third = laserDistancePlan("3d6+2", { distanceFeet: 140, increment: 50 });
-  assert.equal(third.expression, "1d6+2");
+  assert.equal(laserWeaponDamage("laser", "3d6", 50, 20).formula, "3d6");
+  const third = laserWeaponDamage("laser", "3d6+2", 50, 140);
+  assert.equal(third.formula, "1d6+2");
   assert.equal(third.removed, 2);
-  assert.equal(laserDistancePlan("2d6", { distanceFeet: 500, increment: 50 }).expression, "0");
-  const unknown = laserDistancePlan("3d6", { distanceFeet: "", increment: 50 });
-  assert.equal(unknown.expression, "3d6");
-  assert.match(unknown.note, /enter the target distance/);
+  assert.equal(laserWeaponDamage("laser", "2d6", 50, 500).formula, "0");
+  const unknown = laserWeaponDamage("laser", "3d6", 50, NaN);
+  assert.equal(unknown.blocked, true);
+  assert.match(unknown.reason, /Enter the target's distance/);
 });
 
 test("a laser threat costs one die less to activate", () => {

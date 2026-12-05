@@ -112,10 +112,6 @@ The completed audit results and native measurements are in [the archive](archive
 | Roll dialogs as `.hbs` templates | HBS-05 part 3 | Rule modules assemble those dialogs field by field. |
 | Shrinking the agent tabs | CSS-14 (half) | Declined; only the too-small targets are in B-089. |
 
-## Maintenance when touching existing code
-
-Seven unused campaign-rule helpers have been removed after checking production references; tests of the active engine paths remain. The unused alternatives in `module/rules/damage-types.mjs` still need the same review and removal.
-
 ## Manual release acceptance
 
 Physical tablet behavior and a screen reader's spoken/Braille output require human
