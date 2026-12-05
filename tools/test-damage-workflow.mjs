@@ -3830,3 +3830,63 @@ test("a target dying clears attack, damage and End-turn steps while retaining pa
     Object.assign(game, previous);
   }
 });
+
+test("a stale GC Resolve refuses changed cover or outcome before writing target roles", async () => {
+  const dialog = foundry.applications.api.DialogV2,
+    original = dialog.input;
+  const before = { targets: game.user.targets, actors: game.actors, combats: game.combats };
+  try {
+    for (const change of ["coverRequest", "attackResolution", "incomingDefense"]) {
+      reset();
+      const attacker = character(
+        "StaleAttacker",
+        {},
+        {
+          confirmCheckOutcome: async () => {
+            throw Error("must not settle");
+          }
+        }
+      );
+      const target = character("StaleTarget", {
+        defense: { total: 12 },
+        npcType: "special",
+        qualities: [{ id: "villain", grade: 2 }]
+      });
+      const attack = card("stale-" + change, {
+        actorUuid: attacker.uuid,
+        checkKind: "attack",
+        rawTotal: 15,
+        effectiveTotal: 15,
+        threat: 20,
+        attackContext: { ranged: true }
+      });
+      game.user.targets = [];
+      game.actors = [attacker, target];
+      game.combats = [];
+      const updates = [],
+        update = attack.update.bind(attack);
+      attack.update = async patch => {
+        updates.push(patch);
+        return update(patch);
+      };
+      dialog.input = async () => {
+        attack.flags.spycraft2[change] =
+          change === "coverRequest"
+            ? { id: "new-cover", state: "waiting", expiresAt: Date.now() + 60000 }
+            : change === "attackResolution"
+              ? { hit: false, targetUuid: target.uuid }
+              : { total: 17 };
+        return { targetUuid: target.uuid, defense: "12", cover: "0" };
+      };
+      assert.equal(await resolveAttack(attack, { ask: true }), false, change);
+      assert.deepEqual(updates, [], "stale Resolve performs no writes");
+      assert.equal(attack.flags.spycraft2.threat, 20);
+      assert.equal(attack.flags.spycraft2.attackContext.targetRole, undefined);
+    }
+  } finally {
+    dialog.input = original;
+    game.user.targets = before.targets;
+    game.actors = before.actors;
+    game.combats = before.combats;
+  }
+});

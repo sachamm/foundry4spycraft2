@@ -344,6 +344,16 @@ async function resolveAttackOnce(message, options = {}) {
   // What the card held when this began: a resolution someone else puts on it while the dialog is open is not overwritten.
   const openedOn = JSON.stringify(check.attackResolution ?? null);
   const openedDefense = JSON.stringify(check.incomingDefense ?? null);
+  const workflow = () =>
+    JSON.stringify([
+      message.flags?.spycraft2?.coverRequest,
+      message.flags?.spycraft2?.coverAwaiting,
+      message.flags?.spycraft2?.npcDefensePending,
+      message.flags?.spycraft2?.gcPostHitDefense,
+      message.flags?.spycraft2?.resolved,
+      message.flags?.spycraft2?.superseded
+    ]);
+  const openedWorkflow = workflow();
   if (check.gcPostHitDefense) return refuse(loc`This attack already has a finalized GC Defense decision.`);
   if (check.resolved || check.superseded) return refuse(loc`This attack has already been resolved or replaced.`);
   if (check.npcDefenseReroll) {
@@ -468,6 +478,17 @@ async function resolveAttackOnce(message, options = {}) {
       input = { ...input, cover: undefined };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
+  if (workflow() !== openedWorkflow)
+    return refuse(
+      loc`This attack's cover review or outcome changed while Resolve was open. Review the current card and try again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.incomingDefense ?? null) !== openedDefense)
+    return refuse(
+      loc`The target sent a different Defense while Resolve was open. Review the updated card and resolve again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.attackResolution ?? null) !== openedOn)
+    return refuse(loc`This attack was resolved while the dialog was open. Review the current card before changing it.`);
+
   if (target && target.uuid === attacker.uuid)
     return refuse(loc`${attacker.name} cannot be the target of its own attack. Choose another target.`);
   const entered = input.defense === "" || input.defense === null || input.defense === undefined;
@@ -501,19 +522,6 @@ async function resolveAttackOnce(message, options = {}) {
     });
   } catch (error) {
     return refuse(error.message);
-  }
-  // A villain role belongs to the target actually hit, not the one declared (pp.447–448): its threat range and
-  // critical cost are read again for the target chosen here.
-  if (target && !cover) {
-    const roleChange = resolvedTargetRole(check, target.system);
-    if (roleChange) {
-      await message.update({
-        "flags.spycraft2.threat": roleChange.threat,
-        "flags.spycraft2.attackContext.targetRole": roleChange.role
-      });
-      check.threat = roleChange.threat;
-      check.attackContext = { ...check.attackContext, targetRole: roleChange.role };
-    }
   }
   // Worked out on the player's own client; a request the GC's client settles (a shot into cover) brings it along.
   const byHand = typedHere
@@ -616,6 +624,29 @@ async function resolveAttackOnce(message, options = {}) {
         ? loc`This attack was resolved while the dialog was open: it stands as a hit. Resolve again to change it.`
         : loc`This attack was resolved while the dialog was open: it stands as a miss. Resolve again to change it.`
     );
+  if (workflow() !== openedWorkflow)
+    return refuse(
+      loc`This attack's cover review or outcome changed while Resolve was open. Review the current card and try again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.incomingDefense ?? null) !== openedDefense)
+    return refuse(
+      loc`The target sent a different Defense while Resolve was open. Review the updated card and resolve again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.attackResolution ?? null) !== openedOn)
+    return refuse(loc`This attack was resolved while the dialog was open. Review the current card before changing it.`);
+  // A villain role belongs to the target actually hit, not the one declared (pp.447–448): its threat range and
+  // critical cost are read again for the target chosen here.
+  if (target && !cover) {
+    const roleChange = resolvedTargetRole(check, target.system);
+    if (roleChange) {
+      await message.update({
+        "flags.spycraft2.threat": roleChange.threat,
+        "flags.spycraft2.attackContext.targetRole": roleChange.role
+      });
+      check.threat = roleChange.threat;
+      check.attackContext = { ...check.attackContext, targetRole: roleChange.role };
+    }
+  }
   const review = await beginNpcDefenseReview(message, attacker, target, resolution);
   if (review) return review;
   return settleAttackResolution(message, attacker, target, resolution);
