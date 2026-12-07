@@ -341,7 +341,10 @@ export async function advanceConflict(id) {
       loc`${conflict.name} is chained behind ${getConflicts()[blocker].name}: take this step there first (front to back, p.365).`
     );
   try {
-    if (conflict.pendingCrash) return announceEnd(id, await runPendingCrash(id, conflict, true));
+    if (conflict.pendingCrash) {
+      const done = await runPendingCrash(id);
+      return done.ran ? announceEnd(id, done.conflict) : decline(loc`Another GC already finished this crash.`);
+    }
     if (conflict.step === "strategies") {
       const side = conflict.predator.strategy ? "prey" : "predator";
       const list = availableStrategies(conflict, side).map(entry => ({
@@ -497,7 +500,7 @@ export async function advanceConflict(id) {
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(last.advantages.map(pick => list.find(advantage => advantage.id === pick).name).join(", "))}. Lead`} <b>${next.lead}</b>.${last.notes?.length ? `<br>${last.notes.map(esc).join("<br>")}` : ""}`
       );
       for (const effect of last.effects ?? []) if (effect.roll) await rollEffect(conflict, effect);
-      if (next.pendingCrash) next = await runPendingCrash(id, next);
+      if (next.pendingCrash) next = (await runPendingCrash(id)).conflict ?? next;
       if (next.winner) return announceEnd(id, next);
       if (rules.outsideActions) await say(`Outside actions: ${esc(rules.outsideActions)}`, true);
       return next;
@@ -562,17 +565,31 @@ async function crashSide(id, conflict, side, why = "") {
     pendingCrash: { side, note: loc`${sideName(conflict, side)} crashes and is out of the chase${why}.` }
   };
   await saveConflict(id, ended);
-  return announceEnd(id, await runPendingCrash(id, ended));
+  return announceEnd(id, (await runPendingCrash(id)).conflict ?? ended);
 }
 
-/**
- * Finish a crash recorded as owed with the result that caused it. The crash is marked as started before its damage is
- * rolled and cleared once the damage is done, so a retry never rolls it twice: when a start was recorded but not its
- * finish, the GC is asked to check the chat for the roll instead.
- */
-export async function runPendingCrash(id, conflict, resumed = false) {
-  const pending = conflict.pendingCrash;
-  if (pending.started && resumed)
+export const CRASH_QUERY = "spycraft2.conflictCrash";
+const CRASH_TIMEOUT_MS = 30000;
+const crashQueues = new Map();
+
+/** Run `work` after every earlier crash call for the same conflict on this client has settled. */
+function queuedCrash(id, work) {
+  const run = (crashQueues.get(id) ?? Promise.resolve()).then(work, work);
+  const settled = run.then(
+    () => {},
+    () => {}
+  );
+  crashQueues.set(id, settled);
+  settled.then(() => crashQueues.get(id) === settled && crashQueues.delete(id));
+  return run;
+}
+
+/** One pass over a conflict's owed crash, reading the stored record afresh. */
+async function crashOnce(id) {
+  const conflict = getConflicts()[id],
+    pending = conflict?.pendingCrash;
+  if (!pending) return { conflict: conflict ?? null, ran: false };
+  if (pending.started)
     await say(
       esc(
         loc`${sideName(conflict, pending.side)}'s crash was interrupted after its damage roll began. Check the chat for it, and roll it from the vehicle (or 1d4 lethal on foot) only if it is missing.`
@@ -587,7 +604,41 @@ export async function runPendingCrash(id, conflict, resumed = false) {
   delete next.pendingCrash;
   await saveConflict(id, next);
   await say(`<b>${esc(conflict.name)}</b>: ${esc(pending.note)}`);
-  return next;
+  return { conflict: next, ran: true };
+}
+
+/**
+ * Finish a crash recorded as owed with the result that caused it. Every GC client hands the work to the lead GC's
+ * client (game.users.activeGM), which takes the calls for a conflict one at a time and reads the stored record
+ * inside each, so two GCs pressing Next step together roll it once. The crash is marked as started before its damage
+ * is rolled and cleared once done: when a start was recorded but not its finish, the GC is asked to check the chat
+ * for the roll instead of rolling it again. Returns { conflict, ran }; ran is false when nothing was left to do.
+ * Limit: a lead GC signed in from two browsers has two queues, as with the GC's in-memory locks.
+ */
+export async function runPendingCrash(id) {
+  const lead = game.users?.activeGM;
+  if (lead && lead.id !== game.user?.id && typeof lead.query === "function") {
+    const answer = await lead.query(CRASH_QUERY, { id }, { timeout: CRASH_TIMEOUT_MS });
+    if (!answer || answer.error) throw new Error(answer?.error ?? loc`The lead GC did not answer. Try again.`);
+    return answer.value;
+  }
+  return queuedCrash(id, () => crashOnce(id));
+}
+
+/** The lead GC's side of runPendingCrash. Always answers with { value } or { error }. */
+export async function answerCrashQuery({ id } = {}, { user } = {}) {
+  try {
+    if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
+    if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
+    return { value: await queuedCrash(String(id), () => crashOnce(String(id))) };
+  } catch (error) {
+    return { error: error?.message ?? String(error) };
+  }
+}
+
+/** Let the lead GC resolve owed crashes for other GC clients. Call during `init`. */
+export function registerCrashQuery() {
+  CONFIG.queries[CRASH_QUERY] = answerCrashQuery;
 }
 
 /** The crash's damage alone: collision damage for a vehicle, 1d4 lethal on foot, or a reminder when unlinked. */

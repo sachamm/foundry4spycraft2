@@ -1747,6 +1747,61 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
   await conflicts.manageConflict("bail-caught");
 });
 
+test("two GCs resuming the same owed crash at once roll it once", async () => {
+  const owed = () => ({
+    ...state.getConflicts()[id],
+    winner: "predator",
+    step: "ended",
+    pendingCrash: { side: "prey", note: "Courier crashes and is out of the chase." }
+  });
+  answer(
+    { type: "chase", name: "Overpass", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  // Two calls on this client (two clicks, or the end of a step and a click) overlap.
+  await state.saveConflict(id, owed());
+  let before = crashRolls();
+  const results = await Promise.all([conflicts.advanceConflict(id), conflicts.advanceConflict(id)]);
+  assert.equal(crashRolls(), before + 1);
+  assert.equal(results.filter(result => result?.crashed === "prey").length, 1, "only one call announces the end");
+  assert.equal(state.getConflicts()[id].pendingCrash, undefined);
+  // Two other GC clients both hand the crash to the lead GC, whose client takes them one at a time.
+  CONFIG.queries ??= {};
+  conflicts.registerCrashQuery();
+  const users = game.users,
+    self = game.user;
+  game.users = {
+    activeGM: {
+      id: "lead",
+      query: (name, data) => {
+        game.user = { isGM: true, id: "lead" };
+        try {
+          return CONFIG.queries[name](structuredClone(data), { user: { isGM: true, id: "gm" } });
+        } finally {
+          game.user = self;
+        }
+      }
+    }
+  };
+  try {
+    await state.saveConflict(id, owed());
+    before = crashRolls();
+    const remote = await Promise.all([conflicts.runPendingCrash(id), conflicts.runPendingCrash(id)]);
+    assert.equal(crashRolls(), before + 1);
+    assert.deepEqual(remote.map(result => result.ran).sort(), [false, true]);
+    assert.deepEqual(await conflicts.answerCrashQuery({ id }, { user: { isGM: false, id: "player" } }), {
+      error: "Only a GC can resolve a conflict's crash."
+    });
+  } finally {
+    game.users = users;
+    game.user = self;
+  }
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
 test("a chase Strategy can be chosen privately on the player's screen", async () => {
   answer(
     { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },
