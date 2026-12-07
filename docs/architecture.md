@@ -81,3 +81,14 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   attack, "once per trigger" guards (B-187) and the pending GC relay asks. Clearing the chat log discards them: an
   earned opportunity is lost, a guard can be used again, and Undo notes for those cards stop working. Actor and
   mission records (resources, XP, the mission record, usage periods) are not affected.
+
+## Architectural decisions
+
+- **Keep explicit theme selectors and unlayered CSS rather than `light-dark()` or `@layer`** (C5, C7, `#245`).
+  `styles/tokens.css` defines light tokens on the system roots and dark overrides via explicit `.theme-dark` /
+  `.theme-light` selectors so mixed-theme Foundry setups (such as a dark UI hosting a light popped-out chat log, or
+  nested `.theme-light .theme-dark` cards, tooltips and movement labels) follow the nearest themed surface. CSS
+  `light-dark()` depends on `color-scheme` inheritance that Foundry's theme classes do not set consistently on every
+  nested root, making it fragile in mixed-theme setups with no user-visible benefit. Wrapping system styles in `@layer`
+  would place them below unlayered Foundry core and module rules in the CSS cascade, breaking overrides of Foundry's
+  `.application`, `.window-content` and `.chat-message` selectors.
