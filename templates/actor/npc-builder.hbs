@@ -36,7 +36,7 @@
     {{#each npc.skills}}<div class="npc-row">
       <select aria-label="{{localize 'SPYCRAFT.Template.ActorNpcBuilder.ListedSkill'}}" name="npcSkill.{{index}}.key">{{selectOptions ../npc.skillOptions selected=key}}</select>
       <select aria-label="{{localize 'SPYCRAFT.Template.ActorNpcBuilder.SkillGrade'}}" name="npcSkill.{{index}}.grade" data-dtype="Number">{{selectOptions ../npc.gradeOptions selected=grade}}</select>
-      <span>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Bonus"}} <b data-tooltip="{{localize 'SPYCRAFT.Action.StandardValue' value=(signed resolved.normalBonus) state=resolved.skillCondition.state}}">{{signed resolved.bonus}}</b> · {{localize "SPYCRAFT.Template.ActorNpcBuilder.Cap"}} {{resolved.cap}} · {{grade}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}</span>
+      <span>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Bonus"}} <b data-tooltip="{{localize 'SPYCRAFT.Action.StandardValue' value=(sc2signed resolved.normalBonus) state=resolved.skillCondition.state}}">{{sc2signed resolved.bonus}}</b> · {{localize "SPYCRAFT.Template.ActorNpcBuilder.Cap"}} {{resolved.cap}} · {{grade}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}</span>
       <button type="button" data-action="npcRemoveRow" data-list="skills" data-index="{{index}}" aria-label="{{localize 'SPYCRAFT.Template.ActorNpcBuilder.RemoveListedSkill'}}">{{localize "SPYCRAFT.Template.ActorNpcBuilder.Remove"}}</button>
     </div>{{/each}}
     <div class="npc-section-title"><h3>{{localize "SPYCRAFT.Template.ActorNpcBuilder.EquipmentAllowances"}}</h3></div>
@@ -63,7 +63,7 @@
     </div>{{/each}}
   </fieldset>
   <details class="npc-xp" open><summary>{{localize "SPYCRAFT.Template.ActorNpcBuilder.XPCalculation"}} {{#if npc.result.complete}}— {{npc.result.xp}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}{{else}}— {{localize "SPYCRAFT.Template.ActorNpcBuilder.CorrectTheWarningsAbove"}}{{/if}}</summary>
-    <table><thead><tr><th>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Component"}}</th><th>{{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}</th></tr></thead><tbody>{{#each npc.result.breakdown}}<tr><td>{{label}}</td><td>{{signed xp}}</td></tr>{{/each}}</tbody></table>
+    <table><thead><tr><th>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Component"}}</th><th>{{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}</th></tr></thead><tbody>{{#each npc.result.breakdown}}<tr><td>{{label}}</td><td>{{sc2signed xp}}</td></tr>{{/each}}</tbody></table>
     {{#if npc.result.complete}}<p><b>{{localize "SPYCRAFT.Template.ActorNpcBuilder.NPCReward"}} {{npc.result.xp}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XPMissionContribution"}} {{npc.result.missionXP}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XP2"}}{{npc.result.multiplier}})</b></p>{{/if}}
     <p class="npc-note">{{localize "SPYCRAFT.Template.ActorNpcBuilder.QualityReductionsCannotLowerTheStatistic"}}</p>
   </details>

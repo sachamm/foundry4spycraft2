@@ -106,6 +106,7 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         `${TPL}/parts/bonuses.hbs`,
         `${TPL}/parts/possession-pick.hbs`,
         `${TPL}/parts/gadget.hbs`,
+        `${TPL}/parts/acquisition.hbs`,
         "systems/spycraft2/templates/parts/editor.hbs"
       ],
       scrollable: [""]

@@ -10,7 +10,7 @@
     {{#if pendingPossessions}}<p class="sc2-possession-approval" role="status">{{possessionApprovalStatus}} <button type="button" class="sc2-action" data-action="requestPossessionApproval" {{#if possessionApprovalWaiting}}disabled aria-description="{{possessionApprovalStatus}}"{{/if}}>{{possessionApprovalLabel}}</button></p>{{/if}}
     {{#if chaPickOwed}}<p><button type="button" class="sc2-primary-action" data-action="setupTask" data-tab="gear" data-order="61" data-field="charismaPicks">{{reviewCharismaPicksLabel}}</button></p>{{/if}}
     <p><button type="button" class="sc2-action" data-action="rollGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.RequestGearCheck"}}</button>
-      {{localize "SPYCRAFT.Request"}} {{signed system.requestCheck}} · {{localize "SPYCRAFT.GearCheck"}} {{signed system.gearCheck}}</p>
+      {{localize "SPYCRAFT.Request"}} {{sc2signed system.requestCheck}} · {{localize "SPYCRAFT.GearCheck"}} {{sc2signed system.gearCheck}}</p>
   </div>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Weapons" type="weapon" browse="SPYCRAFT.Template.ActorAgentGear.BrowseWeapons" add="SPYCRAFT.Template.ActorAgentGear.AddWeapon"}}
   <ul class="inventory-weapons" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Weapons'}}">
@@ -23,7 +23,7 @@
           data-action="rollAttack"
           class="sc2-primary-action sc2-action"
           aria-label="{{localize 'SPYCRAFT.Action.RollAttackWith'
-          name=item.name}} {{signed attack.total}}" {{#if attackUnavailable}}aria-disabled="true" aria-description="{{attackUnavailable}}" data-tooltip="{{attackUnavailable}}"{{else}}{{sc2tip attackTip}}{{/if}}>{{localize "SPYCRAFT.Template.ActorAgentGear.Attack"}} {{signed attack.total}}</button>
+          name=item.name}} {{sc2signed attack.total}}" {{#if attackUnavailable}}aria-disabled="true" aria-description="{{attackUnavailable}}" data-tooltip="{{attackUnavailable}}"{{else}}{{sc2tip attackTip}}{{/if}}>{{localize "SPYCRAFT.Template.ActorAgentGear.Attack"}} {{sc2signed attack.total}}</button>
         {{#if trainingRequiredLabel}}<span class="sc2-untrained" role="status">{{trainingRequiredLabel}}</span>{{else}}{{#if untrained}}<span
           class="sc2-untrained"
           data-tooltip="{{localize 'SPYCRAFT.Weapon.UntrainedHint'}}"><i
@@ -106,7 +106,7 @@
     <thead><tr><th></th><th>{{localize "SPYCRAFT.Spent"}}</th><th>{{localize "SPYCRAFT.Rank"}}</th><th></th></tr></thead>
     <tbody>
       <tr><th>{{localize "SPYCRAFT.Lifestyle"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.lifestyle" value="{{system.wealthAllocation.lifestyle}}" min="0" /></td>
-        <td>{{system.wealth.lifestyle.rank}}</td><td class="muted">{{system.wealth.lifestyle.home}} · {{localize "SPYCRAFT.Vehicle"}} {{system.wealth.lifestyle.vehicle}} · <span data-tooltip="{{lifestyleAppearanceHint}}">{{system.wealth.lifestyle.appearance}} ({{signed system.wealth.lifestyle.appearanceMod}})<span class="sc2-visually-hidden">: {{lifestyleAppearanceHint}}</span></span></td></tr>
+        <td>{{system.wealth.lifestyle.rank}}</td><td class="muted">{{system.wealth.lifestyle.home}} · {{localize "SPYCRAFT.Vehicle"}} {{system.wealth.lifestyle.vehicle}} · <span data-tooltip="{{lifestyleAppearanceHint}}">{{system.wealth.lifestyle.appearance}} ({{sc2signed system.wealth.lifestyle.appearanceMod}})<span class="sc2-visually-hidden">: {{lifestyleAppearanceHint}}</span></span></td></tr>
       <tr><th>{{localize "SPYCRAFT.Possessions"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.possessions" value="{{system.wealthAllocation.possessions}}" min="0" /></td>
         <td>{{system.wealth.possessions.rank}}</td><td class="muted">{{system.wealth.possessions.picks}}</td></tr>
       <tr><th>{{localize "SPYCRAFT.SpendingCash"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.spendingCash" value="{{system.wealthAllocation.spendingCash}}" min="0" /></td>

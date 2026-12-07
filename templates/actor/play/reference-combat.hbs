@@ -3,10 +3,10 @@
   <p><button type="button" class="sc2-action" data-action="openGlossary">{{gameTermsLabel}}</button></p>
   <div class="stat-grid">
     <div class="stat"><span>{{localize "SPYCRAFT.Template.ActorAgentMain.CQBRangeBeyondReach"}}</span><b>{{system.cqbRange}} {{localize "SPYCRAFT.Template.ActorAgentMain.Ft2"}}</b></div>
-    <div class="stat"><span>{{localize "SPYCRAFT.BAB"}}</span><b {{sc2tip tips.bab}}>{{signed system.bab}}</b></div>
-    <div class="stat"><span>{{localize "SPYCRAFT.AttackUnarmed"}}</span><b {{sc2tip tips.attackUnarmed}}>{{signed system.attack.unarmed}}</b></div>
-    <div class="stat"><span>{{localize "SPYCRAFT.AttackMelee"}}</span><b {{sc2tip tips.attackMelee}}>{{signed system.attack.melee}}</b></div>
-    <div class="stat"><span>{{localize "SPYCRAFT.AttackRanged"}}</span><b {{sc2tip tips.attackRanged}}>{{signed system.attack.ranged}}</b></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.BAB"}}</span><b {{sc2tip tips.bab}}>{{sc2signed system.bab}}</b></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.AttackUnarmed"}}</span><b {{sc2tip tips.attackUnarmed}}>{{sc2signed system.attack.unarmed}}</b></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.AttackMelee"}}</span><b {{sc2tip tips.attackMelee}}>{{sc2signed system.attack.melee}}</b></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.AttackRanged"}}</span><b {{sc2tip tips.attackRanged}}>{{sc2signed system.attack.ranged}}</b></div>
     <div class="stat" data-tooltip="{{localize 'SPYCRAFT.Play.StressThresholdHint'}}"><span>{{localize "SPYCRAFT.StressThreshold"}}</span><b>{{system.stressThreshold}}</b></div>
     <div class="stat" data-tooltip="{{localize 'SPYCRAFT.Play.SubdualThresholdHint'}}"><span>{{localize "SPYCRAFT.SubdualThreshold"}}</span><b>{{system.subdualThreshold}}</b></div>
   </div>
@@ -16,9 +16,9 @@
   <p>{{localize "SPYCRAFT.Template.ActorAgentMain.SightHearingIncrements"}} {{system.senses.visualIncrement}} / {{system.senses.hearingIncrement}} {{localize "SPYCRAFT.Template.ActorAgentMain.FtScentRange"}} {{system.senses.scentRange}} {{localize "SPYCRAFT.Template.ActorAgentMain.Ft2"}}{{#if system.senses.keenSensesBonus}} {{localize "SPYCRAFT.Template.ActorAgentMain.KeenSenses20FtIncluded"}}{{/if}} {{#if system.senses.blinded}} {{localize "SPYCRAFT.Template.ActorAgentMain.CurrentlyCannotSee"}}{{/if}}{{#if system.senses.deafened}} {{localize "SPYCRAFT.Template.ActorAgentMain.CurrentlyCannotHear"}}{{/if}} {{localize "SPYCRAFT.Template.ActorAgentMain.ApplyGearAndEnvironmentModifiers"}}</p>
   <h3>{{localize "SPYCRAFT.Checks"}}</h3>
   <div class="stat-grid">
-    <div class="stat"><span>{{localize "SPYCRAFT.Knowledge"}}</span><button type="button" class="sc2-action" data-action="rollKnowledge" {{sc2tip tips.knowledge}}>{{signed system.knowledge}}</button></div>
-    <div class="stat"><span>{{localize "SPYCRAFT.Request"}}</span><button type="button" class="sc2-action" data-action="rollGearAcquisition" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.RequestGearCheck'}}: {{localize 'SPYCRAFT.Request'}} {{signed system.requestCheck}}" {{sc2tip tips.request}}>{{signed system.requestCheck}}</button></div>
-    <div class="stat"><span>{{localize "SPYCRAFT.GearCheck"}}</span><button type="button" class="sc2-action" data-action="rollGearAcquisition" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.RequestGearCheck'}}: {{localize 'SPYCRAFT.GearCheck'}} {{signed system.gearCheck}}" {{sc2tip tips.gearCheck}}>{{signed system.gearCheck}}</button></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.Knowledge"}}</span><button type="button" class="sc2-action" data-action="rollKnowledge" {{sc2tip tips.knowledge}}>{{sc2signed system.knowledge}}</button></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.Request"}}</span><button type="button" class="sc2-action" data-action="rollGearAcquisition" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.RequestGearCheck'}}: {{localize 'SPYCRAFT.Request'}} {{sc2signed system.requestCheck}}" {{sc2tip tips.request}}>{{sc2signed system.requestCheck}}</button></div>
+    <div class="stat"><span>{{localize "SPYCRAFT.GearCheck"}}</span><button type="button" class="sc2-action" data-action="rollGearAcquisition" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.RequestGearCheck'}}: {{localize 'SPYCRAFT.GearCheck'}} {{sc2signed system.gearCheck}}" {{sc2tip tips.gearCheck}}>{{sc2signed system.gearCheck}}</button></div>
   </div>
   {{#if system.actionDieAwardSummary.count}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.GCActionDiceAwardedThisMission"}} {{system.actionDieAwardSummary.count}} · {{#if system.actionDieAwardSummary.settled}}{{localize "SPYCRAFT.Template.ActorAgentMain.MissionRewardSettled"}} {{system.actionDieAwardSummary.totalXP}} {{localize "SPYCRAFT.Template.ActorAgentMain.XP"}}{{else}}+{{system.actionDieAwardSummary.baseXP}} {{localize "SPYCRAFT.Template.ActorAgentMain.BaseMissionXPBeforeTheCareer"}}{{/if}}</p>{{/if}}
   {{#if combatTools.fortuneTeammates}}<p><button type="button" class="sc2-action" data-action="configureFortuneTeammates">{{localize "SPYCRAFT.Template.ActorAgentMain.ImprovedFortuneTeammates"}}</button>{{#if system.improvedFortune.value}} · +{{system.improvedFortune.value}} {{localize "SPYCRAFT.Template.ActorAgentMain.StartingActionDiceTeamCap3"}}{{/if}}</p>

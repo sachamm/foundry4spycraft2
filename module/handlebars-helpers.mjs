@@ -30,7 +30,7 @@ export const tipHtml = (lines, esc) =>
 
 /** @param {typeof Handlebars} handlebars */
 export function registerSystemHelpers(handlebars) {
-  handlebars.registerHelper("signed", signed);
+  handlebars.registerHelper("sc2signed", signed);
   handlebars.registerHelper("sc2eq", (a, b) => a == b); // loose on purpose: templates compare numbers with strings
   handlebars.registerHelper("sc2lt", (a, b) => Number(a) < Number(b));
   // Tooltip attributes for a breakdown: plain text plus an HTML version with one row per line.

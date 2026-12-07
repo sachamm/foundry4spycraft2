@@ -40,7 +40,7 @@ The completed audit results and native measurements are in [the archive](archive
 | B-203 | Final-attack workflow not unified | Nine abilities still use their own final-attack path, each with its own passing tests. Moving one is a careful change to a paid, once-only workflow; do one ability per pull request. |
 | B-207 | Actor mixins mix persistence, rollback and dialog HTML | Remaining: separate persistence, rollback and dialog construction while preserving existing behavior. |
 | B-209 | Layering: documents and rolls import from apps | The import counts are capped by tools/test-module-graph.mjs so they cannot grow. Lowering them means moving dialogs out of documents and rolls, which is B-207's work. |
-| B-212 | Template duplication and hidden edit markup | Eleven separate template clean-ups, each a medium change with layout risk. None changes what a player sees. Take one when its template is next opened. |
+| B-212 | Template duplication and hidden edit markup | Two of the eleven are done (2026-12-07): the acquisition block shared by gear, weapon and armor sheets is one partial (`templates/item/parts/acquisition.hbs`), and the number helper is prefixed (`sc2signed`). Left: play mode rendering all edit markup, duplicated review notices, three copies of disclosure memory and search, selectors through the translation tag, hand-written `<option selected>`, differing `enrichHTML` options and the app-wide decoration pass. Take one when its template is next opened; `tools/ui-lab/css-regression.mjs` shows whether a sheet changed. |
 
 ## Remaining architectural reviews
 

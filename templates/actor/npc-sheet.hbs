@@ -41,10 +41,10 @@
   {{!-- While editing, the numbers the choices produce stay in sight and the builder comes first. --}}
   <div class="npc-pinned" role="group" aria-label="{{localize 'SPYCRAFT.Npc.PinnedResults'}}">
     <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.ThreatLevel"}}</span><b class="sc2-value">{{system.effectiveThreatLevel}}</b></div>
-    <div class="sc2-field" data-tooltip="{{localize 'SPYCRAFT.Npc.AttackBaseHint'}}"><span class="sc2-caption">{{localize "SPYCRAFT.Template.ActorNpcBuilder.AttackBase"}}</span><b class="sc2-value">{{signed system.bab}}</b></div>
+    <div class="sc2-field" data-tooltip="{{localize 'SPYCRAFT.Npc.AttackBaseHint'}}"><span class="sc2-caption">{{localize "SPYCRAFT.Template.ActorNpcBuilder.AttackBase"}}</span><b class="sc2-value">{{sc2signed system.bab}}</b></div>
     <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Defense"}}</span><b class="sc2-value">{{system.defense.total}}</b></div>
-    <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{signed system.initiative.total}}</b></div>
-    {{#each saves}}<div class="sc2-field"><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{signed total}}</b></div>{{/each}}
+    <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{sc2signed system.initiative.total}}</b></div>
+    {{#each saves}}<div class="sc2-field"><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></div>{{/each}}
     {{#if system.npcProfile.enabled}}<div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.PinnedXP"}}</span><b class="sc2-value">{{system.npcBuild.xp}}</b></div>{{/if}}
     <div class="sc2-field npc-pinned-health"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.PinnedHealth"}}</span><b class="sc2-value">{{healthChip}}</b></div>
   </div>
@@ -63,8 +63,8 @@
       <div class="ability"><button type="button" class="sc2-action" data-action="rollAbility" data-ability="{{key}}"
         aria-label="{{localize 'SPYCRAFT.Action.RollNamed' name=label}}" {{sc2tip tip}}><span class="ability-name">{{label}}</span><span
         class="ability-abbr">{{abbr}}</span></button>
-        <b class="sc2-value play-only" {{sc2tip tip}}>{{signed mod}}</b><small class="play-only">{{value}}</small>
-        <input name="system.abilities.{{key}}.value" type="number" value="{{originalValue}}" class="w-2 edit-only" aria-label="{{localize 'SPYCRAFT.Action.ScoreOf' name=label}}" /> <span class="mod edit-only">{{signed mod}}</span></div>
+        <b class="sc2-value play-only" {{sc2tip tip}}>{{sc2signed mod}}</b><small class="play-only">{{value}}</small>
+        <input name="system.abilities.{{key}}.value" type="number" value="{{originalValue}}" class="w-2 edit-only" aria-label="{{localize 'SPYCRAFT.Action.ScoreOf' name=label}}" /> <span class="mod edit-only">{{sc2signed mod}}</span></div>
     {{/each}}
   </div>
   {{#unless system.npcProfile.enabled}}
@@ -74,7 +74,7 @@
       name="system.bab" type="number" value="{{system.bab}}"
       class="w-2 edit-only"
       aria-label="{{localize 'SPYCRAFT.BAB'}}" /><b
-      class="play-only">{{signed system.bab}}</b></div>
+      class="play-only">{{sc2signed system.bab}}</b></div>
     {{#each saves}}<div
       class="stat"><button type="button"
       class="sc2-action"
@@ -82,7 +82,7 @@
       data-save="{{key}}" {{sc2tip tip}}>{{label}}</button><input
       name="system.saves.{{key}}.base" type="number" value="{{base}}"
       class="w-2 edit-only"
-      aria-label="{{localize 'SPYCRAFT.Action.BaseOf' name=label}}" /><b>{{signed total}}</b></div>{{/each}}
+      aria-label="{{localize 'SPYCRAFT.Action.BaseOf' name=label}}" /><b>{{sc2signed total}}</b></div>{{/each}}
     <div
       class="stat"><span>{{localize "SPYCRAFT.Defense"}}</span><input
       name="system.defense.bonus" type="number" value="{{system.defense.bonus}}"
@@ -92,7 +92,7 @@
       class="stat"><span>{{localize "SPYCRAFT.Initiative"}}</span><input
       name="system.initiative.bonus" type="number" value="{{system.initiative.bonus}}"
       class="w-2 edit-only"
-      aria-label="{{localize 'SPYCRAFT.Action.BonusTo' name=(localize 'SPYCRAFT.Initiative')}}" /><b>{{signed system.initiative.total}}</b></div>
+      aria-label="{{localize 'SPYCRAFT.Action.BonusTo' name=(localize 'SPYCRAFT.Initiative')}}" /><b>{{sc2signed system.initiative.total}}</b></div>
   </div>
   {{else}}
   {{> "systems/spycraft2/templates/actor/npc-graded-play.hbs"}}
@@ -107,7 +107,7 @@
   {{#unless gcPlay.special}}<div class="npc-damage-save">
     <h3>{{localize "SPYCRAFT.Npc.DamageHeading"}}</h3>
     <div class="npc-results">
-      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageSave"}}</span><b class="sc2-value">{{signed gcPlay.damage.bonus}}</b></div>
+      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageSave"}}</span><b class="sc2-value">{{sc2signed gcPlay.damage.bonus}}</b></div>
       <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.DamageTaken"}}</span><b class="sc2-value">{{gcPlay.damage.track.accumulated}}</b></div>
       <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.NextDC"}}</span><b class="sc2-value">{{gcPlay.damage.nextDC}}</b></div>
       <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Npc.FailedSaves"}}</span><b class="sc2-value">{{gcPlay.damage.track.failures}}</b></div>
