@@ -24,6 +24,18 @@
   grid-column: 2;
   grid-row: 2;
 }
+/* The agent's tabs: one row of equal, compact tabs (the shared look is in components.css). */
+.spycraft2.sheet.agent .sheet-tabs {
+  padding: 3px 0;
+  margin: 4px 0;
+  gap: 4px;
+}
+.spycraft2.sheet.agent .sheet-tabs a {
+  flex: 1;
+  min-height: 32px;
+  padding: 3px 8px;
+  text-align: center;
+}
 .spycraft2.sheet.agent .window-content > .tab {
   grid-column: 2;
   grid-row: 3;
@@ -86,8 +98,11 @@
   justify-self: end;
   margin: 0;
 }
+/* The agent's name: the only rule for it. */
 .spycraft2.sheet.agent .rail-id .agent-name {
   grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
   font: 700 17px/1.2 var(--font-primary, sans-serif);
   overflow-wrap: anywhere;
   white-space: normal;
