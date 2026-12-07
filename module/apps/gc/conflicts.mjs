@@ -345,6 +345,11 @@ export async function advanceConflict(id) {
       const done = await runPendingCrash(id);
       return done.ran ? announceEnd(id, done.conflict) : decline(loc`Another GC already finished this crash.`);
     }
+    // A round whose fuel was not fully charged finishes that first.
+    if (conflict.pendingFuel) {
+      const done = await settleFuel(id);
+      return done.ran ? done.conflict : decline(loc`Another GC already charged this round's fuel.`);
+    }
     if (conflict.step === "strategies") {
       const side = conflict.predator.strategy ? "prey" : "predator";
       const list = availableStrategies(conflict, side).map(entry => ({
@@ -519,13 +524,15 @@ export async function advanceConflict(id) {
           const r = state.ratings[side];
           if (r) next[side].ratings = { ...next[side].ratings, Acceleration: r.Acceleration, Turning: r.Turning };
         }
-      // The new round is saved only if no other GC has moved or ended the chase; fuel is spent once it is.
+      // The new round is saved only if no other GC has moved or ended the chase. Its fuel is owed with it, so a failed
+      // or interrupted charge is finished by the next step instead of being lost.
+      const fuelSides = state
+        ? ["predator", "prey"].filter(side => state[side]?.kind === "vehicle" && state[side].actor.system.fuel)
+        : [];
+      if (fuelSides.length) next.pendingFuel = { round: next.round, sides: fuelSides };
       if (!(await commitTransition(id, foundAt(conflict), next)).ran)
         return decline(loc`Another GC already moved this chase on. Nothing was changed.`);
-      if (state)
-        for (const side of ["predator", "prey"])
-          if (state[side]?.kind === "vehicle" && state[side].actor.system.fuel)
-            await spendFuel(state[side].actor, { hours: 0, rounds: 1 });
+      if (fuelSides.length) await settleFuel(id);
       const paused = next.step === "outside";
       await say(
         `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round} (${esc(rules.roundTime)}). Lead ${next.lead}.${state ? ` ${chaseLine(next, state)}.` : ""}`} ${paused ? loc`Paused: no Strategies, check or Advantages this round; outside actions still happen.` : loc`Choose Strategies.`}`
@@ -673,6 +680,7 @@ const stillAt = (conflict, expect) =>
   !!conflict &&
   !conflict.winner &&
   !conflict.pendingCrash &&
+  !conflict.pendingFuel &&
   conflict.step === expect.step &&
   conflict.round === expect.round &&
   (conflict.history?.length ?? 0) === expect.turns &&
@@ -696,7 +704,44 @@ async function commitOnce(id, { expect, record }) {
   return { conflict: record, ran: true };
 }
 
-const leadWork = (id, { start = null, commit = null } = {}) => (commit ? commitOnce(id, commit) : crashOnce(id, start));
+const leadWork = (id, { start = null, commit = null, fuel = false } = {}) =>
+  fuel ? fuelOnce(id) : commit ? commitOnce(id, commit) : crashOnce(id, start);
+
+/**
+ * Charge one chase round's fuel (Table 6.1) owed by a saved round: `pendingFuel` lists the sides still to charge. Each
+ * side is marked as started before its fuel is spent and removed once it is, so a retry never charges it twice; a
+ * side found started is left to the GC to check by hand. Runs in the lead GC's queue, from the stored record.
+ */
+async function fuelOnce(id) {
+  let conflict = getConflicts()[id];
+  if (!conflict?.pendingFuel) return { conflict: conflict ?? null, ran: false };
+  for (const side of [...conflict.pendingFuel.sides]) {
+    if (conflict.pendingFuel.started === side)
+      await say(
+        esc(
+          loc`${sideName(conflict, side)}'s fuel for round ${conflict.pendingFuel.round} was interrupted while being charged. Check its fuel and charge 1 round by hand only if it is missing.`
+        ),
+        true
+      );
+    else {
+      conflict = { ...conflict, pendingFuel: { ...conflict.pendingFuel, started: side } };
+      await saveConflict(id, conflict);
+      const source = chaseSource(conflict.chase?.[side]),
+        actor = source?.kind === "vehicle" ? source.actor : null;
+      if (actor?.system.fuel) await spendFuel(actor, { hours: 0, rounds: 1 });
+    }
+    const sides = conflict.pendingFuel.sides.filter(entry => entry !== side);
+    conflict = { ...conflict, pendingFuel: sides.length ? { round: conflict.pendingFuel.round, sides } : null };
+    if (!conflict.pendingFuel) delete conflict.pendingFuel;
+    await saveConflict(id, conflict);
+  }
+  return { conflict, ran: true };
+}
+
+/** Settle a saved round's owed fuel through the lead GC's queue. */
+export function settleFuel(id) {
+  return onLead(id, { fuel: true });
+}
 
 async function onLead(id, payload) {
   const lead = game.users?.activeGM;
@@ -709,11 +754,11 @@ async function onLead(id, payload) {
 }
 
 /** The lead GC's side of runPendingCrash and commitTransition. Always answers with { value } or { error }. */
-export async function answerCrashQuery({ id, start = null, commit = null } = {}, { user } = {}) {
+export async function answerCrashQuery({ id, start = null, commit = null, fuel = false } = {}, { user } = {}) {
   try {
     if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
     if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
-    return { value: await queuedCrash(String(id), () => leadWork(String(id), { start, commit })) };
+    return { value: await queuedCrash(String(id), () => leadWork(String(id), { start, commit, fuel: fuel === true })) };
   } catch (error) {
     return { error: error?.message ?? String(error) };
   }

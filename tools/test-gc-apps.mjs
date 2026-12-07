@@ -1904,6 +1904,60 @@ test("a Strategy or new round chosen while another GC ends the chase does not br
   await conflicts.manageConflict(id);
 });
 
+test("a round's fuel is owed with the round and settled once per vehicle, even after a failed charge", async () => {
+  answer(
+    { type: "chase", name: "Coast road", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const vehicle = (name, fail = 0) => ({
+    name,
+    type: "vehicle",
+    uuid: `Actor.${name}`,
+    fails: fail,
+    system: { fuel: { empty: false }, fuelUsed: 0 },
+    async update(change) {
+      if (this.fails-- > 0) throw new Error("update lost");
+      this.system.fuelUsed = change["system.fuelUsed"];
+    }
+  });
+  const car = vehicle("car"),
+    van = vehicle("van", 1);
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => ({ "Actor.car": car, "Actor.van": van })[uuid] ?? previous?.(uuid) ?? null;
+  try {
+    await state.saveConflict(id, {
+      ...state.getConflicts()[id],
+      chase: { ...(state.getConflicts()[id].chase ?? {}), predator: "Actor.car", prey: "Actor.van" },
+      pendingFuel: { round: 2, sides: ["predator", "prey"] }
+    });
+    // The van's charge fails: the car is charged and done, the van stays owed and marked as started.
+    await assert.rejects(conflicts.settleFuel(id), /update lost/);
+    let saved = state.getConflicts()[id];
+    assert.ok(car.system.fuelUsed > 0);
+    assert.deepEqual(saved.pendingFuel, { round: 2, sides: ["prey"], started: "prey" });
+    // Next step finishes it: the started van is left to the GC to check, and the car is not charged again.
+    const carUsed = car.system.fuelUsed;
+    await conflicts.advanceConflict(id);
+    saved = state.getConflicts()[id];
+    assert.equal(saved.pendingFuel, undefined);
+    assert.equal(car.system.fuelUsed, carUsed);
+    assert.match(lastMessage(), /fuel for round 2 was interrupted/);
+    // An owed charge that never started is made once.
+    await state.saveConflict(id, { ...saved, pendingFuel: { round: 3, sides: ["prey"] } });
+    await Promise.all([conflicts.settleFuel(id), conflicts.settleFuel(id)]);
+    assert.ok(van.system.fuelUsed > 0);
+    const vanUsed = van.system.fuelUsed;
+    await conflicts.settleFuel(id);
+    assert.equal(van.system.fuelUsed, vanUsed, "a settled round is not charged again");
+    assert.equal(state.getConflicts()[id].pendingFuel, undefined);
+    await state.saveConflict(id, null);
+  } finally {
+    if (previous) globalThis.fromUuidSync = previous;
+    else delete globalThis.fromUuidSync;
+  }
+});
+
 test("a chase Strategy can be chosen privately on the player's screen", async () => {
   answer(
     { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },
