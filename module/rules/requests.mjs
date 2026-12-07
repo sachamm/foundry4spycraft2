@@ -1,8 +1,40 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { originRuleName } from "./rule-name.mjs";
+export const ORIGIN_RESOURCE_PICKS = {
+  requestPrivileged: { origin: "Privileged", type: "talent", resource: "legalImmunity", page: 20 },
+  requestRescuer: { origin: "Rescuer", type: "specialty", resource: "medicalAssistance", page: 24 }
+};
 /** Request-check exceptions: Veteran p.21, Geek p.23, Executive Decision p.77, Sources p.45. */
 export function requestSources(system, items = []) {
   const sources = [];
+  for (const [id, definition] of Object.entries(ORIGIN_RESOURCE_PICKS))
+    if (
+      items.some(
+        item =>
+          item.type === "origin" &&
+          item.system?.originType === definition.type &&
+          originRuleName(item) === definition.origin
+      )
+    )
+      sources.push({
+        id,
+        name:
+          definition.resource === "legalImmunity"
+            ? loc`Privileged: free Caliber II legal immunity Resource`
+            : loc`Rescuer: free Caliber II medical assistance Resource`,
+        category: "R",
+        fixedCaliber: 2,
+        originResource: definition.resource,
+        freePick: true,
+        automatic: true,
+        ignoreMissionCaliber: true,
+        period: "mission",
+        limit: 1,
+        cost: 0,
+        workflow: "requestBenefit"
+      });
   if (system.activeFeatNames?.includes("Office Gossip"))
     sources.push({
       id: "requestOfficeGossip",
@@ -13,7 +45,7 @@ export function requestSources(system, items = []) {
       cost: 0,
       workflow: "requestBenefit"
     });
-  const sleuth = system.classLevels?.sleuth ?? 0,
+  const sleuth = classFeatureLevels(system)?.sleuth ?? 0,
     sourcesGrade =
       sleuth >= 19
         ? 3
@@ -43,7 +75,7 @@ export function requestSources(system, items = []) {
       cost: 0,
       workflow: "requestBenefit"
     });
-  const advocate = system.classLevels?.advocate ?? 0,
+  const advocate = classFeatureLevels(system)?.advocate ?? 0,
     native = advocate >= 19 ? 3 : advocate >= 11 ? 2 : advocate >= 2 ? 1 : 0;
   const inherited =
     advocate >= 2
@@ -68,7 +100,7 @@ export function requestSources(system, items = []) {
     ["Veteran", "talent", ""],
     ["Geek", "specialty", "E"]
   ])
-    if (items.some(i => i.type === "origin" && i.name === name && i.system?.originType === type))
+    if (items.some(i => i.type === "origin" && originRuleName(i) === name && i.system?.originType === type))
       sources.push({
         id: `request${name}`,
         name: loc`${name}: Request without action-die cost`,
@@ -78,8 +110,7 @@ export function requestSources(system, items = []) {
         cost: 0,
         workflow: "requestBenefit"
       });
-  // Political Clout, Favors and Immunity, p.204: once per mission, one named Request succeeds without a check or
-  // action dice and is immediately available. The GC confirms the item; the Resources have Power Rating 6.
+  // Political feats (p.204) skip the check and delivery wait for their named option. Only Clout waives dice.
   for (const [feat, id, category, item] of [
     ["Political Clout", "requestPoliticalClout", "S", () => loc`an invitation (Security pick)`],
     ["Political Favors", "requestPoliticalFavors", "R", () => loc`an extradition Resource (Power Rating 6)`],
@@ -92,12 +123,20 @@ export function requestSources(system, items = []) {
         category,
         automatic: true,
         immediate: true,
+        requestOption:
+          id === "requestPoliticalClout"
+            ? "invitation"
+            : id === "requestPoliticalFavors"
+              ? "extradition"
+              : "legalImmunity",
+        powerRating: category === "R" ? 6 : null,
+        requestCost: category === "R",
         period: "mission",
         limit: 1,
         cost: 0,
         workflow: "requestBenefit"
       });
-  if ((system.classLevels?.politico ?? 0) >= 10)
+  if ((classFeatureLevels(system)?.politico ?? 0) >= 10)
     sources.push({
       id: "requestExecutiveDecision",
       name: loc`Executive Decision: automatic Request without action-die cost`,
@@ -119,7 +158,7 @@ export function priorityRequestBonus(system, category) {
     ["cleaner", ["V", "W"], ["G", "T"], "Cleaner"],
     ["fieldAnalyst", ["E", "R"], ["T", "V"], "Field Analyst"]
   ]) {
-    const level = system.classLevels?.[classId] ?? 0;
+    const level = classFeatureLevels(system)?.[classId] ?? 0;
     if ((level >= 2 && early.includes(category)) || (level >= 7 && late.includes(category)))
       sources.push({ name: `${name}: Priority Request`, value: level });
   }

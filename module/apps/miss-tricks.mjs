@@ -38,12 +38,12 @@ export async function takeMissTrick(actor, options = {}) {
       );
     input = await formDialog({
       title: loc`Immediate miss trick: Double Twirl / Remiss`,
-      intro: loc`A resolved Standard Attack miss without an error permits one immediate final attack with the same actual weapon against the same opponent. This uses the shared final-attack allowance; it does not spend an action die.`,
+      intro: loc`A resolved Standard Attack miss without an error permits one immediate final attack with the same weapon against the same opponent. This uses the shared final-attack allowance; it does not spend an action die.`,
       fields: [
         {
           select: "messageId",
           label: loc`Recorded miss`,
-          options: [["", loc`Choose actual miss`]],
+          options: [["", loc`Choose miss`]],
           optionsHtml: raw(
             messages
               .map(m => `<option value="${esc(m.id)}">${esc(m.flags.spycraft2.baseFlavor ?? m.id)}</option>`)
@@ -62,7 +62,7 @@ export async function takeMissTrick(actor, options = {}) {
         },
         {
           select: "opponentUuid",
-          label: loc`Same actual opponent`,
+          label: loc`Same opponent`,
           options: [["", loc`Choose opponent`]],
           optionsHtml: raw(
             attackCharacterTargetChoices()
@@ -72,17 +72,19 @@ export async function takeMissTrick(actor, options = {}) {
           )
         },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
-        { check: "sameTargetConfirmed", label: loc`The GC confirms this was the original opponent` },
+        { check: "sameTargetConfirmed", agreed: true, label: loc`The GC confirms this was the original opponent` },
         {
           check: "immediateConfirmed",
           label: loc`This is the immediate reaction to that miss, with no intervening action`
         },
         {
           check: "attackLegalConfirmed",
+          agreed: true,
           label: loc`This same-weapon final Standard Attack is legal now, including Reach and line of sight`
         },
         {
           check: "legacySourceConfirmed",
+          agreed: true,
           label: loc`Older receipt only: the GC confirms this was a Standard Attack and the feat/exact readied weapon qualified at the original miss`
         }
       ]
@@ -98,7 +100,7 @@ export async function takeMissTrick(actor, options = {}) {
     (message.blind && !game.user.isGM) ||
     c?.actorUuid !== actor.uuid
   )
-    throw Error(loc`Choose your visible actual attack receipt.`);
+    throw Error(loc`Choose your visible attack receipt.`);
   const used = c.missTrickUse;
   if (used) {
     const posted = [...game.messages].find(
@@ -113,7 +115,7 @@ export async function takeMissTrick(actor, options = {}) {
   const item = actor.items.find(i => i.type === "weapon" && i.uuid === c.weaponUuid);
   if (!finalWeaponReady(item)) throw Error(loc`The original attack weapon is no longer owned/readied.`);
   const target = attackCharacterTargetChoices().find(a => a.uuid === input.opponentUuid);
-  if (!target || target.uuid === actor.uuid) throw Error(loc`Choose the actual observed opposing character.`);
+  if (!target || target.uuid === actor.uuid) throw Error(loc`Choose the observed opposing character.`);
   const event = () => {
     const current = actor.items.get(item.id);
     if (!finalWeaponReady(current)) throw Error(loc`The original weapon is no longer readied.`);
@@ -140,7 +142,7 @@ export async function takeMissTrick(actor, options = {}) {
   if (!opts) return null;
   const preview = actor.weaponAttack(item, opts);
   if (preview.blocked || preview.ranged || preview.firearm)
-    throw Error(preview.reason || loc`This miss trick uses its actual melee weapon.`);
+    throw Error(preview.reason || loc`This miss trick uses its melee weapon.`);
   const signature = JSON.stringify(preview),
     receipt = {
       ...plan,

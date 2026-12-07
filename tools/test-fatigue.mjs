@@ -12,7 +12,7 @@ const state = conditions => ({
   }),
   declare = { id: "application", kind: "fatigued", source: "GC-confirmed fatigue source", confirmed: true },
   plan = (s, extra = {}) => fatigueApplicationPlan(s, { ...declare, ...extra });
-test("all incoming fatigue/exhaustion combinations use the actual current stage, replacing fatigue with exhaustion and escalating exhausted characters to unconsciousness", () => {
+test("all incoming fatigue/exhaustion combinations use the current stage, replacing fatigue with exhaustion and escalating exhausted characters to unconsciousness", () => {
   for (const kind of ["fatigued", "exhausted"])
     for (const before of ["none", "fatigued", "exhausted"]) {
       const s = state(before === "none" ? {} : { [before]: true }),
@@ -86,7 +86,25 @@ const apply = (a, id, extra = {}) => a.applyFatigue({ ...declare, id, ...extra }
     duration: { seconds: 800 },
     flags: { independent: { keep: "metadata" } }
   };
-test("the actual workflow applies all three stages with exact attribute/Speed/save scopes, stable receipts and unchanged health/dice", async () => {
+
+test("owned NPCs use the shared idempotent fatigue stages and ordinary recovery workflow", async () => {
+  game.time.worldTime = 0;
+  const a = actor();
+  a.type = "npc";
+  const first = await apply(a, "npc-first");
+  assert.equal(first.after, "fatigued");
+  assert.equal((await apply(a, "npc-first")).id, first.id);
+  assert.equal(a.system.fatigueApplications.length, 1);
+  assert.equal((await apply(a, "npc-second")).after, "exhausted");
+  const begin = await a.beginFatigueRest({ confirmed: true, ordinaryRuleConfirmed: true });
+  assert.ok(begin);
+  game.time.worldTime = 3600;
+  a.derive();
+  assert.ok(await a.completeFatigueRest({ fullRecoveryConfirmed: true }));
+  assert.equal(a.statuses.has("exhausted"), false);
+  assert.equal(a.system.fatigueApplications.length, 2);
+});
+test("the workflow applies all three stages with exact attribute/Speed/save scopes, stable receipts and unchanged health/dice", async () => {
   const a = actor();
   assert.equal(await a.applyFatigue(), null);
   await apply(a, "first");

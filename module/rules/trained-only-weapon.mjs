@@ -16,7 +16,7 @@ export function validateTrainedOnlyWeaponProof(actor, proof, context = {}) {
     current = trainedOnlyWeaponPlan(weapon, { trained, operatingProficiency });
   if (current.blocked || stable(current.evidence) !== stable(proof))
     throw Error(
-      loc`The Trained Only weapon quality or actual operating proficiency changed or no longer permits this attack.`
+      loc`The Trained Only weapon quality or operating proficiency changed or no longer permits this attack.`
     );
 }
 

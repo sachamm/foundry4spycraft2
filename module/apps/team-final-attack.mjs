@@ -16,8 +16,8 @@ export async function takeFireTeamSupremacy(actor, options = {}) {
       fields: [
         weaponField(actor, loc`Your readied weapon`, { ready: finalWeaponReady }),
         raw(standardAttackContextContent(actor)),
-        { check: "advantageConfirmed", label: loc`The GC confirms a 2-to-1 or greater advantage` },
-        { check: "confirmed", label: loc`This final attack is legal now` }
+        { check: "advantageConfirmed", agreed: true, label: loc`The GC confirms a 2-to-1 or greater advantage` },
+        { check: "confirmed", agreed: true, label: loc`This final attack is legal now` }
       ]
     });
     if (!input) return null;

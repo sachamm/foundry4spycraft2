@@ -1,22 +1,36 @@
 <section class="tab gear {{tab.cssClass}}" data-tab="gear" data-group="primary">
+  <h2 class="sc2-visually-hidden">{{localize "SPYCRAFT.Tab.Gear"}}</h2>
+  {{!-- What the mission lets the agent carry comes first; the full planning panel stays at the foot of the tab. --}}
+  <div class="gear-loadout">
+    <h3>{{localize "SPYCRAFT.GearLoadout"}}</h3>
+    <div class="gear-picks">
+      {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}"><b>{{key}}</b> {{label}} {{spent}} / {{available}}</span>{{/each}}
+    </div>
+    <p class="hint">{{localize "SPYCRAFT.GearPickHint"}}</p>
+    {{#if pendingPossessions}}<p class="sc2-possession-approval" role="status">{{possessionApprovalStatus}} <button type="button" class="sc2-action" data-action="requestPossessionApproval" {{#if possessionApprovalWaiting}}disabled aria-description="{{possessionApprovalStatus}}"{{/if}}>{{possessionApprovalLabel}}</button></p>{{/if}}
+    {{#if chaPickOwed}}<p><button type="button" class="sc2-primary-action" data-action="setupTask" data-tab="gear" data-order="61" data-field="charismaPicks">{{reviewCharismaPicksLabel}}</button></p>{{/if}}
+    <p><button type="button" class="sc2-action" data-action="rollGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.RequestGearCheck"}}</button>
+      {{localize "SPYCRAFT.Request"}} {{signed system.requestCheck}} · {{localize "SPYCRAFT.GearCheck"}} {{signed system.gearCheck}}</p>
+  </div>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Weapons" type="weapon" browse="SPYCRAFT.Template.ActorAgentGear.BrowseWeapons" add="SPYCRAFT.Template.ActorAgentGear.AddWeapon"}}
   <ul class="inventory-weapons" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Weapons'}}">
     {{#each weapons}}
     <li class="inventory-weapon" data-item-id="{{item.id}}">
-      <div class="inventory-title"><button type="button" data-action="itemEdit" class="inventory-name sc2-action" aria-label="{{localize 'SPYCRAFT.Action.OpenNamed' name=item.name}}">{{item.name}}</button><span class="equipment-state">{{#if item.system.equipped}}{{localize "SPYCRAFT.Template.ActorAgentGear.Equipped"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.NotEquipped"}}{{/if}}</span></div>
+      <div class="inventory-title"><button type="button" data-action="itemEdit" class="inventory-name sc2-action" aria-label="{{localize 'SPYCRAFT.Action.OpenNamed' name=item.name}}">{{item.name}}</button><span class="equipment-state">{{#if kind}}{{kind}} · {{/if}}{{#if item.system.equipped}}{{localize "SPYCRAFT.Template.ActorAgentGear.Equipped"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.NotEquipped"}}{{/if}}</span></div>
       <div class="inventory-rolls">
+        {{#with errorState}}<span class="sc2-stamp" role="status" data-tooltip="{{reason}}">{{label}}</span>{{#if recovery}}<button type="button" class="sc2-action" data-action="clearWeaponError" data-tooltip="{{reason}}">{{recovery}}</button>{{/if}}{{/with}}
         <button type="button"
           data-action="rollAttack"
           class="sc2-primary-action sc2-action"
           aria-label="{{localize 'SPYCRAFT.Action.RollAttackWith'
-          name=item.name}}">{{localize "SPYCRAFT.Template.ActorAgentGear.Attack"}} {{signed attack.total}}</button>
-        {{#if untrained}}<span
+          name=item.name}} {{signed attack.total}}" {{#if attackUnavailable}}aria-disabled="true" aria-description="{{attackUnavailable}}" data-tooltip="{{attackUnavailable}}"{{else}}{{sc2tip attackTip}}{{/if}}>{{localize "SPYCRAFT.Template.ActorAgentGear.Attack"}} {{signed attack.total}}</button>
+        {{#if trainingRequiredLabel}}<span class="sc2-untrained" role="status">{{trainingRequiredLabel}}</span>{{else}}{{#if untrained}}<span
           class="sc2-untrained"
           data-tooltip="{{localize 'SPYCRAFT.Weapon.UntrainedHint'}}"><i
           class="fa-solid fa-triangle-exclamation"
-          aria-hidden="true"></i> {{localize "SPYCRAFT.Weapon.UntrainedWord"}}</span>{{/if}}
-        <button type="button" class="sc2-action" data-action="rollDamage" aria-label="{{localize 'SPYCRAFT.Action.RollDamageFor' name=item.name}}">{{item.system.damage}}</button>
-        {{#if attack.range}}<button type="button" class="sc2-action" data-action="rollRangedAttack" aria-label="{{localize 'SPYCRAFT.Action.MeasuredAttackWith' name=item.name}}">{{localize "SPYCRAFT.Template.ActorAgentGear.MeasuredAttack"}}</button>{{/if}}
+          aria-hidden="true"></i> {{localize "SPYCRAFT.Weapon.UntrainedWord"}}</span>{{/if}}{{/if}}
+        <button type="button" class="sc2-action" data-action="rollDamage"
+          aria-label="{{localize 'SPYCRAFT.Action.RollDamageFor' name=item.name}} {{item.system.damage}}">{{item.system.damage}}</button>
       </div>
       <dl class="inventory-stats">
         {{#if attack.firearm}}<div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.FireMode"}}</dt><dd>{{attack.fireModeLabel}}</dd></div>{{/if}}
@@ -28,14 +42,14 @@
       {{#if attack.quirky.quirky}}{{#unless attack.trained}}<p class="inventory-warning">{{localize "SPYCRAFT.Template.ActorAgentGear.Quirky4WhileUntrained"}}</p>{{/unless}}{{/if}}
       {{#if attack.trainedOnly.trainedOnly}}{{#unless attack.trained}}<p class="inventory-warning">{{localize "SPYCRAFT.Template.ActorAgentGear.TrainingRequiredForThisWeapon"}}</p>{{/unless}}{{/if}}
       {{#if ammoConfiguration.reason}}<p class="inventory-warning">{{ammoConfiguration.reason}}</p>{{/if}}
+<button type="button" class="sc2-action" data-action="itemDelete" aria-label="{{localize 'SPYCRAFT.Action.RemoveNamed' name=item.name}}">{{localize "SPYCRAFT.Template.ActorAgentGear.RemoveWeapon"}}</button>
       <details class="inventory-details" data-key="weapon-{{item.id}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.EquipmentAmmunition"}}</summary>
-        <dl class="inventory-stats"><div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</dt><dd>{{caliber}}</dd></div><div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.MissionPick"}}</dt><dd>{{#if item.system.pick}}{{item.system.pick}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.NoneRecorded"}}{{/if}}</dd></div></dl>
-        {{#if ammoConfiguration.selected}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.PrintedAmmunitionStockpile"}} <b>{{ammoConfiguration.selected.shots}} {{localize "SPYCRAFT.Template.ActorAgentGear.Shots"}}</b> ({{ammoConfiguration.selected.code}}{{localize "SPYCRAFT.Template.ActorAgentGear.ThisIsTheStockpileSizeNot"}}</p>{{/if}}
+        <dl class="inventory-stats"><div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</dt><dd>{{caliber}}</dd></div><div><dt>{{localize "SPYCRAFT.Template.ActorAgentGear.MissionPick"}}</dt><dd>{{#if item.system.pick}}{{item.system.pick}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.PersonalGear"}}{{/if}}</dd></div></dl>
+        {{#if ammoConfiguration.selected}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.PrintedAmmunitionStockpile"}} <b>{{ammoConfiguration.selected.shots}} {{localize "SPYCRAFT.Template.ActorAgentGear.Shots"}}</b> ({{ammoConfiguration.selected.code}}){{localize "SPYCRAFT.Template.ActorAgentGear.ThisIsTheStockpileSizeNot"}}</p>{{/if}}
         <div class="inventory-utilities">
           {{#if canPlanAmmunition}}<button type="button" class="sc2-action" data-action="planAmmunition">{{localize "SPYCRAFT.Template.ActorAgentGear.CalculateAmmunitionCost"}}</button>{{/if}}
           {{#if canResistDisarm}}<button type="button" class="sc2-action" data-action="rollDisarmResponse">{{localize "SPYCRAFT.Template.ActorAgentGear.ResistADisarm"}}</button>{{/if}}
           <button type="button" class="sc2-action" data-action="itemEquip" aria-pressed="{{item.system.equipped}}" aria-label="{{#if item.system.equipped}}{{localize 'SPYCRAFT.Action.UnequipNamed' name=item.name}}{{else}}{{localize 'SPYCRAFT.Action.EquipNamed' name=item.name}}{{/if}}">{{#if item.system.equipped}}{{localize "SPYCRAFT.Template.ActorAgentGear.Unequip"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.Equip"}}{{/if}}</button>
-          <button type="button" class="sc2-action" data-action="itemDelete" aria-label="{{localize 'SPYCRAFT.Action.RemoveNamed' name=item.name}}">{{localize "SPYCRAFT.Template.ActorAgentGear.RemoveWeapon"}}</button>
         </div>
       </details>
     </li>
@@ -44,10 +58,10 @@
 
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Armor" type="armor" browse="SPYCRAFT.Template.ActorAgentGear.BrowseArmor" add="SPYCRAFT.Template.ActorAgentGear.AddArmor"}}
   <div class="inventory-table-wrap"><table class="items inventory-table" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Armor'}}">
-    <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col"><abbr title="{{localize 'SPYCRAFT.Template.ActorAgentGear.DamageReductionOrdinarySubdual'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.DamageReduction"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Defense"}}</th><th scope="col"><abbr title="{{localize 'SPYCRAFT.Template.ActorAgentGear.ArmorCheckPenalty'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.CheckPenalty"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Speed"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
+    <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.DamageReductionOrdinarySubdual'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.DamageReduction"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Defense"}}</th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.ArmorCheckPenalty'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.CheckPenalty"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Speed"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
     <tbody>{{#each armor}}
       <tr data-item-id="{{item.id}}">
-        <td><button type="button" class="sc2-action" data-action="itemEdit">{{item.name}}</button></td>
+        <td><button type="button" class="sc2-action" data-action="itemEdit" {{sc2ruletip tip}}>{{item.name}}</button></td>
         <td>{{item.system.damageReduction}}/{{item.system.damageReductionSubdual}}</td><td>{{item.system.defensePenalty}}</td><td>{{item.system.armorCheck}}</td><td>{{item.system.speedPenalty}}</td><td>{{caliber}}</td><td>{{item.system.pick}}</td>
         {{> "systems/spycraft2/templates/actor/parts/gear-row-controls.hbs" kind="equip"}}
       </tr>
@@ -59,7 +73,7 @@
     <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Quantity"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
     <tbody>{{#each gear}}
       <tr data-item-id="{{item.id}}">
-        <td><button type="button" class="sc2-action" data-action="itemEdit">{{item.name}}</button>{{#if toolShed.expired}} <span class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.LostAtMissionEnd"}}</span>{{else}}{{#if toolShed.blockedReason}} <span class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.GrantNeedsReview"}}</span>{{/if}}{{/if}}</td><td>{{item.system.quantity}}</td><td>{{caliber}}</td><td>{{item.system.pick}}</td>
+        <td><button type="button" class="sc2-action" data-action="itemEdit" {{sc2ruletip tip}}>{{item.name}}</button>{{#if toolShed.expired}} <span class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.LostAtMissionEnd"}}</span>{{else}}{{#if toolShed.blockedReason}} <span class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.GrantNeedsReview"}}</span>{{/if}}{{/if}}</td><td>{{item.system.quantity}}</td><td>{{caliber}}</td><td>{{item.system.pick}}</td>
         {{> "systems/spycraft2/templates/actor/parts/gear-row-controls.hbs" kind="share"}}
       </tr>
     {{else}}<tr><td colspan="5" class="inventory-empty">{{localize "SPYCRAFT.Template.ActorAgentGear.NoGearRecordedUseBrowseGear"}}</td></tr>{{/each}}</tbody>
@@ -67,60 +81,80 @@
 
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Template.ActorAgentGear.Vehicles" type="vehicle" browse="SPYCRAFT.Template.ActorAgentGear.BrowseVehicles" add="SPYCRAFT.Template.ActorAgentGear.AddVehicle"}}
   <div class="inventory-table-wrap"><table class="items inventory-table" data-kind="vehicles" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Vehicles'}}">
-    <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Category"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col"><abbr title="{{localize 'SPYCRAFT.Template.ActorAgentGear.AccelerationTurning'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.AccelTurn"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.MPH"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.DefenseSave"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
+    <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Category"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.AccelerationTurning'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.AccelTurn"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.MPH"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.DefenseSave"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
     <tbody>{{#each vehicles}}
       <tr data-item-id="{{item.id}}">
-        <td><button type="button" class="sc2-action" data-action="itemEdit">{{item.name}}</button></td><td>{{classLabel}}</td><td>{{caliber}}</td><td>{{item.system.pick}}</td><td>{{item.system.accelerationTurning}}</td><td>{{item.system.mph}}</td><td>{{item.system.defenseSave}}</td>
+        <td><button type="button" class="sc2-action" data-action="itemEdit" {{sc2ruletip tip}}>{{item.name}}</button></td><td>{{classLabel}}</td><td>{{caliber}}</td><td>{{item.system.pick}}</td><td>{{item.system.accelerationTurning}}</td><td>{{item.system.mph}}</td><td>{{item.system.defenseSave}}</td>
         {{> "systems/spycraft2/templates/actor/parts/gear-row-controls.hbs" kind="share"}}
       </tr>
     {{else}}<tr><td colspan="8" class="inventory-empty">{{localize "SPYCRAFT.Template.ActorAgentGear.NoVehiclesRecordedUseBrowseVehicles"}}</td></tr>{{/each}}</tbody>
   </table></div>
-  <details class="reference-panel" data-key="gearPlanning"><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthMissionPlanningAndAcquisitions"}}</summary>
-  <h3>{{localize "SPYCRAFT.Wealth"}} <span class="points {{#if (sc2lt system.wealth.remaining 0)}}bad{{/if}}">{{system.wealth.allocated}} / {{system.wealth.total}}</span></h3>
-  <table class="wealth">
+  <details class="reference-panel" data-key="gearPlanning"{{#if chaPickOwed}} open data-force-open="chaPick"{{/if}}><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthMissionPlanningAndAcquisitions"}}</summary>
+  {{#if favoredGearSessionControl}}<p>{{#if canSettleFavoredGear}}<button type="button" class="sc2-action" data-action="settleFavoredGearSession">{{favoredGearSessionLabel}}</button>{{/if}} {{#if canRecordFavoredLevelChoices}}<button type="button" class="sc2-action" data-action="recordFavoredGearLevelChoices">{{favoredGearLevelLabel}}</button>{{/if}} <button type="button" class="sc2-action" data-action="reviewFavoredGearSession">{{favoredGearReviewLabel}}</button></p>{{/if}}
+  <h3>{{localize "SPYCRAFT.Wealth"}} <span class="points {{#if (sc2lt system.wealth.remaining 0)}}bad{{/if}}">{{wealthAllocationLabel}}</span></h3>
+  <div class="inventory-table-wrap"><table class="wealth">
+    {{#if lieutenantProvisioning}}
+      <caption>
+        {{localize "SPYCRAFT.Lieutenant.Provisioning"}}
+        {{localize "SPYCRAFT.Lieutenant.Restrictions"}}
+        {{localize "SPYCRAFT.Lieutenant.ExistingAllocations"}}
+        <button type="button" class="sc2-action" data-action="openCompanion" data-uuid="{{lieutenantProvisioning.ownerUuid}}">
+          {{localize "SPYCRAFT.Lieutenant.OpenOwner"}}
+        </button>
+      </caption>
+    {{/if}}
     <thead><tr><th></th><th>{{localize "SPYCRAFT.Spent"}}</th><th>{{localize "SPYCRAFT.Rank"}}</th><th></th></tr></thead>
     <tbody>
       <tr><th>{{localize "SPYCRAFT.Lifestyle"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.lifestyle" value="{{system.wealthAllocation.lifestyle}}" min="0" /></td>
-        <td>{{system.wealth.lifestyle.rank}}</td><td class="muted">{{system.wealth.lifestyle.home}} · {{localize "SPYCRAFT.Vehicle"}} {{system.wealth.lifestyle.vehicle}} · {{system.wealth.lifestyle.appearance}} ({{signed system.wealth.lifestyle.appearanceMod}})</td></tr>
+        <td>{{system.wealth.lifestyle.rank}}</td><td class="muted">{{system.wealth.lifestyle.home}} · {{localize "SPYCRAFT.Vehicle"}} {{system.wealth.lifestyle.vehicle}} · <span data-tooltip="{{lifestyleAppearanceHint}}">{{system.wealth.lifestyle.appearance}} ({{signed system.wealth.lifestyle.appearanceMod}})<span class="sc2-visually-hidden">: {{lifestyleAppearanceHint}}</span></span></td></tr>
       <tr><th>{{localize "SPYCRAFT.Possessions"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.possessions" value="{{system.wealthAllocation.possessions}}" min="0" /></td>
         <td>{{system.wealth.possessions.rank}}</td><td class="muted">{{system.wealth.possessions.picks}}</td></tr>
       <tr><th>{{localize "SPYCRAFT.SpendingCash"}}</th><td><input class="w-2 edit-only" type="number" name="system.wealthAllocation.spendingCash" value="{{system.wealthAllocation.spendingCash}}" min="0" /></td>
         <td>{{system.wealth.spendingCash.rank}}</td><td class="muted">${{system.wealth.spendingCash.amount}}</td></tr>
     </tbody>
-  </table>
+  </table></div>
   {{#if system.bloodstainDefense.earned}}<label><input type="checkbox" name="system.wealthAllocation.dressedForLifestyle" {{checked system.wealthAllocation.dressedForLifestyle}} /> {{localize "SPYCRAFT.Template.ActorAgentGear.BloodstainResistantIAmDressedAccording"}}</label><p>{{localize "SPYCRAFT.Template.ActorAgentGear.BloodstainResistantDefense"}}{{system.bloodstainDefense.bonus}}. {{system.bloodstainDefense.reason}}</p>{{/if}}
-  <p>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthPossessions"}} {{system.wealth.possessions.budget.spent}} / {{system.wealth.possessions.budget.total}} {{localize "SPYCRAFT.Template.ActorAgentGear.Picks"}} {{system.wealth.possessions.budget.unfunded}} {{localize "SPYCRAFT.Template.ActorAgentGear.WithoutAnEligibleCaliberSlot"}} {{system.wealth.possessions.budget.unclassified}} {{localize "SPYCRAFT.Template.ActorAgentGear.GearEntriesHaveNoAcquisitionClassification"}}</p>
+  <p>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthPossessions"}} {{system.wealth.possessions.budget.spent}} / {{system.wealth.possessions.budget.total}} {{localize "SPYCRAFT.Template.ActorAgentGear.Picks"}} · {{system.wealth.possessions.budget.unfunded}} {{localize "SPYCRAFT.Template.ActorAgentGear.WithoutAnEligibleCaliberSlot"}} {{system.wealth.possessions.budget.unclassified}} {{localize "SPYCRAFT.Template.ActorAgentGear.GearEntriesHaveNoAcquisitionClassification"}}</p>
   <details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.PossessionsAllowanceByMaximumCaliber"}}</summary>{{#each system.wealth.possessions.budget.available}}<span>{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}} {{@key}}: {{this}} {{localize "SPYCRAFT.Template.ActorAgentGear.Slots"}} {{lookup ../system.wealth.possessions.budget.remaining @key}} {{localize "SPYCRAFT.Template.ActorAgentGear.Remaining"}} </span>{{/each}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.LowerCaliberPicksMayUseHigher"}}</p></details>
   <div class="inline-fields">
     <label>{{localize "SPYCRAFT.Reputation"}} <input type="number" name="system.reputation" value="{{system.reputation}}" class="w-2" /></label>
     <label>{{localize "SPYCRAFT.NetWorth"}} <input type="number" name="system.netWorth" value="{{system.netWorth}}" class="w-4" /></label>
-    <span class="muted">{{localize "SPYCRAFT.CommonItems"}}: {{system.commonItems.count}} + {{system.commonItems.perMission}}/{{localize "SPYCRAFT.Mission"}}</span>
+    <span class="muted">{{localize "SPYCRAFT.CommonItems"}}: {{system.commonItems.used}}/{{system.commonItems.count}} · +{{system.commonItems.perMission}}/{{localize "SPYCRAFT.Mission"}}</span>
   </div>
 
   {{#if careerAgentReward.active}}{{#if careerAgentReward.record}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.CareerAgentMissionRewardRecorded"}} {{#if (sc2eq careerAgentReward.record.field "reputation")}}+{{careerAgentReward.record.amount}} {{localize "SPYCRAFT.Reputation"}}{{else}}+${{careerAgentReward.record.amount}} {{localize "SPYCRAFT.NetWorth"}}{{/if}}.</p>{{else}}{{#if isGM}}{{#unless careerAgentReward.review.needsReview}}<p><button type="button" class="sc2-action" data-action="useCareerAgentReward">{{localize "SPYCRAFT.Template.ActorAgentGear.CareerAgentSettleAdditionalMissionEnd"}}</button></p>{{/unless}}{{/if}}{{/if}}{{/if}}
   {{#if careerAgentReward.review.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.CareerAgentMissionRewardNeedsReview"}} {{#if isGM}}<button type="button" class="sc2-action" data-action="reviewCareerAgentReward">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewActualResourceBalancesAnd"}}</button>{{/if}}</p>{{/if}}
 
-  <p><button type="button" class="sc2-action" data-action="browse" data-type="gear"><i class="fa-solid fa-book-open" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorAgentGear.BrowseKits"}}</button></p>
-  <p>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}} {{system.encumbrance.weight}} {{localize "SPYCRAFT.Template.ActorAgentGear.Lbs"}} {{system.encumbrance.load}} {{localize "SPYCRAFT.Template.ActorAgentGear.Load"}} {{system.encumbrance.condition}} {{localize "SPYCRAFT.Template.ActorAgentGear.DR"}} {{system.dr.melee}} / {{system.dr.other}} {{localize "SPYCRAFT.Template.ActorAgentGear.MeleeOtherAttacks"}}</p>
+  <p><button type="button" class="sc2-action" data-action="browse" data-type="gear" data-origin-type="kit"><i class="fa-solid fa-book-open" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorAgentGear.BrowseKits"}}</button></p>
+  <p>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}} {{system.encumbrance.weight}} {{localize "SPYCRAFT.Template.ActorAgentGear.Lbs"}} · {{system.encumbrance.load}} {{localize "SPYCRAFT.Template.ActorAgentGear.Load"}} {{system.encumbrance.condition}} · {{localize "SPYCRAFT.Template.ActorAgentGear.DR"}} {{system.dr.melee}} / {{system.dr.other}} {{localize "SPYCRAFT.Template.ActorAgentGear.MeleeOtherAttacks"}}</p>
   <h3>{{localize "SPYCRAFT.GearPicks"}}</h3>
+  {{#if system.campaignMissionBonusPicks}}
+    <p>{{system.campaignMissionBonusPicks.summary}}</p>
+    {{#if system.campaignMissionBonusPicks.sources.length}}
+      <p>{{localize "SPYCRAFT.CampaignGear.ExtraMissionRemaining" count=system.campaignMissionBonusPicks.unassigned}}</p>
+    {{/if}}
+  {{/if}}
   <div class="gear-picks">
     {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}" data-tooltip="{{label}}"><b>{{key}}</b> {{spent}} / {{available}}</span>{{/each}}
   </div>
 
   {{#if system.armorGrantStatus.caliber}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.ArmorUseOneArmorPieceUp"}} {{system.armorGrantStatus.caliber}} · {{#if system.armorGrantStatus.used}}{{localize "SPYCRAFT.Template.ActorAgentGear.SelectedForThisMission"}}{{else}}<button type="button" class="sc2-action" data-action="selectArmorUseGear">{{localize "SPYCRAFT.Template.ActorAgentGear.SelectFreeIntelPhaseArmor"}}</button>{{/if}}.</p>{{/if}}
   {{#if system.bigStickStatus.active}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.BigStick"}} {{#if (sc2eq system.bigStickStatus.caliber 5)}}{{system.bigStickStatus.upgradeAllowance}} {{localize "SPYCRAFT.Template.ActorAgentGear.ExtraUpgradesForWeaponMissionPicks"}}{{else}}{{#if system.bigStickStatus.used}}{{localize "SPYCRAFT.Template.ActorAgentGear.HigherCaliberWeaponSelectedForThis"}}{{else}}<button type="button" class="sc2-action" data-action="selectBigStickGear">{{localize "SPYCRAFT.Template.ActorAgentGear.SelectOneHigherCaliberMissionWeapon"}}</button>{{/if}}{{/if}}</p>{{/if}}
-  {{#each system.missionCaliberOptions}}<p>{{name}}: {{#if (sc2eq caliber 5)}}{{upgradeAllowance}} {{localize "SPYCRAFT.Template.ActorAgentGear.ExtraUpgradesFor"}} {{category}} {{localize "SPYCRAFT.Template.ActorAgentGear.MissionPicksPurchasingEffectsRequireSeparate"}}{{else}}{{#if used}}{{localize "SPYCRAFT.Template.ActorAgentGear.SelectedForThisMission2"}}{{else}}{{#if selected}}{{selected}} / {{limit}} {{localize "SPYCRAFT.Template.ActorAgentGear.PicksSelected"}} {{/if}}<button type="button" class="sc2-action" data-action="selectMissionCaliberGear" data-source="{{key}}">{{localize "SPYCRAFT.Template.ActorAgentGear.SelectOneHigherCaliberMissionPick"}}</button>{{/if}}{{/if}}</p>{{/each}}
+  {{#each system.missionCaliberOptions}}<p>{{name}}: {{#if (sc2eq caliber 5)}}{{upgradeAllowance}} {{localize "SPYCRAFT.Template.ActorAgentGear.ExtraUpgradesFor"}} {{category}} {{localize "SPYCRAFT.Template.ActorAgentGear.MissionPicksPurchasingEffectsRequireSeparate"}}{{else}}{{#if used}}{{localize "SPYCRAFT.Template.ActorAgentGear.SelectedForThisMission2"}}{{else}}{{#if selected}}{{selected}} / {{limit}} {{localize "SPYCRAFT.Template.ActorAgentGear.PicksSelected"}} · {{/if}}<button type="button" class="sc2-action" data-action="selectMissionCaliberGear" data-source="{{key}}">{{localize "SPYCRAFT.Template.ActorAgentGear.SelectOneHigherCaliberMissionPick"}}</button>{{/if}}{{/if}}</p>{{/each}}
   <p>{{localize "SPYCRAFT.Template.ActorAgentGear.ReserveCapacity"}} {{system.reserveUsed}} / {{system.reserveCapacity}} {{localize "SPYCRAFT.Template.ActorAgentGear.CombinedPicksAndCommonItemsReserved"}}</p>
   {{#if system.reserveTransactionReview.needsReview}}<p><button type="button" class="sc2-action" data-action="reviewReserveTransaction">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewInterruptedReserveTransaction"}}</button></p>{{/if}}
   <p><button type="button" class="sc2-action" data-action="allocateMissionReserves">{{localize "SPYCRAFT.Template.ActorAgentGear.AllocateUnassignedMissionReserves"}}</button> <button type="button" class="sc2-action" data-action="rollGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.RequestGearCheck"}}</button> <button type="button" class="sc2-action" data-action="findImprovisedWeapon">{{localize "SPYCRAFT.Template.ActorAgentGear.FindImprovisedWeapon"}}</button> <button type="button" class="sc2-action" data-action="claimGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.ClaimSuccessfulAcquisition"}}</button></p>
-  {{#if system.activeMissionReserves}}{{#if (sc2eq system.activeMissionReserves.initialized false)}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.MissionReservesAreUnallocatedPersonalStash"}}</p>{{else}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.CurrentMissionCaliber"}} {{system.activeMissionReserves.caliber}} {{localize "SPYCRAFT.Template.ActorAgentGear.ReserveCommonItems"}} {{system.activeMissionReserves.common}}{{localize "SPYCRAFT.Template.ActorAgentGear.ReservedPicks"}} {{#each system.activeMissionReserves.picks}}{{@key}} {{this}} · {{/each}}</p>{{/if}}{{/if}}
+  {{#if system.activeMissionReserves}}{{#if (sc2eq system.activeMissionReserves.initialized false)}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.MissionReservesAreUnallocatedPersonalStash"}}</p>{{else}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.CurrentMissionCaliber"}} {{system.activeMissionReserves.caliber}} · {{localize "SPYCRAFT.Template.ActorAgentGear.ReserveCommonItems"}} {{system.activeMissionReserves.common}}{{localize "SPYCRAFT.Template.ActorAgentGear.ReservedPicks"}} {{#each system.activeMissionReserves.picks}}{{@key}} {{this}} · {{/each}}</p>{{/if}}{{/if}}
   {{#if safeHouseSource}}<p><button type="button" class="sc2-action" data-action="useSafeHouse">{{localize "SPYCRAFT.Template.ActorAgentGear.SafeHouseSceneOpeningDeclaration"}}</button>{{#if isGM}} <button type="button" class="sc2-action" data-action="reviewSafeHouseMission">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewMissionUses"}}</button> <button type="button" class="sc2-action" data-action="reviewSafeHouseScene">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewSceneUse"}}</button>{{/if}}</p>{{/if}}
-  {{#if safeHouses.length}}<details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.SafeHousesDeclarationsAndGCLocations"}}</summary>{{#each safeHouses}}<p><b>{{record.currentLocation}}</b> {{localize "SPYCRAFT.Template.ActorAgentGear.HomeTier"}} {{state.rank}}: {{state.home}}. {{#if state.active}}{{#if state.placed}}{{record.placement.city}}: {{record.placement.address}}. {{record.placement.description}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.GCExactLocationPending"}}{{/if}}{{else}}<span class="bad">{{state.reason}}</span>{{/if}}{{#if @root.isGM}}{{#if state.canPlace}} <button type="button" class="sc2-action" data-action="placeSafeHouse" data-house="{{key}}">{{localize "SPYCRAFT.Template.ActorAgentGear.GCConfirmLocation"}}</button>{{/if}} <button type="button" class="sc2-action" data-action="correctSafeHouseRecord" data-house="{{key}}">{{localize "SPYCRAFT.Template.ActorAgentGear.CorrectErroneousDeclaration"}}</button>{{/if}}</p>{{/each}}</details>{{/if}}
+  {{#if safeHouses.length}}<details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.SafeHousesDeclarationsAndGCLocations"}}</summary>{{#each safeHouses}}<p><b>{{record.currentLocation}}</b> · {{localize "SPYCRAFT.Template.ActorAgentGear.HomeTier"}} {{state.rank}}: {{state.home}}. {{#if state.active}}{{#if state.placed}}{{record.placement.city}}: {{record.placement.address}}. {{record.placement.description}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentGear.GCExactLocationPending"}}{{/if}}{{else}}<span class="bad">{{state.reason}}</span>{{/if}}{{#if @root.isGM}}{{#if state.canPlace}} <button type="button" class="sc2-action" data-action="placeSafeHouse" data-house="{{key}}">{{localize "SPYCRAFT.Template.ActorAgentGear.GCConfirmLocation"}}</button>{{/if}} <button type="button" class="sc2-action" data-action="correctSafeHouseRecord" data-house="{{key}}">{{localize "SPYCRAFT.Template.ActorAgentGear.CorrectErroneousDeclaration"}}</button>{{/if}}</p>{{/each}}</details>{{/if}}
   {{#if wellFundedActive}}<p><button type="button" class="sc2-action" data-action="useWellFunded">{{localize "SPYCRAFT.Template.ActorAgentGear.WellFundedReceiveCashAtHome"}}</button>{{#if isGM}} <button type="button" class="sc2-action" data-action="reviewWellFundedCounter">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewWellFundedUses"}}</button>{{/if}}</p>{{/if}}
-  {{#if wellFundedCash.grants.length}}<details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WellFundedCashReceived"}}{{wellFundedCash.totalReceived}} {{localize "SPYCRAFT.Template.ActorAgentGear.AllRecordedGrants"}}</summary><p class="muted">{{localize "SPYCRAFT.Template.ActorAgentGear.ReceiptsOfCashReceivedSpendingIs"}}</p>{{#each wellFundedCash.grants}}<p>${{amount}} {{localize "SPYCRAFT.Template.ActorAgentGear.Wealth"}} {{wealth}} · {{home}} {{localize "SPYCRAFT.Template.ActorAgentGear.Mission"}} {{epoch}}</p>{{/each}}</details>{{/if}}{{#if wellFundedCash.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.ReviewInvalidWellFundedCashGrant"}}</p>{{/if}}
+  {{#if wellFundedCash.grants.length}}<details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WellFundedCashReceived"}}{{wellFundedCash.totalReceived}} {{localize "SPYCRAFT.Template.ActorAgentGear.AllRecordedGrants"}}</summary><p class="muted">{{localize "SPYCRAFT.Template.ActorAgentGear.ReceiptsOfCashReceivedSpendingIs"}}</p>{{#each wellFundedCash.grants}}<p>${{amount}} · {{localize "SPYCRAFT.Template.ActorAgentGear.Wealth"}} {{wealth}} · {{home}} · {{localize "SPYCRAFT.Template.ActorAgentGear.Mission"}} {{epoch}}</p>{{/each}}</details>{{/if}}{{#if wellFundedCash.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentGear.ReviewInvalidWellFundedCashGrant"}}</p>{{/if}}
   {{#if toolShedSource}}<p><button type="button" class="sc2-action" data-action="useToolShed">{{localize "SPYCRAFT.Template.ActorAgentGear.ToolShedFindAGradeIII"}}</button>{{#if isGM}} <button type="button" class="sc2-action" data-action="reviewToolShedCounter">{{localize "SPYCRAFT.Template.ActorAgentGear.GCReviewToolShedUses"}}</button>{{/if}}</p>{{/if}}
-  <details><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.CharismaPenaltyRemoveClassGrantedPicks"}}</summary>
-  {{#each gearPicks}}{{#unless (sc2eq key "CHA")}}<label>{{key}} <input type="number" min="0" name="system.gearPickLosses.{{key}}" value="{{lookup ../system.gearPickLosses key}}" class="w-2" /></label>{{/unless}}{{/each}}
+  <details class="sc2-cha-picks"{{#if chaPickOwed}} open{{/if}}><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.CharismaPenaltyRemoveClassGrantedPicks"}}</summary>
+  {{#each gearPicks}}{{#if canLose}}<label>{{label}} <input type="number" min="0" max="{{classGranted}}" name="system.gearPickLosses.{{key}}" value="{{lookup ../system.gearPickLosses key}}" class="w-2" /></label>{{/if}}{{/each}}
   </details>
+  {{#if system.gearRestriction.show}}<details open><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.GearRestrictionPicks" count=system.gearRestriction.picks}}</summary>
+  {{#each gearPicks}}{{#unless (sc2eq key "CHA")}}<label>{{label}} <input type="number" min="0" name="system.gearRestrictionLosses.{{key}}" value="{{lookup ../system.gearRestrictionLosses key}}" class="w-2" {{#if (sc2eq ../system.gearRestriction.chooser "gc")}}{{#unless @root.isGM}}disabled data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.GearRestrictionGCChooses'}}"{{/unless}}{{/if}} /></label>{{/unless}}{{/each}}
+  </details>{{/if}}
   </details>
 </section>

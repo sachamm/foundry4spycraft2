@@ -1,11 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
-import {
-  targetSkillEffectPlan,
-  targetSkillEffectApplicable,
-  targetSkillTimingPlan
-} from "../module/rules/target-skill-effects.mjs";
+import { targetSkillEffectPlan, targetSkillEffectApplicable } from "../module/rules/target-skill-effects.mjs";
+import { skillTimingPlan } from "../module/rules/timing.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
@@ -136,7 +133,7 @@ test("Zeroed counts current Covert selections including itself, excludes other t
       }).blockedReason
     );
 });
-test("an actual named target and strict GC confirmation are required, while no target leaves ordinary checks unchanged", () => {
+test("a named target and strict GC confirmation are required, while no target leaves ordinary checks unchanged", () => {
   const options = { actorUuid: "Actor.target", actorName: "Target", confirmed: true };
   for (const patch of [
     { actorUuid: {} },
@@ -208,7 +205,7 @@ test("target candidate controls and proof access honor Owner/GC/Observer permiss
   assert.equal(targetSkillEffectContent("drive"), "");
   game.user.isGM = true;
 });
-test("actual actor entry overwrites invented target payloads, records the real source, and rechecks target qualification/stat/permission changes", async () => {
+test("actor entry overwrites invented target payloads, records the real source, and rechecks target qualification/stat/permission changes", async () => {
   const t = target(),
     a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
@@ -236,7 +233,7 @@ test("actual actor entry overwrites invented target payloads, records the real s
   assert.throws(() => r.options.validateSkillContext(), /cannot be read/);
   game.user.isGM = true;
 });
-test("caller-supplied target data without an actual selection cannot manufacture an opposing modifier", async () => {
+test("caller-supplied target data without a selection cannot manufacture an opposing modifier", async () => {
   target();
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => options;
@@ -294,7 +291,7 @@ test("Faceless requires an exact declared information purpose and triples standa
       }
     }
 });
-test("Faceless never infers research from a skill name or applies without its actual source, named target and strict confirmation", () => {
+test("Faceless never infers research from a skill name or applies without its source, named target and strict confirmation", () => {
   const o = { actorUuid: "Actor.target", actorName: "Target", confirmed: true, purpose: "past" };
   for (const purpose of ["unknown", {}, true, 1])
     assert.ok(targetSkillEffectPlan(faceless(), "investigation", appraise, { ...o, purpose }).blockedReason);
@@ -311,27 +308,24 @@ test("Faceless never infers research from a skill name or applies without its ac
   assert.equal(r.timeMultiplier, 3);
   assert.equal(r.evidence.sources.length, 2);
 });
-test("Faceless ordinary timing is idempotent and combined timing is explicitly blocked while the multiplier ruling is pending", () => {
-  const timing = { timeMultiplier: 1, minimumTimeSeconds: 0, timeReduction: "none", timeRounding: null, notes: "" },
-    target = { timeMultiplier: 3 };
-  const r = targetSkillTimingPlan(timing, target);
-  assert.equal(r.timeMultiplier, 3);
-  assert.equal(timing.timeMultiplier, 1);
-  assert.deepEqual(targetSkillTimingPlan(timing, target), r);
-  for (const patch of [
-    { timeMultiplier: 2 },
-    { timeMultiplier: 20 },
-    { timeMultiplier: 0.5 },
-    { minimumTimeSeconds: 6 },
-    { timeReduction: "class" },
-    { timeRounding: "up" }
-  ])
-    assert.match(targetSkillTimingPlan({ ...timing, ...patch }, target).blockedReason, /pending GC multiplier ruling/);
-  const unchanged = targetSkillTimingPlan({ ...timing, timeMultiplier: 20 }, { timeMultiplier: 1 });
-  assert.equal(unchanged.timeMultiplier, 20);
-  assert.equal(unchanged.blockedReason, "");
+test("user ruling combines Faceless, taking, Cross-Check and one reduction additively without mutating the request", () => {
+  const input = { timeEffects: [{ id: "faceless", name: "Faceless", multiplier: 3 }] };
+  assert.equal(skillTimingPlan(input).timeMultiplier, 3);
+  assert.deepEqual(input, { timeEffects: [{ id: "faceless", name: "Faceless", multiplier: 3 }] });
+  for (const [method, expected] of [
+    ["roll", 3],
+    ["take10", 4],
+    ["take20", 22]
+  ]) {
+    assert.equal(skillTimingPlan({ ...input, method }).timeMultiplier, expected);
+    assert.equal(skillTimingPlan({ ...input, method, crossCheck: true }).timeMultiplier, expected + 2);
+    assert.equal(
+      skillTimingPlan({ ...input, method, professional: true, time: "1 Hour" }).timeMultiplier,
+      expected - 0.5
+    );
+  }
 });
-test("Faceless purpose enters actual skill calls, replacement evidence and current source guards without changing old error-only proofs", async () => {
+test("Faceless purpose enters skill calls, replacement evidence and current source guards without changing old error-only proofs", async () => {
   const t = target(faceless()),
     a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
@@ -347,7 +341,9 @@ test("Faceless purpose enters actual skill calls, replacement evidence and curre
     r = await a.rollSkill("investigation", null, o);
   assert.equal(r.options.targetSkillEffect.purpose, "location");
   assert.equal(r.options.targetSkillEffect.timeMultiplier, 3);
-  assert.match(r.options.flavor, /Faceless triples/);
+  assert.match(r.options.flavor, /Faceless/);
+  assert.equal(r.options.skillTiming.multiplier, 3);
+  assert.match(r.options.flavor, /Time multipliers combine additively/);
   r.options.validateSkillContext();
   validateTargetSkillEffectProof(r.options.targetSkillEffect, {
     checkKind: "skill",
@@ -399,7 +395,7 @@ test("Faceless cannot claim entire task or conflict timing through a standalone 
     );
 });
 
-test("deferred skill-point spending retains the actual selected target on the post-allocation recalculation", async () => {
+test("deferred skill-point spending retains the selected target on the post-allocation recalculation", async () => {
   const t = target(faceless()),
     a = new SpycraftActor();
   let spent = 0,

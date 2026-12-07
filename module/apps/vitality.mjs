@@ -3,11 +3,15 @@ import {
   vitalitySourceEvidence,
   vitalityRollRecord,
   vitalityMessageTag,
+  keptVitalityRoll,
+  latestVitalityReview,
   vitalityReviewRecord
 } from "../rules/vitality.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
+import { campaignVitalityDie } from "../rules/campaign-creation.mjs";
+import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 const owned = a => a?.type === "agent" && a.isOwner === true;
 const validIndex = (a, i) => Number.isSafeInteger(i) && i > 0 && i < (a.system.progression?.length ?? 0);
 const cloneProgression = a => a.system.progression.map(p => structuredClone(p));
@@ -80,7 +84,10 @@ export async function rollCareerVitality(actor, index) {
   if (!owned(actor) || !validIndex(actor, index)) return null;
   return queueResources([actor], async () => {
     if (!owned(actor)) throw new Error(loc`You must own the character before rolling vitality.`);
-    let source = vitalitySource(actor, index);
+    let source = vitalitySource(actor, index, { allowInvalidValue: true });
+    const fixed = campaignVitalityDie(source.die, currentCampaignRules().effects);
+    if (fixed !== null) return { total: fixed, fixed: true, levelId: source.levelId };
+    source = vitalitySource(actor, index);
     if (source.value > 0) {
       const record = source.levelId && actor.flags?.spycraft2?.vitalityRolls?.[source.levelId];
       if (record)
@@ -91,10 +98,38 @@ export async function rollCareerVitality(actor, index) {
         }
       return { total: source.value, recorded: true, legacy: !record, levelId: source.levelId };
     }
-    if (source.reviewId || (source.levelId && actor.flags?.spycraft2?.vitalityRolls?.[source.levelId]))
+    if (
+      source.historyId ||
+      source.reviewId ||
+      (source.levelId && actor.flags?.spycraft2?.vitalityRolls?.[source.levelId])
+    )
       throw new Error(
         loc`The current vitality value disagrees with its recorded history. Review it before continuing.`
       );
+    const kept = !source.levelId && keptVitalityRoll(actor, source);
+    if (kept) {
+      // A GC review of that roll is kept with it: the corrected value comes back, not the superseded die.
+      const review = latestVitalityReview(actor, kept.id),
+        value = review?.value ?? kept.value,
+        progression = cloneProgression(actor);
+      Object.assign(progression[index], {
+        vitality: value,
+        vitalityRollId: kept.id,
+        ...(review ? { vitalityReviewId: review.id } : {})
+      });
+      await commit(
+        actor,
+        { "system.progression": progression },
+        () =>
+          actor.system.progression[index]?.vitalityRollId === kept.id &&
+          actor.system.progression[index]?.vitality === value &&
+          (!review || actor.system.progression[index]?.vitalityReviewId === review.id)
+      );
+      globalThis.ui?.notifications?.info?.(
+        loc`Career Level ${kept.careerLevel} keeps its earlier vitality roll of ${value}; it is not rolled again.`
+      );
+      return { total: value, recorded: true, kept: true, levelId: kept.id };
+    }
     source = await ensureLevelId(actor, source);
     const expected = vitalitySourceEvidence(source),
       key = cacheKey(actor, source.levelId),
@@ -135,21 +170,23 @@ export async function rollCareerVitality(actor, index) {
 }
 export async function reviewCareerVitality(actor, index, options = {}) {
   if (!owned(actor) || !validIndex(actor, index)) return null;
-  const expected = vitalitySourceEvidence(vitalitySource(actor, index)),
-    initial = vitalitySource(actor, index);
+  const reviewSource = () => vitalitySource(actor, index, { allowInvalidValue: true });
+  const expected = vitalitySourceEvidence(reviewSource()),
+    initial = reviewSource();
   let input = options;
   if (!Object.keys(input).length) {
     const esc = foundry.utils.escapeHTML;
+    const displayValue = Number.isFinite(initial.value) ? String(initial.value) : "";
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Record or review raw vitality` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Career Level ${index + 1}, ${esc(initial.className)}, d${initial.die}. Current raw value ${initial.value || loc`not recorded`}. Record an external result or correct the existing record; this does not reroll the die.`}</p><label>${loc`Actual raw die result`} <input name="value" type="number" min="1" max="${initial.die}" step="1" value="${initial.value || ""}" required /></label><label>${loc`Source/review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this actual raw result and review`}</label><p>${loc`Constitution and other vitality bonuses apply separately. Current vitality is not healed by this review. First-career vitality remains automatic maximum; action dice cannot boost vitality gains (pp.60–61).`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Career Level ${index + 1}, ${esc(initial.className)}, d${initial.die}. Current raw value ${displayValue || loc`not recorded`}. Record an external result or correct the existing record; this does not reroll the die.`}</p><label>${loc`Raw die result`} <input name="value" type="number" min="1" max="${initial.die}" step="1" value="${displayValue}" required /></label><label>${loc`Source/review note`} <input name="note" maxlength="500" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this raw result and review`}</label><p>${loc`Constitution and other vitality bonuses apply separately. Current vitality is not healed by this review. First-career vitality remains automatic maximum; action dice cannot boost vitality gains (pp.60–61).`}</p></div>`
     });
     if (!input) return null;
   }
   if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
-    if (!owned(actor) || vitalitySourceEvidence(vitalitySource(actor, index)) !== expected)
+    if (!owned(actor) || vitalitySourceEvidence(reviewSource()) !== expected)
       throw new Error(loc`The vitality source changed before review. Open it again.`);
     const parsed =
       typeof input.value === "number"
@@ -159,7 +196,7 @@ export async function reviewCareerVitality(actor, index, options = {}) {
           : NaN;
     // Validate everything before assigning an ID or changing a legacy row.
     const id = foundry.utils.randomID(),
-      source = vitalitySource(actor, index),
+      source = reviewSource(),
       withId = { ...source, levelId: source.levelId || foundry.utils.randomID() },
       record = vitalityReviewRecord(actor, withId, { ...input, value: parsed }, id, game.time.worldTime),
       progression = cloneProgression(actor);

@@ -13,7 +13,7 @@ const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatant
     personalCover: 1,
     sceneryCover: 2,
     confirmed: true,
-    note: "Actual shield and wall confirmed by GC"
+    note: "Shield and wall confirmed by GC"
   }),
   source = () => ({ activeFeatNames: ["Superior Cover"], superiorCover: null, superiorCoverCombatContext: clock() });
 const record = () => ({ ...superiorCoverPlan(source(), clock(), input()), id: "cover1" });
@@ -22,7 +22,7 @@ test("every personal/scenery combination grants ordinary Reflex-cover DR capped 
     for (let s = 0; s <= 4; s++) {
       const call = () => superiorCoverPlan(source(), clock(), { ...input(), personalCover: p, sceneryCover: s });
       if (p + s) assert.equal(call().reflexBonus, Math.min(4, p + s));
-      else assert.throws(call, /actual cover/);
+      else assert.throws(call, /cover/);
     }
   for (const patch of [{ started: false }, { turn: 0 }, { round: 0 }, { ownTurnIndex: -1 }, { combatantId: "" }])
     assert.throws(() => superiorCoverPlan(source(), { ...clock(), ...patch }, input()), /Initiative/);
@@ -84,7 +84,7 @@ function calculate(active = false, conditions = {}) {
     cfg
   );
 }
-test("actual engine applies one -2 check penalty after skill-bonus transforms, including every named skill and Knowledge, without penalizing damage or saves", () => {
+test("engine applies one -2 check penalty after skill-bonus transforms, including every named skill and Knowledge, without penalizing damage or saves", () => {
   for (const conditions of [{}, { baffled: true }, { incompetent: true }]) {
     const normal = calculate(false, conditions),
       active = calculate(true, conditions);
@@ -167,7 +167,7 @@ function actor() {
   ];
   return a;
 }
-test("actual declaration rejects cancellation, stale Count/record, ownership, source removal and incapacities before persistence", async () => {
+test("declaration rejects cancellation, stale Count/record, ownership, source removal and incapacities before persistence", async () => {
   let a = actor();
   assert.equal(await declareSuperiorCover(a), null);
   for (const change of [
@@ -209,7 +209,7 @@ test("concurrent declarations accept one durable tradeoff without spending dice 
   await assert.rejects(declareSuperiorCover(b, input()), /before write/);
   assert.equal(b.system.superiorCover, null);
 });
-test("actual current-cover review changes DR, losing all cover cannot restore it off Count, and a fresh own-Count declaration has no invented per-round use limit", async () => {
+test("current-cover review changes DR, losing all cover cannot restore it off Count, and a fresh own-Count declaration has no invented per-round use limit", async () => {
   const a = actor();
   const first = await declareSuperiorCover(a, input());
   await reviewSuperiorCover(a, { ...input(), personalCover: 0, sceneryCover: 1 });
@@ -227,7 +227,7 @@ test("actual current-cover review changes DR, losing all cover cannot restore it
   assert.equal(superiorCoverState(a.system).dr, 3);
   assert.equal(superiorCoverState(a.system).penalty, 2);
 });
-test("malformed saved declarations require review before actual attack/skill/Knowledge rolls, while unrelated saves remain independent", async () => {
+test("malformed saved declarations require review before attack/skill/Knowledge rolls, while unrelated saves remain independent", async () => {
   globalThis.Actor = class {};
   const { SpycraftActor } = await import("../module/documents/actor.mjs");
   for (const patch of [{ reflexBonus: 99 }, { coverLost: "false" }, { dueRound: 9 }, { personalCover: 7 }]) {

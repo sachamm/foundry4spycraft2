@@ -187,7 +187,8 @@ export function conditionRollPenalties(system) {
   const sickened = system.conditionContext?.sickened === true,
     bound = system.conditionContext?.bound === true,
     entangled = bound || system.conditionContext?.entangled === true,
-    value = sickened ? -2 : 0;
+    value = sickened ? -2 : 0,
+    coverFire = system.conditionContext?.coverFire ? -4 : 0;
   // Prone Stance (Submission Basics, p.188): anything that would leave the character sprawled leaves them prone.
   const proneStance = system.combatStance?.key === "prone" && system.activeFeatNames?.includes("Submission Basics"),
     sprawledRaw =
@@ -207,7 +208,8 @@ export function conditionRollPenalties(system) {
     bound,
     entangled,
     attack:
-      value -
+      value +
+      coverFire -
       twoWeaponStyleState(system).penalty -
       combatExpertiseState(system).penalty -
       superiorCoverState(system).penalty -
@@ -216,7 +218,7 @@ export function conditionRollPenalties(system) {
       shaken.attackPenalty +
       (entangled ? -2 : 0) +
       (sprawled ? -2 : 0),
-    skill: value,
+    skill: value + coverFire,
     save: value,
     damage: value,
     dexSkill: entangled ? -4 : 0
@@ -228,15 +230,18 @@ export function conditionAbilityPenalty(system, ability) {
   return system.conditionContext?.drunk === true && ["dex", "wis"].includes(ability) ? -2 : 0;
 }
 export function conditionSkillPenalty(system, ability) {
-  return (
-    -twoWeaponStyleState(system).skillPenalty -
-    combatExpertiseState(system).penalty -
-    superiorCoverState(system).penalty -
-    fightDefensivelyState(system).penalty -
-    underminedState(system).penalty -
-    dartingStyleState(system).penalty +
-    (ability === "dex" ? conditionRollPenalties(system).dexSkill : 0) +
-    conditionAbilityPenalty(system, ability) +
-    shakenSkillPenalty(system, ability)
-  );
+  return conditionSkillPenaltyEntries(system, ability).reduce((n, row) => n + row.value, 0);
+}
+export function conditionSkillPenaltyEntries(system, ability) {
+  return [
+    { label: loc`Two-weapon fighting`, value: -twoWeaponStyleState(system).skillPenalty },
+    { label: loc`Combat Expertise`, value: -combatExpertiseState(system).penalty },
+    { label: loc`Superior Cover`, value: -superiorCoverState(system).penalty },
+    { label: loc`Fight Defensively`, value: -fightDefensivelyState(system).penalty },
+    { label: loc`Undermined`, value: -underminedState(system).penalty },
+    { label: loc`Darting Weapon`, value: -dartingStyleState(system).penalty },
+    { label: loc`Entangled/Bound`, value: ability === "dex" ? conditionRollPenalties(system).dexSkill : 0 },
+    { label: loc`Drunk`, value: conditionAbilityPenalty(system, ability) },
+    { label: loc`Shaken`, key: "shaken", value: shakenSkillPenalty(system, ability) }
+  ];
 }

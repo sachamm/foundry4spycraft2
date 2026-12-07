@@ -1,10 +1,12 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { armorTrainingDRForAttack } from "./armor-training.mjs";
 /** Soldier Weapon Specialist, pp.49–50. At 6 gain both; later gain one or the other. */
 export function weaponSpecialist(system, items, cfg) {
   const result = { fields: [], proficiencies: [], abilities: [], pending: [], warnings: [] };
   const soldier = items.find(item => item.type === "class" && (item.system.identifier || item.name) === "soldier");
-  const level = system.classLevels?.soldier ?? 0;
+  const level = classFeatureLevels(system)?.soldier ?? 0;
   if (!soldier || level < 6) return result;
   const list = soldier.system.choiceLists?.find(list => list.key === "weaponSpecialist");
   const selected = new Set(),
@@ -54,13 +56,29 @@ export function weaponSpecialist(system, items, cfg) {
 export function specialistApplies(system, weapon, ability) {
   return (
     system.weaponSpecialist?.proficiencies?.includes(weapon.proficiency) &&
-    system.weaponSpecialist.abilities.includes(ability)
+    system.weaponSpecialist.abilities?.includes(ability)
   );
 }
-export function specialistDefense(system, proficiency) {
-  return specialistApplies(system, { proficiency }, "Foibles")
-    ? { dodge: 1, damageReduction: 1 }
-    : { dodge: 0, damageReduction: 0 };
+/**
+ * Foibles (p.50): +1 dodge bonus to Defense and DR 1/— more against attacks with weapons of the chosen proficiencies.
+ * A character who has lost dodge bonuses (flat-footed, helpless) keeps only the DR.
+ */
+export function specialistDefense(system, proficiency, { vulnerable = system?.vulnerable === true } = {}) {
+  if (!proficiency || !specialistApplies(system, { proficiency }, "Foibles")) return { dodge: 0, damageReduction: 0 };
+  return { dodge: vulnerable ? 0 : 1, damageReduction: 1 };
+}
+
+/** Foibles is class DR; quality natural DR remains an alternative to armor plus class DR (p.446). */
+export function specialistDRIncrement(system, attackKind, proficiency) {
+  const extra = specialistDefense(system, proficiency).damageReduction;
+  if (!extra || !system.damageReductionComponents) return extra;
+  const components = system.damageReductionComponents;
+  return (
+    armorTrainingDRForAttack(
+      { ...system, damageReductionComponents: { ...components, class: components.class + extra } },
+      attackKind
+    ) - armorTrainingDRForAttack(system, attackKind)
+  );
 }
 
 // Weapon Specialist "No Worries" as part of an attack plan.

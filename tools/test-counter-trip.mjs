@@ -10,7 +10,7 @@ import {
 import { tripAttackPlan, tripCounterSkillCheck } from "../module/rules/trip-attack.mjs";
 import { settleTripOutcome, counterTripSource } from "../module/apps/trip-outcomes.mjs";
 import { takeTripFinalAttack } from "../module/apps/trip-final-attack.mjs";
-test("earned counter-Trip is canonical free Acrobatics DEX with ACP/error+1, actual original target and one private source", async () => {
+test("earned counter-Trip is canonical free Acrobatics DEX with ACP/error+1, original target and one private source", async () => {
   const f = await fixture(),
     m = await take(f.d, request()),
     c = m.flags.spycraft2;
@@ -43,7 +43,7 @@ test("either original critical source and both together earn only one counter ac
 });
 test("no parent source, copied private facts, wrong actor or fabricated free check can authorize RNG", async () => {
   const f = await fixture();
-  await assert.rejects(take(f.a, request()), /actual visible/);
+  await assert.rejects(take(f.a, request()), /visible/);
   const m = await take(f.d, request()),
     p = m.flags.spycraft2.tripAttack;
   assert.throws(() => validateTripCounterIntent(f.d, p.counterTrip, {}), /control/);
@@ -192,7 +192,6 @@ test("private counter metadata carries source identities without copying opposed
     p = m.flags.spycraft2.tripAttack;
   for (const key of ["sourceEvidence", "rollData", "naturalDie", "effectiveTotal"])
     assert.equal(Object.hasOwn(p.counterTrip, key), false);
-  const c = m.flags.spycraft2;
   for (const patch of [{ targetUuid: "Actor.other" }, { depth: 2 }, { activeCombatantId: "other" }])
     assert.throws(() =>
       validateTripCounterProof(
@@ -342,4 +341,19 @@ test("a reservation write which commits before rejecting remains held for explic
   await reviewCounterTrip(f.d, { sourceMessage: f.dm.uuid, confirmed: true, closeUnused: true });
   assert.equal(f.dm.flags.spycraft2.tripCounterUse.state, "closed");
   assert.equal(game.messages.length, 2);
+});
+test("settling a Trip leaves an Undo note with both characters and the card's settlement mark (round-3 council)", async () => {
+  const f = await fixture(),
+    m = await take(f.d, request()),
+    d = await finishPair(f, m);
+  const notes = [];
+  ChatMessage.create = async data => (data.flags?.spycraft2?.undo && notes.push(data.flags.spycraft2.undo), data);
+  try {
+    await settleTripOutcome(f.d, m, d, { opposedConfirmed: true });
+  } finally {
+    delete ChatMessage.create;
+  }
+  assert.equal(notes.length, 1);
+  assert.ok(notes[0].entries.length >= 1);
+  assert.ok(notes[0].cardMarks?.some(mark => mark.key === "tripSettlement"));
 });

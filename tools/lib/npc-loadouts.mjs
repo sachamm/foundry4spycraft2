@@ -68,7 +68,9 @@ export function buildNpcLoadout(
       throw new Error(`${template.name}: ${entry.name} needs an ordinary included-stockpile ammunition choice.`);
     const count = spec.stockpiles ?? baseAmmo;
     if (!Number.isSafeInteger(count) || count < baseAmmo)
-      throw new Error(`${template.name}: ${entry.name} needs at least ${baseAmmo} stockpile(s).`);
+      throw new Error(
+        `${template.name}: ${entry.name} needs at least ${baseAmmo} ${baseAmmo === 1 ? "stockpile" : "stockpiles"}.`
+      );
     extraStockpiles += count - baseAmmo;
     const plan = ammunitionStockpilePlan(item.system, ammoCatalog, {
       ammunitionId: ammo.id,
@@ -84,7 +86,7 @@ export function buildNpcLoadout(
       img: iconData ? iconPath(iconData, iconData.npcAmmunition) : "icons/svg/item-bag.svg",
       folder: null,
       system: {
-        description: `<p>${esc(item.name)}: ${esc(ammo.name)}, ${esc(plan.code)}. Each stockpile contains ${plan.shotsPerStockpile} shots. The listed quantity counts stockpiles, not individual shots.</p><p>${baseAmmo} stockpile(s) come with this NPC weapon. Additional stockpiles use the NPC ammunition allowance. Record expenditure through the existing inventory and ammunition workflows.</p>`,
+        description: `<p>${esc(item.name)}: ${esc(ammo.name)}, ${esc(plan.code)}. Each stockpile contains ${plan.shotsPerStockpile} shots. The listed quantity counts stockpiles, not individual shots.</p><p>${baseAmmo} ${baseAmmo === 1 ? "stockpile" : "stockpiles"} come with this NPC weapon. Additional stockpiles use the NPC ammunition allowance. Record expenditure through the existing inventory and ammunition workflows.</p>`,
         source: `Spycraft 2.0 p.445; Table 4.62 p.${ammo.sourcePage}`,
         quantity: count,
         weight: plan.totalWeight,

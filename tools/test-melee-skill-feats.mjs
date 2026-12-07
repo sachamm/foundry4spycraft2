@@ -29,7 +29,7 @@ const fixture = (family = "spear", feat = "Spear Basics") => {
   return s;
 };
 const respond = (s, checkId = "resist-trip", key = "acrobatics") => plan(s, key, { id: checkId });
-test("readiness requires explicit reviewed family and actual available melee weapon with legal grip, never editable name inference", () => {
+test("readiness requires explicit reviewed family and available melee weapon with legal grip, never editable name inference", () => {
   const s = system();
   assert.equal(ready(s, [weapon()]).length, 1);
   for (const patch of [
@@ -60,7 +60,7 @@ test("readiness requires explicit reviewed family and actual available melee wea
   );
   assert.equal(ready(s, [weapon("twoHandedSword", { sizeHands: "S/1h" })]).length, 0);
 });
-test("ready snapshots are deterministic, retain actual identity and grip, do not duplicate quantity and do not mutate sources", () => {
+test("ready snapshots are deterministic, retain identity and grip, do not duplicate quantity and do not mutate sources", () => {
   const s = system(),
     items = [weapon("spear", { quantity: 3 }), { ...weapon("axe", { useHands: 1 }), id: "a" }],
     before = structuredClone(items),
@@ -138,7 +138,7 @@ test("bonuses are supplied once per feat from legal held pairs, preserve gear ty
   assert.equal(respond(s).bonuses.length, 0);
   assert.deepEqual(respond(s).evidence.sources, []);
 });
-test("immutable proof binds source gain/loss, actual identity/family/grip and exact use, supports native key order and preserves absent historical proof", () => {
+test("immutable proof binds source gain/loss, identity/family/grip and exact use, supports native key order and preserves absent historical proof", () => {
   const s = fixture(),
     p = respond(s).evidence,
     c = { checkKind: "skill", skillKey: "acrobatics", checkId: "resist-trip" };

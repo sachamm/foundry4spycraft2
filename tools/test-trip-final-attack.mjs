@@ -17,7 +17,7 @@ const input = patch => ({
   attackLegalConfirmed: true,
   ...patch
 });
-test("actual controller applies exactly minus four with a source-bound final Standard Attack and shared round use", async () => {
+test("controller applies exactly minus four with a source-bound final Standard Attack and shared round use", async () => {
   const a = actor(),
     normal = a.weaponAttack(a.items[0], { attackAction: "standard", targetActorUuid: "Actor.opponent" }).total,
     m = await take(a, input());
@@ -259,7 +259,7 @@ test("legitimate same-actor Count reordering preserves the immediate final oppor
   await assert.rejects(take(b, input()), /original Initiative/);
   assert.equal(game.messages.length, 2);
 });
-test("the final source picker excludes a losing defender’s copied settlement and keeps the actual attacking winner", async () => {
+test("the final source picker excludes a losing defender’s copied settlement and keeps the attacking winner", async () => {
   const a = actor(),
     d = game.actors.find(x => x.uuid === "Actor.opponent"),
     inputDialog = foundry.applications.api.DialogV2.input;

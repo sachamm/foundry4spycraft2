@@ -21,7 +21,7 @@ test("SPA requires all three qualifications in the complete sixteen-case quality
           });
         }
 });
-test("all eleven catalog SPA sources use actual quality and both ACC+SPA rifles remain compatible", () => {
+test("all eleven catalog SPA sources use quality and both ACC+SPA rifles remain compatible", () => {
   const rows = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons.filter(w =>
     /\bSPA\b/.test(w.qualities)
   );
@@ -35,7 +35,7 @@ test("all eleven catalog SPA sources use actual quality and both ACC+SPA rifles 
     );
   assert.equal(plan({ qualities: "SPA, SPA" }, { trained: true, aimed: true, braced: true }).threatIncrease, 1);
 });
-test("strict qualifiers and actual quality data require review, and SPA cannot be added to INA/IMP", () => {
+test("strict qualifiers and quality data require review, and SPA cannot be added to INA/IMP", () => {
   for (const k of ["trained", "aimed", "braced"])
     for (const value of [1, "true", null, {}, []])
       assert.throws(() => plan({ qualities: "SPA" }, { [k]: value }), /Review/);

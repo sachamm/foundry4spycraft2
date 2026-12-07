@@ -7,7 +7,7 @@
  * returns to its unrestricted pool if that pool is still live, and is otherwise lost with it.
  */
 import { unrestrictedBonusPoolStatus } from "./bonus-pools.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 /** The balance changes a resolved check's pending refunds make, or null when there are none. */
 export function betterLuckSettlement(system, check, { periods = system.usagePeriods } = {}) {
@@ -47,7 +47,7 @@ export function betterLuckNote(settlement) {
   return (
     (back === 1
       ? loc`Better Luck Next Time: 1 action die returned after a natural 1 on a boost.`
-      : loc`Better Luck Next Time: ${back} action dice returned after natural 1s on boosts.`) +
+      : loc`Better Luck Next Time: ${back} ${countNoun(back, loc`action die`, loc`action dice`)} returned after natural 1s on boosts.`) +
     (settlement.lost.length
       ? " " + loc`Not returned (its bonus dice have expired): ${settlement.lost.join(", ")}.`
       : "")

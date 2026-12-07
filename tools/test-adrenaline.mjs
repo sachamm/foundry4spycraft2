@@ -134,7 +134,7 @@ test("RAW p.81 Adrenaline requires the Stuntman core, grants once per eligible e
   assert.equal(capped.counter, null);
   assert.equal(capped.record.usedAfter, 5);
 });
-test("actual recording atomically applies final wound loss, one typed grant/counter and no ordinary awards, XP, vitality or GC changes", async () => {
+test("recording atomically applies final wound loss, one typed grant/counter and no ordinary awards, XP, vitality or GC changes", async () => {
   const a = fixture(),
     record = await a.recordAdrenalineWoundLoss(input("ChatMessage.damage1", 3));
   assert.equal(a.system.wounds.value, 9);
@@ -202,7 +202,7 @@ test("before-commit errors apply nothing; committed actor errors retain exactly 
     }
   }
 });
-test("optional chat receipt failures retain actual wounds and one grant and cannot duplicate the event", async () => {
+test("optional chat receipt failures retain wounds and one grant and cannot duplicate the event", async () => {
   for (const boundary of ["before", "after"]) {
     const a = fixture();
     postFailure = boundary;
@@ -216,7 +216,7 @@ test("optional chat receipt failures retain actual wounds and one grant and cann
     assert.equal(warnings.length, boundary === "before" ? 1 : 0);
   }
 });
-test("cap exhaustion and ineligible causes still record actual damage without a grant or counter refill", async () => {
+test("cap exhaustion and ineligible causes still record damage without a grant or counter refill", async () => {
   const a = fixture();
   a.system.actionDice.max = 1;
   await a.recordAdrenalineWoundLoss(input("first"));

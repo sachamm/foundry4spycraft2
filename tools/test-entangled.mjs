@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { computeAgent } from "../module/rules/engine.mjs";
+import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { skillTagPlan } from "../module/rules/skill-tags.mjs";
@@ -75,7 +75,7 @@ test("Bound inherits Entangled once, adds helplessness/no movement and restricts
   );
   assert.equal(skillTagPlan(b, "senseMotive", { id: "innuendo", tags: "" }).blockedReason, "");
 });
-test("Jump/Tumble stay forbidden regardless of chosen/substituted ability; actual actor Bound state and the existing per-check declaration both apply", () => {
+test("Jump/Tumble stay forbidden regardless of chosen/substituted ability; actor Bound state and the existing per-check declaration both apply", () => {
   for (const conditions of [{ entangled: true }, { bound: true }])
     for (const id of ["jump", "tumble"]) {
       const s = compute(conditions),
@@ -147,7 +147,7 @@ test("one Speed-halving condition rounds down, Bound immobility takes precedence
   assert.equal(bound.conditionSpeedReview, false);
 });
 
-test("actual Repair and every wrapped Hands-On tag spelling enforce Bound and one-handed penalties, including the Two-Weapon Basics exception", () => {
+test("Repair and every wrapped Hands-On tag spelling enforce Bound and one-handed penalties, including the Two-Weapon Basics exception", () => {
   const s = compute(),
     repair = cfg.skills.mechanics.checks.find(c => c.id === "repair");
   assert.equal(skillTagPlan(s, "mechanics", repair, { oneHanded: true }).handPenalty, -4);

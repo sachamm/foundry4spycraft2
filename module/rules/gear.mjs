@@ -1,4 +1,6 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { kickDamageBonus, unarmedWeapon } from "./kick.mjs";
+import { campaignPickCaliber } from "./campaign-gear.mjs";
 import { inClosedStance, CLOSED_STANCE_DAMAGE, doubleJabFormula } from "./boxing.mjs";
 import { unarmedTrickDamageBonus } from "./unarmed-tricks.mjs";
 import { hordeSupremacyDamage } from "./team-feats.mjs";
@@ -18,8 +20,11 @@ import "./cheap-shot.mjs";
 import { disarmResponsePlan } from "./disarm-response.mjs";
 import { quirkyWeaponPlan } from "./quirky-weapon.mjs";
 import { superiorAccuracyWeaponPlan } from "./superior-accuracy-weapon.mjs";
-import { weaponDamageExpression } from "./weapon-damage-expression.mjs";
+import { weaponDamageExpression, underwaterMeleeDamage } from "./weapon-damage-expression.mjs";
+import { laserWeaponDamage } from "./damage-types.mjs";
 import { trainedOnlyWeaponPlan } from "./trained-only-weapon.mjs";
+import { builtInQuality } from "./origins.mjs";
+import { npcWeaponTraining } from "./npc-weapons.mjs";
 import { accurizedWeaponPlan } from "./accurized-weapon.mjs";
 import { managedClassGearGrant } from "./class-gear.mjs";
 import "./cleave.mjs";
@@ -46,7 +51,8 @@ import {
 import { specialistApplies } from "./weapon-specialist.mjs";
 import "./combat-actions.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { breakdownRows } from "./bonus-breakdown.mjs";
 import { possessionUnavailable, weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
 export { possessionUnavailable, weaponGrip, weaponUnavailable };
 /** Actual equipment category, separate from the pick used to acquire it. Legacy typed items have known categories. */
@@ -58,6 +64,7 @@ export function equipmentCategory(item) {
   if (explicit) return explicit;
   if (item?.type === "weapon") return "W";
   if (item?.type === "armor") return "S";
+  if (item?.type === "vehicle") return "V";
   return ["E", "G", "R", "S", "T", "V", "W"].includes(system.pick) ? system.pick : "";
 }
 /** Spycraft 2.0 pp.217–219,284,299,329. Pure equipment calculations. */
@@ -132,6 +139,7 @@ export function armorTotals(
   return {
     armor: {
       name: selected.map(i => i.name).join(" + "),
+      armorType: selected.find(i => armorSlot(i) === "body")?.system.armorType ?? null,
       items: selected.map(i => i.id),
       dr: sum("damageReduction"),
       drRanged: sum("damageReductionSubdual"),
@@ -142,6 +150,12 @@ export function armorTotals(
       visionCheck: trained.filter(i => i.system.visionPenalty).reduce((n, i) => n + (i.system.armorCheck || 0), 0),
       speed: sum("speedPenalty"),
       resistances,
+      ...(selected.some(i => i.system.contagionSaveBonus > 0)
+        ? { contagionSaveBonus: Math.max(0, ...selected.map(i => Number(i.system.contagionSaveBonus) || 0)) }
+        : {}),
+      ...(selected.some(i => i.system.radiationSaveBonus > 0)
+        ? { radiationSaveBonus: Math.max(0, ...selected.map(i => Number(i.system.radiationSaveBonus) || 0)) }
+        : {}),
       training,
       adjustments: selected.map((item, n) => ({
         id: item.id,
@@ -254,8 +268,9 @@ export function vehicleWeaponOperationPlan(system, { vehicleMounted = false, wea
 }
 export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) {
   const sourceWeapon = weapon;
+  const favoredUnavailable = weapon.favoredGearUnavailableReason || system.favoredGear?.invalid?.[weapon.id] || "";
   const finesseBasic = finesseWeaponPlan(system, weapon);
-  weapon = { ...weapon, qualities: finesseBasic.effectiveQualities };
+  weapon = { ...weapon, favoredGearUnavailableReason: favoredUnavailable, qualities: finesseBasic.effectiveQualities };
   const massive = massiveWeaponPlan(system, weapon);
   const mortarOperation = mortarOperationPlan(weapon, options);
   const launcherOperation = launcherOperationPlan(weapon, options);
@@ -268,7 +283,9 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     };
   const ability = weapon.attackAbility || cfg.proficiencies[weapon.proficiency]?.ability || "dex";
   const p = (system.proficiencyTotals ?? system.proficiencies)?.[weapon.proficiency];
-  const trained = type !== "agent" || !!p?.proficient,
+  const npcTraining = type === "npc" ? npcWeaponTraining(system, sourceWeapon) : null,
+    builtIn = builtInQuality(system, sourceWeapon);
+  const trained = npcTraining ? npcTraining.trained : type !== "agent" || !!p?.proficient || !!builtIn,
     forte = p?.forte ? 1 : 0;
   const range = weaponRanges(weapon, system.unarmed),
     grip = weaponGrip(
@@ -282,6 +299,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
   const twoWeaponWaiver = twoWeaponHandgunWaiver(system, weapon);
   const projectile = projectileContext(weapon, options.ammunition),
     unavailable =
+      (npcTraining?.blockedReason ?? "") ||
       (dartingStyleState(system).needsReview ? dartingStyleState(system).reason : "") ||
       (twoWeaponStyleState(system).needsReview ? twoWeaponStyleState(system).reason : "") ||
       restraintActionBlock(system, { free: options.freeFinalAttack === true }) ||
@@ -373,6 +391,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     grip,
     stance,
     firing,
+    rangeIncrement: effectiveRange,
     stableSurface: options.stableSurface === true || launcherOperation.usingIntegralTripod === true
   });
   const originalError =
@@ -426,6 +445,16 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
   const stanceKey = combatStanceState(system)?.key,
     attacking = !ranged && options.disarm?.role !== "defender";
   const notes = terms.merge("notes", [
+    [
+      5,
+      builtIn ? loc`${builtIn}: built in, so always proficient, readied as a free action and impossible to disarm.` : ""
+    ],
+    [
+      6,
+      npcTraining?.nonCombatant && !npcTraining.trained
+        ? loc`Non-Combatant: no weapon proficiency; the ordinary untrained attack and error penalties apply.`
+        : ""
+    ],
     [10, reach?.notes ?? []],
     [20, meleeArmorPiercing.notes],
     [
@@ -461,7 +490,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     [
       140,
       trainedOnly?.evidence.trainedOnly
-        ? loc`Trained Only (TRO): this attack requires its actual operating proficiency (p.302).`
+        ? loc`Trained Only (TRO): this attack requires its operating proficiency (p.302).`
         : ""
     ],
     [150, accurized?.threatIncrease ? loc`Accurized (ACC): trained and aimed attack, threat range +1 (p.301).` : ""],
@@ -472,6 +501,12 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
         : ""
     ],
     [180, massive.notes],
+    [
+      185,
+      system.campaignEffects?.attackThreatIncrease
+        ? loc`Violent campaign quality: attack threat range +${system.campaignEffects.attackThreatIncrease} (p.408).`
+        : ""
+    ],
     [
       190,
       finesseBasic.granted
@@ -538,7 +573,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
           ? loc`Range not measured; this quick roll has no distance modifier.`
           : ""
     ],
-    [480, !trained ? loc`Untrained attack: Initiative Count –4; apply in combat.` : ""],
+    [480, !trained ? loc`Untrained attack: Initiative Count –4 (p.328), queued from the attack card in combat.` : ""],
     [
       490,
       firing.firearm
@@ -578,6 +613,10 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     mortarOperation,
     launcherOperation,
     proficiency: weapon.proficiency,
+    campaignAttackPolicy: {
+      attackModifier: system.campaignEffects?.attackModifier ?? 0,
+      attackThreatIncrease: system.campaignEffects?.attackThreatIncrease ?? 0
+    },
     ability,
     trained,
     forte,
@@ -620,9 +659,11 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
         [150, [loc`Condition ability penalty`, conditionAbilityPenalty(system, ability)]],
         [160, [loc`Base attack bonus`, system.bab ?? 0]],
         [170, [loc`Attribute`, system.abilities[ability]?.mod ?? 0]],
+        [175, [loc`Subtle campaign quality`, system.campaignEffects?.attackModifier ?? 0]],
         [180, [loc`Forte`, forte]],
         [190, [loc`Size`, system.sizeModifier ?? 0]],
-        [200, [loc`Quirky weapon`, quirky?.attackPenalty ?? 0]],
+        // The untrained penalty, made worse by a quirky weapon: labelled by what it is.
+        [200, [quirky?.quirky ? loc`Untrained (quirky weapon)` : loc`Untrained`, quirky?.attackPenalty ?? 0]],
         [210, [loc`Inaccurate weapon`, inaccurate]],
         [220, [loc`Grip`, grip.attackPenalty]],
         [230, [loc`Massive weapon`, massive.attackPenalty]],
@@ -641,22 +682,25 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
             (superiorAccuracy?.threatIncrease ?? 0) -
             (accurized?.threatIncrease ?? 0) -
             stance.threatIncrease -
+            (system.campaignEffects?.attackThreatIncrease ?? 0) -
             terms.sum("threat")
         )
       : 0,
+    // A forward observer's relay caps the result (p.300); the lowest cap wins.
+    cap: terms.all("cap").length ? Math.min(...terms.all("cap")) : null,
     notes: notes.join(" "),
     range: effectiveRange
   };
 }
 /** Whatever's Handy (Brawler 1st, 5th, 9th): the improvised weapon bonus at the character's Brawler level. */
 export function whateversHandyBonus(system) {
-  const level = system?.classLevels?.brawler ?? 0;
+  const level = classFeatureLevels(system)?.brawler ?? 0;
   return level >= 9 ? 3 : level >= 5 ? 2 : level >= 1 ? 1 : 0;
 }
 
 /** Dead to Rights (Grunt 2nd, 7th): extra d4s of damage with tactical weapons. */
 export function deadToRightsDice(system, weapon) {
-  const level = system?.classLevels?.grunt ?? 0;
+  const level = classFeatureLevels(system)?.grunt ?? 0;
   if (weapon?.proficiency !== "tactical") return 0;
   return level >= 7 ? 2 : level >= 2 ? 1 : 0;
 }
@@ -667,8 +711,9 @@ export function weaponDamage(
   { finesse = weapon.useFinesse ?? false, ...options } = {},
   type = "agent"
 ) {
+  const favoredUnavailable = weapon.favoredGearUnavailableReason || system.favoredGear?.invalid?.[weapon.id] || "";
   const finesseBasic = finesseWeaponPlan(system, weapon);
-  weapon = { ...weapon, qualities: finesseBasic.effectiveQualities };
+  weapon = { ...weapon, favoredGearUnavailableReason: favoredUnavailable, qualities: finesseBasic.effectiveQualities };
   const mortarOperation = mortarOperationPlan(weapon, options);
   if (mortarOperation.blocked) return { blocked: true, blockedReason: mortarOperation.reason };
   const launcherOperation = launcherOperationPlan(weapon, options);
@@ -694,7 +739,14 @@ export function weaponDamage(
       expression: parsed.expression,
       componentReview: true
     };
-  const expression = parsed.expression;
+  const laser = laserWeaponDamage(
+    text,
+    parsed.expression,
+    options.laserRangeIncrement ?? weaponRangeEffects(system, weapon).increment,
+    options.distanceFeet
+  );
+  if (laser?.blocked) return { blocked: true, blockedReason: laser.reason };
+  const expression = laser?.formula ?? parsed.expression;
   const knuckle = /(?:^|[,\s])NKL(?:[,\s]|$)/.test(weapon.qualities ?? "");
   const melee = ["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(weapon.proficiency);
   const hurled =
@@ -706,19 +758,48 @@ export function weaponDamage(
     !["Dart", "Shuriken"].includes(weapon.name);
   const grip = weaponGrip(system, weapon, options);
   const trained =
-    type !== "agent" || !!(system.proficiencyTotals ?? system.proficiencies)?.[weapon.proficiency]?.proficient;
+    type === "npc"
+      ? npcWeaponTraining(system, weapon).trained
+      : type !== "agent" ||
+        !!(system.proficiencyTotals ?? system.proficiencies)?.[weapon.proficiency]?.proficient ||
+        !!builtInQuality(system, weapon);
   const useFinesse = !!finesse && trained && /\bFIN\b/.test(weapon.qualities ?? "");
   const u = system.unarmed ?? { die: 3, extraDice: 0, damageBonus: system.abilities.str.mod };
   let base = knuckle ? `${1 + (u.extraDice ?? 0)}d${u.die} + ${expression}` : expression;
+  const standardBase = base,
+    rolledBonuses = [];
   const ranged = !melee;
-  if (specialistApplies(system, weapon, "Killer Instinct") && (!ranged || options.withinCQB)) base += " + 1d4";
+  if (specialistApplies(system, weapon, "Killer Instinct") && (!ranged || options.withinCQB)) {
+    base += " + 1d4";
+    rolledBonuses.push("1d4");
+  }
   const deadToRights = deadToRightsDice(system, weapon);
-  if (deadToRights) base += ` + ${deadToRights}d4`;
+  if (deadToRights) {
+    base += ` + ${deadToRights}d4`;
+    rolledBonuses.push(`${deadToRights}d4`);
+  }
   const strength = system.abilities.str.mod;
   let bonus = knuckle ? u.damageBonus : melee || hurled ? strength : 0;
   if (useFinesse && (melee || hurled)) bonus = system.abilities.dex?.mod ?? 0;
   else if (grip.strengthIncrease && (melee || hurled) && (!knuckle || u.usesStrength !== false))
     bonus += grip.strengthIncrease / 2;
+  // The damage bonus as labelled parts, for the damage card's breakdown tooltip. A knuckle weapon's unarmed bonus
+  // holds feat bonuses as well as Strength (and none of it when a feat swaps the attribute), so those are split.
+  const attributeBonus = bonus;
+  const finesseDamage = useFinesse && (melee || hurled);
+  const strengthPart = finesseDamage
+    ? 0
+    : knuckle
+      ? u.usesStrength === false
+        ? 0
+        : (u.strengthComponent ?? strength)
+      : melee || hurled
+        ? strength
+        : 0;
+  const gripPart =
+    !finesseDamage && grip.strengthIncrease && (melee || hurled) && (!knuckle || u.usesStrength !== false)
+      ? grip.strengthIncrease / 2
+      : 0;
   if (weapon.improvised) {
     if (!useFinesse && (melee || hurled))
       bonus -= Math.max(
@@ -730,6 +811,7 @@ export function weaponDamage(
     // Whatever's Handy, Brawler 1st: +1 damage with improvised weapons, +2 at 5th and +3 at 9th.
     bonus += whateversHandyBonus(system);
   }
+  const improvisedBonus = bonus - attributeBonus;
   const meleeArmorPiercing = meleeArmorPiercingPlan(system, weapon, { grip });
   if (meleeArmorPiercing.blockedReason) return { blocked: true, blockedReason: meleeArmorPiercing.blockedReason };
   const cqbRange = cqbRangePlan(system, weapon, options, "damage");
@@ -753,7 +835,32 @@ export function weaponDamage(
     hordeDamage +
     (options.attackDamageBonus ?? 0);
   const min = parsed.minimum;
+  const bonusRows = breakdownRows(
+    [
+      finesseDamage ? { label: "DEX", value: attributeBonus } : { label: "STR", value: strengthPart },
+      { label: loc`Grip`, value: gripPart },
+      { label: loc`Unarmed feats`, value: finesseDamage ? 0 : attributeBonus - strengthPart - gripPart },
+      { label: loc`Improvised weapon`, value: improvisedBonus },
+      { label: loc`Conditions`, value: conditionDamagePenalty },
+      { label: loc`CQB range`, value: cqbRange.damageBonus },
+      { label: loc`Mark`, value: markDamage.bonus },
+      { label: loc`Signature gear`, value: signatureDamage },
+      { label: loc`Kick`, value: kickDamage },
+      { label: loc`Closed stance`, value: closedDamage },
+      { label: loc`Unarmed trick`, value: trickDamage },
+      { label: loc`Feats`, value: hordeDamage },
+      { label: loc`Attack result`, value: options.attackDamageBonus ?? 0 }
+    ],
+    bonus
+  );
+  const underwater = underwaterMeleeDamage(`max(${min}, ${standardBase} + (${bonus}))`, weapon.proficiency, {
+    underwater: options.underwater,
+    usesStrength: !finesseDamage
+  });
   return {
+    bonusRows,
+    ...(laser ? { laserDamage: laser } : {}),
+    underwaterDamage: underwater.halved,
     markDamage,
     deadToRights,
     meleeArmorPiercing,
@@ -761,10 +868,16 @@ export function weaponDamage(
     finesseBasic,
     effectiveQualities: meleeArmorPiercing.effectiveQualities,
     cqbRange,
+    laser,
     conditionDamagePenalty,
     mortarOperation,
     launcherOperation,
-    formula: `max(${min}, ${weapon.doubleJab === true && unarmedWeapon(weapon) ? doubleJabFormula(base) : base} + (${bonus}))`,
+    formula:
+      laser?.dice === 0
+        ? "0"
+        : underwater.halved
+          ? underwater.formula + rolledBonuses.map(dice => ` + ${dice}`).join("")
+          : `max(${min}, ${weapon.doubleJab === true && unarmedWeapon(weapon) ? doubleJabFormula(base) : base} + (${bonus}))`,
     damageText: text,
     ammunition: projectile.name ?? "",
     explosive: projectile.explosive,
@@ -778,19 +891,67 @@ export function weaponDamage(
   };
 }
 
+/** The source already accounted for by the matching gear workflow, or an item still needing a choice. */
+export function gearSourceKind(item, items = []) {
+  const system = item.system ?? {};
+  if (!["weapon", "armor", "gear", "vehicle"].includes(item.type)) return "other";
+  if (system.possessionSource) return "possession";
+  if (system.pick) return "mission";
+  if (system.reserveAcquisition) return "acquired";
+  const ammunition = item.flags?.spycraft2?.sampleAmmunition;
+  if (
+    ammunition?.includedStockpiles === 1 &&
+    ammunition.weaponId &&
+    items.some(
+      weapon =>
+        weapon.type === "weapon" &&
+        (weapon.id ?? weapon._id) === ammunition.weaponId &&
+        weapon.system?.ammoCodeChoice === ammunition.code
+    )
+  )
+    return "included";
+  if (system.classGearGrant || system.armorMissionGrant || system.bigStickMissionPick || system.missionCaliberGrant)
+    return "grant";
+  if (system.common || system.ammunitionOnly) return "common";
+  if (item.type === "weapon" && system.proficiency === "unarmed" && !Number(system.caliber)) return "innate";
+  return "unclassified";
+}
+
 /** Possessions, pp.216–217: each slot allows one pick of any category up to its Caliber. */
 export function possessionBudget(items, allowance = "", system = {}) {
   const roman = { I: 1, II: 2, III: 3, IV: 4, V: 5 },
     available = Object.fromEntries([1, 2, 3, 4, 5].map(c => [c, 0]));
   for (const match of String(allowance).matchAll(/(\d+)\s*\/\s*(IV|III|II|V|I)\b/g))
     available[roman[match[2]]] += Number(match[1]);
+  const shift = system.campaignEffects?.gearCaliberShift ?? 0;
+  const pools = Object.entries(available).map(([base, count]) => ({
+    base: Number(base),
+    count,
+    ...campaignPickCaliber(Number(base), system.campaignEffects)
+  }));
+  for (const caliber of Object.keys(available)) available[caliber] = 0;
+  let lost = 0,
+    extraI = 0;
+  for (const pool of pools) {
+    if (pool.lost) lost += pool.count;
+    else available[pool.caliber] += pool.count;
+    extraI += pool.extraI * pool.count;
+  }
+  available[1] += extraI;
   const remaining = { ...available },
     assignments = [],
     warnings = [];
-  const gear = items.filter(i => ["weapon", "armor", "gear"].includes(i.type));
+  const gear = items.filter(i => ["weapon", "armor", "gear", "vehicle"].includes(i.type));
   const selected = gear
     .filter(i => i.system.possessionSource === "wealth")
     .sort((a, b) => (b.system.caliber ?? 0) - (a.system.caliber ?? 0));
+  const donors = new Set(selected.map(i => i.system.campaignBonusOf).filter(Boolean));
+  selected.sort(
+    (a, b) =>
+      Number(donors.has(b.id)) - Number(donors.has(a.id)) ||
+      Number(!!a.system.campaignBonusOf) - Number(!!b.system.campaignBonusOf)
+  );
+  const extraByItem = new Map();
   let spent = 0,
     unfunded = 0;
   for (const item of gear.filter(i => i.system.possessionSource)) {
@@ -821,19 +982,41 @@ export function possessionBudget(items, allowance = "", system = {}) {
     spent += count;
     let need = count;
     const slots = [];
-    for (let cap = caliber; cap <= 5 && need; cap++) {
-      const used = Math.min(need, remaining[cap]);
-      if (used) {
-        remaining[cap] -= used;
+    if (item.system.campaignBonusOf) {
+      const donor = selected.find(i => i.id === item.system.campaignBonusOf && !i.system.campaignBonusOf);
+      const room = extraByItem.get(donor?.id) ?? 0;
+      if (caliber === 1 && donor && equipmentCategory(donor) && equipmentCategory(donor) === equipmentCategory(item)) {
+        const used = Math.min(need, room);
+        extraByItem.set(donor.id, room - used);
+        remaining[1] -= used;
         need -= used;
-        slots.push({ caliber: cap, count: used });
+        if (used) slots.push({ caliber: 1, count: used, bonusOf: donor.id });
       }
-    }
+      if (need)
+        warnings.push(
+          loc`${item.name}: its Big Budget extra Possession needs an unused Caliber I allowance from a funded Possession of the same gear category.`
+        );
+    } else
+      for (const pool of [...pools].sort((a, b) =>
+        donors.has(item.id)
+          ? b.extraI - a.extraI || a.caliber - b.caliber
+          : a.caliber - b.caliber || b.extraI - a.extraI
+      )) {
+        if (!need || pool.lost || pool.caliber < caliber) continue;
+        const used = Math.min(need, pool.count);
+        if (used) {
+          pool.count -= used;
+          remaining[pool.caliber] -= used;
+          need -= used;
+          slots.push({ caliber: pool.caliber, count: used, ...(shift ? { baseCaliber: pool.base } : {}) });
+          if (pool.extraI) extraByItem.set(item.id, (extraByItem.get(item.id) ?? 0) + used);
+        }
+      }
     assignments.push({ id: item.id, name: item.name, caliber, count, slots, unfunded: need });
     unfunded += need;
     if (need)
       warnings.push(
-        loc`${item.name}: ${need} Caliber-${caliber} Possessions pick(s) exceed the available Wealth allowance.`
+        loc`${item.name}: ${need} Caliber ${["—", "I", "II", "III", "IV", "V"][caliber]} ${countNoun(need, loc`Possessions pick`, loc`Possessions picks`)} over the available Wealth allowance.`
       );
     if ((item.system.quantity ?? 1) > (item.system.bundleSize ?? 1) * count)
       warnings.push(loc`${item.name}: quantity exceeds its paid Possessions bundles.`);
@@ -846,9 +1029,11 @@ export function possessionBudget(items, allowance = "", system = {}) {
     unfunded,
     total: Object.values(available).reduce((a, b) => a + b, 0),
     warnings,
+    ...(shift ? { campaign: { shift, lost, extraI } } : {}),
     unclassified: gear.filter(
       i =>
         !i.system.possessionSource &&
+        !i.system.campaignBonusOf &&
         !i.system.pick &&
         !i.system.reserveAcquisition &&
         !i.system.common &&
@@ -881,7 +1066,9 @@ export function cleanAndPolishedApplies(system, gear) {
 /** Armor Use, pp.49,70: one piece during Intel, with the combined legacy grade's cap. */
 export function armorGrantStatus(system, items = []) {
   const epoch = String(system.usagePeriods?.mission ?? "initial");
-  const cap = Math.max(0, Math.min(5, Number(system.legacyAbilities?.armorUse?.freeArmorCaliber) || 0));
+  const rawCap = Number(system.legacyAbilities?.armorUse?.freeArmorCaliber ?? 0);
+  const baseCap = Number.isSafeInteger(rawCap) ? Math.max(0, Math.min(5, rawCap)) : 0;
+  const cap = baseCap ? campaignPickCaliber(baseCap, system.campaignEffects).caliber : 0;
   const record = system.armorMissionGrant?.epoch === epoch ? system.armorMissionGrant : null;
   const warnings = [];
   if (record) {
@@ -915,7 +1102,13 @@ export function armorGrantStatus(system, items = []) {
     else if (!armorGrantMatches(system, item))
       warnings.push(loc`${item.name}: Armor Use provenance does not match this mission’s recorded selection.`);
   }
-  return { caliber: cap, used: !!record, itemId: record?.itemId ?? "", warnings };
+  return {
+    caliber: cap,
+    used: !!record,
+    itemId: record?.itemId ?? "",
+    warnings,
+    ...(system.campaignEffects?.gearCaliberShift ? { baseCaliber: baseCap } : {})
+  };
 }
 export function armorGrantMatches(system, item) {
   const epoch = String(system.usagePeriods?.mission ?? "initial"),
@@ -951,7 +1144,7 @@ export function armorGrantPlan(system, items, { itemId, intelConfirmed = false }
     throw new Error(loc`Armor Use grants exactly one piece of armor.`);
   const epoch = String(system.usagePeriods?.mission ?? "initial");
   return {
-    record: { epoch, itemId, caliber: gear.caliber, grade: status.caliber },
+    record: { epoch, itemId, caliber: gear.caliber, grade: status.baseCaliber ?? status.caliber },
     stamp: { epoch, source: "Armor Use" }
   };
 }
@@ -963,6 +1156,9 @@ export function bigStickStatus(system, items = []) {
   const active = system.weaponSpecialist?.abilities?.includes("Big Stick") === true;
   const record = system.bigStickMissionPick?.epoch === epoch ? system.bigStickMissionPick : null;
   const warnings = [];
+  const validCaliber = Number.isSafeInteger(mission?.caliber) && mission.caliber >= 1 && mission.caliber <= 5;
+  if (mission && !validCaliber && (active || record))
+    warnings.push(loc`Review the recorded mission Caliber before using Big Stick.`);
   if (record) {
     const item = items.find(i => i.id === record.itemId);
     if (!item) warnings.push(loc`Big Stick: the selected mission weapon is missing; its exception remains used.`);
@@ -972,7 +1168,8 @@ export function bigStickStatus(system, items = []) {
       !system.weaponSpecialist?.proficiencies?.includes(item.system.proficiency) ||
       !mission ||
       mission.caliber !== record.missionCaliber ||
-      item.system.caliber > record.missionCaliber + 1 ||
+      !validCaliber ||
+      item.system.caliber > campaignPickCaliber(Math.min(5, mission.caliber + 1), system.campaignEffects).caliber ||
       !bigStickWeapon(system, item)
     )
       warnings.push(loc`${item.name}: review its Big Stick selection, proficiency, Caliber and paid mission pick.`);
@@ -989,7 +1186,9 @@ export function bigStickStatus(system, items = []) {
     active,
     caliber: mission?.caliber ?? 0,
     used: !!record,
-    maximumCaliber: mission ? Math.min(5, mission.caliber + 1) : 0,
+    maximumCaliber: validCaliber
+      ? campaignPickCaliber(Math.min(5, mission.caliber + 1), system.campaignEffects).caliber
+      : 0,
     upgradeAllowance: active && mission?.caliber === 5 ? (system.actionDice?.max ?? 0) : 0,
     warnings
   };
@@ -1041,7 +1240,7 @@ export function bigStickPlan(system, items, { itemId, intelConfirmed = false } =
     item.system.caliber > status.maximumCaliber
   )
     throw new Error(
-      loc`Choose one paid mission Weapon pick covered by your specialist proficiencies, at most one Caliber above the mission.`
+      loc`Choose one paid mission Weapon pick covered by your specialist proficiencies, within the adjusted Caliber limit (${status.maximumCaliber}).`
     );
   if ((item.system.quantity ?? 1) < 1 || (item.system.quantity ?? 1) > (item.system.bundleSize ?? 1))
     throw new Error(loc`Choose one available paid weapon bundle.`);

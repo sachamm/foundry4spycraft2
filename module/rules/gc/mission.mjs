@@ -3,17 +3,27 @@
  * Pure functions; the Foundry state lives in module/apps/gc/state.mjs.
  */
 import { GC_DATA } from "../gc-tables.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
+import { crossroadsMissionXPBonus } from "../crossroads-xp.mjs";
+import { periodMoney } from "../period-money.mjs";
 
 const M = GC_DATA.core.mission;
 const whole = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 const count = value => (whole(value, 0, 1000) ? value : 0);
+
+/** p.452: what one standard or special antagonist adds to the mission reward (a special one counts 4 times). */
+export function antagonistReward(entry) {
+  const xp = Math.max(0, Math.trunc(Number(entry?.xp) || 0)),
+    multiplier = entry?.type === "special" ? M.specialMultiplier : 1;
+  return { xp, multiplier, total: xp * multiplier, special: multiplier > 1 };
+}
 
 export function defaultMission() {
   return {
     version: 1,
     name: "",
     active: false,
+    ended: false,
     caliber: 1,
     threatAdjust: 0,
     threatOverride: null,
@@ -30,10 +40,51 @@ export function defaultMission() {
     timeLimit: false,
     qualities: [],
     otherComplications: [],
+    // GC events the mission must bring in (pp.399–400), such as a Marked for Death event from a liquidation roll.
+    scriptedEvents: [],
     infractions: [],
     scenesPlayed: 0,
+    standingPaid: {},
     notes: ""
   };
+}
+
+/**
+ * A mission's plan without anything a run left on it: the form a draft is kept in, and what a draft loads as.
+ * The team is kept, since most drafts are for the same agents.
+ */
+export function missionPlan(mission) {
+  const { recordId: _recordId, startedAt: _startedAt, ...plan } = { ...defaultMission(), ...mission };
+  return {
+    ...plan,
+    active: false,
+    ended: false,
+    threatLevel: null,
+    settlementFigures: null,
+    triumphMessageId: null,
+    reportPosted: false,
+    infractions: [],
+    scenesPlayed: 0,
+    standingPaid: {},
+    scriptedEvents: (plan.scriptedEvents ?? []).filter(entry => entry.source !== "liquidation"),
+    objectives: (plan.objectives ?? []).map(objective => ({ ...objective, complete: false })),
+    antagonists: (plan.antagonists ?? []).map(({ promoted: _promoted, ...antagonist }) => ({
+      ...antagonist,
+      encountered: false
+    }))
+  };
+}
+
+/**
+ * What a session has already given an agent in starting-dice changes, from the stored flag. The flag was once just
+ * the session id, with no amount: that reads as "adjusted, amount unknown" (change null), so nothing is given twice.
+ * @returns {{change: number|null}|null} null when this session has given nothing yet
+ */
+export function sessionDiceApplied(flag, session) {
+  if (!flag) return null;
+  if (typeof flag === "string") return flag === session ? { change: null } : null;
+  if (flag.session !== session) return null;
+  return { change: Number.isSafeInteger(flag.change) ? flag.change : null };
 }
 
 /** p.423: sum of career levels ÷ 5, rounded up, minimum 1; the GC may shift it by up to 2; never above 20. */
@@ -50,13 +101,16 @@ export function threatLevel(mission, levels) {
   const adjust = whole(mission?.threatAdjust, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust)
     ? mission.threatAdjust
     : 0;
-  return {
-    base,
-    adjust,
-    value: Math.min(M.threatLevel.maximum, Math.max(M.threatLevel.minimum, base + adjust)),
-    override: false
-  };
+  const value = Math.min(M.threatLevel.maximum, Math.max(M.threatLevel.minimum, base + adjust));
+  // The adjustment counted is the change actually made: a level held at 1 or 20 is not "decreased" or "increased"
+  // by the part that could not apply, so Table 7.5 changes the reward only by that much (p.423; house reading, the
+  // book does not say).
+  return { base, adjust: value - base, value, override: false };
 }
+
+/** The part of an adjustment a base Threat Level can take, within 1 to 20. */
+export const effectiveThreatAdjust = (base, adjust) =>
+  Math.min(M.threatLevel.maximum, Math.max(M.threatLevel.minimum, base + adjust)) - base;
 
 /** p.61: +1 starting action die per 2 full points the mission TL exceeds the team's average career level. */
 export function threatBonusActionDice(tl, levels) {
@@ -70,14 +124,22 @@ export function threatBonusActionDice(tl, levels) {
 export function missionStanding(mission) {
   const row = M.reputationByCaliber.find(entry => entry.caliber === mission?.caliber);
   if (!row) return null;
-  const adjust =
-    whole(mission?.threatAdjust, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust) &&
-    !whole(mission?.threatOverride, 1, 20)
-      ? mission.threatAdjust
+  // Once a Threat Level is fixed, the reward follows the adjustment in it; a later edit counts once applied.
+  const applied =
+    whole(mission?.threatLevel, 1, 20) &&
+    whole(mission?.threatAdjustApplied, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust);
+  const adjust = applied
+    ? mission.threatAdjustApplied
+    : whole(mission?.threatAdjust, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust) &&
+        !whole(mission?.threatOverride, 1, 20)
+      ? whole(mission?.threatBase, 1, 20)
+        ? effectiveThreatAdjust(mission.threatBase, mission.threatAdjust)
+        : mission.threatAdjust
       : 0;
   return {
     reputation: row.reputation + adjust * M.threatLevel.reputationPerStep,
-    netWorth: row.netWorth + adjust * M.threatLevel.netWorthPerStep
+    // Table 7.4 under the Historical quality (p.407).
+    netWorth: periodMoney(row.netWorth + adjust * M.threatLevel.netWorthPerStep)
   };
 }
 
@@ -115,7 +177,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   else if (critical > M.criticalObjectives.free)
     add(
       "Complications",
-      `${critical - M.criticalObjectives.free} extra critical objective(s)`,
+      `${critical - M.criticalObjectives.free} ${countNoun(critical - M.criticalObjectives.free, loc`extra critical objective`, loc`extra critical objectives`)}`,
       (critical - M.criticalObjectives.free) * M.criticalObjectives.extraXP
     );
 
@@ -124,7 +186,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   else if (dramatic > M.dramaticScenes.free)
     add(
       "Complications",
-      `${dramatic - M.dramaticScenes.free} extra scripted dramatic scene(s)`,
+      `${dramatic - M.dramaticScenes.free} ${countNoun(dramatic - M.dramaticScenes.free, loc`extra scripted dramatic scene`, loc`extra scripted dramatic scenes`)}`,
       (dramatic - M.dramaticScenes.free) * M.dramaticScenes.extraXP
     );
 
@@ -181,7 +243,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   if (count(mission.bundleCommonItems))
     add(
       "Mission bundle",
-      `${mission.bundleCommonItems} Common Item(s)`,
+      `${mission.bundleCommonItems} ${countNoun(mission.bundleCommonItems, loc`Common Item`, loc`Common Items`)}`,
       mission.bundleCommonItems * M.bundle.commonItemXP
     );
 
@@ -224,25 +286,48 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
 }
 
 /** p.440: (base + 25 per awarded die, capped at 25 × level) × the lower of career level and Threat Level. */
-export function characterMissionXP({ baseXP, awards = 0, level, threatLevel: tl }) {
+export function characterMissionXP({ baseXP, awards = 0, level, threatLevel: tl, crossroadsPolicy = null }) {
   if (!Number.isFinite(baseXP) || baseXP < 0 || !whole(level, 1, 20) || !whole(tl, 1, 20) || !whole(awards, 0, 10000))
     throw new Error(loc`Enter the base XP, award count, career level and Threat Level.`);
   const awardXP = Math.min(awards * M.actionDieAwardXP, level * M.actionDieAwardXP);
   const multiplier = Math.min(level, tl);
-  return { awardXP, multiplier, total: (Math.trunc(baseXP) + awardXP) * multiplier };
+  const coreXP = (Math.trunc(baseXP) + awardXP) * multiplier;
+  const crossroadsXP = crossroadsPolicy ? crossroadsMissionXPBonus(coreXP, crossroadsPolicy) : 0;
+  const total = coreXP + crossroadsXP;
+  if (!Number.isSafeInteger(total)) throw Error(loc`The mission reward exceeds a safe whole number.`);
+  return { awardXP, multiplier, total, ...(crossroadsPolicy ? { coreXP, crossroadsXP } : {}) };
 }
 
 /**
  * Exposure (p.435): an infraction costs its listed penalty; committed to stop an equal or worse
  * infraction it costs half, rounded up. Penalties are negative numbers in the data.
  */
-export function exposurePenalty(infraction, { preventing = false, halve = false } = {}) {
+export function exposurePenalty(infraction, { preventing = false, halve = false, honorMultiplier = 1 } = {}) {
   const scale = value => {
     if (!Number.isFinite(value) || value === 0) return 0;
     let magnitude = Math.abs(value);
     if (preventing) magnitude = Math.ceil(magnitude / 2);
     if (halve) magnitude = Math.floor(magnitude / 2); // Corrupt campaign quality
+    // An honor-code breach: doubled under Virtuous, halved (rounded down) under Corrupt (p.408).
+    if (Number.isFinite(honorMultiplier) && honorMultiplier > 0 && honorMultiplier !== 1)
+      magnitude = Math.floor(magnitude * honorMultiplier);
     return -magnitude;
   };
-  return { reputation: scale(infraction?.reputation), netWorth: scale(infraction?.netWorth) };
+  // Net Worth is in modern dollars; under Historical it follows Table 7.4 like every other amount.
+  return { reputation: scale(infraction?.reputation), netWorth: periodMoney(scale(infraction?.netWorth)) };
+}
+
+/**
+ * What one antagonist row will add to the mission's XP, in words, for the Record for XP dialog: the same arithmetic as
+ * missionXP (p.452), so the line matches the report.
+ */
+export function antagonistPreview({ xp, special = false, full = false, scenes = 1 } = {}) {
+  if (full) {
+    const n = Math.max(1, Math.trunc(Number(scenes) || 1));
+    return loc`Adds ${M.fullSpecialXPPerScene * n} XP: ${M.fullSpecialXPPerScene} for each of ${n} ${countNoun(n, loc`scene`, loc`scenes`)}.`;
+  }
+  if (!Number.isFinite(Number(xp)) || Number(xp) < 0) return loc`Enter the NPC's XP reward.`;
+  return special
+    ? loc`Adds ${Number(xp) * M.specialMultiplier} XP: ${Number(xp)} × ${M.specialMultiplier} for a special NPC, once per mission.`
+    : loc`Adds ${Number(xp)} XP, once per mission however many appear.`;
 }

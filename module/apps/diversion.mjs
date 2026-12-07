@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Diversion in play: the skill dialog's section and the GC's outcome control (see module/rules/diversion.mjs). */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -19,7 +20,7 @@ export function diversionContent(key, actor) {
       .filter(a => a.uuid !== actor?.uuid)
       .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
       .join("");
-  return `<details><summary>${acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`}</summary><label>${acting ? loc`Opponent` : loc`The diverting opponent`} <select name="diversionOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input name="diversionSightConfirmed" type="checkbox" /> ${loc`The GC confirms we can see each other`}</label>` : `<label><input name="diversionIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Diversion`}</label>`}</details>`;
+  return `<details><summary>${acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`}</summary><label>${acting ? loc`Opponent` : loc`The diverting opponent`} <select name="diversionOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input data-sc2-agreed name="diversionSightConfirmed" type="checkbox" /> ${loc`The GC confirms we can see each other`}</label>` : `<label><input data-sc2-agreed name="diversionIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Diversion`}</label>`}</details>`;
 }
 
 rollPipeline.register({
@@ -67,7 +68,7 @@ export async function settleDiversion(message) {
       raw(
         paired
           ? `<p>${loc`Paired with ${esc(target.name)}’s Resist Diversion: ${check.effectiveTotal} against ${paired.f.effectiveTotal}.`}</p><label>${loc`On a tie, the winner`} <select name="tieWinner"><option value="">—</option><option value="attacker">${esc(actor.name)}</option><option value="defender">${esc(target.name)}</option></select></label>`
-          : `<label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(actor.name)} wins`}</option><option value="wonCritical">${loc`${esc(actor.name)} wins with a critical`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical`}</option></select></label>`
+          : `<label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(characterName(actor))} wins`}</option><option value="wonCritical">${loc`${esc(characterName(actor))} wins with a critical`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical`}</option></select></label>`
       )
     ]
   });
@@ -109,8 +110,8 @@ export async function settleDiversion(message) {
   return say(
     actor,
     outcome.critical
-      ? loc`Diversion fails: ${actor.name} is flat-footed, and ${target.name} gains +2 on their next attack against ${actor.name} until the end of the following round (p.357).`
-      : loc`Diversion fails: ${actor.name} is flat-footed (p.357).`
+      ? loc`Diversion fails: ${characterName(actor)} is flat-footed, and ${target.name} gains +2 on their next attack against ${characterName(actor)} until the end of the following round (p.357).`
+      : loc`Diversion fails: ${characterName(actor)} is flat-footed (p.357).`
   );
 }
 

@@ -8,6 +8,9 @@ import {
 import { loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { same } from "../rules/equal.mjs";
+import { esc } from "../html.mjs";
+export const playerAttendanceHint = () =>
+  loc`Count the player characters taking part in this session, including guests. Adjust the suggested team count for absences. Token ownership and duplicate tokens do not change attendance.`;
 /** Session-scoped Game Control action dice, pp.397–398. They have no fixed die type. */
 let queue = Promise.resolve();
 const serialize = work => {
@@ -138,7 +141,15 @@ export function initializeGCDice({ playersPresent, caliber, replaceExisting = fa
       );
     const value = startingGCDice(playersPresent, caliber),
       pool = withController(
-        { value, session: epoch(), playersPresent, caliber, lastReason: "Session start" },
+        {
+          value,
+          session: epoch(),
+          playersPresent,
+          caliber,
+          lastReason: "Session start",
+          startedAt: Date.now(),
+          ...(before.current && before.undoRefunds ? { undoRefunds: structuredClone(before.undoRefunds) } : {})
+        },
         controller
       );
     await game.settings.set("spycraft2", "gcActionDice", pool);
@@ -164,6 +175,51 @@ export function adjustGCDice(amount, reason) {
   });
 }
 const rawPool = () => game.settings.get("spycraft2", "gcActionDice") ?? {};
+/** A GC-reviewed legacy refund uses a durable receipt, including an explicit decision not to credit it. */
+export function reviewUndoGCDice({ sourceUuid, count, session, credit, note }) {
+  return guarded(async controller => {
+    if (
+      !String(sourceUuid ?? "").trim() ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      !String(session ?? "").trim() ||
+      typeof credit !== "boolean" ||
+      !String(note ?? "").trim()
+    )
+      throw Error(loc`Confirm the original Undo receipt, session, amount and GC review note.`);
+    const before = gcDiceStatus();
+    requireValidBalance(before);
+    if (!before.current)
+      throw Error(loc`Initialize the GC's action dice for this session before reviewing this refund.`);
+    if (session !== before.session) return { sourceUuid, count, session, credit: false, outcome: "earlierSession" };
+    const receipts = before.undoRefunds ?? [];
+    if (!Array.isArray(receipts)) throw Error(loc`Review the saved GC refund receipts before changing this pool.`);
+    const old = receipts.find(r => r.sourceUuid === sourceUuid);
+    if (old) {
+      if (old.count !== count || old.session !== session || old.credit !== credit)
+        throw Error(loc`This Undo refund already has a different GC decision. Review the pool.`);
+      return old;
+    }
+    const value = before.value + (credit ? count : 0);
+    if (!Number.isSafeInteger(value)) throw Error(loc`The GC balance exceeds a safe whole number.`);
+    const receipt = {
+      sourceUuid,
+      count,
+      session,
+      credit,
+      outcome: credit ? "credited" : "declined",
+      note: String(note).trim(),
+      reviewerId: game.user.id
+    };
+    const pool = withController(
+      { ...before, value, undoRefunds: [...receipts, receipt], lastReason: String(note).trim() },
+      controller
+    );
+    delete pool.current;
+    await writePool(pool);
+    return receipt;
+  });
+}
 async function writePool(pool) {
   try {
     await game.settings.set("spycraft2", "gcActionDice", pool);
@@ -270,7 +326,7 @@ export async function recordGCHint(options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Offer a helpful GC hint` },
       rejectClose: false,
-      content: `<p>${loc`A helpful ordinary hint grants the GC one action die (p.398). Use the character’s free-hint response for origin or Intuition benefits instead.`}</p><label>${loc`Hint`} <textarea name="text"></textarea></label><label><input type="checkbox" name="helpfulConfirmed" /> ${loc`The GC confirms this hint is helpful`}</label>`
+      content: `<p>${loc`A helpful ordinary hint grants the GC one action die (p.398). Use the character’s free-hint response for origin or Intuition benefits instead.`}</p><label>${loc`Hint`} <textarea name="text"></textarea></label><label><input data-sc2-agreed type="checkbox" name="helpfulConfirmed" /> ${loc`The GC confirms this hint is helpful`}</label>`
     });
     if (!input) return null;
   }
@@ -386,7 +442,7 @@ export function reviewGCDiceSettlement(options = {}) {
       input = await systemDialog.input({
         window: { title: loc`Review interrupted GC payment` },
         rejectClose: false,
-        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the actual effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and actual pool`}</label>`
+        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and pool`}</label>`
       });
       if (!input) return null;
     }
@@ -441,6 +497,49 @@ export async function recoverGCBookkeeping({ confirmed = false } = {}) {
     return pool;
   });
 }
+/**
+ * Setting up the session's pool when a fight starts: only the two numbers it needs, the starting count worked out
+ * as they change, and a notice once it is done. The full manager stays on the Console.
+ */
+export async function setUpGCDice(defaults = {}) {
+  requireGC();
+  const status = gcDiceStatus();
+  if (status.current) return null;
+  const players = Math.max(0, Math.trunc(Number(defaults.playersPresent ?? status.playersPresent ?? 1)) || 0),
+    caliber = Math.min(5, Math.max(1, Math.trunc(Number(defaults.caliber ?? status.caliber ?? 1)) || 1));
+  const input = await systemDialog.input({
+    window: { title: loc`Set up the GC's action dice` },
+    position: { width: 560 },
+    rejectClose: false,
+    ok: { label: loc`Set up the pool` },
+    render: (_event, dialog) => {
+      const root = dialog.element,
+        total = root?.querySelector("[data-gc-dice-total]");
+      const update = () => {
+        const p = Number(root.querySelector('[name="playersPresent"]')?.value),
+          c = Number(root.querySelector('[name="caliber"]')?.value);
+        let count = "—";
+        try {
+          count = String(startingGCDice(p, c));
+        } catch {
+          // A number out of range shows a dash until it is corrected.
+        }
+        if (total) total.textContent = count;
+      };
+      root?.addEventListener("input", update);
+      update();
+    },
+    content: `<p>${loc`This session's GC action dice are not set up yet.`} ${loc`It starts with one die per player character present plus two per point of mission Caliber (p.397).`}</p>
+ <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" step="1" value="${players}" required /></label>
+ <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" step="1" value="${caliber}" required /></label>
+ <p role="status">${loc`Starting dice:`} <strong data-gc-dice-total>${startingGCDice(players, caliber)}</strong></p>`
+  });
+  if (!input) return null;
+  const pool = await initializeGCDice({ playersPresent: Number(input.playersPresent), caliber: Number(input.caliber) });
+  if (pool) ui.notifications.info(loc`GC action dice set up: ${pool.value}.`);
+  return pool;
+}
+
 /** @param {object} [defaults] { playersPresent, caliber } for a pool not yet set up this session */
 export async function manageGCDice(defaults = {}) {
   requireGC();
@@ -453,7 +552,7 @@ export async function manageGCDice(defaults = {}) {
     content: `
  <p>${loc`${pendingSettlement()?.needsReview ? loc`An interrupted GC payment needs review before further pool changes. ` : ""}Current session: ${status.counterReview ? loc`saved balance needs review` : status.current ? status.value + " dice" : loc`pool not initialized`}. Starting dice = player characters present + twice mission Caliber (p.397).`}</p>
  <label>${loc`Action`} <select name="action"><option value="initialize"${status.current ? "" : " selected"}>${loc`Initialize this session`}</option><option value="adjust"${status.current ? " selected" : ""}>${loc`Adjust current pool`}</option><option value="hint">${loc`Offer a helpful hint`}</option><option value="review">${loc`Review interrupted GC payment`}</option><option value="recover">${loc`Recover interrupted GC bookkeeping`}</option></select></label>
- <label>${loc`Player characters present`} <input type="number" name="playersPresent" min="0" value="${players ?? 1}" /></label>
+ <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" value="${players ?? 1}" /></label>
  <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" value="${caliber ?? 1}" /></label>
  <label><input type="checkbox" name="replaceExisting" /> ${loc`Replace an already initialized pool`}</label>
  <label>${loc`Adjustment (positive gain or negative spend)`} <input type="number" name="amount" value="1" /></label>

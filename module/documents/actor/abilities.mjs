@@ -1,6 +1,9 @@
+import { characterName } from "../../rules/token-numbers.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Limited-use class and feat abilities, analysis tasks, temporary feats and assistants. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { ruleName } from "../../rules/rule-name.mjs";
+import { shareFeats, restoreShareCard, recoverShare, withdrawShare } from "./shared-feats.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { useMark, discloseMark, correctMark } from "../../apps/mark.mjs";
 import { improvisedMasterySpec } from "../../rules/improvised-weapons.mjs";
@@ -57,7 +60,6 @@ import { queueResources, isResourceLock } from "../../services/transactions.mjs"
 import { rollEvidence } from "../../rules/outcomes.mjs";
 import {
   SHARE_ABILITIES,
-  temporarySharePlan,
   renaissanceManPlan,
   intelTemporaryFeatSource,
   intelTemporaryFeatPlan,
@@ -78,7 +80,11 @@ import {
 import { pointmanLevel } from "../../rules/action-dice.mjs";
 import { computeAgent } from "../../rules/engine.mjs";
 import { LimitedUseCancelled } from "./shared.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
+import { expandedUseSpecs, resolveUseSpec, scopedUseSpec, manualUsePeriods } from "../../rules/manual-uses.mjs";
+import { gcDiceStatus, spendGCDice } from "../../services/gc-dice.mjs";
+import { undoHook } from "../undo-hook.mjs";
+import { withUseReservations } from "../../rules/use-reservations.mjs";
 import { same } from "../../rules/equal.mjs";
 
 export const ActorAbilities = Base =>
@@ -124,7 +130,10 @@ export const ActorAbilities = Base =>
     }
 
     get usagePeriods() {
-      const periods = { ...(globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {}) };
+      const periods = {
+        ...(globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {}),
+        ...manualUsePeriods(this.system)
+      };
       const combat = this.participatingCombat;
       if (this.system.twoWeaponStyle?.id) periods["two-weapon declaration"] = this.system.twoWeaponStyle.id;
       if (this.system.dartingStyle?.id) periods["darting declaration"] = this.system.dartingStyle.id;
@@ -136,7 +145,10 @@ export const ActorAbilities = Base =>
     get limitedUseStatus() {
       const status = brightIdeaPoolStatus(this.system, this.usagePeriods);
       const mastery = improvisedMasterySpec(this.system, this.participatingCombat?.id);
-      return [...(this.system.limitedUses ?? []), ...(mastery ? [mastery] : [])].map(spec => {
+      return expandedUseSpecs(
+        [...(this.system.limitedUses ?? []), ...(mastery ? [mastery] : [])],
+        this.system.resourceUses
+      ).map(spec => {
         const value = resourceStatus(spec, status.virtualUses, this.usagePeriods);
         if (spec.workflow === "brightIdea" && status.sources.find(s => s.id === spec.id)?.used === null)
           return { ...value, remaining: 0, counterReview: true };
@@ -150,7 +162,7 @@ export const ActorAbilities = Base =>
       const mastery = improvisedMasterySpec(this.system, this.participatingCombat?.id);
       return id === "brightIdea"
         ? brightIdeaLegacyReviewSpec(this.system, this.usagePeriods)
-        : (this.system.limitedUses?.find(s => s.id === id) ?? (mastery?.id === id ? mastery : null));
+        : (resolveUseSpec(this.system.limitedUses, id) ?? (mastery?.id === id ? mastery : null));
     }
 
     async reviewLimitedUseCounter(id, options = {}) {
@@ -174,7 +186,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review saved uses: ${spec.name}` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview ? loc`This use history needs verification.` : loc`Review the actual uses already resolved, including uses handled at the table or through other controls.`} Confirm the actual uses already spent in the current ${esc(spec.period)}. No unused allowance is assumed. Current source allowance: ${esc(spec.limitLabel ?? String(spec.limit))}.`}</p><details><summary>${loc`Saved record for review`}</summary><pre>${esc(JSON.stringify(this.system.resourceUses?.[id]) ?? "missing")}</pre></details><label>${loc`Uses already spent`} <input name="used" type="number" min="0" step="1" required /></label><label>${loc`Reason / source of corrected history`} <input name="reason" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`This is the GC-confirmed count for the current period`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview ? loc`This use history needs verification.` : loc`Review the uses already resolved, including uses handled at the table or through other controls.`} Confirm the uses already spent in the current ${esc(spec.period)}. No unused allowance is assumed. Current source allowance: ${esc(spec.limitLabel ?? String(spec.limit))}.`}</p><details><summary>${loc`Saved record for review`}</summary><pre>${esc(JSON.stringify(this.system.resourceUses?.[id]) ?? "missing")}</pre></details><label>${loc`Uses already spent`} <input name="used" type="number" min="0" step="1" required /></label><label>${loc`Reason / source of corrected history`} <input name="reason" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`This is the GC-confirmed count for the current period`}</label></div>`
         });
         if (!input) return null;
       }
@@ -197,6 +209,8 @@ export const ActorAbilities = Base =>
           JSON.stringify(this.system.resourceUses?.[id]) !== before
         )
           throw new Error(loc`This source, period or counter changed during review. Review its current history again.`);
+        const currentStatus = resourceStatus(fresh, this.system.resourceUses, this.usagePeriods);
+        if (!currentStatus.counterReview && used === currentStatus.used) return false;
         const plan = resourceCounterReviewPlan(fresh, this.system.resourceUses, this.usagePeriods, {
           used,
           reason: input.reason,
@@ -241,62 +255,107 @@ export const ActorAbilities = Base =>
 
     async useManualLimitedAbility(id, options = {}) {
       if (!this.isOwner) return null;
-      const spec = this.system.limitedUses?.find(s => s.id === id && s.workflow === "manual");
+      let spec = resolveUseSpec(this.system.limitedUses, id);
+      if (options.tableResolved && !game.user?.isGM)
+        throw Error(loc`Only the GC can record a use resolved outside its normal roll control.`);
+      if (spec?.workflow !== "manual" && !options.tableResolved) spec = null;
       if (!spec) throw new Error(loc`Choose an available manual class ability.`);
       let input = options;
+      if (options.tableResolved && !input.confirmed) {
+        const esc = foundry.utils.escapeHTML;
+        input = await systemDialog.input({
+          window: { title: loc`Record a resolved use: ${spec.name}` },
+          rejectClose: false,
+          content: `<div class="spycraft2-roll-options"><p>${loc`Record one use already resolved at the table. This applies no effect and makes no roll. Base cost: ${spec.cost ?? 0} ${countNoun(spec.cost ?? 0, loc`action die`, loc`action dice`)}.`}</p>${spec.manualScope && !spec.scopeKey ? `<label>${esc(spec.manualScope)} <input name="scope" maxlength="200" required /></label>` : ""}<label><input data-sc2-agreed name="confirmed" type="checkbox" required /> ${loc`The GC confirms this use and its circumstances were resolved`}</label>${this.type === "npc" ? "" : this.actionDiceFundingControl() + this.actionDiceSurchargeControl({ unrolled: true })}</div>`
+        });
+        if (!input?.confirmed) return null;
+      }
+      if (spec.manualScope && !spec.scopeKey) {
+        if (!input.scope) {
+          const esc = foundry.utils.escapeHTML;
+          input = await systemDialog.input({
+            window: { title: spec.name },
+            rejectClose: false,
+            content: `<div class="spycraft2-roll-options"><p>${loc`Record a use resolved at the table. Use the same stable ID whenever this target or task returns. Base cost: ${spec.cost ?? 0} ${countNoun(spec.cost ?? 0, loc`action die`, loc`action dice`)}.`}</p><label>${esc(spec.manualScope)} <input name="scope" maxlength="200" required /></label>${spec.cost > 0 && this.type !== "npc" ? this.actionDiceFundingControl() + this.actionDiceSurchargeControl({ unrolled: true }) : ""}</div>`
+          });
+          if (!input) return null;
+        }
+        spec = scopedUseSpec(spec, input.scope);
+        id = spec.id;
+      }
       if (spec.cost > 0 && !Object.keys(input).length) {
         input = await systemDialog.input({
           window: { title: spec.name },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Use ${foundry.utils.escapeHTML(spec.name)}. Base cost ${spec.cost} action dice. Apply its stated actions, circumstances and effect at the table.`}</p>${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl({ unrolled: true })}</div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Use ${foundry.utils.escapeHTML(spec.name)}. Base cost ${spec.cost} ${countNoun(spec.cost, loc`action die`, loc`action dice`)}. Apply its stated actions, circumstances and effect at the table.`}</p>${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl({ unrolled: true })}</div>`
         });
         if (!input) return null;
       }
-      return this.useLimitedAbility(
-        id,
-        async (status, payment) => {
-          const receiptId = foundry.utils.randomID(),
-            funding = payment
-              ? {
-                  paymentId: payment.id ?? null,
-                  bonusPoolId: payment.bonusPoolId,
-                  count: payment.count,
-                  baseCost: spec.cost,
-                  surcharge: payment.surcharge ?? 0,
-                  allocations: payment.allocations ?? null
-                }
-              : null;
-          try {
-            return await ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: foundry.utils.escapeHTML(
-                loc`${this.name} uses ${spec.name}.${payment ? loc` Spent ${payment.count} action dice${payment.surcharge ? loc` (${payment.surcharge} Shaken surcharge)` : ""}.` : ""} Apply the ability's stated actions and circumstances at the table.`
-              ),
-              flags: {
-                spycraft2: {
-                  actorUuid: this.uuid,
-                  checkKind: "manualAbility",
-                  actionDiceAllowed: false,
-                  abilityUseReceiptId: receiptId,
-                  resourceId: id,
-                  funding
-                }
+      return undoHook.run(
+        [this],
+        loc`Record use: ${spec.name}`,
+        () =>
+          this.useLimitedAbility(
+            id,
+            async (status, payment) => {
+              const receiptId = foundry.utils.randomID(),
+                funding = payment
+                  ? {
+                      paymentId: payment.id ?? null,
+                      bonusPoolId: payment.bonusPoolId,
+                      count: payment.count,
+                      baseCost: spec.cost,
+                      surcharge: payment.surcharge ?? 0,
+                      allocations: payment.allocations ?? null
+                    }
+                  : null;
+              try {
+                return await ChatMessage.create({
+                  speaker: ChatMessage.getSpeaker({ actor: this }),
+                  content: foundry.utils.escapeHTML(
+                    loc`${characterName(this)} uses ${spec.name}.${payment ? loc` Spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (${payment.surcharge} Shaken surcharge)` : ""}.` : ""} Apply the ability's stated actions and circumstances at the table.`
+                  ),
+                  flags: {
+                    spycraft2: {
+                      actorUuid: this.uuid,
+                      checkKind: "manualAbility",
+                      actionDiceAllowed: false,
+                      abilityUseReceiptId: receiptId,
+                      resourceId: id,
+                      funding
+                    }
+                  }
+                });
+              } catch (error) {
+                const posted = [...(game.messages?.values?.() ?? [])].find(
+                  m =>
+                    m.flags?.spycraft2?.actorUuid === this.uuid && m.flags.spycraft2.abilityUseReceiptId === receiptId
+                );
+                if (posted) return posted;
+                throw error;
               }
-            });
-          } catch (error) {
-            const posted = [...(game.messages?.values?.() ?? [])].find(
-              m => m.flags?.spycraft2?.actorUuid === this.uuid && m.flags.spycraft2.abilityUseReceiptId === receiptId
-            );
-            if (posted) return posted;
-            throw error;
-          }
-        },
-        {
-          workflow: "manual",
-          bonusPoolId: input.bonusPoolId ?? "",
-          ...surchargeFundingInput(input),
-          ...unrolledPaymentFundingInput(input)
-        }
+            },
+            {
+              workflow: spec.workflow,
+              additionalUses:
+                spec.id === "surgeOfSpeed"
+                  ? [{ id: "surgeOfSpeedRound", workflow: "featFreeActionRound" }]
+                  : spec.id === "littleDetails"
+                    ? [{ id: "littleDetailsRound", workflow: "littleDetailsRound" }]
+                    : spec.id === "safeHouseMission"
+                      ? [{ id: "safeHouseScene", workflow: "safeHouseScene" }]
+                      : [],
+              bonusPoolId: input.bonusPoolId ?? "",
+              ...surchargeFundingInput(input),
+              ...unrolledPaymentFundingInput(input)
+            }
+          ),
+        result => ({
+          gcDice:
+            this.type === "npc" && result?.flags?.spycraft2?.funding?.bonusPoolId === "gc"
+              ? result.flags.spycraft2.funding.count
+              : 0
+        })
       );
     }
 
@@ -314,9 +373,9 @@ export const ActorAbilities = Base =>
             .map(a => `<option value="${esc(a)}">${esc(a)}</option>`)
             .join("")}</select></label>${
             round.advantage
-              ? `<label><input type="checkbox" name="advantageConfirmed" /> ${loc`The GC confirms your side has a 2-to-1 or greater advantage`}</label>`
+              ? `<label><input data-sc2-agreed type="checkbox" name="advantageConfirmed" /> ${loc`The GC confirms your side has a 2-to-1 or greater advantage`}</label>`
               : ""
-          }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now`}</label></div>`
+          }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now`}</label></div>`
         });
         if (!input) return null;
       }
@@ -329,8 +388,8 @@ export const ActorAbilities = Base =>
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
                   .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
                   .join("")}</select></label>`
-              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" /> ${loc`GC confirms this is purely mental`}</label>`
-          }<label>${loc`Action and weapon(s) / circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now; resolve its checks, movement, gear and ammunition changes at the table`}</label></div>`
+              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> ${loc`GC confirms this is purely mental`}</label>`
+          }<label>${loc`Action, weapons and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now; resolve its checks, movement, gear and ammunition changes at the table`}</label></div>`
         });
         if (!input) return null;
       }
@@ -348,8 +407,8 @@ export const ActorAbilities = Base =>
               speaker: ChatMessage.getSpeaker({ actor: this }),
               content: esc(
                 fresh.actionCost === "half"
-                  ? loc`${this.name}: ${fresh.source} — ${fresh.action} as a half action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
-                  : loc`${this.name}: ${fresh.source} — ${fresh.action} as a free action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
+                  ? loc`${characterName(this)}: ${fresh.source} — ${fresh.action} as a half action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
+                  : loc`${characterName(this)}: ${fresh.source} — ${fresh.action} as a free action. ${fresh.description} Resolve the ordinary action and its remaining requirements at the table.`
               ),
               flags: {
                 spycraft2: {
@@ -397,11 +456,15 @@ export const ActorAbilities = Base =>
       const expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
       const work = async () => {
         if (!this.isOwner) throw new Error(loc`You must own this actor.`);
+        if (this.system.drainedState?.needsReview)
+          throw Error(loc`The GC must review the changed Drained build before using an ability.`);
         const mastery =
           workflow === "improvisedSearch" ? improvisedMasterySpec(this.system, this.participatingCombat?.id) : null;
-        const spec = this.system.limitedUses?.find(entry => entry.id === id) ?? (mastery?.id === id ? mastery : null);
+        const spec = resolveUseSpec(this.system.limitedUses, id) ?? (mastery?.id === id ? mastery : null);
         if (!spec || spec.workflow !== workflow)
           throw new Error(loc`Use this ability through its appropriate roll control.`);
+        if (spec.combatScoped && !this.participatingCombat?.started)
+          throw new Error(loc`Start this character's combat before spending its combat or round allowance.`);
         if (
           !Number.isSafeInteger(additionalCost) ||
           additionalCost < 0 ||
@@ -421,18 +484,19 @@ export const ActorAbilities = Base =>
           });
           if (migration) await this.update(migration.updates);
         }
-        if (
-          !Array.isArray(additionalUses) ||
-          new Set([id, ...additionalUses.map(s => s.id)]).size !== additionalUses.length + 1
-        )
+        if (!Array.isArray(additionalUses)) throw new Error(loc`Choose distinct additional ability sources.`);
+        const requestedUses = [...additionalUses];
+        if (spec.sharedSourceId && !requestedUses.some(row => row.id === spec.sharedSourceId))
+          requestedUses.push({ id: spec.sharedSourceId, workflow: spec.workflow });
+        if (new Set([id, ...requestedUses.map(s => s.id)]).size !== requestedUses.length + 1)
           throw new Error(loc`Choose distinct additional ability sources.`);
         const specs = [
           { ...spec, cost: spec.cost + additionalCost },
-          ...additionalUses.map(request => {
-            const extra = this.system.limitedUses?.find(s => s.id === request.id);
+          ...requestedUses.map(request => {
+            const extra = resolveUseSpec(this.system.limitedUses, request.id);
             if (!extra || extra.workflow !== request.workflow || extra.workflow === "brightIdea")
               throw new Error(loc`An additional ability no longer qualifies for this check.`);
-            return extra;
+            return spec.sharedSourceId === extra.id ? { ...extra, manualScope: undefined } : extra;
           })
         ];
         if (FINAL_ATTACK_WORKFLOWS.has(workflow)) {
@@ -449,13 +513,22 @@ export const ActorAbilities = Base =>
           Number(spec.cost > 0) + specs.slice(1).filter(s => s.cost > 0).length + additionalBenefitCount;
         const cost = specs.reduce((n, s) => n + s.cost, 0);
         if (!Number.isSafeInteger(cost) || cost < 0) throw new Error(loc`Invalid combined ability cost.`);
+        const npc = this.type === "npc",
+          npcShaken = npc ? shakenRules(this.actionDiceFundingSystem) : null;
+        if (npc && !game.user?.isGM) throw Error(loc`Only the GC records an NPC's limited-use ability.`);
+        if (npc && cost && (npcShaken.needsReview || npcShaken.spendingForbidden))
+          throw Error(loc`Review this NPC's Shaken state before spending GC dice.`);
+        const npcCost = cost + (npcShaken?.extraDice ?? 0) * benefitCount;
+        if (npc && (allocations !== undefined || bonusPoolId))
+          throw Error(loc`NPC ability costs use the GC action-die pool.`);
         if (allocations !== undefined && workflow === "eagleEye")
           throw new Error(loc`Eagle Eye must retain one selected benefit die source; split only its surcharge.`);
         if (
-          allocations !== undefined ||
-          (cost &&
-            (shakenRules(this.actionDiceFundingSystem).extraDice ||
-              shakenRules(this.actionDiceFundingSystem).needsReview))
+          !npc &&
+          (allocations !== undefined ||
+            (cost &&
+              (shakenRules(this.actionDiceFundingSystem).extraDice ||
+                shakenRules(this.actionDiceFundingSystem).needsReview)))
         ) {
           try {
             actionDieBenefitQuote(this, {
@@ -471,16 +544,25 @@ export const ActorAbilities = Base =>
           }
         }
         const split = Array.isArray(allocations) && allocations.length > 0;
-        const funding = split
-          ? { blocked: false, balance: cost }
-          : cost
-            ? actionDiceFundingContext(this.actionDiceFundingSystem, { bonusPoolId, periods: this.usagePeriods })
-            : { blocked: false, balance: 0 };
+        const funding =
+          npc && cost
+            ? {
+                balance: gcDiceStatus().value,
+                blocked: gcDiceStatus().counterReview || !gcDiceStatus().current,
+                reason: loc`Set up or review this session's GC action-die pool first.`
+              }
+            : split
+              ? { blocked: false, balance: cost }
+              : cost
+                ? actionDiceFundingContext(this.actionDiceFundingSystem, { bonusPoolId, periods: this.usagePeriods })
+                : { blocked: false, balance: 0 };
         if (funding.blocked) return refuseStep(funding.reason);
         const plans = specs.map(s => resourceUsePlan(s, this.system.resourceUses, this.usagePeriods, funding.balance));
         const blocked = plans.find(p => p.blocked);
         if (blocked) return refuseStep(blocked.reason);
         if (cost > funding.balance) return refuseStep(loc`Not enough action dice remain for these abilities.`);
+        if (npc && npcCost > funding.balance)
+          return refuseStep(loc`Not enough GC action dice remain, including this NPC's Shaken surcharge.`);
         const before = specs.map(s => structuredClone(this.system.resourceUses?.[s.id])),
           settlementBefore = JSON.stringify(getActionDieSettlementReview(this));
         let callbackStarted = false;
@@ -491,7 +573,8 @@ export const ActorAbilities = Base =>
               record = plans[i].record;
             if (current?.epoch === record.epoch) {
               if (current.used === record.used) {
-                if (before[i] === undefined) refund[`system.resourceUses.-=${s.id}`] = null;
+                if (before[i] === undefined)
+                  Object.assign(refund, Object.fromEntries([deletionEntry(`system.resourceUses.${s.id}`)]));
                 else refund[`system.resourceUses.${s.id}`] = before[i];
               } else if (current.used > record.used) refund[`system.resourceUses.${s.id}.used`] = current.used - 1;
             }
@@ -507,44 +590,63 @@ export const ActorAbilities = Base =>
                 sharedIndex < 0
                   ? null
                   : { record: structuredClone(plans[sharedIndex].record), nauseated: specs[sharedIndex].limit === 1 };
-            const result = await withFinalRoundReservation(this, reservation, () =>
-              perform?.(plans[0].status, payment)
+            const result = await withUseReservations(
+              this,
+              specs,
+              plans.map(plan => plan.record),
+              () => withFinalRoundReservation(this, reservation, () => perform?.(plans[0].status, payment))
             );
             if (result === null) throw new LimitedUseCancelled(loc`The ability was cancelled before completion.`);
             return result ?? plans[0].status;
           };
           const result = cost
-            ? await this.payActionDiceBenefitLocked(cost, run, {
-                benefitCount,
-                bonusPoolId,
-                surchargeBonusPoolId,
-                surchargeAllocations,
-                allocations,
-                expectedShaken,
-                message: messages[0] ?? null,
-                purpose: (
-                  "Class use: " +
-                  specs.map(s => s.name ?? s.id).join(" + ") +
-                  (additionalCost ? loc`; additional action-die benefits` : "")
-                ).slice(0, 500),
-                benefit: "classAbility",
-                details: {
-                  abilities: specs.map(s => s.id),
-                  additionalCost,
-                  additionalBenefitCount,
-                  limitedUseSettlement: specs.map((s, i) => ({
-                    id: s.id,
-                    before: before[i] ?? null,
-                    reserved: plans[i].record
-                  }))
-                }
-              })
+            ? npc
+              ? await spendGCDice(
+                  npcCost,
+                  () =>
+                    run({
+                      id: foundry.utils.randomID(),
+                      bonusPoolId: "gc",
+                      count: npcCost,
+                      baseCost: cost,
+                      surcharge: npcCost - cost,
+                      die: Number(String(this.system.qualityEffects?.role?.actionDie ?? "d4").replace("d", "")),
+                      source: "gc"
+                    }),
+                  { purpose: loc`NPC ability: ${spec.name}` }
+                )
+              : await this.payActionDiceBenefitLocked(cost, run, {
+                  benefitCount,
+                  bonusPoolId,
+                  surchargeBonusPoolId,
+                  surchargeAllocations,
+                  allocations,
+                  expectedShaken,
+                  message: messages[0] ?? null,
+                  purpose: (
+                    "Class use: " +
+                    specs.map(s => s.name ?? s.id).join(" + ") +
+                    (additionalCost ? loc`; additional action-die benefits` : "")
+                  ).slice(0, 500),
+                  benefit: "classAbility",
+                  details: {
+                    abilities: specs.map(s => s.id),
+                    additionalCost,
+                    additionalBenefitCount,
+                    limitedUseSettlement: specs.map((s, i) => ({
+                      id: s.id,
+                      before: before[i] ?? null,
+                      reserved: plans[i].record
+                    }))
+                  }
+                })
             : await run(null);
           if (!callbackStarted) await refundUses();
           return result;
         } catch (error) {
           if (
-            getActionDieSettlementReview(this).needsReview &&
+            (getActionDieSettlementReview(this).needsReview ||
+              (npc && cost > 0 && gcDiceStatus().settlementReview?.needsReview)) &&
             (cost > 0 || JSON.stringify(getActionDieSettlementReview(this)) !== settlementBefore)
           ) {
             const review = {
@@ -586,7 +688,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Improved Fortune teammates` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Choose actual Pointman teammates. Their Improved Fortune combines with your own, up to +3 starting action dice. Current dice are not refilled by changing this list.`}</p>${candidates.map(actor => `<label><input type="checkbox" name="ally_${actor.id}" ${this.system.fortuneTeammateIds?.includes(actor.id) ? "checked" : ""} /> ${loc`${esc(actor.name)} (Pointman ${pointmanLevel(actor)})`}</label>`).join("")}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`These characters are teammates who provide Improved Fortune`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Choose Pointman teammates. Their Improved Fortune combines with your own, up to +3 starting action dice. Current dice are not refilled by changing this list.`}</p>${candidates.map(actor => `<label><input type="checkbox" name="ally_${actor.id}" ${this.system.fortuneTeammateIds?.includes(actor.id) ? "checked" : ""} /> ${loc`${esc(characterName(actor))} (Pointman ${pointmanLevel(actor)})`}</label>`).join("")}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`These characters are teammates who provide Improved Fortune`}</label></div>`
         });
         if (!input) return null;
         input.ids = candidates.filter(actor => input[`ally_${actor.id}`]).map(actor => actor.id);
@@ -596,7 +698,7 @@ export const ActorAbilities = Base =>
         input.ids.some(id => !candidates.some(actor => actor.id === id)) ||
         (input.ids.length && !input.teammatesConfirmed)
       )
-        return refuse(loc`Choose actual qualifying teammates and confirm their team membership.`);
+        return refuse(loc`Choose qualifying teammates and confirm their team membership.`);
       return this.update({ "system.fortuneTeammateIds": [...new Set(input.ids)] });
     }
 
@@ -669,7 +771,7 @@ export const ActorAbilities = Base =>
             guard();
             await roll.toMessage({
               speaker: ChatMessage.getSpeaker({ actor: this }),
-              flavor: loc`Eagle Eye: spent ${payment.count} action dice${payment.surcharge ? loc` (one benefit die + ${payment.surcharge} Shaken surcharge)` : ""}; result ${record.result}. Range increment +${record.rangeIncrease} ft. with any 2-handed firearm or hurled weapon for this scene (p.80).`,
+              flavor: loc`Eagle Eye: spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (one benefit die + ${payment.surcharge} Shaken surcharge)` : ""}; result ${record.result}. Range increment +${record.rangeIncrease} ft. with any 2-handed firearm or hurled weapon for this scene (p.80).`,
               flags: {
                 spycraft2: {
                   actorUuid: this.uuid,
@@ -743,7 +845,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: source.name },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} feat(s) in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`}</p>${Array.from({ length: source.count }, (_, i) => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${choices.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>${source.tree === "basicCombat" ? `<label>${loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`} <select name="choice${i}"><option value="">${loc`Choose only if required by this feat`}</option><optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup></select></label>` : ""}`).join("")}<label><input name="intelPhaseConfirmed" type="checkbox" /> ${loc`I choose these during the current mission’s Intel Phase`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} ${countNoun(source.count, loc`feat`, loc`feats`)} in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`}</p>${Array.from({ length: source.count }, (_, i) => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${choices.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>${source.tree === "basicCombat" ? `<label>${loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`} <select name="choice${i}"><option value="">${loc`Choose only if required by this feat`}</option><optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup></select></label>` : ""}`).join("")}<label><input data-sc2-required name="intelPhaseConfirmed" type="checkbox" /> ${loc`I choose these during the current mission’s Intel Phase`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -759,7 +861,7 @@ export const ActorAbilities = Base =>
           const fresh = intelTemporaryFeatSource(this.system, ability);
           if (!fresh) throw new Error(loc`This temporary-feat source changed.`);
           if (!Array.isArray(input.featIds) || input.featIds.length !== fresh.count)
-            throw new Error(loc`Choose exactly ${fresh.count} feat(s).`);
+            throw new Error(loc`Choose exactly ${fresh.count} ${countNoun(fresh.count, loc`feat`, loc`feats`)}.`);
           const feats = [];
           for (const id of input.featIds) feats.push(await pack.getDocument(id));
           const epoch = String(this.usagePeriods.mission ?? "initial"),
@@ -950,7 +1052,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Know It All` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Gain two temporary Advanced Skill feats in acquisition order until this mission ends. All prerequisites apply; level-one-only feats remain unavailable at Scientist 10+. Repeatable self-grants follow each feat’s own restrictions.`}</p>${[0, 1].map(i => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>`).join("")}<label><input name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Gain two temporary Advanced Skill feats in acquisition order until this mission ends. All prerequisites apply; level-one-only feats remain unavailable at Scientist 10+. Repeatable self-grants follow each feat’s own restrictions.`}</p>${[0, 1].map(i => `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>`).join("")}<label><input data-sc2-required name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
         input = { ...input, featIds: [input.feat0, input.feat1] };
@@ -1117,7 +1219,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Any Time, Any Place` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Terrain feat until this mission ends. All prerequisites apply. One use is earned at Guide 4 and another at Guide 8.`}</p><label>${loc`Feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Terrain feat until this mission ends. All prerequisites apply. One use is earned at Guide 4 and another at Guide 8.`}</p><label>${loc`Feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input data-sc2-required name="freeActionConfirmed" type="checkbox" /> ${loc`I spend the required free action (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
       }
@@ -1226,7 +1328,6 @@ export const ActorAbilities = Base =>
           if (incapacity) throw new Error(loc`This character cannot currently activate Mental Leap: ${incapacity}`);
           const session = String(this.usagePeriods.session ?? "initial"),
             before = foundry.utils.deepClone(this.system.mentalLeaps ?? []),
-            source = mentalLeapSource(this.system),
             record = mentalLeapRecord(
               { ...this.system, ...this.attributeRuleContext },
               { id: foundry.utils.randomID(), ability: input.ability, combat: this.mentalLeapCombatContext() }
@@ -1288,7 +1389,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`End Mental Leap` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Active benefit`} <select name="id">${active.map(r => `<option value="${esc(r.id)}" ${r.id === options.id ? "selected" : ""}>${loc`${r.ability.toUpperCase()} +${r.bonus}; ${Math.ceil(r.remainingSeconds / 6)} round(s) remain`}</option>`).join("")}</select></label><label><input name="freeActionConfirmed" type="checkbox" /> ${loc`I end this effect as a free action during my initiative (if in combat)`}</label><p>${loc`At least one active round counts, even if you end it during its activation initiative. Exhaustion follows immediately for twice the active rounds.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><label>${loc`Active benefit`} <select name="id">${active.map(r => `<option value="${esc(r.id)}" ${r.id === options.id ? "selected" : ""}>${loc`${r.ability.toUpperCase()} +${r.bonus}; ${Math.ceil(r.remainingSeconds / 6)} ${countNoun(Math.ceil(r.remainingSeconds / 6), loc`round`, loc`rounds`)} ${Math.ceil(r.remainingSeconds / 6) === 1 ? loc`remains` : loc`remain`}`}</option>`).join("")}</select></label><label><input data-sc2-required name="freeActionConfirmed" type="checkbox" /> ${loc`I end this effect as a free action during my initiative (if in combat)`}</label><p>${loc`At least one active round counts, even if you end it during its activation initiative. Exhaustion follows immediately for twice the active rounds.`}</p></div>`
         });
         if (!input) return null;
       }
@@ -1310,7 +1411,7 @@ export const ActorAbilities = Base =>
           await this.update({ "system.mentalLeaps": next });
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            content: loc`Mental Leap ended as a free action after ${ended.ended.rounds} active round(s). Exhausted for ${2 * ended.ended.rounds} rounds; the session use stays spent.`,
+            content: loc`Mental Leap ended as a free action after ${ended.ended.rounds} ${countNoun(ended.ended.rounds, loc`active round`, loc`active rounds`)}. Exhausted for ${2 * ended.ended.rounds} rounds; the session use stays spent.`,
             flags: {
               spycraft2: {
                 actorUuid: this.uuid,
@@ -1366,7 +1467,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Adrenaline Junkie — record wound loss` },
           rejectClose: false,
-          content: `<p>${loc`Record one event after the GC resolves defenses and determines final wound loss. This subtracts that wound loss and grants at most one bonus die for an eligible event, within the session limit. It does not resolve damage defenses, critical injuries or death.`}</p><label>${loc`Unique attack/fall/damage-event reference`} <input name="eventRef" required /></label><label>${loc`Final wound loss`} <input type="number" min="1" step="1" name="loss" value="1" /></label><label>${loc`Cause`} <select name="cause"><option value="attack">${loc`Attack`}</option><option value="fall">${loc`Falling damage`}</option><option value="explosion">${loc`Explosive damage`}</option><option value="other">${loc`Other wound loss`}</option></select></label><label><input type="checkbox" name="opponentAttack" /> ${loc`Attack: made by an opponent`}</label><label><input type="checkbox" name="confirmed" /> ${loc`The GC confirms this single event and final wound loss have not already been applied`}</label>`
+          content: `<p>${loc`Record one event after the GC resolves defenses and determines final wound loss. This subtracts that wound loss and grants at most one bonus die for an eligible event, within the session limit. It does not resolve damage defenses, critical injuries or death.`}</p><label>${loc`Unique attack/fall/damage-event reference`} <input name="eventRef" required /></label><label>${loc`Final wound loss`} <input type="number" min="1" step="1" name="loss" value="1" /></label><label>${loc`Cause`} <select name="cause"><option value="attack">${loc`Attack`}</option><option value="fall">${loc`Falling damage`}</option><option value="explosion">${loc`Explosive damage`}</option><option value="other">${loc`Other wound loss`}</option></select></label><label><input type="checkbox" name="opponentAttack" /> ${loc`Attack: made by an opponent`}</label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this single event and final wound loss have not already been applied`}</label>`
         });
         if (!input) return null;
         input = {
@@ -1383,7 +1484,7 @@ export const ActorAbilities = Base =>
       const key = woundEventKey(input.eventRef);
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Error(loc`Only the GC may record this wound loss.`);
-        if (input.confirmed !== true) throw new Error(loc`Confirm the actual wound-loss event.`);
+        if (input.confirmed !== true) throw new Error(loc`Confirm the wound-loss event.`);
         const existing = recordedWoundEvent(this.flags?.spycraft2?.woundEvents?.[key], {
           ...input,
           opponentAttack: input.opponentAttack ?? false,
@@ -1394,7 +1495,7 @@ export const ActorAbilities = Base =>
           return existing;
         }
         if (state() !== expected)
-          throw new Error(loc`Wounds, source, allowance or usage period changed. Review the actual event again.`);
+          throw new Error(loc`Wounds, source, allowance or usage period changed. Review the event again.`);
         const spec = adrenalineSource(this.system),
           status = resourceStatus(spec, this.system.resourceUses, this.usagePeriods),
           id = foundry.utils.randomID(),
@@ -1462,7 +1563,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Strut — next half action` },
           rejectClose: false,
-          content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><label><input type="checkbox" name="nextHalfActionConfirmed" /> ${loc`The GC confirms that my next half action after this attack was spent posturing`}</label>`
+          content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><label><input data-sc2-agreed type="checkbox" name="nextHalfActionConfirmed" /> ${loc`The GC confirms that my next half action after this attack was spent posturing`}</label>`
         });
         if (!input) return null;
       }
@@ -1507,7 +1608,7 @@ export const ActorAbilities = Base =>
             let rollback;
             if (same(present(), pool))
               try {
-                await this.update({ ["system.bonusActionDice.-=" + id]: null });
+                await this.update({ ...Object.fromEntries([deletionEntry("system.bonusActionDice." + id)]) });
               } catch (e) {
                 if (present()) rollback = e;
               }
@@ -1548,7 +1649,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Master Plan` },
           rejectClose: false,
-          content: `<p>${loc`Gain ${initial.units} bonus d${initial.die} action dice as a free action, once per mission. Unused dice expire at the end of this scene. Current Intelligence modifier ${initial.intelligenceModifier} is frozen when granted.`}</p><label><input name="freeActionConfirmed" type="checkbox" /> ${loc`The GC confirms this free action may be taken now`}</label>`
+          content: `<p>${loc`Gain ${initial.units} bonus d${initial.die} ${countNoun(initial.units, loc`action die`, loc`action dice`)} as a free action, once per mission. Unused dice expire at the end of this scene. Current Intelligence modifier ${initial.intelligenceModifier} is frozen when granted.`}</p><label><input data-sc2-agreed name="freeActionConfirmed" type="checkbox" /> ${loc`The GC confirms this free action may be taken now`}</label>`
         });
         if (!input) return null;
       }
@@ -1583,7 +1684,7 @@ export const ActorAbilities = Base =>
             await this.update({ ["system.bonusActionDice." + id]: pool });
             message = await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: loc`Master Plan: ${pool.granted} bonus d${pool.die} action dice; unused dice are lost at scene end. Free action; one mission use.`,
+              content: loc`Master Plan: ${pool.granted} bonus d${pool.die} ${countNoun(pool.granted, loc`action die`, loc`action dice`)}; unused dice are lost at scene end. Free action; one mission use.`,
               flags: {
                 spycraft2: {
                   actorUuid: this.uuid,
@@ -1613,7 +1714,7 @@ export const ActorAbilities = Base =>
                 cleanupError = new Error(loc`The granted dice changed; preserve their use for review.`);
               else
                 try {
-                  await this.update({ ["system.bonusActionDice.-=" + id]: null });
+                  await this.update({ ...Object.fromEntries([deletionEntry("system.bonusActionDice." + id)]) });
                 } catch (failure) {
                   if (this.system.bonusActionDice?.[id]) cleanupError = failure;
                 }
@@ -1660,7 +1761,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: source.name },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Summon ${this.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the following scene. This records the group; the GC supplies its NPCs and adjudicates their help. No action die is spent.`}</p><label>${loc`Current city`} <input name="city" type="text" /></label><label>${loc`City population`} <input name="population" type="number" min="10000" step="1" /></label><label><input name="quickContactConfirmed" type="checkbox" /> ${loc`A method of quick contact is available`}</label><label><input name="nonCombatConfirmed" type="checkbox" /> ${loc`The requested help is non-combat work within their skills/equipment`}</label><label><input name="gcHelpApproved" type="checkbox" /> ${loc`The GC approved this assistance`}</label>${source.kitGrade ? `<p>${loc`For required-kit skill checks while helping, these standard NPCs are assumed to possess one appropriate grade I kit.`}</p>` : ""}</div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Summon ${this.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the following scene. This records the group; the GC supplies its NPCs and adjudicates their help. No action die is spent.`}</p><label>${loc`Current city`} <input name="city" type="text" /></label><label>${loc`City population`} <input name="population" type="number" min="10000" step="1" /></label><label><input name="quickContactConfirmed" type="checkbox" /> ${loc`A method of quick contact is available`}</label><label><input name="nonCombatConfirmed" type="checkbox" /> ${loc`The requested help is non-combat work within their skills/equipment`}</label><label><input data-sc2-agreed name="gcHelpApproved" type="checkbox" /> ${loc`The GC approved this assistance`}</label>${source.kitGrade ? `<p>${loc`For required-kit skill checks while helping, these standard NPCs are assumed to possess one appropriate grade I kit.`}</p>` : ""}</div>`
         });
         if (!input) return null;
         input = { ...input, population: Number(input.population) };
@@ -1734,7 +1835,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Assistant group withdrawal` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`The entire group leaves when any one member meets a stated withdrawal condition.`}</p><label>${loc`Condition`} <select name="event"><option value="failedMorale">${loc`Failed Morale check`}</option><option value="criticalInjury">${loc`Critical injury`}</option>${police ? `<option value="vitalityLoss">${loc`Lost more than half maximum vitality (rounded down)`}</option><option value="woundLoss">${loc`Lost at least one wound point`}</option>` : `<option value="failedDamageSave">${loc`Failed Damage save`}</option>`}</select></label>${police ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>` : ""}<label><input name="confirmed" type="checkbox" /> ${loc`The GC confirmed at least one member met this condition`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`The entire group leaves when any one member meets a stated withdrawal condition.`}</p><label>${loc`Condition`} <select name="event"><option value="failedMorale">${loc`Failed Morale check`}</option><option value="criticalInjury">${loc`Critical injury`}</option>${police ? `<option value="vitalityLoss">${loc`Lost more than half maximum vitality (rounded down)`}</option><option value="woundLoss">${loc`Lost at least one wound point`}</option>` : `<option value="failedDamageSave">${loc`Failed Damage save`}</option>`}</select></label>${police ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>` : ""}<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirmed at least one member met this condition`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -1790,7 +1891,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`I Can Swim — ${CONFIG.SPYCRAFT.skills[key].name}` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Before this skill check, spend current-level points only in ${esc(CONFIG.SPYCRAFT.skills[key].name)}. Class/cross-class costs, discounts, linked ranks and rank limits apply normally. Training costs one point per rank. Allocated ranks remain purchased even if the following check is cancelled.`}</p><label>${loc`Career-level ${level} points (${pools.careerPoints} available)`} <input name="points" type="number" min="0" max="${pools.careerPoints}" step="1" value="0" /></label>${pools.training.map(p => `<label>${loc`Training ${esc(p.id)} (${p.remaining} available)`} <input name="training_${esc(p.id)}" type="number" min="0" max="${p.remaining}" step="1" value="0" /></label>`).join("")}<label><input type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the free action before this skill check (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Before this skill check, spend current-level points only in ${esc(CONFIG.SPYCRAFT.skills[key].name)}. Class/cross-class costs, discounts, linked ranks and rank limits apply normally. Training costs one point per rank. Allocated ranks remain purchased even if the following check is cancelled.`}</p><label>${loc`Career-level ${level} points (${pools.careerPoints} available)`} <input name="points" type="number" min="0" max="${pools.careerPoints}" step="1" value="0" /></label>${pools.training.map(p => `<label>${loc`Training ${esc(p.id)} (${p.remaining} available)`} <input name="training_${esc(p.id)}" type="number" min="0" max="${p.remaining}" step="1" value="0" /></label>`).join("")}<label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the free action before this skill check (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -1857,7 +1958,7 @@ export const ActorAbilities = Base =>
           guard();
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            content: loc`I Can Swim: free action before ${esc(CONFIG.SPYCRAFT.skills[key].name)}; spent ${plan.totalPoints} saved skill point(s) for ${plan.ranks} rank(s). No action die spent.`,
+            content: loc`I Can Swim: free action before ${esc(CONFIG.SPYCRAFT.skills[key].name)}; spent ${plan.totalPoints} ${countNoun(plan.totalPoints, loc`saved skill point`, loc`saved skill points`)} for ${plan.ranks} ${countNoun(plan.ranks, loc`rank`, loc`ranks`)}. No action die spent.`,
             flags: {
               spycraft2: {
                 actorUuid: this.uuid,
@@ -1904,7 +2005,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Everyday Genius` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`As a full action, gain one unpossessed non-virtual Basic Skill feat until this session ends. Uses per mission equal your number of eligible Advanced Skill feats; granted Basic Skill feats do not increase this limit.`}</p><label>${loc`Basic Skill feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input type="checkbox" name="fullActionConfirmed" /> ${loc`I spend the required full action (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`As a full action, gain one unpossessed non-virtual Basic Skill feat until this session ends. Uses per mission equal your number of eligible Advanced Skill feats; granted Basic Skill feats do not increase this limit.`}</p><label>${loc`Basic Skill feat`} <select name="featId">${feats.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label><label><input data-sc2-required type="checkbox" name="fullActionConfirmed" /> ${loc`I spend the required full action (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
       }
@@ -1991,7 +2092,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Renaissance Man` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Basic Skill feat until this mission ends. Choose a feat you do not already possess. It supplies no permanent feat slot or permanent prerequisite qualification.`}</p><label>${loc`Feat`} <select name="featId">${choices.map(i => `<option value="${esc(i._id)}">${esc(i.name)}</option>`).join("")}</select></label><label><input type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Gain one temporary Basic Skill feat until this mission ends. Choose a feat you do not already possess. It supplies no permanent feat slot or permanent prerequisite qualification.`}</p><label>${loc`Feat`} <select name="featId">${choices.map(i => `<option value="${esc(i._id)}">${esc(i.name)}</option>`).join("")}</select></label><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action`}</label></div>`
         });
         if (!input) return null;
       }
@@ -2046,6 +2147,14 @@ export const ActorAbilities = Base =>
       let input = options;
       const definition = SHARE_ABILITIES[ability];
       if (!definition) throw new Error(loc`Unknown sharing ability.`);
+      const prior = this.system.temporaryShares?.[ability];
+      if (
+        !input.featIds &&
+        prior?.id &&
+        (prior.epoch === String(this.usagePeriods.session ?? "initial") ||
+          ["pending", "needsReview"].includes(prior.state))
+      )
+        return restoreShareCard(this, ability);
       if (!input.featIds) {
         const esc = foundry.utils.escapeHTML;
         const eligible = this.items.filter(
@@ -2065,44 +2174,20 @@ export const ActorAbilities = Base =>
         <p>${loc`Choose up to ${this.system.actionDice.max} owned ${definition.tree} feats at session start. Recipients must meet the prerequisites to benefit. A GC can apply this to teammates owned by other players.`}</p>
         ${eligible.map(item => `<label><input type="checkbox" name="feat_${item.id}" /> ${esc(item.name)}</label>`).join("")}
         <h4>${loc`Teammates`}</h4>${recipients.map(actor => `<label><input type="checkbox" name="recipient_${actor.id}" /> ${esc(actor.name)}</label>`).join("")}
-        <label><input type="checkbox" name="atSessionStart" /> ${loc`This selection is being made at the start of the session`}</label>`
+        <label><input data-sc2-required type="checkbox" name="atSessionStart" /> ${loc`This selection is being made at the start of the session`}</label>`
         });
         if (!input) return null;
         input.featIds = eligible.filter(item => input[`feat_${item.id}`]).map(item => item.id);
         input.recipients = recipients.filter(actor => input[`recipient_${actor.id}`]);
       }
-      const work = async () => {
-        const epoch = String(this.usagePeriods.session ?? "initial");
-        const data = temporarySharePlan(this.system, this.items, ability, input.featIds, {
-          epoch,
-          atSessionStart: !!input.atSessionStart,
-          sourceActorUuid: this.uuid
-        });
-        const recipients = [...new Set(input.recipients ?? [])];
-        if (!recipients.length || recipients.some(actor => actor === this || actor.type !== "agent" || !actor.isOwner))
-          throw new Error(loc`Choose teammates you can update; ask the GC to apply sharing for other players.`);
-        const created = [];
-        try {
-          for (const actor of recipients) {
-            const recipientData = structuredClone(data);
-            for (const feat of recipientData) feat.system.acquiredAtLevel = Math.max(1, actor.system?.level ?? 1);
-            const docs = await actor.createEmbeddedDocuments("Item", recipientData);
-            created.push({ actor, ids: docs.map(doc => doc.id) });
-          }
-          if (String(this.usagePeriods.session ?? "initial") !== epoch)
-            throw new Error(loc`The session changed during sharing; repeat the selection.`);
-          await this.update({
-            "system.temporaryShares": {
-              ...this.system.temporaryShares,
-              [ability]: { epoch, featIds: [...input.featIds], recipients: recipients.map(actor => actor.uuid) }
-            }
-          });
-          return created;
-        } catch (error) {
-          for (const entry of created.reverse()) await entry.actor.deleteEmbeddedDocuments("Item", entry.ids);
-          throw error;
-        }
-      };
-      return queueResources([this], work);
+      return shareFeats(this, ability, input);
+    }
+
+    async reviewTemporaryShare(ability, options = {}) {
+      return recoverShare(this, ability, options, input => systemDialog.input(input));
+    }
+
+    async withdrawTemporaryShare(ability, options = {}) {
+      return withdrawShare(this, ability, options, input => systemDialog.input(input));
     }
   };

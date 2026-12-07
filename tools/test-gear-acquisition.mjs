@@ -10,7 +10,8 @@ import {
   gearAcquisitionPlan,
   acquisitionOutcome,
   reserveAllocations,
-  managedAcquisition
+  managedAcquisition,
+  reserveCaliberIncrease
 } from "../module/rules/gear-acquisition.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
@@ -227,7 +228,14 @@ globalThis.foundry = { utils: { randomID: () => String(++serial), escapeHTML: s 
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 globalThis.Roll = class {
   constructor(formula) {
-    this.total = formula.includes("1d20") ? rollTotal : 7;
+    this.formula = formula;
+    this.total = /^\d+$/.test(formula)
+      ? Number(formula)
+      : formula.includes("1d20")
+        ? rollTotal
+        : formula === "1d6"
+          ? 6
+          : 7;
     this.dice = [{ total: 1 }];
   }
   async evaluate() {
@@ -237,6 +245,7 @@ globalThis.Roll = class {
     if (postFails) throw Error("post failed");
     return {
       ...data,
+      rolls: [this],
       uuid: "ChatMessage." + serial,
       async update(patch) {
         update(this, patch);
@@ -245,7 +254,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual document workflow defers success until boosts are finished, rolls delivery only on success, and claims the exact item once", async () => {
+test("document workflow defers success until boosts are finished, rolls delivery only on success, and claims the exact item once", async () => {
   const actor = new SpycraftActor();
   await actor.allocateMissionReserves(initialize);
   const msg = await actor.rollGearAcquisition(request);
@@ -260,6 +269,10 @@ test("actual document workflow defers success until boosts are finished, rolls d
   assert.equal(result.delivery.total, 7);
   assert.equal(result.delivery.unit, "hours");
   assert.equal(msg.flags.spycraft2.resolved, true);
+  assert.equal(msg.rolls.length, 2);
+  assert.equal(msg.rolls[0].total, 20);
+  assert.equal(msg.rolls[1].formula, "2d6");
+  assert.equal(msg.flags.spycraft2.gearAttempt.settlement.deliveryEvidence.rawTotal, 7);
   const itemData = { name: request.name, type: "gear", system: { gearCategory: "R", caliber: 2 } };
   await assert.rejects(
     actor.claimGearAcquisition({ attemptId: id, itemData, delivered: false, gcConfirmed: true }),
@@ -436,7 +449,7 @@ test("starting a new mission archives the old ledger and explicitly deletes merg
   );
 });
 
-test("claiming a canonical weapon uses the actual weapons pack and retains its complete statistics", async () => {
+test("claiming a canonical weapon uses the weapons pack and retains its complete statistics", async () => {
   const actor = new SpycraftActor();
   await actor.allocateMissionReserves({ picks: { W: 1 }, caliber: 1, intelComplete: true });
   rollTotal = 20;
@@ -530,7 +543,95 @@ const withRequestBenefits = () => {
   s.missionReserves = reserveInitialization(s, [], initialize);
   return s;
 };
-test("all three Request sources enforce actual origin types, class milestone, unique copies and independent limits", () => {
+const originPick = id => ({
+  ...request,
+  pick: "",
+  requestAbility: id,
+  networkConfirmed: true,
+  originResourceConfirmed: true,
+  originResource: id === "requestPrivileged" ? "legalImmunity" : "medicalAssistance",
+  name: id === "requestPrivileged" ? "Legal immunity" : "Medical assistance"
+});
+function freeOriginSystem(id = "requestPrivileged") {
+  const s = system();
+  s.missionCaliber = 1;
+  s.actionDice.value = 0;
+  s.resourceUses = {};
+  const origin =
+    id === "requestPrivileged"
+      ? { name: "Privileged", type: "origin", system: { originType: "talent" } }
+      : { name: "Rescuer", type: "origin", system: { originType: "specialty" } };
+  s.limitedUses = requestSources(s, [origin]);
+  return s;
+}
+
+test("Privileged and Rescuer grant exactly one independent mission use, including legacy Talent names", () => {
+  const sources = requestSources({}, [
+    { name: "Priviledged", type: "origin", system: { originType: "talent" } },
+    { name: "Rescuer", type: "origin", system: { originType: "specialty" } },
+    { name: "Rescuer", type: "origin", system: { originType: "specialty" } }
+  ]);
+  assert.deepEqual(
+    sources.map(s => [s.id, s.period, s.limit, s.fixedCaliber, s.category, s.freePick]),
+    [
+      ["requestPrivileged", "mission", 1, 2, "R", true],
+      ["requestRescuer", "mission", 1, 2, "R", true]
+    ]
+  );
+  assert.equal(
+    requestSources({}, [{ name: "Privileged", type: "origin", system: { originType: "specialty" } }]).length,
+    0
+  );
+});
+
+test("free origin Resources need no reserves, ignore mission Caliber and bind the exact Caliber II option", () => {
+  for (const id of ["requestPrivileged", "requestRescuer"]) {
+    const s = freeOriginSystem(id),
+      input = originPick(id);
+    const p = gearAcquisitionPlan(s, input);
+    assert.equal(p.freePick, true);
+    assert.equal(p.pick, "");
+    assert.equal(p.caliber, 2);
+    assert.equal(p.cost, 0);
+    assert.equal(p.automatic, true);
+    assert.equal(p.record.initialized, false);
+    assert.equal(p.record.initializationSource, "originFreePick");
+    assert.equal(
+      Object.values(p.record.picks).reduce((a, b) => a + b, 0),
+      0
+    );
+    for (const patch of [
+      { caliber: 1 },
+      { caliber: 3 },
+      { category: "W" },
+      { originResource: "dossier" },
+      { originResourceConfirmed: false },
+      { networkConfirmed: false }
+    ])
+      assert.throws(() => gearAcquisitionPlan(s, { ...input, ...patch }));
+    s.missionReserves = p.record;
+    assert.throws(() => gearAcquisitionPlan(s, request), /Allocate/);
+    s.resourceUses[id] = p.abilityRecord;
+    assert.throws(() => gearAcquisitionPlan(s, input), /no uses/);
+  }
+});
+
+test("origin Resource waivers preserve every Reserve balance and pay only the normal Shaken surcharge", () => {
+  const s = freeOriginSystem();
+  s.missionReserves = reserveInitialization(s, [], { ...initialize, caliber: 1 });
+  const before = structuredClone(s.missionReserves);
+  const p = gearAcquisitionPlan(s, { ...originPick("requestPrivileged"), pick: "CHA" });
+  assert.deepEqual(p.record, before);
+  s.conditionContext = { shakenGrade: 2 };
+  assert.throws(() => gearAcquisitionPlan(s, originPick("requestPrivileged")), /Not enough action dice/);
+  const funded = gearAcquisitionPlan(s, { ...originPick("requestPrivileged"), availableFunding: 1 });
+  assert.equal(funded.baseCost, 0);
+  assert.equal(funded.cost, 1);
+  assert.equal(funded.surcharge, 1);
+  assert.deepEqual(funded.record, before);
+});
+
+test("all three Request sources enforce origin types, class milestone, unique copies and independent limits", () => {
   const items = requestOrigins(),
     specs = requestSources({ classLevels: { politico: 10 } }, [...items, ...items]);
   assert.deepEqual(
@@ -631,22 +732,121 @@ test("free rolled Request consumes one use/pick even on failure; posting failure
     /total/
   );
 });
-test("automatic Request rolls delivery, consumes one use and pick, is immediately claimable after delivery, and duplicate use is blocked", async () => {
+test("free origin acquisition posts without check RNG, settles delivery once and claims a Resource without spending a pick", async () => {
+  const oldCreate = ChatMessage.create,
+    oldEvaluate = Roll.prototype.evaluate;
+  let evaluations = 0;
+  ChatMessage.create = async data => ({
+    ...data,
+    uuid: "ChatMessage.origin" + ++serial,
+    rolls: data.rolls ?? [],
+    async update(patch) {
+      update(this, patch);
+    }
+  });
+  Roll.prototype.evaluate = async function (...args) {
+    evaluations++;
+    return oldEvaluate.apply(this, args);
+  };
+  try {
+    for (const id of ["requestPrivileged", "requestRescuer"]) {
+      const a = new SpycraftActor();
+      a.system = freeOriginSystem(id);
+      const input = originPick(id),
+        before = evaluations;
+      const m = await a.rollGearAcquisition(input),
+        attemptId = m.flags.spycraft2.gearAttempt.id;
+      assert.equal(evaluations, before);
+      assert.equal(m.rolls.length, 0);
+      assert.equal(m.flags.spycraft2.rawTotal, undefined);
+      assert.equal(m.flags.spycraft2.resolved, false);
+      assert.equal(a.system.resourceUses[id].used, 1);
+      assert.equal(a.system.actionDice.value, 0);
+      await assert.rejects(a.rollGearAcquisition(input), /no uses/);
+      const result = await a.finishCheck(m);
+      assert.equal(result.success, true);
+      assert.equal(evaluations, before + 1);
+      await a.finishCheck(m);
+      assert.equal(evaluations, before + 1);
+      const item = await a.claimGearAcquisition({
+        attemptId,
+        itemData: { name: input.name, type: "gear", system: { caliber: 2, gearCategory: "R" } },
+        delivered: true,
+        gcConfirmed: true
+      });
+      assert.equal(item.system.pick, "");
+      assert.equal(managedAcquisition(a.system, item), true);
+      assert.equal(
+        Object.values(a.system.missionReserves.spent).reduce((a, b) => a + b, 0),
+        0
+      );
+      const allocated = reserveInitialization(a.system, a.items, initialize);
+      assert.equal(allocated.picks.R, 1);
+      assert.equal(allocated.attempts[attemptId].claimedItemId, item.id);
+    }
+  } finally {
+    ChatMessage.create = oldCreate;
+    Roll.prototype.evaluate = oldEvaluate;
+  }
+});
+
+test("free origin posting refusal restores its unrolled use and does not allocate a Reserve ledger", async () => {
+  const oldCreate = ChatMessage.create,
+    oldEvaluate = Roll.prototype.evaluate;
+  let evaluations = 0;
+  ChatMessage.create = async () => {
+    throw Error("origin post failed");
+  };
+  Roll.prototype.evaluate = async function (...args) {
+    evaluations++;
+    return oldEvaluate.apply(this, args);
+  };
+  try {
+    const a = new SpycraftActor();
+    a.system = freeOriginSystem();
+    await assert.rejects(a.rollGearAcquisition(originPick("requestPrivileged")), /origin post failed/);
+    assert.equal(a.system.resourceUses.requestPrivileged, undefined);
+    assert.equal(a.system.missionReserves.initialized, false);
+    assert.deepEqual(a.system.missionReserves.attempts, {});
+    assert.equal(
+      Object.values(a.system.missionReserves.picks).reduce((a, b) => a + b, 0),
+      0
+    );
+    assert.equal(evaluations, 0);
+  } finally {
+    ChatMessage.create = oldCreate;
+    Roll.prototype.evaluate = oldEvaluate;
+  }
+});
+
+const automaticCard = (data, uuid) => ({
+  ...data,
+  uuid,
+  rolls: data.rolls ?? [],
+  async update(patch) {
+    update(this, patch);
+  }
+});
+
+test("automatic Request reserves its use and pick before delivery RNG, then settles and claims once", async () => {
   const a = new SpycraftActor();
   a.system = withRequestBenefits();
   a.system.missionReserves.caliber = 1;
   let posts = 0;
   ChatMessage.create = async data => {
     posts++;
-    return { ...data, uuid: "ChatMessage.auto" };
+    return automaticCard(data, "ChatMessage.auto");
   };
   const input = { ...request, caliber: 4, requestAbility: "requestExecutiveDecision", networkConfirmed: true };
   const m = await a.rollGearAcquisition(input),
-    id = m.flags.spycraft2.gearAttempt.id,
-    attempt = a.system.missionReserves.attempts[id];
-  assert.equal(m.flags.spycraft2.resolved, true);
+    id = m.flags.spycraft2.gearAttempt.id;
+  assert.equal(m.flags.spycraft2.resolved, false);
+  assert.equal(m.rolls.length, 0);
   assert.equal(m.flags.spycraft2.actionDiceAllowed, false);
   assert.equal(m.flags.spycraft2.rawTotal, undefined);
+  assert.equal(a.system.missionReserves.attempts[id].success, null);
+  await a.finishCheck(m);
+  const attempt = a.system.missionReserves.attempts[id];
   assert.equal(attempt.success, true);
   assert.equal(attempt.status, "succeeded");
   assert.equal(attempt.delivery.total, 7);
@@ -662,6 +862,140 @@ test("automatic Request rolls delivery, consumes one use and pick, is immediatel
   });
   assert.equal(item.system.reserveAcquisition.attemptId, id);
 });
+test("automatic delivery begins only after reservation, retains unknown RNG for GC review and ignores later loss of an already-awarded source", async () => {
+  const oldCreate = ChatMessage.create,
+    oldEvaluate = Roll.prototype.evaluate,
+    oldUser = game.user;
+  const a = new SpycraftActor();
+  a.system = withRequestBenefits();
+  const rng = [];
+  let fail = true;
+  ChatMessage.create = async data => automaticCard(data, "ChatMessage.automaticRecovery");
+  Roll.prototype.evaluate = async function (...args) {
+    if (/d\d/i.test(this.formula)) {
+      const attempt = Object.values(a.system.missionReserves.attempts)[0];
+      assert.equal(a.system.resourceUses.requestExecutiveDecision.used, 1);
+      assert.equal(a.system.missionReserves.picks.R, 0);
+      assert.equal(attempt.automaticSource.source.automatic, true);
+      rng.push(this.formula);
+      if (fail) {
+        fail = false;
+        throw Error("automatic delivery result unknown");
+      }
+    }
+    return oldEvaluate.apply(this, args);
+  };
+  try {
+    game.user = { isGM: true, id: "gc" };
+    const m = await a.rollGearAcquisition({
+      ...request,
+      requestAbility: "requestExecutiveDecision",
+      networkConfirmed: true
+    });
+    assert.deepEqual(rng, []);
+    await assert.rejects(a.finishCheck(m), /automatic delivery result unknown/);
+    assert.equal(m.flags.spycraft2.gearAttempt.settlement.stage, "rolling");
+    game.user = { isGM: false, id: "player" };
+    await assert.rejects(a.finishCheck(m), /GC review/);
+    assert.equal(rng.length, 1);
+    game.user = { isGM: true, id: "gc" };
+    a.system.limitedUses = [];
+    a.system.classLevels = {};
+    const result = await finishAcquisition(a, m, {
+      deliveryTotal: 9,
+      confirmed: true,
+      note: "Delivery total reviewed after interruption"
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.delivery.total, 9);
+    await a.finishCheck(m);
+    assert.equal(rng.length, 1);
+    assert.equal(a.system.resourceUses.requestExecutiveDecision.used, 1);
+    assert.equal(a.system.missionReserves.picks.R, 0);
+  } finally {
+    ChatMessage.create = oldCreate;
+    Roll.prototype.evaluate = oldEvaluate;
+    game.user = oldUser;
+  }
+});
+
+test("automatic Request outcomes require their frozen source, original period and grade rather than a fabricated check total", () => {
+  const s = withRequestBenefits(),
+    plan = gearAcquisitionPlan(s, { ...request, requestAbility: "requestExecutiveDecision", networkConfirmed: true });
+  const attempt = { ...plan, id: "source", epoch: "mission1", automaticSource: plan.requestBenefit };
+  assert.deepEqual(acquisitionOutcome(attempt, undefined), { success: true, status: "succeeded" });
+  for (const mutate of [
+    a => delete a.automaticSource,
+    a => (a.automaticSource.source.automatic = false),
+    a => (a.automaticSource.id = "other"),
+    a => (a.automaticSource.epoch = "old"),
+    a => (a.category = "CHA"),
+    a => (a.caliber = 6)
+  ]) {
+    const copy = structuredClone(attempt);
+    mutate(copy);
+    if (copy.category === "CHA") copy.automaticSource.source.category = "R";
+    assert.throws(() => acquisitionOutcome(copy, 100), /original automatic Request source/);
+  }
+});
+
+test("an immediately available Political Resource spends its source and pick without creating any Roll", async () => {
+  const oldCreate = ChatMessage.create,
+    oldEvaluate = Roll.prototype.evaluate;
+  ChatMessage.create = async data => automaticCard(data, "ChatMessage.immediateResource");
+  Roll.prototype.evaluate = async () => {
+    throw Error("Immediate Resource must not evaluate a Roll");
+  };
+  try {
+    const a = new SpycraftActor();
+    a.system = system();
+    a.system.activeFeatNames = ["Political Immunity"];
+    a.system.resourceUses = {};
+    a.system.actionDice.value = 3;
+    a.system.limitedUses = requestSources(a.system, []);
+    a.system.missionReserves = reserveInitialization(a.system, [], { ...initialize, caliber: 3 });
+    const input = {
+      ...request,
+      caliber: 3,
+      name: "Legal immunity (Power Rating 6)",
+      requestAbility: "requestPoliticalImmunity",
+      politicalOption: "legalImmunity",
+      politicalPowerRating: 6,
+      politicalOptionConfirmed: true,
+      networkConfirmed: true
+    };
+    const m = await a.rollGearAcquisition(input),
+      id = m.flags.spycraft2.gearAttempt.id;
+    assert.equal(m.rolls.length, 0);
+    assert.equal(m.flags.spycraft2.rawTotal, undefined);
+    assert.equal(m.flags.spycraft2.resolved, true);
+    assert.equal(a.system.missionReserves.attempts[id].delivery.total, 0);
+    assert.equal(a.system.actionDice.value, 0, "the three-die Request cost is paid even though no check is rolled");
+    await assert.rejects(
+      a.claimGearAcquisition({
+        attemptId: id,
+        itemData: { name: input.name, type: "gear", system: { gearCategory: "R", caliber: 3, powerRating: 5 } },
+        delivered: true,
+        gcConfirmed: true
+      }),
+      /Power Rating 6/
+    );
+    const item = await a.claimGearAcquisition({
+      attemptId: id,
+      itemData: { name: input.name, type: "gear", system: { gearCategory: "R", caliber: 3, powerRating: 6 } },
+      delivered: true,
+      gcConfirmed: true
+    });
+    assert.equal(item.system.pick, "R");
+    assert.equal(item.flags.spycraft2.acquisitionClaim.politicalOption, "legalImmunity");
+    assert.equal(a.system.missionReserves.picks.R, 0);
+    assert.equal(a.system.resourceUses.requestPoliticalImmunity.used, 1);
+  } finally {
+    ChatMessage.create = oldCreate;
+    Roll.prototype.evaluate = oldEvaluate;
+  }
+});
+
 test("failed automatic posting refunds the use and reserve; a failed supplementary chat-link write preserves the committed acquisition", async () => {
   const input = { ...request, requestAbility: "requestExecutiveDecision", networkConfirmed: true };
   const a = new SpycraftActor();
@@ -682,7 +1016,8 @@ test("failed automatic posting refunds the use and reserve; a failed supplementa
   const m = await a.rollGearAcquisition(input);
   assert.ok(m);
   assert.equal(a.system.resourceUses.requestExecutiveDecision.used, 1);
-  assert.equal(Object.values(a.system.missionReserves.attempts)[0].success, true);
+  assert.equal(Object.values(a.system.missionReserves.attempts)[0].success, null);
+  assert.equal(Object.values(a.system.missionReserves.attempts)[0].automaticSource.source.automatic, true);
   assert.equal(a.system.missionReserves.picks.R, 0);
 });
 
@@ -783,9 +1118,11 @@ test("Behind the Scenes records automatic success and preparation, refunds faile
   await assert.rejects(a.rollGearAcquisition(behindInput), /behind post failed/);
   assert.equal(a.system.resourceUses.requestBehindScenes, undefined);
   assert.equal(a.system.missionReserves.picks.R, 1);
-  ChatMessage.create = async data => ({ ...data, uuid: "ChatMessage.behind" });
-  const m = await a.rollGearAcquisition(behindInput),
-    attempt = a.system.missionReserves.attempts[m.flags.spycraft2.gearAttempt.id];
+  ChatMessage.create = async data => automaticCard(data, "ChatMessage.behind");
+  const m = await a.rollGearAcquisition(behindInput);
+  assert.equal(m.rolls.length, 0);
+  await a.finishCheck(m);
+  const attempt = a.system.missionReserves.attempts[m.flags.spycraft2.gearAttempt.id];
   assert.equal(attempt.success, true);
   assert.equal(attempt.preparationHours, 1);
   assert.match(m.content, /Behind the Scenes I/);
@@ -841,7 +1178,7 @@ test("Local Hero never modifies Common Item Gear checks and re-derives the count
   assert.equal(common.cost, 0);
 });
 
-test("field acquisition claims a kit from the new catalog through any actual gear category, retaining grade, size and weight", async () => {
+test("field acquisition claims a kit from the new catalog through any gear category, retaining grade, size and weight", async () => {
   const actor = new SpycraftActor();
   actor.system = system();
   actor.system.missionReserves = reserveInitialization(actor.system, [], { ...initialize, picks: { E: 1 } });
@@ -1008,7 +1345,7 @@ test("Sources replaces Career Level with effective Sleuth level, allows one-hour
   s.missionReserves.picks.R = 0;
   assert.throws(() => gearAcquisitionPlan(s, sourcesInput), /Reserve/);
 });
-test("actual Sources Request spends its session use and Reserve pick once, records its outside-Faction scope, and refunds failed posting", async () => {
+test("Sources Request spends its session use and Reserve pick once, records its outside-Faction scope, and refunds failed posting", async () => {
   const a = new SpycraftActor();
   a.system = sourcesSystem();
   postFails = true;
@@ -1232,6 +1569,111 @@ test("acquisition settlement reconciles rejected/committed chat writes without r
     assert.equal(result.delivery.total, 7);
     assert.equal(a.system.actionDice.value, 3);
     assert.equal(a.system.missionReserves.spent.R, 1);
+  }
+});
+
+test("delivery writes freeze the check before RNG and retry the same raw roll without duplicate attachments", async () => {
+  for (const failure of ["before", "after"]) {
+    const a = new SpycraftActor();
+    await a.allocateMissionReserves(initialize);
+    const m = await a.rollGearAcquisition(request),
+      original = m.update.bind(m),
+      evaluate = Roll.prototype.evaluate;
+    let deliveries = 0,
+      failed = false;
+    Roll.prototype.evaluate = async function () {
+      if (this.formula === "2d6") deliveries++;
+      return evaluate.call(this);
+    };
+    m.update = async patch => {
+      if (!failed && patch["flags.spycraft2.gearAttempt"]?.settlement?.stage === "complete") {
+        failed = true;
+        if (failure === "before") throw Error("delivery write rejected");
+        await original(patch);
+        throw Error("delivery response lost");
+      }
+      return original(patch);
+    };
+    try {
+      if (failure === "before") {
+        await assert.rejects(a.finishCheck(m), /delivery write rejected/);
+        assert.equal(m.flags.spycraft2.resolved, true);
+        assert.equal(m.flags.spycraft2.gearAttempt.settlement.stage, "rolling");
+        assert.equal(m.rolls.length, 1);
+        assert.equal(await a.boostCheck(m, { count: 1 }), null);
+      } else await a.finishCheck(m);
+      const settled = await a.finishCheck(m);
+      assert.equal(settled.delivery.total, 7);
+      assert.equal(deliveries, 1);
+      assert.equal(m.rolls.length, 2);
+      assert.equal(m.rolls[1].total, 7);
+      assert.equal(a.system.actionDice.value, 3);
+      assert.equal(a.system.missionReserves.spent.R, 1);
+    } finally {
+      Roll.prototype.evaluate = evaluate;
+    }
+  }
+});
+
+test("after client state is lost, an interrupted delivery needs GC review of its result and cannot reroll", async () => {
+  const a = new SpycraftActor();
+  await a.allocateMissionReserves(initialize);
+  const m = await a.rollGearAcquisition(request),
+    original = m.update.bind(m);
+  let failed = false;
+  m.update = async patch => {
+    if (!failed && patch["flags.spycraft2.gearAttempt"]?.settlement?.stage === "complete") {
+      failed = true;
+      throw Error("delivery write rejected");
+    }
+    return original(patch);
+  };
+  await assert.rejects(a.finishCheck(m), /delivery write rejected/);
+  const reloaded = await import(`../module/apps/gear-acquisition.mjs?delivery-client-${++serial}`);
+  const priorUser = game.user,
+    evaluate = Roll.prototype.evaluate;
+  let dice = 0;
+  Roll.prototype.evaluate = async function () {
+    if (/d/.test(this.formula)) dice++;
+    return evaluate.call(this);
+  };
+  try {
+    game.user = { ...priorUser, id: "gc", isGM: false };
+    await assert.rejects(reloaded.finishGearAcquisition(a, m), /GC review/);
+    game.user.isGM = true;
+    await assert.rejects(
+      reloaded.finishGearAcquisition(a, m, { deliveryTotal: 1, confirmed: true, note: "Checked" }),
+      /delivery total/
+    );
+    const result = await reloaded.finishGearAcquisition(a, m, {
+      deliveryTotal: 7,
+      confirmed: true,
+      note: "Original delivery total checked"
+    });
+    assert.equal(result.delivery.total, 7);
+    assert.equal(dice, 0);
+    assert.equal(m.rolls.length, 2);
+    assert.equal(m.rolls[1].formula, "7");
+    const evidence = m.flags.spycraft2.gearAttempt.settlement.deliveryEvidence;
+    assert.equal(evidence.origin, "reviewed");
+    assert.equal(evidence.reviewerId, "gc");
+    assert.equal((await a.finishCheck(m)).delivery.total, 7);
+  } finally {
+    game.user = priorUser;
+    Roll.prototype.evaluate = evaluate;
+  }
+});
+
+test("delivery receipts reject changed attached rolls instead of silently accepting their stored total", async () => {
+  for (const change of ["total", "formula", "base"]) {
+    const a = new SpycraftActor();
+    await a.allocateMissionReserves(initialize);
+    const m = await a.rollGearAcquisition(request);
+    await a.finishCheck(m);
+    if (change === "total") m.rolls[1].total++;
+    if (change === "formula") m.rolls[1].formula = "3d6";
+    if (change === "base") m.rolls[0].total++;
+    await assert.rejects(a.finishCheck(m), /delivery|original dice/);
   }
 });
 test("actor settlement errors preserve the final chat result and one frozen delivery; retry completes only the same record", async () => {
@@ -1671,7 +2113,7 @@ test("Request costs apply Shaken after ordinary, Veteran, Geek and Executive Dec
     );
   }
 });
-test("actual Shaken Request funding can combine two wallets on one payer without nested same-Actor reservations", async () => {
+test("Shaken Request funding can combine two wallets on one payer without nested same-Actor reservations", async () => {
   const a = await shakenRequester(2);
   grantRequestPool(a);
   a.system.actionDice.value = 1;
@@ -1744,7 +2186,7 @@ test("Shaken IV funders and insufficient combined budgets are rejected before re
   assert.equal(a.system.actionDice.value, 2);
   await assert.rejects(a.rollGearAcquisition({ ...request, funding: [{ actor: a, count: 2 }] }), /total/);
 });
-test("actual waived rolled Requests pay only the Shaken fee and retain a single use and pick", async () => {
+test("waived rolled Requests pay only the Shaken fee and retain a single use and pick", async () => {
   const a = reserveActor();
   a.flags = {};
   a.system = withRequestBenefits();
@@ -1769,7 +2211,7 @@ test("Executive Decision remains automatic while paying its post-waiver surcharg
   let posts = 0;
   ChatMessage.create = async data => {
     posts++;
-    return { ...data, uuid: "ChatMessage.executiveShaken" };
+    return automaticCard(data, "ChatMessage.executiveShaken");
   };
   try {
     const m = await a.rollGearAcquisition({
@@ -1777,6 +2219,8 @@ test("Executive Decision remains automatic while paying its post-waiver surcharg
       requestAbility: "requestExecutiveDecision",
       networkConfirmed: true
     });
+    assert.equal(m.rolls.length, 0);
+    await a.finishCheck(m);
     const attempt = a.system.missionReserves.attempts[m.flags.spycraft2.gearAttempt.id];
     assert.equal(posts, 1);
     assert.equal(m.flags.spycraft2.resolved, true);
@@ -1911,7 +2355,7 @@ test("the same home Gear bonus applies to Common Item and improvised checks, sta
   assert.equal(improvisedSearchPlan(s, { nonBarrenConfirmed: true, atHome: true }).bonus, 12);
   assert.equal(improvisedSearchPlan(s, { nonBarrenConfirmed: true }).bonus, 10);
 });
-test("actual Common Item checks save the home bonus and preserve ordinary Reserve and action-die costs", async () => {
+test("Common Item checks save the home bonus and preserve ordinary Reserve and action-die costs", async () => {
   const a = reserveActor();
   withStash(a.system);
   await a.allocateMissionReserves(initialize);
@@ -1928,7 +2372,7 @@ test("actual Common Item checks save the home bonus and preserve ordinary Reserv
   changed.gearCheckContext.atHome = false;
   assert.equal(rollEvidenceMatches(e, changed), false);
 });
-test("losing the home feat or changing its Gear selection count during actual RNG prevents posting and restores the reserved Common Item", async () => {
+test("losing the home feat or changing its Gear selection count during RNG prevents posting and restores the reserved Common Item", async () => {
   for (const kind of ["source", "count"]) {
     const a = reserveActor();
     withStash(a.system);
@@ -1983,7 +2427,7 @@ test("Personal Stash waives only one Common Item check per session inside home, 
   s.usagePeriods.session = "next";
   assert.equal(gearAcquisitionPlan(s, stashUse).abilityRecord.used, 1);
 });
-test("actual waived Common Item checks consume the session allowance on failure too, preserve all Reserve balances and add no Shaken fee", async () => {
+test("waived Common Item checks consume the session allowance on failure too, preserve all Reserve balances and add no Shaken fee", async () => {
   for (const grade of [0, 2, 3, 4]) {
     const a = reserveActor();
     a.system = stashSystem();
@@ -2192,7 +2636,7 @@ test("Office Gossip has one mission Request waiver per active Tradecraft selecti
     false
   );
 });
-test("Office Gossip actual Requests retain used history across source reacquisition and consume Reserve picks even on a failed final result", async () => {
+test("Office Gossip Requests retain used history across source reacquisition and consume Reserve picks even on a failed final result", async () => {
   const a = reserveActor();
   a.system = officeSystem();
   await a.allocateMissionReserves({ picks: { R: 3 }, common: 0, caliber: 2, intelComplete: true });
@@ -2291,7 +2735,7 @@ test("settled Request replay rejects newly added modern source markers without r
     assert.equal(a.items.length, 0);
   }
 });
-test("Political Clout, Favors and Immunity: once per mission, automatic, no action dice and immediately available", async () => {
+test("Political Requests enforce their exact option and Power Rating; only Clout waives action dice", async () => {
   const { IMMEDIATE_DELIVERY } = await import("../module/rules/gear-acquisition.mjs");
   const feats = ["Political Clout", "Political Favors", "Political Immunity"],
     specs = requestSources({ activeFeatNames: feats }, []);
@@ -2310,10 +2754,39 @@ test("Political Clout, Favors and Immunity: once per mission, automatic, no acti
   s.resourceUses = {};
   s.limitedUses = requestSources(s, []);
   s.missionReserves = reserveInitialization(s, [], initialize);
-  s.actionDice.value = 0;
-  const input = { ...request, requestAbility: "requestPoliticalImmunity", networkConfirmed: true };
+  const input = {
+    ...request,
+    requestAbility: "requestPoliticalImmunity",
+    networkConfirmed: true,
+    politicalOption: "legalImmunity",
+    politicalPowerRating: 6,
+    politicalOptionConfirmed: true
+  };
   const p = gearAcquisitionPlan(s, input);
-  assert.equal(p.cost, 0);
+  assert.equal(p.cost, 2);
+  assert.equal(p.politicalOption, "legalImmunity");
+  assert.equal(p.politicalPowerRating, 6);
+  for (const patch of [
+    { politicalOption: "extradition" },
+    { politicalPowerRating: 5 },
+    { politicalOptionConfirmed: false }
+  ])
+    assert.throws(() => gearAcquisitionPlan(s, { ...input, ...patch }), /exact option/);
+  assert.throws(() => gearAcquisitionPlan(s, { ...input, availableFunding: 0 }), /Not enough/);
+  assert.equal(
+    gearAcquisitionPlan(s, { ...input, requestAbility: "requestPoliticalFavors", politicalOption: "extradition" }).cost,
+    2
+  );
+  s.missionReserves.picks.S = 1;
+  const clout = gearAcquisitionPlan(s, {
+    ...input,
+    requestAbility: "requestPoliticalClout",
+    politicalOption: "invitation",
+    category: "S",
+    pick: "S",
+    availableFunding: 0
+  });
+  assert.equal(clout.cost, 0);
   assert.equal(p.automatic, true);
   assert.equal(p.delivery, IMMEDIATE_DELIVERY);
   assert.equal(p.abilityRecord.epoch, "mission1");
@@ -2321,4 +2794,57 @@ test("Political Clout, Favors and Immunity: once per mission, automatic, no acti
   s.resourceUses.requestPoliticalImmunity = { epoch: "mission1", used: 1 };
   assert.throws(() => gearAcquisitionPlan(s, input), /no uses/);
   assert.equal(DELIVERY.largeCity.formula, "3d20", "ordinary delivery is unchanged");
+});
+
+test("an Agency Site adds +4 and halves delivery for the Requests it serves (p.394)", () => {
+  const sys = system();
+  sys.missionReserves = reserveInitialization(sys, [], initialize);
+  const site = { id: "classroom", name: "Classroom", request: "Skill training requests", category: "R", bonus: 4 };
+  const plan = gearAcquisitionPlan(sys, { ...request, agencySite: site });
+  assert.equal(plan.bonus, 13);
+  assert.equal(plan.deliveryMultiplier, 0.5);
+  assert.equal(plan.agencySite, "classroom");
+  assert.throws(
+    () => gearAcquisitionPlan(sys, { ...request, agencySite: { ...site, category: "W" } }),
+    /serves Skill training requests/
+  );
+});
+test("Shoe-String Budget on a Caliber I mission loses the Reserve picks (p.408)", async () => {
+  const { setCampaignRulesSource } = await import("../module/rules/campaign-rules.mjs");
+  const sys = system();
+  sys.missionReserves = reserveInitialization(sys, [], { ...initialize, caliber: 1 });
+  setCampaignRulesSource(() => ({ gearCaliberShift: -1 }));
+  try {
+    assert.throws(() => gearAcquisitionPlan(sys, { ...request, caliber: 1 }), /Shoe-String/);
+  } finally {
+    setCampaignRulesSource(() => ({}));
+  }
+});
+
+test("reserves take the mission record's Caliber, and a GC increase raises them (p.398)", () => {
+  const sys = system();
+  assert.throws(
+    () => reserveInitialization(sys, [], { ...initialize, caliber: 3, missionCaliber: 2 }),
+    /GC set this mission at Caliber II/
+  );
+  sys.missionReserves = reserveInitialization(sys, [], { ...initialize, missionCaliber: 2 });
+  assert.equal(sys.missionReserves.caliber, 2);
+  assert.deepEqual(reserveCaliberIncrease(sys, 4), { "system.missionReserves.caliber": 4 });
+  assert.equal(reserveCaliberIncrease(sys, 2), null, "not an increase");
+  assert.equal(reserveCaliberIncrease(sys, 6), null);
+  sys.usagePeriods.mission = "next";
+  assert.equal(reserveCaliberIncrease(sys, 4), null, "an earlier mission's reserves are left alone");
+});
+test("a Historical gadget Requested one Caliber higher is claimed as the catalog item at its own Caliber (p.407)", async () => {
+  const actor = new SpycraftActor();
+  await actor.allocateMissionReserves(initialize);
+  const msg = await actor.rollGearAcquisition(request);
+  const id = msg.flags.spycraft2.gearAttempt.id;
+  await actor.finishCheck(msg);
+  // As the Request records it under Historical: the gadget's Caliber, and the item's own.
+  const attempt = actor.system.missionReserves.attempts[id];
+  Object.assign(attempt, { caliber: attempt.caliber + 1, itemCaliber: attempt.caliber, historicalGadget: true });
+  const itemData = { name: request.name, type: "gear", system: { gearCategory: "R", caliber: attempt.itemCaliber } };
+  const item = await actor.claimGearAcquisition({ attemptId: id, itemData, delivered: true, gcConfirmed: true });
+  assert.equal(item.system.caliber, attempt.itemCaliber);
 });

@@ -52,13 +52,13 @@ export async function checkNumericalAdvantage(actor) {
   const table = (side, title) =>
     `<fieldset><legend>${title}</legend><table class="sc2-numerical-roster"><thead><tr><th>${loc`Character / group`}</th><th>${loc`Physical count`}</th><th>${loc`Teammate group`}</th><th>${loc`Already counts as`}</th><th>${loc`Other counting ability`}</th></tr></thead><tbody>${candidates.map(c => `<tr data-side="${side}" data-character="${esc(c.actorUuid)}"><td>${esc(c.name)}</td><td><input name="${side}Count__${c.key}" aria-label="${esc(loc`${c.name}: physical count`)}" type="number" min="0" step="1" value="${side === "own" ? c.defaultOwn : c.defaultEnemy}" /></td><td><input name="${side}Team__${c.key}" aria-label="${esc(loc`${c.name}: teammate group`)}" value="${side === "own" && c.defaultOwn ? c.defaultTeam : ""}" /></td><td><input name="${side}Base__${c.key}" aria-label="${esc(loc`${c.name}: already counts as`)}" type="number" min="1" step="1" value="1" /></td><td><input name="${side}Source__${c.key}" aria-label="${esc(loc`${c.name}: other counting ability`)}" /></td></tr>`).join("")}</tbody></table></fieldset>`;
   const combatNote = runningCombat()
-    ? loc`Counts are suggested from the running combat, excluding defeated participants. Matching friendly or hostile token dispositions suggest your side; opposite dispositions suggest opposition. Neutral or unclear sides start at zero. Review all counts and assign actual teammate groups; token disposition does not establish teammates. Hidden participants may be unavailable to players; the GC should check the full roster.`
+    ? loc`Counts are suggested from the running combat, excluding defeated participants. Matching friendly or hostile token dispositions suggest your side; opposite dispositions suggest opposition. Neutral or unclear sides start at zero. Review all counts and assign teammate groups; token disposition does not establish teammates. Hidden participants may be unavailable to players; the GC should check the full roster.`
     : loc`No combat is running. Enter the roster manually.`;
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Check numerical advantage` },
     position: { width: 820 },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${esc(combatNote)}</p><p>${loc`Enter physically present characters, not automatic counts of the directory. A group can share one Actor. Use the same teammate-group label only for actual teammates; allies in different groups do not automatically receive Tactical Advantage. Its current feat source is read from the selected character. A zero physical count with a teammate-group label may identify a remote provider.`}</p>${table("own", loc`Your side`)}${table("enemy", loc`Opposition`)}<label><input name="rosterConfirmed" type="checkbox" /> ${loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`}</label></div>`
+    content: `<div class="spycraft2-roll-options"><p>${esc(combatNote)}</p><p>${loc`Enter physically present characters, not automatic counts of the directory. A group can share one Actor. Use the same teammate-group label only for teammates; allies in different groups do not automatically receive Tactical Advantage. Its current feat source is read from the selected character. A zero physical count with a teammate-group label may identify a remote provider.`}</p>${table("own", loc`Your side`)}${table("enemy", loc`Opposition`)}<label><input data-sc2-agreed name="rosterConfirmed" type="checkbox" /> ${loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`}</label></div>`
   });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
@@ -113,7 +113,7 @@ export async function checkNumericalAdvantage(actor) {
       window: { title: loc`Numerical advantage — result` },
       position: { width: 720 },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options">${details(plan.own, "Your side")}${details(plan.opposition, "Opposition")}<p>${loc`At least 2-to-1: ${plan.twoToOne ? "yes" : "no"}; at least 3-to-1: ${plan.threeToOne ? "yes" : "no"}. ${plan.opponentsPresent ? "" : loc`Both sides need actual opposing characters to evaluate combat thresholds.`}`}</p>${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>`
+      content: `<div class="spycraft2-roll-options">${details(plan.own, "Your side")}${details(plan.opposition, "Opposition")}<p>${loc`At least 2-to-1: ${plan.twoToOne ? "yes" : "no"}; at least 3-to-1: ${plan.threeToOne ? "yes" : "no"}. ${plan.opponentsPresent ? "" : loc`Both sides need opposing characters to evaluate combat thresholds.`}`}</p>${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>`
     });
     return plan;
   } catch (error) {

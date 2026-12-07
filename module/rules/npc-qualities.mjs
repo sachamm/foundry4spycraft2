@@ -9,7 +9,8 @@
  *
  * Summaries are our own wording. This module is pure.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { TRAINED_QUALITIES } from "./companions.mjs";
 
 const SIZES = ["Nuisance", "Fine", "Diminutive", "Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan", "Colossal"];
 const ACTION_DICE = ["d4", "d6", "d8", "d10", "d12"];
@@ -52,8 +53,20 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
   if (sluggish) note("sluggish", loc`Sluggish`, loc`Speed –${10 * sluggish} ft., never below 10 ft.`, 451);
   if (flySpeed)
     note("flight", loc`Flight`, loc`Flies at ${flySpeed} ft.; turns are limited and Maneuver uses Acrobatics.`, 447);
-  if (units("hulking")) note("hulking", loc`Hulking`, loc`Size raised ${units("hulking")} step(s).`, 448);
-  if (units("undersized")) note("undersized", loc`Undersized`, loc`Size lowered ${units("undersized")} step(s).`, 452);
+  if (units("hulking"))
+    note(
+      "hulking",
+      loc`Hulking`,
+      loc`Size raised ${units("hulking")} ${countNoun(units("hulking"), loc`step`, loc`steps`)}.`,
+      448
+    );
+  if (units("undersized"))
+    note(
+      "undersized",
+      loc`Undersized`,
+      loc`Size lowered ${units("undersized")} ${countNoun(units("undersized"), loc`step`, loc`steps`)}.`,
+      452
+    );
 
   // Damage
   const damageReduction = Math.min(8, units("damage-reduction"));
@@ -79,7 +92,13 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
       446
     );
   const toughPerScene = Math.min(5, units("tough"));
-  if (toughPerScene) note("tough", loc`Tough`, loc`Ignores ${toughPerScene} failed Damage save(s) each scene.`, 452);
+  if (toughPerScene)
+    note(
+      "tough",
+      loc`Tough`,
+      loc`Ignores ${toughPerScene} ${countNoun(toughPerScene, loc`failed Damage save`, loc`failed Damage saves`)} each scene.`,
+      452
+    );
   const unnervingDice = Math.min(3, units("unnerving"));
   if (unnervingDice)
     note(
@@ -105,6 +124,17 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note("fearless", loc`Fearless`, loc`+${4 * Math.min(5, units("fearless"))} to Resolve/Morale checks.`, 447);
   if (units("meek")) note("meek", loc`Meek`, loc`–${4 * Math.min(5, units("meek"))} to Resolve/Morale checks.`, 448);
   if (resistModifier) note("strong-minded", loc`Strong-Minded`, loc`+${resistModifier} to Resist skill checks.`, 451);
+  // An animal's training steadies it: a Morale bonus per trained quality, and more at 2 or more (p.445).
+  const trainedQualities = type === "animal" ? TRAINED_QUALITIES.filter(id => has(id)).length : 0;
+  if (trainedQualities)
+    note(
+      "trained",
+      loc`Trained`,
+      trainedQualities >= 2
+        ? loc`+${trainedQualities} to Resolve/Morale checks, error range −1 and a cap raised by twice the rider's Charisma modifier.`
+        : loc`+${trainedQualities} to Resolve/Morale checks.`,
+      445
+    );
 
   // Checks that take a modifier when the situation fits: offered on the NPC's skill check
   const skillOptions = [];
@@ -222,14 +252,14 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note(
       "mastermind",
       loc`Mastermind`,
-      loc`GC action die ${role.actionDie}. Threat ranges against this NPC shrink by 2 and a critical against it costs 2 more action dice. Saved from death for 2 dice fewer.`,
+      loc`GC action die ${role.actionDie}. Threat ranges against this NPC shrink by 2 and a critical against it costs 2 more action dice. Saved from death for 2 dice fewer. Applied to attacks that target it; by hand on skill checks.`,
       448
     );
   if (roleId === "henchman")
     note(
       "henchman",
       loc`Henchman`,
-      loc`GC action die ${role.actionDie}. Threat ranges against this NPC shrink by 1 and a critical against it costs 1 more action die. Saved from death for 1 die fewer.`,
+      loc`GC action die ${role.actionDie}. Threat ranges against this NPC shrink by 1 and a critical against it costs 1 more action die. Saved from death for 1 die fewer. Applied to attacks that target it; by hand on skill checks.`,
       447
     );
   if (roleId === "minion")
@@ -238,7 +268,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note(
       "story-critical",
       loc`Story-Critical`,
-      loc`The GC's action die for this NPC is ${units("story-critical")} type(s) larger, d12 at most.`,
+      loc`The GC's action die for this NPC is ${units("story-critical")} ${countNoun(units("story-critical"), loc`type`, loc`types`)} larger, d12 at most.`,
       451
     );
 
@@ -322,6 +352,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     unnervingDice,
     moraleModifier,
     resistModifier,
+    trainedQualities,
     skillOptions,
     senses,
     rangePenaltyReduction,
@@ -338,14 +369,24 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
 /**
  * The quality modifiers of one NPC skill check.
  * @param {object} effects   npcQualityEffects(...)
- * @param {object} check     { skillKey, checkId, chosen: ids of the situational options ticked }
- * @returns {{modifier: number, errorIncrease: number, rows: {label: string, value: number}[]}}
+ * @param {object} check     { skillKey, checkId, chosen: ids of the situational options ticked, riderCharisma }
+ * @returns {{modifier: number, errorIncrease: number, capBonus: number, rows: {label: string, value: number}[]}}
  */
-export function npcSkillQualityPlan(effects, { skillKey = "", checkId = "", chosen = [] } = {}) {
+export function npcSkillQualityPlan(effects, { skillKey = "", checkId = "", chosen = [], riderCharisma = 0 } = {}) {
   const rows = [];
-  let errorIncrease = 0;
-  if (effects.moraleModifier && skillKey === "resolve" && checkId === "morale")
+  let errorIncrease = 0,
+    capBonus = 0;
+  const morale = skillKey === "resolve" && checkId === "morale";
+  if (effects.moraleModifier && morale)
     rows.push({ label: effects.moraleModifier > 0 ? loc`Fearless` : loc`Meek`, value: effects.moraleModifier });
+  const trained = effects.trainedQualities ?? 0;
+  if (trained && morale) {
+    rows.push({ label: loc`Trained qualities`, value: trained });
+    if (trained >= 2) {
+      errorIncrease -= 1;
+      capBonus = 2 * Math.max(0, Math.trunc(Number(riderCharisma) || 0));
+    }
+  }
   if (effects.resistModifier && (RESIST_CHECKS[skillKey] ?? []).includes(checkId))
     rows.push({ label: loc`Strong-Minded`, value: effects.resistModifier });
   for (const option of effects.skillOptions) {
@@ -354,10 +395,68 @@ export function npcSkillQualityPlan(effects, { skillKey = "", checkId = "", chos
     if (option.modifier) rows.push({ label: option.label, value: option.modifier });
     if (option.errorIncrease) errorIncrease += option.errorIncrease;
   }
-  return { modifier: rows.reduce((total, row) => total + row.value, 0), errorIncrease, rows };
+  return { modifier: rows.reduce((total, row) => total + row.value, 0), errorIncrease, capBonus, rows };
+}
+
+/**
+ * A Minion squad as the book sets it out (pp.447–448): as many members as the team, twice as many under Horde, and
+ * one of them the Commander when the NPC has that quality. Null for an NPC that is not a Minion.
+ * @param {object[]} qualities  the NPC profile's quality entries
+ * @param {number} teamSize     the number of agents on the team
+ */
+export function minionSquad(qualities = [], teamSize = 0) {
+  const ids = new Set((qualities ?? []).map(entry => entry?.id));
+  if (!ids.has("minion")) return null;
+  const size = Math.max(1, Math.trunc(Number(teamSize) || 0)) * (ids.has("horde") ? 2 : 1);
+  return { size, commander: ids.has("commander") && size > 1 };
 }
 
 /** The situational options that can apply to a skill, for the NPC skill check dialog. */
 export function npcSkillOptionsFor(effects, skillKey = "") {
   return effects.skillOptions.filter(option => !option.skills || !skillKey || option.skills.includes(skillKey));
+}
+
+/**
+ * What a villain role on the target changes about criticals scored against it (pp.447-448): a narrower threat range
+ * and a dearer critical. Null for a target without such a role.
+ * @param {object|null} system  The target's prepared data.
+ */
+export function targetRoleCriticalRules(system) {
+  const role = system?.qualityEffects?.role;
+  if (!role || !(role.threatRangeReduction > 0 || role.extraDiceToActivate > 0)) return null;
+  return {
+    id: role.id,
+    label: role.id === "mastermind" ? loc`Mastermind` : loc`Henchman`,
+    threatRangeReduction: role.threatRangeReduction,
+    extraDiceToActivate: role.extraDiceToActivate
+  };
+}
+
+/** The GC's note on what a target's role does to an attack with this threat number. */
+export function targetRoleNote(role, threat) {
+  const line = loc`Target is a ${role.label}: threat range ${role.threatRangeReduction} narrower, a critical costs ${role.extraDiceToActivate} more.`;
+  return line;
+}
+
+/**
+ * A threat number with the target's role applied: the range shrinks from its low end, but a henchman's or
+ * mastermind's reduction stops at 20, so a natural 20 still threatens (p.447).
+ */
+export const threatAgainstRole = (threat, role) =>
+  threat > 0 && role?.threatRangeReduction > 0 ? Math.min(20, threat + role.threatRangeReduction) : threat;
+
+/**
+ * The threat number and role for the target an attack is resolved against, or null when nothing changes. The
+ * threat before any role is the one recorded at the roll (or worked back from the declared target's role).
+ */
+export function resolvedTargetRole(check, targetSystem) {
+  const declared = check.attackContext?.targetRole ?? null,
+    role = targetRoleCriticalRules(targetSystem);
+  if ((declared?.id ?? null) === (role?.id ?? null)) return null;
+  const base = Number.isSafeInteger(check.attackContext?.baseThreat)
+    ? check.attackContext.baseThreat
+    : declared?.threatRangeReduction > 0 && check.threat > 0
+      ? check.threat - declared.threatRangeReduction
+      : check.threat;
+  return { threat: threatAgainstRole(base, role), role };
 }

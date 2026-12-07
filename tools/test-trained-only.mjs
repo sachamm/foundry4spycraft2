@@ -11,7 +11,7 @@ test("Trained Only blocks exactly an untrained attack, not every attack or every
       assert.deepEqual(p.evidence, { version: 1, trainedOnly, trained });
     }
 });
-test("all ten original catalog TRO weapons forbid untrained attacks and allow trained attacks using the same actual quality", () => {
+test("all ten original catalog TRO weapons forbid untrained attacks and allow trained attacks using the same quality", () => {
   const rows = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).weapons.filter(w =>
     /\bTRO\b/.test(w.qualities)
   );
@@ -30,7 +30,7 @@ test("weapon names and neighboring abbreviations create no quality; repeated TRO
   assert.equal(Object.hasOwn(p, "damagePenalty"), false);
   assert.equal(Object.hasOwn(p, "timeMultiplier"), false);
 });
-test("actual training must be a strict boolean and malformed qualities require review without reading class, feat or resource assumptions", () => {
+test("training must be a strict boolean and malformed qualities require review without reading class, feat or resource assumptions", () => {
   for (const trained of [1, "true", null, {}, []])
     assert.throws(() => plan({ qualities: "TRO" }, { trained }), /Review/);
   for (const qualities of [1, true, {}, []]) assert.throws(() => plan({ qualities }, { trained: true }), /Review/);
@@ -43,7 +43,7 @@ test("actual training must be a strict boolean and malformed qualities require r
     });
   assert.equal(plan(w, { trained: true }).blocked, false);
 });
-test("replacement evidence binds quality gain/loss and actual training, refuses an invalid original attack and supports native key order", () => {
+test("replacement evidence binds quality gain/loss and training, refuses an invalid original attack and supports native key order", () => {
   const w = { qualities: "TRO" },
     c = { checkKind: "attack", trained: true },
     p = plan(w, c).evidence;

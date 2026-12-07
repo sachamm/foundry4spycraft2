@@ -5,7 +5,7 @@ import { tripAttackSkillChecks } from "../../module/rules/trip-attack.mjs";
 export { cfg, controls, prep, clock, sword };
 export const attack = tripAttackSkillChecks("acrobatics")[0];
 export const input = patch => ({
-  tripAttackOpponentName: "Actual adjacent opponent",
+  tripAttackOpponentName: "Adjacent opponent",
   tripAttackAdjacent: true,
   tripAttackSizeDifference: 0,
   tripAttackParticipantsConfirmed: true,

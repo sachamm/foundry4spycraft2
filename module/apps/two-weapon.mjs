@@ -1,10 +1,11 @@
+import { classFeatureLevels } from "../rules/class-features.mjs";
 import { completeCharacterTarget } from "./character-target.mjs";
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
 import { twoWeaponDeclarationPlan, twoWeaponFinalAttackPlan } from "../rules/two-weapon.mjs";
 import { twoWeaponStyleState } from "../rules/two-weapon-state.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 const isMap = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -27,7 +28,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Declare two-weapon combat`,
-      intro: loc`At the start of your Initiative Count, choose the full-round tradeoff. Mark the two actual one-handed weapons equipped and carried on Gear first. Each final attack is one free-action Standard Attack; tricks may apply, but adjustments and action combinations do not (p.329). Use Main to take each final attack; the GC counts attacks to determine the least-used weapon.`,
+      intro: loc`At the start of your Initiative Count, choose the full-round tradeoff. Mark the two one-handed weapons equipped and carried on Gear first. Each final attack is one free-action Standard Attack; tricks may apply, but adjustments and action combinations do not (p.329). Use Main to take each final attack; the GC counts attacks to determine the least-used weapon.`,
       fields: [
         { select: "firstWeaponId", label: loc`First weapon`, optionsHtml: raw(choices) },
         { select: "secondWeaponId", label: loc`Second weapon`, optionsHtml: raw(choices) },
@@ -40,7 +41,11 @@ export async function declareTwoWeapon(actor, options = {}) {
           ]
         },
         { check: "atStartOfInitiative", label: loc`This is the start of my Initiative Count` },
-        { check: "armedConfirmed", label: loc`The GC confirms both weapons are actually readied in separate hands` }
+        {
+          check: "armedConfirmed",
+          agreed: true,
+          label: loc`The GC confirms both weapons are actually readied in separate hands`
+        }
       ]
     });
     if (!input) return null;
@@ -100,7 +105,7 @@ export async function declareTwoWeapon(actor, options = {}) {
     try {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: loc`Two-weapon declaration: ${record.extraAttacks} final Standard Attack(s), using the least-used of the two declared weapons (choose in a tie). Attack/skill penalty −${record.penalty} until the start of own Count in round ${record.dueRound}.${state.handgunSkillWaiver ? loc` Both Guns Blazing waives the two-weapon skill penalty and the penalty on handgun attacks.` : ""} Main tracks the granted final attacks; confirm normal action requirements and least-used weapon at the table.`,
+        content: loc`Two-weapon declaration: ${record.extraAttacks} ${countNoun(record.extraAttacks, loc`final Standard Attack`, loc`final Standard Attacks`)}, using the least-used of the two declared weapons (choose in a tie). Attack/skill penalty −${record.penalty} until the start of own Count in round ${record.dueRound}.${state.handgunSkillWaiver ? loc` Both Guns Blazing waives the two-weapon skill penalty and the penalty on handgun attacks.` : ""} Main tracks the granted final attacks; confirm normal action requirements and least-used weapon at the table.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,
@@ -124,7 +129,7 @@ export async function reviewTwoWeapon(actor, options = {}) {
       JSON.stringify({
         record: actor.system.twoWeaponStyle,
         combat: expertiseCombatContext(actor),
-        triggerman: actor.system.classLevels?.triggerman,
+        triggerman: classFeatureLevels(actor.system)?.triggerman,
         declarations: actor.flags?.spycraft2?.twoWeaponDeclarations,
         reviews: actor.flags?.spycraft2?.twoWeaponReviews
       }),
@@ -133,11 +138,12 @@ export async function reviewTwoWeapon(actor, options = {}) {
   if (!Object.hasOwn(input, "confirmed")) {
     input = await formDialog({
       title: loc`Review two-weapon tradeoff`,
-      intro: loc`Review the actual remaining penalty and final attacks at the table before clearing this declaration. Clearing preserves the declared round’s use and never grants more final attacks. A new round’s legitimate choice remains separate.`,
+      intro: loc`Review the remaining penalty and final attacks at the table before clearing this declaration. Clearing preserves the declared round’s use and never grants more final attacks. A new round’s legitimate choice remains separate.`,
       fields: [
         { text: "resolution", label: loc`Resolution` },
         {
           check: "confirmed",
+          agreed: true,
           label: loc`The GC has resolved the remaining tradeoff and confirms clearing this saved record`
         }
       ]
@@ -214,6 +220,9 @@ export async function reviewTwoWeapon(actor, options = {}) {
 
 export async function takeTwoWeaponFinalAttack(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
+  const state = twoWeaponStyleState({ ...actor.system, twoWeaponCombatContext: expertiseCombatContext(actor) });
+  if (state.needsReview) throw new Error(state.reason);
+  if (state.suspended) throw new Error(state.suspensionLabel);
   if (options.disarm) throw new Error(loc`A final attack cannot combine with a Disarm action.`);
   for (const key of [
     "oneInAMillion",
@@ -245,6 +254,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         raw(standardAttackContextContent(actor)),
         {
           check: "leastUsedConfirmed",
+          agreed: true,
           label: loc`The GC confirms this is the least-used weapon and this free final attack is legal now`
         }
       ]
@@ -263,7 +273,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     weapon = actor.items.get(plan.weaponId),
     preview = actor.weaponAttack(weapon, attackOptions);
   if (preview.ranged && !Number.isFinite(attackOptions.distanceFeet))
-    throw new Error(loc`Enter the actual target distance for the final ranged attack.`);
+    throw new Error(loc`Enter the target distance for the final ranged attack.`);
   if (preview.blocked || (preview.firearm && preview.fireMode !== "single"))
     throw new Error(preview.reason || loc`A final Standard Attack requires Single-Shot mode.`);
   const signature = JSON.stringify(preview),

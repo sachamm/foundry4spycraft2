@@ -8,6 +8,7 @@ import {
   armorTypeChoice
 } from "../module/rules/armor-training.mjs";
 import { armorTotals } from "../module/rules/gear.mjs";
+import { drWithoutWornArmor } from "../module/rules/damage-application.mjs";
 import { resolveFeatChoices } from "../module/rules/feats.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
@@ -30,6 +31,25 @@ const armor = (type = "P", patch = {}) => ({
     notice: "12",
     ...patch
   }
+});
+
+test("acid removes worn-armor DR while retaining the natural/class maximum and independent protection", () => {
+  const system = {
+    damageReductionComponents: { natural: 6, class: 3, armorMelee: 8, armorOther: 8, feat: 2 },
+    armorFeatRules: { meleeWeaponDR: 2, rangedWeaponDR: 2 },
+    notTheFaceDR: 4
+  };
+  assert.equal(drWithoutWornArmor(system, "other"), 8);
+  assert.equal(drWithoutWornArmor(system, "meleeWeapon"), 12);
+  assert.equal(
+    drWithoutWornArmor(
+      { ...system, damageReductionComponents: { ...system.damageReductionComponents, class: 9 } },
+      "rangedWeapon"
+    ),
+    11
+  );
+  assert.equal(armorTotals([armor("M")]).armor.armorType, "M");
+  assert.equal(armorTotals([armor("P", { armorSlot: "helmet" })]).armor.armorType, null);
 });
 const feat = (name, choice = "") => ({ id: name, name, type: "feat", system: { choice, granted: true, bonuses: [] } }),
   basics = choice => feat("Armor Basics", choice),
@@ -231,7 +251,7 @@ test("conditional armor DR uses the correct melee/unarmed/hurled/ranged axis and
   assert.throws(() => armorTrainingDRForAttack({}, "meleeWeapon"), /components/);
   assert.throws(() => armorTrainingDRForAttack({ damageReductionComponents: components }, "unknown"), /category/);
 });
-test("the actual engine exposes worn choices and per-attack DR while keeping Base Defense and equipment source values intact", () => {
+test("the engine exposes worn choices and per-attack DR while keeping Base Defense and equipment source values intact", () => {
   const items = [armor("P"), basics("P"), mastery("M"), supremacy()],
     before = structuredClone(items),
     s = calculate(items),
@@ -258,10 +278,10 @@ test("dropping active feats or unwearing armor removes its protections without m
   assert.equal(b.system.choice, "P");
   assert.equal(m.system.choice, "M");
 });
-test("all 37 source armor entries retain base statistics while every typed body armor gets the correct training branch", () => {
+test("all 44 source armor entries retain base statistics while every typed body armor gets the correct training branch", () => {
   const catalog = JSON.parse(readFileSync(new URL("../src/data/equipment.json", import.meta.url))).armor,
     rules = training([supremacy()]);
-  assert.equal(catalog.length, 37);
+  assert.equal(catalog.length, 44);
   for (const source of catalog) {
     const item = armor(source.armorType, {
         armorSlot: source.armorSlot,
@@ -276,4 +296,29 @@ test("all 37 source armor entries retain base statistics while every typed body 
     assert.deepEqual(item, before);
     assert.equal(r.applies, source.armorSlot === "body" && ["P", "M", "F"].includes(source.armorType), source.name);
   }
+});
+
+test("Weapon Focus choices use paid or granted training and exclude Unarmed and unpaid selections", async () => {
+  const { weaponFocusOptions } = await import("../module/rules/feats.mjs");
+  const system = {
+    proficiencies: { rifle: { proficient: true }, shotgun: { proficient: true } },
+    proficiencyTotals: {
+      rifle: { proficient: false },
+      shotgun: { proficient: true },
+      handgun: { proficient: true },
+      unarmed: { proficient: true }
+    }
+  };
+  assert.deepEqual(Object.keys(weaponFocusOptions(system, cfg)), ["handgun", "shotgun"]);
+});
+
+test("pending feat choices point to the exact embedded item field", () => {
+  const feat = {
+    id: "pending-choice",
+    name: "Armor Basics",
+    type: "feat",
+    system: { tree: "basicCombat", granted: true }
+  };
+  const system = calculate([feat]);
+  assert.ok(system.todo.some(task => task.field === "item:pending-choice:system.choice"));
 });

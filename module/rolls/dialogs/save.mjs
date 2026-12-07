@@ -11,6 +11,11 @@ import { loc } from "../../i18n.mjs";
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
 const parts = [
   [10, () => `<div class="spycraft2-roll-options">`],
+  [
+    15,
+    () =>
+      `<label>${loc`Modifier the GC set for this save (0 for none)`} <input type="number" name="situationalModifier" step="1" value="0" /></label>`
+  ],
   [20, ({ stillStandingContent }) => stillStandingContent],
   [
     30,
@@ -29,9 +34,9 @@ const parts = [
   [50, ({ actor, key }) => (key === "ref" ? saveCoverContent(actor.system) : "")],
   [
     60,
-    ({ key }) =>
+    ({ key, options }) =>
       key === "ref"
-        ? `<label><input type="checkbox" name="reflexReducesDamage" /> ${loc`The source allows this Reflex save to reduce damage`}</label><label><input type="checkbox" name="flatFooted" /> ${loc`I am flat-footed against this attack or event`}</label>`
+        ? `<label><input type="checkbox" name="reflexReducesDamage"${options?.reflexReducesDamage === true ? " checked disabled" : ""} /> ${loc`The source allows this Reflex save to reduce damage`}</label><label><input type="checkbox" name="flatFooted" /> ${loc`I am flat-footed against this attack or event`}</label>`
         : ""
   ],
   [

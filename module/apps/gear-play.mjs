@@ -214,7 +214,7 @@ export async function rollGadgetSkillCheck(item, index) {
   const roll = await new Roll("1d20 + @bonus", { bonus }).evaluate();
   return roll.toMessage({
     speaker: speaker(item),
-    flavor: `<strong>${esc(item.name)}</strong> ${loc`— ${esc(mechanism.skill || loc`gadget skill check`)} (Skill check mechanism, PR ${esc(mechanism.powerRating)}): +${bonus}, no result cap. Gear tags are ignored.`}`
+    flavor: `<strong>${esc(item.name)}</strong> ${"— " + loc`${esc(mechanism.skill || loc`gadget skill check`)} (Skill check mechanism, PR ${esc(mechanism.powerRating)}): +${bonus}, no result cap. Gear tags are ignored.`}`
   });
 }
 

@@ -1,5 +1,6 @@
-import { ruleName } from "./rule-name.mjs";
-import { loc } from "../i18n.mjs";
+import { originRuleName, ruleName } from "./rule-name.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { focusName, knownFocus } from "./focus-names.mjs";
 const norm = value =>
   String(value ?? "")
     .trim()
@@ -9,35 +10,88 @@ export function proficiencyTotals(system, cfg, bonus, available) {
     hints = {},
     warnings = [];
   let used = 0;
+  // Picks beyond the earned allowance are recorded but give nothing; they are dropped in list order (pp.27–28).
+  const unpaid = [];
+  const pay = () => used++ < available;
+  for (const [key, selected] of Object.entries(system.proficiencies ?? {}))
+    if (!Object.hasOwn(cfg.proficiencies, key) && (selected?.proficient || selected?.forte))
+      warnings.push(loc`Unknown weapon proficiency ${key}: choose a listed proficiency.`);
   for (const key of Object.keys(cfg.proficiencies)) {
     const selected = system.proficiencies?.[key] ?? {};
+    for (const field of ["proficient", "forte"])
+      if (selected[field] !== undefined && typeof selected[field] !== "boolean")
+        warnings.push(loc`${cfg.proficiencies[key].label}: review the saved ${field} selection.`);
+    const selectedProficiency = selected.proficient === true,
+      selectedForte = selected.forte === true;
     const granted = bonus(`prof.${key}`) > 0;
     const forteGranted = bonus(`forte.${key}`) > 0;
-    const proficient = !!selected.proficient || granted;
-    const forte = proficient && (!!selected.forte || forteGranted);
-    if (selected.proficient && !granted) used++;
-    if (selected.forte && !forteGranted) used++;
-    if ((selected.forte || forteGranted) && !proficient)
+    const paidProficiency = selectedProficiency && !granted ? pay() : false;
+    if (selectedProficiency && !granted && !paidProficiency) unpaid.push(cfg.proficiencies[key].label);
+    const proficient = granted || paidProficiency;
+    const paidForte = selectedForte && !forteGranted && proficient ? pay() : false;
+    if (selectedForte && !forteGranted && proficient && !paidForte)
+      unpaid.push(loc`${cfg.proficiencies[key].label} forte`);
+    const forte = proficient && (forteGranted || paidForte);
+    if ((selectedForte || forteGranted) && !proficient)
       warnings.push(loc`${cfg.proficiencies[key].label}: a forte requires its weapon proficiency.`);
-    totals[key] = { proficient, forte, granted, forteGranted };
+    // What the player ticked stays ticked on the sheet, so saving it again never erases an unpaid pick.
+    const unpaidProficiency = selectedProficiency && !granted && !paidProficiency,
+      unpaidForte = selectedForte && !forteGranted && !forte;
+    totals[key] = {
+      proficient,
+      forte,
+      granted,
+      forteGranted,
+      shownProficient: proficient || unpaidProficiency,
+      shownForte: forte || unpaidForte,
+      unpaid: unpaidProficiency || unpaidForte,
+      // Each box says for itself whether it is paid: an unpaid forte does not mark a paid proficiency.
+      unpaidProficiency,
+      unpaidForte
+    };
     hints[key] = granted;
   }
+  if (unpaid.length) warnings.push(loc`Not applied until a pick is earned: ${unpaid.join(", ")}.`);
   return { totals, picks: { available, used, remaining: available - used, hints }, warnings };
 }
 
 export function focusTotals(system, items, cfg, bonus, { level, startingIntelligence, activeFeatIds = new Set() }) {
-  const aliases = cfg.tables.focusAliases ?? {};
-  const canonical = value => aliases[value] ?? value;
+  const canonical = (value, skill) => (typeof value === "string" ? focusName(skill, value, cfg) : "");
   const groups = ["cultures", "drive", "profession", "science"];
-  const totals = Object.fromEntries(
-    groups.map(key => [key, [...new Set((system.focuses?.[key] ?? []).map(canonical))]])
-  );
+  const totals = {},
+    review = {};
   const forced = Object.fromEntries(groups.map(key => [key, new Set()]));
   const warnings = [],
     pending = [],
     forteGrants = [];
+  for (const key of groups) {
+    const seen = new Set();
+    totals[key] = [];
+    review[key] = [];
+    for (const value of system.focuses?.[key] ?? []) {
+      const focus = canonical(value, key),
+        normalized = norm(focus);
+      if (!focus || focus.length > 200) {
+        warnings.push(loc`${key}: name each focus with 1–200 characters.`);
+        continue;
+      }
+      if (seen.has(normalized)) {
+        warnings.push(loc`${key}: ${focus} is listed more than once; choose distinct focuses.`);
+        continue;
+      }
+      seen.add(normalized);
+      if (!knownFocus(key, focus, cfg)) {
+        review[key].push(focus);
+        warnings.push(
+          loc`${key}: review the saved focus ${focus} on Training. It is not in the printed list and grants no benefit or pick cost.`
+        );
+        continue;
+      }
+      totals[key].push(focus);
+    }
+  }
   for (const item of items.filter(i => i.type === "origin")) {
-    const rules = cfg.tables.originFocuses?.[item.name] ?? {};
+    const rules = cfg.tables.originFocuses?.[originRuleName(item)] ?? {};
     for (const [key, values] of Object.entries(rules.fixed ?? {}))
       for (const value of values) {
         forced[key].add(value);
@@ -47,11 +101,12 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
       skill = rules.choiceSkill;
     if (skill) {
       const selected = String(item.system.originChoices?.grantedFocus ?? "").trim();
-      if (!selected) pending.push({ tab: "main", text: loc`${item.name}: choose its granted ${skill} focus on Main.` });
-      else if (rules.domain && !rules.domain.includes(canonical(selected)))
+      if (!selected)
+        pending.push({ tab: "main", text: loc`${item.name}: choose its granted ${skill} focus on the Play tab.` });
+      else if (rules.domain && !rules.domain.includes(canonical(selected, skill)))
         warnings.push(loc`${item.name}: its granted focus must come from the permitted vehicle category.`);
       else {
-        focus = canonical(selected);
+        focus = canonical(selected, skill);
         forced[skill].add(focus);
         if (!totals[skill].some(value => norm(value) === norm(focus))) totals[skill].push(focus);
       }
@@ -64,14 +119,25 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
     }
     if (rules.forte) forteGrants.push({ name: item.name, skill, focus });
   }
-  const fortes = system.skillFortes ?? [];
-  for (const row of fortes) {
-    if (
-      !groups.includes(row.skill) ||
-      !totals[row.skill].some(value => norm(value) === norm(canonical(row.focus))) ||
-      !row.forte?.trim()
-    )
+  // A forte must name an owned focus and a subdivision of it, once (p.98). Rows that don't give no bonus.
+  const seen = new Set(),
+    fortes = [];
+  for (const row of system.skillFortes ?? []) {
+    const valid =
+      groups.includes(row.skill) &&
+      totals[row.skill].some(value => norm(value) === norm(canonical(row.focus, row.skill))) &&
+      !!row.forte?.trim();
+    if (!valid) {
       warnings.push(loc`A skill forte must name an owned focus and one of its subdivisions.`);
+      continue;
+    }
+    const key = `${row.skill}|${norm(canonical(row.focus, row.skill))}|${norm(row.forte)}`;
+    if (seen.has(key)) {
+      warnings.push(loc`The ${row.forte.trim()} forte is listed twice; it counts once.`);
+      continue;
+    }
+    seen.add(key);
+    fortes.push({ ...row, focus: canonical(row.focus, row.skill) });
   }
   const picks = {};
   let genericUsed = (system.focuses?.fortes ?? []).length;
@@ -91,10 +157,15 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
           row.skill === key &&
           row.forte?.trim() &&
           grant.focus &&
-          norm(canonical(row.focus)) === norm(grant.focus)
+          norm(canonical(row.focus, row.skill)) === norm(grant.focus)
       );
       if (index >= 0) claimed.add(index);
-      else pending.push(loc`${grant.name}: choose its granted forte in ${grant.focus || "the granted focus"}.`);
+      else
+        pending.push({
+          tab: "training",
+          field: `forte:${key}:${grant.focus ?? ""}`,
+          text: loc`${grant.name}: choose its granted forte in ${grant.focus || "the granted focus"}.`
+        });
     }
     const unrestricted = Math.max(0, reservedFortes - grants.length);
     const otherEligible = fortes.filter(
@@ -102,7 +173,7 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
         !claimed.has(index) &&
         row.skill === key &&
         row.forte?.trim() &&
-        totals[key].some(value => norm(value) === norm(canonical(row.focus)))
+        totals[key].some(value => norm(value) === norm(canonical(row.focus, row.skill)))
     ).length;
     const reservedUsed = claimed.size + Math.min(unrestricted, otherEligible);
     const spent = totals[key].length + Math.max(0, selectedFortes - reservedUsed);
@@ -116,7 +187,11 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
       genericSpent: general
     };
     if (unrestricted > otherEligible)
-      pending.push(loc`${key}: choose ${unrestricted - otherEligible} granted forte(s) relating to the granted focus.`);
+      pending.push({
+        tab: "training",
+        field: `forte:${key}:`,
+        text: loc`${key}: choose ${unrestricted - otherEligible} ${countNoun(unrestricted - otherEligible, loc`granted forte`, loc`granted fortes`)} relating to the granted focus.`
+      });
   }
   const unscopedUsed = genericUsed;
   picks.generic = {
@@ -160,7 +235,7 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
     }
     if (source.used < 2)
       pending.push(
-        loc`Temporary Depth of Study (${feat.id}): choose ${2 - source.used} source-scoped focus/forte pick(s) on Training.`
+        loc`Temporary Depth of Study (${feat.id}): choose ${2 - source.used} ${countNoun(2 - source.used, loc`source-scoped focus/forte pick`, loc`source-scoped focus/forte picks`)} on Training.`
       );
   }
   picks.generic.reservedAvailable = temporaryGrants.length * 2;
@@ -173,7 +248,26 @@ export function focusTotals(system, items, cfg, bonus, { level, startingIntellig
     warnings.push(
       loc`Ordinary focus selections exceed their permanent allowance; temporary Depth of Study choices must use their source on Training. Review legacy choice provenance.`
     );
-  return { totals, forced, picks, warnings, pending, temporaryGrants, activeFortes };
+  return { totals, forced, picks, warnings, pending, temporaryGrants, activeFortes, review };
+}
+
+/** Contacts spend whole grades; incomplete or ambiguous rows stay visible for correction. */
+export function contactChoices(contacts = []) {
+  const warnings = [],
+    names = new Map();
+  let used = 0;
+  for (const [index, contact] of contacts.entries()) {
+    const name = typeof contact?.name === "string" ? contact.name.trim() : "";
+    if (!name || name.length > 200) warnings.push(loc`Contact ${index + 1}: enter a name with 1–200 characters.`);
+    else names.set(norm(name), [...(names.get(norm(name)) ?? []), index + 1]);
+    if (!Number.isSafeInteger(contact?.rank) || contact.rank < 1 || contact.rank > 4)
+      warnings.push(loc`Contact ${index + 1}: choose a whole grade from acquaintance (1) to partner (4).`);
+    else used += contact.rank;
+  }
+  for (const rows of names.values())
+    if (rows.length > 1)
+      warnings.push(loc`Contacts ${rows.join(", ")}: use distinct names so each contact can be identified.`);
+  return { used, warnings };
 }
 
 /** pp.98,171,200: temporary Depth of Study owns its two choices, never permanent selections. */
@@ -202,7 +296,6 @@ export function temporaryFocusPlan(
     ),
     fortes = ownedFortes.map(row => ({ ...row })),
     out = [];
-  const canonical = value => cfg.tables.focusAliases?.[value] ?? value;
   for (const row of choices) {
     if (
       !row ||
@@ -212,7 +305,7 @@ export function temporaryFocusPlan(
       !row.focus.trim()
     )
       throw new Error(loc`Each temporary choice needs a focus skill, a focus, and its choice type.`);
-    const focus = canonical(row.focus.trim()),
+    const focus = focusName(row.skill, row.focus, cfg),
       forte = String(row.forte ?? "").trim();
     if (row.skill !== "profession" && !cfg.focuses[row.skill]?.includes(focus))
       throw new Error(loc`Choose a focus from the skill’s printed list.`);

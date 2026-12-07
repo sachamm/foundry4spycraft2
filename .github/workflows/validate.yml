@@ -1,19 +1,21 @@
 name: Validate
-# Every check a change must pass. Pull requests and main run it directly; the release workflow calls it before it
-# packages anything, so a release can never skip a check that a pull request had to pass.
-on:
+"on":
   push:
-    branches: [main]
-  pull_request:
-  workflow_call:
+    branches:
+      - main
+  pull_request: null
+  workflow_call: null
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
           cache: npm
@@ -36,19 +38,37 @@ jobs:
           find module tools -name '*.mjs' -type f -exec node --check {} \;
           node --check spycraft2.mjs
           node -e 'JSON.parse(require("fs").readFileSync("system.json","utf8"))'
+    timeout-minutes: 25
   layout:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:layout
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: layout-test-results
           path: test-results/
+    timeout-minutes: 25
+  gate:
+    name: Repository CI
+    needs:
+      - validate
+      - layout
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All validation jobs passed
+        env:
+          VALIDATE: ${{ needs.validate.result }}
+          LAYOUT: ${{ needs.layout.result }}
+        run: test "$VALIDATE" = success && test "$LAYOUT" = success

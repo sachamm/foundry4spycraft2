@@ -1,6 +1,7 @@
 import { weaponDamageExpression } from "../rules/weapon-damage-expression.mjs";
 import { vehicleStatFields } from "./vehicle-fields.mjs";
 import { record, recordList } from "./record-field.mjs";
+import { favoredGearAccess } from "../rules/favored-gear-session.mjs";
 const { ArrayField, BooleanField, HTMLField, NumberField, SchemaField, StringField } = foundry.data.fields;
 
 const int = (initial = 0, opts = {}) =>
@@ -128,6 +129,7 @@ export class FeatData extends BaseItemData {
       acquisitionCheck: record("acquisitionCheck", { nullable: true, initial: null }),
       historicalPrerequisitesConfirmed: new BooleanField(),
       acquiredAtLevel: int(0, { min: 0, max: 20 }),
+      acquiredAtCareerZero: new BooleanField(),
       /** Granted by an origin or class (does not use a feat slot). */
       granted: new BooleanField(),
       grantSource: str(),
@@ -139,6 +141,25 @@ export class FeatData extends BaseItemData {
 }
 
 export class GearData extends BaseItemData {
+  get favoredGearUnavailableReason() {
+    const item = this.parent,
+      actor = item?.parent;
+    if (actor?.type !== "agent") return "";
+    const invalid = actor.system.favoredGear?.invalid?.[item.id];
+    if (invalid) return invalid;
+    return favoredGearAccess(
+      {
+        usagePeriods: actor.system.usagePeriods,
+        favoredGearSessions: actor.flags?.spycraft2?.favoredGearSessions,
+        favoredGearPendingSession: actor.flags?.spycraft2?.sessionDiceReset?.favoredGearPending
+          ? actor.flags.spycraft2.sessionDiceReset.session
+          : null,
+        favoredGearForfeits: actor.flags?.spycraft2?.favoredGearForfeits
+      },
+      item.uuid,
+      this
+    );
+  }
   static defineSchema() {
     return {
       ...super.defineSchema(),
@@ -150,6 +171,7 @@ export class GearData extends BaseItemData {
       /** Mission gear pick category (R/T/V/S/G/W/E/CHA) — blank for personal gear. */
       pick: str(""),
       pickCount: int(1, { min: 1 }),
+      campaignBonusOf: str(),
       possessionSource: str("", {
         choices: [
           "",
@@ -265,6 +287,8 @@ export class WeaponData extends GearData {
       grantFinesse: new BooleanField(),
       destroyed: new BooleanField(),
       destroyedByRoll: str(),
+      errorState: str(),
+      errorStateByRoll: str(),
       damage: str("1d6"),
       error: int(1, { min: 0, max: 20 }),
       threat: int(20, { min: 0, max: 20 }),
@@ -329,6 +353,8 @@ export class ArmorData extends GearData {
       /** Legacy storage name: DR against other attacks, not subdual damage. */
       damageReductionSubdual: int(0, { min: 0 }),
       resistances: str(),
+      contagionSaveBonus: int(0, { min: 0 }),
+      radiationSaveBonus: int(0, { min: 0 }),
       defensePenalty: int(0),
       armorCheck: int(0),
       speedPenalty: int(0),

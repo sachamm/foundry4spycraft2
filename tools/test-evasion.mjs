@@ -1,8 +1,9 @@
+import { savingThrowDamagePlan } from "../module/rules/defense.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { evasionPlan, evasionSaveContext, reflexDamagePlan } from "../module/rules/defense.mjs";
-import { computeAgent } from "../module/rules/engine.mjs";
+import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { checkCandidates } from "../module/rules/outcomes.mjs";
@@ -165,6 +166,67 @@ function actor(level = 19) {
   });
   return a;
 }
+
+test("a source-defined damage-reducing Reflex save survives a dialog that omits its disabled checkbox", async () => {
+  const a = actor(2);
+  input = { flatFooted: true };
+  const m = await a.rollSave("ref", { askContext: true, reflexReducesDamage: true });
+  assert.deepEqual(m.flags.spycraft2.evasionContext, context(1, true, true));
+  input = {};
+  const ordinary = await a.rollSave("ref", { askContext: true });
+  assert.equal(ordinary.flags.spycraft2.evasionContext.reflexReducesDamage, false);
+});
+
+test("saving throws retain Blockbuster policy independently of later campaign changes", async () => {
+  const settings = game.settings;
+  game.settings = { get: (_id, key) => (key === "campaign" ? { qualities: ["blockbuster"] } : {}) };
+  try {
+    const a = actor();
+    const m = await a.rollSave("fort");
+    assert.deepEqual(m.flags.spycraft2.campaignSaveContext, { version: 1, ignoreSuccessfulHalfSave: true });
+    game.settings = settings;
+    assert.equal(m.flags.spycraft2.campaignSaveContext.ignoreSuccessfulHalfSave, true);
+    assert.equal((await a.rollSave("will")).flags.spycraft2.campaignSaveContext.ignoreSuccessfulHalfSave, false);
+  } finally {
+    game.settings = settings;
+  }
+});
+
+test("the sheet's recorded-save tool accepts a Fortitude save and reports Blockbuster without health writes", async () => {
+  const { checkReflexDamage } = await import("../module/apps/reflex-damage.mjs");
+  const a = actor();
+  a.update = async () => {
+    throw Error("Damage review must not write health");
+  };
+  const m = {
+    id: "fort-save",
+    flags: {
+      spycraft2: {
+        actorUuid: a.uuid,
+        checkKind: "save",
+        checkId: "fort",
+        effectiveTotal: 20,
+        successConfirmed: true,
+        campaignSaveContext: { version: 1, ignoreSuccessfulHalfSave: true }
+      }
+    }
+  };
+  const messages = [m];
+  messages.get = id => messages.find(row => row.id === id);
+  game.messages = messages;
+  input = {
+    messageId: m.id,
+    damage: "21",
+    normalSuccessDamage: "10",
+    succeeded: "true",
+    successHalves: true,
+    confirmed: true
+  };
+  const result = await checkReflexDamage(a);
+  assert.equal(result.blockbuster, true);
+  assert.equal(result.total, 0);
+  delete game.messages;
+});
 test("Evasion III takes 10 on any real Reflex save with no d20, natural result, threat, action-die boost or random reroll", async () => {
   const a = actor(),
     m = await a.rollSave("ref", { checkMethod: "take10", reflexReducesDamage: true, flatFooted: true }),
@@ -217,7 +279,7 @@ test("direct nonrandom-save calls cannot bypass source/check-kind restrictions, 
   assert.equal(await a.rollSave("ref", { askContext: true }), null);
 });
 
-test("actual Reflex rolls add ordinary cover once to existing save modifiers, with no bonus for effects on this side or other saves", async () => {
+test("Reflex rolls add ordinary cover once to existing save modifiers, with no bonus for effects on this side or other saves", async () => {
   const a = actor(),
     cover = { personalCover: 2, sceneryCover: 1, effectBeyondCover: true },
     before = structuredClone(a.system);
@@ -287,4 +349,37 @@ test("cover save outcome evidence preserves ordinary legacy checks but rejects c
   assert.equal(rollEvidenceMatches(rollEvidence(legacy), c), false);
   assert.equal(rollEvidenceMatches(e, legacy), false);
   assert.equal(rollEvidenceMatches(rollEvidence(legacy), legacy), true);
+});
+test("Blockbuster: a player character's successful half-damage save resists all of it (p.406)", () => {
+  const half = savingThrowDamagePlan(check(0), { ...declare, damage: 17, normalSuccessDamage: 8, succeeded: true });
+  assert.equal(half.total, 8);
+  const resisted = savingThrowDamagePlan(
+    { ...check(0), campaignSaveContext: { version: 1, ignoreSuccessfulHalfSave: true } },
+    {
+      ...declare,
+      damage: 17,
+      normalSuccessDamage: 8,
+      succeeded: true,
+      successHalves: true
+    }
+  );
+  assert.deepEqual([resisted.total, resisted.blockbuster], [0, true]);
+  const failed = reflexDamagePlan(check(0), {
+    ...declare,
+    damage: 17,
+    normalSuccessDamage: 8,
+    succeeded: false,
+    blockbuster: true
+  });
+  assert.equal(failed.total, 17, "only a successful save");
+});
+test("Tense forbids Evasion III's take 10 on a Reflex save too (p.408)", async () => {
+  const { setCampaignRulesSource } = await import("../module/rules/campaign-rules.mjs");
+  setCampaignRulesSource(() => ({ noTakeTen: true }));
+  try {
+    await assert.rejects(actor().rollSave("ref", { checkMethod: "take10", reflexReducesDamage: true }), /Tense/);
+  } finally {
+    setCampaignRulesSource(null);
+  }
+  assert.notEqual(await actor().rollSave("ref", { checkMethod: "take10", reflexReducesDamage: true }), false);
 });

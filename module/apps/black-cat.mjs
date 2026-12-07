@@ -21,7 +21,7 @@ export async function applyBlackCat(actor, options = {}) {
         )
         .join(
           ""
-        )}<label><input name="sightConfirmed" type="checkbox" /> ${loc`The GC confirms every chosen opponent is in line of sight`}</label></div>`
+        )}<label><input data-sc2-agreed name="sightConfirmed" type="checkbox" /> ${loc`The GC confirms every chosen opponent is in line of sight`}</label></div>`
     });
     if (!input) return null;
     input = {

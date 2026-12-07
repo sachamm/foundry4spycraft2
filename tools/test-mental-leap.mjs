@@ -11,7 +11,7 @@ import {
   mentalLeapFatigueEvent,
   mentalLeapRecoveryPlan
 } from "../module/rules/mental-leap.mjs";
-import { computeAgent } from "../module/rules/engine.mjs";
+import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 const bare = (level = 9) => ({
     classLevels: { schemer: level },
@@ -46,6 +46,18 @@ test("all Schemer source limits and three attributes freeze starting dice and te
   assert.throws(() => record({ ...bare(), worldTime: NaN }), /clock/);
   assert.throws(() => record(bare(), "int", "one", { ...combat, turn: 0 }), /initiative/);
 });
+test("losing expert qualification blocks new Mental Leaps while an activated effect and its consequences finish normally", () => {
+  const s = bare(),
+    r = record(s);
+  const suspended = { ...s, activeClassLevels: { schemer: 0 }, mentalLeaps: [r], worldTime: 30 };
+  assert.equal(mentalLeapSource(suspended), null);
+  assert.throws(() => mentalLeapRecord(suspended, { id: "new", ability: "wis" }), /Mental Leap|Schemer|qualified/);
+  assert.equal(mentalLeapState(suspended).bonuses.int, 5);
+  assert.equal(mentalLeapState({ ...suspended, worldTime: 60 }).exhausted, true);
+  assert.equal(mentalLeapState({ ...suspended, worldTime: 179 }).exhausted, true);
+  assert.equal(mentalLeapState({ ...suspended, worldTime: 180 }).exhausted, false);
+});
+
 test("full duration expires at own initiative, then twenty exhausted rounds; combat handoff preserves completed round time and out-of-combat time advances normally", () => {
   const s = bare(),
     r = record(s, "int", "one", combat);
@@ -165,7 +177,7 @@ const defs = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.
       system: { ...feats.find(f => f.name === "I Can Swim"), tree: "advancedSkill", acquiredAtLevel: 1 }
     }
   ];
-test("full engine propagates temporary INT/DEX/WIS and exhaustion to actual derived statistics without rewriting SP/focus histories, health or dice", () => {
+test("full engine propagates temporary INT/DEX/WIS and exhaustion to derived statistics without rewriting SP/focus histories, health or dice", () => {
   const is = baseItems(),
     base = computeAgent(source(), is, cfg),
     r = record(base),
@@ -391,6 +403,7 @@ test("current temporary INT qualifies live prerequisite checks but never rewrite
   assert.equal(a.system.focusPicks.generic.available, focus);
   assert.equal(a.checkPrerequisites({ type: "ability", key: "int", min: 20 }, { classEntry: true }).ok, true);
   a.syncGrantedFeats = async () => {};
+  await a.update({ "system.xp": 1000000 });
   await a.addClassLevel(
     a.items.find(i => i.id === "schemer"),
     { promptVitality: false }

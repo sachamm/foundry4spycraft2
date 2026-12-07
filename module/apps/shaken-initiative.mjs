@@ -1,6 +1,7 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { renderOpenSheet } from "../services/refresh.mjs";
 import { worldMigrating } from "../migrations/index.mjs";
-import { primaryWriterFor } from "../writers.mjs";
+import { primaryWriterFor, writerQueue } from "../writers.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { preferredInitiativeRoll } from "./initiative-choice.mjs";
 import { uncannyDodgePlan } from "../rules/defense.mjs";
@@ -127,7 +128,13 @@ export function reconcileShakenInitiative(actor) {
         }
         if (!plan.changed) continue;
         try {
+          const before = c.initiative;
           await writePlan(c, plan, expected);
+          if (globalThis.ChatMessage?.create)
+            await ChatMessage.create({
+              speaker: ChatMessage.getSpeaker({ actor }),
+              content: `<div class="spycraft2 chat-note"><p>${loc`${foundry.utils.escapeHTML(characterName(actor))}: Shaken changes Initiative Count ${before} → ${c.initiative}.`}</p></div>`
+            }).catch(() => null);
         } catch (error) {
           const held = hold(c, loc`The Shaken Initiative Count update could not be verified: ${error.message}`);
           try {
@@ -154,7 +161,7 @@ export async function reviewShakenInitiative(actor, combatId, combatantId, optio
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review Shaken Initiative Count` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(actor.name)}: current Count ${c.initiative}. ${esc(planFor(c).reason ?? loc`Confirm its included component.`)}`}</p><p>${loc`Confirm the penalty already in this current number. The current Shaken grade determines what should remain after reconciliation. A newly entered or rolled Count is its final value, including current modifiers. Its Initiative check penalty remains −4. Choose a cause below only when applying or correcting a condition-induced Count loss.`}</p><label>${loc`Current Count includes`} <select name="includedPenalty"><option value="">${loc`Choose explicitly`}</option><option value="0">${loc`No Shaken penalty`}</option><option value="-2">${loc`The protected −2 Shaken penalty`}</option><option value="-4">${loc`The full −4 Shaken penalty`}</option></select></label><label>${loc`Cause of a missing or corrected Count loss (Uncanny Dodge IV)`} <select name="incomingSelfInflicted"><option value="">${loc`Use verified source information`}</option><option value="false">${loc`Incoming attack or effect`}</option><option value="true">${loc`My own action`}</option></select></label><label>${loc`Review note`} <input name="resolution" /></label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(characterName(actor))}: current Count ${c.initiative}. ${esc(planFor(c).reason ?? loc`Confirm its included component.`)}`}</p><p>${loc`Confirm the penalty already in this current number. The current Shaken grade determines what should remain after reconciliation. A newly entered or rolled Count is its final value, including current modifiers. Its Initiative check penalty remains −4. Choose a cause below only when applying or correcting a condition-induced Count loss.`}</p><label>${loc`Current Count includes`} <select name="includedPenalty"><option value="">${loc`Choose explicitly`}</option><option value="0">${loc`No Shaken penalty`}</option><option value="-2">${loc`The protected −2 Shaken penalty`}</option><option value="-4">${loc`The full −4 Shaken penalty`}</option></select></label><label>${loc`Cause of a missing or corrected Count loss (Uncanny Dodge IV)`} <select name="incomingSelfInflicted"><option value="">${loc`Use verified source information`}</option><option value="false">${loc`Incoming attack or effect`}</option><option value="true">${loc`My own action`}</option></select></label><label>${loc`Review note`} <input name="resolution" /></label></div>`
     });
     if (!input) return null;
   }
@@ -262,27 +269,14 @@ export const shakenCombatantClass = Base =>
     }
   };
 export function installShakenInitiativeHooks() {
-  const pending = new WeakMap();
+  const queue = writerQueue(reconcileShakenInitiative, error =>
+    ui.notifications.warn(loc`Shaken Initiative Count needs review: ${error.message}`)
+  );
   const schedule = actor => {
     if (!actor || !["agent", "npc"].includes(actor.type) || !actor.isOwner || !combatants(actor).length) return;
     if (primaryWriterFor(actor)?.id !== game.user.id) return;
     if (worldMigrating()) return;
-    const queued = pending.get(actor);
-    if (queued) {
-      queued.again = true;
-      return;
-    }
-    const state = { again: true };
-    pending.set(actor, state);
-    state.promise = Promise.resolve()
-      .then(async () => {
-        do {
-          state.again = false;
-          await reconcileShakenInitiative(actor);
-        } while (state.again);
-      })
-      .catch(error => ui.notifications.warn(loc`Shaken Initiative Count needs review: ${error.message}`))
-      .finally(() => pending.delete(actor));
+    queue(actor);
   };
   Hooks.on("preCreateCombatant", c => {
     try {

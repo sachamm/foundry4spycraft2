@@ -46,7 +46,7 @@ test("quick and slow preparation preserve the detailed skill’s separate time, 
   assert.throws(() => ambushCheckPlan(state(), "tactics", check, { ambushPreparation: "instant" }));
   assert.throws(() => ambushCheckPlan(state(), "tactics", check, { ambushRole: "observer" }));
 });
-test("Basics grants Cross-Check only for the actual Ambush leader/helper; a declaration cannot invent the feat", () => {
+test("Basics grants Cross-Check only for the Ambush leader/helper; a declaration cannot invent the feat", () => {
   for (const owned of [false, true])
     for (const ambushRole of ["", "leader", "helper"]) {
       const s = state();
@@ -81,7 +81,7 @@ test("Mastery’s quick reduction is explicit, preserves the base quick penalty 
   assert.equal(fast.timeMultiplier, 0.1);
   assert.equal(fast.error, 5);
   assert.equal(fast.ambush.baseSeconds * fast.timeMultiplier, 6);
-  assert.equal(fast.minimumTimeSeconds, 0);
+  assert.equal(fast.minimumTimeSeconds, 6);
   assert.equal(fast.ambush.requiredPreparationSeconds, 6);
   assert.equal(
     resolveSkillCheck(s, "tactics", check, { gearStatus: "available", timingReduction: "ambushMastery" }).blocked,
@@ -270,4 +270,42 @@ test("Supremacy is an explicit single-source reduction with the normal take-10 e
   assert.equal(take.ambush.requiredPreparationSeconds, 120);
   assert.equal(take.blocked, true);
   assert.match(take.blockedReason, /error range/);
+});
+
+test("a critical hit on a Henchman or Mastermind costs more, and their threat range is narrower", async () => {
+  const { targetRoleCriticalRules, threatAgainstRole } = await import("../module/rules/npc-qualities.mjs");
+  const role = targetRoleCriticalRules({
+    qualityEffects: { role: { id: "henchman", threatRangeReduction: 1, extraDiceToActivate: 1 } }
+  });
+  assert.deepEqual([role.id, role.threatRangeReduction, role.extraDiceToActivate], ["henchman", 1, 1]);
+  assert.equal(targetRoleCriticalRules({ qualityEffects: { role: { id: "minion", threatRangeReduction: 0 } } }), null);
+  assert.equal(targetRoleCriticalRules({}), null);
+  assert.equal(threatAgainstRole(20, role), 20, "the narrowing stops at 20, so a natural 20 still threatens (p.447)");
+  assert.equal(threatAgainstRole(18, role), 19);
+  assert.equal(threatAgainstRole(0, role), 0);
+  assert.equal(threatAgainstRole(19, null), 19);
+  const check = { checkKind: "attack", threatConfirmed: true, attackContext: { targetRole: role } },
+    options = { baseCost: 1, effect: "Critical hit", effectConfirmed: true, beforeDamage: true, available: 4 };
+  const plan = criticalPlan({}, check, options);
+  assert.equal(plan.cost, 2);
+  assert.match(plan.sources.join(), /Henchman target \+1/);
+  assert.equal(criticalPlan({}, { ...check, attackContext: {} }, options).cost, 1);
+});
+
+test("Resolve reads the villain role of the target actually hit (pp.447–448)", async () => {
+  const { resolvedTargetRole } = await import("../module/rules/npc-qualities.mjs");
+  const henchman = { qualityEffects: { role: { id: "henchman", threatRangeReduction: 1, extraDiceToActivate: 1 } } };
+  const declared = { id: "henchman", label: "Henchman", threatRangeReduction: 1, extraDiceToActivate: 1 };
+  assert.equal(
+    resolvedTargetRole({ threat: 20, attackContext: { targetRole: declared, baseThreat: 19 } }, henchman),
+    null
+  );
+  assert.deepEqual(resolvedTargetRole({ threat: 20, attackContext: { targetRole: declared, baseThreat: 19 } }, {}), {
+    threat: 19,
+    role: null
+  });
+  const fresh = resolvedTargetRole({ threat: 19, attackContext: {} }, henchman);
+  assert.equal(fresh.threat, 20);
+  assert.equal(fresh.role.id, "henchman");
+  assert.equal(resolvedTargetRole({ threat: 20, attackContext: { targetRole: declared } }, {}).threat, 19);
 });

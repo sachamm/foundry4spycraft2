@@ -28,7 +28,7 @@ const state = (names = ["Fencing Basics"]) => ({
     knowledge: 3
   }),
   opts = patch => ({ ...input(), gearStatus: "available", synergySkill: "none", ...patch });
-test("both actual skills apply Fencing gear once; stronger gear wins and condition reductions affect the skill bonus before hand/vision adjustments", () => {
+test("both skills apply Fencing gear once; stronger gear wins and condition reductions affect the skill bonus before hand/vision adjustments", () => {
   for (const [key, c] of [
     ["sleightOfHand", acting],
     ["notice", defending]
@@ -57,7 +57,7 @@ test("both actual skills apply Fencing gear once; stronger gear wins and conditi
   s.activeFeatNames.push("Two-Weapon Basics");
   assert.equal(resolveSkillCheck(s, "sleightOfHand", acting, opts({ oneHanded: true })).total, 7);
 });
-test("actual action tags drive light/blind/Bound behavior, untrained error and attribute selection; fabricated action metadata cannot remove tags", () => {
+test("action tags drive light/blind/Bound behavior, untrained error and attribute selection; fabricated action metadata cannot remove tags", () => {
   const s = prep(state([]), []);
   for (const [key, c, base] of [
     ["sleightOfHand", acting, "dex"],
@@ -149,7 +149,7 @@ function actor(names = ["Fencing Basics"]) {
   a.mentalLeapCombatContext = () => a.clock;
   return a;
 }
-test("actual Actor records both roles with authoritative bonus/attribute, ignores caller proofs and guards strict invalid declarations before RNG", async () => {
+test("Actor records both roles with authoritative bonus/attribute, ignores caller proofs and guards strict invalid declarations before RNG", async () => {
   hook = async () => {};
   for (const [key, id, attr] of [
     ["sleightOfHand", "feint", "dex"],
@@ -223,7 +223,7 @@ test("replacement checks validate current owned sources before RNG, preserve loc
     a.items[0].system.qualities = "FIN";
   }
 });
-test("actual dialog exposes unique Feint eligibility controls only on the two skills, and cancellation posts/spends nothing", async () => {
+test("dialog exposes unique Feint eligibility controls only on the two skills, and cancellation posts/spends nothing", async () => {
   const a = actor(),
     { feintContent } = await import("../module/apps/feint.mjs");
   for (const key of ["sleightOfHand", "notice"]) {

@@ -1,9 +1,47 @@
 import { test, expect } from "@playwright/test";
+import { startDirectedCheck, directedBenefitContent } from "../../module/apps/directed-checks.mjs";
 import { createAnalysisTaskPlan } from "../../module/rules/analysis-tasks.mjs";
 import { taskPressureUseSpec } from "../../module/rules/task-pressure.mjs";
 import { readFileSync } from "node:fs";
 import { uiModuleUrl } from "../lib/ui-test-module.mjs";
+import { reviewFireSource } from "../../module/apps/fire-sources.mjs";
+import { exposeToFire } from "../../module/apps/hazards.mjs";
 import { SPYCRAFT as cfg } from "../../module/config.mjs";
+import { ActorProgression } from "../../module/documents/actor/progression.mjs";
+import { creationPolicyRecord } from "../../module/rules/creation-policy.mjs";
+import { settleGrapple } from "../../module/apps/combat-actions.mjs";
+import { reviewTriggeredAttacks } from "../../module/apps/final-attack.mjs";
+import { selectCakewalkSkills } from "../../module/apps/cakewalk.mjs";
+import { resolveFallingDamage, recordUncontrolledFall } from "../../module/apps/falling-damage.mjs";
+import { rollEvidence } from "../../module/rules/outcomes.mjs";
+import { finishGearAcquisition } from "../../module/apps/gear-acquisition.mjs";
+import { manageCombatPersuasion } from "../../module/apps/gc/combat-persuasion.mjs";
+import {
+  settleFavoredGearSession,
+  reviewFavoredGearSession,
+  recordFavoredGearLevelChoices
+} from "../../module/apps/favored-gear-session.mjs";
+import { npcDamageSave, rollNpcSkill } from "../../module/apps/gc/npc-play.mjs";
+import {
+  reviewCrossroadsMissionXP,
+  reviewCrossroadsSession,
+  completeCrossroads
+} from "../../module/apps/crossroads-xp.mjs";
+import { ActorActionDice } from "../../module/documents/actor/action-dice.mjs";
+import { manageSceneDisposition } from "../../module/apps/scene-disposition.mjs";
+import { reviewSkillPurchasePolicy } from "../../module/apps/skill-purchase-policy.mjs";
+import { boostNpcDefense, recoverNpcDefense } from "../../module/apps/gc/npc-defense.mjs";
+import { reviewNpcHitDefense } from "../../module/apps/gc/post-hit-defense.mjs";
+import { declareSkillDC, recoverDeclaredDC, reviewDeclaredDCClaim } from "../../module/apps/gc/declared-skill-dc.mjs";
+import { reviewLegacyGCRefund } from "../../module/apps/undo.mjs";
+import { recoverShare, withdrawShare } from "../../module/documents/actor/shared-feats.mjs";
+import { reviewDamageHitDialog, reviewTargetDamageDialog } from "../../module/apps/damage-application.mjs";
+import { reviewCountDialog } from "../../module/apps/dueling.mjs";
+import {
+  beginNpcHitDefense,
+  addNpcHitDefenseDie,
+  npcHitDefenseOutcome
+} from "../../module/rules/gc/post-hit-defense.mjs";
 // Capture the actual skill dialog content. Rendering/geometry is exercised by Chromium below.
 globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
@@ -137,6 +175,1093 @@ const recoveryContent = content;
 content = ordinaryContent;
 
 const css = readFileSync(new URL("../../styles/spycraft2.css", import.meta.url), "utf8");
+test("directed teaching and the observer's Brain Trust choice remain readable and keyboard reachable", async ({
+  page
+}) => {
+  const prior = content,
+    oldGame = globalThis.game,
+    oldResolver = globalThis.fromUuid,
+    oldRandomId = globalThis.foundry.utils.randomID;
+  try {
+    const actor = {
+      uuid: "Actor.tutor",
+      type: "agent",
+      isOwner: true,
+      system: { skillTotals: { analysis: { ranks: 8 } } }
+    };
+    globalThis.game = { user: { isGM: true } };
+    globalThis.foundry.utils.randomID = () => "layout-lesson";
+    globalThis.fromUuid = async () => actor;
+    {
+      await startDirectedCheck({ tutorUuid: actor.uuid });
+      await render(page, 720);
+      await page.getByRole("combobox", { name: "Teaching check", exact: true }).selectOption("analysis:authenticate");
+      await page.getByLabel("Exact task being taught", { exact: true }).fill("Authenticate this document format");
+      await page.getByLabel("Teaching takes ten times the ordinary check time", { exact: true }).check();
+      await expect(page.getByText(/GC rolls in secret/)).toBeVisible();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const button = await page.locator("#confirm").boundingBox();
+      expect(button.y + button.height).toBeLessThanOrEqual(720);
+    }
+    const grant = {
+      version: 1,
+      id: "lesson",
+      kind: "replacement",
+      value: 13,
+      skillKey: "analysis",
+      task: "Authenticate this document format",
+      completedAt: 0,
+      expiresAt: 480,
+      scene: "a",
+      sceneSequence: 1,
+      expiresAtSceneSequence: 2,
+      usedBy: null
+    };
+    const html = directedBenefitContent(
+      {
+        flags: { spycraft2: { directedBenefits: { lesson: grant } } },
+        system: { worldTime: 10, usagePeriods: { scene: "a", sceneSequence: 1 } }
+      },
+      "analysis"
+    );
+    await render(page, 720, html);
+    await page.getByRole("combobox", { name: "Teaching result", exact: true }).selectOption("lesson");
+    await page.getByLabel("Use the tutor’s skill bonus (Brain Trust)", { exact: true }).check();
+    await page.getByLabel("This is the identical task, check and focus that was taught", { exact: true }).check();
+    await expect(page.getByText("Leave clear for the ordinary +2 synergy.", { exact: true })).toBeVisible();
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+    globalThis.fromUuid = oldResolver;
+    if (oldRandomId) globalThis.foundry.utils.randomID = oldRandomId;
+    else delete globalThis.foundry.utils.randomID;
+  }
+});
+test("the advancement review separates original history from a GC grant and remains usable at 720px", async ({
+  page
+}) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { isGM: true }, settings: { get: () => ({ mission: "review-mission" }) } };
+    const C = ActorProgression(class {});
+    const a = Object.assign(new C(), {
+      type: "agent",
+      uuid: "Actor.advancement-layout",
+      isOwner: true,
+      flags: {},
+      system: { progression: Array(5).fill({}) }
+    });
+    await a.reviewAdvancement();
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("combobox", { name: "Review type", exact: true }).selectOption("grant");
+    await page.getByLabel("Approved career level ceiling", { exact: true }).fill("7");
+    await page.getByLabel("Source or ruling note", { exact: true }).fill("GC-approved starting level");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+test("extra-attack claim recovery shows readable choices and keeps its GC confirmation reachable at 720px", async ({
+  page
+}) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { isGM: true } };
+    await reviewTriggeredAttacks({
+      isOwner: true,
+      flags: {
+        spycraft2: {
+          triggeredAttacks: {
+            claim: { source: "cleaveBasics", round: 3, state: "reserved" }
+          }
+        }
+      }
+    });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.getByRole("combobox", { name: "Extra attack", exact: true })).toContainText(
+      "Cleave — round 3 (Needs review)"
+    );
+    await page.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("unused");
+    await page.getByLabel("Review note", { exact: true }).fill("No attack rolled; checked with the player");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+for (const stage of ["boost", "rolling", "reserved", "postHit"])
+  test(`NPC Defense ${stage} controls remain reachable at720px`, async ({ page }) => {
+    const prior = content,
+      oldGame = globalThis.game;
+    try {
+      const actor = {
+        uuid: "Actor.npc-defense-layout",
+        name: "NPC Defense",
+        type: "npc",
+        isOwner: true,
+        system: { defenseBoost: null }
+      };
+      globalThis.game = {
+        user: { id: "gc", isGM: true },
+        combats: [{ id: "combat", name: "Combat", started: true, round: 1, combatants: [{ actor }] }]
+      };
+      if (stage === "boost") await boostNpcDefense(actor);
+      else
+        await recoverNpcDefense(
+          actor,
+          {
+            flags: {
+              spycraft2: {
+                gcDefenseDelivery: {
+                  state: stage === "postHit" ? "rolling" : stage,
+                  kind: stage === "postHit" ? "postHit" : undefined,
+                  actorUuid: actor.uuid,
+                  rolls: [4]
+                }
+              }
+            }
+          },
+          {},
+          stage === "postHit" ? { kind: "postHit" } : {}
+        );
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      if (stage === "boost") {
+        await page.getByRole("combobox", { name: "Combat", exact: true }).selectOption("combat");
+        await page.locator('[name="atStartOfRound"]').check();
+      } else {
+        if (["rolling", "postHit"].includes(stage))
+          await page.getByLabel("Die results (comma separated)", { exact: true }).fill("4, 2");
+        await page.getByLabel("GC review note", { exact: true }).fill("Source reviewed");
+        await page.locator('[name="confirmed"]').check();
+      }
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+    }
+  });
+
+for (const stage of ["review", "undo"])
+  test(`shared-feat ${stage} controls remain reachable at720px`, async ({ page }) => {
+    const prior = content,
+      oldGame = globalThis.game,
+      oldFromUuid = globalThis.fromUuid;
+    try {
+      const uuid = "Actor.shared-source",
+        claim = {
+          version: 1,
+          id: "grant",
+          ability: "professor",
+          sourceActorUuid: uuid,
+          epoch: "session",
+          state: "needsReview",
+          featIds: ["feat"],
+          recipients: ["Actor.shared-target"],
+          delivered: [],
+          grants: [
+            {
+              name: "Scholar",
+              type: "feat",
+              system: {
+                featKind: "temporary",
+                granted: true,
+                temporaryGrant: {
+                  grantId: "grant",
+                  sourceActorUuid: uuid,
+                  sourceFeatId: "feat",
+                  epoch: "session",
+                  ability: "professor"
+                }
+              }
+            }
+          ]
+        },
+        actor = {
+          uuid,
+          isOwner: true,
+          usagePeriods: { session: "session" },
+          system: { temporaryShares: { professor: claim } }
+        };
+      globalThis.game = { user: { id: "gc", isGM: true } };
+      globalThis.fromUuid = async () => ({ uuid: "Actor.shared-target", type: "agent", isOwner: true });
+      const ask = options => foundry.applications.api.DialogV2.input(options);
+      if (stage === "review") await recoverShare(actor, "professor", {}, ask);
+      else await withdrawShare(actor, "professor", {}, ask);
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      if (stage === "review") {
+        await page.getByRole("combobox", { name: "Recovery", exact: true }).selectOption("finish");
+        await page.getByLabel("GC review note", { exact: true }).fill("Recipient grants reviewed");
+      }
+      await page.locator('[name="confirmed"]').check();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+      globalThis.fromUuid = oldFromUuid;
+    }
+  });
+
+test("legacy GC refund review keeps its session choice and final control reachable at720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => ({ session: "session" }) } };
+    await reviewLegacyGCRefund({ flags: { spycraft2: { undo: { done: true, gcDice: 2 } } } });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("combobox", { name: "Original payment", exact: true }).selectOption("current");
+    await page.getByLabel("GC review note", { exact: true }).fill("Original payment and session checked");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+for (const stage of ["declare", "recover", "claim"])
+  test(`declared DC ${stage} controls remain reachable at720px`, async ({ page }) => {
+    const prior = content,
+      oldGame = globalThis.game;
+    try {
+      const actor = {
+          uuid: "Actor.dc-layout",
+          name: "Declared DC character",
+          type: "agent",
+          isOwner: true,
+          flags: { spycraft2: { declaredDCs: { dc: { state: "needsReview", claimId: "claim" } } } }
+        },
+        source = {
+          uuid: "ChatMessage.dc",
+          flags: { spycraft2: { declaredDC: { id: "dc", actorUuid: actor.uuid, state: "rolling", dice: [[12, 4]] } } }
+        };
+      globalThis.game = { user: { id: "gc", isGM: true }, actors: [actor], settings: { get: () => false } };
+      if (stage === "declare") await declareSkillDC();
+      if (stage === "recover") await recoverDeclaredDC(actor, source);
+      if (stage === "claim") await reviewDeclaredDCClaim(actor, source);
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      if (stage === "declare") {
+        await page.getByRole("combobox", { name: "Character", exact: true }).selectOption(actor.uuid);
+        await page.getByLabel("Source DC before campaign modifiers", { exact: true }).fill("20");
+      } else {
+        await page.getByLabel("GC review note", { exact: true }).fill("Native result reviewed");
+        await page.locator('[name="confirmed"]').check();
+      }
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+    }
+  });
+
+for (const stage of ["hit", "miss", "finalizing"])
+  test(`post-hit NPC Defense ${stage} decision remains reachable at720px`, async ({ page }) => {
+    const prior = content,
+      oldGame = globalThis.game,
+      oldFromUuid = globalThis.fromUuid;
+    try {
+      const npc = { uuid: "Actor.npc", name: "NPC decision", type: "npc", isOwner: true },
+        attacker = { uuid: "Actor.attacker", isOwner: true },
+        check = { actorUuid: attacker.uuid, checkKind: "attack", rawTotal: 18, effectiveTotal: 18, attackContext: {} },
+        original = {
+          targetUuid: npc.uuid,
+          targetName: npc.name,
+          defense: 15,
+          total: 18,
+          hit: true,
+          hits: 1,
+          margin: 3
+        };
+      let review = beginNpcHitDefense(check, original, {
+        id: "review",
+        attackerUuid: attacker.uuid,
+        targetUuid: npc.uuid,
+        session: "session",
+        scene: "scene"
+      });
+      if (stage === "miss")
+        review = addNpcHitDefenseDie(review, check, {
+          id: "die",
+          sourceUuid: "ChatMessage.die",
+          die: 6,
+          rolls: [4],
+          total: 4
+        });
+      if (stage === "finalizing")
+        review = { ...review, state: "finalizing", final: npcHitDefenseOutcome(review, check) };
+      const attack = { uuid: "ChatMessage.attack", flags: { spycraft2: { ...check, npcDefensePending: review } } };
+      globalThis.fromUuid = async uuid => [npc, attacker, attack].find(doc => doc.uuid === uuid);
+      globalThis.game = {
+        user: { id: "gc", isGM: true },
+        messages: [attack],
+        settings: {
+          get: (_scope, key) =>
+            ({
+              usagePeriods: { session: "session", scene: "scene" },
+              sceneState: { scene: "scene", dramatic: true },
+              gcActionDice: { session: "session", value: 5 }
+            })[key]
+        }
+      };
+      await reviewNpcHitDefense(attack);
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await expect(page.getByRole("combobox", { name: "Decision", exact: true })).toBeVisible();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+      globalThis.fromUuid = oldFromUuid;
+    }
+  });
+
+test("purchase-time skill policy review keeps the historical choice and final controls reachable at720px", async ({
+  page
+}) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { id: "gc", isGM: true } };
+    const progression = Array.from({ length: 20 }, () => ({ classId: "soldier", skills: {} }));
+    await reviewSkillPurchasePolicy({
+      uuid: "Actor.skill-history",
+      name: "Skill history",
+      type: "agent",
+      isOwner: true,
+      system: { campaignEffects: { allSkillsClass: 1 } },
+      toObject: () => ({ system: { progression } })
+    });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("combobox", { name: "Career level", exact: true }).selectOption("20");
+    await page
+      .getByRole("combobox", { name: "Rules at that level's skill purchase", exact: true })
+      .selectOption("normal");
+    await page.getByLabel("Source or review note", { exact: true }).fill("Original normal-cost season");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("scene disposition source and expiry controls remain reachable at720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game,
+    oldRandom = foundry.utils.randomID;
+  try {
+    foundry.utils.randomID = () => "layout-scene-effect";
+    globalThis.game = {
+      user: { id: "gc", isGM: true },
+      time: { worldTime: 0 },
+      settings: { get: () => ({ scene: "s1" }) },
+      actors: [{ uuid: "Actor.acting", name: "Acting character", type: "agent" }]
+    };
+    await manageSceneDisposition({
+      uuid: "Actor.target",
+      name: "PC target",
+      type: "agent",
+      isOwner: true,
+      system: {},
+      flags: {}
+    });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByLabel("Source check, ability or rule", { exact: true }).fill("Successful Influence");
+    await page.getByLabel("Source occurrence (check link or unique use)", { exact: true }).fill("ChatMessage.source");
+    await page.getByLabel("Seconds remaining before the source ends (blank for scene end)", { exact: true }).fill("30");
+    await expect(page.locator('option[value="end"]')).toBeDisabled();
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+    foundry.utils.randomID = oldRandom;
+  }
+});
+
+test("disposition target selection and confirmation remain reachable at720px", async ({ page }) => {
+  const prior = content,
+    oldGame = game;
+  try {
+    globalThis.game = {
+      ...oldGame,
+      user: { id: "gc", isGM: true },
+      actors: [
+        {
+          uuid: "Actor.disposition-target",
+          type: "npc",
+          name: "Target NPC",
+          isOwner: true,
+          system: { npcType: "special", disposition: { base: "friendly" } }
+        }
+      ]
+    };
+    const a = new SpycraftActor();
+    a.items = [];
+    a.system = {
+      skillTotals: { impress: { name: "Impress", ability: "cha", totals: [{ ability: "cha", total: 3 }] } }
+    };
+    await a.rollSkill("impress", "cha", { initialCheck: "persuasion" });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page
+      .getByRole("combobox", { name: "Disposition target", exact: true })
+      .selectOption("Actor.disposition-target");
+    await page.locator('[name="dispositionTargetConfirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("Paranoid NPC skill circumstances and roll confirmation remain reachable at720px", async ({ page }) => {
+  const prior = content,
+    oldGame = game;
+  try {
+    globalThis.game = {
+      ...oldGame,
+      user: { id: "gc", isGM: true },
+      i18n: { localize: String },
+      actors: [
+        {
+          uuid: "Actor.npc-target",
+          name: "Actual NPC target",
+          type: "npc",
+          isOwner: true,
+          system: { npcType: "special", disposition: { base: "friendly" } }
+        }
+      ]
+    };
+    await rollNpcSkill({
+      name: "QA special NPC",
+      isOwner: true,
+      system: {
+        npcType: "special",
+        npcProfile: { enabled: false },
+        campaignEffects: { surpriseStealthMorale: 4, socialCheckMorale: -4 }
+      }
+    });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('select[name="key"]').selectOption("blend");
+    await page.locator('[name="surprise"]').check();
+    await page.locator('select[name="key"]').selectOption("impress/persuasion");
+    await page.locator('[name="surprise"]').uncheck();
+    await page.locator('[name="persuadingAction"]').check();
+    await page.locator('[name="dispositionTargetUuid"]').selectOption("Actor.npc-target");
+    await page.locator('[name="dispositionTargetConfirmed"]').check();
+    await page.locator('select[name="key"]').selectOption("athletics/grapple");
+    await expect(page.locator('[name="grappleHoldingTwo"]')).toBeVisible();
+    await page.locator('[name="grappleHoldingTwo"]').check();
+    await page.locator('[name="grappleDamageConversion"]').check();
+    await page.locator('[name="grappleConversionFrom"]').selectOption("lethal");
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+for (const theme of ["light", "dark"])
+  test(`NPC pinned escape selects its opposed check and keeps declarations and confirmation reachable in ${theme}`, async ({
+    page
+  }) => {
+    const prior = content,
+      oldGame = game;
+    try {
+      globalThis.game = { ...oldGame, i18n: { localize: String } };
+      await rollNpcSkill(
+        {
+          name: "Pinned NPC",
+          isOwner: true,
+          system: { npcType: "special", npcProfile: { enabled: false }, conditionContext: { pinned: true } }
+        },
+        null,
+        { initialSkill: "athletics/restraint-escape" }
+      );
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page
+        .locator("dialog")
+        .evaluate((dialog, theme) => dialog.classList.add("spycraft2", `theme-${theme}`), theme);
+      await expect(page.locator('[name="key"]')).toHaveValue("athletics/restraint-escape");
+      await page.locator('[name="grappleProficient"]').selectOption("false");
+      await page.locator('[name="grappleSizeDifference"]').fill("1");
+      await page.locator('[name="grappleContextConfirmed"]').check();
+      await page.locator('[name="grappleAllSourcesConfirmed"]').check();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+    }
+  });
+
+test("reserved combat persuasion shows its fixed target guidance and no unrelated disposition selector at720px", async ({
+  page
+}) => {
+  const prior = content;
+  try {
+    const a = new SpycraftActor();
+    a.items = [];
+    a.system = {
+      skillTotals: {
+        impress: { name: "Impress", ability: "cha", totals: [{ ability: "cha", total: 3 }] }
+      }
+    };
+    await a.rollSkill("impress", "cha", {
+      initialCheck: "persuasion",
+      combatPersuasion: {
+        id: "claim",
+        npcUuid: "Actor.target",
+        combatId: "combat",
+        side: "team"
+      }
+    });
+    await render(page, 720);
+    expect(await page.locator('[name="dispositionTargetUuid"]').count()).toBe(0);
+    await expect(
+      page.getByText("Combat persuasion uses the target and attitude confirmed for this side's attempt.", {
+        exact: true
+      })
+    ).toBeVisible();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+  }
+});
+
+for (const mode of ["eligibility", "session", "award", "settlement"])
+  test(`Crossroads XP ${mode} keeps source fields and confirmation reachable at720px`, async ({ page }) => {
+    const prior = content,
+      oldGame = game;
+    try {
+      globalThis.game = { ...game, user: { id: "gc", isGM: true } };
+      const system = {
+        level: 19,
+        crossroadsTitle: "crafty",
+        xp: 1000,
+        worldTime: 8,
+        usagePeriods: {
+          mission: "m",
+          session: "s",
+          missionCareerLevels: {
+            version: 1,
+            mission: "m",
+            levels: { "Actor.title-layout": 19 },
+            crossroadsTitles: { "Actor.title-layout": "crafty" }
+          }
+        }
+      };
+      if (mode === "award") {
+        system.crossroadsTitle = "";
+        system.subplots = [
+          { name: "Completed one", kind: "standard", complete: true },
+          { name: "Completed two", kind: "standard", complete: true },
+          { name: "Actual Crossroads story", kind: "seasoned", complete: false }
+        ];
+      }
+      const actor = {
+        uuid: "Actor.title-layout",
+        name: "QA Crossroads",
+        type: "agent",
+        isOwner: true,
+        system,
+        usagePeriods: system.usagePeriods,
+        flags: {}
+      };
+      if (mode === "eligibility") await reviewCrossroadsMissionXP(actor);
+      else if (mode === "session") await reviewCrossroadsSession(actor);
+      else if (mode === "award") await completeCrossroads(actor);
+      else await ActorActionDice(class {}).prototype.settleMissionXP.call(actor);
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      if (mode === "award") {
+        await page.getByRole("combobox", { name: "Crossroads Subplot", exact: true }).selectOption("2");
+        await page.locator('[name="note"]').fill("GC confirmed completion and entry requirements");
+        await page.locator('[name="confirmed"]').check();
+      } else if (mode !== "settlement") {
+        await page
+          .getByRole("combobox", {
+            name: mode === "session" ? "Title eligible for this session" : "Title eligible for this mission"
+          })
+          .selectOption("weathered");
+        await page.locator('[name="note"]').fill("Title eligibility checked");
+        await page.locator('[name="confirmed"]').check();
+      } else {
+        await page.locator('[name="additionalXP"]').fill("100");
+        await page.locator('[name="additionalExcludesCrossroads"]').check();
+        await page.locator('[name="missionCompleteConfirmed"]').check();
+      }
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+    }
+  });
+
+test("new-level favored items keep the full selection and confirmation reachable at 720px", async ({ page }) => {
+  const prior = content,
+    oldGame = game;
+  try {
+    globalThis.game = { ...game, user: { id: "gc", isGM: true } };
+    const items = Array.from({ length: 12 }, (_, i) => ({
+      id: `gear${i}`,
+      uuid: `Actor.level.Item.gear${i}`,
+      name: `Favored item ${i}`,
+      type: "gear",
+      system: { possessionSource: "favoredGear", possessionApproved: true, caliber: 3 }
+    }));
+    const system = {
+      level: 10,
+      actionDice: { value: 3 },
+      usagePeriods: { session: "s1", mission: "m1" },
+      activeFeatSelections: items.map(() => ({ name: "Favored Gear" })),
+      worldTime: 10
+    };
+    await recordFavoredGearLevelChoices(
+      { uuid: "Actor.level", type: "agent", isOwner: true, system, items, flags: {}, actionDiceFundingSystem: system },
+      { missionCaliber: 2 }
+    );
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.locator("body")).toContainText("Favored item 11");
+    await page.locator('[name="emptyStartConfirmed"]').check();
+    await page.locator('[name="note"]').fill("Complete selection reviewed");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("the NPC Damage save keeps the campaign stress choice and roll control reachable at 720px", async ({ page }) => {
+  const prior = content;
+  try {
+    await npcDamageSave({
+      uuid: "Actor.npc-stress-layout",
+      name: "QA NPC",
+      isOwner: true,
+      system: { npcType: "standard", threatLevel: 1, campaignEffects: { stressDamageMultipliers: [2] } }
+    });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('[name="kind"]').selectOption("stress");
+    await page.locator('[name="campaignStressAdjusted"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+  }
+});
+
+test("the Grapple settlement exposes opening Size context and keeps confirmation reachable at 720px", async ({
+  page
+}) => {
+  const prior = content;
+  try {
+    await settleGrapple({ isOwner: true, uuid: "Actor.grapple-layout", system: {} });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('[name="sizeDifference"]').fill("-1");
+    await page.locator('[name="otherGrapplers"]').fill("7");
+    await page.locator('[name="heldOpponents"]').fill("1");
+    await page.locator('[name="secondOpponentBenefit"]').check();
+    await page.locator('[name="grappleContextConfirmed"]').check();
+    await expect(page.locator("body")).toContainText("recorded character Sizes take precedence");
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+  }
+});
+for (const review of [false, true])
+  test(`favored item ${review ? "history review" : "session settlement"} keeps its final choices reachable at 720px`, async ({
+    page
+  }) => {
+    const prior = content,
+      oldGame = globalThis.game,
+      oldConfig = globalThis.CONFIG,
+      oldRandom = foundry.utils.randomID;
+    try {
+      foundry.utils.randomID = () => "favoredlayout";
+      game = { user: { isGM: true, id: "gc" }, combats: [], settings: { get: () => ({}) } };
+      const items = Array.from({ length: 12 }, (_, i) => ({
+        uuid: `Actor.layout.Item.${i}`,
+        id: `item${i}`,
+        name: `Favored item ${i}`,
+        type: "gear",
+        system: { possessionSource: "favoredGear", possessionApproved: true, caliber: review ? 1 : 3 }
+      }));
+      const system = {
+        level: 9,
+        worldTime: 0,
+        activeFeatSelections: items.map(() => ({ name: "Favored Gear" })),
+        actionDice: { value: 30, die: 6 },
+        usagePeriods: { session: "layout", mission: "m" },
+        bonusActionDice: {}
+      };
+      const actor = {
+        uuid: "Actor.layout",
+        name: "Layout agent",
+        type: "agent",
+        isOwner: true,
+        items,
+        system,
+        actionDiceFundingSystem: system,
+        flags: {},
+        usagePeriods: system.usagePeriods,
+        async update(patch) {
+          for (const [path, value] of Object.entries(patch)) {
+            const keys = path.split(".");
+            let node = this;
+            for (const key of keys.slice(0, -1)) node = node[key] ??= {};
+            node[keys.at(-1)] = structuredClone(value);
+          }
+          return this;
+        }
+      };
+      CONFIG = { SPYCRAFT: { tables: { levels: { 9: { actionDie: 6 } } } } };
+      if (review) await reviewFavoredGearSession(actor, { missionCaliber: 2 });
+      else await settleFavoredGearSession(actor, { missionCaliber: 1, fresh: true });
+      await render(page, 720);
+      if (review) {
+        await page.locator('[name="access_11"]').selectOption("available");
+        await page.locator('[name="remaining_11"]').fill("1");
+        await page.locator('[name="note"]').fill("Balances verified");
+        await page.locator('[name="confirmed"]').check();
+      } else await page.locator('[name="choice_11"]').selectOption("forfeit");
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+      await page.locator("#confirm").click();
+      await expect(page.locator("#confirm")).toBeFocused();
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+      globalThis.CONFIG = oldConfig;
+      foundry.utils.randomID = oldRandom;
+    }
+  });
+test("combat persuasion side assignments remain reachable with a large cast at 720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    const actors = Array.from({ length: 20 }, (_, i) => ({ uuid: `Actor.${i}`, name: `Combat character ${i}` }));
+    const combat = { id: "persuasion-layout", started: true, combatants: actors.map(actor => ({ actor })) };
+    globalThis.game = { user: { isGM: true }, combat, combats: { get: () => combat }, messages: [] };
+    await manageCombatPersuasion({
+      name: "Uncommitted NPC",
+      type: "npc",
+      isOwner: true,
+      system: { npcType: "standard" }
+    });
+    await render(page, 720);
+    await page.locator('[name="action"]').selectOption("roll");
+    await page.locator('[name="side_19"]').fill("Other side");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    await page.locator("#confirm").click();
+    await expect(page.locator("#confirm")).toBeFocused();
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+test("interrupted delivery recovery keeps the total and GC review reachable at 720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { isGM: true, id: "gc" }, settings: { get: () => ({}) } };
+    const attempt = {
+      id: "delivery",
+      epoch: "mission",
+      kind: "request",
+      status: "pending",
+      success: null,
+      dc: 20,
+      location: "nearCity"
+    };
+    const actor = {
+      uuid: "Actor.layout-delivery",
+      type: "agent",
+      isOwner: true,
+      system: {
+        usagePeriods: { mission: "mission" },
+        missionReserves: { epoch: "mission", attempts: { delivery: attempt } }
+      }
+    };
+    const check = {
+      actorUuid: actor.uuid,
+      rawTotal: 30,
+      effectiveTotal: 30,
+      resolved: true,
+      successConfirmed: true,
+      gearAttempt: { id: "delivery", epoch: "mission", success: true }
+    };
+    const message = { uuid: "ChatMessage.layout-delivery", flags: { spycraft2: check }, rolls: [] };
+    check.gearAttempt.settlement = {
+      version: 2,
+      stage: "rolling",
+      id: "reservation",
+      actorUuid: actor.uuid,
+      messageUuid: message.uuid,
+      epoch: "mission",
+      attemptId: "delivery",
+      before: structuredClone(attempt),
+      finalTotal: 30,
+      baseRolls: [],
+      evidence: rollEvidence({ ...check, resolved: false, successConfirmed: undefined })
+    };
+    await finishGearAcquisition(actor, message);
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByLabel("Delivery roll total", { exact: true }).fill("7");
+    await page.getByLabel("GC review note", { exact: true }).fill("Original dice checked");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    await page.locator("#confirm").click();
+    await expect(page.locator("#confirm")).toBeFocused();
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("a fall without a check keeps distance, surface and confirmation reachable at 720px", async ({ page }) => {
+  const prior = content;
+  try {
+    await recordUncontrolledFall({ type: "agent", isOwner: true });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByLabel("Fall distance (feet)", { exact: true }).fill("50");
+    await page.getByRole("combobox", { name: "Landing surface" }).selectOption("fluid");
+    await page.locator('[name="softSurface"]').check();
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    await page.locator("#confirm").click();
+    await expect(page.locator("#confirm")).toBeFocused();
+  } finally {
+    content = prior;
+  }
+});
+
+for (const recovery of [false, true])
+  test(`Falling ${recovery ? "recovery" : "landing"} dialog keeps its final controls reachable at 720px`, async ({
+    page
+  }) => {
+    const prior = content,
+      oldGame = globalThis.game;
+    try {
+      globalThis.game = { user: { isGM: true }, settings: { get: () => ({}) } };
+      const check = {
+        actorUuid: "Actor.layout-fall",
+        checkKind: "skill",
+        skillKey: "acrobatics",
+        checkId: "falling",
+        resolved: true,
+        effectiveTotal: 10,
+        fallDistance: { version: 1, actualDistanceFeet: 30, damageDistanceFeet: 30 }
+      };
+      const message = { uuid: "ChatMessage.layout-fall", flags: { spycraft2: check } };
+      const actor = { uuid: check.actorUuid, isOwner: true, flags: {} };
+      if (recovery)
+        actor.flags = {
+          spycraft2: {
+            fallingResults: {
+              [encodeURIComponent(message.uuid).replaceAll(".", "%2E")]: {
+                actorUuid: actor.uuid,
+                evidence: rollEvidence(check),
+                state: "reserved",
+                context: { surface: "solid" }
+              }
+            }
+          }
+        };
+      await resolveFallingDamage(actor, message);
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      if (recovery) {
+        await page.getByLabel("D6 results (comma separated)", { exact: true }).fill("6, 4, 3");
+        await page.getByLabel("GC review note", { exact: true }).fill("Dice confirmed");
+      } else {
+        await page.getByRole("combobox", { name: "Landing surface" }).selectOption("fluid");
+        await page.locator('[name="diving"]').check();
+        await page.getByLabel("Water depth (feet)", { exact: true }).fill("10");
+      }
+      await page.locator('[name="confirmed"]').check();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+      await page.locator("#confirm").click();
+      await expect(page.locator("#confirm")).toBeFocused();
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+    }
+  });
+
+test("Cakewalk's Intel dialog keeps every skill and the confirmation reachable at 720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = {
+      user: { isGM: true },
+      settings: { get: (_id, key) => (key === "campaign" ? { qualities: ["cakewalk"] } : { mission: "qa" }) }
+    };
+    await selectCakewalkSkills({ type: "agent", isOwner: true, system: { abilities: { int: { mod: 2 } } } });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    for (const key of Object.keys(cfg.skills)) {
+      const field = page.locator(`[name="skill-${key}"]`);
+      await field.scrollIntoViewIfNeeded();
+      await expect(field).toBeVisible();
+    }
+    await page.locator('[name="intelPhaseConfirmed"]').check();
+    await page.locator('[name="review"]').check();
+    await page.getByLabel("GC review note", { exact: true }).fill("Original Intel choices checked");
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    await page.locator("#confirm").click();
+    await expect(page.locator("#confirm")).toBeFocused();
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("Modular's creation trade keeps every tree, review note and confirmation reachable at 720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => ({}) } };
+    const C = ActorProgression(class {});
+    const a = Object.assign(new C(), {
+      type: "agent",
+      uuid: "Actor.modular-layout",
+      isOwner: true,
+      system: {
+        level: 1,
+        abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { base: 12 }])),
+        progression: [{ classId: "test", skills: {}, vitality: 8 }]
+      },
+      flags: {
+        spycraft2: {
+          creationPolicy: creationPolicyRecord(
+            { modularCreation: 1 },
+            { confirmed: true, note: "Original campaign checked" }
+          )
+        }
+      },
+      items: [
+        {
+          id: "test",
+          type: "class",
+          name: "Test",
+          system: {
+            identifier: "test",
+            table: [],
+            bonuses: Object.keys(cfg.featTrees).map(tree => ({ target: `featSlots.${tree}`, value: "1", level: 1 }))
+          }
+        }
+      ]
+    });
+    await a.configureModularCreation();
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByLabel("Additional feats", { exact: true }).fill("2");
+    for (const tree of Object.keys(cfg.featTrees)) {
+      const input = page.locator(`[name="surrender-${tree}"]`);
+      await input.scrollIntoViewIfNeeded();
+      await expect(input).toBeVisible();
+    }
+    await page.getByLabel("Source or review note", { exact: true }).fill("Original creation sheet checked");
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    await page.locator("#confirm").focus();
+    await expect(page.locator("#confirm")).toBeFocused();
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
 async function render(page, height, markup = content) {
   await page.setViewportSize({ width: 1100, height });
   await page.setContent(
@@ -154,6 +1279,199 @@ async function render(page, height, markup = content) {
     })
   );
 }
+test("fire-source selection keeps fifteen named fires and the final action reachable at 720px", async ({ page }) => {
+  const prior = content;
+  try {
+    const fireSources = Object.fromEntries(
+      Array.from({ length: 15 }, (_, i) => [
+        `fire${i}`,
+        { label: `Warehouse fire ${i}: loading bay and upper storage`, suffered: i, scarChecked: false }
+      ])
+    );
+    await exposeToFire({ isOwner: true, system: { hazards: { fireSources } } });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.locator('[name="sourceId"] option')).toHaveCount(16);
+    await page.locator('[name="sourceId"]').selectOption("fire14");
+    await page.locator('[name="damage"]').fill("25");
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  } finally {
+    content = prior;
+  }
+});
+
+test("fire-history review keeps cumulative damage, prior scarring and the GC note reachable at 720px", async ({
+  page
+}) => {
+  const prior = content,
+    oldGame = game;
+  try {
+    globalThis.game = { ...game, user: { id: "gc", isGM: true } };
+    await reviewFireSource(
+      {
+        isOwner: true,
+        system: {
+          hazards: {
+            fireSources: {
+              legacy: { label: "Earlier warehouse fire", suffered: 12, scarChecked: false, needsReview: true }
+            }
+          }
+        }
+      },
+      "legacy"
+    );
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.locator('[name="suffered"]').fill("32");
+    await page
+      .locator('[name="note"]')
+      .fill("Verified initial damage and later rounds; no scarring dice have been rolled.");
+    await expect(page.locator('[name="scarChecked"]')).toBeVisible();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("expert entry review remains reachable at720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => false } };
+    const actor = new (ActorProgression(class {}))();
+    Object.assign(actor, {
+      type: "agent",
+      isOwner: true,
+      uuid: "Actor.entry-layout",
+      items: [
+        {
+          id: "brawler",
+          name: "Brawler",
+          type: "class",
+          system: {
+            identifier: "brawler",
+            expert: true,
+            requirements: { type: "feat", name: "Improvised Weapon Basics" }
+          }
+        }
+      ],
+      system: {
+        progression: Array.from({ length: 5 }, (_, i) => ({
+          classId: i === 4 ? "brawler" : "soldier",
+          careerEntryId: `career${i}`,
+          skills: {}
+        }))
+      }
+    });
+    await actor.reviewExpertEntry();
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page
+      .getByLabel("Original source or ruling", { exact: true })
+      .fill("Original career record reviewed before the first expert level");
+    await page.locator('[name="metAtEntry"]').check();
+    await page.locator('[name="confirmed"]').check();
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+test("Count history review remains reachable at720px", async ({ page }) => {
+  const prior = content,
+    oldGame = globalThis.game;
+  try {
+    const actor = {
+      uuid: "Actor.count-layout",
+      name: "Count recovery character",
+      isOwner: true,
+      flags: {
+        spycraft2: {
+          countShifts: {
+            "trigger-kickCount": {
+              sourceUuid: "ChatMessage.count",
+              actorUuid: "Actor.count-layout",
+              label: "Kick",
+              amount: -2,
+              round: 3,
+              state: "recorded"
+            }
+          }
+        }
+      }
+    };
+    globalThis.game = { user: { id: "gc", isGM: true }, actors: [actor], settings: { get: () => false } };
+    await reviewCountDialog({ uuid: "ChatMessage.count", flags: { spycraft2: {} } });
+    await render(page, 720);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page
+      .getByLabel("History and later actions", { exact: true })
+      .fill("Recorded original round and later initiative order");
+    await page.getByLabel("Reviewed current Count", { exact: true }).fill("27");
+    await page.locator("#confirm").scrollIntoViewIfNeeded();
+    const rect = await page.locator("#confirm").boundingBox();
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+  } finally {
+    content = prior;
+    globalThis.game = oldGame;
+  }
+});
+
+for (const stage of ["legacy", "hits", "target"])
+  test(`damage ${stage} recovery controls remain reachable at720px`, async ({ page }) => {
+    const prior = content,
+      oldGame = globalThis.game;
+    try {
+      const actor = {
+        uuid: "Actor.damage-layout",
+        name: "Damage recovery target",
+        type: "agent",
+        isOwner: true,
+        flags: { spycraft2: {} }
+      };
+      const message = {
+        id: "attack",
+        flags: {
+          spycraft2: { actorUuid: actor.uuid, attackResolution: { hits: 3 }, sourceAttack: { claimId: "savedhit" } }
+        }
+      };
+      globalThis.game = { user: { id: "gc", isGM: true }, actors: [actor], settings: { get: () => false } };
+      if (stage === "hits")
+        actor.flags.spycraft2.attackDamageHits = {
+          attack: { slots: [{ claimId: "savedhit", index: 1, state: "needsReview" }] }
+        };
+      if (stage === "target") {
+        actor.flags.spycraft2.damageApplications = { "hit-savedhit": { state: "needsReview" } };
+        await reviewTargetDamageDialog(message);
+      } else await reviewDamageHitDialog(actor, message);
+      await render(page, 720);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      if (stage === "legacy") await page.getByLabel("Hits already rolled", { exact: true }).fill("2");
+      else await expect(page.getByRole("combobox", { name: "Decision", exact: true })).toBeVisible();
+      if (stage === "target") await page.getByLabel("What actually happened", { exact: true }).fill("Effects reviewed");
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(720);
+    } finally {
+      content = prior;
+      globalThis.game = oldGame;
+    }
+  });
+
 for (const height of [800, 1000])
   test(`all expanded skill options scroll while confirmation remains reachable at ${height}px`, async ({ page }) => {
     await render(page, height);
@@ -362,7 +1680,7 @@ test("Complex Analysis Task controls keep creation, receipt settlement and confi
   await expect(page.locator("[name=sourceEffectsResolved]")).not.toBeChecked();
 });
 
-test("the real Resolve pressure dialog has a separate task section, Con check, actual DC and reachable confirmation", async ({
+test("the real Resolve pressure dialog has a separate task section, Con check, DC and reachable confirmation", async ({
   page
 }) => {
   await render(page, 800, pressureContent);
@@ -384,7 +1702,7 @@ test("frozen stress recovery displays the retained die and keeps the valid choic
   await expect(page.locator("body")).toContainText("Frozen stress die: 4");
   await expect(page.locator("[name=action] option[value=reviewUndo]")).toHaveCount(0);
   await page.locator("[name=action]").selectOption("reviewKeep");
-  await page.locator("[name=reason]").fill("Retain the actual stress die after checking the receipt.");
+  await page.locator("[name=reason]").fill("Retain the stress die after checking the receipt.");
   await page.locator("[name=confirmed]").check();
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
@@ -392,7 +1710,7 @@ test("frozen stress recovery displays the retained die and keeps the valid choic
   expect(b.y + b.height).toBeLessThanOrEqual(800);
 });
 
-test("Old School target qualification keeps its actual fields and confirmation reachable", async ({ page }) => {
+test("Old School target qualification keeps its fields and confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const { oldSchoolContext } = await import("../../module/apps/old-school.mjs");
@@ -491,7 +1809,7 @@ test("fire-stress mode and the existing defense controls keep the full damage di
   }
 });
 
-test("Jinx activation choice, payer funding and final confirmation stay reachable in the actual critical dialog", async ({
+test("Jinx activation choice, payer funding and final confirmation stay reachable in the critical dialog", async ({
   page
 }) => {
   const previous = content,
@@ -506,7 +1824,8 @@ test("Jinx activation choice, payer funding and final confirmation stay reachabl
       x.uuid = "Actor." + id;
       x.id = id;
       x.name = id;
-      x.type = "agent";
+      // An agent pays for an NPC's error: the acting character is the NPC.
+      x.type = id === "actingLayout" ? "npc" : "agent";
       x.isOwner = true;
       x.flags = {};
       x.items = [];
@@ -561,7 +1880,7 @@ test("Forensics task scope remains explicit beside the pressure and deadline cho
   expect(b.y + b.height).toBeLessThanOrEqual(800);
 });
 
-test("both actual Complex Analysis inputs reject one unmodified Challenge and accept two before reductions", async ({
+test("both Complex Analysis inputs reject one unmodified Challenge and accept two before reductions", async ({
   page
 }) => {
   for (const [html, name] of [
@@ -579,9 +1898,7 @@ test("both actual Complex Analysis inputs reject one unmodified Challenge and ac
   }
 });
 
-test("disease and poison resistance controls on the actual save dialog keep confirmation reachable", async ({
-  page
-}) => {
+test("disease and poison resistance controls on the save dialog keep confirmation reachable", async ({ page }) => {
   const previous = content,
     locale = game.i18n;
   game.i18n = { localize: s => s };
@@ -706,7 +2023,7 @@ test("distinct Threaten action and response controls keep participants, range, r
   }
 });
 
-test("terrain cover controls remain usable in the actual Reflex, incoming Defense and Superior Cover dialogs", async ({
+test("terrain cover controls remain usable in the Reflex, incoming Defense and Superior Cover dialogs", async ({
   page
 }) => {
   const previous = content,
@@ -905,7 +2222,7 @@ test("Silver Tongue victory, correction and mission-end recovery dialogs keep th
   }
 });
 
-test("Ghost Basics Hide target types and GC confirmation remain usable in the expanded actual Sneak dialog", async ({
+test("Ghost Basics Hide target types and GC confirmation remain usable in the expanded Sneak dialog", async ({
   page
 }) => {
   const previous = content;
@@ -972,7 +2289,7 @@ test("ordinary and Ghost Hide ground movement controls keep counted route and le
   }
 });
 
-test("both actual observer-distraction dialogs keep target, grade and GC confirmation reachable", async ({ page }) => {
+test("both observer-distraction dialogs keep target, grade and GC confirmation reachable", async ({ page }) => {
   const previous = content,
     actors = game.actors,
     user = game.user;
@@ -1166,7 +2483,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
     await page.locator("[name=fallDistanceFeet]").fill("50");
     await page.locator("[name=fallSoftSurface]").check();
     await page.locator("[name=fallConfirmed]").check();
-    await expect(page.locator("body")).toContainText("actual and damage distances separately");
+    await expect(page.locator("body")).toContainText("post impact and stress cards");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -1176,9 +2493,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
   }
 });
 
-test("the distinct Resist Trip response keeps opponent, actual Size and legality confirmation reachable", async ({
-  page
-}) => {
+test("the distinct Resist Trip response keeps opponent, Size and legality confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -1389,7 +2704,7 @@ test("all four conveyance Bull Rush profiles keep current Size/allowance and con
   }
 });
 
-test("actual quick ranged Aim, Brace and action controls remain unique and reachable at768px", async ({ page }) => {
+test("quick ranged Aim, Brace and action controls remain unique and reachable at768px", async ({ page }) => {
   const previous = content,
     source = new SpycraftActor();
   source.items = [];
@@ -1531,7 +2846,7 @@ test("Cheap Shot attack and outcome controls keep target, weakness and confirmat
     globalThis.game = {
       ...oldGame,
       user: { isGM: true },
-      actors: [{ uuid: "Actor.target", type: "agent", name: "Actual opponent", isOwner: true }],
+      actors: [{ uuid: "Actor.target", type: "agent", name: "Opponent", isOwner: true }],
       messages: []
     };
     await rollCheapShot(source);
@@ -1582,7 +2897,7 @@ test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and
     globalThis.game = {
       ...oldGame,
       user: { isGM: true },
-      actors: [{ uuid: "Actor.target", type: "npc", name: "Same actual opponent", isOwner: true }],
+      actors: [{ uuid: "Actor.target", type: "npc", name: "Same opponent", isOwner: true }],
       messages: [],
       combats: []
     };
@@ -1605,7 +2920,7 @@ test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and
   }
 });
 
-test("ordinary melee Gear quick dialog offers one actual target and Standard Attack choice without ranged Aim/Brace controls", async ({
+test("ordinary melee Gear quick dialog offers one target and Standard Attack choice without ranged Aim/Brace controls", async ({
   page
 }) => {
   const previous = content,
@@ -1624,7 +2939,7 @@ test("ordinary melee Gear quick dialog offers one actual target and Standard Att
     const w = {
       id: "sword",
       type: "weapon",
-      name: "Actual sword",
+      name: "Sword",
       system: {
         proficiency: "edged",
         equipped: true,
@@ -1833,7 +3148,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
   }
 });
 
-test("recorded Side Stance hit is selected in the actual damage dialog with combined sneak controls accessible at768px", async ({
+test("recorded Side Stance hit is selected in the damage dialog with combined sneak controls accessible at768px", async ({
   page
 }) => {
   const previous = content,
@@ -1995,7 +3310,7 @@ test("unified Feint review distinguishes Side attack and damage reservations wit
   }
 });
 
-test("Stalking Stance exposes its actual combat bonus and reviewed cap controls at768px", async ({ page }) => {
+test("Stalking Stance exposes its combat bonus and reviewed cap controls at768px", async ({ page }) => {
   const previous = content,
     oldGame = game;
   try {
@@ -2055,7 +3370,7 @@ test("Gripping Stance entry and its ranged-exit explanation remain reachable at7
   }
 });
 
-test("Sharpshooter incoming preview exposes an actual ranged source and reachable cover/Size result at768px", async ({
+test("Sharpshooter incoming preview exposes a ranged source and reachable cover/Size result at768px", async ({
   page
 }) => {
   const previous = content,
@@ -2114,6 +3429,11 @@ test("Sharpshooter incoming preview exposes an actual ranged source and reachabl
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
     content = result;
     await render(page, 768);
+    // The layout harness opens all disclosures; restore the result's initial fold for the keyboard check.
+    await expect(page.locator("b[data-tooltip]").first()).toHaveAccessibleDescription(/.+/);
+    await page.locator(".sc2-defense-breakdown").evaluate(element => (element.open = false));
+    await page.locator(".sc2-defense-breakdown > summary").focus();
+    await page.keyboard.press("Enter");
     await expect(page.locator("body")).toContainText("Size Defense bonus +1 becomes +0");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
@@ -2150,7 +3470,7 @@ test("All-out Attack quick melee declaration keeps its bounded penalty and targe
   }
 });
 
-test("recorded All-Out hit is selected in the actual damage dialog and keeps the exact target and bonus controls reachable", async ({
+test("recorded All-Out hit is selected in the damage dialog and keeps the exact target and bonus controls reachable", async ({
   page
 }) => {
   const previous = content,
@@ -2292,7 +3612,7 @@ test("Bullseye quick ranged declaration keeps its exact one-shot confirmation an
   }
 });
 
-test("Bullseye recorded-hit damage picker supplies its actual target and equal bonus at768px", async ({ page }) => {
+test("Bullseye recorded-hit damage picker supplies its target and equal bonus at768px", async ({ page }) => {
   const previous = content,
     oldGame = game;
   try {
@@ -2584,7 +3904,7 @@ test("Chop quick melee declaration offers the earned hammer trick and keeps conf
   }
 });
 
-test("actual Takedown declaration keeps applied-damage, wound-loss and GC target controls reachable at768px", async ({
+test("Takedown declaration keeps applied-damage, wound-loss and GC target controls reachable at768px", async ({
   page
 }) => {
   const previous = content,
@@ -2880,7 +4200,7 @@ test("earned Driving stance exposes push, blocked damage and follow rules with o
   }
 });
 
-test("Driving push and blocked outcome control names its actual opponent and keeps route confirmations reachable", async ({
+test("Driving push and blocked outcome control names its opponent and keeps route confirmations reachable", async ({
   page
 }) => {
   const previous = content,
@@ -2889,7 +4209,7 @@ test("Driving push and blocked outcome control names its actual opponent and kee
   try {
     const { manageDrivingStance } = await import("../../module/apps/driving-stance.mjs"),
       a = { uuid: "Actor.drivingUI", isOwner: true, flags: {} },
-      target = { uuid: "Actor.drivingTarget", type: "npc", name: "Actual driving opponent" },
+      target = { uuid: "Actor.drivingTarget", type: "npc", name: "Driving opponent" },
       m = {
         uuid: "ChatMessage.drivingHitUI",
         flags: {
@@ -2914,7 +4234,7 @@ test("Driving push and blocked outcome control names its actual opponent and kee
     globalThis.game = { ...oldGame, user: { isGM: true }, messages: [m] };
     await manageDrivingStance(a);
     await render(page, 768);
-    await expect(page.locator("[name=operation]")).toContainText("Actual driving opponent · round 4");
+    await expect(page.locator("[name=operation]")).toContainText("Driving opponent · round 4");
     await page.locator("[name=outcome]").selectOption("blocked");
     await expect(page.locator("body")).toContainText("1d4 subdual");
     for (const name of ["routeConfirmed", "outcomeConfirmed"]) {
@@ -3032,7 +4352,7 @@ test("Power Count GC inclusion review explains historical Strength and keeps num
           conditionContext: {}
         }
       },
-      combat = { id: "combatPowerReview", name: "Actual combat" },
+      combat = { id: "combatPowerReview", name: "Combat" },
       c = {
         id: "actorPowerReview",
         parent: combat,
@@ -3089,7 +4409,7 @@ test("Power Count review selector labels combat and Count without exposing inter
           conditionContext: {}
         }
       },
-      combat = { id: "private-combat-id", name: "Actual scene combat" },
+      combat = { id: "private-combat-id", name: "Scene combat" },
       c = {
         id: "private-combatant-id",
         actor: a,
@@ -3111,7 +4431,7 @@ test("Power Count review selector labels combat and Count without exposing inter
     globalThis.game = { ...oldGame, combats: [combat], user: { isGM: true } };
     await managePowerStanceInitiative(a);
     await render(page, 768);
-    await expect(page.locator("[name=combatant]")).toContainText("Actual scene combat — Count 34");
+    await expect(page.locator("[name=combatant]")).toContainText("Scene combat: 34");
     await expect(page.locator("body")).not.toContainText("private-combatant-id");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
@@ -3141,7 +4461,7 @@ for (const height of [768, 1000])
         const target = {
           uuid: "Actor.tripObservedLayout",
           type: "npc",
-          name: "Actual adjacent opponent with a long descriptive designation ".repeat(3),
+          name: "Adjacent opponent with a long descriptive designation ".repeat(3),
           isOwner: true,
           system: { size: "Medium" }
         };
@@ -3190,7 +4510,7 @@ test("incoming Trip response retains independent defender confirmations alongsid
     await page.locator("[name=check]").selectOption("resist-trip");
     await expect(page.locator("[name=tripSizeDifference]")).toHaveCount(1);
     await expect(page.locator("[name=tripAttackSizeDifference]")).toHaveCount(1);
-    await page.locator("[name=tripOpponentName]").fill("Actual incoming Trip opponent");
+    await page.locator("[name=tripOpponentName]").fill("Incoming Trip opponent");
     await page.locator("[name=tripSizeDifference]").fill("0");
     for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
@@ -3304,7 +4624,7 @@ for (const height of [768, 1000])
           uuid: "Actor.tripCriticalOpponent",
           type: "npc",
           isOwner: true,
-          name: "Actual critical Trip opponent ".repeat(8),
+          name: "Critical Trip opponent ".repeat(8),
           system: { size: "Medium" }
         },
         a = {
@@ -3312,7 +4632,7 @@ for (const height of [768, 1000])
           type: "agent",
           isOwner: true,
           system: { activeFeatNames: [] },
-          items: [{ id: "weapon", type: "weapon", name: "Actual owned weapon ".repeat(8), system: { equipped: true } }]
+          items: [{ id: "weapon", type: "weapon", name: "Owned weapon ".repeat(8), system: { equipped: true } }]
         },
         m = {
           uuid: "ChatMessage.tripCriticalLayout",
@@ -3370,7 +4690,7 @@ for (const height of [768, 1000])
             uuid: "Actor.counterOriginalLayout",
             type: "npc",
             isOwner: true,
-            name: "Actual original attacker ".repeat(10),
+            name: "Original attacker ".repeat(10),
             system: { size: "Large" }
           },
           m = {
@@ -3525,7 +4845,7 @@ for (const height of [768, 1000])
       await render(page, height);
       await page.locator("[name=attackAction]").selectOption("standard");
       await page.locator("[name=meleeTrick]").selectOption("fend");
-      await expect(page.locator("[name=meleeTrick]")).toContainText("optional5ft move after hit or miss");
+      await expect(page.locator("[name=meleeTrick]")).toContainText("optional 5 ft move after hit or miss");
       await expect(page.locator("[name=meleeTrickFullActionConfirmed]")).not.toBeChecked();
       await page.locator("[name=meleeTrickOnlyConfirmed]").scrollIntoViewIfNeeded();
       await page.locator("[name=meleeTrickOnlyConfirmed]").check();
@@ -3606,7 +4926,7 @@ for (const height of [768, 1000])
   });
 
 for (const height of [768, 1000])
-  test(`Striking adjacent-entry reaction keeps its actual opponent, melee weapon and confirmations reachable at ${height}px`, async ({
+  test(`Striking adjacent-entry reaction keeps its opponent, melee weapon and confirmations reachable at ${height}px`, async ({
     page
   }) => {
     const oldGame = globalThis.game,
@@ -3623,15 +4943,13 @@ for (const height of [768, 1000])
             combatStance: { version: 1, key: "striking", id: "layoutStriking", enteredAt: 0 },
             abilities: { str: { mod: 2 } }
           },
-          items: [
-            { id: "polearm", type: "weapon", name: "Actual readied polearm", system: { equipped: true, carried: true } }
-          ]
+          items: [{ id: "polearm", type: "weapon", name: "Readied polearm", system: { equipped: true, carried: true } }]
         },
         opponent = {
           uuid: "Actor.strikingOpponent",
           type: "agent",
           isOwner: true,
-          name: "The actual approaching opponent",
+          name: "The approaching opponent",
           system: {}
         };
       globalThis.game = { ...oldGame, user: { isGM: true }, actors: [a, opponent], messages: [] };
@@ -3718,12 +5036,12 @@ for (const height of [768, 1000])
       oldGame = game;
     try {
       const { manageThreadNeedle, threadNeedleSource } = await import("../../module/apps/thread-needle.mjs"),
-        a = { uuid: "Actor.threadLayout", type: "agent", isOwner: true, name: "Actual staff user" },
+        a = { uuid: "Actor.threadLayout", type: "agent", isOwner: true, name: "Staff user" },
         target = {
           uuid: "Actor.threadTargetLayout",
           type: "agent",
           isOwner: true,
-          name: "Actual held target ".repeat(10)
+          name: "Held target ".repeat(10)
         },
         p = {
           version: 1,
@@ -3796,6 +5114,88 @@ for (const height of [768, 1000])
     }
   });
 
+for (const height of [720, 768])
+  test(`fall height and GC timing review remain reachable at ${height}px`, async ({ page }) => {
+    const previous = content,
+      oldGame = game;
+    try {
+      const { trackFall, reviewFallTiming } = await import("../../module/apps/falling-time.mjs");
+      const { fallingTimeRecord } = await import("../../module/rules/falling-time.mjs");
+      globalThis.game = { ...oldGame, user: { id: "gc", isGM: true }, time: { worldTime: 0 } };
+      const source = { uuid: "Actor.fall", type: "agent", isOwner: true, flags: {} };
+      await trackFall(source);
+      await render(page, height);
+      await page.locator("[name=feet]").fill("1001");
+      await page.locator("[name=confirmed]").check();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      let rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y + rect.height).toBeLessThanOrEqual(height);
+      source.flags = {
+        spycraft2: {
+          activeFallId: "fall",
+          fallTimelines: { fall: fallingTimeRecord({ id: "fall", actorUuid: source.uuid, feet: 1001, worldTime: 0 }) }
+        }
+      };
+      await reviewFallTiming(source);
+      await render(page, height);
+      await page.locator("[name=decision]").selectOption("caught");
+      await page.locator("[name=note]").fill("Caught by the confirmed ledge before impact.");
+      await page.locator("[name=confirmed]").check();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y + rect.height).toBeLessThanOrEqual(height);
+    } finally {
+      content = previous;
+      globalThis.game = oldGame;
+    }
+  });
+
+for (const height of [720, 768])
+  test(`free origin Resource, category and confirmation controls remain reachable at ${height}px`, async ({ page }) => {
+    const previous = content,
+      oldGame = game;
+    try {
+      const { rollGearAcquisition } = await import("../../module/apps/gear-acquisition.mjs");
+      const { requestSources } = await import("../../module/rules/requests.mjs");
+      const system = {
+        activeFeatNames: [],
+        classLevels: {},
+        usagePeriods: { mission: "qa" },
+        actionDice: { value: 0 },
+        missionCaliber: 1
+      };
+      system.limitedUses = requestSources(system, [
+        { name: "Privileged", type: "origin", system: { originType: "talent" } }
+      ]);
+      const source = {
+        id: "a",
+        uuid: "Actor.a",
+        name: "Origin character",
+        type: "agent",
+        isOwner: true,
+        flags: {},
+        system,
+        actionDiceFundingSystem: system,
+        usagePeriods: system.usagePeriods
+      };
+      globalThis.game = { ...oldGame, actors: [source] };
+      await rollGearAcquisition(source);
+      await render(page, height);
+      await page.locator("[name=requestAbility]").selectOption("requestPrivileged");
+      await page.locator("[name=originResource]").selectOption("legalImmunity");
+      await page.locator("[name=originResourceConfirmed]").check();
+      await page.locator("[name=pick]").selectOption("");
+      await page.locator("[name=caliber]").fill("2");
+      await page.locator("[name=networkConfirmed]").check();
+      await page.locator("#confirm").scrollIntoViewIfNeeded();
+      const rect = await page.locator("#confirm").boundingBox();
+      expect(rect.y + rect.height).toBeLessThanOrEqual(height);
+    } finally {
+      content = previous;
+      globalThis.game = oldGame;
+    }
+  });
+
 test("routine attack shows target, action and range while retaining every optional form value", async ({ page }) => {
   const previous = content;
   const source = new SpycraftActor();
@@ -3812,7 +5212,10 @@ test("routine attack shows target, action and range while retaining every option
     const uxSource = readFileSync(new URL("../../module/apps/attack-dialog-ux.mjs", import.meta.url), "utf8")
       .replace('"../i18n.mjs"', JSON.stringify(i18nUrl))
       .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
-      .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")));
+      .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
+      .replace('"./attack-preview.mjs"', JSON.stringify(uiModuleUrl("module/apps/attack-preview.mjs")))
+      .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
+      .replace('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")));
     await page.evaluate(
       async url => {
         const { enhanceAttackDialog } = await import(url);

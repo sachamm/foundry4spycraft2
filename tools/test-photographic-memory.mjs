@@ -112,7 +112,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor dispatch guards passive, active and fixed Knowledge against losing the source before posting", async () => {
+test("Actor dispatch guards passive, active and fixed Knowledge against losing the source before posting", async () => {
   for (const input of [
     {},
     { active: true },

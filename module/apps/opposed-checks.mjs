@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * Opposed checks (p.91): compare a posted check with the other side's result and confirm who won.
  *
@@ -10,6 +11,26 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { opposedOutcome } from "../rules/damage-application.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
+import { resolveCampaignSkillDC } from "./campaign-skill-dc.mjs";
+
+// Fixed-DC campaign resolution sits beside the existing opposed-result comparison.
+rollPipeline.register({
+  id: "campaignSkillDCControl",
+  order: 9596.5,
+  kinds: ["skill"],
+  chatControls({ actor, check, message }) {
+    if (
+      !actor?.isOwner ||
+      check.declaredSkillDC ||
+      !check.campaignSkillDCPolicy ||
+      check.superseded ||
+      check.resolved ||
+      typeof check.successConfirmed === "boolean"
+    )
+      return null;
+    return [{ label: loc`Resolve against campaign DC`, run: () => resolveCampaignSkillDC(actor, message) }];
+  }
+});
 
 const RECENT = 40;
 const visible = message => !message.blind || game.user?.isGM === true;
@@ -29,7 +50,12 @@ export function recentResults({ exclude = null, limit = RECENT } = {}) {
   for (const message of messages) {
     if (message === exclude || !visible(message)) continue;
     const check = message.flags?.spycraft2,
-      own = check && Number.isFinite(check.effectiveTotal) && check.checkKind !== "damage" && !check.superseded;
+      own =
+        check &&
+        Number.isFinite(check.effectiveTotal) &&
+        check.checkKind !== "damage" &&
+        !check.superseded &&
+        !check.declaredSkillDC;
     const total = own ? check.effectiveTotal : message.rolls?.[0]?.total;
     if (!Number.isFinite(total) || (check && !own)) continue;
     rows.push({
@@ -70,6 +96,7 @@ export async function compareOpposed(message, options = {}) {
   const check = message.flags?.spycraft2,
     actor = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!actor?.isOwner || !Number.isFinite(check.effectiveTotal)) return null;
+  if (check.declaredSkillDC) return refuse(loc`Resolve this check against its recorded declared DC.`);
   if (check.resolved || check.superseded) return refuse(loc`This check has already been resolved or replaced.`);
   const rows = recentResults({ exclude: message }).filter(row => row.check?.actorUuid !== check.actorUuid);
   let input = options;
@@ -125,7 +152,7 @@ export async function compareOpposed(message, options = {}) {
   try {
     await actor.confirmCheckOutcome(message, { succeeded: outcome === "first", difficultyClass: total });
   } catch (error) {
-    await message.update({ "flags.spycraft2.-=opposed": null });
+    await message.update({ ...Object.fromEntries([deletionEntry("flags.spycraft2.opposed")]) });
     return refuse(error.message);
   }
   // The other side's check, when this user can settle it too.
@@ -160,7 +187,7 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9155,
   chatControls({ message, check, user }) {
-    if (!Number.isFinite(check.rawTotal) || check.resolved || check.superseded) return null;
+    if (!Number.isFinite(check.rawTotal) || check.resolved || check.superseded || check.declaredSkillDC) return null;
     // Neither side of an opposed check may take 10 or 20.
     if ((check.checkMethod ?? "roll") !== "roll") return null;
     if (!(message.isAuthor || user.isGM) || check.opposed?.outcome === "won" || check.opposed?.outcome === "lost")

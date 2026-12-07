@@ -247,7 +247,7 @@ test("recorded Forensics task creation freezes both sources and its scope while 
   }
   await assert.rejects(create(source(actor()), { forensicsOnlyConfirmed: "true" }));
 });
-test("actual bound receipts accept only Forensics Challenges and carry the exact combined count and source evidence", async () => {
+test("bound receipts accept only Forensics Challenges and carry the exact combined count and source evidence", async () => {
   const a = source(actor(), ["Forensic Genius", "Tracking Mastery"]),
     t = await create(a);
   for (const check of cfg.skills.analysis.checks)
@@ -266,7 +266,7 @@ test("actual bound receipts accept only Forensics Challenges and carry the exact
   assert.equal(a.system.analysisTasks[t.id].completed, 1);
   assert.equal(analysisTaskValid(a.system.analysisTasks[t.id]), true);
 });
-test("unrecorded actual Forensics checks freeze one-only or combined reductions without spending resources or changing other Analysis uses", async () => {
+test("unrecorded Forensics checks freeze one-only or combined reductions without spending resources or changing other Analysis uses", async () => {
   for (const names of [["Tracking Mastery"], ["Forensic Genius", "Tracking Mastery"]]) {
     const a = source(actor(), names),
       opts = { check: "forensics", complexAnalysisTask: true, analysisBaseChallenges: 6, gearStatus: "available" },
@@ -385,7 +385,7 @@ test("Forensics task finalization failure retains exact scope/count in GC recove
   await assert.rejects(a.settleAnalysisTask(t.id, m, { sourceEffectsResolved: true }));
 });
 
-test("an actual permitted replacement roll retains Forensics count proof and refunds its unused reroll allowance after source loss", async () => {
+test("a permitted replacement roll retains Forensics count proof and refunds its unused reroll allowance after source loss", async () => {
   const a = source(actor()),
     m = await a.rollSkill("analysis", null, {
       check: "forensics",
@@ -415,7 +415,7 @@ test("an actual permitted replacement roll retains Forensics count proof and ref
   assert.equal(posts.length, 2);
 });
 
-test("actual surprise receipts keep Tracking source evidence and reject feat, insight-source or declaration drift during RNG", async () => {
+test("surprise receipts keep Tracking source evidence and reject feat, insight-source or declaration drift during RNG", async () => {
   for (const phase of ["source", "insight", "context"]) {
     const a = source(actor(), ["Tracking Basics", "Tracking Mastery"]),
       input = { check: "awareness", surprise: true, followingPhysicalTrail: true, gearStatus: "available" };
@@ -442,7 +442,7 @@ test("actual surprise receipts keep Tracking source evidence and reject feat, in
   changed.trackingFeat.context.followingPhysicalTrail = false;
   assert.equal(rollEvidenceMatches(e, changed), false);
 });
-test("actual take20 Tracking uses the exception with no errors or dice boosts and refuses source loss before posting", async () => {
+test("take20 Tracking uses the exception with no errors or dice boosts and refuses source loss before posting", async () => {
   const a = source(actor(), ["Tracking Basics", "Tracking Mastery"]),
     input = { check: "tracking", method: "take20", safeToTake: true, trackingSurface: "hard", gearStatus: "available" },
     m = await a.rollSkill("survival", null, input);

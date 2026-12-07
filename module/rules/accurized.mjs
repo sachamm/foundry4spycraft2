@@ -5,9 +5,9 @@ import { stable } from "./equal.mjs";
  */
 export function accurizedAttackPlan(weapon, { trained = false, aimed = false } = {}) {
   if (typeof trained !== "boolean" || typeof aimed !== "boolean")
-    throw Error(loc`Review the actual weapon proficiency and currently valid Aim before applying Accurized.`);
+    throw Error(loc`Review the weapon proficiency and currently valid Aim before applying Accurized.`);
   const qualities = weapon?.qualities ?? "";
-  if (typeof qualities !== "string") throw Error(loc`Review the actual weapon qualities before applying Accurized.`);
+  if (typeof qualities !== "string") throw Error(loc`Review the weapon qualities before applying Accurized.`);
   const accurized = /\bACC\b/.test(qualities);
   if (accurized && /\b(?:INA|IMP)\b/.test(qualities))
     throw Error(
@@ -18,5 +18,5 @@ export function accurizedAttackPlan(weapon, { trained = false, aimed = false } =
 export function validateAccurizedProof(weapon, proof, { checkKind, trained = false, aimed = false } = {}) {
   if (!proof) return;
   if (checkKind !== "attack" || stable(accurizedAttackPlan(weapon, { trained, aimed })) !== stable(proof))
-    throw Error(loc`The Accurized weapon quality, actual proficiency or valid Aim changed before posting.`);
+    throw Error(loc`The Accurized weapon quality, proficiency or valid Aim changed before posting.`);
 }

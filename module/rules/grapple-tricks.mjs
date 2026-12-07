@@ -3,7 +3,7 @@
  * owns, with the numbers worked out from the character, for the players and GC to apply; the summaries are our own,
  * and the page has the full terms.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 const has = (system, name) => system?.activeFeatNames?.includes(name) === true;
 const strMod = system => Number(system?.abilities?.str?.mod) || 0;
@@ -15,7 +15,7 @@ export const GRAPPLE_TRICKS = Object.freeze([
     page: 176,
     text: system => {
       const repeats = 1 + (has(system, "Darting Weapon") ? 1 : 0) + (has(system, "Flashing Weapon") ? 1 : 0);
-      return loc`Clobber: holding a readied melee weapon, roll Athletics (Str) at −2 (1-handed) or −4 (2-handed). Success deals unarmed damage, then the weapon’s damage ${repeats} time(s), each with takedown, and moves the opponent to an adjacent open square. Either way the grapple ends and you cannot attack that opponent again this round.`;
+      return loc`Clobber: holding a readied melee weapon, roll Athletics (Str) at −2 (1-handed) or −4 (2-handed). Success deals unarmed damage, then the weapon’s damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown, and moves the opponent to an adjacent open square. Either way the grapple ends and you cannot attack that opponent again this round.`;
     }
   },
   {

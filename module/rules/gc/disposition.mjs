@@ -1,11 +1,21 @@
 /** NPC disposition (pp.457–458, Table 7.14). */
 import { GC_DATA } from "../gc-tables.mjs";
 import { loc } from "../../i18n.mjs";
+import { campaignSkillDC } from "../campaign-rules.mjs";
 
 const D = GC_DATA.core.disposition;
 export const DISPOSITIONS = D.grades;
 const index = id => D.grades.findIndex(grade => grade.id === id);
 export const dispositionGrade = id => D.grades[index(id)] ?? D.grades[index(D.default)];
+export function npcUsesSceneDisposition(system) {
+  const roles = ["minion", "henchman", "mastermind"];
+  return (
+    system.npcType === "villain" ||
+    (system.npcProfile?.enabled === true
+      ? (system.npcProfile.qualities ?? []).some(q => roles.includes(q.id))
+      : roles.includes(system.manualRole))
+  );
+}
 
 /** An NPC's disposition toward one character or group; anything not recorded is Neutral. */
 export function dispositionToward(record, targetId) {
@@ -15,7 +25,7 @@ export function dispositionToward(record, targetId) {
 /**
  * Shift by whole grades toward Helpful (+) or Adversarial (−).
  * No NPC may move more than 2 grades either way during one mission, and only one ability per
- * mission may shift it automatically. Villains ignore disposition altogether.
+ * mission may shift it automatically. Villains use scene effects instead of persistent grades (p.458).
  */
 export function shiftDisposition(
   record,
@@ -23,7 +33,7 @@ export function shiftDisposition(
   steps,
   { mission = "initial", automatic = false, villain = false } = {}
 ) {
-  if (villain) throw new Error(loc`Villains are immune to disposition effects (p.457).`);
+  if (villain) throw new Error(loc`Use the separate scene effects for a villain's disposition shift (p.458).`);
   if (!Number.isSafeInteger(steps) || steps === 0) throw new Error(loc`Enter a whole number of grades to shift.`);
   const current = record?.toward?.[targetId] ?? {};
   const sameMission = current.mission === mission;
@@ -109,5 +119,31 @@ export function joinsCombat(gradeId, roll, { foil = 0 } = {}) {
 export function persuadeToJoin(gradeId, result, { triumph = false } = {}) {
   const grade = dispositionGrade(gradeId);
   if (grade.joinDC === null) return { dc: null, success: !!triumph, needsTriumph: true };
-  return { dc: grade.joinDC, success: Number.isFinite(result) && result >= grade.joinDC, needsTriumph: false };
+  // Cakewalk and Comedy of Errors move this DC like any other skill DC (p.406).
+  const dc = campaignSkillDC(grade.joinDC);
+  return { dc, success: Number.isFinite(result) && result >= dc, needsTriumph: false };
+}
+
+/**
+ * Persuading an NPC to join a fight (p.458): each side may try once per combat, and once one side wins the NPC
+ * over nobody else may try. `record` is what is stored for the NPC: { combatId, tried: [side ids], joined }.
+ * @returns {{allowed: boolean, reason?: string, dc?: number|null, success?: boolean, record?: object}}
+ */
+export function persuadeJoinPlan(record, { combatId, side, gradeId, result, triumph = false }) {
+  if (!combatId) return { allowed: false, reason: loc`Start the fight first: this can be tried once per combat.` };
+  const current = record?.combatId === combatId ? record : { combatId, tried: [], joined: null };
+  const key = String(side ?? "");
+  if (current.joined !== null && current.joined !== undefined)
+    return { allowed: false, reason: loc`Another side has already won this NPC over for this fight.` };
+  if (current.tried.includes(key))
+    return { allowed: false, reason: loc`That side has already tried to win this NPC over in this fight.` };
+  if (!Number.isFinite(result)) return { allowed: false, reason: loc`Enter the Impress/Persuasion check result.` };
+  const outcome = persuadeToJoin(gradeId, result, { triumph });
+  return {
+    allowed: true,
+    dc: outcome.dc,
+    needsTriumph: outcome.needsTriumph,
+    success: outcome.success,
+    record: { combatId, tried: [...current.tried, key], joined: outcome.success ? key : null }
+  };
 }

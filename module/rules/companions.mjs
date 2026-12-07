@@ -12,17 +12,36 @@
  * Personal Lieutenant (p.204), an agent:
  * - Career level half the owner's (rounded down); attributes from 32 points; at most 1 action die; never the Animal
  *   Partner or Personal Lieutenant feats; no Wealth, contacts, Interests or Subplots of their own.
- * - Requires the owner's career level 6+; one lieutenant.
+ * - Ordinary acquisition requires owner Career Level 6+; Origin grants can bypass that prerequisite.
+ * - Gains one level for each two owner levels after acquisition; one lieutenant.
  *
  * If either dies, the owner loses Reputation equal to their career level, or that × $50,000 in Net Worth.
  */
 import { NPC_RULES } from "./npc-tables.mjs";
 import { loc } from "../i18n.mjs";
+import { periodMoney } from "./period-money.mjs";
 
 export const ANIMAL_PARTNER = "Animal Partner";
 export const PERSONAL_LIEUTENANT = "Personal Lieutenant";
 
 const count = (system, name) => (system?.activeFeatSelections ?? []).filter(f => f?.name === name).length;
+
+/** Size grants are derived from the companion build, without purchasing another feat or ability. */
+export function animalPartnerBenefits({ active = false, size = null } = {}) {
+  const none = { version: 1, feats: [], evasion: 0, needsReview: false, note: null };
+  if (!active) return none;
+  const small = ["Nuisance", "Fine", "Diminutive", "Tiny", "Small"],
+    large = ["Medium", "Large", "Huge", "Gargantuan", "Colossal", "Enormous"];
+  if (![...small, ...large].includes(size))
+    return {
+      ...none,
+      needsReview: true,
+      note: loc`Animal Partner: verify the animal's Size before granting Wolfpack Mastery or Evasion I.`
+    };
+  return small.includes(size)
+    ? { ...none, evasion: 1, note: loc`Animal Partner grants Evasion I at this Size.` }
+    : { ...none, feats: ["Wolfpack Mastery"], note: loc`Animal Partner grants Wolfpack Mastery at this Size.` };
+}
 
 /** The highest XP reward an Animal Partner may have. */
 export const animalPartnerCap = ownerSystem =>
@@ -52,43 +71,72 @@ export function animalPartnerReview(ownerSystem, npc) {
   if (trained.length < 2) warnings.push(loc`Animal Partner: choose its 2 trained qualities.`);
   const xp = npc?.npcBuild?.xp,
     cap = animalPartnerCap(ownerSystem);
+  if (!Number.isFinite(xp))
+    warnings.push(
+      loc`Animal Partner: finish the NPC build so its XP reward can be checked against the owner's allowance.`
+    );
   if (Number.isFinite(xp) && xp - free > cap)
     warnings.push(loc`Animal Partner: XP reward ${xp - free} (without its 2 free trained qualities) exceeds ${cap}.`);
   return { warnings, cap, xp: Number.isFinite(xp) ? xp - free : null };
 }
 
-/** Review a Personal Lieutenant agent against the owner's career level. */
+/** Preserve the two-level cadence from the original feat acquisition, including odd owner levels. */
+export function lieutenantAdvancement(system, ownerSystem) {
+  const acquired = system.companionOf?.ownerLevelAtAcquisition,
+    current = ownerSystem?.level;
+  if (!Number.isSafeInteger(acquired) || acquired < 0 || !Number.isSafeInteger(current) || current < acquired)
+    return { level: null, needsReview: true };
+  return { level: Math.floor(acquired / 2) + Math.floor((current - acquired) / 2), needsReview: false };
+}
+
+/** Review a Personal Lieutenant agent against its recorded advancement history. */
 export function lieutenantReview(system, ownerSystem) {
   const warnings = [],
-    level = Math.floor((Number(ownerSystem?.level) || 0) / 2);
+    advancement = lieutenantAdvancement(system, ownerSystem),
+    level = advancement.level;
   if (!ownerSystem?.activeFeatNames?.includes(PERSONAL_LIEUTENANT))
     warnings.push(loc`Personal Lieutenant: the owner no longer has the feat.`);
-  if ((system.level ?? 0) > level)
-    warnings.push(loc`Personal Lieutenant: career level ${system.level} exceeds half the owner’s (${level}).`);
+  if (advancement.needsReview)
+    warnings.push(loc`Personal Lieutenant: the GC must verify the owner's Career Level when the feat was gained.`);
+  else if ((system.level ?? 0) !== level)
+    warnings.push(
+      loc`Personal Lieutenant: recorded advancement calls for Career Level ${level}; the saved build is level ${system.level ?? 0}.`
+    );
   if (system.pointBuyBudget !== 32) warnings.push(loc`Personal Lieutenant: attributes are bought with 32 points.`);
   for (const feat of [ANIMAL_PARTNER, PERSONAL_LIEUTENANT])
     if (system.activeFeatNames?.includes(feat)) warnings.push(loc`Personal Lieutenant: may not take ${feat}.`);
   if ((system.contacts ?? []).length) warnings.push(loc`Personal Lieutenant: has no contacts of their own.`);
   if ((system.subplots ?? []).length) warnings.push(loc`Personal Lieutenant: has no Subplots.`);
   if (String(system.interests ?? "").trim()) warnings.push(loc`Personal Lieutenant: has no Interests.`);
+  if (Object.values(system.wealthAllocation ?? {}).some(value => Number(value) > 0))
+    warnings.push(
+      loc`Personal Lieutenant: the owner supplies Wealth and equipment. Review the saved personal Wealth allocations with the GC.`
+    );
+  if (system.actionDice?.value > 1)
+    warnings.push(
+      loc`Personal Lieutenant: the GC must review extra saved action dice; only the single starting die is allowed.`
+    );
   return { warnings, level };
 }
 
 /** Whether the owner may add another companion of this kind, given those already linked. */
 export function companionSlots(ownerSystem, linked = []) {
-  const partners = linked.filter(c => c.feat === ANIMAL_PARTNER).length,
-    lieutenants = linked.filter(c => c.feat === PERSONAL_LIEUTENANT).length;
+  if (ownerSystem?.companionOf?.feat === PERSONAL_LIEUTENANT) return { animalPartner: 0, personalLieutenant: 0 };
+  const occupied = linked.filter(c => c.replacementAvailable !== true),
+    partners = occupied.filter(c => c.feat === ANIMAL_PARTNER).length,
+    lieutenants = occupied.filter(c => c.feat === PERSONAL_LIEUTENANT).length;
   return {
     animalPartner: Math.max(0, count(ownerSystem, ANIMAL_PARTNER) - partners),
     personalLieutenant:
-      ownerSystem?.activeFeatNames?.includes(PERSONAL_LIEUTENANT) && (ownerSystem.level ?? 0) >= 6
+      ownerSystem?.activeFeatNames?.includes(PERSONAL_LIEUTENANT) &&
+      ((ownerSystem.level ?? 0) >= 1 || (ownerSystem.level === 0 && ownerSystem.originOnlyCreation === true))
         ? Math.max(0, 1 - lieutenants)
         : 0
   };
 }
 
-/** What the owner loses when a companion dies. */
-export const companionLoss = ownerSystem => {
+/** What the owner loses when a companion dies; the Net Worth follows Table 7.4 under Historical (p.407). */
+export const companionLoss = (ownerSystem, moneyOptions) => {
   const level = Number(ownerSystem?.level) || 0;
-  return { reputation: level, netWorth: level * 50000 };
+  return { reputation: level, netWorth: periodMoney(level * 50000, moneyOptions) };
 };

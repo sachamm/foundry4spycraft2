@@ -1,13 +1,16 @@
+import { characterName } from "../rules/token-numbers.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { renderOpenSheet } from "./refresh.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
 import { getRestraintReleaseReview, getPendingRestraintMoves } from "../rules/restraints.mjs";
 import { getReserveReview } from "../rules/reserve-transactions.mjs";
 import { getBaffledReview } from "../rules/baffled.mjs";
-import { queueResources, periodResourceActors } from "./transactions.mjs";
+import { queueResources, periodResourceActors, periodRefreshActors } from "./transactions.mjs";
 import { withGCPeriodLock } from "./gc-dice.mjs";
-import { actionDiceGain } from "../rules/action-dice.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
+import { missionLevelSnapshot } from "../rules/advancement.mjs";
+import { nextSessionStartingDice } from "../rules/crossroads-session.mjs";
 const clone = structuredClone;
 const periodState = () => game.settings.get("spycraft2", "usagePeriods") ?? {};
 export function getUsagePeriodReview() {
@@ -21,7 +24,7 @@ const snapshot = (actor, field) => {
 function flagPatch(actor, field, state) {
   if (!["sessionDiceReset", "startingDiceCreation"].includes(field))
     throw new Error(loc`Review the starting-dice record source.`);
-  if (!state.present) return { ["flags.spycraft2.-=" + field]: null };
+  if (!state.present) return { ...Object.fromEntries([deletionEntry("flags.spycraft2." + field)]) };
   const path = "flags.spycraft2." + field,
     patch = { [path]: clone(state.value) },
     current = actor.flags?.spycraft2?.[field];
@@ -32,7 +35,8 @@ function flagPatch(actor, field, state) {
     current &&
     typeof current === "object"
   )
-    for (const key of Object.keys(current)) if (!Object.hasOwn(state.value, key)) patch[path + ".-=" + key] = null;
+    for (const key of Object.keys(current))
+      if (!Object.hasOwn(state.value, key)) Object.assign(patch, Object.fromEntries([deletionEntry(path + "." + key)]));
   return patch;
 }
 const tracked = () => periodResourceActors();
@@ -46,30 +50,37 @@ const individualReview = actor =>
   ["actionDieAwardReview", "actionDiceSettlementReview", "missionXPReview"].some(
     key => actor.flags?.spycraft2?.[key]?.needsReview
   );
-/** The session's starting dice as gained: Fortune Favors the Bold improves their type (a d12 becomes two d6). */
+/** The engine has already applied Fortune Favors the Bold to the prepared starting count and die. */
 export function sessionGain(system, starting) {
   const die = system?.actionDice?.die;
-  if (!starting || ![4, 6, 8, 10, 12].includes(die)) return { units: starting, die };
-  return actionDiceGain(system, die, starting);
+  return { units: starting, die };
 }
-/** p.27: discard old ordinary dice and use starting counts; unentered level-zero creations wait. */
+/** p.27: discard old ordinary dice and use starting counts. */
 export function sessionDicePlan(actors) {
   return actors
     .filter(actor => actor.type === "agent")
     .map(actor => {
-      const starting = actor.system.actionDice?.max,
-        before = actor.system.actionDice?.value;
+      let starting;
+      try {
+        starting = nextSessionStartingDice(actor.system);
+      } catch (error) {
+        throw new Error(loc`${characterName(actor)}: review starting dice before starting a session. ${error.message}`);
+      }
+      const before = actor.system.actionDice?.value;
       if (!Number.isSafeInteger(starting) || starting < 0 || !Number.isSafeInteger(before) || before < 0)
-        throw new Error(loc`${actor.name}: review the starting/current action-die count before starting a session.`);
-      const deferred =
-        actor.system.level === 0 && before === 0 && actor.flags?.spycraft2?.startingDiceCreation?.claimed === false;
+        throw new Error(
+          loc`${characterName(actor)}: review the starting/current action-die count before starting a session.`
+        );
       return {
         actor,
         before,
         // Fortune Favors the Bold (p.189) improves the dice gained at the start of each session.
-        value: deferred ? 0 : sessionGain(actor.system, starting).units,
+        value: sessionGain(actor.system, starting).units,
         starting,
-        deferred,
+        crossroadsTitle: actor.system.crossroadsTitle ?? "",
+        // Characters used to wait for a "Begin play" entry before their first session; none do now. A review saved
+        // by an older version can still hold such an entry, so the review below keeps reading it.
+        deferred: false,
         level: actor.system.level,
         die: actor.system.actionDice?.die ?? null
       };
@@ -107,6 +118,7 @@ export async function startUsagePeriod(period) {
       const beforePeriods = clone(periodState()),
         id = foundry.utils.randomID(),
         afterPeriods = { ...beforePeriods, [period]: id };
+      if (period === "mission") afterPeriods.missionCareerLevels = missionLevelSnapshot(actors, id);
       if (period === "scene") {
         const n = afterPeriods.sceneSequence ?? 0;
         if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(n + 1))
@@ -129,6 +141,10 @@ export async function startUsagePeriod(period) {
               previousSession: String(beforePeriods.session ?? "initial"),
               die: p.starting > 0 && p.die ? sessionGain(p.actor.system, p.starting).die : p.die,
               level: p.level ?? null,
+              crossroadsTitle: p.crossroadsTitle,
+              ...([...(p.actor.items ?? [])].some(i => i.system?.possessionSource === "favoredGear")
+                ? { favoredGearPending: true }
+                : {}),
               at
             };
       }
@@ -153,7 +169,8 @@ export async function startUsagePeriod(period) {
         for (const p of plans) {
           if (
             p.actor.system.actionDice.value !== p.before ||
-            p.actor.system.actionDice.max !== p.starting ||
+            nextSessionStartingDice(p.actor.system) !== p.starting ||
+            (p.actor.system.crossroadsTitle ?? "") !== p.crossroadsTitle ||
             p.actor.system.level !== p.level ||
             !same(snapshot(p.actor, p.field), p.beforeRecord)
           )
@@ -174,7 +191,12 @@ export async function startUsagePeriod(period) {
         }
         if (
           !same(periodState(), beforePeriods) ||
-          plans.some(p => p.actor.system.actionDice.max !== p.starting || p.actor.system.level !== p.level)
+          plans.some(
+            p =>
+              nextSessionStartingDice(p.actor.system) !== p.starting ||
+              (p.actor.system.crossroadsTitle ?? "") !== p.crossroadsTitle ||
+              p.actor.system.level !== p.level
+          )
         )
           throw new Error(loc`Starting counts or counters changed during the start.`);
         try {
@@ -222,6 +244,69 @@ export async function startUsagePeriod(period) {
           );
         }
       return afterPeriods;
+    })
+  );
+}
+/**
+ * Names of the characters, in the sidebar or on a scene, whose stored data mentions this scene period: a use, a
+ * damage record or an ability record written since the scene began. Such a record replaced the one from the scene
+ * before, so that scene can no longer be read back.
+ */
+export function actorsRecordedInScene(scene) {
+  if (!scene || !globalThis.game?.actors) return [];
+  const id = JSON.stringify(String(scene)),
+    actors = new Set(game.actors);
+  for (const place of game.scenes ?? [])
+    for (const token of place.tokens ?? []) if (token.actor) actors.add(token.actor);
+  return [...actors]
+    .filter(actor => {
+      try {
+        const source = actor.toObject?.() ?? actor;
+        return JSON.stringify([source.system ?? {}, source.flags?.spycraft2 ?? {}]).includes(id);
+      } catch {
+        return false;
+      }
+    })
+    .map(actor => actor.name);
+}
+/**
+ * What taking back a "Next scene" would write, or the reason it cannot be taken back. Pure, so it can be tested.
+ * @param {object} periods  the stored usage periods now
+ * @param {object} change   { before: {scene, sceneSequence}, after: scene id the step set }
+ */
+export function scenePeriodRevert(periods = {}, change = {}, { damaged = actorsRecordedInScene(change?.after) } = {}) {
+  if (!change?.after || String(periods?.scene ?? "initial") !== String(change.after))
+    return { reason: loc`A later scene has begun since, so that Next scene can no longer be taken back.` };
+  // A character keeps one record per kind (damage taken, a paid ability, a use); one written in the new scene has
+  // replaced the earlier scene's.
+  if (damaged.length)
+    return {
+      reason: loc`Something was recorded in the new scene for ${damaged.slice(0, 3).join(", ")}${damaged.length > 3 ? loc` and ${damaged.length - 3} more` : ""}, which replaced the record from the scene before. That Next scene can no longer be taken back.`
+    };
+  const target = { ...periods };
+  if (change.before?.scene === undefined || change.before.scene === null) delete target.scene;
+  else target.scene = change.before.scene;
+  if (Number.isSafeInteger(change.before?.sceneSequence)) target.sceneSequence = change.before.sceneSequence;
+  else delete target.sceneSequence;
+  return { target };
+}
+/** Take back a "Next scene": the scene period returns to the scene before it, so that scene's records read again. */
+export async function revertScenePeriod(change) {
+  if (!game.user?.isGM) throw new Error(loc`Only the GC can start a new usage period.`);
+  if (getUsagePeriodReview().needsReview)
+    throw new Error(loc`Review the interrupted start before starting another scene or session.`);
+  const actors = tracked();
+  return queueResources(actors, () =>
+    withGCPeriodLock(async () => {
+      const { target, reason } = scenePeriodRevert(periodState(), change);
+      if (reason) throw new Error(reason);
+      try {
+        await game.settings.set("spycraft2", "usagePeriods", target);
+      } catch (error) {
+        if (!same(periodState(), target)) throw error;
+      }
+      refreshUsagePeriodActors();
+      return target;
     })
   );
 }
@@ -289,7 +374,7 @@ export async function reviewUsagePeriod(options = {}) {
       .map((r, i) => {
         const a = r.actor,
           entry = r.entry,
-          optional = !entry || entry.deferred,
+          optional = !!entry?.deferred,
           entered = r.creation?.claimed === true || a.system.actionDice.value > 0;
         return (
           "<p><b>" +
@@ -310,7 +395,7 @@ export async function reviewUsagePeriod(options = {}) {
               i +
               '" type="checkbox" ' +
               (entered ? "checked" : "") +
-              ` ${loc`/> This character has entered play with starting dice`}</label>`
+              ` ${"/> " + loc`This character has entered play with starting dice`}</label>`
             : "")
         );
       })
@@ -323,9 +408,9 @@ export async function reviewUsagePeriod(options = {}) {
       (missing.length
         ? `<p>${loc`Missing participants:`} ` +
           missing.map(e => esc(e.name)).join(", ") +
-          `.</p><label><input name="missingReviewed" type="checkbox" /> ${loc`The GC confirms these participants were removed from play`}</label>`
+          `.</p><label><input data-sc2-agreed name="missingReviewed" type="checkbox" /> ${loc`The GC confirms these participants were removed from play`}</label>`
         : "") +
-      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed actual starting dice, counters and actions during the interruption`}</label></div>`;
+      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed starting dice, counters and actions during the interruption`}</label></div>`;
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted start` },
       rejectClose: false,
@@ -348,7 +433,7 @@ export async function reviewUsagePeriod(options = {}) {
           !input.resolution.trim() ||
           (missing.length && input.missingReviewed !== true)
         )
-          throw new Error(loc`Confirm the counter choice, actual balances, missing participants and resolution.`);
+          throw new Error(loc`Confirm the counter choice, balances, missing participants and resolution.`);
         const target = clone(
             mode === "new" ? saved.afterPeriods : mode === "old" ? saved.beforePeriods : periodState()
           ),
@@ -360,7 +445,7 @@ export async function reviewUsagePeriod(options = {}) {
             balance = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
           if (!Number.isSafeInteger(balance) || balance < 0)
             throw new Error(loc`Confirm a whole nonnegative balance for ` + r.actor.name + ".");
-          const optional = !r.entry || r.entry.deferred,
+          const optional = !!r.entry?.deferred,
             entered = optional ? (input.entered?.[r.actor.uuid] ?? input["entered_" + i] === true) : true,
             patch = { "system.actionDice.value": balance };
           if (typeof entered !== "boolean") throw new Error(loc`Confirm whether ${r.actor.name} has entered play.`);
@@ -474,7 +559,7 @@ export async function reviewUsagePeriod(options = {}) {
 
 /** Refresh linked and unlinked actors when an epoch changes on any client. */
 export function refreshUsagePeriodActors() {
-  for (const actor of periodResourceActors())
+  for (const actor of periodRefreshActors())
     try {
       actor.reset?.();
       renderOpenSheet(actor);

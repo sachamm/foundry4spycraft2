@@ -1,3 +1,5 @@
+import { deletionEntry } from "../../rules/record-patch.mjs";
+import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
 import { checkFocus } from "../../rules/check-identity.mjs";
 import { formatRange } from "../../rules/outcome-labels.mjs";
@@ -12,7 +14,7 @@ import { tripAttackTargetInput } from "../../apps/trip-attack.mjs";
 import { feintTargetInput } from "../../apps/feint.mjs";
 import { tripDefenseTargetInput } from "../../apps/trip.mjs";
 import { detectionObserverContext } from "../../apps/detection-observer.mjs";
-import { targetSkillContext } from "../../apps/target-skill-effects.mjs";
+import { targetSkillContext, dispositionSkillContext } from "../../apps/target-skill-effects.mjs";
 import { oneHandManeuverUseProof } from "../../rules/maneuver-actions.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
@@ -25,13 +27,21 @@ import { brightIdeaPoolStatus } from "../../rules/bright-idea.mjs";
 import { difficultSkillBonusPlan, checkBonusPool } from "../../rules/bonus-pools.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { resourceStatus, resourceUsePlan } from "../../rules/limited-uses.mjs";
+import { oneWarningUse } from "../../rules/limited-tricks.mjs";
 import { resolveKnowledgeCheck } from "../../rules/knowledge.mjs";
 import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { resolveSkillCheck } from "../../rules/skills.mjs";
 import { loc } from "../../i18n.mjs";
+import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-breakdown.mjs";
 
 /** Plan fields a skill check records as the rules returned them. */
 const SKILL_PLAN_FIELDS = [
+  "directedBenefit",
+  "skillTiming",
+  "grappleFeats",
+  "dispositionSkill",
+  "campaignSkillChecks",
+  "campaignSkillDCPolicy",
   "stalkingStance",
   "feint",
   "meleeSkillFeats",
@@ -99,11 +109,16 @@ const SKILL_PLAN_FIELDS = [
   "fogSmoke",
   "ambientLight",
   "nest",
-  "breakthrough"
+  "breakthrough",
+  "grappleFeats"
 ];
 
 /** Plan fields whose sources have to be the same when the check is posted as when it was planned. */
 const GUARDED_SKILL_FIELDS = [
+  "grappleFeats",
+  "skillTiming",
+  "dispositionSkill",
+  "campaignSkillChecks",
   "stalkingStance",
   "feint",
   "meleeSkillFeats",
@@ -145,8 +160,37 @@ const GUARDED_SKILL_FIELDS = [
   "gamblingDice"
 ];
 const guardedFacts = plan =>
-  JSON.stringify([...GUARDED_SKILL_FIELDS.map(field => plan[field]), plan.skillGear?.toolShedKit]);
-const hasGuardedFacts = plan => GUARDED_SKILL_FIELDS.some(field => plan[field]) || !!plan.skillGear?.toolShedKit;
+  JSON.stringify([
+    ...GUARDED_SKILL_FIELDS.map(field => plan[field]),
+    plan.skillGear?.toolShedKit,
+    plan.directedBenefit
+  ]);
+const hasGuardedFacts = plan =>
+  Object.hasOwn(plan, "campaignSkillChecks") ||
+  !!plan.directedBenefit ||
+  GUARDED_SKILL_FIELDS.some(field => plan[field]) ||
+  !!plan.skillGear?.toolShedKit;
+
+/** Put a refused dialog's entries back: each named field takes the value that was sent, and its fold is opened. */
+function restoreDraft(root, draft) {
+  for (const field of root?.querySelectorAll?.("[name]") ?? []) {
+    // The way of rolling is what was refused as often as not (taking 20 in a fight): it starts over.
+    if (!(field.name in draft) || field.type === "hidden" || field.name === "method") continue;
+    const value = draft[field.name];
+    if (field.type === "checkbox") {
+      if (field.checked === !!value) continue;
+      field.checked = !!value;
+    } else if (field.type === "radio") {
+      if (field.checked === (String(value) === field.value)) continue;
+      field.checked = String(value) === field.value;
+    } else {
+      if (value == null || String(field.value) === String(value)) continue;
+      field.value = String(value);
+    }
+    field.closest?.("details")?.setAttribute?.("open", "");
+    field.dispatchEvent?.(new Event("change", { bubbles: true }));
+  }
+}
 
 export const ActorSkillRolls = Base =>
   class ActorSkillRolls extends Base {
@@ -165,7 +209,74 @@ export const ActorSkillRolls = Base =>
       );
       if (!skill || !checks.length) return null;
       let input = options;
+      let askedHere = false;
       const memoryKey = choiceKey("skill", this, key);
+      // Use the same current rules before closing the dialog and again before posting the check.
+      const planFor = (values, check, gear) =>
+        resolveSkillCheck(this.system, key, check, {
+          ...this.sensoryContext(values),
+          ...feintTargetInput(values, this),
+          ...tripAttackTargetInput(values, this, { key, check }),
+          ...tripDefenseTargetInput(values, this, { key, check }),
+          ...targetSkillContext(values, key),
+          ...dispositionSkillContext({ ...values, combatPersuasion: options.combatPersuasion }, key, this),
+          ...detectionObserverContext(values),
+          gearItem: gear,
+          weaponWorkItem: values.weaponWork === true ? this.items?.get?.(values.weaponWorkItemId) : null,
+          grappleConversionWeapon: this.items?.get?.(values.grappleConversionWeaponId),
+          gearCategory: equipmentCategory(gear),
+          optionalRules,
+          directedBenefitId: values.directedBenefitId,
+          directedAttemptId: values.directedAttemptId,
+          directedTaskConfirmed: values.directedTaskConfirmed,
+          directedUseTutorBonus: values.directedUseTutorBonus,
+          directedTeaching: options.directedTeaching,
+          ability: values.ability ?? ability
+        });
+      const validate = raw => {
+        const values = rollPipeline.read({ dialog: "skill", actor: this, key }, raw),
+          check = checks.find(c => c.id === values.check),
+          gear = values.gearItem ? this.items?.get?.(values.gearItem) : null;
+        if (!check) return { reason: loc`Choose a skill check.`, field: "check" };
+        if (options.combatPersuasion && (check.id !== "persuasion" || key !== "impress"))
+          return { reason: loc`Combat persuasion requires an Impress/Persuasion check.`, field: "check" };
+        if (
+          values.gearItem &&
+          (!gear ||
+            !["weapon", "armor", "gear"].includes(gear.type) ||
+            isResourceLock(gear) ||
+            gear.system.reserve ||
+            gear.system.destroyed ||
+            gear.system.quantity === 0 ||
+            possessionUnavailable(gear.system))
+        )
+          return { reason: loc`Choose available gear being used for this check.`, field: "gearItem" };
+        if (
+          values.weaponWork === true &&
+          values.weaponWorkItemId &&
+          this.items?.get?.(values.weaponWorkItemId)?.type !== "weapon"
+        )
+          return {
+            reason: loc`Choose a target weapon/model or confirm its specifications again.`,
+            field: "weaponWorkItemId"
+          };
+        if (check.id === "restraint-escape") {
+          if (restraintRollSource.sources.length > 1 && values.grappleAllSourcesConfirmed !== true)
+            return {
+              reason: loc`Confirm which restraint sources belong to this grapple before rolling.`,
+              field: "grappleAllSourcesConfirmed"
+            };
+          if (this.system.size !== restraintRollSize) return loc`Size changed while choosing this grapple check.`;
+          if (JSON.stringify(restraintSourceSnapshot(this)) !== JSON.stringify(restraintRollSource))
+            return loc`The grapple sources changed while choosing this check.`;
+        }
+        try {
+          const result = planFor(values, check, gear);
+          return result?.blocked ? result.blockedReason : null;
+        } catch (error) {
+          return error.message;
+        }
+      };
       if (!input.check && input.quick) {
         // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
         const saved = rememberedChoices(memoryKey) ?? {};
@@ -192,10 +303,13 @@ export const ActorSkillRolls = Base =>
           window: { title: skill.name },
           position: { width: 560 },
           rejectClose: false,
+          validate,
           ok: { label: loc`Roll check` },
           render: (event, dialog) => {
             if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
             enhanceSkillDialog(event, dialog, checks);
+            // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
+            if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
           },
           content: rollPipeline.dialog({
             dialog: "skill",
@@ -204,21 +318,30 @@ export const ActorSkillRolls = Base =>
             choices,
             esc,
             key,
+            combatPersuasion: options.combatPersuasion,
             restraintRollSource,
             skill
           })
         });
-        if (!input) return null;
-        rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+        if (!input) {
+          await options.onDrainedRecoveryContextCancelled?.();
+          return null;
+        }
+        // A response to someone else's action is not what the next ordinary check starts on.
+        if (checks.find(c => c.id === input.check)?.role !== "defender")
+          rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+        askedHere = true;
       }
       // Field coercion and lookups registered for this dialog (module/rolls/dialogs/skill.mjs and rule modules).
       input = rollPipeline.read({ dialog: "skill", actor: this, key }, input);
       const check = checks.find(c => c.id === input.check);
+      if (options.combatPersuasion && (check?.id !== "persuasion" || key !== "impress"))
+        return refuse(loc`Combat persuasion requires an Impress/Persuasion check.`);
       const gearItem = input.gearItem ? this.items?.get?.(input.gearItem) : null;
       const workTarget = () =>
         input.weaponWork === true && input.weaponWorkItemId ? this.items?.get?.(input.weaponWorkItemId) : null;
       if (input.weaponWork === true && input.weaponWorkItemId && workTarget()?.type !== "weapon")
-        return refuse(loc`Choose an actual target weapon/model or confirm its specifications again.`);
+        return refuse(loc`Choose a target weapon/model or confirm its specifications again.`);
       if (
         input.gearItem &&
         (!gearItem ||
@@ -244,23 +367,16 @@ export const ActorSkillRolls = Base =>
       )
         throw new Error(loc`The grapple sources changed while choosing this check.`);
       // The check as the rules resolve it for what was entered, with the gear currently in hand.
-      const plan = gear =>
-        resolveSkillCheck(this.system, key, check, {
-          ...this.sensoryContext(input),
-          ...feintTargetInput(input, this),
-          ...tripAttackTargetInput(input, this, { key, check }),
-          ...tripDefenseTargetInput(input, this, { key, check }),
-          ...targetSkillContext(input, key),
-          ...detectionObserverContext(input),
-          gearItem: gear,
-          weaponWorkItem: workTarget(),
-          gearCategory: equipmentCategory(gear),
-          optionalRules,
-          ability: input.ability ?? ability
-        });
+      const plan = gear => planFor(input, check, gear);
       let result = plan(gearItem);
       if (!result) return null;
-      if (result.blocked) return refuse(result.blockedReason);
+      if (result.blocked) {
+        const refused = refuse(result.blockedReason);
+        // A check refused for what was entered comes back once on the same check, so the missing part can be filled
+        // in without starting over from the sheet.
+        if (!askedHere || options.reopened || !globalThis.document?.body) return refused;
+        return this.rollSkill(key, ability, { ...options, initialCheck: input.check, reopened: true, draft: input });
+      }
       if (!result.actionDiceCost) {
         const split = unrolledPaymentFundingInput(input),
           fee = surchargeFundingInput(input);
@@ -296,6 +412,7 @@ export const ActorSkillRolls = Base =>
           breakthrough: !!input.breakthrough
         });
       const additionalUses = [
+        ...(oneWarningUse(this.system, result.threaten) ? [oneWarningUse(this.system, result.threaten)] : []),
         ...(result.analysisTask?.stage === "pressure"
           ? [{ id: result.analysisTask.pressureUseId, workflow: "taskPressure" }]
           : []),
@@ -324,7 +441,7 @@ export const ActorSkillRolls = Base =>
         if (result.rollMode === "blindroll" && !game.user?.isGM)
           throw new Error(loc`The GC resolves this bonus for a secret or passive check.`);
       }
-      if (input.brightIdea && key === "search" && (this.system.classLevels?.fieldAnalyst ?? 0) >= 8)
+      if (input.brightIdea && key === "search" && (classFeatureLevels(this.system)?.fieldAnalyst ?? 0) >= 8)
         return refuse(loc`Eye for Detail already rolls Search twice. Clear Bright Idea to preserve its limited use.`);
       if (input.brightIdea && (result.method !== "roll" || !["int", "wis"].includes(result.ability)))
         return refuse(loc`Bright Idea requires a rolled Intelligence- or Wisdom-based skill check.`);
@@ -374,7 +491,7 @@ export const ActorSkillRolls = Base =>
           throw new Error(
             fresh?.blockedReason || loc`This check’s requirements changed. Review it before rolling again.`
           );
-        if (input.brightIdea && key === "search" && (this.system.classLevels?.fieldAnalyst ?? 0) >= 8)
+        if (input.brightIdea && key === "search" && (classFeatureLevels(this.system)?.fieldAnalyst ?? 0) >= 8)
           throw new Error(
             loc`Eye for Detail now covers this Search check; preserve Bright Idea and roll again without it.`
           );
@@ -416,6 +533,7 @@ export const ActorSkillRolls = Base =>
           { total: fresh.total },
           {
             planModifiers: fresh.planModifiers,
+            breakdown: skillCheckBreakdown(this.system, key, fresh, input.modifier),
             flavor: `${esc(skill.name)} / ${esc(check.name)} (${fresh.ability.toUpperCase()})<br><small>${esc(fresh.notes)}</small>`,
             ...(Object.hasOwn(input, "oldSchool") ? { oldSchool: input.oldSchool } : {}),
             featReminders: input.featReminders,
@@ -465,6 +583,15 @@ export const ActorSkillRolls = Base =>
             ability: fresh.ability,
             skillKey: key,
             checkId: check.id,
+            ...(options.combatPersuasion ? { combatPersuasion: options.combatPersuasion } : {}),
+            ...(options.drainedRecovery ? { drainedRecovery: options.drainedRecovery } : {}),
+            ...(options.directedTeaching
+              ? {
+                  directedTeaching: options.directedTeaching,
+                  directedTutorBonus: fresh.normalSkillBonus,
+                  rollMode: "blindroll"
+                }
+              : {}),
             focus: input.focus || checkFocus(key, check),
             cleanAndPolished: cleanAndPolishedApplies(this.system, currentGear?.system),
             gearUuid: currentGear?.uuid ?? "",
@@ -529,7 +656,8 @@ export const ActorSkillRolls = Base =>
                   return message;
                 }
               }
-              if (this.system.bonusActionDice?.[id]) await this.update({ [`system.bonusActionDice.-=${id}`]: null });
+              if (this.system.bonusActionDice?.[id])
+                await this.update({ ...Object.fromEntries([deletionEntry(`system.bonusActionDice.${id}`)]) });
               throw error;
             }
           },
@@ -589,7 +717,7 @@ export const ActorSkillRolls = Base =>
         input = await systemDialog.input({
           window: { title: loc`Final Deduction study` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`}</p><label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>${study ? "" : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`}<label><input name="fullRoundConfirmed" type="checkbox" /> ${loc`I completed another full round studying this target`}</label>${(study?.rounds ?? 0) >= 4 ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>` : ""}</div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`}</p><label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>${study ? "" : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`}<label><input data-sc2-required name="fullRoundConfirmed" type="checkbox" /> ${loc`I completed another full round studying this target`}</label>${(study?.rounds ?? 0) >= 4 ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>` : ""}</div>`
         });
         if (!input) return null;
         input = { ...input, expectedEpoch: epoch, expectedRound: study?.rounds ?? 0 };
@@ -640,10 +768,12 @@ export const ActorSkillRolls = Base =>
           });
         } catch (error) {
           await this.update({
-            ...(before ? { "flags.spycraft2.finalDeduction": before } : { "flags.spycraft2.-=finalDeduction": null }),
+            ...(before
+              ? { "flags.spycraft2.finalDeduction": before }
+              : { ...Object.fromEntries([deletionEntry("flags.spycraft2.finalDeduction")]) }),
             ...(plan.starting
               ? previousUse === undefined
-                ? { "system.resourceUses.-=finalDeduction": null }
+                ? { ...Object.fromEntries([deletionEntry("system.resourceUses.finalDeduction")]) }
                 : { "system.resourceUses.finalDeduction": previousUse }
               : {})
           });
@@ -793,23 +923,20 @@ export const ActorSkillRolls = Base =>
           { total: fresh.total },
           {
             planModifiers: fresh.planModifiers,
+            breakdown: knowledgeCheckBreakdown(this.system, fresh, input.modifier),
             featReminders: input.featReminders,
             photographicMemory: fresh.photographicMemory,
             cardSharkKnowledge: fresh.cardSharkKnowledge,
-            validateSkillContext:
-              fresh.cardSharkKnowledge || fresh.photographicMemory
-                ? () => {
-                    const now = resolveKnowledgeCheck(this.system, input);
-                    if (
-                      now.blocked ||
-                      JSON.stringify([now.cardSharkKnowledge, now.photographicMemory]) !==
-                        JSON.stringify([fresh.cardSharkKnowledge, fresh.photographicMemory])
-                    )
-                      throw new Error(
-                        loc`The Knowledge scope, method or supporting feat source changed before posting.`
-                      );
-                  }
-                : undefined,
+            campaignSkillChecks: fresh.campaignSkillChecks,
+            validateSkillContext: () => {
+              const now = resolveKnowledgeCheck(this.system, input);
+              if (
+                now.blocked ||
+                JSON.stringify([now.cardSharkKnowledge, now.photographicMemory, now.campaignSkillChecks]) !==
+                  JSON.stringify([fresh.cardSharkKnowledge, fresh.photographicMemory, fresh.campaignSkillChecks])
+              )
+                throw new Error(loc`The Knowledge scope, method or supporting feat source changed before posting.`);
+            },
             flavor: `${loc`Knowledge${input.topic ? `: ${esc(input.topic)}` : ""}`}<br><small>${esc(fresh.notes)}</small>`,
             threat: fresh.threat,
             error: fresh.error,

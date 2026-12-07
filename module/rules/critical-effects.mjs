@@ -1,3 +1,4 @@
+import { criticalInjuryCostShift } from "./campaign-rules.mjs";
 /**
  * Ready-made critical effects for attack checks (pp.329–330).
  *
@@ -11,7 +12,10 @@
  *
  * This module is pure.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { criticalPlan } from "./criticals.mjs";
+import { availableThreatBonusPools } from "./bonus-pools.mjs";
+import { shakenActionDieCost } from "./shaken.mjs";
 
 const MELEE = ["blunt", "exoticBlunt", "edged", "exoticEdged"];
 const HURLED = ["hurled", "exoticHurled", "explosives"];
@@ -89,27 +93,116 @@ export function criticalMissChoices(check) {
 }
 
 /** The critical hit effects (p.329), for every kind of target; the GC picks the one that fits. */
-export function criticalHitChoices(check) {
+export function criticalHitChoices(check, { injuryCostShift = criticalInjuryCostShift(), targetOnly = false } = {}) {
   if (check?.checkKind !== "attack") return [];
-  return [
+  // Bulletproof (+1) and Gritty (−1, minimum 0) change what a Table of Ouch injury costs (p.406).
+  const ouch = base => Math.max(0, base + injuryCostShift),
+    shifted = injuryCostShift
+      ? loc` (campaign quality ${injuryCostShift > 0 ? "+" : "−"}${Math.abs(injuryCostShift)})`
+      : "";
+  const choices = [
     { id: "hit.wounds", cost: 1, label: loc`Special character with vitality left: the damage goes to wounds` },
     {
       id: "hit.ouch",
-      cost: 2,
-      label: loc`Special character with vitality left, damage above Constitution: a Table of Ouch injury`
+      baseCost: 2,
+      cost: ouch(2),
+      label: `${loc`Special character with vitality left, damage above Constitution: a Table of Ouch injury`}${shifted}`
     },
-    { id: "hit.ouchAtZero", cost: 1, label: loc`Special character at 0 vitality: also a Table of Ouch injury` },
+    {
+      id: "hit.ouchAtZero",
+      baseCost: 1,
+      cost: ouch(1),
+      label: `${loc`Special character at 0 vitality: also a Table of Ouch injury`}${shifted}`
+    },
     ...[1, 2, 3, 4].map(n => ({
       id: `hit.saves${n}`,
       cost: n,
-      label: loc`Standard character, vehicle or item: automatically fails ${n} more Damage save(s)`
+      label: loc`Standard character, vehicle or item: automatically fails ${n} ${countNoun(n, loc`more Damage save`, loc`more Damage saves`)}`
     }))
   ];
+  if (!targetOnly) return choices;
+  const fits = presetForTarget(check, choices);
+  if (!fits) return choices;
+  return choices.filter(choice =>
+    fits.id.startsWith("hit.saves")
+      ? choice.id.startsWith("hit.saves")
+      : fits.id === "hit.wounds"
+        ? ["hit.wounds", "hit.ouch"].includes(choice.id)
+        : choice.id === fits.id
+  );
+}
+
+/** The critical-hit effect that fits the attack's recorded target (p.329), or null when no target is recorded. */
+export function presetForTarget(check, hits) {
+  // A shot the cover took has the cover, not the person behind it, as its target: nothing is chosen for it.
+  if (check.coverAwaiting?.basis?.directHits === 0) {
+    const target = check.coverAwaiting.criticalTarget;
+    if (target?.standard || target?.characterType === "object")
+      return hits.find(choice => choice.id === "hit.saves1") ?? null;
+    if (target?.characterType === "special") {
+      const actor = globalThis.fromUuidSync?.(target.actorUuid ?? check.coverAwaiting.criticalActorUuid);
+      if (actor?.system?.vitality)
+        return (
+          hits.find(
+            choice => choice.id === (Number(actor.system.vitality.value) > 0 ? "hit.wounds" : "hit.ouchAtZero")
+          ) ?? null
+        );
+    }
+    return null;
+  }
+  if (check.attackResolution?.hitsCover && !check.attackResolution.hit) return null;
+  let target = null;
+  try {
+    // The target the attack was settled against, when Resolve chose another than the one declared.
+    const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;
+    target = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+  } catch {
+    target = null;
+  }
+  const system = target?.system;
+  if (!system) return null;
+  // A vehicle or an item takes a critical as failed Damage saves, like a standard character (p.329).
+  const standard =
+    target.type === "vehicle" ||
+    (target.type === "npc" &&
+      !["special", "villain"].includes(system.npcType) &&
+      !system.promoted &&
+      !system.animalPartner);
+  if (!standard && !["agent", "npc"].includes(target.type)) return null;
+  const id = standard ? "hit.saves1" : Number(system.vitality?.value) > 0 ? "hit.wounds" : "hit.ouchAtZero";
+  return hits.find(choice => choice.id === id) ?? null;
 }
 
 /** The ready-made effects for a result kind ("success" or "failure"). */
 export function criticalEffectChoices(check, kind) {
   return kind === "failure" ? criticalMissChoices(check) : criticalHitChoices(check);
+}
+
+/** An empty ordinary pool still permits a free effect or eligible bonus dice. */
+export function criticalFundingReason(system, check, { message, periods } = {}) {
+  if (!check?.threatConfirmed || check.errorConfirmed || system?.actionDice?.value !== 0) return "";
+  if (availableThreatBonusPools(system, message, periods).some(pool => pool.available > 0)) return "";
+  const effects = [
+    { baseCost: 1, preset: "" },
+    ...criticalHitChoices(check, { targetOnly: true }).map(choice => ({
+      baseCost: choice.baseCost ?? choice.cost,
+      preset: choice.id
+    }))
+  ];
+  if (
+    effects.some(effect => {
+      const plan = criticalPlan(system, check, {
+        ...effect,
+        effect: "Critical effect",
+        effectConfirmed: true,
+        beforeDamage: true,
+        available: Number.MAX_SAFE_INTEGER
+      });
+      return !plan.blocked && shakenActionDieCost(system, { baseCost: plan.cost }).cost === 0;
+    })
+  )
+    return "";
+  return loc`No action dice remain to pay for a critical effect. Roll damage or finish this result.`;
 }
 
 /**
@@ -121,5 +214,39 @@ export function applyCriticalChoice(check, input = {}) {
   const choice = criticalEffectChoices(check, input.kind).find(c => c.id === input.preset);
   if (!choice) throw new Error(loc`That ready-made effect does not apply to this result.`);
   const extra = String(input.effect ?? "").trim();
-  return { ...input, baseCost: choice.cost, effect: extra ? `${choice.label} — ${extra}` : choice.label };
+  return {
+    ...input,
+    baseCost: choice.baseCost ?? choice.cost,
+    effect: extra ? `${choice.label} — ${extra}` : choice.label
+  };
+}
+
+/**
+ * What the GC pays to activate an NPC's critical: the effect's table cost (1 for a skill check), less 1 for laser
+ * damage (p.338, only for an NPC allowed to activate attack criticals), plus 1 against a Black Cat's Tough Luck and
+ * the extra dice for a Henchman or Mastermind target (pp.447–448), never below 0. Under Bloodbath (p.406) a special
+ * character's attack critical costs 1 die less. `sources` names each change, as on an agent's activation.
+ */
+export function npcCriticalPrice(check, baseCost = 1, { laser = false, bloodbath = false } = {}) {
+  const attack = check?.checkKind === "attack";
+  const sources = [];
+  let adjustment = 0;
+  if (attack && bloodbath) {
+    adjustment--;
+    sources.push(loc`Bloodbath: one-die critical hit included (p.406)`);
+  }
+  if (attack && laser) {
+    adjustment--;
+    sources.push(loc`Laser damage –1`);
+  }
+  if (check?.blackCat?.toughLuck === true) {
+    adjustment++;
+    sources.push(loc`Tough Luck (Black Cat target) +1`);
+  }
+  const role = check?.attackContext?.targetRole;
+  if (attack && Number.isSafeInteger(role?.extraDiceToActivate) && role.extraDiceToActivate > 0) {
+    adjustment += role.extraDiceToActivate;
+    sources.push(loc`${role.label} target +${role.extraDiceToActivate}`);
+  }
+  return { cost: Math.max(0, baseCost + adjustment), baseCost, sources };
 }

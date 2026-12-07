@@ -1,6 +1,8 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Entering and ending a berserker rage from the Main tab (see module/rules/berserker.mjs). */
 import {
   berserkerTier,
+  berserkerEndTier,
   berserkerStartPlan,
   berserkerEndPlan,
   berserkerRageState,
@@ -42,7 +44,7 @@ export async function enterBerserkerRage(actor, options = {}) {
       await roll.toMessage({
         speaker: ChatMessage.getSpeaker({ actor }),
         flavor: foundry.utils.escapeHTML(
-          loc`${actor.name} flies into a berserker rage for ${rage.rounds} rounds: Strength and Constitution +${rage.bonus}, enraged.`
+          loc`${characterName(actor)} flies into a berserker rage for ${rage.rounds} rounds: Strength and Constitution +${rage.bonus}, enraged.`
         )
       });
       return rage;
@@ -53,13 +55,14 @@ export async function enterBerserkerRage(actor, options = {}) {
 
 export async function endBerserkerRage(actor, options = {}) {
   if (!actor.isOwner) return null;
-  const tier = berserkerTier(actor.system),
+  const tier = berserkerEndTier(actor.system),
     state = berserkerRageState(actor.system.berserkerRage, combatOf(actor));
   let input = options;
   if (state.active && tier?.end === "half" && !Object.hasOwn(input, "actionConfirmed")) {
     input = await formDialog({
-      title: loc`End the rage`,
-      fields: [{ check: "actionConfirmed", label: loc`I spend a half action to calm down` }]
+      title: loc`End berserker rage`,
+      ok: loc`End rage`,
+      fields: [{ check: "actionConfirmed", label: loc`Spend a half action to calm down`, required: true }]
     });
     if (!input) return null;
   }
@@ -73,7 +76,7 @@ export async function endBerserkerRage(actor, options = {}) {
   });
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
-    content: foundry.utils.escapeHTML(berserkerNote(actor.name, plan))
+    content: foundry.utils.escapeHTML(berserkerNote(characterName(actor), plan))
   });
   return plan;
 }

@@ -62,7 +62,7 @@ export function skillGearPlan(
   const capIncrease = useKit && grade === 3 ? 5 : 0,
     requirements = tags.map(t => t.requirement),
     notes = [
-      loc`Required gear: ${requirements.join("; ")}; ${inferred}.${inferred === "missing" && !tags.some(t => t.only) ? loc` Missing gear: −4 gear penalty.` : ""}${useKit ? loc` ${kit.name}: Grade ${grade}${grade >= 2 ? loc`, +1 gear bonus` : ""}${capIncrease ? loc`, cap +5` : ""}${s.kitNonPortable ? " at " + s.kitLocation : ""}.` : ""}`
+      loc`Required gear: ${requirements.join("; ")}; ${inferred}.${inferred === "missing" && !tags.some(t => t.only) ? loc` Missing gear: −4 gear penalty.` : ""}${useKit ? loc` ${kit.name}: Grade ${grade}${grade >= 2 ? ", " + loc`+1 gear bonus` : ""}${capIncrease ? ", " + loc`cap +5` : ""}${s.kitNonPortable ? " at " + s.kitLocation : ""}.` : ""}`
     ];
   return {
     toolShedKit: useKit && tool.valid ? tool.evidence : null,

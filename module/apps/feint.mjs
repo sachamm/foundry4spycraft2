@@ -6,12 +6,12 @@ export function feintContent(key, actor) {
   const acting = feintActingSkill(key, actor?.system);
   if (!acting && key !== "notice") return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${acting ? loc`Feint action` : loc`Resist Feint`}</summary><p>${loc`Choose ${acting ? (key === "impress" ? loc`Feint Action (Impress/CHA through Fan Service, Vision)` : loc`Feint Action (Sleight of Hand/DEX, Hands-On and Vision)`) : loc`Resist Feint (Notice/WIS, Vision)`} above. Both checks add action error+1. ${acting ? loc`The ordinary action requires one half action during your Initiative Count.` : loc`This rolls only your opposed response.`} Fencing Basics with a readied one-handed FIN sword or Flail Basics with a readied flail supplies +2 gear; these bonuses do not stack.`}</p><label>${loc`Actual opposing character`} <select name="feintOpponentUuid"><option value="">${loc`Unrecorded opponent (manual outcomes)`}</option>${attackCharacterTargetChoices()
+  return `<details><summary>${acting ? loc`Feint action` : loc`Resist Feint`}</summary><p>${loc`Choose ${acting ? (key === "impress" ? loc`Feint Action (Impress/CHA through Fan Service, Vision)` : loc`Feint Action (Sleight of Hand/DEX, Hands-On and Vision)`) : loc`Resist Feint (Notice/WIS, Vision)`} above. Both checks add action error+1. ${acting ? loc`The ordinary action requires one half action during your Initiative Count.` : loc`This rolls only your opposed response.`} Fencing Basics with a readied one-handed FIN sword or Flail Basics with a readied flail supplies +2 gear; these bonuses do not stack.`}</p><label>${loc`Opposing character`} <select name="feintOpponentUuid"><option value="">${loc`Unrecorded opponent (manual outcomes)`}</option>${attackCharacterTargetChoices()
     .filter(a => a.uuid !== actor?.uuid)
     .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
     .join(
       ""
-    )}</select></label><label>${loc`Unrecorded opponent name`} <input name="feintOpponentName" maxlength="200" /></label><label><input name="feintAdjacent" type="checkbox" /> ${loc`The opponent is adjacent`}</label><label><input name="feintTargetEligibleConfirmed" type="checkbox" /> ${loc`The GC confirms ${acting ? loc`the opponent has` : loc`I have`} not already been targeted by a successful Feint this round`}</label><label><input name="feintLegalConfirmed" type="checkbox" /> ${loc`The GC confirms the participants and ${acting ? loc`the legal half action is available now` : loc`this is a legal incoming Feint`}`}</label><p>${loc`For a recorded opponent, confirm and resolve both participant checks in chat, then use Feint outcomes on Main. Unrecorded opponents retain manual outcomes. A critical next-attack bonus requires the recorded opponent on that attack. Alternative skills and free actions require their separate workflows.`}</p></details>`;
+    )}</select></label><label>${loc`Unrecorded opponent name`} <input name="feintOpponentName" maxlength="200" /></label><label><input name="feintAdjacent" type="checkbox" /> ${loc`The opponent is adjacent`}</label><label><input data-sc2-agreed name="feintTargetEligibleConfirmed" type="checkbox" /> ${loc`The GC confirms ${acting ? loc`the opponent has` : loc`I have`} not already been targeted by a successful Feint this round`}</label><label><input data-sc2-agreed name="feintLegalConfirmed" type="checkbox" /> ${loc`The GC confirms the participants and ${acting ? loc`the legal half action is available now` : loc`this is a legal incoming Feint`}`}</label><p>${loc`For a recorded opponent, confirm and resolve both participant checks in chat, then use Feint outcomes on Main. Unrecorded opponents retain manual outcomes. A critical next-attack bonus requires the recorded opponent on that attack. Alternative skills and free actions require their separate workflows.`}</p></details>`;
 }
 
 export function feintTargetInput(input, actor) {
@@ -24,8 +24,7 @@ export function feintTargetInput(input, actor) {
 export function validateFeintTarget(actor, proof) {
   if (!proof?.opponentUuid) return;
   const target = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
-  if (!target || target.name !== proof.opponentName)
-    throw Error(loc`The actual Feint opponent changed before posting.`);
+  if (!target || target.name !== proof.opponentName) throw Error(loc`The Feint opponent changed before posting.`);
   const victim = proof.role === "attacker" ? target : actor;
   for (const row of victim.system.feintHistory ?? []) {
     if (

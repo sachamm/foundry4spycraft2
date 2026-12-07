@@ -11,7 +11,7 @@ import { loc } from "../../i18n.mjs";
 /** dialog id → { title(context), parts: [[position, render(context)]] } */
 export const FOLLOW_UP_DIALOGS = {
   reachGeometry: {
-    title: () => loc`Reach weapon — actual target geometry`,
+    title: () => loc`Reach weapon — target geometry`,
     parts: [
       [10, () => '<div class="spycraft2-roll-options">'],
       [20, ({ options }) => reachContextContent(options)],
@@ -62,16 +62,28 @@ export const FOLLOW_UP_DIALOGS = {
   },
   cqbDamageDistance: {
     title: () => loc`CQB damage target distance`,
+    // An empty distance keeps the dialog open on its field, not closed with nothing rolled.
+    validate: values =>
+      values.distanceFeet === "" || !(Number(values.distanceFeet) >= 0)
+        ? { reason: loc`Enter the target's distance in feet.`, field: "distanceFeet" }
+        : null,
     parts: [
       [
         10,
         () =>
-          `<div class="spycraft2-roll-options"><p>${loc`CQB Basics adds1 damage against targets within current CQB Range. Enter the actual target distance for this damage; this does not take another attack or spend dice.`}</p>`
+          `<div class="spycraft2-roll-options"><p>${loc`CQB Basics adds 1 damage against targets within current CQB Range. Enter the target distance for this damage; this does not take another attack or spend dice.`}</p>`
       ],
       [
         20,
-        () =>
-          `<label>${loc`Target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required /></label>`
+        ({ options }) =>
+          `<label>${loc`Target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required autofocus value="${Number.isFinite(Number(options?.knownDistanceFeet)) && options?.knownDistanceFeet !== null && options?.knownDistanceFeet !== undefined ? Number(options.knownDistanceFeet) : ""}" /></label>`
+      ],
+      [
+        30,
+        ({ options }) =>
+          options?.knownDistanceFeet === null || options?.knownDistanceFeet === undefined
+            ? ""
+            : `<p class="hint">${options.knownDistanceFromMap ? loc`Measured from your current token to the target.` : loc`Filled in from your last attack on this target with this weapon.`}</p>`
       ],
       [90, () => "</div>"]
     ]
@@ -114,6 +126,7 @@ export async function askFollowUp(dialogs, id, context = {}) {
   const input = await dialogs.input({
     window: { title: spec.title(context) },
     rejectClose: false,
+    ...(spec.validate ? { validate: spec.validate } : {}),
     content: rollPipeline.dialog({ dialog: id, ...context })
   });
   return input ? rollPipeline.read({ dialog: id, ...context }, input) : null;

@@ -1,3 +1,4 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
@@ -64,9 +65,9 @@ export function tripAttackPlan(
       ) ||
       tripCounter.targetUuid !== tripAttackOpponentUuid
     )
-      return reject(loc`An actual earned counter-Trip source and its original opponent are required.`);
+      return reject(loc`An earned counter-Trip source and its original opponent are required.`);
   } else if (tripCounter) return reject(loc`Use the earned Counter-Trip control for that free action.`);
-  if (method !== "roll") return reject(loc`Trip is an opposed combat action; taking10/20 is unavailable (pp.91,352).`);
+  if (method !== "roll") return reject(loc`Trip is an opposed combat action; taking 10/20 is unavailable (pp.91,352).`);
   if (!validOwnCountClock(tripAttackCombat) || (!counter && tripAttackCombat.turn !== tripAttackCombat.ownTurnIndex))
     return reject(
       counter
@@ -89,8 +90,8 @@ export function tripAttackPlan(
   )
     return reject(
       counter
-        ? loc`Confirm the actual adjacent original attacker, both Sizes and a legal earned free reaction.`
-        : loc`Name the actual adjacent opposing character and confirm the participants, actual Size difference and available half action.`
+        ? loc`Confirm the adjacent original attacker, both Sizes and a legal earned free reaction.`
+        : loc`Name the adjacent opposing character and confirm the participants, Size difference and available half action.`
     );
   if (tripAttackSizeDifference < -1)
     return reject(loc`An ordinary Trip cannot target an opponent more than one Size category larger than you (p.361).`);
@@ -106,7 +107,7 @@ export function tripAttackPlan(
       !tripAttackOpponentSize.trim() ||
       tripAttackOpponentSize.length > 200)
   )
-    return reject(loc`Review the opponent’s actual current Size.`);
+    return reject(loc`Review the opponent’s current Size.`);
   const ownIndex = tripSizeIndex(ownSize),
     opponentIndex = tripSizeIndex(tripAttackOpponentSize);
   if (ownIndex >= 0 && opponentIndex >= 0 && ownIndex - opponentIndex !== tripAttackSizeDifference)
@@ -134,7 +135,7 @@ export function tripAttackPlan(
     evidence,
     sizeBonus,
     notes: [
-      loc`${counter ? loc`Earned free counter-Trip` : loc`Trip`} against ${tripAttackOpponentName.trim()}: ${counter ? loc`one earned free action` : loc`one half action`}, opposed Acrobatics(DEX), Armor Check Penalty, base error1 plus action error+1; only the larger participant gains+4per Size category. Your Size bonus +${sizeBonus} (pp.352,361).`,
+      loc`${counter ? loc`Earned free counter-Trip` : loc`Trip`} against ${tripAttackOpponentName.trim()}: ${counter ? loc`one earned free action` : loc`one half action`}, opposed Acrobatics(DEX), Armor Check Penalty, base error 1 plus action error+1; only the larger participant gains +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,361).`,
       loc`For reciprocal recorded characters, finish both checks in chat and use Main’s Trip outcomes, then Trip final attack for an earned winning critical follow-up at−4. An original critical defensive win earns Main’s Counter-Trip; the second Trip never grants a third. Unrecorded opponents and weapon-quality variants remain separate.`
     ]
   };
@@ -166,13 +167,11 @@ export function validateTripAttackProof(
       attributeSubstitution?.source === "All According to Plan" &&
       attributeSubstitution.originalAbility === "dex" &&
       attributeSubstitution.ability === "int" &&
-      (system.classLevels?.schemer ?? 0) >= 4;
+      (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "dex"))
-    throw Error(loc`The Trip attacker attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Trip attacker attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
-      loc`The Trip attacker, actual opponent, adjacency, Size or legal Trip action context changed before posting.`
-    );
+    throw Error(loc`The Trip attacker, opponent, adjacency, Size or legal Trip action context changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

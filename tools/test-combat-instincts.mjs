@@ -63,7 +63,7 @@ test("Combat Instincts uses an immediate off-Count reaction at exactly a five-po
   assert.throws(() => plan({ ...system(), activeFeatNames: [] }, clock(), check(), input()));
   assert.throws(() => plan(system(), { ...clock(), started: false }, check(), input()));
 });
-test("known flat-footed sources require actual GC timing review unless Uncanny Dodge V prevents the condition; free-action prohibitions remain authoritative", () => {
+test("known flat-footed sources require GC timing review unless Uncanny Dodge V prevents the condition; free-action prohibitions remain authoritative", () => {
   const s = system();
   s.conditionContext.flatFooted = true;
   assert.throws(() => plan(s, clock(), check(), input()), /timing/);
@@ -189,16 +189,22 @@ test("the real Actor/resource path posts exactly one final Standard Attack acros
   await take(a, input());
   assert.equal(game.messages.length, 2);
 });
-test("the next round never reuses an old miss; a new actual miss gets only that round’s single reaction", async () => {
+test("the next round never reuses an old miss; a new miss gets only that round’s single reaction", async () => {
   const a = actor();
   await take(a, input());
   a.participatingCombat.round = 3;
   a.usagePeriods.round = "combat:3";
   await assert.rejects(take(a, input()));
   game.messages.get("miss").flags.spycraft2.rollCombat.round = 3;
-  await take(a, input());
+  await assert.rejects(take(a, input()), /trigger already supplied/);
+  const nextMiss = structuredClone(game.messages.get("miss"));
+  nextMiss.id = "next-miss";
+  nextMiss.uuid = "ChatMessage.next-miss";
+  nextMiss.flags.spycraft2.rollCombat.round = 3;
+  game.messages.push(nextMiss);
+  await take(a, { ...input(), messageId: nextMiss.id });
   assert.deepEqual(a.system.resourceUses.combatInstincts, { epoch: "combat:3", used: 1 });
-  assert.equal(game.messages.length, 3);
+  assert.equal(game.messages.length, 4);
 });
 test("hidden, blind, self, removed-opponent and unresolved incoming events cannot fund a reaction; a player cannot supply a GC timing override", async () => {
   for (const change of [

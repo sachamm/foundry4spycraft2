@@ -57,7 +57,7 @@ const input = () => ({ ...opts(), meleeTrick: "fend", meleeTrickOnlyConfirmed: t
       movementCompleted: true,
       ...extra
     });
-test("actual Fend declaration requires no full action and changes no attack, threat or damage bonus while enforcing its actual polearm and one feat trick", async () => {
+test("Fend declaration requires no full action and changes no attack, threat or damage bonus while enforcing its polearm and one feat trick", async () => {
   const a = make(),
     normal = a.weaponAttack(a.items[0], opts()),
     m = await attack(a),
@@ -68,7 +68,7 @@ test("actual Fend declaration requires no full action and changes no attack, thr
   assert.equal(p.fullActionConfirmed, false);
   assert.equal(p.damageBonus, 0);
   assert.equal(validRecordedMeleeTrick(p, c.attackContext), true);
-  assert.match(meleeTrickContent(a), /optional5ft move after hit or miss/);
+  assert.match(meleeTrickContent(a), /optional 5 ft move after hit or miss/);
   for (const patch of [{ meleeTrickOnlyConfirmed: false }, { meleeFeatTrick: "chop" }, { attackAction: "other" }]) {
     const a = make();
     await attack(a, patch);
@@ -86,7 +86,7 @@ test("actual Fend declaration requires no full action and changes no attack, thr
     assert.equal(game.messages.length, 0);
   }
 });
-test("both actual adopted finished hits and misses record one exactly5ft movement and one non-roll receipt without dice or another action", async () => {
+test("both adopted finished hits and misses record one exactly 5 ft movement and one non-roll receipt without dice or another action", async () => {
   for (const succeeded of [true, false]) {
     const { a, m } = await finish(succeeded),
       random = controls.draw;
@@ -104,7 +104,7 @@ test("both actual adopted finished hits and misses record one exactly5ft movemen
     controls.draw = random;
   }
 });
-test("source-bound replay is read-only even after later movement or Count changes and concurrent calls cannot spend the5ft twice", async () => {
+test("source-bound replay is read-only even after later movement or Count changes and concurrent calls cannot spend the 5 ft twice", async () => {
   const { a, m } = await finish(),
     all = await Promise.all([move(a, m), move(a, m)]);
   assert.equal(all[0].uuid, all[1].uuid);
@@ -145,7 +145,7 @@ test("unconfirmed, wrong-size, delayed, unresolved, superseded, nonstandard or f
   const { a } = await finish();
   await assert.rejects(recordFendMovement(a, { sourceMessage: "ChatMessage.fake" }));
 });
-test("round caps, immobility and sprawled prevent Fend while a legal prone5ft step is not reclassified as a Standard Move", async () => {
+test("round caps, immobility and sprawled prevent Fend while a legal prone 5 ft step is not reclassified as a Standard Move", async () => {
   for (const change of [
     a => (a.system.postureMovement = { bonusStep: false }),
     a => (a.system.encumbrance = { immobile: true }),
@@ -237,7 +237,7 @@ test("a published bookkeeping receipt survives lost posting and final-stamp fail
     foundry.applications.api.DialogV2.input = dialog;
   }
 });
-test("a missing unpublished movement receipt can be recorded after the actual move without resetting a later total, while missing published receipts require review", async () => {
+test("a missing unpublished movement receipt can be recorded after the move without resetting a later total, while missing published receipts require review", async () => {
   const { a, m } = await finish(),
     create = ChatMessage.create;
   ChatMessage.create = async () => {
@@ -274,7 +274,7 @@ test("ordinary Fend hits do not invent a zero-damage benefit; combining All-out 
   assert.equal(d.flags.spycraft2.attackDamageBenefit.bonus, 4);
   assert.equal(a.system.attackDamageUses.length, 1);
 });
-test("Fend timing follows the actual active character through Count reorder and supports a real off-Count final source without granting a free attack", () => {
+test("Fend timing follows the active character through Count reorder and supports a real off-Count final source without granting a free attack", () => {
   const a = make(),
     p = fendTiming(a),
     shift = { ...p, combat: { ...p.combat, turn: 1, ownTurnIndex: 1 } };
@@ -324,7 +324,7 @@ test("source declaration and movement history are immutable, do not copy hidden 
   assert.equal(a.system.stanceRoundMovement.feet, 5);
 });
 
-test("live actual polearm, feat, profile or active-participant changes reject unpublished Fend, while same-participant index reorder preserves its original proof", async () => {
+test("live polearm, feat, profile or active-participant changes reject unpublished Fend, while same-participant index reorder preserves its original proof", async () => {
   for (const change of [
     a => (a.system.activeFeatNames = []),
     a => {
@@ -365,7 +365,7 @@ test("original owned unresolved Fend replacement retains its declaration after f
   assert.equal(a.system.stanceRoundMovement.feet, 5);
 });
 
-test("out-of-combat Fend uses actual unchanged world time and normal world-round movement; an intervening time advance cannot authorize a delayed move", async () => {
+test("out-of-combat Fend uses unchanged world time and normal world-round movement; an intervening time advance cannot authorize a delayed move", async () => {
   const a = make();
   a.mentalLeapCombatContext = () => null;
   a.system.worldTime = 120;

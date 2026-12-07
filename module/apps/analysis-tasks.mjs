@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   taskPressureAttemptPlan,
   taskPressureResultPlan,
@@ -47,7 +48,9 @@ async function hold(a, transaction, error) {
 }
 async function writeTask(a, id, value) {
   const patch =
-    value === null ? { ["system.analysisTasks.-=" + id]: null } : { ["system.analysisTasks." + id]: copy(value) };
+    value === null
+      ? { ...Object.fromEntries([deletionEntry("system.analysisTasks." + id)]) }
+      : { ["system.analysisTasks." + id]: copy(value) };
   try {
     await a.update(patch);
   } catch (e) {
@@ -95,7 +98,7 @@ export async function createAnalysisTask(a, options = {}) {
 export async function settleAnalysisTask(a, id, message, options = {}) {
   gc(a);
   clearForWork(a);
-  if (!message?.uuid) throw new Error(loc`Choose the actual recorded Challenge message.`);
+  if (!message?.uuid) throw new Error(loc`Choose the recorded Challenge message.`);
   const expectedTask = copy(current(a, id)),
     expectedCheck = copy(message.flags?.spycraft2);
   return queueResources([a], async () => {
@@ -206,7 +209,10 @@ export async function reviewAnalysisTaskSettlement(a, { keep, reason = "", confi
         ...(a.flags?.spycraft2?.analysisTaskReviews ?? []),
         { taskId: t.id, messageUuid: t.messageUuid, keep, reason: reason.trim(), at: game.time?.worldTime ?? 0 }
       ];
-      await a.update({ "flags.spycraft2.analysisTaskReviews": history, "flags.spycraft2.-=analysisTaskReview": null });
+      await a.update({
+        "flags.spycraft2.analysisTaskReviews": history,
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.analysisTaskReview")])
+      });
       if (a.flags?.spycraft2?.analysisTaskReview) throw new Error(loc`The review could not be cleared.`);
       delete game.spycraft2?.pendingAnalysisTasks?.[a.uuid];
       return { reviewed: true, kept: keep };
@@ -238,12 +244,12 @@ export async function manageAnalysisTasks(a, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Complex Analysis Tasks` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Analysis tasks. Pressure requires Resolve(Con) before each Challenge; initialize accumulated damage in Health first. Deadlines use the GC’s game clock; a timely check may be settled later. Other skills and shared multi-actor tasks are resolved separately.`}</p><ul>${tasks.map(([id, t]) => `<li>${esc(t.title || id)}: ${analysisTaskValid(t) ? `${esc(t.completed)}/${esc(t.requiredChallenges)} — ${esc(t.status)}${t.timing ? loc` · ${esc(t.timing.limitSeconds)}s limit; deadline at game time ${esc(t.timing.deadline)}s` : ""}` : "needs review"}</li>`).join("") || `<li>${loc`No recorded tasks`}</li>`}</ul><label>${loc`Action`}<select name="action"><option value="create">${loc`Create task`}</option><option value="settle">${loc`Settle a recorded Challenge`}</option><option value="expire">${loc`Fail a task whose deadline elapsed`}</option><option value="pressureRollStress">${loc`Finalize failed pressure and roll its stress`}</option><option value="pressureApplyStress">${loc`Apply the recorded pressure stress`}</option>${review ? `<option value="reviewKeep">${loc`Review: keep the interrupted result`}</option>${review.transaction?.kind === "pressurePreparation" && review.transaction?.hasRolled ? "" : `<option value="reviewUndo">${loc`Review: undo the interrupted result`}</option>`}` : ""}</select></label><fieldset><legend>${loc`Create task`}</legend><label>${loc`Task name`}<input name="title" maxlength="160" /></label><label>${loc`Unmodified Challenges (at least 2 before feat reductions)`}<input name="baseChallenges" type="number" min="2" step="1" /></label><label><input name="unpressuredConfirmed" type="checkbox" /> ${loc`The GC confirms this task is unpressured`}</label><label>${loc`Time limit in seconds (empty means no deadline)`}<input name="timeLimitSeconds" type="number" min="0" step="any" /></label><label><input name="pressuredConfirmed" type="checkbox" /> ${loc`The GC confirms this task is under pressure (choose one pressure condition)`}</label><label><input name="forensicsOnlyConfirmed" type="checkbox" /> ${loc`This is an Analysis/Forensics task: every recorded Challenge uses Forensics`}</label><p>${loc`Forensic Genius reduces the count by 2; Tracking Mastery reduces an explicitly Forensics task by 1. Apply both reductions before the minimum 1.`}</p></fieldset><fieldset><legend>${loc`Settle Challenge or fail an expired task`}</legend><label><input name="deadlineElapsedConfirmed" type="checkbox" /> ${loc`The GC confirms the deadline elapsed and no timely Challenge remains to settle`}</label><label>${loc`Task`}<select name="taskId">${tasks
+      content: `<div class="spycraft2-roll-options"><p>${loc`Analysis tasks. Pressure requires Resolve(Con) before each Challenge; initialize accumulated damage in Health first. Deadlines use the GC’s game clock; a timely check may be settled later. Other skills and shared multi-actor tasks are resolved separately.`}</p><ul>${tasks.map(([id, t]) => `<li>${esc(t.title || id)}: ${analysisTaskValid(t) ? `${esc(t.completed)}/${esc(t.requiredChallenges)} — ${esc(t.status)}${t.timing ? loc` · ${esc(t.timing.limitSeconds)}s limit; deadline at game time ${esc(t.timing.deadline)}s` : ""}` : "needs review"}</li>`).join("") || `<li>${loc`No recorded tasks`}</li>`}</ul><label>${loc`Action`}<select name="action"><option value="create">${loc`Create task`}</option><option value="settle">${loc`Settle a recorded Challenge`}</option><option value="expire">${loc`Fail a task whose deadline elapsed`}</option><option value="pressureRollStress">${loc`Finalize failed pressure and roll its stress`}</option><option value="pressureApplyStress">${loc`Apply the recorded pressure stress`}</option>${review ? `<option value="reviewKeep">${loc`Review: keep the interrupted result`}</option>${review.transaction?.kind === "pressurePreparation" && review.transaction?.hasRolled ? "" : `<option value="reviewUndo">${loc`Review: undo the interrupted result`}</option>`}` : ""}</select></label><fieldset><legend>${loc`Create task`}</legend><label>${loc`Task name`}<input name="title" maxlength="160" /></label><label>${loc`Unmodified Challenges (at least 2 before feat reductions)`}<input name="baseChallenges" type="number" min="2" step="1" /></label><label><input name="unpressuredConfirmed" type="checkbox" /> ${loc`The GC confirms this task is unpressured`}</label><label>${loc`Time limit in seconds (empty means no deadline)`}<input name="timeLimitSeconds" type="number" min="0" step="any" /></label><label><input name="pressuredConfirmed" type="checkbox" /> ${loc`The GC confirms this task is under pressure (choose one pressure condition)`}</label><label><input name="forensicsOnlyConfirmed" type="checkbox" /> ${loc`This is an Analysis/Forensics task: every recorded Challenge uses Forensics`}</label><p>${loc`Forensic Genius reduces the count by 2; Tracking Mastery reduces an explicitly Forensics task by 1. Apply both reductions before the minimum 1.`}</p></fieldset><fieldset><legend>${loc`Settle Challenge or fail an expired task`}</legend><label><input data-sc2-agreed name="deadlineElapsedConfirmed" type="checkbox" /> ${loc`The GC confirms the deadline elapsed and no timely Challenge remains to settle`}</label><label>${loc`Task`}<select name="taskId">${tasks
         .filter(([, t]) => t.status === "active")
         .map(([id, t]) => `<option value="${esc(id)}">${esc(t.title)}</option>`)
         .join(
           ""
-        )}</select></label><label>${loc`Recorded check`}<select name="messageUuid">${messages.map(m => `<option value="${esc(m.uuid)}">${esc(m.flags.spycraft2.checkId)} — ${esc(m.flags.spycraft2.effectiveTotal)} (${esc(m.id)})</option>`).join("")}</select></label><label><input name="errorActivationDeclinedConfirmed" type="checkbox" /> ${loc`The GC confirms opponents declined to activate this error (only when no critical failure was activated)`}</label><label><input name="sourceEffectsResolved" type="checkbox" /> ${loc`The GC finished activation decisions and all other Challenge effects`}</label></fieldset>${review ? `<fieldset><legend>${loc`Interrupted update`}</legend><p>${loc`${esc(review.transaction?.after?.title)}: completed Challenges ${esc(review.transaction?.before?.completed ?? 0)} → ${esc(review.transaction?.after?.completed ?? 0)}.`}</p>${review.transaction?.kind === "pressurePreparation" ? `<p>${loc`Frozen stress die: ${esc(review.transaction?.settled?.taskPressurePreparation?.raw ?? loc`not yet rolled`)}. ${review.transaction?.hasRolled ? loc`Keep resumes this exact die; it cannot be rerolled.` : loc`No stress die has been retained yet.`} Stress is applied through Health separately.`}</p>` : ""}<label>${loc`Reason`}<input name="reason" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I checked the receipt and confirmed the final task progress`}</label></fieldset>` : ""}</div>`
+        )}</select></label><label>${loc`Recorded check`}<select name="messageUuid">${messages.map(m => `<option value="${esc(m.uuid)}">${esc(m.flags.spycraft2.checkId)} — ${esc(m.flags.spycraft2.effectiveTotal)} (${esc(m.id)})</option>`).join("")}</select></label><label><input data-sc2-agreed name="errorActivationDeclinedConfirmed" type="checkbox" /> ${loc`The GC confirms opponents declined to activate this error (only when no critical failure was activated)`}</label><label><input data-sc2-agreed name="sourceEffectsResolved" type="checkbox" /> ${loc`The GC finished activation decisions and all other Challenge effects`}</label></fieldset>${review ? `<fieldset><legend>${loc`Interrupted update`}</legend><p>${loc`${esc(review.transaction?.after?.title)}: completed Challenges ${esc(review.transaction?.before?.completed ?? 0)} → ${esc(review.transaction?.after?.completed ?? 0)}.`}</p>${review.transaction?.kind === "pressurePreparation" ? `<p>${loc`Frozen stress die: ${esc(review.transaction?.settled?.taskPressurePreparation?.raw ?? loc`not yet rolled`)}. ${review.transaction?.hasRolled ? loc`Keep resumes this exact die; it cannot be rerolled.` : loc`No stress die has been retained yet.`} Stress is applied through Health separately.`}</p>` : ""}<label>${loc`Reason`}<input name="reason" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I checked the receipt and confirmed the final task progress`}</label></fieldset>` : ""}</div>`
     });
     if (!input) return null;
   }
@@ -346,7 +352,7 @@ async function taskAfter(a, id, check, message, options, at) {
   const candidates = pressureStressMessages(a, check),
     stressMessage = candidates[0] ?? null;
   if (candidates.some(m => m.flags.spycraft2.rawTotal !== stressMessage.flags.spycraft2.rawTotal))
-    throw new Error(loc`The pressure stress receipts disagree; review their actual roll.`);
+    throw new Error(loc`The pressure stress receipts disagree; review their roll.`);
   const damageEvent = Object.values(a.flags?.spycraft2?.damageEvents ?? {}).find(
     e => e?.source === pressureStressSource(message.uuid)
   );
@@ -382,7 +388,7 @@ function pressureParent(a, id, message, options) {
 export async function prepareAnalysisTaskPressure(a, id, message, options = {}) {
   gc(a);
   clearForWork(a);
-  if (!message?.uuid) throw new Error(loc`Choose the actual failed pressure receipt.`);
+  if (!message?.uuid) throw new Error(loc`Choose the failed pressure receipt.`);
   if (
     message.flags?.spycraft2?.analysisTaskSettlement?.state === "settled" &&
     current(a, id)?.pressureAttempts?.some(e => e.messageUuid === message.uuid)

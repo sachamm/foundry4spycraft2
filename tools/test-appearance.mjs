@@ -78,7 +78,7 @@ const check = (s, key, id, extra = {}) =>
     cfg.skills[key].checks.find(c => c.id === id),
     { synergySkill: "none", gearStatus: "available", ...extra }
   );
-test("Gorgeous increases Charisma once, The Look retains that increase and raises actual appearance at every lifestyle", () => {
+test("Gorgeous increases Charisma once, The Look retains that increase and raises appearance at every lifestyle", () => {
   for (let lifestyle = 0; lifestyle <= 9; lifestyle++) {
     const base = engine([], { lifestyle }),
       g = engine(["Gorgeous"], { lifestyle }),
@@ -95,7 +95,7 @@ test("Gorgeous increases Charisma once, The Look retains that increase and raise
       }
   }
 });
-test("actual feat acquisition cannot use its own Charisma increase to qualify, while the valid prerequisite chain earns both effects", () => {
+test("feat acquisition cannot use its own Charisma increase to qualify, while the valid prerequisite chain earns both effects", () => {
   const bad = engine(["Gorgeous"], { cha: 12, granted: false });
   assert.equal(bad.featStatus.Gorgeous.ok, false);
   assert.equal(bad.abilities.cha.value, 12);
@@ -232,7 +232,7 @@ test("Simply Irresistible timing has the exact half-time minimum/rounding, metho
   assert.equal(forced.hardCore.applied, false);
   for (const method of ["take10", "take20"]) {
     const p = check(s, "impress", "influence", { method, safeToTake: true });
-    assert.equal(p.timeMultiplier, method === "take10" ? 1 : 10);
+    assert.equal(p.timeMultiplier, method === "take10" ? 1.5 : 19.5);
     assert.equal(p.minimumTimeSeconds, 6);
   }
   assert.equal(check(s, "blend", "stealth").timeReduction, "none");

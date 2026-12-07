@@ -185,7 +185,7 @@ class Message {
     Object.assign(this, copy(data));
     this.id = "m" + ++serial;
     this.uuid = "ChatMessage." + this.id;
-    this.blind = options.rollMode === "blindroll";
+    this.blind = data.blind ?? options.rollMode === "blindroll";
     this.deleted = false;
   }
   async update(patch) {
@@ -248,9 +248,19 @@ globalThis.foundry = {
     escapeHTML: s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
     randomID: () => `pool${++serial}`
   },
-  applications: { api: { DialogV2: { input: async options => (dialog ? dialog(options) : null) } } }
+  applications: {
+    api: { DialogV2: { input: async options => (dialog ? dialog(options) : null), confirm: async () => true } }
+  }
 };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  create: async data => {
+    if (data.flags && failOriginalPost) throw Error("original post failed");
+    const m = new Message(data);
+    messages.push(m);
+    return m;
+  }
+};
 globalThis.ui = {
   notifications: {
     warn: s => {
@@ -274,8 +284,9 @@ globalThis.Roll = class {
     return this;
   }
   async toMessage(data, options) {
-    if (data.flags && failOriginalPost) throw Error("original post failed");
-    if (!data.flags && failSupplement) throw Error("supplement failed");
+    if (options?.create === false) return { ...data, rolls: [this], blind: options.rollMode === "blindroll" };
+    if (data.flags && !data.flags.spycraft2?.boostReceipt && failOriginalPost) throw Error("original post failed");
+    if ((!data.flags || data.flags.spycraft2?.boostReceipt) && failSupplement) throw Error("supplement failed");
     const m = new Message(data, options);
     messages.push(m);
     return m;
@@ -844,7 +855,7 @@ function checkForMaster() {
     actionDiceAllowed: true
   };
 }
-test("actual competing Master Plan activations grant once with zero ordinary dice and do not award XP or GC dice", async () => {
+test("competing Master Plan activations grant once with zero ordinary dice and do not award XP or GC dice", async () => {
   const a = masterActor();
   assert.equal(await a.activateMasterPlan({ freeActionConfirmed: false }), false);
   await Promise.all([activateMaster(a), activateMaster(a)]);
@@ -858,7 +869,7 @@ test("actual competing Master Plan activations grant once with zero ordinary dic
   assert.equal(a.system.xp, 10);
   assert.equal(messages.filter(m => m.flags?.spycraft2?.masterPlanPoolId).length, 1);
 });
-test("actual Master Plan dice boost a recorded result without conversion to the ordinary career die or ordinary balance", async () => {
+test("Master Plan dice boost a recorded result without conversion to the ordinary career die or ordinary balance", async () => {
   const a = masterActor(),
     pool = await activateMaster(a),
     msg = new Message({ flags: { spycraft2: checkForMaster() } });

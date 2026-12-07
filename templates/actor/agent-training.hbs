@@ -1,16 +1,55 @@
 <div class="pane training" data-pane="training">
   <div class="play-only training-summary">
     <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.WeaponProficiencies"}}</h3>
-    {{#each proficiencies}}{{#if proficient}}<span class="tag">{{label}}{{#if forte}} {{localize "SPYCRAFT.Template.ActorAgentTraining.Forte"}}{{/if}}</span>{{/if}}{{/each}}
+    {{#each proficiencies}}{{#if proficient}}<span class="tag">{{label}}{{#if forte}} · {{localize "SPYCRAFT.Template.ActorAgentTraining.Forte"}}{{/if}}</span>{{/if}}{{/each}}
     <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Focuses"}}</h3>
     {{#each focusGroups}}<p><b>{{label}}:</b> {{#each options}}{{#if checked}}<span class="tag">{{name}}</span>{{/if}}{{/each}}</p>{{/each}}
     <p><b>{{localize "SPYCRAFT.Template.ActorAgentTraining.Profession"}}</b> {{professionText}}</p>
     <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.SkillFortes"}}</h3><ul class="plain">{{#each system.skillFortes}}<li>{{skill}} · {{focus}} · {{forte}}</li>{{/each}}</ul>
     <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Interests"}}</h3><p>{{system.interests}}</p>
-    <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Contacts"}}</h3><ul class="plain">{{#each system.contacts}}<li><b>{{name}}</b> · {{lookup ../contactGrades rank}} {{notes}}</li>{{else}}<li>{{localize "SPYCRAFT.Template.ActorAgentTraining.NoContactsRecorded"}}</li>{{/each}}</ul>
-    <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Subplots"}}</h3><ul class="plain">{{#each system.subplots}}<li><b>{{name}}</b>{{#if complete}} {{localize "SPYCRAFT.Template.ActorAgentTraining.Complete"}}{{/if}} {{notes}}</li>{{else}}<li>{{localize "SPYCRAFT.Template.ActorAgentTraining.NoSubplotsRecorded"}}</li>{{/each}}</ul>
+    <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Contacts"}}</h3>
+    <ul class="plain">
+      {{#each system.contacts}}
+      <li><b>{{name}}</b> · {{lookup ../contactGrades rank}} {{notes}}
+        <button type="button" class="sc2-action" data-action="editContactPeople" data-index="{{@index}}"
+          data-tooltip="{{localize "SPYCRAFT.Template.ActorAgentTraining.ContactPeopleHint"}}">
+          {{localize "SPYCRAFT.Template.ActorAgentTraining.ContactPeople"}}</button>
+        {{#with (lookup @root.contactPeople @index)}}{{#if people.length}}<ul class="plain">
+          {{#each people}}<li>{{label}}
+            {{#if used}}<span class="muted">{{localize "SPYCRAFT.Template.ActorAgentTraining.CalledThisMission"}}</span>
+            {{else}}<button type="button" class="sc2-action" data-action="summonContactPerson"
+              data-index="{{../index}}" data-person="{{index}}"
+              data-tooltip="{{localize "SPYCRAFT.Template.ActorAgentTraining.SummonHint"}}">
+              {{localize "SPYCRAFT.Template.ActorAgentTraining.Summon"}}</button>{{/if}}</li>{{/each}}
+        </ul>{{/if}}{{/with}}
+      </li>
+      {{else}}
+      <li>{{localize "SPYCRAFT.Template.ActorAgentTraining.NoContactsRecorded"}}</li>
+      {{/each}}
+    </ul>
+    <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.Subplots"}}</h3>
+    <ul class="plain">
+      {{#each subplotRows}}
+        <li><b>{{name}}</b> <span class="tag">{{kindLabel}}</span>
+          {{#if complete}} · {{localize "SPYCRAFT.Template.ActorAgentTraining.Complete"}}{{/if}} {{notes}}
+        </li>
+      {{else}}
+        <li>{{localize "SPYCRAFT.Template.ActorAgentTraining.NoSubplotsRecorded"}}</li>
+      {{/each}}
+    </ul>
     {{#each system.temporaryFocusGrants}}<p>{{name}} <button type="button" class="sc2-action" data-action="chooseTemporaryFocuses" data-item-id="{{itemId}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.ChooseTemporaryFocuses"}}</button></p>{{/each}}
   </div>
+  {{#if canManageSceneDisposition}}<p><button type="button" class="sc2-action" data-action="manageSceneDisposition">{{sceneDispositionLabel}}</button></p>{{/if}}
+  {{#if isGM}}{{#if lieutenantProvisioning}}<p><button type="button" class="sc2-action" data-action="reviewLieutenantHistory">{{localize "SPYCRAFT.Lieutenant.ReviewHistory"}}</button></p>{{/if}}{{/if}}
+  {{#if isGM}}{{#if system.crossroadsTitle}}
+    <p>
+      <button type="button" class="sc2-action" data-action="reviewCrossroadsMissionXP">{{crossroadsXPReviewLabel}}</button>
+      <button type="button" class="sc2-action" data-action="reviewCrossroadsSession">{{crossroadsSessionReviewLabel}}</button>
+    </p>
+  {{/if}}{{/if}}
+  {{#if isGM}}{{#if canCompleteCrossroads}}
+    <p><button type="button" class="sc2-action" data-action="completeCrossroads">{{completeCrossroadsLabel}}</button></p>
+  {{/if}}{{/if}}
   <div class="edit-only">
 
   <div class="cols">
@@ -20,9 +59,9 @@
         <thead><tr><th></th><th>{{localize "SPYCRAFT.Proficient"}}</th><th>{{localize "SPYCRAFT.Forte"}}</th></tr></thead>
         <tbody>
         {{#each proficiencies}}
-          <tr><th>{{label}}{{#if hint}} <span class="tag" data-tooltip="{{localize 'SPYCRAFT.ProficiencyHint'}}">x</span>{{/if}}</th>
-            <td><input type="checkbox" name="system.proficiencies.{{key}}.proficient" {{checked proficient}} {{#if granted}}disabled{{/if}} /></td>
-            <td><input type="checkbox" name="system.proficiencies.{{key}}.forte" {{checked forte}} {{#if forteGranted}}disabled{{/if}} /></td></tr>
+          <tr><th>{{label}}{{#if hint}} <span class="tag" data-tooltip="{{localize 'SPYCRAFT.ProficiencyHint'}}">{{localize "SPYCRAFT.ProficiencyGranted"}}</span>{{/if}}{{#if unpaid}} <span class="sc2-uses track-over" data-tooltip="{{unpaidTip}}">{{unpaidLabel}}</span>{{/if}}</th>
+            <td><input type="checkbox" name="system.proficiencies.{{key}}.proficient" {{checked shownProficient}} {{#if granted}}disabled{{/if}}{{#if unpaidProficiency}} aria-invalid="true" aria-description="{{unpaidTip}}"{{/if}} /></td>
+            <td><input type="checkbox" name="system.proficiencies.{{key}}.forte" {{checked shownForte}} {{#if forteGranted}}disabled{{/if}}{{#if unpaidForte}} aria-invalid="true" aria-description="{{unpaidTip}}"{{/if}} /></td></tr>
         {{/each}}
         </tbody>
       </table>
@@ -32,16 +71,22 @@
       <textarea name="system.interests" rows="3" placeholder="{{localize 'SPYCRAFT.InterestsHint'}}">{{system.interests}}</textarea>
       <label>{{localize "SPYCRAFT.Template.ActorAgentTraining.GCConfirmedCrossroadsTitle"}} <select name="system.crossroadsTitle">{{selectOptions crossroadsTitles selected=system.crossroadsTitle blank="—"}}</select></label>
       {{#if system.crossroads.label}}<p>{{system.crossroads.label}}: +{{system.crossroads.actionDice}} {{localize "SPYCRAFT.Template.ActorAgentTraining.StartingActionDice"}}{{system.crossroads.xpPercent}}{{localize "SPYCRAFT.Template.ActorAgentTraining.MissionXPRequiredLevel"}} {{system.crossroads.level}}, {{system.crossroads.completed}} {{localize "SPYCRAFT.Template.ActorAgentTraining.CompletedSubplotsAndAllLowerTitles"}}</p>{{/if}}
-      <h3>{{localize "SPYCRAFT.Subplots"}} <span class="points">{{system.subplotPicks.used}} / {{system.subplotPicks.available}}</span>
+      <h3 aria-label="{{localize 'SPYCRAFT.Subplots'}}">{{localize "SPYCRAFT.Subplots"}} <span class="points">{{system.subplotPicks.used}} / {{system.subplotPicks.available}}</span>
         <span class="controls"><button type="button" class="sc2-action" data-action="addRow" data-list="subplots" aria-label="{{localize 'SPYCRAFT.Action.AddSubplot'}}" data-tooltip="{{localize 'SPYCRAFT.Action.AddSubplot'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.AddSubplot"}}</span></button></span></h3>
       <ul class="rows">
-        {{#each system.subplots}}
-          <li><input type="checkbox" name="subplots.{{@index}}.complete" {{checked complete}} />
-            <input type="text" name="subplots.{{@index}}.name" value="{{name}}" list="{{@root.appId}}-subplots" />
-            <input type="text" name="subplots.{{@index}}.notes" value="{{notes}}" placeholder="{{localize 'SPYCRAFT.Notes'}}" />
+        {{#each subplotRows}}
+          <li class="subplot-row"><input type="checkbox" name="subplots.{{@index}}.complete" {{checked complete}} aria-label="{{@root.subplotCompleteLabel}}" />
+            <input type="text" name="subplots.{{@index}}.name" value="{{name}}" list="{{@root.appId}}-subplots" placeholder="{{localize 'SPYCRAFT.BioExample.subplot'}}" aria-label="{{@root.subplotNameLabel}}" />
+            <select name="subplots.{{@index}}.kind" aria-label="{{@root.subplotKindLabel}}">
+              {{#each kinds}}
+                <option value="{{value}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>
+              {{/each}}
+            </select>
+            <input type="text" name="subplots.{{@index}}.notes" value="{{notes}}" placeholder="{{localize 'SPYCRAFT.Notes'}}" aria-label="{{@root.subplotNotesLabel}}" />
             <button type="button" class="sc2-action" data-action="removeRow" data-list="subplots" data-index="{{@index}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveSubplot'}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveSubplot'}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></li>
         {{/each}}
       </ul>
+      {{#if routineSubplotHint}}<p class="hint">{{routineSubplotHint}}</p>{{/if}}
       {{#if system.subplotPicks.minimum}}<p class="{{#if system.subplotPicks.needsSubplot}}bad{{else}}muted{{/if}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.TroubleMagnetAtLeastOneUnfinished"}} {{system.subplotPicks.inPlay}}{{localize "SPYCRAFT.Template.ActorAgentTraining.NameTheSubplotOrDescribeIt"}}</p>{{/if}}
       <datalist id="{{appId}}-subplots">{{#each config.tables.subplots}}<option value="{{this}}"></option>{{/each}}</datalist>
     </div>
@@ -51,17 +96,20 @@
         <div class="focus-list">
           {{#each options}}<label><input type="checkbox" data-action="toggleFocus" data-skill="{{../skill}}" data-value="{{name}}" {{checked checked}} {{#if granted}}disabled{{/if}} /> {{name}}</label>{{/each}}
         </div>
+        {{#if review.length}}<div class="bad" role="status"><p>{{reviewLabel}}</p>{{#each review}}<p>{{name}} <button type="button" class="sc2-action" data-action="toggleFocus" data-skill="{{../skill}}" data-value="{{name}}" aria-label="{{removeLabel}}">{{removeLabel}}</button></p>{{/each}}</div>{{/if}}
       {{/each}}
       <h3>{{localize "SPYCRAFT.ProfessionFocuses"}} <span class="points">{{system.focusPicks.profession.used}} / {{system.focusPicks.profession.available}}</span></h3>
-      <textarea name="professionText" rows="2" placeholder="{{localize 'SPYCRAFT.OnePerLine'}}">{{professionText}}</textarea>
-      <h3>{{localize "SPYCRAFT.Template.ActorAgentTraining.SkillFortes"}} <span class="controls"><button type="button" class="sc2-action" data-action="addRow" data-list="skillFortes" aria-label="{{localize 'SPYCRAFT.Action.AddSkillForte'}}" data-tooltip="{{localize 'SPYCRAFT.Action.AddSkillForte'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.AddSkillForte"}}</span></button></span></h3>
-      <ul class="rows">{{#each system.skillFortes}}<li>
-        <select name="skillFortes.{{@index}}.skill">{{selectOptions ../forteSkills selected=skill}}</select>
-        <input type="text" name="skillFortes.{{@index}}.focus" value="{{focus}}" placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.OwnedFocus'}}" />
-        <input type="text" name="skillFortes.{{@index}}.forte" value="{{forte}}" placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.CountryVehicleTypeTaskGearType'}}" />
+      <textarea name="professionText" rows="2" placeholder="{{localize 'SPYCRAFT.FocusExample.profession'}}" aria-label="{{localize 'SPYCRAFT.ProfessionFocuses'}}">{{professionText}}</textarea>
+      <h3 aria-label="{{localize 'SPYCRAFT.Template.ActorAgentTraining.SkillFortes'}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.SkillFortes"}} <span class="controls"><button type="button" class="sc2-action" data-action="addRow" data-list="skillFortes" aria-label="{{localize 'SPYCRAFT.Action.AddSkillForte'}}" data-tooltip="{{localize 'SPYCRAFT.Action.AddSkillForte'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.AddSkillForte"}}</span></button></span></h3>
+      <ul class="rows skill-forte-rows">{{#each system.skillFortes}}<li>
+        <select name="skillFortes.{{@index}}.skill" aria-label="{{../skillForteSkillLabel}}">{{selectOptions ../forteSkills selected=skill}}</select>
+        <input type="text" name="skillFortes.{{@index}}.focus" value="{{focus}}" aria-label="{{../skillForteFocusLabel}}"
+          placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.OwnedFocus'}}" />
+        <input type="text" name="skillFortes.{{@index}}.forte" value="{{forte}}" aria-label="{{../skillForteLabel}}"
+          placeholder="{{localize 'SPYCRAFT.Template.ActorAgentTraining.CountryVehicleTypeTaskGearType'}}" />
         <button type="button" class="sc2-action" data-action="removeRow" data-list="skillFortes" data-index="{{@index}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveSkillForte'}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveSkillForte'}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </li>{{/each}}</ul>
-      <label>{{localize "SPYCRAFT.Template.ActorAgentTraining.INTModifierAtCareerLevel1"}} <input type="number" name="system.startingIntelligenceModifier" value="{{system.startingIntelligenceModifier}}" class="w-2" /></label>
+      <label data-tooltip="{{localize 'SPYCRAFT.FocusExample.startingIntHint'}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.INTModifierAtCareerLevel1"}} <input type="number" name="system.startingIntelligenceModifier" value="{{system.startingIntelligenceModifier}}" placeholder="{{startingIntPlaceholder}}" class="w-2" /></label>
       <p>{{localize "SPYCRAFT.Template.ActorAgentTraining.FlexiblePicksMayBeSpentOn"}}</p>
       <h3>{{localize "SPYCRAFT.GenericFocuses"}} <span class="points">{{system.focusPicks.generic.used}} / {{system.focusPicks.generic.available}}</span></h3>
       {{#if system.focusPicks.generic.reservedAvailable}}<p>{{localize "SPYCRAFT.Template.ActorAgentTraining.TemporaryDepthOfStudyReserves"}} {{system.focusPicks.generic.reservedAvailable}} {{localize "SPYCRAFT.Template.ActorAgentTraining.PicksUseEachSourceBelowSo"}}</p>{{/if}}
@@ -69,19 +117,23 @@
         {{#each choices}}<p>{{skill}}: {{focus}}{{#if forte}} — {{forte}}{{/if}}</p>{{/each}}
         <button type="button" class="sc2-action" data-action="chooseTemporaryFocuses" data-item-id="{{itemId}}">{{localize "SPYCRAFT.Template.ActorAgentTraining.ChooseTwoFocusesFortes"}}</button>
       </fieldset>{{/each}}
-      <textarea name="fortesText" rows="2" placeholder="{{localize 'SPYCRAFT.OnePerLine'}}">{{fortesText}}</textarea>
-      <h3>{{localize "SPYCRAFT.Contacts"}} <span class="points {{#if (sc2lt system.contactPicks.remaining 0)}}bad{{/if}}">{{system.contactPicks.used}} / {{system.contactPicks.available}}</span>
+      <textarea name="fortesText" rows="2" placeholder="{{localize 'SPYCRAFT.FocusExample.extra'}}" aria-label="{{localize 'SPYCRAFT.GenericFocuses'}}">{{fortesText}}</textarea>
+      <h3 aria-label="{{localize 'SPYCRAFT.Contacts'}}">{{localize "SPYCRAFT.Contacts"}} <span data-tooltip="{{contactCostHint}}" class="points {{#if (sc2lt system.contactPicks.remaining 0)}}bad{{/if}}">{{contactPickLabel}}</span>
         <span class="controls"><button type="button" class="sc2-action" data-action="addRow" data-list="contacts" aria-label="{{localize 'SPYCRAFT.Action.AddContact'}}" data-tooltip="{{localize 'SPYCRAFT.Action.AddContact'}}"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.AddContact"}}</span></button></span></h3>
       <ul class="rows contact-rows">
         {{#each system.contacts}}
           <li><input type="text" name="contacts.{{@index}}.name" value="{{name}}" placeholder="{{localize 'Name'}}" />
-            <select name="contacts.{{@index}}.rank" data-dtype="Number">{{selectOptions ../contactGrades selected=rank}}</select>
+            <select name="contacts.{{@index}}.rank" data-dtype="Number" aria-label="{{../contactGradeLabel}}">
+              {{selectOptions ../contactGrades selected=rank}}
+            </select>
             <input type="text" name="contacts.{{@index}}.notes" value="{{notes}}" placeholder="{{localize 'SPYCRAFT.Notes'}}" />
             <button type="button" class="sc2-action" data-action="removeRow" data-list="contacts" data-index="{{@index}}" aria-label="{{localize 'SPYCRAFT.Action.RemoveContact'}}" data-tooltip="{{localize 'SPYCRAFT.Action.RemoveContact'}}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
-            {{#if @root.hasContactFeatUpgrades}}<details class="contact-upgrade" data-key="networkingContact{{@index}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentTraining.NewNetworkingContactThemedFeatUpgrade"}}</summary><p>{{localize "SPYCRAFT.Template.ActorAgentTraining.OnlyANewContactGainedAfter"}}</p><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.NetworkingMilestone"}} <select name="contacts.{{@index}}.networkingMilestone" data-dtype="Number">{{selectOptions @root.contactMilestones selected=networkingMilestone}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.ContactFeat"}} <select name="contacts.{{@index}}.networkingFeat">{{selectOptions @root.contactFeatOptions selected=networkingFeat}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.MatchingTheme"}} <input name="contacts.{{@index}}.networkingTheme" maxlength="200" value="{{networkingTheme}}" /></label><label><input name="contacts.{{@index}}.networkingFeatConfirmed" type="checkbox" {{checked networkingFeatConfirmed}} /> {{localize "SPYCRAFT.Template.ActorAgentTraining.GCConfirmsThisNewContactWas"}}</label></details>{{/if}}</li>
+            {{#if @root.hasContactFeatUpgrades}}<details class="contact-upgrade" data-key="networkingContact{{@index}}"><summary>{{localize "SPYCRAFT.Template.ActorAgentTraining.NewNetworkingContactThemedFeatUpgrade"}}</summary><p>{{localize "SPYCRAFT.Template.ActorAgentTraining.OnlyANewContactGainedAfter"}}</p><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.NetworkingMilestone"}} <select name="contacts.{{@index}}.networkingMilestone" data-dtype="Number">{{selectOptions @root.contactMilestones selected=networkingMilestone}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.ContactFeat"}} <select name="contacts.{{@index}}.networkingFeat">{{selectOptions @root.contactFeatOptions selected=networkingFeat}}</select></label><label>{{localize "SPYCRAFT.Template.ActorAgentTraining.MatchingTheme"}} <input name="contacts.{{@index}}.networkingTheme" maxlength="200" value="{{networkingTheme}}" /></label><label><input name="contacts.{{@index}}.networkingFeatConfirmed" type="checkbox" {{checked networkingFeatConfirmed}} {{#unless @root.canApprove}}disabled{{/unless}} /> {{localize "SPYCRAFT.Template.ActorAgentTraining.GCConfirmsThisNewContactWas"}}</label></details>{{/if}}</li>
         {{/each}}
       </ul>
     </div>
   </div>
   </div>
 </div>
+
+{{#if approvalHistory.length}}<details><summary>{{localize "SPYCRAFT.Approvals.Record"}}</summary>{{#each approvalHistory}}<p>{{field}}: {{text}}</p>{{/each}}</details>{{/if}}

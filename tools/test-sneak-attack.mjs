@@ -47,7 +47,7 @@ test("Scout and Sniper dice cover every native level, weapon proficiency, hand r
           assert.equal(hasSneakAttackSource(s, w), n >= 4 && sniperWeapon(w));
         }
 });
-test("independent Scout, Ambush, unarmed and flanking sources add only under their actual conditions", () => {
+test("independent Scout, Ambush, unarmed and flanking sources add only under their conditions", () => {
   const s = state();
   s.classLevels.sniper = 8;
   s.activeFeatNames = [
@@ -142,7 +142,7 @@ globalThis.foundry = {
 globalThis.ui = { notifications: { warn: s => ({ warning: s }) } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 const item = { name: "Rifle", uuid: "Actor.sneak.Item.rifle", system: rifle };
-test("actual damage entry makes one combined formula and receipt, preserves ordinary damage and spends no resources", async () => {
+test("damage entry makes one combined formula and receipt, preserves ordinary damage and spends no resources", async () => {
   const a = new SpycraftActor();
   let calls = 0;
   a.rollCheck = async (formula, data, options) => {
@@ -183,7 +183,7 @@ test("the damage dialog honors cancellation and complete declarations without ro
     foundry.applications.api.DialogV2.input = old;
   }
 });
-test("damage uses the actual effective range increment and unbraced Sniper dice never appear just because the range is extended", async () => {
+test("damage uses the effective range increment and unbraced Sniper dice never appear just because the range is extended", async () => {
   const a = new SpycraftActor();
   a.system.classLevels = { scout: 4, sniper: 4 };
   a.rollCheck = async (formula, data, options) => ({ formula, options });
@@ -206,7 +206,8 @@ test("Knuckles attacks count as unarmed for conditional sneak attack dice withou
 });
 
 const { sneakAttackCapacity } = await import("../module/rules/sneak-attack.mjs"),
-  { prerequisiteContext, computeAgent } = await import("../module/rules/engine.mjs"),
+  { prerequisiteContext } = await import("../module/rules/engine.mjs"),
+  { isolatedClassAbilityCalculation: computeAgent } = await import("./lib/class-ability-fixture.mjs"),
   { checkPrerequisites, describe } = await import("../module/rules/prerequisites.mjs"),
   { readFile } = await import("node:fs/promises"),
   { captureFeatAcquisition, featAcquisitionSignature } = await import("../module/rules/feat-acquisition.mjs");
@@ -306,7 +307,7 @@ test("all five catalog requirements use numeric dice while retaining their indep
     );
   }
 });
-test("actual feat eligibility accepts class-derived dice, rejects insufficient dice and keeps level/feat clauses", () => {
+test("feat eligibility accepts class-derived dice, rejects insufficient dice and keeps level/feat clauses", () => {
   const bludgeon = feat("Bludgeon"),
     deadly = feat("Deadly Precision"),
     cripple = feat("Crippling Strike"),
@@ -332,7 +333,7 @@ test("temporary sneak dice never qualify permanent feats, while active temporary
   assert.equal(agent(3, "soldier", [ambush, permanent]).system.featStatus.Bludgeon.ok, false);
   assert.equal(agent(3, "soldier", [ambush, temporary]).system.featStatus.Bludgeon.ok, true);
 });
-test("actual acquisition snapshots check the derived ability and preserve a failed historical acquisition after later class levels", () => {
+test("acquisition snapshots check the derived ability and preserve a failed historical acquisition after later class levels", () => {
   const d = feat("Bludgeon", { manualPrerequisitesConfirmed: true }),
     a = new SpycraftActor(),
     initial = agent(3, "scout");
@@ -363,8 +364,7 @@ test("Sniper extended sneak range does not allow an attacker to flank from beyon
 });
 
 const { knownSneakAttackImmunity } = await import("../module/rules/sneak-attack.mjs");
-const { damageTargetChoices, sneakAttackTargetSnapshot, validateSneakAttackTarget } =
-  await import("../module/apps/damage-target.mjs");
+const { damageTargetChoices, validateSneakAttackTarget } = await import("../module/apps/damage-target.mjs");
 test("known Armor Supremacy and enabled Construct protections prohibit sneak dice while leaving ordinary damage available", () => {
   for (const targetSystem of [
     { armorFeatRules: { sneakAttackImmune: true } },
@@ -383,7 +383,7 @@ test("known Armor Supremacy and enabled Construct protections prohibit sneak dic
   for (const key of ["includeSneakAttack", "targetSneakAttackImmune"])
     assert.throws(() => sneakAttackDamagePlan(state(), knife, { ...input, [key]: "true" }));
 });
-test("damage resolves the actual selected target and cannot override known immunity with manual confirmation or supplied system data", async () => {
+test("damage resolves the selected target and cannot override known immunity with manual confirmation or supplied system data", async () => {
   const a = new SpycraftActor(),
     target = {
       uuid: "Actor.target",

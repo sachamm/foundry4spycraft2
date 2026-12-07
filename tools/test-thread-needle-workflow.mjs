@@ -11,7 +11,7 @@ import {
 import { restraintActionBlock } from "../module/rules/restraints.mjs";
 const opt = { confirmed: true },
   release = { confirmed: true, reason: "release" };
-test("actual finished staff hit applies one independent Held source, target restrictions and no invented holder grapple effects or resource/damage change", async () => {
+test("finished staff hit applies one independent Held source, target restrictions and no invented holder grapple effects or resource/damage change", async () => {
   const { a, m, target } = await hit(),
     before = structuredClone(a.system),
     r = await apply(a, m, opt);
@@ -38,7 +38,7 @@ test("concurrent/repeated application reuses the original condition; ending and 
   assert.equal(target.effects.length, 0);
   assert.equal((await end(a, m, { reason: "movedBeyond", separationFeet: 0 })).end.reason, "release");
 });
-test("release preserves other Held and Pinned effects, and movement ending needs actual holder movement and resulting separation over5ft", async () => {
+test("release preserves other Held and Pinned effects, and movement ending needs holder movement and resulting separation over 5 ft", async () => {
   const { a, m, target } = await hit();
   await target.createEmbeddedDocuments("ActiveEffect", [
     {
@@ -274,7 +274,7 @@ test("a duplicated or modified hold effect requires review and never deletes an 
   }
 });
 
-test("accepted Thread escape allows the ordinary Athletics workflow while retaining its actual source snapshot", async () => {
+test("accepted Thread escape allows the ordinary Athletics workflow while retaining its source snapshot", async () => {
   const { restraintSourceSnapshot } = await import("../module/rules/restraints.mjs"),
     { a, m, target } = await hit();
   await apply(a, m, opt);
@@ -284,7 +284,7 @@ test("accepted Thread escape allows the ordinary Athletics workflow while retain
   assert.equal(source.sources[0].operation, m.flags.spycraft2.threadNeedleHold.operationId);
 });
 
-test("actual Thread source escapes through the ordinary release receipt and required move, then closes its original hit exactly once", async () => {
+test("Thread source escapes through the ordinary release receipt and required move, then closes its original hit exactly once", async () => {
   const { applyRestraintEscape, confirmRestraintEscapeMove } = await import("../module/apps/restraint-release.mjs"),
     { restraintSourceSnapshot, getPendingRestraintMoves } = await import("../module/rules/restraints.mjs"),
     { rollEvidence } = await import("../module/rules/outcomes.mjs"),
@@ -397,7 +397,7 @@ test("actual Thread source escapes through the ordinary release receipt and requ
   assert.equal(target.system.actionDice.value, 0);
 });
 
-test("Thread target can roll actual opposed Athletics STR without inventing a DC or making the holder Held", async () => {
+test("Thread target can roll opposed Athletics STR without inventing a DC or making the holder Held", async () => {
   const { a, m, target } = await hit();
   await apply(a, m, opt);
   const result = await target.rollSkill("athletics", null, {

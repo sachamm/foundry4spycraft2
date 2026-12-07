@@ -30,7 +30,7 @@ const sys = () => ({
     errorThreat: "1/20",
     damage: "1d6"
   });
-test("CQB range includes its exact boundary, respects actual prepared extended range and never guesses unknown distance or opponent-only Mastery", () => {
+test("CQB range includes its exact boundary, respects prepared extended range and never guesses unknown distance or opponent-only Mastery", () => {
   for (const range of [30, 60])
     for (const distanceFeet of [0, range, range + 0.001]) {
       const p = plan({ ...sys(), cqbRange: range }, weapon(), { distanceFeet, targetOpponentConfirmed: true }),
@@ -66,7 +66,7 @@ test("every ranged proficiency gains exactly one attack/damage bonus and one opp
     assert.equal(a.error, b.error, key);
   }
 });
-test("CQB bonuses combine once with actual forte and unrelated animal/flanking threat effects; source removal immediately removes only its range benefits", () => {
+test("CQB bonuses combine once with forte and unrelated animal/flanking threat effects; source removal immediately removes only its range benefits", () => {
   const s = sys();
   s.proficiencyTotals.handgun.forte = true;
   s.classOptionSelections = [{ classId: "scout", name: "Game Hunter" }];
@@ -155,6 +155,63 @@ test("damage asks for missing CQB distance, applies one bonus inside range and n
     assert.equal(await a.rollDamage(a.items[0], { includeSneakAttack: false }), false);
   }
 });
+test("standalone CQB damage prefills the current controlled token's distance before an older attack's distance", async () => {
+  const a = actor();
+  const previous = {
+    canvas: globalThis.canvas,
+    targets: game.user.targets,
+    messages: game.messages,
+    input: foundry.applications.api.DialogV2.input,
+    get: game.settings.get
+  };
+  const token = (x, actor, controlled = false) => ({
+    actor,
+    controlled,
+    document: { x, y: 0, width: 1, height: 1, elevation: 0 }
+  });
+  const current = token(0, a, true),
+    other = token(1000, a),
+    target = token(800, { uuid: "Actor.target" });
+  a.getActiveTokens = () => [other, current];
+  globalThis.canvas = {
+    ready: true,
+    scene: {},
+    grid: { size: 100, distance: 5 },
+    tokens: { placeables: [current, other, target] }
+  };
+  game.user.targets = new Set([target]);
+  game.settings.get = (scope, key) => (key === "mapMeasure" ? true : previous.get(scope, key));
+  game.messages = [
+    {
+      flags: {
+        spycraft2: {
+          actorUuid: a.uuid,
+          weaponUuid: a.items[0].uuid,
+          checkKind: "attack",
+          attackContext: { targetActorUuid: target.actor.uuid, distanceFeet: 10 }
+        }
+      }
+    }
+  ];
+  let content;
+  foundry.applications.api.DialogV2.input = async options => {
+    content = options.content;
+    return null;
+  };
+  try {
+    assert.equal(await a.rollDamage(a.items[0], { includeSneakAttack: false }), null);
+    assert.match(content, /value="40"/);
+    assert.match(content, /Measured from your current token/);
+    assert.doesNotMatch(content, /Filled in from your last attack/);
+  } finally {
+    globalThis.canvas = previous.canvas;
+    game.user.targets = previous.targets;
+    game.messages = previous.messages;
+    foundry.applications.api.DialogV2.input = previous.input;
+    game.settings.get = previous.get;
+  }
+});
+
 test("source, weapon and prepared CQB-range changes during RNG reject stale attack and damage benefits before posting", async () => {
   for (const kind of ["attack", "damage"])
     for (const change of [
@@ -195,7 +252,7 @@ test("attack and damage evidence freeze the range, source and opponent eligibili
   }
 });
 
-test("the actual ordinary Gear attack context collects CQB range/opponent inputs before rolling and cancels or rejects missing distance cleanly", async () => {
+test("the ordinary Gear attack context collects CQB range/opponent inputs before rolling and cancels or rejects missing distance cleanly", async () => {
   let a = actor();
   assert.equal(await a.rollAttack(a.items[0], { askContext: true }), null);
   a = actor();
@@ -206,7 +263,7 @@ test("the actual ordinary Gear attack context collects CQB range/opponent inputs
   assert.equal(m.options.attackContext.cqbRange.distanceFeet, 30);
   a = actor();
   response = { distanceFeet: "", targetOpponentConfirmed: true };
-  await assert.rejects(a.rollAttack(a.items[0], { askContext: true }), /actual finite/);
+  await assert.rejects(a.rollAttack(a.items[0], { askContext: true }), /finite/);
 });
 
 test("class/API attack entries automatically collect missing range or opponent facts while fully specified and outside-range checks avoid an unnecessary dialog", async () => {
@@ -261,4 +318,15 @@ test("cancelling an automatically requested attack context restores all actually
   assert.equal(m.options.threat, 19);
   assert.equal(a.system.resourceUses.first.used, 1);
   assert.equal(a.system.resourceUses.second.used, 1);
+});
+test("Shift-click damage skips the optional benefits dialog and adds no optional extras", async () => {
+  let a = actor();
+  a.system.activeFeatNames.push("Horde Supremacy");
+  assert.equal(await a.rollDamage(a.items[0], { distanceFeet: 10 }), null, "a plain click asks");
+  assert.equal(dialogs, 1);
+  a = actor();
+  a.system.activeFeatNames.push("Horde Supremacy");
+  const m = await a.rollDamage(a.items[0], { quick: true, distanceFeet: 10 });
+  assert.equal(dialogs, 0);
+  assert.ok(m);
 });

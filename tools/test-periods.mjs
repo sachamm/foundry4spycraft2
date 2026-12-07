@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { computeAgent } from "../module/rules/engine.mjs";
+import { SPYCRAFT as cfg } from "../module/config.mjs";
+import { readFileSync } from "node:fs";
 import {
   sessionDicePlan,
   startUsagePeriod,
@@ -8,6 +11,98 @@ import {
   reviewUsagePeriod
 } from "../module/services/periods.mjs";
 let periods, review, gcPool, serial, failSetting, failActor, warnings;
+test("prepared Fortune Favors the Bold starting dice are reset once at each career die band", () => {
+  const definition = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))).find(
+    c => c.key === "soldier"
+  );
+  const cls = {
+    id: "soldier",
+    name: "Soldier",
+    type: "class",
+    system: { ...definition, identifier: "soldier", vitalityDie: 12 }
+  };
+  for (const [level, count, die] of [
+    [1, 3, 6],
+    [6, 4, 8],
+    [11, 5, 10],
+    [16, 6, 12],
+    [20, 6, 12]
+  ]) {
+    const system = computeAgent(
+      {
+        abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { base: 12 }])),
+        progression: Array.from({ length: level }, () => ({ classId: "soldier", vitality: 6, skills: {} })),
+        misc: {},
+        actionDice: { value: 0 }
+      },
+      [cls, { id: "bold", name: "Fortune Favors the Bold", type: "feat", system: { granted: true, bonuses: [] } }],
+      cfg
+    );
+    const prepared = { type: "agent", uuid: "Actor.bold", name: "Bold", system };
+    const plan = sessionDicePlan([prepared])[0];
+    assert.equal(plan.value, count, `L${level} count`);
+    assert.equal(plan.die, die, `L${level} die`);
+    assert.equal(plan.value, system.actionDice.max);
+  }
+});
+test("session reset reserves the Favored Gear review before new-session item use", async () => {
+  reset();
+  game.actors[0].items = [{ system: { possessionSource: "favoredGear" } }];
+  await startUsagePeriod("session");
+  assert.equal(game.actors[0].flags.spycraft2.sessionDiceReset.favoredGearPending, true);
+  assert.equal(game.actors[0].flags.spycraft2.sessionDiceReset.session, periods.session);
+  assert.equal(game.actors[1].flags.spycraft2.sessionDiceReset.favoredGearPending, undefined);
+});
+
+test("a newly earned title resets to next-session dice despite preparation changing during writes, and rollback restores the old title snapshot", async () => {
+  for (const failure of [false, true]) {
+    reset();
+    const a = game.actors[0],
+      update = a.update.bind(a);
+    a.system.level = 16;
+    a.system.crossroadsTitle = "hardened";
+    a.flags.spycraft2 = {
+      sessionDiceReset: { session: "old", actorUuid: a.uuid, crossroadsTitle: "seasoned", level: 16 }
+    };
+    const prepare = () => {
+      const current =
+        a.flags.spycraft2.sessionDiceReset?.session === periods.session
+          ? a.flags.spycraft2.sessionDiceReset.crossroadsTitle === "seasoned"
+            ? 1
+            : 2
+          : 2;
+      a.system.actionDice.max = 6 + current;
+      a.system.actionDice.crossroadsCalculation = {
+        ownedTitle: "hardened",
+        currentBonus: current,
+        nextBonus: 2,
+        multiplier: 1,
+        fixed: false
+      };
+    };
+    a.update = async patch => {
+      await update(patch);
+      prepare();
+    };
+    a.reset = prepare;
+    prepare();
+    assert.equal(a.system.actionDice.max, 7);
+    failActor = failure ? "b" : "";
+    if (failure) {
+      await assert.rejects(startUsagePeriod("session"), /write failed/);
+      assert.equal(periods.session, "old");
+      assert.equal(a.system.actionDice.max, 7);
+      assert.equal(a.system.actionDice.value, 9);
+      assert.equal(a.flags.spycraft2.sessionDiceReset.crossroadsTitle, "seasoned");
+    } else {
+      await startUsagePeriod("session");
+      assert.equal(a.system.actionDice.value, 8);
+      assert.equal(a.flags.spycraft2.sessionDiceReset.crossroadsTitle, "hardened");
+      refreshUsagePeriodActors();
+      assert.equal(a.system.actionDice.max, 8);
+    }
+  }
+});
 function actor(id, value, max, type = "agent") {
   return {
     id,
@@ -133,6 +228,8 @@ test("scene starts advance a safe duration sequence without changing other perio
   assert.equal(periods.sceneSequence, 2);
   await startUsagePeriod("mission");
   assert.equal(periods.sceneSequence, 2);
+  assert.equal(periods.missionCareerLevels.mission, periods.mission);
+  assert.deepEqual(periods.missionCareerLevels.levels, { "Actor.a": 1, "Actor.b": 1 });
   assert.deepEqual(
     game.actors.map(a => a.system.actionDice.value),
     [9, 0, 8]
@@ -171,7 +268,6 @@ test("period-change derivation refresh reaches each world/unlinked actor once, k
 
 import { queueResources } from "../module/services/transactions.mjs";
 import { spendGCDice } from "../module/services/gc-dice.mjs";
-import { startingDiceEntryPlan } from "../module/rules/starting-dice.mjs";
 async function pendingStart() {
   reset();
   const a = game.actors[0],
@@ -290,7 +386,7 @@ test("GC can retain or cancel a failed session using exact confirmed balances wi
       keepStart,
       balances: { "Actor.a": keepStart ? 3 : 9, "Actor.b": keepStart ? 6 : 0 },
       confirmed: true,
-      resolution: "Reviewed the actual start"
+      resolution: "Reviewed the start"
     });
     assert.equal(result.needsReview, false);
     assert.deepEqual(
@@ -377,7 +473,7 @@ test("review rejects changed balances, receipt state, roster, counters or GC rol
     }
   }
 });
-test("removed participants require GC acknowledgement; newly added unentered characters retain a one-time entry in the chosen session", async () => {
+test("removed participants require GC acknowledgement; a character added during the interruption keeps its confirmed dice", async () => {
   await pendingStart();
   game.actors = game.actors.filter(a => a.id !== "b");
   await assert.rejects(
@@ -395,38 +491,24 @@ test("removed participants require GC acknowledgement; newly added unentered cha
   assert.deepEqual(review.removedParticipants, ["Actor.b"]);
   await pendingStart();
   const n = actor("new", 0, 3);
-  n.flags = { spycraft2: { startingDiceCreation: { id: "newCreation", session: "old", claimed: false } } };
   game.actors.push(n);
   await reviewUsagePeriod({
     keepStart: true,
-    balances: { "Actor.a": 3, "Actor.b": 6, "Actor.new": 0 },
-    entered: { "Actor.new": false },
+    balances: { "Actor.a": 3, "Actor.b": 6, "Actor.new": 2 },
     confirmed: true,
-    resolution: "New character not yet entered"
+    resolution: "New character added"
   });
-  assert.equal(n.system.actionDice.value, 0);
-  assert.equal(n.flags.spycraft2.startingDiceCreation.session, "epoch1");
-  assert.equal(n.flags.spycraft2.startingDiceCreation.claimed, false);
-  assert.equal(
-    startingDiceEntryPlan(n.system, n.flags.spycraft2.startingDiceCreation, { session: "epoch1" }).blocked,
-    false
-  );
+  assert.equal(n.system.actionDice.value, 2);
 });
-test("unentered level-zero characters wait through a session start instead of claiming an incomplete starting pool", async () => {
+test("a level-zero character with an old unclaimed creation entry gets starting dice at a session start like everyone else", async () => {
   reset();
   const a = game.actors[1];
   a.system.level = 0;
   a.system.actionDice.max = 3;
   a.flags = { spycraft2: { startingDiceCreation: { id: "newCreation", session: "old", claimed: false } } };
   await startUsagePeriod("session");
-  assert.equal(a.system.actionDice.value, 0);
-  assert.equal(a.flags.spycraft2.startingDiceCreation.session, "epoch1");
-  assert.equal(a.flags.spycraft2.sessionDiceReset, undefined);
-  a.system.level = 1;
-  assert.equal(
-    startingDiceEntryPlan(a.system, a.flags.spycraft2.startingDiceCreation, { session: "epoch1" }).blocked,
-    false
-  );
+  assert.equal(a.system.actionDice.value, 3);
+  assert.equal(a.flags.spycraft2.sessionDiceReset.session, "epoch1");
 });
 test("pending character settlements and a stale queued start cannot silently expire unresolved currencies or reset a second session", async () => {
   reset();
@@ -460,4 +542,17 @@ test("an unresolved Grapple release or required Escape Hold move prevents changi
     await assert.rejects(startUsagePeriod("scene"), /resources/);
     assert.equal(periods.scene, "scene");
   }
+});
+
+test("a period change refreshes and locks unlinked NPC token counters", async () => {
+  reset();
+  const { periodResourceActors } = await import("../module/services/transactions.mjs");
+  const minion = actor("minion", 0, 0, "npc");
+  minion.isToken = true;
+  game.scenes = [{ tokens: [{ actor: minion }] }];
+  const calls = [];
+  for (const a of [...game.actors, minion]) a.reset = () => calls.push(a.id);
+  refreshUsagePeriodActors();
+  assert.ok(calls.includes("minion"));
+  assert.ok(periodResourceActors().some(a => a.id === "minion"));
 });

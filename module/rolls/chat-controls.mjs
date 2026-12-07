@@ -1,3 +1,5 @@
+import { renderDamageResults } from "./damage-results.mjs";
+export { renderDamageResults } from "./damage-results.mjs";
 /**
  * Buttons under a posted check: the core outcome workflow (boost, confirm, critical, reroll, resolve) and the two
  * follow-ups a resolved check can still need. Rules that add their own button register it from their own module.
@@ -17,18 +19,62 @@ import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
+import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "./chat-guidance.mjs";
-import { runChatAction } from "../apps/chat-action-feedback.mjs";
-import { targetResponseControls } from "../apps/target-response.mjs";
-import { appliedDamageEntries } from "../rules/damage-application.mjs";
+import { tidyFormulaText } from "../rules/formula-text.mjs";
+
+rollPipeline.register({
+  id: "temporaryShareControls",
+  order: 9998.8,
+  kinds: ["temporaryShare"],
+  chatControls({ actor, check, message, user }) {
+    const card = check.temporaryShare;
+    if (!user?.isGM || !actor?.isOwner || !card?.id) return null;
+    const live = actor.system.temporaryShares?.[card.ability],
+      state = live?.id === card.id ? live.state : card.state;
+    if (state === "withdrawn") return null;
+    return [
+      ...(["pending", "needsReview"].includes(state) && live?.id === card.id
+        ? [
+            {
+              label: loc`Review shared-feat grants`,
+              placement: "card",
+              emphasis: "primary",
+              run: () => actor.reviewTemporaryShare(card.ability, { grantId: card.id })
+            }
+          ]
+        : []),
+      {
+        label: loc`Undo recipient grants`,
+        placement: "card",
+        run: () => actor.withdrawTemporaryShare(card.ability, { messageUuid: message.uuid })
+      }
+    ];
+  }
+});
+import {
+  confirmOpenHitFinish,
+  confirmUnappliedFinish,
+  confirmUnresolvedFinish,
+  runChatAction
+} from "../apps/chat-action-feedback.mjs";
+import { targetResponseControls, closedDamageTarget } from "../apps/target-response.mjs";
+import { damageHitCount } from "../documents/actor/damage-hits.mjs";
+import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
 
 /** The viewer rolled this check (or is the GC) and it carries a result. */
 const ownsResult = ({ message, check, user }) => Number.isFinite(check.rawTotal) && (message.isAuthor || user.isGM);
 /** Damage that has been applied is settled: boosting or confirming it any further would change nothing. */
-const settledDamage = check => check.checkKind === "damage" && appliedDamageEntries(check).length > 0;
-const open = ctx => ownsResult(ctx) && !ctx.check.resolved && !settledDamage(ctx.check);
-const resolved = ctx => ownsResult(ctx) && !!ctx.check.resolved;
+const settledDamage = check =>
+  check.checkKind === "damage" && (appliedDamageEntries(check).length > 0 || !!check.coverDamageFrozen);
+const open = ctx =>
+  ownsResult(ctx) &&
+  !ctx.check.resolved &&
+  !ctx.check.npcDefensePending &&
+  !settledDamage(ctx.check) &&
+  !closedDamageTarget(ctx.check);
+const resolved = ctx => ownsResult(ctx) && !!ctx.check.resolved && !ctx.check.npcDefensePending;
 const card = (label, run, emphasis) => [{ label, run, placement: "card", ...(emphasis ? { emphasis } : {}) }];
 const content = (label, run) => [{ label, run, placement: "content" }];
 const manualAdjustment = ({ actor, check }) =>
@@ -91,7 +137,7 @@ core("restraintEscapeControl", 9000, ctx => {
     return user.isGM ? content(loc`GC review grapple release`, () => actor.reviewRestraintRelease()) : null;
   }
   if (receipt?.movement?.state === "required") {
-    return content(loc`Confirm actual escape movement`, () => actor.confirmRestraintEscapeMove(message));
+    return content(loc`Confirm escape movement`, () => actor.confirmRestraintEscapeMove(message));
   }
   if (!receipt && check.successConfirmed === true && !check.superseded && !check.criticalFailure) {
     return content(loc`Apply grapple escape benefit`, () => actor.applyRestraintEscape(message));
@@ -101,9 +147,29 @@ core("restraintEscapeControl", 9000, ctx => {
 
 core("gearAcquisitionControl", 9010, ctx => {
   const { message, check, actor } = ctx;
-  if (!resolved(ctx) || check.restraintEscape?.sourceSnapshot) return null;
   const receipt = check.gearAttempt?.settlement;
   const attempt = actor.system.missionReserves?.attempts?.[check.gearAttempt?.id];
+  if (
+    check.checkKind === "request" &&
+    check.requestBenefit?.source?.automatic &&
+    attempt?.automatic &&
+    attempt.requestAbility === check.requestBenefit.id &&
+    attempt.epoch === check.gearAttempt.epoch &&
+    actor.isOwner &&
+    (message.isAuthor || ctx.user.isGM)
+  ) {
+    if (check.superseded || (receipt && attempt.settlementId === receipt.id)) return null;
+    if (!check.resolved)
+      return [
+        {
+          ...card(loc`Resolve delivery`, () => actor.finishCheck(message), "primary")[0],
+          labelKey: "SPYCRAFT.RollControl.ResolveDelivery"
+        }
+      ];
+    if (receipt) return content("Complete acquisition record", () => actor.finishCheck(message));
+    return null;
+  }
+  if (!resolved(ctx) || check.restraintEscape?.sourceSnapshot) return null;
   if (!receipt || check.superseded || attempt?.settlementId === receipt.id) return null;
   return content("Complete acquisition record", () => actor.finishCheck(message));
 });
@@ -122,6 +188,41 @@ core("cunningPlanControl", 9100, ctx => {
   return card("Cunning Plan", () => actor.useCunningPlan(message));
 });
 
+// A flanking bonus the map or the dialog ticked stays a choice until the attack is resolved (p.341).
+core("removeFlankingControl", 9105, ctx => {
+  const { message, check, actor } = ctx,
+    flanking = check.attackContext?.flanking;
+  if (!open(ctx) || check.checkKind !== "attack" || !flanking?.declared || flanking.blocked || flanking.removed)
+    return null;
+  if (!(flanking.attackBonus > 0) || typeof check.successConfirmed === "boolean" || check.attackResolution) return null;
+  return [
+    {
+      label: loc`Not flanking (−${flanking.attackBonus})`,
+      hint: loc`Not flanking (−${flanking.attackBonus}): take the flanking bonus off this attack`,
+      run: () => actor.removeFlanking(message),
+      placement: "card",
+      emphasis: "quiet"
+    }
+  ];
+});
+
+// "Not flanking" pressed by mistake: the bonus goes back while the attack is still open.
+core("restoreFlankingControl", 9106, ctx => {
+  const { message, check, actor } = ctx,
+    flanking = check.flankingRestore?.check?.attackContext?.flanking;
+  if (!open(ctx) || check.checkKind !== "attack" || !check.attackContext?.flanking?.removed || !flanking) return null;
+  if (typeof check.successConfirmed === "boolean" || check.attackResolution) return null;
+  return [
+    {
+      label: loc`Flanking after all (+${flanking.attackBonus})`,
+      hint: loc`Flanking after all (+${flanking.attackBonus}): put the flanking bonus back on this attack`,
+      run: () => actor.restoreFlanking(message),
+      placement: "card",
+      emphasis: "quiet"
+    }
+  ];
+});
+
 core("manualAdjustmentControl", 9110, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || !manualAdjustment(ctx)) return null;
@@ -131,18 +232,38 @@ core("manualAdjustmentControl", 9110, ctx => {
 
 core("requiredBonusControl", 9120, ctx => {
   const { message, check, actor } = ctx;
-  if (!open(ctx) || !check.requiredBonusPoolId || check.requiredBonusSpent || check.criticalFailure) return null;
+  if (!open(ctx) || boostEnded(ctx) || !check.requiredBonusPoolId || check.requiredBonusSpent || check.criticalFailure)
+    return null;
   return card(loc`Spend required class bonus die`, () =>
     actor.boostCheck(message, { bonusPoolId: check.requiredBonusPoolId, count: 1, askOptions: true })
   );
 });
 
+/** Whether any damage card answers this attack yet: a critical can no longer be activated once one does. */
+const damageCardsOf = message =>
+  [...(globalThis.game?.messages ?? [])].filter(
+    m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
+  ).length;
+const damageStarted = message =>
+  [...(globalThis.game?.messages ?? [])].some(
+    m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
+  ) || message?.flags?.spycraft2?.damageApplicationStarted === true;
+
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
+  if (actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
   if (!open(ctx) || !(check.threatConfirmed || check.errorConfirmed)) return null;
   if (check.criticalSuccess || check.criticalFailure) return null;
+  if (check.criticalDeclined && !check.errorConfirmed) return null;
+  // Opponents who declined to make the error a critical have answered: it is not offered again.
+  if (check.errorConfirmed && !check.threatConfirmed && check.errorActivationDeclined) return null;
   // An NPC's own threat is paid from the GC pool by its own button (module/apps/gc/npc-card-dice.mjs).
   if (actor.type === "npc" && !check.errorConfirmed) return null;
+  // An agent's error is activated by the GC, who pays for it: the player who rolled has nothing to spend here.
+  if (check.errorConfirmed && actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
+  // Once damage answers the attack its critical can no longer be activated, so the press is not offered.
+  if (check.threatConfirmed && check.checkKind === "attack" && !check.errorConfirmed && damageStarted(message))
+    return null;
   // The label names what is being activated; the dialog works out the cost from the chosen effect.
   const label = check.threatConfirmed
     ? check.checkKind === "attack"
@@ -151,11 +272,54 @@ core("criticalControl", 9130, ctx => {
     : check.checkKind === "attack"
       ? loc`Activate critical miss… (an opponent pays)`
       : loc`Activate critical failure… (an opponent pays)`;
-  return card(label, () => actor.activateCritical(message));
+  // An attack's threat comes before its damage: activating it is the card's next step, since rolling damage first
+  // gives it up.
+  const controls = card(
+    label,
+    () => actor.activateCritical(message),
+    check.checkKind === "attack" ? "primary" : undefined
+  );
+  const funding = criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
+    message,
+    periods: actor.usagePeriods
+  });
+  // A miss is activated by the other side: on a player's card that is the GC's step.
+  if (controls[0]) {
+    controls[0].gcStep = true;
+    controls[0].gcOptional = true;
+  }
+  if (funding) {
+    controls[0].disabled = funding;
+    delete controls[0].emphasis;
+  }
+  // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
+  if (actor.bloodbathPending?.(check))
+    controls.push({
+      label: loc`Decline the critical hit (1 action die)`,
+      run: () => actor.declineCritical(message),
+      placement: "card",
+      emphasis: "quiet"
+    });
+  return controls;
 });
 
 /** Only agents carry action dice: an NPC's card has no boost of its own (the GC's dice are spent from the GC tools). */
-const spendsActionDice = ({ actor, check }) => actor?.type === "agent" && check.actionDiceAllowed !== false;
+// Electrical and explosive damage cannot be boosted (p.338).
+const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
+// A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
+const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? globalThis.game?.user)?.isGM;
+// An attack whose damage has started is fixed (its result can no longer change), so it offers no boost either.
+const attackDamageStarted = ({ actor, check, message }) =>
+  check.checkKind === "attack" &&
+  (!!check.damageApplicationStarted || !!check.coverDamageFrozen || (damageHitCount(actor, message) ?? 0) > 0);
+const spendsActionDice = ({ actor, check, user, message }) =>
+  actor?.type === "agent" &&
+  !boostEnded({ check, user }) &&
+  !attackDamageStarted({ actor, check, message }) &&
+  check.actionDiceAllowed !== false &&
+  // One action die per damage result (p.61): once it is spent, the card offers no more.
+  !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
+  !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type));
 
 core("quickBoostControl", 9135, ctx => {
   const { message, check, actor } = ctx;
@@ -169,7 +333,18 @@ core("quickBoostControl", 9135, ctx => {
 
 core("boostControl", 9140, ctx => {
   const { message, actor } = ctx;
+  if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
+    return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
+  if (errorDecisionPending(ctx.check) && !(ctx.user ?? globalThis.game?.user)?.isGM)
+    return [
+      {
+        label: loc`Spend action dice…`,
+        placement: "card",
+        disabled: loc`The GC must finish the opponents' error decision before this result can be boosted.`,
+        run: () => null
+      }
+    ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
   if (quickBoost(actor, ctx.check))
     return [
@@ -187,6 +362,7 @@ core("boostControl", 9140, ctx => {
 core("generousControl", 9150, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || !spendsActionDice(ctx) || check.generousBoost || !generousDonorExists(actor)) return null;
+  if (errorDecisionPending(check) && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
   return card("Generous teammate die", () => actor.boostWithGenerous(message));
 });
 
@@ -208,7 +384,22 @@ core("confirmControl", 9170, ctx => {
     candidates.triumph ||
     automaticSkillSuccessSources(actor.system, check).length > 0 ||
     manualAdjustment(ctx);
-  return needed ? card("Confirm result", () => actor.confirmCheckOutcome(message)) : null;
+  if (!needed) return null;
+  if (check.checkKind === "attack") {
+    // An attack's hit or miss is settled against the target's Defense: once that is done there is nothing to confirm,
+    // and before it the GC confirms, so a player is never offered to call their own attack a hit.
+    if (typeof check.successConfirmed === "boolean" || check.attackResolution) return null;
+    if (!(ctx.user ?? globalThis.game?.user)?.isGM)
+      return [
+        {
+          label: loc`Waits for the GC to confirm`,
+          placement: "card",
+          disabled: loc`An attack's result is settled by the GC against the target's Defense, threat or error included.`,
+          run: () => null
+        }
+      ];
+  }
+  return card("Confirm result", () => actor.confirmCheckOutcome(message));
 });
 
 /**
@@ -222,16 +413,87 @@ export const awaitingAttackResolution = check =>
   !check.criticalFailure &&
   check.attackContext?.fireAction?.action !== "strafe";
 
+/** A damage card whose shot struck cover first: the GC's cover review is still to settle what gets through. */
+const coverReviewOpen = check => {
+  if (check.checkKind !== "damage" || !check.sourceAttack?.uuid) return false;
+  try {
+    const attack = globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2;
+    return !!attack?.coverAwaiting && attack.coverInterception?.state !== "complete";
+  } catch {
+    return false;
+  }
+};
+
 core("finishControl", 9180, ctx => {
-  if (!open(ctx) || awaitingAttackResolution(ctx.check)) return null;
-  return card("Finish", () => ctx.actor.finishCheck(ctx.message), "quiet");
+  // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
+  if (
+    !ownsResult(ctx) ||
+    ctx.check.resolved ||
+    ctx.check.npcDefensePending ||
+    (ctx.check.checkKind === "damage" && appliedDamageEntries(ctx.check).length) ||
+    awaitingAttackResolution(ctx.check) ||
+    coverReviewOpen(ctx.check)
+  )
+    return null;
+  // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
+  const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
+  // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
+  const unapplied = ctx.check.checkKind === "damage" && !ctx.user?.isGM;
+  // A hit with no damage rolled yet, or a critical still to decide, would lose that step: Finish asks first.
+  const check = ctx.check,
+    hits = Math.max(1, check.attackResolution?.hits || 1),
+    // Counted as the card's Roll damage counts them: a Burst's later hits are still waiting after the first card.
+    rolled = check.checkKind === "attack" ? (damageHitCount(ctx.actor, ctx.message) ?? damageCardsOf(ctx.message)) : 0,
+    hitsLeft = check.checkKind === "attack" && check.attackResolution?.hit === true ? Math.max(0, hits - rolled) : 0,
+    hitWaiting =
+      check.checkKind === "attack" &&
+      check.attackResolution?.hit === true &&
+      // Only work still open counts: once damage has started, a critical can no longer be activated.
+      hitsLeft > 0 &&
+      !closedDamageTarget(ctx.check);
+  const [control] = card(
+    "Finish",
+    async () => {
+      if (unresolved) {
+        if (!(await confirmUnresolvedFinish())) return null;
+      }
+      if (hitWaiting && !(await confirmOpenHitFinish(hitsLeft))) return null;
+      if (unapplied && !settledDamage(ctx.check)) {
+        if (!(await confirmUnappliedFinish())) return null;
+      }
+      const finished = await ctx.actor.finishCheck(ctx.message);
+      // The damage step was given up on purpose: once the card is closed it no longer offers it. A refused Finish
+      // leaves the step where it was.
+      if (hitWaiting && finished)
+        try {
+          await ctx.message.update({ "flags.spycraft2.damageGivenUp": true });
+        } catch {
+          // A card this user cannot write keeps its step.
+        }
+      return finished;
+    },
+    "quiet"
+  );
+  // Its help says what Finish does, rather than a generic word for the button's icon.
+  // A damage save still open: settling it is the card's next step, so it reads as one until the card is closed.
+  if (ctx.check.damageSave)
+    return [
+      {
+        ...control,
+        label: loc`Confirm save`,
+        labelKey: "SPYCRAFT.RollControl.settleSave",
+        emphasis: "primary",
+        hint: loc`Confirm whether the save passed, then close this card`
+      }
+    ];
+  return [{ ...control, hint: loc`Close this card: its result stands and no further step is offered` }];
 });
 
 /* ---- The chat hook ---- */
 
 /** A button's text: the translation keyed by its contributor id, or the contributor's own English label. */
 export function localizedLabel(control, i18n = globalThis.game?.i18n) {
-  const key = `SPYCRAFT.RollControl.${control.id}`;
+  const key = control.labelKey ?? `SPYCRAFT.RollControl.${control.id}`;
   return i18n?.has?.(key) ? i18n.localize(key) : control.label;
 }
 
@@ -242,12 +504,32 @@ function button(control) {
   else if (control.emphasis === "quiet") element.className = "sc2-quiet-action";
   if (control.split) element.classList.add("sc2-split-more");
   element.textContent = localizedLabel(control);
-  // The face stays short enough for the chat column; the full wording is the name and the tooltip.
-  const full = control.hint || element.textContent;
-  element.setAttribute("aria-label", full);
-  element.setAttribute("data-tooltip", full);
+  // The face stays short enough for the chat column; the full wording is the tooltip. The accessible name always
+  // contains the words on the face, so a voice command for what is seen finds the button; a button with no fuller
+  // wording keeps its face as its name and gets no tooltip repeating it.
+  const face = element.textContent,
+    full = control.hint || face;
+  if (control.hint) {
+    const name = control.hint.toLocaleLowerCase().includes(face.toLocaleLowerCase())
+      ? control.hint
+      : `${face}: ${control.hint}`;
+    element.setAttribute("aria-label", name);
+    element.setAttribute("data-tooltip", control.hint);
+  }
   element.dataset.rollControl = control.id;
   if (control.key) element.dataset.rollKey = control.key;
+  // A step only the GC can take: the GC's card shortcut never leaves it for the card's player.
+  if (control.gcStep) element.dataset.gcStep = "true";
+  if (control.gcOptional) element.dataset.gcOptional = "true";
+  // A step that waits for a connected player first (their Defense): the GC's card shortcut leaves it for a click.
+  if (control.playerFirst) element.dataset.playerFirst = "true";
+  if (control.playerFirstActor) element.dataset.playerFirstActor = control.playerFirstActor;
+  // A control that is not legal now is shown disabled with its reason (style guide 8.6), and does nothing.
+  if (control.disabled) {
+    element.disabled = true;
+    element.setAttribute("data-tooltip", `${full}: ${control.disabled}`);
+    return element;
+  }
   element.addEventListener("click", () => runChatAction(element, () => control.run()));
   return element;
 }
@@ -288,6 +570,50 @@ export const byEmphasis = controls =>
     )
     .map(entry => entry.control);
 
+/** The card, startup cue and keyboard all use this same next-step emphasis. */
+export function cardStepControls(controls, check = {}) {
+  const declined = control => !!check.gcDeclinedSteps?.[control.key || control.id];
+  const result = controls.map(control =>
+    declined(control) && control.emphasis === "primary" ? { ...control, emphasis: undefined } : control
+  );
+  if (result.length === 1 && result[0].id === "finishControl" && !result[0].disabled)
+    return [{ ...result[0], emphasis: "primary" }];
+  if (
+    !result.some(control => control.emphasis === "primary" && !control.disabled && !declined(control)) &&
+    Object.keys(check.gcDeclinedSteps ?? {}).length
+  ) {
+    const next = result.findIndex(control => control.key === "rollDamage" && !control.disabled && !declined(control));
+    if (next >= 0) result[next] = { ...result[next], emphasis: "primary" };
+  }
+  return result;
+}
+
+/** The viewer's next available step, using the same controls as the rendered card. No document writes. */
+export function primaryCardStep(message, user = globalThis.game?.user) {
+  const check = message?.flags?.spycraft2;
+  if (
+    !user ||
+    !check?.actorUuid ||
+    !check.checkKind ||
+    check.superseded ||
+    closedDamageTarget(check) ||
+    message.visible === false ||
+    message.isContentVisible === false ||
+    (check.secretFromPlayer && !user.isGM)
+  )
+    return null;
+  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  const response = targetResponseControls({ message, check, user });
+  const own = actor?.isOwner
+    ? rollPipeline.chatControls({ message, check, actor, user, checkKind: check.checkKind })
+    : [];
+  // A step the GC declined is not the card's next step, as on the rendered card.
+  const all = byEmphasis(cardStepControls([...response, ...own], check));
+  const declined = control => !!check.gcDeclinedSteps?.[control.key || control.id];
+  const control = all.find(control => control.emphasis === "primary" && !control.disabled && !declined(control));
+  return control ? localizedLabel(control) : null;
+}
+
 function row(controls) {
   const element = document.createElement("div");
   element.className = "spycraft2 roll-controls";
@@ -313,16 +639,47 @@ export function renderCheckControls(message, html) {
   const translated = viewerFlavor(check, game.i18n?.lang);
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
+  renderDamageResults(check, html);
+  tidyFormula(html);
   const actor = fromUuidSync(check.actorUuid);
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
-  if (response.length) html.append(row(response.map(control => ({ ...control, placement: "card" }))));
-  if (!actor?.isOwner) return;
-  renderCheckGuidance(message, check, html, game.user);
-  const controls = rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind });
+  renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
+  const own = actor?.isOwner
+    ? rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
+    : [];
+  const controls = cardStepControls([...response.map(control => ({ ...control, placement: "card" })), ...own], check);
   const inContent = controls.filter(c => c.placement === "content");
   const onCard = controls.filter(c => c.placement === "card");
   if (inContent.length) html.querySelector(".message-content")?.append(row(inContent));
   if (onCard.length) html.append(row(onCard));
   for (const control of controls.filter(c => c.placement === "plain")) html.append(button(control));
+  // A step the GC declined stays on the card for a second try, but not as its next step (kept across redraws).
+  for (const [step, reason] of Object.entries(check.gcDeclinedSteps ?? {}))
+    for (const element of html.querySelectorAll?.("button[data-roll-control]") ?? [])
+      if ((element.dataset.rollKey || element.dataset.rollControl) === step) {
+        element.dataset.gcDeclined = "true";
+        element.classList.remove("sc2-primary-action");
+        // The redraw keeps the line that said why, unless a press has just put its own there.
+        if (!element.nextElementSibling?.matches?.(".sc2-action-feedback")) {
+          const status = element.ownerDocument.createElement("p");
+          status.className = "spycraft2 sc2-action-feedback";
+          status.textContent =
+            typeof reason === "string" && reason
+              ? loc`Not done: ${reason}`
+              : loc`Not done: the GC declined the request.`;
+          element.after(status);
+        }
+      }
+}
+
+function tidyFormula(html) {
+  for (const formula of html.querySelectorAll?.(".dice-formula") ?? []) {
+    const raw = formula.textContent.trim(),
+      tidy = tidyFormulaText(raw);
+    if (tidy && tidy !== raw) {
+      formula.textContent = tidy;
+      formula.dataset.tooltip = raw;
+    }
+  }
 }

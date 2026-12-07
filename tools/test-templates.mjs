@@ -21,7 +21,15 @@ import {
 
 const SYSTEM = "systems/spycraft2/templates/";
 const paths = templatePaths();
-const known = new Set([...BUILTIN_HELPERS, ...foundryHelperNames(), "signed", "sc2eq", "sc2lt", "sc2tip"]);
+const known = new Set([
+  ...BUILTIN_HELPERS,
+  ...foundryHelperNames(),
+  "signed",
+  "sc2eq",
+  "sc2lt",
+  "sc2tip",
+  "sc2ruletip"
+]);
 
 test("every template parses and calls only registered helpers and existing partials", () => {
   assert.ok(paths.length > 20, "templates found");
@@ -153,10 +161,21 @@ test("every action a template names is registered by a sheet or an application",
   assert.deepEqual(missing, [], "A button names an action no sheet or application registers.");
 });
 
+test("the NPC sheet offers the agent's combat outcomes and registers each of them", () => {
+  const buttons = readFileSync(join(ROOT, "templates/actor/parts/combat-outcome-buttons.hbs"), "utf8"),
+    actions = [...buttons.matchAll(/data-action="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(actions.length, 8);
+  for (const sheet of ["templates/actor/npc-sheet.hbs", "templates/actor/play/combat-outcomes.hbs"])
+    assert.match(readFileSync(join(ROOT, sheet), "utf8"), /parts\/combat-outcome-buttons\.hbs/, sheet);
+  const source = readFileSync(join(ROOT, "module/sheets/actor-sheet.mjs"), "utf8"),
+    npc = source.slice(source.indexOf("class SpycraftNpcSheet"));
+  for (const action of actions) assert.match(npc, new RegExp(`\\b${action}[,\\n]`), action);
+});
+
 // Most template lines are far too long to review, and reformatting them all at once would hide real changes. Until a
 // file is reformatted, these limits stop the long lines from growing in number or in length. Lower them as files are
 // reformatted (render the file before and after to prove the markup did not change).
-const LONG_LINE_LIMITS = { over200: 439, over500: 100, over1000: 14, longest: 1542 };
+const LONG_LINE_LIMITS = { over200: 436, over500: 79, over1000: 12, longest: 1542 };
 
 test("template line lengths do not get worse", () => {
   const lengths = paths.flatMap(path => sourceOf(path).split("\n")).map(line => line.length);
@@ -165,4 +184,91 @@ test("template line lengths do not get worse", () => {
   assert.ok(count(500) <= LONG_LINE_LIMITS.over500, `${count(500)} lines over 500 characters`);
   assert.ok(count(1000) <= LONG_LINE_LIMITS.over1000, `${count(1000)} lines over 1,000 characters`);
   assert.ok(Math.max(...lengths) <= LONG_LINE_LIMITS.longest, `longest line is ${Math.max(...lengths)} characters`);
+});
+
+test("limited uses share count-first markup, period, qualifiers and singular die cost", () => {
+  const env = createEnvironment();
+  const html = env.render(`${SYSTEM}actor/parts/use-counter.hbs`, {
+    id: "fortunate",
+    name: "Fortunate",
+    remaining: 0,
+    limit: 3,
+    period: "session",
+    cost: 1,
+    qualifierKey: "SPYCRAFT.Uses.FortunateRule"
+  });
+  assert.match(html, /class="sc2-uses spent"/);
+  assert.match(html, /aria-label="0 of 3 uses left"/);
+  assert.ok(html.indexOf("sc2-uses") < html.indexOf("Fortunate"));
+  assert.match(html, /per session/);
+  assert.match(html, /1 action die/);
+  assert.doesNotMatch(html, /1 action dice/);
+  assert.match(html, /One use per Chance feat/);
+  const scoped = env.render(`${SYSTEM}actor/parts/use-counter.hbs`, {
+    name: "Scoped ability",
+    hideCount: true,
+    periodText: "Does not replenish"
+  });
+  assert.doesNotMatch(scoped, /class="sc2-uses/);
+  assert.match(scoped, /Does not replenish/);
+  for (const path of paths.filter(path => !path.endsWith("parts/use-counter.hbs")))
+    assert.ok(!sourceOf(path).includes("{{remaining}}/{{limit}}"), `${path} duplicates the limited-use counter`);
+});
+
+test("spent contextual uses keep their action visible and disabled with the reset period", () => {
+  const env = createEnvironment();
+  const context = {
+    isGM: true,
+    system: {},
+    fortunate: { id: "fortunate", name: "Fortunate", period: "session", remaining: 0, limit: 3 }
+  };
+  const html = env.render(`${SYSTEM}actor/play/combat-defense.hbs`, context, { root: context });
+  assert.match(html, /<button\s+disabled[^>]*data-action="grantFortunate"/);
+  assert.match(html, /No uses left this session/);
+});
+
+test("Your turn sits under the round tracker and attacks with the weapon in hand", () => {
+  const env = createEnvironment();
+  const context = {
+    startedCharacterCombat: true,
+    ownTurn: true,
+    canEndTurn: true,
+    endTurnLabel: "End turn",
+    turnHeading: "Your turn",
+    roundActions: [{ index: 0, spent: false, tip: "" }],
+    turnAttack: { id: "w1", label: "Attack: Pistol", ariaLabel: "Roll attack with Pistol +6", tip: [] },
+    abilities: [{ key: "dex", label: "Dexterity", abbr: "DEX", mod: 2, value: 14 }]
+  };
+  const html = env.render(`${SYSTEM}actor/play/dashboard.hbs`, context, { root: context });
+  const at = text => html.indexOf(text);
+  assert.ok(at('class="round-tracker"') < at('class="quick-actions'), "the strip follows the round tracker");
+  assert.ok(at('class="quick-actions') < at('class="ability-strip"'), "the strip comes before the attributes");
+  assert.match(html, /<h3>Your turn<\/h3>/);
+  assert.match(html, /data-action="rollAttack"\s+data-item-id="w1"[^>]*>Attack: Pistol</);
+  assert.match(html, /sc2-primary-action sc2-action"\s+data-action="endTurn"/);
+  context.turnUnable = true;
+  context.turnHeading = "Unable to act";
+  const down = env.render(`${SYSTEM}actor/play/dashboard.hbs`, context, { root: context });
+  const strip = down.slice(down.indexOf('class="quick-actions'), down.indexOf('class="ability-strip"'));
+  assert.match(strip, /Unable to act/);
+  assert.match(strip, /data-action="endTurn"/);
+  assert.doesNotMatch(
+    strip,
+    /data-action="(?:rollAttack|takeAim|takeTotalDefense|setMovementCondition|checkCombatMovement)"/
+  );
+});
+
+test("Gear displays the weapon error and its recovery beside the attack", () => {
+  const env = createEnvironment(),
+    html = env.render("systems/spycraft2/templates/actor/agent-gear.hbs", {
+      weapons: [
+        {
+          item: { id: "rifle", name: "Rifle", system: {} },
+          attack: {},
+          errorState: { label: "Jammed", reason: "Clear the jam first.", recovery: "Clear jam" }
+        }
+      ]
+    });
+  assert.match(html, /role="status"[^>]*>Jammed/);
+  assert.match(html, /data-action="clearWeaponError"[^>]*>Clear jam/);
 });

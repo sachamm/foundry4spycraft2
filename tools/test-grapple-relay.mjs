@@ -35,21 +35,27 @@ await import("../module/apps/combat-actions.mjs");
 const { handleRelay } = await import("../module/apps/gc-relay.mjs");
 
 test("the GC's client sets a grapple condition on the opponent for the player", async () => {
-  const answer = await handleRelay({
-    action: "grappleCondition",
-    userId: "player",
-    data: { actorUuid: npc.uuid, id: "held", active: true, label: "Held" }
-  });
+  const answer = await handleRelay(
+    {
+      action: "grappleCondition",
+      userId: "player",
+      data: { actorUuid: npc.uuid, id: "held", active: true, label: "Held" }
+    },
+    { user: game.users.get("player") }
+  );
   assert.deepEqual(answer, { value: true });
   assert.equal(created.length, 1);
   assert.equal(created[0].type, "ActiveEffect");
 });
 
 test("a grapple cannot ask the GC for a condition it does not bring", async () => {
-  const answer = await handleRelay({
-    action: "grappleCondition",
-    userId: "player",
-    data: { actorUuid: npc.uuid, id: "dead", active: true, label: "Dead" }
-  });
+  const answer = await handleRelay(
+    {
+      action: "grappleCondition",
+      userId: "player",
+      data: { actorUuid: npc.uuid, id: "dead", active: true, label: "Dead" }
+    },
+    { user: game.users.get("player") }
+  );
   assert.ok(answer.error);
 });

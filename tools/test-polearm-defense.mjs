@@ -21,7 +21,7 @@ const weapon = (id = "polearm", patch = {}) => ({
     }
   }),
   state = () => ({ size: "Medium", activeFeatNames: ["Polearm Basics"] });
-test("actual reviewed available polearm and legal grip gate one gear Defense bonus, never a renamed or incompatible weapon", () => {
+test("reviewed available polearm and legal grip gate one gear Defense bonus, never a renamed or incompatible weapon", () => {
   const s = state(),
     w = weapon();
   s.readiedMeleeWeapons = ready(s, [w]);
@@ -102,7 +102,7 @@ function calculate({ active = true, gear = 0, equipped = true, conditions = {}, 
     cfg
   );
 }
-test("real engine adds one global gear bonus once before all Defense calculations, including ranged, using the actual qualified source", () => {
+test("real engine adds one global gear bonus once before all Defense calculations, including ranged, using the qualified source", () => {
   const s = calculate(),
     b = calculate({ active: false });
   assert.equal(s.featStatus["Polearm Basics"].ok, true);
@@ -135,7 +135,7 @@ test("vulnerability and flat-footedness remove dodge/DEX normally but preserve r
     assert.equal(s.wounds.value, 4);
   }
 });
-test("Great Sword conditional Defense sees the actual Polearm gear entry and adds only one further melee point; ranged stays at the Polearm bonus", () => {
+test("Great Sword conditional Defense sees the Polearm gear entry and adds only one further melee point; ranged stays at the Polearm bonus", () => {
   for (const gear of [0, 1, 2, 5]) {
     const s = calculate({ great: true, grip: 1, gear }),
       b = calculate({ great: false, gear });

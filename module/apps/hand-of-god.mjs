@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Hand of God (Spirit Supremacy, p.187): a missed attack on a character in Total Defense rebounds on the attacker. */
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { handOfGodEligible } from "../rules/hand-of-god.mjs";
@@ -15,7 +16,7 @@ rollPipeline.register({
     return [
       {
         label: loc`Hand of God`,
-        hint: loc`Hand of God (${target.name}): ${actor.name} suffers their own damage`,
+        hint: loc`Hand of God (${target.name}): ${characterName(actor)} suffers their own damage`,
         run: () =>
           target.useLimitedAbility(
             "handOfGod",
@@ -25,7 +26,7 @@ rollPipeline.register({
               await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: target }),
                 content: foundry.utils.escapeHTML(
-                  loc`Hand of God: ${actor.name} missed ${target.name} and suffers the attack’s damage instead (p.187).`
+                  loc`Hand of God: ${characterName(actor)} missed ${target.name} and suffers the attack’s damage instead (p.187).`
                 )
               });
               return rolled;

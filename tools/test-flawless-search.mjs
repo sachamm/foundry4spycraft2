@@ -185,7 +185,7 @@ test("all five non-error success abilities check every skill and native level bo
         assert.equal(automaticSkillSuccessPlan(system, check, { difficultyClass: level + 21 }), null);
       }
 });
-test("every borrowed source uses assumed levels, de-duplicates its owner class and yields to actual emulated progression", () => {
+test("every borrowed source uses assumed levels, de-duplicates its owner class and yields to emulated progression", () => {
   for (const source of AUTOMATIC_SKILL_SOURCES) {
     const check = { ...c(), skillKey: source.skills[0] },
       entries = [

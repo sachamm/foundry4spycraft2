@@ -173,12 +173,12 @@ export function meleeTrickPlan(
     held.requiredHands !== grip.required
   )
     throw Error(
-      loc`${d.source} requires its earned ${d.feat} feat and this actual readied ${d.weaponLabel} with a legal grip.`
+      loc`${d.source} requires its earned ${d.feat} feat and this readied ${d.weaponLabel} with a legal grip.`
     );
   if (trick === "threadNeedle" && (typeof targetUuid !== "string" || !targetUuid || targetUuid.startsWith("manual:")))
-    throw Error(loc`Thread the Needle requires its actual observed character target.`);
+    throw Error(loc`Thread the Needle requires its observed character target.`);
   if (trick === "fend" && !validFendTiming(fendTiming))
-    throw Error(loc`Declare Fend with the actual active participant or out-of-combat world time.`);
+    throw Error(loc`Declare Fend with the active participant or out-of-combat world time.`);
   const movement = trick === "spearCharge" ? spearChargeMovementPlan(system, spearChargeMovement ?? {}) : null;
   return {
     version: 1,
@@ -257,7 +257,7 @@ export function validateMeleeTrickProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? actor.items?.find?.(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.uuid !== weaponUuid)
-    throw Error(loc`The actual owned melee trick weapon changed.`);
+    throw Error(loc`The owned melee trick weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -295,7 +295,7 @@ export function validateMeleeTrickProof(
     stable(meleeTrickSourceFacts(p.meleeTrick)) !== stable(meleeTrickSourceFacts(proof)) ||
     (proof.grantedQuality && p.effectiveQualities !== weaponQualities)
   )
-    throw Error(loc`The actual melee trick, qualified source, readied weapon, grip or target changed before posting.`);
+    throw Error(loc`The melee trick, qualified source, readied weapon, grip or target changed before posting.`);
 }
 
 /** Local derived view only; never edits the source Item or accepts arbitrary qualities. */
@@ -365,7 +365,7 @@ rollPipeline.register({
         fendTiming: options.fendTiming
       });
       if (plan && plans.meleeTradeoff && plan.targetUuid !== plans.meleeTradeoff.targetUuid)
-        throw Error(loc`Use the same actual target for this melee feat trick and All-out Attack.`);
+        throw Error(loc`Use the same target for this melee feat trick and All-out Attack.`);
     } catch (error) {
       review = error.message;
     }
@@ -384,13 +384,13 @@ rollPipeline.register({
             plan.key === "betweenRibs"
               ? loc`Between the Ribs: full-action Standard Attack with this readied knife. A hit inflicts 1 die of sneak attack damage: roll damage from this recorded hit and include its sneak attack die. The general sneak attack conditions still apply (p.179).`
               : plan.key === "threadNeedle"
-                ? loc`Thread the Needle: standard weapon damage on a hit; use Main’s Thread the Needle outcome to apply its source-specific Held condition. Escape, release or holder movement beyond5ft ends this hold (p.180).`
+                ? loc`Thread the Needle: standard weapon damage on a hit; use Main’s Thread the Needle outcome to apply its source-specific Held condition. Escape, release or holder movement beyond 5 ft ends this hold (p.180).`
                 : plan.key === "impale"
                   ? loc`Impale: on a hit, +1 damage for every 2 points by which this attack result beats the target’s Defense. Roll damage from this recorded hit; the GC confirms the target’s Defense then (p.180).`
                   : plan.key === "entwine"
                     ? loc`Entwine: a hit deals the whip’s damage and leaves the target held until they escape, you release them or you move more than 10 ft. away; at the end of each round they stay held you may shift them into an open adjacent square (p.180).`
                     : plan.key === "fend"
-                      ? loc`Fend: after this Standard Attack, hit or miss, you may immediately move5ft. Record the completed move through Main’s Fend movement; this declaration does not move tokens or spend an additional action (p.179).`
+                      ? loc`Fend: after this Standard Attack, hit or miss, you may immediately move 5 ft. Record the completed move through Main’s Fend movement; this declaration does not move tokens or spend an additional action (p.179).`
                       : loc` ${plan.source}: full-action Standard Attack; ${plan.attackBonus >= 0 ? "+" : ""}${plan.attackBonus} attack, +${plan.damageBonus} recorded-hit damage${plan.threatIncrease ? `, +${plan.threatIncrease} threat range` : ""}${plan.grantedQuality ? ", takedown quality" : ""} (p.${MELEE_ATTACK_TRICKS[plan.key].page}).`
           ]
         : []

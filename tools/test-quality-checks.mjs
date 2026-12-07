@@ -16,7 +16,7 @@ const effects = (key, n) => Array.from({ length: n }, () => ({ qualityKey: key }
       ])
     )
   });
-test("Fearless and Strong-Minded cover exactly Morale and every actual Resist named use, across all skills, with no leakage from labels", () => {
+test("Fearless and Strong-Minded cover exactly Morale and every Resist named use, across all skills, with no leakage from labels", () => {
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const check of skill.checks) {
       const p = qualitySkillChecks(state(), key, check);
@@ -90,7 +90,7 @@ const defs = JSON.parse(await readFile(new URL("../src/data/classes.json", impor
       }
     }
   ];
-test("actual Test Subject selections derive mixed and repeated grades and recalculate upon replacement without adding general Will or Knowledge bonuses", () => {
+test("Test Subject selections derive mixed and repeated grades and recalculate upon replacement without adding general Will or Knowledge bonuses", () => {
   const unselected = computeAgent(source(), items([]), cfg);
   for (const qualities of [
     ["fearless", "fearless"],
@@ -122,7 +122,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { settings: { get: () => [] } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("the actual skill entry freezes exact selected-quality check benefits and does not apply them to unrelated skill uses", async () => {
+test("the skill entry freezes exact selected-quality check benefits and does not apply them to unrelated skill uses", async () => {
   const a = new SpycraftActor();
   a.type = "agent";
   a.items = [];
@@ -140,7 +140,7 @@ test("the actual skill entry freezes exact selected-quality check benefits and d
   assert.equal(other.options.qualityChecks.bonuses.length, 0);
 });
 
-test("Seductive adds exactly four for an actual disposition shift or seduction conflict, once even when both apply; the Disposition tag alone is insufficient", () => {
+test("Seductive adds exactly four for a disposition shift or seduction conflict, once even when both apply; the Disposition tag alone is insufficient", () => {
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const check of skill.checks) {
       const s = state(0);
@@ -263,7 +263,7 @@ test("every skill use receives camouflage only for Blend/Stealth or Sneak/Hide i
     assert.equal(resolveSkillCheck(s, key, c, { terrain: "swamp", synergySkill: "none" }).total, 8);
   }
 });
-test("engine changes to selected camouflage terrain recalculate skill-context benefits and actual roll entry freezes the selected terrain", async () => {
+test("engine changes to selected camouflage terrain recalculate skill-context benefits and roll entry freezes the selected terrain", async () => {
   const item = items(["camouflaged", "camouflaged"]);
   item[1].system.originChoices.npcDetails0 = "Forest";
   item[1].system.originChoices.npcDetails1 = "swamp";

@@ -1,3 +1,4 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { hasAquaticQuality } from "./environment.mjs";
 import { activeNoFear } from "./health.mjs";
 import { RESISTANCE_TYPES, qualityResistances } from "./resistances.mjs";
@@ -259,7 +260,7 @@ export function characterSurvivalStats(system) {
     resistances = { ...(system.armor?.resistances ?? {}) },
     resistanceSources = [],
     quality = qualityResistances(system);
-  const coolHeaded = (system.classLevels?.grunt ?? 0) >= 4 ? Math.max(0, system.abilities?.con?.mod ?? 0) : 0;
+  const coolHeaded = (classFeatureLevels(system)?.grunt ?? 0) >= 4 ? Math.max(0, system.abilities?.con?.mod ?? 0) : 0;
   if (coolHeaded)
     for (const key of ["stress", "subdual"]) {
       resistanceSources.push({ source: "Grunt Cool-Headed", key, value: coolHeaded });
@@ -271,7 +272,13 @@ export function characterSurvivalStats(system) {
     if (resistances.stress !== "all") resistances.stress = (resistances.stress ?? 0) + noFear.resistance;
   }
   for (const [key, value] of Object.entries(quality)) {
-    resistanceSources.push({ source: loc`Test Subject damage resistance`, key, value });
+    resistanceSources.push({
+      source: system.qualityEffects?.resistances?.length
+        ? loc`NPC damage resistance`
+        : loc`Test Subject damage resistance`,
+      key,
+      value
+    });
     if (resistances[key] !== "all") resistances[key] = Math.max(resistances[key] ?? 0, value);
   }
   // The p.446 restriction names gear/class benefits; independent feat benefits remain additive.

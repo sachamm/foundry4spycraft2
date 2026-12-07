@@ -1,5 +1,6 @@
 import { ownCountDurationActive } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 const empty = () => ({ active: false, needsReview: false, penalty: 0, extraAttacks: 0 });
 export function dartingStyleState(system) {
   const r = system.dartingStyle;
@@ -23,6 +24,7 @@ export function dartingStyleState(system) {
   )
     return { ...empty(), needsReview: true, reason: loc`The GC must review the saved Darting Weapon tradeoff.` };
   if (!ownCountDurationActive(r, system.dartingCombatContext)) return empty();
+  const suspended = drainedTimedBenefitSuppressed(system, "dartingStyle", r.id);
   return {
     active: true,
     needsReview: false,
@@ -30,6 +32,12 @@ export function dartingStyleState(system) {
     extraAttacks: r.extraAttacks,
     dueRound: r.dueRound,
     id: r.id,
-    kind: r.kind ?? "darting"
+    kind: r.kind ?? "darting",
+    ...(suspended
+      ? {
+          suspended: true,
+          suspensionLabel: loc`Final attacks suspended while Drained. The original −${r.penalty} attack/skill penalty remains.`
+        }
+      : {})
   };
 }

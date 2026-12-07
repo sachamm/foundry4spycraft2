@@ -1,4 +1,6 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
+import { isCareerZeroCreation, featAcquisitionLevel } from "../rules/career-zero.mjs";
 import { captureCandidateBasis } from "../rules/candidate.mjs";
 import { CONTACT_FEATS } from "../rules/contact-feats.mjs";
 import {
@@ -10,6 +12,7 @@ import {
 } from "../rules/feat-acquisition.mjs";
 import { loc } from "../i18n.mjs";
 import { equipsAsFirstWeapon } from "../rules/creation-defaults.mjs";
+import { approvalUpdate, creationApprovals } from "../approvals.mjs";
 /**
  * Identifies this browser session. The same user can be logged in from several clients at once, so comparing user ids
  * is not enough to make sure only the client that made a change follows it up.
@@ -27,7 +30,7 @@ function removeOldObjectKeys(patch, path, before, after) {
   )
     return;
   for (const key of Object.keys(before))
-    if (!Object.hasOwn(after, key)) patch[path + ".-=" + key] = null;
+    if (!Object.hasOwn(after, key)) Object.assign(patch, Object.fromEntries([deletionEntry(path + "." + key)]));
     else removeOldObjectKeys(patch, path + "." + key, before[key], after[key]);
 }
 
@@ -35,6 +38,8 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preCreate(data, options, user) {
     if ((await super._preCreate(data, options, user)) === false) return false;
+    const approvals = creationApprovals(this, data, user);
+    if (approvals.flags !== data.flags) this.updateSource({ flags: approvals.flags });
     options.spycraft2Client = CLIENT_ID;
     // An item moved from a token's own copy to its character (module/apps/token-links.mjs) is the same item, not a new
     // pick: it keeps its equipped state and the acquisition check saved when it was first taken.
@@ -53,19 +58,23 @@ export class SpycraftItem extends Item {
       this.parent?.type === "agent" &&
       (!this.system.granted || this.system.featKind === "temporary")
     ) {
-      const career = this.system.acquiredAtLevel || Math.max(1, this.parent.system.level);
-      const changes = { "system.acquiredAtLevel": career };
+      const zero = isCareerZeroCreation(this.parent.system) && this.system.featKind !== "temporary",
+        career =
+          this.system.acquiredAtCareerZero === true
+            ? featAcquisitionLevel(this.system)
+            : this.system.acquiredAtLevel || (zero ? 0 : Math.max(1, this.parent.system.level));
+      const changes = { "system.acquiredAtLevel": career, "system.acquiredAtCareerZero": career === 0 };
       if (ruleName(this) === "Candidate" && career === 1 && this.parent.system.level === 1)
         changes["system.candidateBasis"] = captureCandidateBasis(this.parent.system, this.system.choice);
       if (this.parent.system.level === career)
         changes["system.acquisitionCheck"] = captureFeatAcquisition(
           this.parent,
-          { ...this.system, acquiredAtLevel: career },
+          { ...this.system, acquiredAtLevel: career, acquiredAtCareerZero: career === 0 },
           this.id
         );
       else if (career < this.parent.system.level) {
         const prior = this.system.acquisitionCheck,
-          next = { ...this.system, acquiredAtLevel: career };
+          next = { ...this.system, acquiredAtLevel: career, acquiredAtCareerZero: career === 0 };
         if (
           !prior ||
           prior.level !== career ||
@@ -92,6 +101,7 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
+    approvalUpdate(this, changed, user);
     options.spycraft2Client = CLIENT_ID;
     // A feat copied from a token's own copy to its character (module/apps/token-links.mjs) brings its state as it was:
     // its GC approvals and acquisition check are kept, not reset as they would be for an edit.
@@ -131,6 +141,7 @@ export class SpycraftItem extends Item {
     if (!moved && this.type === "feat" && this.parent?.type === "agent") {
       const keys = [
         "acquiredAtLevel",
+        "acquiredAtCareerZero",
         "acquisitionSource",
         "tree",
         "prerequisites",
@@ -166,7 +177,7 @@ export class SpycraftItem extends Item {
         }
         let snapshot = null;
         if (!next.granted || next.featKind === "temporary") {
-          const career = next.acquiredAtLevel || 1;
+          const career = featAcquisitionLevel(next);
           if (confirmedNow)
             snapshot = { ok: true, unmet: [], level: career, signature: featAcquisitionSignature(next), manual: true };
           else if (career === this.parent.system.level) snapshot = captureFeatAcquisition(this.parent, next, this.id);

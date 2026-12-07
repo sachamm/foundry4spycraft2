@@ -1,4 +1,32 @@
-import { ruleName } from "./rule-name.mjs";
+import { campaignRules, campaignActionDice } from "./campaign-rules.mjs";
+import { derivedMovementPlan } from "./derived-movement.mjs";
+import { periodMoney } from "./period-money.mjs";
+import { historicalCaliber } from "./gear-era.mjs";
+import { applyGearRestrictions, gearRestrictionsInForce } from "./gear-restrictions.mjs";
+import { standingStatus } from "./standing.mjs";
+import { reviewContactPeople } from "./contact-people.mjs";
+import { originRuleName, ruleName } from "./rule-name.mjs";
+import { computeDrainedAgent } from "./drained.mjs";
+import { classFeatureLevels, expertClassQualification } from "./class-features.mjs";
+import { campaignCQBRange } from "./campaign-combat.mjs";
+import { subplotPlan } from "./subplots.mjs";
+import { crossroadsSessionPolicy } from "./crossroads-session.mjs";
+import { skillPurchasePolicy } from "./skill-purchase-policy.mjs";
+import { campaignAffiliationProblem } from "./campaign-affiliation.mjs";
+import { purchasedFeatSources } from "./feat-purchase.mjs";
+import { campaignPickCaliber } from "./campaign-gear.mjs";
+import { startingAttributeReview } from "./starting-attributes.mjs";
+import { modularCreationPlan } from "./modular-creation.mjs";
+import { characterCampaignPolicy, CREATION_POLICY_KEYS } from "./creation-policy.mjs";
+import {
+  campaignAttributeLevels,
+  campaignFeatCount,
+  campaignProficiencyCount,
+  campaignInterestCount,
+  campaignFeatSlots,
+  campaignVitalityDie,
+  campaignXP
+} from "./campaign-creation.mjs";
 import { powerStanceBonus } from "./power-stance.mjs";
 import { sideStanceDefensePenalty } from "./side-stance.mjs";
 import { cheapShotPenalty, cheapShotRecords, cheapShotSpeedPenalty } from "./cheap-shot-effects.mjs";
@@ -7,13 +35,14 @@ import { readiedGuardWeapons } from "./guard.mjs";
 import { polearmDefensePlan } from "./polearm-defense.mjs";
 import { knifeBasicsPlan } from "./knife-basics.mjs";
 import { swordBasicsPlan } from "./sword-basics.mjs";
-import { berserkerRageState } from "./berserker.mjs";
+import { preparedBerserkerRageState } from "./berserker.mjs";
 import { favoredGearState, featPossessionWarnings } from "./favored-gear.mjs";
+import { favoredGearAccess } from "./favored-gear-session.mjs";
 import { duelingAllDodge } from "./dueling-basics.mjs";
 import { fightDefensivelyState } from "./fight-defensively.mjs";
 import { notTheFaceDR } from "./not-the-face.mjs";
 import { underminedState } from "./taunt.mjs";
-import { PERSONAL_LIEUTENANT, lieutenantReview } from "./companions.mjs";
+import { PERSONAL_LIEUTENANT, lieutenantReview, lieutenantAdvancement } from "./companions.mjs";
 import { activeIdentity, identityReview, professionFocusesWithIdentity } from "./flawless-identity.mjs";
 import { intenseStanceState } from "./intense-stance.mjs";
 import { attributeDamageState } from "./attribute-damage.mjs";
@@ -30,7 +59,9 @@ import { combatMovementRules } from "./combat-movement.mjs";
 import { combatExpertiseState } from "./combat-expertise.mjs";
 import { armorTrainingRules, armorTrainingDRForAttack } from "./armor-training.mjs";
 import { shakenRules, shakenStateFromContext } from "./shaken.mjs";
-import { skillBonusCondition, skillConditionCheckPenalty } from "./skill-conditions.mjs";
+import { skillBonusCondition, skillConditionCheckPenaltyEntries, skillConditionEntries } from "./skill-conditions.mjs";
+import { skillPenaltyEntries, skillPenaltyValue, intrinsicSkillPenaltyDelta } from "./skill-penalties.mjs";
+import { stackedBonuses } from "./knowledge.mjs";
 import { adrenalineSource } from "./adrenaline.mjs";
 import { unrestrictedBonusPools } from "./bonus-pools.mjs";
 import { drunkRepositionHistory } from "./condition-movement.mjs";
@@ -54,7 +85,12 @@ import { sneakAttackCapacity } from "./sneak-attack.mjs";
 import { eagleEyeState, sniperMagicTouchBonus } from "./sniper.mjs";
 import { markPrerequisiteBonus } from "./marks.mjs";
 import { classGearWarnings } from "./class-gear.mjs";
-import { missionCaliberOptions, missionCaliberMatches } from "./mission-gear.mjs";
+import {
+  missionCaliberOptions,
+  missionCaliberMatches,
+  campaignMissionBonusPicks,
+  pickCategory
+} from "./mission-gear.mjs";
 import { isResourceLock } from "./resource-locks.mjs";
 import { improvedFortuneBonus, actionDieAwardSummary } from "./action-dice.mjs";
 import { currentReserves, reserveAllocations, managedAcquisition, hasProcure } from "./gear-acquisition.mjs";
@@ -69,6 +105,7 @@ import {
 import { skillFeatRules, limitedUseAbilities } from "./limited-uses.mjs";
 import { inheritedClassFeatures } from "./inherited-classes.mjs";
 import { classFeatSources, featAcquisition, historicalFeatEligibility } from "./feat-acquisition.mjs";
+import { isCareerZeroCreation, featAcquisitionLevel } from "./career-zero.mjs";
 /**
  * Spycraft 2.0 character engine: derives an agent's modifiers and final totals from its build choices.
  *
@@ -85,18 +122,29 @@ import { resolveFeatChoices } from "./feats.mjs";
 import {
   armorTotals,
   loadTotals,
-  equipmentCategory,
   possessionBudget,
+  gearSourceKind,
   armorGrantStatus,
   bigStickStatus,
   bigStickMatches
 } from "./gear.mjs";
-import { proficiencyTotals, focusTotals } from "./training.mjs";
+import { proficiencyTotals, focusTotals, contactChoices } from "./training.mjs";
 import { purchasedSkillRanks, availableSkillPoints } from "./checks.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
 const GEAR = ["R", "T", "V", "S", "G", "W", "E"];
+/** The categories' names, for messages a player reads (a letter alone means nothing to them). */
+const gearName = key =>
+  ({
+    R: loc`Resources`,
+    T: loc`Tradecraft`,
+    V: loc`Vehicles`,
+    S: loc`Security`,
+    G: loc`Gadgets`,
+    W: loc`Weapons`,
+    E: loc`Electronics`
+  })[key] ?? key;
 const mod = score => Math.floor((score - 10) / 2);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const miscActionDice = sys => sys.misc?.actionDice ?? 0;
@@ -104,13 +152,6 @@ const norm = s =>
   String(s ?? "")
     .trim()
     .toLowerCase();
-
-function setPath(obj, path, value) {
-  const keys = path.split(".");
-  let o = obj;
-  for (const k of keys.slice(0, -1)) o = o[k] ??= {};
-  o[keys.at(-1)] = value;
-}
 
 /** Accumulates bonus values by target. */
 class Bonuses {
@@ -167,6 +208,11 @@ const LEVEL_ZERO_VITALITY = 6;
  * @param {object} cfg     CONFIG.SPYCRAFT
  */
 export function computeAgent(sys, givenItems, cfg, options = {}) {
+  if (options.drained) sys.drainedBenefitPolicy = options.drained;
+  else delete sys.drainedBenefitPolicy;
+  if (options.drained?.levels && !options.drainedProjection)
+    return computeDrainedAgent(sys, givenItems, cfg, options, computeAgent);
+  if (!options.drainedProjection) delete sys.drainedState;
   const state = { sys, givenItems, cfg, options };
   startPass(state);
   deriveCareerLevels(state);
@@ -190,13 +236,54 @@ function startPass(state) {
   const { sys, givenItems, cfg, options } = state;
   sys.cheapShotActive = cheapShotRecords(sys).filter(r => !r.recovered);
   sys.cheapShotSpeedPenalty = cheapShotSpeedPenalty(sys);
-  const allItems = givenItems.filter(i => !isResourceLock(i));
+  const allItems = givenItems
+    .filter(i => !isResourceLock(i))
+    .map(item => {
+      if (!["weapon", "armor", "gear"].includes(item.type)) return item;
+      const reason = favoredGearAccess(sys, item.uuid, item.system);
+      return reason ? { ...item, system: { ...item.system, favoredGearUnavailableReason: reason } } : item;
+    });
   const items = allItems.filter(i => !toolShedKitState(sys, i).expired);
   if (sys.shakenState?.sourceKind !== "effects") sys.shakenState = shakenStateFromContext(sys.conditionContext);
   const shaken = shakenRules(sys);
   sys.shakenRules = shaken;
   const T = cfg.tables;
+  if (Object.hasOwn(options, "creationPolicy")) {
+    if (options.creationPolicy) sys.creationPolicy = options.creationPolicy;
+    else delete sys.creationPolicy;
+  }
+  const creationPolicy = characterCampaignPolicy(
+    sys,
+    options.campaignEffects ?? sys.campaignEffects ?? campaignRules(),
+    sys.creationPolicy
+  );
+  sys.campaignEffects = creationPolicy.effects;
+
+  if (
+    sys.creationPolicy ||
+    creationPolicy.needsReview ||
+    CREATION_POLICY_KEYS.some(k => Object.hasOwn(sys.campaignEffects, k))
+  )
+    sys.creationPolicyStatus = { recorded: creationPolicy.recorded, needsReview: creationPolicy.needsReview };
+  else delete sys.creationPolicyStatus;
+  if (Object.hasOwn(options, "featPurchases")) {
+    if (options.featPurchases && Object.keys(options.featPurchases).length) sys.featPurchases = options.featPurchases;
+    else delete sys.featPurchases;
+  }
+  if (Object.hasOwn(options, "creationAttributes")) {
+    if (options.creationAttributes) sys.creationAttributes = options.creationAttributes;
+    else delete sys.creationAttributes;
+  }
+  if (Object.hasOwn(options, "modularTrade")) {
+    if (options.modularTrade) sys.modularTrade = options.modularTrade;
+    else delete sys.modularTrade;
+  }
+  sys.abilityIncreaseLevels = campaignAttributeLevels(sys.campaignEffects, cfg.abilityIncreaseLevels);
   const warnings = [...shaken.warnings];
+  for (const conflict of options.campaignConflicts ?? [])
+    warnings.push(
+      loc`Campaign qualities ${conflict.qualities.join(", ")} conflict. Ask the GC which one applies before using their disputed benefits.`
+    );
   // Only granted or presently qualified feats may contribute effects.
   // Starting from grants prevents a feat from satisfying its own requirements.
   const legalFeatIds = new Set(),
@@ -237,13 +324,13 @@ function startPass(state) {
       (temporary && (selfTemporary ? (!repeatable || distinctFeatChoice(feat)) && selectionCount > 0 : count > 0))
     ) {
       warnings.push(
-        `${feat.name}: ${temporary && selectionCount > 0 ? loc`duplicate temporary selection` : loc`exceeds the maximum of ${maximum} selection(s)`}.`
+        `${feat.name}: ${temporary && selectionCount > 0 ? loc`duplicate temporary selection` : loc`exceeds the maximum of ${maximum} ${countNoun(maximum, loc`selection`, loc`selections`)}`}.`
       );
       continue;
     }
     if (
       (!feat.system.granted || feat.system.featKind === "temporary") &&
-      (feat.system.acquiredAtLevel || 1) > (sys.progression?.length ?? 0)
+      featAcquisitionLevel(feat.system) > (sys.progression?.length ?? 0)
     ) {
       warnings.push(loc`${feat.name}: has not been acquired at this career level.`);
       continue;
@@ -260,7 +347,23 @@ function startPass(state) {
   );
   /** Things still left to pick: { order, tab, text, always?, browse?, skillLevel? } */
   const todo = [];
+  if ((sys.featTrades?.purchased ?? 0) !== 0 || (sys.featTrades?.modular ?? 0) !== 0) {
+    const text = loc`Legacy feat trade counts need GC review against the original XP receipts and Modular creation record; counters alone grant no choices.`;
+    warnings.push(text);
+    todo.push({ order: 21, tab: "feats", error: true, always: true, text });
+  }
+  if (creationPolicy.needsReview) {
+    const text = loc`The GC must review which creation-only campaign qualities applied when this character was created.`;
+    warnings.push(text);
+    todo.push({ order: 1, always: true, error: true, tab: "main", text });
+  }
+  const affiliationProblem = campaignAffiliationProblem(sys, sys.campaignEffects);
+  if (affiliationProblem) {
+    warnings.push(affiliationProblem);
+    todo.push({ order: 1, always: true, tab: "main", text: affiliationProblem });
+  }
   const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  // Table 1.3, with the growth season qualities applied (p.407).
   const levelRow = l => T.levels[clamp(l, 0, 20)];
   Object.assign(state, { allItems, items, shaken, T, warnings, legalFeatIds, activeFeatIds, todo, plural, levelRow });
 }
@@ -273,11 +376,18 @@ function deriveCareerLevels(state) {
   const progression = sys.progression ?? [];
   const level = progression.length;
   sys.level = level;
-  sys.specialtyName = items.find(i => i.type === "origin" && i.system?.originType === "specialty")?.name ?? "";
+  sys.specialtyName = originRuleName(items.find(i => i.type === "origin" && i.system?.originType === "specialty"));
+  sys.talentName = originRuleName(items.find(i => i.type === "origin" && i.system?.originType === "talent"));
   sys.activeFeatSelections = items
     .filter(i => i.type === "feat" && activeFeatIds.has(i.id))
     .map(i => ({ name: ruleName(i), choice: i.system.choice ?? "", tree: i.system.tree ?? "" }));
   sys.activeFeatNames = sys.activeFeatSelections.map(i => i.name);
+  const favoredValidation = favoredGearState(sys, items);
+  sys.favoredGear = favoredValidation;
+  state.items = items.map(item => {
+    const reason = favoredValidation.invalid?.[item.id ?? item._id];
+    return reason ? { ...item, system: { ...item.system, favoredGearUnavailableReason: reason } } : item;
+  });
 
   sys.details ??= {};
   sys.details.level = level;
@@ -293,17 +403,48 @@ function deriveCareerLevels(state) {
     classLevels[entry.classId] = (classLevels[entry.classId] ?? 0) + 1;
   }
   sys.classLevels = classLevels;
-  const coreItems = [
-    classAtLevel.find(item => item && !item.system.expert),
-    classAtLevel.find(item => item?.system.expert)
-  ].filter(Boolean);
+  const inactiveExpertClasses = new Set(state.options.inactiveExpertClasses ?? []);
+  sys.activeClassLevels = Object.fromEntries(
+    Object.entries(classLevels).map(([id, levels]) => [id, inactiveExpertClasses.has(id) ? 0 : levels])
+  );
+  delete sys.crossroadsSession;
+  if (sys.crossroadsTitle) {
+    try {
+      sys.crossroadsSession = crossroadsSessionPolicy(sys);
+    } catch (error) {
+      sys.crossroadsSession = { bonus: 0, nextBonus: 0, needsReview: true, problem: error.message };
+    }
+  }
+  for (const ci of new Set(classAtLevel.filter(Boolean))) {
+    const book = cfg.classFeatures?.[ci.system.identifier]?.classSkills;
+    const own = ci.system.classSkills ?? [];
+    if (!book) continue;
+    const extra = own.filter(key => !book.includes(key)),
+      missing = book.filter(key => !own.includes(key));
+    if (extra.length || missing.length)
+      warnings.push(
+        loc`${ci.name}: its class skills differ from the book (${[...extra.map(k => `+${cfg.skills[k]?.name ?? k}`), ...missing.map(k => `−${cfg.skills[k]?.name ?? k}`)].join(", ")}). Use Review catalog updates on the Bio tab to restore them.`
+      );
+  }
+  const coreItems =
+    sys.companionOf?.feat === PERSONAL_LIEUTENANT
+      ? []
+      : [classAtLevel.find(item => item && !item.system.expert), classAtLevel.find(item => item?.system.expert)].filter(
+          item => item && !inactiveExpertClasses.has(item.system.identifier || item.name)
+        );
   sys.coreClassIds = [...new Set(coreItems.map(item => item.system.identifier || item.name))];
   const inherited = inheritedClassFeatures(items, progression, cfg);
-  sys.inheritedClassChoices = inherited.entries;
+  sys.inheritedClassChoices = inherited.entries.filter(entry => !inactiveExpertClasses.has(entry.ownerClass));
   sys.inheritedFeatureGrants = inherited.grants;
   warnings.push(...inherited.warnings);
   for (const text of inherited.pending) todo.push({ order: 21, tab: "classes", text });
-  sys.featAcquisitionSources = [...classFeatSources(items, progression), ...inherited.featSources];
+  const purchased = purchasedFeatSources(sys.featPurchases, sys.level, cfg);
+  warnings.push(...purchased.warnings);
+  sys.featAcquisitionSources = [
+    ...classFeatSources(items, progression),
+    ...inherited.featSources,
+    ...purchased.sources
+  ];
 
   const base = { bab: 0, fort: 0, ref: 0, will: 0, defense: 0, initiative: 0, wealth: 0 };
   const gearBase = Object.fromEntries(GEAR.map(g => [g, 0]));
@@ -339,7 +480,13 @@ function deriveCareerLevels(state) {
       });
     }
   }
-  if (!level)
+  if (
+    !level &&
+    !(
+      isCareerZeroCreation(sys) &&
+      (sys.originOnlyCreation || lieutenantAdvancement(sys, sys.lieutenantOwner).level === 0)
+    )
+  )
     todo.push({
       order: 3,
       always: true,
@@ -427,7 +574,7 @@ function collectBonusSources(state) {
       rank: 1,
       bonuses: [{ target: "defense", value: "2", bonusType: "dodge" }]
     });
-  if ((classLevels.triggerman ?? 0) >= 8)
+  if ((classFeatureLevels(sys).triggerman ?? 0) >= 8)
     sources.push({
       name: loc`Eye of the Storm (all attackers)`,
       rank: 1,
@@ -449,15 +596,22 @@ function collectBonusSources(state) {
         origin: true,
         bonuses: [...(i.system.bonuses ?? []), ...selected.bonuses],
         rank: 1,
-        acquiredAtLevel: 1
+        acquiredAtLevel: 0
       });
     } else if (i.type === "feat" && activeFeatIds.has(i.id)) {
       const selected = resolveFeatChoices(i, sys, items, cfg, activeFeatIds);
       warnings.push(...selected.warnings);
       if (selected.pending.length)
-        todo.push({ order: 42, tab: "feats", text: `${i.name}: ${selected.pending.join("; ")}.` });
+        todo.push({
+          order: 42,
+          tab: "feats",
+          field: `item:${i.id}:system.choice`,
+          text: `${i.name}: ${selected.pending.join("; ")}.`
+        });
       featChoiceBonuses.set(i.id, selected.bonuses);
-      linkedSkillPairs.push(...selected.linkedSkills.map(skills => ({ skills, level: i.system.acquiredAtLevel || 1 })));
+      linkedSkillPairs.push(
+        ...selected.linkedSkills.map(skills => ({ skills, level: featAcquisitionLevel(i.system) }))
+      );
       sources.push({
         name: i.name,
         bonuses: [
@@ -471,7 +625,7 @@ function collectBonusSources(state) {
               : [])
         ],
         rank: 1,
-        acquiredAtLevel: i.system.acquiredAtLevel || 1,
+        acquiredAtLevel: featAcquisitionLevel(i.system),
         candidate: ruleName(i) === "Candidate",
         fieldOfExpertise: i.system.choice === "Field of Expertise"
       });
@@ -571,11 +725,13 @@ function collectBonusSources(state) {
           const maximum = list.kind === "option" ? 1 : list.kind === "crossClass" ? (opt.maxSelections ?? 1) : Infinity;
           selectedOptions.set(key, taken + 1);
           if (taken >= maximum) {
-            warnings.push(loc`${i.name}: ${opt.name} may be selected only ${maximum} time(s).`);
+            warnings.push(
+              loc`${i.name}: ${opt.name} may be selected only ${maximum} ${countNoun(maximum, loc`time`, loc`times`)}.`
+            );
             return;
           }
           if (list.kind === "crossClass" && (classLevels[opt.classId] ?? 0) >= opt.assumedClassLevel) {
-            warnings.push(loc`${i.name}: replace ${opt.name}; actual class levels already grant it.`);
+            warnings.push(loc`${i.name}: replace ${opt.name}; class levels already grant it.`);
             return;
           }
           sys.classOptionSelections.push({ classId: cid, name: opt.name, level: slot.level });
@@ -602,10 +758,10 @@ function collectBonusSources(state) {
   if (sys.actionDieDefense)
     sources.push({ name: loc`Action die Defense boost`, rank: 1, bonuses: [{ target: "defense", value: "2" }] });
   sources.push(...inherited.sources);
-  const inheritedArmor = inherited.entries.filter(entry => entry.name === "Soldier: Armor use I").length;
-  const inheritedWar = inherited.entries.filter(entry => entry.name === "Soldier: Fortunes of war I").length;
+  const inheritedArmor = sys.inheritedClassChoices.filter(entry => entry.name === "Soldier: Armor use I").length;
+  const inheritedWar = sys.inheritedClassChoices.filter(entry => entry.name === "Soldier: Fortunes of war I").length;
   const soldierLevel = classLevels.soldier ?? 0,
-    counterLevel = classLevels.counterterrorist ?? 0;
+    counterLevel = classFeatureLevels(sys).counterterrorist ?? 0;
   const armorGrade = Math.min(
     Math.floor(soldierLevel / 4) + Math.floor(counterLevel / 4) + inheritedArmor,
     Math.max(soldierLevel ? 5 : 0, counterLevel ? 2 : 0, inheritedArmor ? 1 : 0)
@@ -661,9 +817,13 @@ function collectBonusSources(state) {
     t1: stepLookup(T.talentBonus.t1, level),
     t2: stepLookup(T.talentBonus.t2, level),
     t3: stepLookup(T.talentBonus.t3, level),
-    interestBase: stepLookup(
-      T.interests.map(r => [r[0], r[1]]),
-      level
+    interestBase: campaignInterestCount(
+      level,
+      stepLookup(
+        T.interests.map(r => [r[0], r[1]]),
+        level
+      ),
+      sys.campaignEffects
     ),
     interestTalent: stepLookup(
       T.interests.map(r => [r[0], r[2]]),
@@ -675,7 +835,15 @@ function collectBonusSources(state) {
     )
   };
   const lr = levelRow(level);
-  Object.assign(state, { sources, linkedSkillPairs, tb, lr });
+  const historicalSources = sources.map(source => ({ ...source, bonuses: [...source.bonuses] }));
+  const currentSources = sources.map(source =>
+    source.classId && !classFeatureLevels(sys)[source.classId]
+      ? { ...source, bonuses: source.bonuses.filter(bonus => bonus.target?.startsWith("featSlots.")) }
+      : source
+  );
+  sys.earnedClassOptionSelections = sys.classOptionSelections;
+  sys.classOptionSelections = sys.classOptionSelections.filter(selection => classFeatureLevels(sys)[selection.classId]);
+  Object.assign(state, { sources: currentSources, historicalSources, linkedSkillPairs, tb, lr });
 }
 
 /** Step 4 (phase A): attributes, which later bonuses may depend on. */
@@ -697,10 +865,12 @@ function deriveAttributes(state) {
     base,
     classesData,
     sources,
+    historicalSources,
     tb
   } = state;
   const abilityBonus = new Bonuses(),
-    nonCandidateBonus = new Bonuses();
+    nonCandidateBonus = new Bonuses(),
+    originAbility = new Map();
   sys.unrestrictedBonusPools = unrestrictedBonusPools(sys);
   for (const pool of sys.unrestrictedBonusPools) if (pool.needsReview) warnings.push(pool.reason);
   sys.drunkRepositionState = drunkRepositionHistory(sys);
@@ -739,11 +909,13 @@ function deriveAttributes(state) {
           key = b.target.slice(10);
         abilityBonus.add(key, amount, s.name, b.bonusType);
         if (!s.candidate) nonCandidateBonus.add(key, amount, s.name, b.bonusType);
+        if (s.origin) originAbility.set(key, (originAbility.get(key) ?? 0) + (Number(amount) || 0));
       }
     }
   // Berserker rage, pp.183–184: Strength and Constitution rise while it runs.
-  sys.berserkerRageState = berserkerRageState(sys.berserkerRage, sys.bonusPoolCombats?.[sys.berserkerRage?.combatId]);
-  const rageBonus = sys.berserkerRageState.active ? sys.berserkerRage.bonus : 0;
+  sys.berserkerRageState = preparedBerserkerRageState(sys);
+  const rageBonus =
+    sys.berserkerRageState.active && !sys.berserkerRageState.bonusSuspended ? sys.berserkerRage.bonus : 0;
   if (sys.berserkerRageState.record && !sys.berserkerRageState.active)
     warnings.push(loc`The berserker rage has run out: end it to apply what follows.`);
   const increases = sys.abilityIncreases ?? {};
@@ -751,8 +923,10 @@ function deriveAttributes(state) {
   let pointCost = 0;
   for (const k of ABILITIES) {
     const a = sys.abilities[k];
-    a.increase = cfg.abilityIncreaseLevels.filter(l => l <= level && increaseAt(l) === k).length;
+    a.increase = sys.abilityIncreaseLevels.filter(l => l <= level && increaseAt(l) === k).length;
     a.bonus = abilityBonus.get(k);
+    // Where that bonus comes from, for the sheet's breakdown tooltip.
+    a.bonusSources = abilityBonus.sources.get(k) ?? [];
     a.temporaryBonus = (sys.mentalLeapState.bonuses[k] ?? 0) + (["str", "con"].includes(k) ? rageBonus : 0);
     a.damage = sys.attributeDamageState.byAbility[k].total;
     a.undamagedValue = a.base + a.increase + (a.misc ?? 0) + a.bonus + a.temporaryBonus;
@@ -761,7 +935,25 @@ function deriveAttributes(state) {
     a.cost = T.abilityScores.find(r => r.score === a.base)?.cost;
     if (a.base < 8 || a.base > 18 || typeof a.cost !== "number") {
       a.cost = 0;
-      warnings.push(loc`${k.toUpperCase()} ${a.base} is outside the creation point-buy range (8–18).`);
+      const text = loc`${k.toUpperCase()} ${a.base} is outside the creation point-buy range (8–18).`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.base`, text });
+    }
+    // Misc is for a bonus the GC grants. While a level-1 agent is built, one not cleared holds the Attributes step,
+    // so a stray number cannot quietly lift a score past what the point buy allows.
+    if (level <= 1 && Number(a.misc) && a.miscGrantedValue !== a.misc && Math.abs(Number(a.misc)) <= 20) {
+      // The GC reading it is the one who grants it.
+      const text = globalThis.game?.user?.isGM
+        ? loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Clear it, or tick GC granted beside it.`
+        : loc`${k.toUpperCase()} has a Misc modifier of ${a.misc > 0 ? "+" : ""}${a.misc}. Clear it, or ask your GC to tick GC granted beside it.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, tab: "main", field: `system.abilities.${k}.misc`, text });
+    }
+    // The box allows −20 to +20; a value past that is a slip at any level (a Tab into Misc while typing scores).
+    if (Math.abs(Number(a.misc) || 0) > 20) {
+      const text = loc`${k.toUpperCase()} Misc ${a.misc} must be between −20 and +20.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.misc`, text });
     }
     pointCost += a.cost;
   }
@@ -771,30 +963,32 @@ function deriveAttributes(state) {
       sys.abilities[k].base + sys.abilities[k].increase + (sys.abilities[k].misc ?? 0) + nonCandidateBonus.get(k)
     ])
   );
-  const increasesDue = cfg.abilityIncreaseLevels.filter(l => l <= level);
-  const increasesMissing = increasesDue.filter(l => !increaseAt(l)).length;
+  const increasesDue = sys.abilityIncreaseLevels.filter(l => l <= level);
+  const increasesMissing = increasesDue.filter(l => !ABILITIES.includes(increaseAt(l))).length;
   if (increasesMissing)
     todo.push({ order: 11, tab: "main", text: loc`${plural(increasesMissing, "attribute increase")} to assign.` });
-  sys.pointBuy = { budget: sys.pointBuyBudget ?? cfg.pointBuy, spent: pointCost };
-  sys.pointBuy.remaining = sys.pointBuy.budget - pointCost;
-  if (sys.pointBuy.remaining < 0) {
-    warnings.push(loc`Attribute point-buy overspent by ${-sys.pointBuy.remaining}.`);
-    // Keep the guidance on attributes until the spend is legal again.
-    todo.push({
-      order: 9,
-      always: true,
-      error: true,
-      tab: "main",
-      text: loc`Attribute points overspent by ${-sys.pointBuy.remaining}: lower an attribute.`
-    });
-  }
-  if (sys.pointBuy.remaining > 0)
-    todo.push({
-      order: 10,
-      always: true,
-      tab: "main",
-      text: loc`${plural(sys.pointBuy.remaining, "attribute point")} left to spend.`
-    });
+  sys.pointBuy = {
+    budget: sys.campaignEffects.creationPointBuy ?? sys.pointBuyBudget ?? cfg.pointBuy,
+    spent: pointCost
+  };
+  if (sys.campaignEffects.startingAttributeCap) {
+    sys.startingAttributeReview = startingAttributeReview(
+      sys,
+      items,
+      sys.creationAttributes,
+      sys.campaignEffects.startingAttributeCap
+    );
+    if (sys.startingAttributeReview.needsReview) {
+      const text = loc`Small Screen: the GC must review the original starting attribute scores; current scores may include later gains.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", text });
+    }
+    for (const row of sys.startingAttributeReview.violations) {
+      const text = loc`Small Screen: ${row.ability.toUpperCase()} starts at ${row.score}; the limit including Origin benefits is ${row.cap}.`;
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", text });
+    }
+  } else delete sys.startingAttributeReview;
   const abil = Object.fromEntries(
     ABILITIES.map(k => [k, { value: sys.abilities[k].value, mod: sys.abilities[k].mod }])
   );
@@ -822,9 +1016,13 @@ function deriveAttributes(state) {
       t1: stepLookup(T.talentBonus.t1, career),
       t2: stepLookup(T.talentBonus.t2, career),
       t3: stepLookup(T.talentBonus.t3, career),
-      interestBase: stepLookup(
-        T.interests.map(r => [r[0], r[1]]),
-        career
+      interestBase: campaignInterestCount(
+        career,
+        stepLookup(
+          T.interests.map(r => [r[0], r[1]]),
+          career
+        ),
+        sys.campaignEffects
       ),
       interestTalent: stepLookup(
         T.interests.map(r => [r[0], r[2]]),
@@ -836,9 +1034,9 @@ function deriveAttributes(state) {
       )
     };
     const snapshot = { level: career, tb: historicalTb, classes: historicalClasses, base: historicalBase };
-    const bonusAt = (target, extra = {}) => {
+    const bonusAt = (target, extra = {}, activeOnly = false) => {
       let value = 0;
-      for (const source of sources) {
+      for (const source of activeOnly ? sources : historicalSources) {
         const taken = source.classId
           ? (counts[source.classId] ?? 0) >= source.requiredClassLevel
           : (source.acquiredAtLevel ?? 1) <= career;
@@ -855,7 +1053,7 @@ function deriveAttributes(state) {
     const abilities = Object.fromEntries(
       ABILITIES.map(k => {
         const a = sys.abilities[k];
-        const inc = cfg.abilityIncreaseLevels.filter(x => x <= career && increaseAt(x) === k).length;
+        const inc = sys.abilityIncreaseLevels.filter(x => x <= career && increaseAt(x) === k).length;
         const value = a.base + inc + (a.misc ?? 0) + (sys.aging.modifiers[k] ?? 0) + bonusAt(`abilities.${k}`);
         return [k, { value, mod: mod(value) }];
       })
@@ -864,18 +1062,70 @@ function deriveAttributes(state) {
     stageCache.set(career, stage);
     return stage;
   };
+  if (sys.campaignEffects.modularCreation || sys.modularTrade) {
+    const available = Object.fromEntries(
+      ["any", ...Object.keys(cfg.featTrees)].map(tree => [
+        tree,
+        (level > 0 ? stageAt(1).bonus(`featSlots.${tree}`) : 0) + (tree === "any" && level > 0 ? 1 : 0)
+      ])
+    );
+    const plan = modularCreationPlan(
+      sys.modularTrade,
+      available,
+      sys.pointBuy.budget,
+      !!sys.campaignEffects.modularCreation
+    );
+    sys.modularCreation = { ...plan, available, originalBudget: sys.pointBuy.budget };
+    sys.pointBuy.budget += plan.pointAdjustment;
+    sys.featAcquisitionSources.push(...plan.sources);
+    for (const text of plan.warnings) {
+      warnings.push(text);
+      todo.push({ order: 9, always: true, error: true, tab: "main", text });
+    }
+  } else delete sys.modularCreation;
+  sys.pointBuy.remaining = sys.pointBuy.budget - pointCost;
+  if (sys.pointBuy.remaining < 0) {
+    warnings.push(loc`Attribute point-buy overspent by ${-sys.pointBuy.remaining}.`);
+    todo.push({
+      order: 9,
+      always: true,
+      error: true,
+      over: -sys.pointBuy.remaining,
+      tab: "main",
+      text: loc`Attribute points overspent by ${-sys.pointBuy.remaining}: lower an attribute.`
+    });
+  }
+  if (sys.pointBuy.remaining > 0) {
+    // The step lands on the first attribute still at its lowest, where a point is most likely meant to go.
+    const lowest = ABILITIES.find(k => Number(sys.abilities?.[k]?.base) <= 8) ?? ABILITIES[0];
+    todo.push({
+      order: 10,
+      always: true,
+      tab: "main",
+      field: `system.abilities.${lowest}.base`,
+      text: loc`${plural(sys.pointBuy.remaining, "attribute point")} left to spend.`
+    });
+  }
   const targeted = resolveClassSkillSelections(items, progression, cfg, (key, career, item) => {
     const override = sys.skills?.[key];
     return (
       item.system.classSkills?.includes(key) ||
+      (!sys.companionOf?.ownerUuid &&
+        skillPurchasePolicy(progression[career - 1], career, sys.campaignEffects).allSkillsClass) ||
       (item.system.identifier === "schemer" && (stageAt(career).classLevels.schemer ?? 0) >= 6) ||
       stageAt(career).bonus(`skills.${key}.classSkill`) > 0 ||
       (override?.classSkill && career >= (override.classSkillAt ?? 1))
     );
   });
   targeted.rules.push(...inherited.skillRules);
-  sys.classSkillRules = targeted.rules;
+  sys.classSkillRules = targeted.rules.filter(rule => {
+    const owner = rule.sourceClassId ?? rule.classId;
+    return !owner || classFeatureLevels(sys)[owner];
+  });
   warnings.push(...targeted.warnings);
+  // A skill pick that breaks its rule keeps the classes step open until it is changed.
+  for (const text of new Set(targeted.warnings))
+    todo.push({ order: 21, tab: "classes", error: true, always: true, text });
   for (const task of targeted.pendingTasks ?? targeted.pending.map(text => ({ text })))
     todo.push({ order: 21, tab: "classes", ...task });
   for (const rule of targeted.rules.filter(rule => rule.errorReduction))
@@ -896,7 +1146,7 @@ function deriveAttributes(state) {
       skill: cfg.skills[item.system.choice]
         ? item.system.choice
         : Object.values(cfg.skills).find(skill => norm(skill.name) === norm(item.system.choice))?.key,
-      career: item.system.acquiredAtLevel || 1
+      career: featAcquisitionLevel(item.system)
     }))
     .filter(item => item.skill);
   const phdLocks = classItems
@@ -916,7 +1166,7 @@ function deriveAttributes(state) {
         if (!item.system.classSkills?.includes(item.system[field])) return [];
         let count = 0;
         const index = progression.findIndex(entry => entry.classId === key && ++count === milestone);
-        return index < 0 ? [] : [{ skill: item.system[field], career: index + 1 }];
+        return index < 0 ? [] : [{ skill: item.system[field], career: index + 1, sourceClassId: key }];
       });
     })
     .concat(
@@ -925,14 +1175,19 @@ function deriveAttributes(state) {
           entry =>
             entry.name === "Scientist: Ph.D. (1 skill)" && cfg.classFeatures.scientist.classSkills.includes(entry.skill)
         )
-        .map(entry => ({ skill: entry.skill, career: entry.career }))
+        .map(entry => ({ skill: entry.skill, career: entry.career, sourceClassId: entry.ownerClass }))
     );
-  const maximumRanksAt = (key, career) => {
+  const maximumRanksAt = (key, career, activeOnly = false) => {
     const locks = [
       ...unlocked.filter(lock => lock.skill === key && lock.career <= career).map(() => 3),
-      ...phdLocks.filter(lock => lock.skill === key && lock.career <= career).map(() => 5)
+      ...phdLocks
+        .filter(
+          lock =>
+            lock.skill === key && lock.career <= career && (!activeOnly || classFeatureLevels(sys)[lock.sourceClassId])
+        )
+        .map(() => 5)
     ];
-    const bonus = locks.length ? Math.min(...locks) : stageAt(career).bonus(`skills.${key}.maxRanks`);
+    const bonus = locks.length ? Math.min(...locks) : stageAt(career).bonus(`skills.${key}.maxRanks`, {}, activeOnly);
     return (T.levels[clamp(career, 0, 20)]?.maxRanks ?? 0) + bonus;
   };
   Object.assign(state, { preData, abil, stageAt, targeted, unlocked, maximumRanksAt });
@@ -967,13 +1222,19 @@ function deriveSkillRanks(state) {
     }
   sys.universalClassSkills = [...talentClassSkill];
   const entryClassId = idx => progression[idx]?.classId;
-  const isClassSkillAt = (key, idx) => {
+  const manualClassSkillAt = (key, idx) => {
     const override = sys.skills?.[key];
-    if (
-      stageAt(idx + 1).bonus(`skills.${key}.classSkill`) ||
-      (override?.classSkill && idx + 1 >= (override.classSkillAt ?? 1))
-    )
-      return true;
+    return !!override?.classSkill && idx + 1 >= (override.classSkillAt ?? 1);
+  };
+  const isClassSkillAt = (key, idx) => manualClassSkillAt(key, idx) || ruleClassSkillAt(key, idx);
+  const policies = progression.map((entry, idx) =>
+    sys.companionOf?.ownerUuid
+      ? { allSkillsClass: false, recorded: false, needsReview: false }
+      : skillPurchasePolicy(entry, idx + 1, sys.campaignEffects)
+  );
+  const ruleClassSkillAt = (key, idx) => {
+    if (policies[idx]?.allSkillsClass) return true;
+    if (stageAt(idx + 1).bonus(`skills.${key}.classSkill`)) return true;
     const ci = classAtLevel[idx];
     return (
       !!ci?.system.classSkills?.includes(key) ||
@@ -992,6 +1253,12 @@ function deriveSkillRanks(state) {
   const skillPoints = [];
   progression.forEach((entry, idx) => {
     let spent = 0;
+    if (policies[idx].needsReview) {
+      const message = loc`Level ${idx + 1}: the GC must review whether Jack-of-All-Trades applied to these skill purchases. Earlier costs are not inferred from the current season.`;
+      warnings.push(message);
+      purchaseIssue("campaign-history", idx + 1, message);
+      todo.push({ order: 29, always: true, error: true, tab: "skills", skillLevel: idx + 1, text: message });
+    }
     for (const [key, raw] of Object.entries(entry.skills ?? {})) {
       const points = Number(raw);
       if (!cfg.skills[key] || !Number.isSafeInteger(points) || points < 0) {
@@ -1005,6 +1272,11 @@ function deriveSkillRanks(state) {
       if (!Number.isSafeInteger(pts) || pts < 0 || !pts) continue;
       spent += pts;
       const classSkill = isClassSkillAt(sd.key, idx);
+      if (classSkill && !ruleClassSkillAt(sd.key, idx)) {
+        const message = loc`Level ${idx + 1}: untick ${sd.name}'s manual class-skill box unless the GC allowed it, as no class, origin or feat grants it.`;
+        warnings.push(message);
+        purchaseIssue("manual-class-skill", idx + 1, message, { skill: sd.key });
+      }
       const discount = stageAt(idx + 1).bonus("discountedSkillRanks");
       const purchase = purchasedSkillRanks(pts, classSkill, {
         discountedRanks: Math.max(0, discount - (skillRanks[sd.key] ?? 0))
@@ -1035,7 +1307,7 @@ function deriveSkillRanks(state) {
         i.type === "feat" &&
         ruleName(i) === "Training" &&
         activeFeatIds.has(i.id) &&
-        (i.system.acquiredAtLevel || 1) === idx + 1
+        Math.max(1, featAcquisitionLevel(i.system)) === idx + 1
     )) {
       let used = 0;
       for (const [key, raw] of Object.entries(feat.system.trainingSkills ?? {})) {
@@ -1070,7 +1342,7 @@ function deriveSkillRanks(state) {
         todo.push({
           order: 32,
           tab: "feats",
-          text: loc`Training (${feat.id}): ${5 - used} skill point(s) to allocate on its item sheet.`
+          text: loc`${feat.name}: ${5 - used} ${countNoun(5 - used, loc`skill point`, loc`skill points`)} to allocate on its item sheet.`
         });
     }
     for (const lock of unlocked.filter(lock => lock.career <= idx + 1))
@@ -1084,6 +1356,7 @@ function deriveSkillRanks(state) {
       spent,
       available: 0,
       classId: entry.classId,
+      ...(policies[idx].recorded || policies[idx].needsReview ? { skillPolicy: policies[idx] } : {}),
       maxRanks: levelRow(idx + 1)?.maxRanks ?? 0,
       skills: Object.fromEntries(
         skillDefs.map(sd => [
@@ -1100,6 +1373,11 @@ function deriveSkillRanks(state) {
     });
   });
   for (const k of Object.keys(skillRanks)) skillRanks[k] = Math.floor(skillRanks[k]);
+  sys.bankedTrainingPoints =
+    !progression.length && isCareerZeroCreation(sys)
+      ? 5 *
+        items.filter(item => item.type === "feat" && ruleName(item) === "Training" && activeFeatIds.has(item.id)).length
+      : 0;
   Object.assign(state, {
     skillDefs,
     talentClassSkill,
@@ -1194,11 +1472,7 @@ function deriveOtherBonuses(state) {
   const fortuneBold = items.some(
     i => i.type === "feat" && ruleName(i) === "Fortune Favors the Bold" && activeFeatIds.has(i.id)
   );
-  rd.actionDice.max +=
-    miscActionDice(sys) +
-    (cfg.tables.crossroads?.[sys.crossroadsTitle]?.level <= level
-      ? cfg.tables.crossroads[sys.crossroadsTitle].actionDice
-      : 0);
+  rd.actionDice.max += miscActionDice(sys) + (sys.crossroadsSession?.bonus ?? 0);
   for (const source of sources)
     for (const b of source.bonuses)
       if (b.target === "actionDice.count") rd.actionDice.max += evaluate(b.value, { ...rd, rank: source.rank });
@@ -1278,11 +1552,22 @@ function deriveOtherBonuses(state) {
     sys,
     cfg,
     target => B.get(target),
-    (classAtLevel[0]?.system.proficiencies ?? 0) + (lr?.proficiencies ?? 0) + B.get("prof.generic")
+    (classAtLevel[0]?.system.proficiencies ?? 0) +
+      campaignProficiencyCount(sys.level, lr?.proficiencies ?? 0, sys.campaignEffects) +
+      B.get("prof.generic")
   );
   sys.proficiencyTotals = proficiency.totals;
   sys.proficiencyPicks = proficiency.picks;
   warnings.push(...proficiency.warnings);
+  for (const text of proficiency.warnings) {
+    const unpaid = Object.entries(proficiency.totals).find(
+      ([key, value]) => value.unpaid && text.includes(cfg.proficiencies[key].label)
+    );
+    const field = unpaid
+      ? `system.proficiencies.${unpaid[0]}.${unpaid[1].unpaidProficiency ? "proficient" : "forte"}`
+      : undefined;
+    state.todo.push({ order: 50, tab: "training", error: true, always: true, field, text });
+  }
   sys.weaponSpecialist = weaponSpecialist(sys, items, cfg);
 
   const small = sys.aging.small;
@@ -1343,9 +1628,7 @@ function deriveFinalTotals(state) {
     classItems,
     progression,
     level,
-    classLevels,
     classAtLevel,
-    inherited,
     base,
     lr,
     abil,
@@ -1414,8 +1697,10 @@ function deriveFinalTotals(state) {
   };
   for (const key of ["fort", "ref", "will"]) sys.saves[key].bonusEntries = B.entries.get(`saves.${key}`) ?? [];
   sys.lifestyleAppearance =
-    (T.lifestyle[clamp(1 + B.get("lifestyle") + (sys.wealthAllocation?.lifestyle ?? 0), 1, 10) - 1]?.appearanceMod ??
-      0) + B.get("appearance");
+    (sys.companionOf?.feat === PERSONAL_LIEUTENANT
+      ? 0
+      : (T.lifestyle[clamp(1 + B.get("lifestyle") + (sys.wealthAllocation?.lifestyle ?? 0), 1, 10) - 1]
+          ?.appearanceMod ?? 0)) + B.get("appearance");
   sys.readiedMeleeWeapons = readiedMeleeWeapons(sys, items);
   sys.guardWeapons = readiedGuardWeapons(sys, items);
   // Whatever's Handy also helps Defense while an improvised weapon is in hand (module/rules/defense.mjs).
@@ -1434,6 +1719,8 @@ function deriveFinalTotals(state) {
   sys.swordBasics = swordBasicsPlan(sys, items);
   sys.favoredGear = favoredGearState(sys, items);
   warnings.push(...sys.favoredGear.warnings, ...featPossessionWarnings(sys, items));
+  for (const text of sys.favoredGear.warnings) todo.push({ order: 60, tab: "gear", error: true, always: true, text });
+  for (const text of sys.favoredGear.pending ?? []) todo.push({ order: 60, tab: "gear", always: true, text });
   const heldReview = sys.guardWeapons.blockedReason || sys.disarmWeapons.blockedReason;
   if (heldReview) {
     warnings.push(heldReview);
@@ -1528,21 +1815,24 @@ function deriveFinalTotals(state) {
       sys.sizeModifier +
       B.get("unarmedAttack") +
       sys.conditionPenalties.attack +
-      sys.conditionPenalties.meleeAttack,
+      sys.conditionPenalties.meleeAttack +
+      (sys.campaignEffects?.attackModifier ?? 0),
     melee:
       cheapShotPenalty(sys, "str") +
       sys.bab +
       abil.str.mod +
       sys.sizeModifier +
       sys.conditionPenalties.attack +
-      sys.conditionPenalties.meleeAttack,
+      sys.conditionPenalties.meleeAttack +
+      (sys.campaignEffects?.attackModifier ?? 0),
     ranged:
       cheapShotPenalty(sys, "dex") +
       sys.bab +
       abil.dex.mod +
       sys.sizeModifier +
       sys.conditionPenalties.attack +
-      conditionAbilityPenalty(sys, "dex")
+      conditionAbilityPenalty(sys, "dex") +
+      (sys.campaignEffects?.attackModifier ?? 0)
   };
   const martialArtsFeat = featItems.find(feat => ruleName(feat) === "Martial Arts" && activeFeatIds.has(feat.id));
   const mastersArt = featItems.some(feat => ruleName(feat) === "Master's Art" && activeFeatIds.has(feat.id));
@@ -1566,7 +1856,7 @@ function deriveFinalTotals(state) {
     ...new Set([
       ...classItems.flatMap(item => {
         const key = item.system.identifier || item.name,
-          lvl = classLevels[key] ?? 0;
+          lvl = classFeatureLevels(sys)[key] ?? 0;
         const fields =
           key === "scientist"
             ? [
@@ -1581,7 +1871,7 @@ function deriveFinalTotals(state) {
           .filter(([at, field]) => lvl >= at && item.system.classSkills?.includes(item.system[field]))
           .map(([, field]) => item.system[field]);
       }),
-      ...inherited.entries
+      ...sys.inheritedClassChoices
         .filter(
           entry =>
             entry.name === "Scientist: Ph.D. (1 skill)" && cfg.classFeatures.scientist.classSkills.includes(entry.skill)
@@ -1591,8 +1881,15 @@ function deriveFinalTotals(state) {
   ];
   sys.knowledgeStandardBonus =
     level + abil.int.mod + B.get("knowledge") + (misc.knowledge ?? 0) - sys.conditionPenalties.skill;
-  sys.knowledgeSkillBonusCondition = skillBonusCondition(sys, sys.knowledgeStandardBonus);
-  sys.knowledge = sys.knowledgeSkillBonusCondition.total + sys.conditionPenalties.skill;
+  const knowledgeRawEntries = skillConditionEntries(sys, sys.knowledgeBonusEntries);
+  sys.knowledgeSkillBonusCondition = skillBonusCondition(
+    sys,
+    sys.knowledgeStandardBonus +
+      stackedBonuses(skillPenaltyEntries(sys, knowledgeRawEntries)) -
+      stackedBonuses(knowledgeRawEntries) +
+      intrinsicSkillPenaltyDelta(sys, "int", misc.knowledge ?? 0)
+  );
+  sys.knowledge = sys.knowledgeSkillBonusCondition.total + skillPenaltyValue(sys, sys.conditionPenalties.skill);
   sys.requestCheck = level + abil.cha.mod + (misc.request ?? 0);
   sys.gearCheck = level + abil.wis.mod + (misc.gearCheck ?? 0);
   sys.fleetSpeed = fleetSpeedPlan(sys, {
@@ -1606,12 +1903,6 @@ function deriveFinalTotals(state) {
       { source: loc`Fleet (net benefit replacing identical class/gear Speed)`, value: sys.fleetSpeed.qualityIncrease }
     ];
   for (const entry of sys.attributeCollapse.entries) warnings.push(`${entry.label} ${entry.score}: ${entry.text}`);
-  sys.incapacitatedForMovement =
-    sys.attributeCollapse.immobile ||
-    sys.mentalLeapState.unconscious ||
-    ["dead", "dazed", "stunned", "paralyzed", "bound", "sleeping", "held", "pinned"].some(
-      key => sys.conditionContext?.[key] === true
-    );
   const ordinarySpeed = Math.max(
     0,
     sys.fleetSpeed.baseSpeed +
@@ -1620,48 +1911,9 @@ function deriveFinalTotals(state) {
       sys.encumbrance.speed +
       (misc.speed ?? 0)
   );
-  const speedHalves =
-    Number(sys.mentalLeapState.exhausted) +
-    Number(sys.conditionPenalties.entangled) +
-    Number(sys.conditionContext?.blinded === true) +
-    Number(sys.conditionContext?.crouched === true);
-  sys.conditionSpeedReview = speedHalves > 1 && !sys.encumbrance.immobile && !sys.incapacitatedForMovement;
-  sys.speed =
-    sys.encumbrance.immobile || sys.incapacitatedForMovement
-      ? 0
-      : sys.conditionSpeedReview
-        ? null
-        : Math.floor(ordinarySpeed * (speedHalves ? 0.5 : 1));
+  Object.assign(sys, derivedMovementPlan(sys, ordinarySpeed));
   if (sys.conditionSpeedReview)
     warnings.push(loc`Multiple conditions halve Speed: the combined multiplier requires the pending GC ruling.`);
-  sys.canRun =
-    sys.mentalLeapState.canRun &&
-    !sys.incapacitatedForMovement &&
-    !sys.encumbrance.immobile &&
-    !sys.conditionPenalties.entangled &&
-    !sys.conditionPenalties.prone &&
-    !sys.conditionPenalties.sprawled;
-
-  sys.postureMovement = {
-    prone: sys.conditionPenalties.prone,
-    sprawled: sys.conditionPenalties.sprawled,
-    standardMove:
-      !sys.incapacitatedForMovement &&
-      !sys.encumbrance.immobile &&
-      !sys.conditionPenalties.prone &&
-      !sys.conditionPenalties.sprawled,
-    bullRush:
-      !sys.incapacitatedForMovement &&
-      !sys.encumbrance.immobile &&
-      !sys.conditionPenalties.prone &&
-      !sys.conditionPenalties.sprawled,
-    withdraw:
-      !sys.incapacitatedForMovement &&
-      !sys.encumbrance.immobile &&
-      !sys.conditionPenalties.prone &&
-      !sys.conditionPenalties.sprawled,
-    bonusStep: !sys.incapacitatedForMovement && !sys.encumbrance.immobile && !sys.conditionPenalties.sprawled
-  };
 
   // Vitality: max die at level 1, then rolls; Con modifier every level.
   let vit = 0;
@@ -1670,8 +1922,21 @@ function deriveFinalTotals(state) {
   progression.forEach((entry, idx) => {
     const ci = classAtLevel[idx];
     const die = ci?.system.vitalityDie ?? 0;
-    const roll = idx === 0 ? die : Number(entry.vitality) || 0;
-    if (idx > 0 && !entry.vitality) vitMissing.push(idx + 1);
+    const fixed = idx > 0 ? campaignVitalityDie(die, sys.campaignEffects) : null;
+    const valid =
+      fixed !== null || (Number.isSafeInteger(entry.vitality) && entry.vitality >= 0 && entry.vitality <= die);
+    const roll = idx === 0 ? die : (fixed ?? (valid ? entry.vitality : 0));
+    if (idx > 0 && entry.vitalityHistoryId && !entry.vitality && fixed === null) {
+      const text = loc`Level ${idx + 1}: the class or vitality die changed after a recorded level was removed. Review the raw vitality result; do not reroll it.`;
+      warnings.push(text);
+      todo.push({ order: 15, error: true, tab: "classes", text });
+    }
+    if (idx > 0 && !valid) {
+      const text = loc`Level ${idx + 1}: review vitality and enter a whole die result from 1 to ${die}.`;
+      warnings.push(text);
+      todo.push({ order: 15, error: true, tab: "classes", text });
+    }
+    if (idx > 0 && !entry.vitality && fixed === null) vitMissing.push(idx + 1);
     vitalityBreakdown.dice += roll;
     vitalityBreakdown.constitution += abil.con.mod;
     vitalityBreakdown.minimumAdjustment += Math.max(0, 1 - roll - abil.con.mod);
@@ -1693,30 +1958,67 @@ function deriveFinalTotals(state) {
   sys.subdualThreshold = sys.abilities.con.value + B.get("subdualThreshold");
 
   sys.actionDice ??= { value: 0 };
-  const title = cfg.tables.crossroads?.[sys.crossroadsTitle];
+  const title = Object.hasOwn(cfg.tables.crossroads ?? {}, sys.crossroadsTitle)
+    ? cfg.tables.crossroads[sys.crossroadsTitle]
+    : null;
   const earnedTitle = title && level >= title.level ? title : null;
   sys.crossroads = earnedTitle ?? { actionDice: 0, xpPercent: 0 };
-  if (title && level < title.level) warnings.push(loc`${title.label}: the minimum Career Level is ${title.level}.`);
+  if ((title && level < title.level) || (!title && sys.crossroadsTitle)) {
+    const text = title
+      ? loc`${title.label}: the minimum Career Level is ${title.level}.`
+      : loc`Review the saved Crossroads title; choose a known GC-confirmed title or clear it.`;
+    warnings.push(text);
+    todo.push({ order: 54, tab: "training", always: true, error: true, text });
+  }
   sys.actionDice.max =
-    (lr?.actionDice ?? 0) + B.get("actionDice.count") + (misc.actionDice ?? 0) + (earnedTitle?.actionDice ?? 0);
+    (lr?.actionDice ?? 0) + B.get("actionDice.count") + (misc.actionDice ?? 0) + (sys.crossroadsSession?.bonus ?? 0);
+  delete sys.actionDice.crossroadsCalculation;
+  if (earnedTitle && !sys.crossroadsSession?.problem)
+    sys.actionDice.crossroadsCalculation = {
+      ownedTitle: sys.crossroadsTitle,
+      currentBonus: sys.crossroadsSession.bonus,
+      nextBonus: sys.crossroadsSession.nextBonus,
+      multiplier: fortuneBold && (lr?.actionDie ?? 4) === 12 ? 2 : 1,
+      fixed: sys.companionOf?.feat === PERSONAL_LIEUTENANT
+    };
+  if (sys.crossroadsSession?.needsReview) {
+    const text =
+      sys.crossroadsSession.problem ??
+      loc`Crossroads: the GC must review which title benefit was eligible when this session began. Existing dice are preserved.`;
+    warnings.push(text);
+    todo.push({ order: 54, tab: "training", always: true, error: true, text });
+  }
   sys.actionDice.die = lr?.actionDie ?? 4;
   if (fortuneBold) {
     if (sys.actionDice.die === 12) {
       sys.actionDice.die = 6;
       sys.actionDice.max *= 2;
+      // Each die gained from now on arrives as two d6 (p.181), session adjustments included.
+      sys.actionDice.gainMultiplier = 2;
     } else sys.actionDice.die += 2;
   }
   // Personal Lieutenant (p.204): always exactly 1 action die.
   if (sys.companionOf?.feat === PERSONAL_LIEUTENANT) {
     sys.actionDice.max = 1;
-    if (sys.lieutenantOwner) warnings.push(...lieutenantReview(sys, sys.lieutenantOwner).warnings);
-    else warnings.push(loc`Personal Lieutenant: the owner could not be found.`);
+    const review = sys.lieutenantOwner
+      ? lieutenantReview(sys, sys.lieutenantOwner).warnings
+      : [loc`Personal Lieutenant: the owner could not be found.`];
+    for (const text of review) {
+      warnings.push(text);
+      todo.push({ order: 11, tab: "training", error: true, always: true, text });
+    }
   }
   sys.adrenalineJunkieSource = adrenalineSource(sys);
   sys.actionDieAwardSummary = actionDieAwardSummary(sys);
   sys.combatMovement = combatMovementRules(sys);
   sys.senses = baseSensoryRanges(sys);
-  sys.cqbRange = sys.activeFeatNames.includes("Marksmanship Supremacy") ? 60 : 30;
+  sys.cqbRange = campaignCQBRange(sys.activeFeatNames, sys.campaignEffects);
+  const campaignDice = sys.companionOf?.ownerUuid
+    ? { step: 0, noExplode: false, explodeLow: false }
+    : campaignActionDice();
+  if (campaignDice.step > 0) sys.actionDice.die = Math.min(12, sys.actionDice.die + 2 * campaignDice.step);
+  sys.actionDice.explodes = !campaignDice.noExplode;
+  sys.actionDice.explodeLow = campaignDice.explodeLow;
   sys.actionDice.explodeAt = sys.activeFeatNames.includes("Lady Luck's Smile")
     ? sys.actionDice.die - 1
     : sys.actionDice.die;
@@ -1740,7 +2042,6 @@ function deriveSkillTotals(state) {
     lr,
     abil,
     stageAt,
-    targeted,
     maximumRanksAt,
     skillDefs,
     talentClassSkill,
@@ -1756,7 +2057,9 @@ function deriveSkillTotals(state) {
   const anyClass = new Set(
     classItems.filter(c => classLevels[c.system.identifier || c.name]).flatMap(c => c.system.classSkills ?? [])
   );
-  if ((classLevels.schemer ?? 0) >= 6) for (const key of Object.keys(cfg.skills)) anyClass.add(key);
+  if ((classFeatureLevels(sys).schemer ?? 0) >= 6) for (const key of Object.keys(cfg.skills)) anyClass.add(key);
+  if (sys.campaignEffects?.allSkillsClass === 1 && !sys.companionOf?.ownerUuid)
+    for (const key of Object.keys(cfg.skills)) anyClass.add(key);
   const derivedSkills = {};
   for (const sd of skillDefs) {
     const stored = sys.skills?.[sd.key] ?? {};
@@ -1767,8 +2070,23 @@ function deriveSkillTotals(state) {
       (["cultures", "impress", "networking", "profession"].includes(sd.key) ? sys.lifestyleAppearance : 0);
     const totals = sd.abilities.map(a => {
       const normalSkillBonus = ranks + bonus + abil[a].mod - sys.conditionPenalties.skill,
-        condition = skillBonusCondition(sys, normalSkillBonus),
-        checkPenalty = skillConditionCheckPenalty(sys, a);
+        rawEntries = skillConditionEntries(sys, B.entries.get(`skills.${sd.key}.misc`) ?? []),
+        condition = skillBonusCondition(
+          sys,
+          normalSkillBonus +
+            stackedBonuses(skillPenaltyEntries(sys, rawEntries)) -
+            stackedBonuses(rawEntries) +
+            intrinsicSkillPenaltyDelta(
+              sys,
+              a,
+              stored.misc ?? 0,
+              ["cultures", "impress", "networking", "profession"].includes(sd.key) ? sys.lifestyleAppearance : 0
+            )
+        ),
+        checkPenalty = skillPenaltyEntries(sys, skillConditionCheckPenaltyEntries(sys, a)).reduce(
+          (n, row) => n + row.value,
+          0
+        );
       return {
         ability: a,
         normalSkillBonus,
@@ -1783,7 +2101,11 @@ function deriveSkillTotals(state) {
         ? totals.find(t => t.ability === stored.ability)
         : totals.reduce((a, b) => (b.total > a.total ? b : a));
     const capRow = stepLookup(T.skillCap, ranks);
-    const skillMaxRanks = maximumRanksAt(sd.key, level);
+    const rankPurchaseMax = maximumRanksAt(sd.key, level, true);
+    const suspendedClass = Object.entries(classLevels).some(
+      ([id, owned]) => owned > (classFeatureLevels(sys)[id] ?? 0)
+    );
+    const skillMaxRanks = suspendedClass ? Math.max(rankPurchaseMax, purchasedRanks[sd.key] ?? 0) : rankPurchaseMax;
     derivedSkills[sd.key] = {
       ...stored,
       key: sd.key,
@@ -1803,20 +2125,23 @@ function deriveSkillTotals(state) {
         anyClass.has(sd.key) ||
         talentClassSkill.has(sd.key) ||
         !!stored.classSkill ||
-        targeted.rules.some(rule => rule.grantsClassSkill && rule.skill === sd.key),
+        sys.classSkillRules.some(rule => rule.grantsClassSkill && rule.skill === sd.key),
       classOverride: !!stored.classSkill,
       threat:
         Math.min(20, ...(B.entries.get(`skills.${sd.key}.baseThreat`) ?? []).map(e => e.value)) -
         B.get(`skills.${sd.key}.threat`),
       errorFloor: Math.max(0, ...(B.entries.get(`skills.${sd.key}.errorFloor`) ?? []).map(e => e.value)),
-      take10TimeMultiplier: targeted.rules.some(rule => rule.skill === sd.key && rule.take10Normal) ? 1 : 2,
+      take10TimeMultiplier: sys.classSkillRules.some(rule => rule.skill === sd.key && rule.take10Normal) ? 1 : 2,
       errorReductionZero: B.get(`skills.${sd.key}.errorReductionZero`),
       errorReduction: B.get(`skills.${sd.key}.errorReduction`),
       cap:
-        Math.min(60, capRow + B.get(`skills.${sd.key}.originCap`)) +
-        B.get(`skills.${sd.key}.cap`) +
-        (ranks === 0 ? B.get("untrainedSkillCap") : 0),
+        sys.campaignEffects?.uncappedSkills === 1
+          ? null
+          : Math.min(60, capRow + B.get(`skills.${sd.key}.originCap`)) +
+            B.get(`skills.${sd.key}.cap`) +
+            (ranks === 0 ? B.get("untrainedSkillCap") : 0),
       maxRanks: skillMaxRanks,
+      rankPurchaseMax,
       overMax: ranks > skillMaxRanks
     };
     if (ranks > skillMaxRanks) {
@@ -1825,7 +2150,9 @@ function deriveSkillTotals(state) {
         order: 29,
         always: true,
         error: true,
+        // Ranks past a maximum are a pick to fix, not points spent: they are not added to the overspend.
         tab: "skills",
+        field: `skillpts.${sd.key}`,
         text: loc`${sd.name} is over its rank maximum (${ranks} / ${skillMaxRanks}): remove ${ranks - skillMaxRanks}.`
       });
     }
@@ -1853,6 +2180,18 @@ function deriveSkillTotals(state) {
       ? earnedInt
       : Math.floor((stageAt(idx + 1).abilities.int.value - (sys.abilities.int.misc ?? 0) - 10) / 2);
     sp.intelligenceModifier = historicalInt;
+    // Still at first level, the recorded Int follows the build: a talent swap that changes Int is flagged here.
+    if (idx === 0 && Number(sys.level) === 1 && Number.isFinite(earnedInt)) {
+      const nowInt = Math.floor((stageAt(1).abilities.int.value - (sys.abilities.int.misc ?? 0) - 10) / 2);
+      if (Number.isFinite(nowInt) && nowInt !== earnedInt)
+        todo.push({
+          order: 31,
+          error: true,
+          tab: "classes",
+          field: "progression.0.intelligenceModifier",
+          text: loc`Int has changed since level 1 was taken: set its INT to ${nowInt >= 0 ? "+" : ""}${nowInt}.`
+        });
+    }
     const keySkillPoint =
       ci && (ci.system.identifier || ci.name) === "virtuoso" && cfg.skills[ci.system.keySkill] ? 1 : 0;
     const schemerLevel = ci?.system.identifier === "schemer" ? (stageAt(idx + 1).classLevels.schemer ?? 0) : 0;
@@ -1869,16 +2208,21 @@ function deriveSkillTotals(state) {
     sp.remaining = sp.available - sp.spent;
     sp.className = ci?.name ?? "?";
     if (sp.remaining < 0) {
-      const message = loc`Level ${idx + 1}: ${-sp.remaining} skill point(s) overspent.`;
+      const paidSkills = Object.entries(progression[idx].skills ?? {})
+        .filter(([key, points]) => cfg.skills[key] && Number(points) > 0)
+        .sort((a, b) => Number(b[1]) - Number(a[1]));
+      const message = loc`Level ${idx + 1}: ${-sp.remaining} ${countNoun(-sp.remaining, loc`skill point`, loc`skill points`)} overspent.`;
       warnings.push(message);
       purchaseIssue("career-budget", idx + 1, message);
       todo.push({
         order: 29,
         always: true,
         error: true,
+        over: -sp.remaining,
         tab: "skills",
         skillLevel: idx + 1,
-        text: loc`Level ${idx + 1} skill points overspent by ${-sp.remaining}: lower a skill.`
+        ...(paidSkills.length ? { field: `skillpts.${paidSkills[0][0]}` } : {}),
+        text: loc`Level ${idx + 1} skill points overspent by ${-sp.remaining}: reduce ${paidSkills.map(([key]) => cfg.skills[key].name).join(", ") || loc`the allocation`}.`
       });
     }
     sp.issues = skillPurchaseIssues.filter(issue => issue.level === idx + 1);
@@ -1900,8 +2244,17 @@ function deriveSkillTotals(state) {
 function deriveFeatSlots(state) {
   const { sys, cfg, items, warnings, todo, plural, classItems, classLevels, inherited, lr, featItems, featTrees, B } =
     state;
-  const slots = { any: (lr?.feats ?? 0) + B.get("featSlots.any") };
+  const slots = {
+    any:
+      campaignFeatCount(sys.level, lr?.feats ?? 0, sys.campaignEffects) +
+      B.get("featSlots.any") +
+      sys.featAcquisitionSources.filter(s => s.kind === "featPurchase").length
+  };
   for (const t of Object.keys(cfg.featTrees)) slots[t] = B.get(`featSlots.${t}`);
+  if (sys.modularCreation?.valid) {
+    slots.any += sys.modularCreation.bought;
+    for (const [tree, count] of Object.entries(sys.modularCreation.surrendered)) slots[tree] -= count;
+  }
   const classGrantCounts = new Map();
   const originGrantNames = new Set(
     items
@@ -1934,6 +2287,8 @@ function deriveFeatSlots(state) {
   for (const f of featItems)
     if (!f.system.granted && !["temporary", "virtual"].includes(f.system.featKind))
       spent[f.system.tree] = (spent[f.system.tree] ?? 0) + 1;
+  const campaignAllocation = campaignFeatSlots(slots, spent, sys.campaignEffects);
+  Object.assign(slots, campaignAllocation.slots);
   let overflow = 0;
   const trees = {};
   for (const t of Object.keys(cfg.featTrees)) {
@@ -1943,24 +2298,44 @@ function deriveFeatSlots(state) {
   }
   for (const [t, s] of Object.entries(spent)) if (!(t in cfg.featTrees)) overflow += s;
   sys.feats = { any: { slots: slots.any, spent: overflow, remaining: slots.any - overflow }, trees, replacementGrants };
-  if (overflow > slots.any) warnings.push(loc`${overflow - slots.any} more feat(s) taken than available.`);
-  const unusedTree = Object.entries(trees)
-    .filter(([, v]) => v.slots > v.spent)
-    .map(([t, v]) => `${v.slots - v.spent} ${cfg.featTrees[t]}`);
-  sys.feats.unusedTreeSlots = unusedTree;
-  if (sys.feats.any.remaining > 0)
+  if (campaignAllocation.replacements.length) sys.feats.campaignReplacements = campaignAllocation.replacements;
+  if (overflow > slots.any) {
+    const text = loc`${overflow - slots.any} ${countNoun(overflow - slots.any, loc`more feat`, loc`more feats`)} taken than available.`;
+    warnings.push(text);
+    // An overspend is a step to put right: it keeps the feats step open.
+    const newest = [...featItems]
+      .reverse()
+      .find(item => !item.system.granted && !["temporary", "virtual"].includes(item.system.featKind));
     todo.push({
       order: 40,
       tab: "feats",
-      weight: sys.feats.any.remaining,
-      text: loc`${plural(sys.feats.any.remaining, "feat slot")} open (any tree).`
+      error: true,
+      over: overflow - slots.any,
+      always: true,
+      field: newest ? `removeFeat:${newest.id}` : undefined,
+      text
     });
-  if (unusedTree.length)
+  }
+  const unusedTree = Object.entries(trees)
+    .filter(([, v]) => v.slots > v.spent + (v.lent ?? 0))
+    .map(([t, v]) => `${v.slots - v.spent - (v.lent ?? 0)} ${cfg.featTrees[t]}`);
+  sys.feats.unusedTreeSlots = unusedTree;
+  const openAny = Math.max(0, sys.feats.any.remaining),
+    openTree = Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent - (v.lent ?? 0)), 0),
+    openTotal = openAny + openTree;
+  if (openTotal > 0)
     todo.push({
-      order: 41,
+      order: 40,
       tab: "feats",
-      weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
-      text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
+      weight: openTotal,
+      // As the talent and class steps do: the step opens the browser, so letters typed next reach its search.
+      browse: {
+        type: "feat",
+        originType: openAny
+          ? ""
+          : (Object.entries(trees).find(([, value]) => value.slots > value.spent + (value.lent ?? 0))?.[0] ?? "")
+      },
+      text: loc`${plural(openTotal, "feat slot")} open: ${[...(openAny ? [loc`${openAny} any tree`] : []), ...unusedTree].join("; ")}.`
     });
 }
 
@@ -1976,17 +2351,18 @@ function deriveProficiencies(state) {
     plural,
     progression,
     level,
-    classAtLevel,
     tb,
     lr,
     stageAt,
     purchasedRanks,
     B
   } = state;
-  const firstClass = classAtLevel[0];
   const { available: profAvail, used: profUsed } = sys.proficiencyPicks;
-  if (profUsed > profAvail)
-    warnings.push(loc`${profUsed - profAvail} more weapon proficiencies/fortes than available.`);
+  if (profUsed > profAvail) {
+    const text = loc`${profUsed - profAvail} more weapon proficiencies/fortes than available.`;
+    warnings.push(text);
+    todo.push({ order: 50, tab: "training", error: true, over: profUsed - profAvail, always: true, text });
+  }
   if (profUsed < profAvail)
     todo.push({
       order: 50,
@@ -2003,6 +2379,7 @@ function deriveProficiencies(state) {
     activeFeatIds
   });
   sys.focusTotals = focuses.totals;
+  sys.focusReview = focuses.review;
   // Flawless Identity (p.209): the identity in use adds its Profession focus.
   sys.activeIdentityState = activeIdentity(sys);
   if (sys.activeIdentityState && sys.focusTotals?.profession)
@@ -2013,32 +2390,60 @@ function deriveProficiencies(state) {
   sys.forcedFocuses = Object.fromEntries(Object.entries(focuses.forced).map(([key, value]) => [key, [...value]]));
   sys.focusPicks = focuses.picks;
   warnings.push(...focuses.warnings);
+  for (const text of focuses.warnings) todo.push({ order: 51, tab: "training", error: true, always: true, text });
   for (const entry of focuses.pending) {
     const pending = typeof entry === "string" ? { tab: "training", text: entry } : entry;
-    todo.push({ order: 51, tab: pending.tab, text: pending.text });
+    todo.push({ order: 51, ...pending });
   }
   const focusLeft = Object.entries(sys.focusPicks)
     .filter(([, value]) => value.remaining > 0)
-    .map(([key, value]) => `${key} ${value.remaining}`);
+    .map(
+      ([key, value]) =>
+        `${key === "generic" ? loc`Extra focuses & fortes` : key.charAt(0).toUpperCase() + key.slice(1)} ${value.remaining}`
+    );
+  // Next setup step goes to the first group that still has picks, not to the first box on the tab.
+  const firstFocusGroup = Object.entries(sys.focusPicks).find(([, value]) => value.remaining > 0)?.[0];
   if (focusLeft.length)
-    todo.push({ order: 51, tab: "training", text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.` });
+    todo.push({
+      order: 51,
+      tab: "training",
+      ...(firstFocusGroup ? { field: `focus:${firstFocusGroup}` } : {}),
+      text: loc`Focuses/fortes to choose: ${focusLeft.join(", ")}.`
+    });
 
   const interestList = String(sys.interests ?? "")
     .split(/[\n,;]+/)
     .map(s => s.trim())
     .filter(Boolean);
   sys.interestPicks = {
-    available: Math.max(0, tb.interestBase + B.get("interests") - (sys.relinquishedInterests ?? 0)),
+    available:
+      sys.companionOf?.feat === PERSONAL_LIEUTENANT
+        ? 0
+        : Math.max(0, tb.interestBase + B.get("interests") - (sys.relinquishedInterests ?? 0)),
     used: new Set(interestList.map(norm)).size
   };
-  if (sys.interestPicks.used !== interestList.length) warnings.push(loc`Interests must be distinct.`);
+  if (sys.interestPicks.used !== interestList.length) {
+    const text = loc`Interests must be distinct.`;
+    warnings.push(text);
+    todo.push({ order: 52, tab: "training", error: true, always: true, text });
+  }
   sys.interestPicks.remaining = sys.interestPicks.available - sys.interestPicks.used;
   if (sys.interestPicks.remaining > 0)
     todo.push({ order: 52, tab: "training", text: loc`${plural(sys.interestPicks.remaining, "interest")} to choose.` });
 
-  if (sys.interestPicks.remaining < 0) warnings.push(loc`Interests: ${-sys.interestPicks.remaining} over the limit.`);
+  if (sys.interestPicks.remaining < 0) {
+    const text = loc`Interests: ${-sys.interestPicks.remaining} over the limit.`;
+    warnings.push(text);
+    todo.push({ order: 52, tab: "training", error: true, over: -sys.interestPicks.remaining, always: true, text });
+  }
   sys.contactFeatBindings = items
-    .filter(i => i.type === "feat" && activeFeatIds.has(i.id) && Object.hasOwn(CONTACT_FEATS, i.name))
+    .filter(
+      i =>
+        sys.companionOf?.feat !== PERSONAL_LIEUTENANT &&
+        i.type === "feat" &&
+        activeFeatIds.has(i.id) &&
+        Object.hasOwn(CONTACT_FEATS, i.name)
+    )
     .map(i => ({
       id: i.id,
       name: i.name,
@@ -2051,20 +2456,32 @@ function deriveProficiencies(state) {
   sys.contactFeatGrants = contactFeatGrants(sys);
   const pendingContactGrants = sys.contactFeatGrants.filter(g => !g.valid);
   for (const g of pendingContactGrants) todo.push({ order: 53, tab: "feats", text: g.name + ": " + g.reason });
-  sys.networkingContactFeatGrants = networkingContactFeatGrants(sys);
+  sys.networkingContactFeatGrants =
+    sys.companionOf?.feat === PERSONAL_LIEUTENANT ? [] : networkingContactFeatGrants(sys);
   for (const g of sys.networkingContactFeatGrants.filter(g => !g.valid))
     warnings.push((g.name || loc`Networking contact`) + ": " + g.reason);
   const contactsAvail =
-    (level > 0 ? 1 : 0) +
-    B.get("contacts") -
-    2 * sys.contactFeatBindings.length +
-    sys.contactFeatGrants.reduce((n, g) => n + g.credit, 0) +
-    sys.networkingContactFeatGrants.filter(g => g.valid).length +
-    Math.floor((purchasedRanks.networking ?? 0) / 4);
-  const contactsUsed = (sys.contacts ?? []).reduce((n, c) => n + (Number(c.rank) || 0), 0);
+    sys.companionOf?.feat === PERSONAL_LIEUTENANT
+      ? 0
+      : (level > 0 ? 1 : 0) +
+        B.get("contacts") -
+        2 * sys.contactFeatBindings.length +
+        sys.contactFeatGrants.reduce((n, g) => n + g.credit, 0) +
+        sys.networkingContactFeatGrants.filter(g => g.valid).length +
+        Math.floor((purchasedRanks.networking ?? 0) / 4);
+  const contactReview = contactChoices(sys.contacts ?? []),
+    contactsUsed = contactReview.used;
+  for (const text of contactReview.warnings) {
+    warnings.push(text);
+    todo.push({ order: 53, tab: "training", error: true, always: true, text });
+  }
   sys.contactPicks = { available: contactsAvail, used: contactsUsed, remaining: contactsAvail - contactsUsed };
-  if (contactsUsed > contactsAvail)
-    warnings.push(loc`Contacts: ${contactsUsed - contactsAvail} choice(s) over the limit.`);
+  if (contactsUsed > contactsAvail) {
+    const text = loc`Contacts: ${contactsUsed - contactsAvail} ${countNoun(contactsUsed - contactsAvail, loc`choice`, loc`choices`)} over the limit.`;
+    warnings.push(text);
+    todo.push({ order: 53, tab: "training", error: true, over: contactsUsed - contactsAvail, always: true, text });
+  }
+  for (const contact of sys.contacts ?? []) warnings.push(...reviewContactPeople(contact).problems);
   if (contactsUsed < contactsAvail)
     todo.push({
       order: 53,
@@ -2073,31 +2490,60 @@ function deriveProficiencies(state) {
     });
 
   const unfinishedSubplots = (sys.subplots ?? []).filter(row => !row.complete),
-    minimumSubplots = sys.activeFeatNames.includes("Trouble Magnet") ? 1 : 0;
+    minimumSubplots =
+      sys.companionOf?.feat === PERSONAL_LIEUTENANT ? 0 : sys.activeFeatNames.includes("Trouble Magnet") ? 1 : 0;
+  // A row counts once it names or describes its Subplot (p.53); a blank row is not a Subplot yet.
   const subplotsInPlay = unfinishedSubplots.filter(
     row => String(row.name ?? "").trim() || String(row.notes ?? "").trim()
   ).length;
+  const subplotValidation = subplotPlan(sys, cfg.tables.crossroads);
+  for (const { text } of subplotValidation.errors) {
+    warnings.push(text);
+    todo.push({ order: 54, tab: "training", error: true, always: true, text });
+  }
   sys.subplotPicks = {
-    available: (lr?.subplots ?? 0) + B.get("subplots"),
-    used: unfinishedSubplots.length,
+    available:
+      sys.companionOf?.feat === PERSONAL_LIEUTENANT
+        ? 0
+        : (lr?.subplots ?? 0) + B.get("subplots") + (sys.campaignEffects.extraSubplots ?? 0),
+    used: subplotsInPlay,
     minimum: minimumSubplots,
-    inPlay: subplotsInPlay,
-    needsSubplot: subplotsInPlay < minimumSubplots
+    inPlay: subplotValidation.active.length,
+    needsSubplot: subplotValidation.active.length < minimumSubplots
   };
   if (sys.subplotPicks.needsSubplot) {
     warnings.push(loc`Trouble Magnet: at least one unfinished Subplot must be in play (p.191).`);
     todo.push({ order: 54, tab: "training", text: loc`Trouble Magnet: keep at least one unfinished Subplot in play.` });
   }
-  if (sys.subplotPicks.used > sys.subplotPicks.available)
-    warnings.push(
-      loc`Subplots: ${sys.subplotPicks.used - sys.subplotPicks.available} unfinished Subplot(s) over the limit.`
-    );
+  if (
+    sys.campaignEffects.debtSubplot &&
+    !sys.companionOf?.ownerUuid &&
+    !(sys.subplots ?? []).some(row => /\bdebt\b/i.test(String(row.name ?? "")))
+  )
+    todo.push({
+      order: 54,
+      tab: "training",
+      text: loc`Record the Debt Subplot required by Shoe String Budget (pp.55,408).`
+    });
+  if (sys.subplotPicks.used > sys.subplotPicks.available) {
+    const over = sys.subplotPicks.used - sys.subplotPicks.available;
+    const text = loc`Subplots: ${over} ${countNoun(over, loc`unfinished Subplot`, loc`unfinished Subplots`)} over the limit.`;
+    warnings.push(text);
+    todo.push({ order: 54, tab: "training", error: true, over, always: true, text });
+  }
 }
 
 /** Step 12: wealth and mission gear. */
 function deriveWealthAndGear(state) {
   const { sys, allItems, items, T, warnings, todo, plural, base, gearBase, abil, B, misc } = state;
-  const wealthTotal = base.wealth + B.get("wealth") + Math.max(0, abil.cha.mod) + (misc.wealth ?? 0);
+  const wealthTotal =
+    sys.companionOf?.feat === PERSONAL_LIEUTENANT
+      ? 0
+      : base.wealth +
+        B.get("wealth") +
+        Math.max(0, abil.cha.mod) +
+        (misc.wealth ?? 0) +
+        (sys.campaignEffects.startingWealth ?? 0);
   const alloc = sys.wealthAllocation ?? {};
   const allocated = (alloc.lifestyle ?? 0) + (alloc.possessions ?? 0) + (alloc.spendingCash ?? 0);
   const lifestyleRaw = 1 + B.get("lifestyle") + (alloc.lifestyle ?? 0);
@@ -2125,28 +2571,122 @@ function deriveWealthAndGear(state) {
       appearanceFeatBonus: B.get("appearance")
     },
     possessions: { rank: possessions, picks: posRow?.picks },
-    spendingCash: { rank: cash, amount: 100 * cash * cash }
+    // Table 7.4 under the Historical quality (p.407).
+    spendingCash: { rank: cash, amount: periodMoney(100 * cash * cash) }
   };
-  sys.wealth.possessions.budget = possessionBudget(items, posRow?.picks, sys);
+  if (sys.companionOf?.feat === PERSONAL_LIEUTENANT) {
+    sys.wealth.lifestyle = { rank: 0, appearanceMod: B.get("appearance"), appearanceFeatBonus: B.get("appearance") };
+    sys.wealth.possessions = { rank: 0, picks: "" };
+    sys.wealth.spendingCash = { rank: 0, amount: 0 };
+    sys.lifestyleAppearance = B.get("appearance");
+  }
+  sys.wealth.possessions.budget = possessionBudget(items, sys.wealth.possessions.picks, sys);
   warnings.push(...sys.wealth.possessions.budget.warnings);
-  if (allocated > wealthTotal) warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
+  // Possessions the Wealth allowance cannot pay for keep the Gear step open, like a Wealth overspend.
+  const unfundedPossessions = sys.wealth.possessions.budget.unfunded ?? 0;
+  if (unfundedPossessions > 0)
+    todo.push({
+      order: 60,
+      always: true,
+      error: true,
+      over: unfundedPossessions,
+      tab: "gear",
+      field: `item:${sys.wealth.possessions.budget.assignments.find(row => row.unfunded)?.id}:system.possessionSource`,
+      text: loc`Possessions cannot fund ${sys.wealth.possessions.budget.assignments
+        .filter(row => row.unfunded)
+        .map(row => `${row.name} (Caliber ${["I", "II", "III", "IV", "V"][row.caliber - 1]})`)
+        .join(", ")}; review each item’s Caliber and source, or remove it.`
+    });
+  const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
+  for (const item of unclassified) {
+    const text = loc`${item.name}: choose its Possession, mission pick or purchase source before play.`;
+    warnings.push(text);
+    todo.push({
+      order: 61,
+      always: true,
+      error: true,
+      tab: "gear",
+      field: `item:${item.id}:system.possessionSource`,
+      text
+    });
+  }
+  const approvalPending = items.filter(
+    item => gearSourceKind(item) === "possession" && !item.system.possessionApproved
+  );
+  if (approvalPending.length)
+    todo.push({
+      order: 62,
+      always: true,
+      tab: "gear",
+      field: "gearApproval",
+      text:
+        approvalPending.length === 1
+          ? loc`1 Possession awaits GC approval.`
+          : loc`${approvalPending.length} Possessions await GC approval.`
+    });
+  if (allocated > wealthTotal) {
+    warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
+    // An overspend is a step to put right, not only a warning in a closed panel.
+    todo.push({
+      order: 60,
+      always: true,
+      error: true,
+      over: allocated - wealthTotal,
+      tab: "gear",
+      text: loc`Wealth overspent by ${allocated - wealthTotal}: lower Lifestyle, Possessions or Spending Cash.`
+    });
+  }
   if (allocated < wealthTotal)
     todo.push({ order: 60, tab: "gear", text: loc`${plural(wealthTotal - allocated, "wealth point")} to allocate.` });
 
   const picks = {};
-  for (const g of GEAR) picks[g] = { available: gearBase[g] + B.get(`gear.${g}`) + (misc[`gear${g}`] ?? 0), spent: 0 };
-  picks.CHA = { available: Math.max(0, abil.cha.mod), spent: 0 };
+  for (const g of GEAR)
+    picks[g] = {
+      classGranted: Math.max(0, gearBase[g] ?? 0),
+      available:
+        sys.companionOf?.feat === PERSONAL_LIEUTENANT ? 0 : gearBase[g] + B.get(`gear.${g}`) + (misc[`gear${g}`] ?? 0),
+      spent: 0
+    };
+  picks.CHA = { available: sys.companionOf?.feat === PERSONAL_LIEUTENANT ? 0 : Math.max(0, abil.cha.mod), spent: 0 };
   for (const i of items) {
     const p = i.system?.pick;
-    if (p && picks[p] && i.type !== "class" && !managedAcquisition(sys, i)) picks[p].spent += i.system?.pickCount ?? 1;
+    if (!(p && picks[p] && i.type !== "class" && !managedAcquisition(sys, i))) continue;
+    const count = i.system?.pickCount ?? 1;
+    picks[p].spent += count;
+  }
+  const missionReserves = currentReserves(sys);
+  // Shoe String Budget (p.408): a pick that falls below Caliber I is lost, so a Caliber I mission's picks buy nothing.
+  if (
+    missionReserves &&
+    Number.isSafeInteger(missionReserves.caliber) &&
+    missionReserves.caliber >= 1 &&
+    missionReserves.caliber <= 5 &&
+    campaignPickCaliber(missionReserves.caliber, sys.campaignEffects).lost
+  ) {
+    for (const key of Object.keys(picks)) picks[key].available = 0;
+    warnings.push(
+      loc`Shoe String Budget: this mission's gear picks fall below Caliber I, so they are lost and buy no gear (p.408).`
+    );
   }
   const reservedAllocations = reserveAllocations(sys);
   for (const key of Object.keys(picks)) picks[key].spent += reservedAllocations[key] ?? 0;
   for (const [g, v] of Object.entries(picks)) {
     v.remaining = v.available - v.spent;
-    if (v.remaining < 0) warnings.push(loc`Mission gear: ${-v.remaining} ${g} pick(s) over the limit.`);
+    if (v.remaining < 0) {
+      const text = loc`Mission gear: ${-v.remaining} ${g} ${countNoun(-v.remaining, loc`pick`, loc`picks`)} over the limit.`;
+      warnings.push(text);
+      todo.push({ order: 61, tab: "gear", error: true, over: -v.remaining, always: true, text });
+    }
   }
   sys.gearPicks = picks;
+  // An agent who owns no weapon and no armor is not ready to play, though gear is never forced on anyone.
+  if (sys.level > 0 && !sys.companionOf?.feat && !items.some(i => i.type === "weapon" || i.type === "armor"))
+    todo.push({
+      order: 61,
+      tab: "gear",
+      browse: { type: "weapon", originType: "" },
+      text: loc`No weapon or armor yet: browse weapons, or ask your GC what the mission will issue.`
+    });
   sys.armorGrantStatus = armorGrantStatus(sys, items);
   warnings.push(...sys.armorGrantStatus.warnings);
   sys.bigStickStatus = bigStickStatus(sys, items);
@@ -2155,28 +2695,88 @@ function deriveWealthAndGear(state) {
   sys.missionCaliberOptions = missionExceptions.options;
   warnings.push(...missionExceptions.warnings);
   warnings.push(...classGearWarnings(sys, allItems));
-  const penalty = Math.max(0, -abil.cha.mod);
+  // The picks lost come only from those the classes grant, and mission gear may fall to 0 (p.221): a penalty larger
+  // than the class picks takes them all, and the rest is simply forfeit.
+  const classPicks = GEAR.reduce((n, key) => n + Math.max(0, gearBase[key] ?? 0), 0);
+  const penalty = Math.min(Math.max(0, -abil.cha.mod), classPicks);
+  sys.chaPicksOwed = penalty;
   const lost = sys.gearPickLosses ?? {};
-  const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
-  if (lostTotal !== penalty)
-    warnings.push(loc`Charisma requires removing ${penalty} mission gear pick(s); currently ${lostTotal} assigned.`);
+  const lossFor = key =>
+    Number.isSafeInteger(lost[key] ?? 0) ? Math.min(Math.max(0, lost[key] ?? 0), picks[key].classGranted) : 0;
+  const lostTotal = GEAR.reduce((n, key) => n + lossFor(key), 0);
+  if (lostTotal !== penalty) {
+    const text = loc`Charisma ${abil.cha.mod} costs ${penalty} ${countNoun(penalty, loc`mission gear pick`, loc`mission gear picks`)}; ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
+    warnings.push(text);
+    todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
+  }
   for (const key of GEAR) {
-    const value = lost[key] ?? 0;
-    if (value > gearBase[key]) warnings.push(loc`Charisma pick loss: ${key} may only lose class-granted picks.`);
+    const value = lossFor(key),
+      name = gearName(key);
+    if (!Number.isSafeInteger(lost[key] ?? 0) || (lost[key] ?? 0) < 0 || (lost[key] ?? 0) > picks[key].classGranted) {
+      const text = loc`Charisma loss: choose 0 to ${picks[key].classGranted} class-granted ${name} picks.`;
+      warnings.push(text);
+      todo.push({ order: 61, always: true, error: true, tab: "gear", field: `system.gearPickLosses.${key}`, text });
+    }
     picks[key].available = Math.max(0, picks[key].available - value);
     picks[key].remaining = picks[key].available - picks[key].spent;
-    if (picks[key].remaining < 0) warnings.push(loc`After Charisma losses, ${key} gear picks are overspent.`);
+    if (picks[key].remaining < 0)
+      warnings.push(loc`After the Charisma loss, more ${name} picks are spent than remain. Return one ${name} item.`);
   }
+  if (
+    sys.campaignEffects.gearCaliberShift ||
+    items.some(i => i.system?.campaignBonusOf && !i.system.possessionSource)
+  ) {
+    sys.campaignMissionBonusPicks = campaignMissionBonusPicks(sys, items);
+    warnings.push(...sys.campaignMissionBonusPicks.warnings);
+  } else delete sys.campaignMissionBonusPicks;
+  // Negative standing (p.440): a burned agent keeps only personal Possessions, so no mission gear may be held.
+  sys.standingStatus = standingStatus(sys);
+  if (sys.standingStatus.burned) {
+    const held = items.filter(
+      i => ["weapon", "armor", "gear"].includes(i.type) && i.system?.pick && !i.system.possessionSource
+    ).length;
+    warnings.push(
+      sys.standingStatus.liquidation
+        ? loc`Targeted for liquidation (p.440): no mission gear, Requests or Gear checks, only personal Possessions.`
+        : loc`Burned (p.440): no mission gear, Requests or Gear checks, only personal Possessions, until standing is back above 0.`
+    );
+    if (held)
+      warnings.push(
+        loc`Burned: ${held} ${countNoun(held, loc`mission gear pick`, loc`mission gear picks`)} ${held === 1 ? loc`is` : loc`are`} still on this sheet (p.440).`
+      );
+  }
+  // Gear Restrictions (Table 7.8, p.437): the mission's lost picks, in the categories chosen at Intel, and any list of
+  // allowed weapons or Mechanisms the GC keeps with the mission.
+  const restriction = gearRestrictionsInForce(),
+    restrictionLosses = sys.gearRestrictionLosses ?? {};
+  warnings.push(...applyGearRestrictions(picks, restrictionLosses, items, restriction));
+  sys.gearRestriction = {
+    picks: restriction?.picks ?? 0,
+    chooser: restriction?.chooser ?? "player",
+    lists: restriction?.lists ?? [],
+    // Shown while picks are lost, or while an earlier mission's losses are left to clear.
+    show: (restriction?.picks ?? 0) > 0 || Object.values(restrictionLosses).some(value => Number(value) > 0)
+  };
   sys.ammunitionConfigurations = {};
   for (const item of items.filter(i => i.type === "weapon")) {
     const configuration = ammunitionConfiguration(item.system);
     if (item.id) sys.ammunitionConfigurations[item.id] = configuration;
     if (configuration.applicable && (configuration.requiresChoice || configuration.needsReview))
-      todo.push({ order: 43, always: true, tab: "gear", text: `${item.name}: ${configuration.reason}` });
+      todo.push({
+        order: 43,
+        always: true,
+        tab: "gear",
+        field: `item:${item.id}:system.ammoCodeChoice`,
+        text: `${item.name}: ${configuration.reason}`
+      });
   }
   sys.reserveCapacity = Math.max(0, abil.wis.mod) + (hasProcure(sys) && currentReserves(sys)?.procureAtIntel ? 2 : 0);
   const reserveEntries = items.filter(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.reserve);
   const activeReserves = currentReserves(sys);
+  const validMissionCaliber =
+    Number.isSafeInteger(activeReserves?.caliber) && activeReserves.caliber >= 1 && activeReserves.caliber <= 5;
+  if (activeReserves && !validMissionCaliber)
+    warnings.push(loc`Review the recorded mission Caliber before choosing gear.`);
   for (const item of items.filter(i => i.system?.reserveAcquisition && !managedAcquisition(sys, i)))
     warnings.push(
       loc`${item.name}: its reserve-acquisition reference does not match a successful claimed transaction.`
@@ -2196,11 +2796,30 @@ function deriveWealthAndGear(state) {
   if (sys.reserveUsed > sys.reserveCapacity)
     warnings.push(loc`Reserve picks/items: ${sys.reserveUsed} exceeds Wisdom's maximum ${sys.reserveCapacity}.`);
   const charismaCategories = sys.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
-  for (const item of items.filter(item => ["weapon", "armor", "gear"].includes(item.type) && item.system.pick)) {
-    const category = equipmentCategory(item),
-      pick = item.system.pick;
-    if (activeReserves && !managedAcquisition(sys, item) && item.system.caliber > activeReserves.caliber) {
+  for (const item of items.filter(
+    item => ["weapon", "armor", "gear", "vehicle"].includes(item.type) && item.system.pick
+  )) {
+    const category = pickCategory(item),
+      pick = item.system.pick,
+      // Historical (p.407): an item newer than the campaign year is a gadget one Caliber higher, never past V.
+      era = historicalCaliber(item.system),
+      caliber = era.caliber ?? 6;
+    if (!era.available && !managedAcquisition(sys, item))
+      warnings.push(
+        loc`${item.name}: not yet introduced in the campaign year, and a gadget of it would pass Caliber V, so it cannot be had under Historical (p.407).`
+      );
+    // The allowance is the reserves' Caliber, or before reserves are allocated the running mission's (p.398).
+    const allowance = activeReserves?.caliber ?? (Number.isSafeInteger(sys.missionCaliber) ? sys.missionCaliber : null);
+    if (
+      Number.isSafeInteger(allowance) &&
+      allowance >= 1 &&
+      allowance <= 5 &&
+      era.available &&
+      !managedAcquisition(sys, item) &&
+      caliber > campaignPickCaliber(allowance, sys.campaignEffects).caliber
+    ) {
       const exception =
+        !!activeReserves &&
         bigStickMatches(sys, item) &&
         sys.bigStickMissionPick.missionCaliber === activeReserves.caliber &&
         sys.bigStickStatus.active &&
@@ -2214,10 +2833,12 @@ function deriveWealthAndGear(state) {
         !item.system.common &&
         !item.system.ammunitionOnly &&
         !item.system.reserve &&
-        item.system.caliber <= activeReserves.caliber + 1;
+        caliber <= campaignPickCaliber(Math.min(5, activeReserves.caliber + 1), sys.campaignEffects).caliber;
       if (!exception && !missionCaliberMatches(sys, item))
         warnings.push(
-          loc`${item.name}: Caliber exceeds this mission’s recorded allowance; select a valid Big Stick exception or review another source-specific grant.`
+          era.gadget
+            ? loc`${item.name}: not yet introduced in the campaign year, so it is a Caliber ${["I", "II", "III", "IV", "V"][caliber - 1]} gadget (Historical, p.407), above this mission’s allowance.`
+            : loc`${item.name}: Caliber exceeds this mission’s recorded allowance; select a valid Big Stick exception or review another source-specific grant.`
         );
     }
 
@@ -2240,7 +2861,11 @@ function deriveWealthAndGear(state) {
         loc`${item.name}: this category is not permitted for ${sys.affiliationType ?? "faction"} Charisma picks.`
       );
     else if (pick !== "CHA" && pick !== category)
-      warnings.push(loc`${item.name}: a ${pick} pick cannot buy ${category} gear.`);
+      warnings.push(
+        era.gadget
+          ? loc`${item.name}: not yet introduced in the campaign year, so it is paid for with a Gadget pick (Historical, p.407).`
+          : loc`${item.name}: a ${pick} pick cannot buy ${category} gear.`
+      );
   }
 
   for (const item of items.filter(i => i.type === "gear" && i.system.kitGrade && i.system.kitNonPortable)) {
@@ -2255,15 +2880,24 @@ function deriveWealthAndGear(state) {
       warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its recorded location.`);
   }
   sys.commonItems = { count: sys.abilities.wis.value, perMission: Math.max(1, Math.ceil(sys.abilities.wis.value / 3)) };
+  // Common Items use their own allowance; quantity includes printed multi-item bundles (pp.213, 217).
+  sys.commonItems.used = items
+    .filter(i => i.type === "gear" && i.system.common && !i.system.reserve && !i.system.reserveAcquisition)
+    .reduce(
+      (n, i) =>
+        n + Math.ceil(Math.max(0, Number(i.system.quantity ?? 1)) / Math.max(1, Number(i.system.bundleSize ?? 1))),
+      0
+    );
+  sys.commonItems.remaining = sys.commonItems.count - sys.commonItems.used;
 }
 
 /** Step 13: experience. */
 function deriveExperience(state) {
   const { sys, T, warnings, level } = state;
-  sys.xpNext = level < 20 ? (T.levels[level + 1]?.xp ?? null) : null;
+  sys.xpNext = level < 20 ? campaignXP(T.levels[level + 1]?.xp ?? null, sys.campaignEffects) : null;
   // Career levels follow XP thresholds (Table 1.3, p.27). A first-level character may start below its threshold,
   // so only later levels are checked; this is a reminder, as the GC may grant levels directly.
-  const xpForLevel = T.levels[level]?.xp;
+  const xpForLevel = campaignXP(T.levels[level]?.xp, sys.campaignEffects);
   if (level > 1 && Number.isFinite(xpForLevel) && (Number(sys.xp) || 0) < xpForLevel)
     warnings.push(loc`Career Level ${level} needs ${xpForLevel} XP; this character has ${Number(sys.xp) || 0}.`);
 
@@ -2271,13 +2905,12 @@ function deriveExperience(state) {
   sys.burrowCapabilities = burrowCapabilities(sys);
   sys.assistantGroupStatuses = (sys.assistantGroups ?? []).map(group => assistantGroupStatus(sys, group));
   sys.recoveryRates = level <= 20 ? recoveryRatePlan(sys) : null;
-  if (level > 20) warnings.push(loc`Review Career Level: recovery rates require a RAW level of 20 or lower.`);
+  if (level > 20) warnings.push(loc`Review Career Level: recovery rates require a printed level of 20 or lower.`);
 }
 
 /** Step 14: core abilities. */
 function deriveCoreAbilities(state) {
-  const { sys, warnings, classAtLevel, coreItems } = state;
-  const firstExpertIdx = classAtLevel.findIndex(c => c?.system.expert);
+  const { sys, warnings, coreItems } = state;
   sys.coreAbilities = coreItems.map(c => ({ className: c.name, ...c.system.coreAbility }));
 
   const eagle = eagleEyeState(sys);
@@ -2303,21 +2936,28 @@ function settlePrerequisites(state) {
     classLevels,
     skillRanks,
     featItems,
-    featNames,
-    activeFeatTrees,
     rd
   } = state;
-  const ctx = prerequisiteContext(sys, featNames, activeFeatTrees, skillRanks);
   const permanentSystem = featItems.some(f => f.system.featKind === "temporary")
     ? computeAgent(
         Object.assign(sys.toObject?.() ?? structuredClone(sys), {
           usagePeriods: sys.usagePeriods,
+          actorUuid: sys.actorUuid,
+          sessionDiceReset: sys.sessionDiceReset,
+          crossroadsSessionReviews: sys.crossroadsSessionReviews,
           worldTime: sys.worldTime,
           mentalLeapCombats: sys.mentalLeapCombats,
           conditionContext: sys.conditionContext
         }),
         items.filter(item => item.type !== "feat" || item.system.featKind !== "temporary"),
-        cfg
+        cfg,
+        {
+          campaignEffects: sys.campaignEffects,
+          featPurchases: sys.featPurchases,
+          creationAttributes: sys.creationAttributes,
+          creationPolicy: sys.creationPolicy,
+          modularTrade: sys.modularTrade
+        }
       )
     : sys;
   const permanentSkillRanks = Object.fromEntries(
@@ -2336,8 +2976,8 @@ function settlePrerequisites(state) {
     const trees = {};
     for (const other of [...usable, ...sys.virtualFeats.map(other => ({ system: other }))])
       trees[other.system.tree] = (trees[other.system.tree] ?? 0) + 1;
-    const acquisition = featAcquisition(f, sys.featAcquisitionSources, items),
-      historical = historicalFeatEligibility(f.system),
+    const acquisition = featAcquisition(f, sys.featAcquisitionSources, items, { campaignEffects: sys.campaignEffects }),
+      historical = historicalFeatEligibility(f.system, { currentLevel: level }),
       exempt = f.system.granted && f.system.featKind !== "temporary";
     const context = {
       ...prerequisiteContext(
@@ -2348,7 +2988,7 @@ function settlePrerequisites(state) {
         { featTree: f.system.tree, featChoices: usable }
       ),
       prerequisiteLevel: acquisition.effectiveLevel,
-      acquisitionLevel: f.system.acquiredAtLevel || 1,
+      acquisitionLevel: featAcquisitionLevel(f.system),
       manualConfirmed: f.system.manualPrerequisitesConfirmed
     };
     let res = !legalFeatIds.has(f.id)
@@ -2367,25 +3007,42 @@ function settlePrerequisites(state) {
         res = { ok: false, unmet: [error.message] };
       }
     sys.featStatus[f.id] = res;
-    if (!res.ok && !exempt) warnings.push(loc`${f.name}: prerequisites not met (${res.unmet.join("; ")}).`);
+    if (!res.ok && !exempt) {
+      const text = loc`${f.name}: prerequisites not met (${res.unmet.join("; ")}).`;
+      warnings.push(text);
+      // A feat on the sheet that the character does not qualify for keeps the Feats step open.
+      todo.push({ order: 42, tab: "feats", error: true, text });
+    }
   }
   const classQualificationSystem = featItems.some(f => f.system.featKind === "virtual")
     ? computeAgent(
         Object.assign(sys.toObject?.() ?? structuredClone(sys), {
           usagePeriods: sys.usagePeriods,
+          actorUuid: sys.actorUuid,
+          sessionDiceReset: sys.sessionDiceReset,
+          crossroadsSessionReviews: sys.crossroadsSessionReviews,
           worldTime: sys.worldTime,
           mentalLeapCombats: sys.mentalLeapCombats,
           conditionContext: sys.conditionContext
         }),
         items.filter(item => item.type !== "feat" || !["temporary", "virtual"].includes(item.system.featKind)),
-        cfg
+        cfg,
+        {
+          campaignEffects: sys.campaignEffects,
+          featPurchases: sys.featPurchases,
+          creationAttributes: sys.creationAttributes,
+          creationPolicy: sys.creationPolicy,
+          modularTrade: sys.modularTrade
+        }
       )
     : permanentSystem;
   const classQualificationRanks = Object.fromEntries(
     Object.entries(classQualificationSystem.skillTotals ?? {}).map(([key, skill]) => [key, skill.ranks])
   );
-  // Expert classes: must qualify when first taken.
-  for (const [cid, lvl] of Object.entries(classLevels)) {
+  // Keep entry evidence separate from present qualification: later losses suspend abilities, not owned progression.
+  const expertStatuses = {},
+    inactiveExpertClasses = [];
+  for (const cid of Object.keys(classLevels)) {
     const ci = classById.get(cid);
     if (!ci?.system.expert || !ci.system.requirements) continue;
     const firstEntry = progression.find(e => e.classId === cid);
@@ -2402,12 +3059,20 @@ function settlePrerequisites(state) {
       permanentTrees,
       classQualificationRanks
     );
-    const res = firstEntry?.expertEntry ?? checkPrerequisites(ci.system.requirements, classContext);
-    if (!res.ok)
+    const status = expertClassQualification(ci.system, firstEntry, classContext, {
+      entryCareer: progression.findIndex(entry => entry.classId === cid) + 1
+    });
+    expertStatuses[cid] = status;
+    if (!status.active) inactiveExpertClasses.push(cid);
+    const res = status.entry?.ok === false ? status.entry : status.current;
+    if (!status.active)
       warnings.push(
-        loc`${ci.name}: expert class requirements not met at ${firstEntry?.expertEntry ? "entry" : loc`current level (entry unknown)`} (${res.unmet.join("; ")}).`
+        loc`${ci.name}: expert-class abilities are inactive (${status.earlyEntry ? loc`entered before Career Level 5` : status.malformedEntry ? loc`entry history needs review` : res.unmet.join("; ")}). Owned class levels, base totals, skills and acquired feats are retained.`
       );
+    if (status.entryNeedsReview)
+      warnings.push(loc`${ci.name}: original expert-class entry is unknown; the GC must review its history.`);
   }
+  sys.expertClassStatus = expertStatuses;
 
   // Re-evaluate to a fixed point, since enabling a qualified feat can unlock
   // other feats. Failed feats stay owned (and consume slots), but are inactive.
@@ -2422,10 +3087,21 @@ function settlePrerequisites(state) {
       .map(f => f.id)
   );
   const stable = eligible.size === activeFeatIds.size && [...eligible].every(id => activeFeatIds.has(id));
-  if (!stable && (options.pass ?? 0) < featItems.length + 2) {
-    return computeAgent(sys, allItems, cfg, { activeFeatIds: eligible, pass: (options.pass ?? 0) + 1 });
+  const previousInactive = new Set(options.inactiveExpertClasses ?? []);
+  const classStable =
+    inactiveExpertClasses.length === previousInactive.size &&
+    inactiveExpertClasses.every(id => previousInactive.has(id));
+  if ((!stable || !classStable) && (options.pass ?? 0) < featItems.length + Object.keys(classLevels).length + 4) {
+    return computeAgent(sys, allItems, cfg, {
+      ...options,
+      activeFeatIds: eligible,
+      inactiveExpertClasses,
+      pass: (options.pass ?? 0) + 1
+    });
   }
   if (!stable) warnings.push(loc`Feat prerequisites did not converge; verify cyclic dependencies.`);
+  if (!classStable)
+    warnings.push(loc`Expert-class qualification did not converge; review dependent abilities and prerequisites.`);
   warnings.push(...sys.weaponSpecialist.warnings);
   for (const text of sys.weaponSpecialist.pending) todo.push({ order: 21, tab: "classes", text });
   sys.skillFeatRules = skillFeatRules(sys, items, cfg);
@@ -2433,7 +3109,7 @@ function settlePrerequisites(state) {
   sys.rollDataExtras = rd;
   sys.warnings = warnings;
   // Before the first class level only the opening steps are worth listing.
-  sys.todo = (level ? todo : todo.filter(t => t.always)).sort((a, b) => a.order - b.order);
+  sys.todo = (level || isCareerZeroCreation(sys) ? todo : todo.filter(t => t.always)).sort((a, b) => a.order - b.order);
   return sys;
 }
 
@@ -2455,7 +3131,9 @@ export function prerequisiteContext(
       bab: (sys.base?.bab ?? 0) + (featTree === "rangedCombat" ? sniperMagicTouchBonus(sys) : 0) + mark,
       defense: sys.base?.defense ?? 0
     },
-    abilities: Object.fromEntries(ABILITIES.map(k => [k, sys.abilities[k].value])),
+    // Attribute damage (fatigue, a critical) lowers the score for rolls, not the build: a feat taken legally does not
+    // turn into a setup error while the damage lasts.
+    abilities: Object.fromEntries(ABILITIES.map(k => [k, sys.abilities[k].undamagedValue ?? sys.abilities[k].value])),
     skills: skillRanks,
     featTrees,
     hasFeat: n => featNames.has(norm(n)),

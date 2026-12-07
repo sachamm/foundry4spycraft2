@@ -56,7 +56,7 @@ export function sideStanceDamageSource(actor, attack, item, { targetUuid } = {})
     item?.uuid !== c.weaponUuid
   )
     throw Error(
-      loc`Choose a resolved successful Standard Attack with this exact weapon and its recorded Side Stance die.`
+      loc`Side Stance damage needs a ranged Standard Attack with this weapon that hit and recorded its Side Stance die. Roll that attack from the weapon first.`
     );
   const owned = actor.items?.get?.(item.id) ?? values(actor.items).find(i => i.id === item.id);
   if (
@@ -66,7 +66,7 @@ export function sideStanceDamageSource(actor, attack, item, { targetUuid } = {})
     owned.system.proficiency !== c.weaponProficiency ||
     item.system.proficiency !== c.weaponProficiency
   )
-    throw Error(loc`Use the actual owned weapon and operating proficiency of the recorded Side Stance attack.`);
+    throw Error(loc`Use the owned weapon and operating proficiency of the recorded Side Stance attack.`);
   const actualTarget =
     c.attackContext.targetActorUuid ||
     c.attackContext.characterTarget?.actorUuid ||
@@ -74,7 +74,7 @@ export function sideStanceDamageSource(actor, attack, item, { targetUuid } = {})
     c.finalAttack?.opponentUuid ||
     c.finalAttack?.targetUuid;
   if (actualTarget !== p.targetUuid || (targetUuid && targetUuid !== p.targetUuid))
-    throw Error(loc`Use the recorded Side Stance attack’s actual target.`);
+    throw Error(loc`Use the recorded Side Stance attack’s target.`);
   const rootAttackUuid = sideStanceAttackRoot(actor, p, attack);
   return {
     version: 1,
@@ -132,7 +132,7 @@ function originalDamage(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.sideStanceDamage) !== stable(proof)
   )
-    throw Error(loc`Use the actual original damage receipt to replace its Side Stance die.`);
+    throw Error(loc`Use the original damage receipt to replace its Side Stance die.`);
   const use = sideDamageUseRows(actor.system).find(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId
     ),

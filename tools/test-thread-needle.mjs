@@ -6,7 +6,7 @@ import { meleeTrickContent } from "../module/apps/standard-attack-context.mjs";
 import { prep } from "./fixtures/feint.mjs";
 import { eligibleAttackDamageHits } from "../module/apps/attack-damage-benefits.mjs";
 import { rollEvidence } from "../module/rules/outcomes.mjs";
-test("Thread the Needle is an actual staff Standard Attack, no full action or numeric attack/damage/threat bonus", async () => {
+test("Thread the Needle is a staff Standard Attack, no full action or numeric attack/damage/threat bonus", async () => {
   const a = actor(),
     normal = a.weaponAttack(a.items[0], { attackAction: "standard", targetActorUuid: "Actor.target" }),
     m = await attack(a),
@@ -18,7 +18,7 @@ test("Thread the Needle is an actual staff Standard Attack, no full action or nu
   assert.equal(c.attackContext.meleeTrick.damageBonus, 0);
   assert.equal(c.attackContext.meleeTrick.attackBonus, 0);
   assert.equal(a.system.actionDice.value, 0);
-  assert.match(meleeTrickContent(a), /hit holds the actual target/);
+  assert.match(meleeTrickContent(a), /hit holds the target/);
   assert.match(c.baseFlavor, /source-specific Held/);
 });
 test("wrong source/family/readiness, nonstandard/ranged/disarm, manual target and conflicting feat trick reject before RNG", async () => {
@@ -58,15 +58,15 @@ test("wrong source/family/readiness, nonstandard/ranged/disarm, manual target an
   }
 });
 test("Thread-only hit invents no zero-value damage claim; a combined All-out hit supplies only its real damage bonus", async () => {
-  let { a, m } = await hit();
+  let { a } = await hit();
   assert.deepEqual(eligibleAttackDamageHits(a, a.items[0]), []);
-  ({ a, m } = await hit(actor(), { allOutPenalty: 2 }));
+  ({ a } = await hit(actor(), { allOutPenalty: 2 }));
   const hits = eligibleAttackDamageHits(a, a.items[0]);
   assert.equal(hits.length, 1);
   assert.equal(hits[0].proof.bonus, 4);
   assert.equal(hits[0].proof.source, "All-out Attack");
 });
-test("current source/target/profile changes during actual RNG reject publication; original owned unresolved replacement retains earned trick after feat loss", async () => {
+test("current source/target/profile changes during RNG reject publication; original owned unresolved replacement retains earned trick after feat loss", async () => {
   for (const change of [
     a => (a.system.activeFeatNames = []),
     a => {
@@ -89,7 +89,7 @@ test("current source/target/profile changes during actual RNG reject publication
   assert.equal(r.flags.spycraft2.attackContext.meleeTrick.key, "threadNeedle");
   assert.equal(r.flags.spycraft2.rollData.total, c.rollData.total);
 });
-test("finished source requires the exact actual character hit and preserves immutable target/trick evidence", async () => {
+test("finished source requires the exact character hit and preserves immutable target/trick evidence", async () => {
   const { m } = await hit(),
     c = m.flags.spycraft2,
     e = rollEvidence(c);
@@ -103,10 +103,10 @@ test("finished source requires the exact actual character hit and preserves immu
     assert.throws(() => threadNeedleAttackFacts({ ...c, ...patch }), /finished successful/);
   const n = structuredClone(c);
   n.attackContext.meleeTrick.targetUuid = "Actor.other";
-  assert.throws(() => threadNeedleAttackFacts(n), /actual character/);
+  assert.throws(() => threadNeedleAttackFacts(n), /character/);
   assert.notEqual(e, rollEvidence(n));
 });
-test("ending by movement uses resulting separation beyond five feet and actual holder movement, never distance traveled or guessed target movement", () => {
+test("ending by movement uses resulting separation beyond five feet and holder movement, never distance traveled or guessed target movement", () => {
   assert.deepEqual(threadNeedleEndPlan({ reason: "release", confirmed: true }), { reason: "release" });
   assert.equal(
     threadNeedleEndPlan({ reason: "movedBeyond", confirmed: true, holderMovedConfirmed: true, separationFeet: 5.1 })

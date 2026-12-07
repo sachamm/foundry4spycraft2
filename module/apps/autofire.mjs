@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Autofire Mastery, p.180: once per round per opponent, when the character hits an opponent with a ranged attack,
  * each teammate gains +2 to ranged attack checks against that opponent for 1 full round. A resolved ranged hit offers
@@ -47,7 +48,7 @@ rollPipeline.register({
           return ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor }),
             content: foundry.utils.escapeHTML(
-              loc`Autofire Mastery: for 1 full round, ${actor.name}’s teammates gain +2 to ranged attack checks against ${name} (p.180).`
+              loc`Autofire Mastery: for 1 full round, ${characterName(actor)}’s teammates gain +2 to ranged attack checks against ${name} (p.180).`
             ),
             flags: {
               spycraft2: {

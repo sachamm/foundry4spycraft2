@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultNpcProfile } from "../module/rules/npcs.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
+import { creationPolicyRecord } from "../module/rules/creation-policy.mjs";
+import { startingAttributeRecord } from "../module/rules/starting-attributes.mjs";
+import { combatMovementPlan } from "../module/rules/combat-movement.mjs";
 class StubSheet {
   constructor(actor) {
     this.actor = actor;
@@ -34,6 +37,8 @@ globalThis.foundry = {
 globalThis.CONFIG = { SPYCRAFT };
 const { SpycraftNpcSheet } = await import("../module/sheets/actor-sheet.mjs");
 const { NpcData } = await import("../module/data/actor.mjs");
+const { resourceStatus } = await import("../module/rules/limited-uses.mjs");
+const { damageSaveState } = await import("../module/apps/gc/npc-play.mjs");
 const make = () => ({
   npcProfile: { ...defaultNpcProfile(), enabled: true },
   threatLevel: 7,
@@ -46,6 +51,221 @@ const make = () => ({
   saves: { fort: { base: 0 }, ref: { base: 0 }, will: { base: 0 } },
   defense: { bonus: 0 },
   initiative: { bonus: 0 }
+});
+
+test("NPC models retain their own counters and derive feat/quality uses using Threat Level starting dice", () => {
+  const model = Object.assign(new NpcData(), make(), { resourceUses: { quickDraw: { epoch: "combat:1", used: 1 } } });
+  model.npcProfile.qualities = [{ id: "feral", units: 1 }];
+  model.parent = {
+    items: [{ id: "quick", type: "feat", name: "Quick Draw", system: { tree: "basicCombat" } }],
+    flags: {},
+    statuses: new Set()
+  };
+  model.prepareDerivedData();
+  const spec = model.limitedUses.find(row => row.id === "quickDraw");
+  assert.equal(spec.limit, 2);
+  assert.equal(resourceStatus(spec, model.resourceUses, { round: "combat:1" }).remaining, 1);
+  assert.equal(model.actionDice.max, SPYCRAFT.tables.levels[7].actionDice);
+  assert.ok(model.limitedUses.some(row => row.id === "npcFeral"));
+  assert.ok(NpcData.defineSchema().resourceUses);
+  assert.ok(NpcData.defineSchema().manualUseDefinitions);
+});
+
+test("NPC conditions project fatigue scores, Speed, posture and Run from original values for every health model", () => {
+  for (const enabled of [true, false])
+    for (const npcType of ["standard", "special", "animal", "villain"]) {
+      const model = Object.assign(new NpcData(), make(), { npcType });
+      model.npcProfile.enabled = enabled;
+      model.parent = { items: [], flags: {}, statuses: new Set() };
+      model.prepareDerivedData();
+      assert.equal(model.canRun, true);
+      assert.doesNotThrow(() => combatMovementPlan(model, { action: "run", distanceFeet: 120, routeConfirmed: true }));
+      const normalDefense = model.defense.total;
+      for (const [condition, str, dex, speed] of [
+        ["fatigued", 8, 12, 30],
+        ["exhausted", 4, 8, 15]
+      ]) {
+        model.parent.statuses = new Set([condition]);
+        model.prepareDerivedData();
+        assert.equal(model.abilities.str.value, str);
+        assert.equal(model.abilities.dex.value, dex);
+        assert.equal(model.abilities.dex.originalValue, 14);
+        assert.equal(model.speed, speed);
+        assert.equal(model.canRun, false);
+        assert.throws(
+          () => combatMovementPlan(model, { action: "run", distanceFeet: speed, routeConfirmed: true }),
+          /stops this character from running/
+        );
+        assert.equal(model.mentalLeapState.fatigueSaveBonus, 6);
+        const defense = model.defense.total;
+        model.prepareDerivedData();
+        assert.equal(model.defense.total, defense);
+        assert.equal(model.abilities.dex.value, dex);
+      }
+      for (const [condition, speed, standing] of [
+        ["held", 0, false],
+        ["entangled", 15, true],
+        ["blind", 15, true],
+        ["crouched", 15, true],
+        ["prone", 30, false],
+        ["sprawled", 30, false]
+      ]) {
+        model.parent.statuses = new Set([condition]);
+        model.prepareDerivedData();
+        assert.equal(model.speed, speed, condition);
+        assert.equal(model.postureMovement.standardMove, standing, condition);
+        if (!standing || condition === "entangled") assert.equal(model.canRun, false);
+      }
+      model.parent.statuses.clear();
+      model.prepareDerivedData();
+      assert.equal(model.abilities.dex.value, 14);
+      assert.equal(model.defense.total, normalDefense);
+      assert.equal(model.canRun, true);
+    }
+});
+
+test("NPC fatigue honors earned Guts and resolves collapse and combined Speed reductions conservatively", () => {
+  const model = Object.assign(new NpcData(), make());
+  model.parent = { items: [{ type: "feat", name: "Guts", system: {} }], flags: {}, statuses: new Set(["fatigued"]) };
+  model.prepareDerivedData();
+  assert.equal(model.abilities.dex.value, 14);
+  assert.equal(model.canRun, true);
+  model.parent.statuses = new Set(["exhausted", "blind"]);
+  model.prepareDerivedData();
+  assert.equal(model.abilities.dex.value, 8);
+  assert.equal(model.speed, null);
+  assert.equal(model.conditionSpeedReview, true);
+  model.parent.statuses = new Set(["exhausted"]);
+  model.abilities.str.value = 0; // The prepared score corresponds to an original Strength of 6.
+  model.prepareDerivedData();
+  assert.equal(model.abilities.str.originalValue, 6);
+  assert.equal(model.attributeCollapse.immobile, true);
+  assert.equal(model.speed, 0);
+});
+
+test("NPC fatigue preserves native effect-adjusted scores while its editor retains original source values", () => {
+  const model = Object.assign(new NpcData(), make());
+  model._source = { abilities: structuredClone(model.abilities) };
+  model.abilities.dex.value += 2;
+  model.parent = { items: [], flags: {}, statuses: new Set(["fatigued"]) };
+  model.prepareDerivedData();
+  assert.equal(model.abilities.dex.value, 14);
+  assert.equal(model.abilities.dex.originalValue, 14);
+  model.prepareDerivedData();
+  assert.equal(model.abilities.dex.value, 14);
+  model.parent.statuses.clear();
+  model.prepareDerivedData();
+  assert.equal(model.abilities.dex.value, 16);
+  assert.equal(model._source.abilities.dex.value, 14);
+});
+
+test("NPC Defense condition changes preserve saved adjustments and never accumulate on preparation", () => {
+  for (const enabled of [true, false]) {
+    const model = Object.assign(new NpcData(), make(), { defenseExtras: { misc: 2, dodge: 3 } });
+    model.npcProfile.enabled = enabled;
+    model.parent = { items: [], flags: {}, statuses: new Set() };
+    model.prepareDerivedData();
+    const normal = model.defense.total;
+    model.parent.statuses.add("held");
+    model.prepareDerivedData();
+    assert.equal(model.defense.total, normal - 5);
+    assert.equal(model.vulnerable, true);
+    model.prepareDerivedData();
+    assert.equal(model.defense.total, normal - 5);
+    assert.deepEqual(model.defenseExtras, { misc: 2, dodge: 3 });
+    model.parent.statuses.clear();
+    model.prepareDerivedData();
+    assert.equal(model.defense.total, normal);
+  }
+});
+
+test("standard and animal NPC feat health changes reach the Damage save without altering stored bonuses", () => {
+  for (const enabled of [true, false]) {
+    for (const npcType of ["standard", "animal"]) {
+      const model = Object.assign(new NpcData(), make(), { npcType, manualDamageSave: 8, damageSaveAdjust: 0 });
+      model.npcProfile.enabled = enabled;
+      const feat = {
+        type: "feat",
+        name: "Health fixture",
+        system: {
+          bonuses: [
+            { target: "vitality", value: "5" },
+            { target: "wounds", value: "-1" }
+          ]
+        }
+      };
+      model.parent = { items: [feat], flags: {} };
+      model.prepareDerivedData();
+      const base = model.damageSave;
+      assert.equal(model.featEffects.damageSaveHealth.applied, 1);
+      assert.equal(damageSaveState({ system: model }).bonus, base + 1);
+      model.prepareDerivedData();
+      assert.equal(damageSaveState({ system: model }).bonus, base + 1, "preparation does not accumulate the bonus");
+      assert.equal(model.damageSaveAdjust, 0);
+      model.parent.items = [];
+      model.prepareDerivedData();
+      assert.equal(damageSaveState({ system: model }).bonus, base, "removing the source removes its bonus");
+    }
+  }
+});
+
+test("legacy manual adjustments require review before feat health bonuses are added twice", () => {
+  const model = Object.assign(new NpcData(), make(), { damageSaveAdjust: 2 });
+  model.parent = {
+    items: [{ type: "feat", name: "Health fixture", system: { bonuses: [{ target: "vitality", value: "5" }] } }],
+    flags: {}
+  };
+  model.prepareDerivedData();
+  const base = model.damageSave;
+  assert.equal(model.featEffects.damageSaveHealth.needsReview, true);
+  assert.ok(model.warnings.some(s => s.includes("manual Damage save")));
+  assert.equal(damageSaveState({ system: model }).bonus, base + 2);
+  model.damageSaveHealthMode = "automatic";
+  model.prepareDerivedData();
+  assert.equal(damageSaveState({ system: model }).bonus, base + 4);
+  assert.equal(model.featEffects.damageSaveHealth.needsReview, false);
+  model.damageSaveHealthMode = "manual";
+  model.prepareDerivedData();
+  assert.equal(damageSaveState({ system: model }).bonus, base + 2);
+  model.npcType = "special";
+  model.prepareDerivedData();
+  assert.equal(model.featEffects.damageSaveHealth, undefined);
+  assert.equal(model.featEffects.healthApplied, true);
+});
+
+test("both graded and manual NPCs retain their recorded creation cap across seasons and require unknown history review", () => {
+  globalThis.game = { settings: { get: (_id, key) => (key === "campaign" ? { qualities: ["small-screen"] } : {}) } };
+  try {
+    for (const enabled of [false, true]) {
+      const model = Object.assign(new NpcData(), make());
+      model.npcProfile.enabled = enabled;
+      model.parent = { items: [], flags: {} };
+      model.prepareDerivedData();
+      assert.equal(model.creationPolicyStatus.needsReview, true);
+      assert.equal(model.startingAttributeReview.needsReview, true);
+      const creationPolicy = creationPolicyRecord(
+        { creationPointBuy: 32, startingAttributeCap: 18 },
+        { role: "standard", confirmed: true, note: "Original season checked" }
+      );
+      const creationAttributes = startingAttributeRecord(model, [], {
+        cap: 18,
+        confirmed: true,
+        note: "Original NPC record checked",
+        scores: Object.fromEntries(Object.entries(model.abilities).map(([k, a]) => [k, a.value]))
+      });
+      model.parent.flags.spycraft2 = { creationPolicy, creationAttributes };
+      game.settings = { get: () => ({}) };
+      model.abilities.str.value = 22;
+      model.prepareDerivedData();
+      assert.equal(model.campaignEffects.startingAttributeCap, 18);
+      assert.equal(model.startingAttributeReview.needsReview, false);
+      assert.deepEqual(model.startingAttributeReview.violations, []);
+      assert.equal(model.abilities.str.value, 22);
+      game.settings = { get: (_id, key) => (key === "campaign" ? { qualities: ["small-screen"] } : {}) };
+    }
+  } finally {
+    delete globalThis.game;
+  }
 });
 test("NPC sheet persists skills, quality parameters and equipment arrays without mutating source", () => {
   const sys = make();
@@ -168,4 +388,26 @@ test("graded NPC and legacy manual combat values apply Shaken save/initiative/at
       assert.equal(model.npcBuild?.xp, before.xp);
     }
   }
+});
+test("a feat's vitality and wounds move a standard NPC's Damage save instead (p.452)", () => {
+  const model = Object.assign(new NpcData(), make());
+  model.npcProfile.grades = { ...model.npcProfile.grades, health: 5 };
+  const items = [
+    {
+      type: "feat",
+      name: "Tough feat",
+      system: {
+        ranks: 1,
+        bonuses: [
+          { target: "vitality", value: "5" },
+          { target: "wounds", value: "1" }
+        ]
+      }
+    }
+  ];
+  Object.defineProperty(model, "parent", { value: { items }, configurable: true });
+  model.prepareDerivedData();
+  assert.equal(damageSaveState({ system: model }).bonus, 11, "+2 for 5 vitality and +1 for 1 wound on the table's +8");
+  assert.equal(model.featEffects.damageSaveHealth.applied, 3);
+  assert.equal(model.vitality.max, 0);
 });

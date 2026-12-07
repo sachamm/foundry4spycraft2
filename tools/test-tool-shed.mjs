@@ -59,7 +59,7 @@ test("all sixteen Grade III kits retain their source specifications, fixed locat
     assert.deepEqual(kit, before);
   }
 });
-test("Tool Shed requires an active selection, each one-hour action, actual home declaration, a canonical kit grade and unique receipt", () => {
+test("Tool Shed requires an active selection, each one-hour action, home declaration, a canonical kit grade and unique receipt", () => {
   for (let n = 0; n <= 10; n++) assert.equal(toolShedSource(source(n))?.limit ?? 0, n);
   for (const patch of [
     { atHome: false },
@@ -220,7 +220,7 @@ function actor() {
   ledgerHook = null;
   return new SpycraftActor();
 }
-test("actual grants use one mission allowance each, cost no dice or reserves, and retain their spent history after deletion", async () => {
+test("grants use one mission allowance each, cost no dice or reserves, and retain their spent history after deletion", async () => {
   const a = actor(),
     kit = await a.useToolShed(input);
   assert.equal(kit.system.kitGrade, 3);
@@ -318,7 +318,7 @@ test("expired kit warnings survive the feat prerequisite convergence passes", ()
 });
 test("skill posting re-fetches the owned kit after RNG and rejects deletion before the receipt is posted", async () => {
   const a = actor(),
-    { s, item } = grant(
+    { item } = grant(
       a.system,
       third.find(k => k.system.kitType === "Authentication Kit")
     );

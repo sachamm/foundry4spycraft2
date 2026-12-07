@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * What the player whose agent is attacked can do from the attack's own chat cards.
  *
@@ -6,29 +7,118 @@
  * die while the attack is open, and take the damage once it has been rolled. Each button opens the same step the
  * agent's sheet offers; nothing is settled here.
  */
-import { checkIncomingDefense } from "./incoming-defense.mjs";
+import { noteAnnouncedCard, noteDefenseChecked } from "./keybindings.mjs";
+import { refuse } from "../error-notices.mjs";
+import { announce } from "../announcements.mjs";
+import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
+import { coverFireResponseControls } from "./combat-actions.mjs";
+import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
 import {
   applyDamage,
+  closedDamageTarget,
   damageCardTarget,
   ouchInjuryControls,
   quickApplyInput,
   targetLabel
 } from "./damage-application.mjs";
+export { closedDamageTarget };
 import { loc } from "../i18n.mjs";
-import { appliedDamageEntries } from "../rules/damage-application.mjs";
+import { numberedName } from "./token-labels.mjs";
+import { tokenName } from "./damage-application.mjs";
+import { coverBetween, adjacentBetween } from "./map.mjs";
+import { askGC, gcAvailable } from "./gc-relay.mjs";
+import { appliedDamageEntries, applyDamageLabel, attackResolutionNote } from "../rules/damage-application.mjs";
+import { rollEvidence } from "../rules/outcomes.mjs";
 
 /** Whether a player who owns this agent is connected: the GC then leaves the response to that player. */
 const playerPresent = actor =>
   [...(globalThis.game?.users ?? [])].some(
     user => user.active && !user.isGM && actor.testUserPermission?.(user, "OWNER")
   );
+const defenseChecks = new Map();
+function oneDefenseCheck(message, work) {
+  const key = message.uuid ?? message.id;
+  if (defenseChecks.has(key)) return defenseChecks.get(key);
+  const pending = Promise.resolve()
+    .then(work)
+    .then(result => {
+      // Checked here, whether or not it could reach the card yet (no GC online): the key leaves it.
+      // Only a dialog closed without checking (null) leaves it for the key; a check that could not be sent still was.
+      if (result !== null && result !== undefined) noteDefenseChecked(message.id);
+      return result;
+    })
+    .finally(() => defenseChecks.delete(key));
+  defenseChecks.set(key, pending);
+  return pending;
+}
+
+/**
+ * Put the Defense a target's player worked out on the attack card, where the attacker's Resolve button uses it. A
+ * player cannot change a card someone else posted, so the GC's client writes it.
+ */
+export async function reportIncomingDefense(
+  message,
+  target,
+  plan,
+  { evidence = rollEvidence(message.flags?.spycraft2) } = {}
+) {
+  if (!plan || !Number.isSafeInteger(plan.total)) return plan;
+  const value = {
+    evidence,
+    targetUuid: target.uuid,
+    total: plan.total,
+    cover: Number.isSafeInteger(plan.cover?.grade) ? plan.cover.grade : 0,
+    // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
+    ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {})
+  };
+  // The result window already says where the Defense went, or that with no GC it must be told; a toast is only for
+  // a request that failed some other way.
+  if (!globalThis.game?.user?.isGM && !gcAvailable()) {
+    plan.cardStatus = loc`Not sent: no GC is connected. Tell the GC: Defense ${plan.total}.`;
+    const text = loc`${characterName(target)}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
+    announce(text);
+    await globalThis.ChatMessage?.create?.({
+      speaker: globalThis.ChatMessage.getSpeaker({ actor: target }),
+      content: `<p>${foundry.utils.escapeHTML(text)}</p>`,
+      flags: { spycraft2: { actorUuid: target.uuid, defenseReport: { total: plan.total, attackUuid: message.uuid } } }
+    });
+    return plan;
+  }
+  // The result window's delivery line says what came of the request, once the window has drawn if it has not yet.
+  try {
+    await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
+    showDelivery(plan.deliveryId, loc`Sent: the attack card has Defense ${plan.total} for the attacker to resolve.`);
+    plan.cardStatus = loc`Defense ${plan.total} sent to this card.`;
+  } catch (error) {
+    plan.cardStatus = loc`Not sent (${error.message}). Tell the GC: Defense ${plan.total}.`;
+    plan.cardStatusBad = true;
+    if (!plan.deliveryId)
+      globalThis.ui?.notifications?.warn(
+        loc`Tell the GC: ${characterName(target)}'s Defense is ${plan.total} (${error.message})`
+      );
+    else
+      showDelivery(
+        plan.deliveryId,
+        loc`Not sent (${error.message}). Tell the GC: ${characterName(target)}'s Defense is ${plan.total}.`,
+        true
+      );
+  }
+  return plan;
+}
 
 /** What an attack card already records about the attack, to start the target's Defense check from. */
 export function incomingFacts(check = {}) {
   const context = check.attackContext ?? {};
   const distance = Number(context.distanceFeet);
   return {
+    ...(check.weaponProficiency ? { weaponProficiency: check.weaponProficiency } : {}),
+    ...(context.damageType ? { damageType: context.damageType } : {}),
     ranged: context.ranged === true,
+    ...(typeof context.targetDefense?.flatFooted === "boolean"
+      ? { flatFootedAtAttack: context.targetDefense.flatFooted, flatFooted: context.targetDefense.flatFooted }
+      : {}),
+    ...(context.laser === true ? { laser: true } : {}),
+    ...(check.weaponProficiency ? { attackerProficiency: String(check.weaponProficiency) } : {}),
     adjacent: context.reachAdjacent === true,
     distanceFeet: context.distanceFeet !== null && Number.isFinite(distance) && distance >= 0 ? distance : null
   };
@@ -46,20 +136,96 @@ function respondent(uuid, check, user) {
  * @returns {{id: string, label: string, run: Function, emphasis?: string}[]}
  */
 export function targetResponseControls({ message, check, user }) {
-  if (!check || check.superseded) return [];
+  if (!check || check.superseded || closedDamageTarget(check)) return [];
+  if (check.coverFire) {
+    if (globalThis.fromUuidSync?.(check.actorUuid)?.isOwner) return [];
+    return coverFireResponseControls({ message, check, user });
+  }
   if (check.checkKind === "attack") {
-    if (check.resolved || check.attackResolution) return [];
-    const target = respondent(check.attackContext?.targetActorUuid, check, user);
+    const critical = opponentCriticalControls({ actor: fromUuidSync(check.actorUuid), message, check, user });
+    if (critical.length) return critical;
+    // A settled attack answers to whoever it was settled against (the GC can resolve it on another target); one
+    // still open, to the target it was declared on.
+    const settledOn = check.attackResolution?.targetUuid || "";
+    const target = respondent(settledOn || check.attackContext?.targetActorUuid, check, user);
     if (!target) return [];
+    // The name the target goes by on the map, as the card heading names it.
+    const shown = tokenName(target);
+    // Once settled, the target's row stays and says how it went, rather than vanishing from the card.
+    if (check.resolved || check.attackResolution)
+      return [
+        {
+          id: "targetResolved",
+          // The label itself says how it went, since a disabled button's help is easy to miss.
+          label: !check.attackResolution
+            ? loc`Attack on ${shown}: resolved`
+            : check.attackResolution.hit
+              ? check.attackResolution.hits > 1
+                ? loc`Attack on ${shown}: hit (${check.attackResolution.hits} shots)`
+                : loc`Attack on ${shown}: hit`
+              : check.attackResolution.hitsCover
+                ? loc`Attack on ${shown}: the cover took it`
+                : loc`Attack on ${shown}: missed`,
+          disabled: attackResolutionNote(check) || loc`The attacker has settled this attack.`,
+          run: () => null
+        }
+      ];
+    // Whoever also owns the attacker has Resolve as the card's main step; Check Defense then stays a plain button,
+    // so the card keeps one filled button.
+    const ownsAttacker = !!(check.actorUuid && fromUuidSync(check.actorUuid)?.isOwner);
+    // Once this target's Defense is on the card, the row says so and checking again is no longer the main step.
+    const sent =
+      check.incomingDefense?.targetUuid === target.uuid && Number.isSafeInteger(check.incomingDefense.total)
+        ? check.incomingDefense
+        : null;
     // An action-die Defense boost is declared at the start of a round (p.62), never against one attack already
     // made, so it is not offered here; the sheet keeps it for the round start.
     return [
       {
         id: "targetCheckDefense",
-        label: loc`Check Defense for ${target.name}`,
-        hint: loc`${target.name} is the target: work out Defense against this attack`,
-        emphasis: "primary",
-        run: () => checkIncomingDefense(target, incomingFacts(check))
+        ...(sent
+          ? {
+              label: loc`Defense ${sent.total} sent · Check again`,
+              hint: loc`${shown}'s Defense ${sent.total} is on this card for the attacker to resolve`
+            }
+          : {
+              label: loc`Check Defense for ${shown}`,
+              hint: loc`${shown} is the target: work out Defense against this attack`,
+              ...(ownsAttacker ? {} : { emphasis: "primary" })
+            }),
+        run: () =>
+          oneDefenseCheck(message, () => {
+            if (message.flags.spycraft2.attackResolution || message.flags.spycraft2.resolved)
+              return refuse(
+                loc`This attack is already settled. Its checked Defense cannot be changed from an older button.`
+              );
+            const evidence = rollEvidence(message.flags.spycraft2);
+            // The walls the map shows between the two tokens start as the scenery cover (p.345).
+            let sceneryCover = null,
+              adjacent = null;
+            try {
+              const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
+              sceneryCover = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+              adjacent = adjacentBetween(attacker, target, { tokenId: message.speaker?.token });
+            } catch {
+              sceneryCover = null;
+            }
+            return checkIncomingDefense(target, {
+              ...incomingFacts(check),
+              ...(typeof adjacent === "boolean" ? { adjacent } : {}),
+              attackerUuid: check.actorUuid,
+              attackerName: (() => {
+                const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
+                // The card already names who attacked: its speaker is the name the table sees.
+                return attacker?.visible || attacker?.isOwner
+                  ? tokenName(attacker)
+                  : message.speaker?.alias || loc`Unknown attacker`;
+              })(),
+              ...(Number.isSafeInteger(sceneryCover) ? { sceneryCover } : {}),
+              ...(Number.isFinite(check.effectiveTotal) ? { attackTotal: check.effectiveTotal } : {}),
+              reportsToCard: true
+            }).then(plan => reportIncomingDefense(message, target, plan, { evidence }));
+          })
       }
     ];
   }
@@ -72,14 +238,22 @@ export function targetResponseControls({ message, check, user }) {
     const target = respondent(damageCardTarget(check)?.uuid, check, user);
     const applied = appliedDamageEntries(check);
     if (!target || applied.some(entry => entry.targetUuid === target.uuid)) return ouch;
-    const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
-    const amount = Math.max(0, Math.trunc(Number(rolled) || 0));
+    // A card its roller Finished without applying is settled: the defender is not offered it as a next step.
+    if (check.resolved && !applied.length) return ouch;
+    // The press applies what reaches this target (after any cover review), so its label names that amount.
+    let input;
+    try {
+      input = quickApplyInput(message, target.uuid);
+    } catch {
+      return ouch;
+    }
+    const amount = Math.max(0, Math.trunc(Number(input.damage) || 0));
     return [
       {
         id: "targetTakeDamage",
-        label: loc`Apply ${amount} to ${targetLabel(target)}`,
+        label: applyDamageLabel(amount, targetLabel(target)),
         emphasis: "primary",
-        run: () => applyDamage(message, quickApplyInput(message, target.uuid))
+        run: () => applyDamage(message, input)
       },
       ...ouch
     ];
@@ -101,9 +275,12 @@ export function notifyAttackTarget(message, user = globalThis.game?.user) {
   if (!target) return null;
   const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
   const text = attacker?.name
-    ? loc`${attacker.name} is attacking ${target.name}: Check Defense on the card.`
-    : loc`${target.name} is under attack: Check Defense on the card.`;
+    ? loc`${numberedName(characterName(attacker), attacker)} is attacking ${numberedName(characterName(target), target)}: Check Defense on the card.`
+    : loc`${numberedName(characterName(target), target)} is under attack: Check Defense on the card.`;
+  // The card shortcut then presses this card, whoever's turn it is (a mob member is not the acting combatant).
+  noteAnnouncedCard(message.id);
   globalThis.ui?.notifications?.info(text);
+  announce(text, { key: `incoming:${message.id}` });
   return text;
 }
 

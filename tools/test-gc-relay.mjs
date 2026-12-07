@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { blastExposurePlan } from "../module/rules/blast-exposure.mjs";
 
 // The relay talks to Foundry globals; give it the few it needs before it loads.
 const updates = [];
@@ -54,7 +55,30 @@ globalThis.game = {
 players.set("owner", { id: "owner", name: "Player", isGM: false });
 players.set("other", { id: "other", name: "Other", isGM: false });
 
-const { askGC, handleRelay, markCard, registerRelay, RELAY_QUERY } = await import("../module/apps/gc-relay.mjs");
+const {
+  askGC,
+  handleRelay: receiveRelay,
+  markCard,
+  registerRelay,
+  RELAY_QUERY
+} = await import("../module/apps/gc-relay.mjs");
+// Ordinary fixtures provide the same sender context as Foundry's query dispatcher.
+const handleRelay = payload => receiveRelay(payload, { user: players.get(payload?.userId) });
+
+test("relay identity comes from query context: another owner's id and a missing sender are refused", async () => {
+  updates.length = 0;
+  const payload = {
+    action: "markCard",
+    userId: "owner",
+    data: { messageId: "m1", key: "pendingSave.rolled", value: true }
+  };
+  for (const context of [undefined, {}, { user: players.get("other") }, { user: { id: "ghost" } }]) {
+    assert.match((await receiveRelay(payload, context)).error, /does not match its sender/);
+  }
+  assert.equal(updates.length, 0);
+  assert.deepEqual(await receiveRelay(payload, { user: players.get("owner") }), { value: true });
+  assert.equal(updates.length, 1);
+});
 
 test("the GC's client marks a card for the character's own player and nobody else", async () => {
   updates.length = 0;
@@ -100,6 +124,23 @@ test("an applied-damage entry is added to the ones already there", async () => {
   const [[path, value]] = Object.entries(updates[0]);
   assert.match(path, /^flags\.spycraft2\.damageAppliedBy\.id\d+$/);
   assert.deepEqual(value, entry);
+});
+
+test("blast reviews append separate validated evidence and refuse altered ring damage", async () => {
+  updates.length = 0;
+  const review = blastExposurePlan(20, [{ uuid: "Actor.target", distanceFeet: 5 }], 5, { routeConfirmed: true });
+  const data = { messageId: "m1", key: "blastExposureReview", value: review };
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await handleRelay({ action: "markCard", userId: "owner", data }), { value: true });
+  const paths = updates.map(row => Object.keys(row)[0]);
+  assert.notEqual(paths[0], paths[1]);
+  assert.match(paths[0], /^flags\.spycraft2\.blastExposureReviewsBy\.id\d+$/);
+  const forged = { ...review, targets: [{ ...review.targets[0], damage: 20 }] };
+  assert.match(
+    (await handleRelay({ action: "markCard", userId: "owner", data: { ...data, value: forged } })).error,
+    /cannot be marked/
+  );
+  assert.equal(updates.length, 2);
 });
 
 test("the player whose character took the damage may record it on the attacker's card, and only that", async () => {
@@ -176,10 +217,14 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   registerRelay("testAction", { describe: () => "Allow?", run: data => (ran.push(data), "done") });
   const declined = await answer(false, () => handleRelay({ action: "testAction", userId: "owner", data: { n: 1 } }));
   assert.match(declined.error, /declined/);
+  assert.equal(declined.state, "declined");
   assert.equal(ran.length, 0);
   assert.match(cards[0].content, /Declined/);
   const allowed = await answer(true, () => handleRelay({ action: "testAction", userId: "owner", data: { n: 2 } }));
   assert.deepEqual(allowed, { value: "done" });
+  assert.match(cards[1].content, /Allowed and applied/);
+  assert.match(cards[1].content, /<details><summary>Request details<\/summary><p>Allow\?<\/p><\/details>/);
+  assert.doesNotMatch(cards[1].content, /Applying…|Answer by/);
   assert.equal(cards.length, 2);
   assert.equal(confirms.length, 0, "no blocking dialog");
   settings.relayAutoApprove = true;
@@ -201,6 +246,76 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   assert.match(cards[2].content, /Damage raised from 5 to 9\./);
   settings.relayAutoApprove = false;
   assert.deepEqual(ran, [{ n: 2 }, { n: 3 }, { n: 4 }, { n: 5, raised: true }]);
+  const outcomes = [
+    { label: "First", status: "applied", report: ["Vitality reduced by 2."] },
+    { label: "Second", status: "review", reason: "Interrupted <write>" },
+    { label: "Third", status: "notApplied", reason: "Target unavailable" }
+  ];
+  let batches = 0;
+  registerRelay("applyDamageMany", {
+    describe: () => "Allow batch?",
+    run: () => {
+      batches++;
+      return { done: ["First"], missed: ["Second", "Third"], outcomes };
+    }
+  });
+  const batch = await answer(true, () =>
+    handleRelay({
+      action: "applyDamageMany",
+      userId: "owner",
+      data: { messageId: "batch", inputs: [{ targetUuid: "first" }, { targetUuid: "second" }] }
+    })
+  );
+  assert.deepEqual(batch.value.outcomes, outcomes);
+  assert.match(cards.at(-1).content, /Applied to First.*Vitality reduced by 2/);
+  assert.match(cards.at(-1).content, /Second needs GC review.*Interrupted &lt;write>/);
+  assert.match(cards.at(-1).content, /Not applied to Third/);
+  assert.equal((cards.at(-1).content.match(/<li>/g) ?? []).length, 3);
+  const { settleAppliedRequests } = await import("../module/apps/gc-relay.mjs");
+  damageCards.batch = { id: "batch", flags: { spycraft2: {} } };
+  const previousCards = cards.length;
+  const pending = handleRelay({
+    action: "applyDamageMany",
+    userId: "owner",
+    data: {
+      messageId: "batch",
+      inputs: [{ targetUuid: "first" }, { targetUuid: "hidden", hideTargetName: true }]
+    }
+  });
+  while (cards.length === previousCards) await new Promise(resolve => setTimeout(resolve, 0));
+  damageCards.batch.flags.spycraft2.damageAppliedBy = {
+    one: { targetUuid: "first", name: "First", damage: 5, kind: "lethal" },
+    two: { targetUuid: "hidden", name: "Private NPC", damage: 5, kind: "lethal" }
+  };
+  game.user.isGM = true;
+  settleAppliedRequests(damageCards.batch);
+  game.user.isGM = false;
+  const completed = await pending;
+  assert.equal(batches, 1, "applying the pending targets directly does not repeat the batch");
+  assert.deepEqual(completed.value.done, ["First", "the target"]);
+  assert.ok(completed.value.outcomes.every(row => row.status === "alreadyApplied"));
+  assert.doesNotMatch(JSON.stringify(completed), /Private NPC/);
+  delete damageCards.batch;
+  settings.relayAutoApprove = true;
+  let reviewed = 0;
+  registerRelay("explicitReview", {
+    alwaysAsk: true,
+    acceptLabel: "Review critical",
+    describe: () => "Review this critical before spending dice.",
+    resultLabel: value => (value ? "Activated." : "Review closed."),
+    run() {
+      reviewed++;
+      assert.match(cards.at(-1).content, /Review in progress/);
+      return false;
+    }
+  });
+  const closed = await answer(true, () => handleRelay({ action: "explicitReview", userId: "owner" }));
+  assert.deepEqual(closed, { value: false });
+  assert.equal(reviewed, 1);
+  assert.equal(cards.at(-1).flags.spycraft2.relayAcceptLabel, "Review critical");
+  assert.match(cards.at(-1).content, /Review closed/);
+  assert.doesNotMatch(cards.at(-1).content, /Allowed and applied|Review in progress/);
+  settings.relayAutoApprove = false;
 });
 
 test("a relayed request claiming to come from a GC is refused: a GC's client never relays", async () => {
@@ -234,6 +349,37 @@ test("a player's request goes to the active GC and its refusal comes back as an 
   game.users.activeGM = null;
 });
 
+test("each outgoing query carries its own card and request identity in feedback hooks", async () => {
+  const before = globalThis.Hooks,
+    priorGM = game.users.activeGM,
+    events = [];
+  globalThis.Hooks = { callAll: (event, ...args) => events.push([event, ...args]) };
+  game.users.activeGM = {
+    query: async () => {
+      throw Error("Disconnected");
+    }
+  };
+  try {
+    await assert.rejects(askGC("testAction", { messageUuid: "ChatMessage.first" }), /did not reach/);
+    await assert.rejects(askGC("testAction", { messageId: "second" }), /did not reach/);
+    const sent = events.filter(e => e[0] === "spycraft2.relaySent"),
+      answered = events.filter(e => e[0] === "spycraft2.relayAnswered");
+    assert.notEqual(sent[0][2].id, sent[1][2].id);
+    assert.deepEqual(
+      sent.map(e => e[2].messageId),
+      ["first", "second"]
+    );
+    assert.deepEqual(
+      answered.map(e => e[4].id),
+      sent.map(e => e[2].id)
+    );
+    assert.ok(answered.every(e => e[4].state === "failed"));
+  } finally {
+    globalThis.Hooks = before;
+    game.users.activeGM = priorGM;
+  }
+});
+
 test("marking a card someone else posted goes through the GC, and a failure warns once", async () => {
   updates.length = 0;
   warnings.length = 0;
@@ -251,4 +397,30 @@ test("marking a card someone else posted goes through the GC, and a failure warn
   updates.length = 0;
   assert.equal(await markCard({ ...message, isAuthor: true }, "pendingSave.rolled"), true);
   assert.equal(updates.length, 1);
+});
+
+test("a request card the GC's reload dropped says it was lost, and the timeout is a world setting", async () => {
+  const { markLostRequests, askTimeoutSeconds, pendingRequests } = await import("../module/apps/gc-relay.mjs");
+  const updated = [];
+  const card = {
+    content: "<p>Allow?</p>",
+    flags: { spycraft2: { relayAsk: "gone" } },
+    update: async change => updated.push(change)
+  };
+  assert.equal(await markLostRequests([card, { flags: {} }]), 1);
+  assert.match(updated[0].content, /Lost when this GC's client reloaded/);
+  assert.equal(updated[0]["flags.spycraft2.relayState"], "lost");
+  const interrupted = {
+    ...card,
+    flags: { spycraft2: { relayAsk: "interrupted", relayAnswered: true, relayState: "applying" } }
+  };
+  assert.equal(await markLostRequests([interrupted]), 1);
+  assert.match(updated.at(-1).content, /Check whether it was applied before retrying/);
+  assert.equal(updated.at(-1)["flags.spycraft2.relayState"], "review");
+  assert.equal(pendingRequests(), 0);
+  settings.relayTimeout = 60;
+  assert.equal(askTimeoutSeconds(), 60);
+  settings.relayTimeout = 3;
+  assert.equal(askTimeoutSeconds(), 110, "a value below 15 s falls back to the default");
+  delete settings.relayTimeout;
 });

@@ -92,7 +92,7 @@ test("combat requires own Count, while free actions outside combat and Held are 
   );
   assert.throws(() => markPlan({ ...state(), abilities: { int: { value: 0 } } }, cfg, combat, input));
 });
-test("actual use/epoch receipts are required and all three GC bonuses may be positive, zero or negative with context", () => {
+test("use/epoch receipts are required and all three GC bonuses may be positive, zero or negative with context", () => {
   const r = record();
   assert.equal(markRecordValid(r, cfg), true);
   for (const patch of [
@@ -199,7 +199,7 @@ function actor() {
   game.user.isGM = true;
   return new SpycraftActor();
 }
-test("concurrent actual uses share the Style session budget; repeated use and feat reacquisition do not refresh it", async () => {
+test("concurrent uses share the Style session budget; repeated use and feat reacquisition do not refresh it", async () => {
   const a = actor();
   await Promise.all([a.useMark(input), a.useMark(input), a.useMark(input)]);
   assert.equal(posts.length, 2);
@@ -286,7 +286,7 @@ test("disclosure rejects concurrent changes and erroneous history corrections pr
   await assert.rejects(a.useMark(input), /all been used/);
   assert.equal(a.system.resourceUses.mark.used, 0);
 });
-test("the actual declaration dialog lists all thirty skills three times and closes without spending a use", async () => {
+test("the declaration dialog lists all thirty skills three times and closes without spending a use", async () => {
   const a = actor();
   let html;
   dialogHook = () => null;

@@ -13,7 +13,8 @@ import { loc } from "../i18n.mjs";
 export function formatRange(kind, bound) {
   const n = Number(bound);
   if (!Number.isFinite(n) || n <= 0) return "—";
-  if (kind === "threat") return n >= 20 ? "20" : `${Math.trunc(n)}–20`;
+  // A bound above 20 is a range a rule has closed (a villain role): no face threatens.
+  if (kind === "threat") return n > 20 ? "—" : n === 20 ? "20" : `${Math.trunc(n)}–20`;
   return n <= 1 ? "1" : `1–${Math.min(20, Math.trunc(n))}`;
 }
 
@@ -34,9 +35,13 @@ export function outcomeLabel(check, result) {
     case "failure":
       return attack ? loc`Miss` : loc`Failure`;
     case "threat":
-      return loc`Threat, if it succeeds`;
+      return attack
+        ? loc`Threat: if it hits, a critical hit can be activated`
+        : loc`Threat: if it succeeds, a critical success can be activated`;
     case "error":
-      return loc`Error, if it fails`;
+      return attack
+        ? loc`Error: if it misses, the other side can make it a critical miss`
+        : loc`Error: if it fails, the other side can make it a critical failure`;
     default:
       return "";
   }

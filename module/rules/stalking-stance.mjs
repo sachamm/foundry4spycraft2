@@ -55,7 +55,7 @@ export function validateStalkingStanceProof(actor, proof, { checkKind, skillKey,
     { combat: actor.mentalLeapCombatContext?.() ?? null }
   );
   if (checkKind !== "skill" || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Stalking Stance, qualified source or actual combat participation changed before posting.`);
+    throw Error(loc`The Stalking Stance, qualified source or combat participation changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

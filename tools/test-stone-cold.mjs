@@ -142,7 +142,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual unarmed Coercion dispatch preserves normal skill math, records the source and guards feat loss before posting", async () => {
+test("unarmed Coercion dispatch preserves normal skill math, records the source and guards feat loss before posting", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
   const r = await a.rollSkill("intimidate", "wis", { check: "coercion", gearStatus: "missing", synergySkill: "none" });
@@ -156,7 +156,7 @@ test("actual unarmed Coercion dispatch preserves normal skill math, records the 
   assert.equal(b.data.total, 1);
   assert.equal(b.options.stoneCold, null);
 });
-test("actual Will entry uses only actual participating combat, adds the unnamed bonus once alongside existing save bonuses and ignores forged options", async () => {
+test("Will entry uses only participating combat, adds the unnamed bonus once alongside existing save bonuses and ignores forged options", async () => {
   const a = new SpycraftActor();
   let c = clock();
   a.mentalLeapCombatContext = () => c;

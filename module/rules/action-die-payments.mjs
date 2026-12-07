@@ -4,7 +4,8 @@ import {
   actionDiceFundingContext,
   actionDicePoolFingerprint,
   bonusPoolForCheck,
-  actionDicePaymentRefund
+  actionDicePaymentRefund,
+  spentPoolDie
 } from "./bonus-pools.mjs";
 import { shakenRules } from "./shaken.mjs";
 import { RESOURCE_LOCK_ID } from "./resource-locks.mjs";
@@ -54,7 +55,7 @@ export function getActionDieSettlementReview(actor) {
       markerIds: [record.id],
       purpose: record.purpose,
       messageUuid: record.messageUuid,
-      reason: loc`An interrupted payment has no final receipt. Review the actual benefit and every selected balance before retrying.`
+      reason: loc`An interrupted payment has no final receipt. Review the benefit and every selected balance before retrying.`
     };
   }
   return stored ?? {};
@@ -90,7 +91,7 @@ export function multipartActionDicePlan(
       (bonusPoolId && !paymentIdValid(bonusPoolId)) ||
       !Number.isSafeInteger(count) ||
       count < 1 ||
-      !["general", "boost", "surcharge"].includes(scope)
+      !["general", "boost", "threat", "surcharge"].includes(scope)
     )
       throw new Error(loc`Choose whole positive amounts from valid action-die sources.`);
     let funding;
@@ -108,21 +109,27 @@ export function multipartActionDicePlan(
         const pool = bonusPoolForCheck(system, bonusPoolId, message, { periods });
         if (!pool.available) throw new Error(pool.reason);
         const ad = system.actionDice ?? {},
-          threshold = Math.max(2, pool.die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
+          die = spentPoolDie(system, pool.die),
+          threshold = Math.max(2, die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
         funding = {
           bonusPoolId,
           label: pool.label,
           paymentPath: "system.bonusActionDice." + bonusPoolId + ".remaining",
           balance: pool.remaining,
-          die: pool.die,
+          die,
           poolFingerprint: actionDicePoolFingerprint(pool),
-          system: { ...system, actionDice: { ...ad, value: pool.remaining, die: pool.die, explodeAt: threshold } }
+          system: { ...system, actionDice: { ...ad, value: pool.remaining, die, explodeAt: threshold } }
         };
       } else {
         if (check.actionDiceAllowed === false) throw new Error(loc`Ordinary action dice cannot fund this result.`);
         funding = actionDiceFundingContext(system, { periods });
       }
-    } else funding = actionDiceFundingContext(system, { bonusPoolId, periods });
+    } else
+      funding = actionDiceFundingContext(system, {
+        bonusPoolId,
+        periods,
+        ...(scope === "threat" ? { message, purpose: "threat" } : {})
+      });
     if (funding.blocked) throw new Error(funding.reason);
     const existing = groups.get(bonusPoolId),
       total = (existing?.count ?? 0) + count;

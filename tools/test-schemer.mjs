@@ -87,7 +87,7 @@ test("native source milestone and starting-dice use limits are precise; invalid 
     true
   );
 });
-test("Hyperconscious applies to the actual INT check at level ten, competes with other time reductions and does not change non-INT or take-20 checks", () => {
+test("Hyperconscious applies to the INT check at level ten, competes with other time reductions and does not change non-INT or take-20 checks", () => {
   const check = {
     id: "test",
     name: "Test",
@@ -173,7 +173,14 @@ globalThis.foundry = {
   applications: { api: { DialogV2: { input: async () => ({ chosen: "1" }) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  create: async data => {
+    if (failPost) throw Error("post failed");
+    posts.push(data);
+    return data;
+  }
+};
 globalThis.Roll = class {
   constructor(formula, data) {
     rolls++;
@@ -184,10 +191,9 @@ globalThis.Roll = class {
   async evaluate() {
     return this;
   }
-  async toMessage(data) {
-    if (failPost) throw Error("post failed");
-    posts.push(data);
-    return data;
+  async toMessage(data, options = {}) {
+    const prepared = { ...data, rolls: [this] };
+    return options.create === false ? prepared : ChatMessage.create(prepared);
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
@@ -198,7 +204,7 @@ function reset() {
   rolls = 0;
   session = "s";
 }
-test("actual skill entry permits Bright Idea on a substituted INT check and commits both independent uses and Hail Mary payment once", async () => {
+test("skill entry permits Bright Idea on a substituted INT check and commits both independent uses and Hail Mary payment once", async () => {
   reset();
   const a = new SpycraftActor(),
     m = await a.rollSkill("acrobatics", "dex", {
@@ -281,7 +287,7 @@ test("the substituted INT check can use 10-Second Solution with both allowances 
 });
 
 const { cunningPlanEffect, cunningPlanCheck } = await import("../module/rules/class-checks.mjs");
-const { adjudicateCheck, checkCandidates, rollEvidence } = await import("../module/rules/outcomes.mjs");
+const { checkCandidates, rollEvidence } = await import("../module/rules/outcomes.mjs");
 const failedCheck = () => ({
   actorUuid: "Actor.schemer",
   formula: "1d20 + @total",
@@ -428,6 +434,8 @@ test("failed writes refund the scene use and restore only this check’s improvi
   const a = new SpycraftActor();
   let weapon = {
     uuid: "Item.weapon",
+    type: "weapon",
+    parent: a,
     system: { destroyed: true, destroyedByRoll: "ChatMessage.cunning" },
     async update(patch) {
       for (const [k, v] of Object.entries(patch)) this.system[k.slice(7)] = v;

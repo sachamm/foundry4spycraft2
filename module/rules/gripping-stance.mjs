@@ -54,14 +54,14 @@ export function validateGrippingAttackProof(
   }
   const item = items.find(i => (i.id ?? i._id) === proof.weaponId);
   if (!item || item.type !== "weapon" || (weaponUuid && item.uuid !== weaponUuid))
-    throw Error(loc`The actual Gripping Stance weapon changed.`);
+    throw Error(loc`The Gripping Stance weapon changed.`);
   const current = grippingAttackProof(
     system,
     { ...item.system, id: item.id ?? item._id },
     { ranged: false, hands: attackContext.hands ?? item.system.useHands ?? 0 }
   );
   if (stable(current) !== stable(proof))
-    throw Error(loc`The actual grip, qualified Gripping Stance or weapon changed before posting.`);
+    throw Error(loc`The grip, qualified Gripping Stance or weapon changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

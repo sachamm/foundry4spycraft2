@@ -95,6 +95,10 @@ function actor() {
       const keys = path.split(".");
       let o = a;
       for (const key of keys.slice(0, -1)) o = o[key] ??= {};
+      if (keys.at(-1).startsWith("==")) {
+        o[keys.at(-1).slice(2)] = structuredClone(value);
+        continue;
+      }
       o[keys.at(-1)] =
         value && typeof value === "object" && !Array.isArray(value)
           ? merge(o[keys.at(-1)], value)
@@ -133,7 +137,7 @@ function pending({
     base = reviewDamageLedgerPlan(
       empty,
       empty,
-      { stress: 0, subdual: 0, note: "GC actual totals", confirmed: true },
+      { stress: 0, subdual: 0, note: "GC totals", confirmed: true },
       "review",
       "gc",
       0
@@ -194,7 +198,7 @@ test("a finished failed stress save applies its table grade once, preserves exis
   assert.equal(again.settlement.id, r.settlement.id);
   assert.equal(a.effects.length, 2);
 });
-test("every failed ordinary stress band I–IV applies its actual grade and retains explicit self-inflicted provenance", async () => {
+test("every failed ordinary stress band I–IV applies its grade and retains explicit self-inflicted provenance", async () => {
   for (let grade = 1; grade <= 4; grade++) {
     const { a } = pending({ damage: grade * 12 + 1 });
     await settlePendingDamageSave(a, { confirmed: true, selfInflicted: true });
@@ -257,10 +261,49 @@ test("a failed subdual save knocks the agent out for the band's unit times half 
     delete globalThis.CONFIG;
   }
 });
-test("Drained and below-threshold critical outcomes stay pending until the GC settles them as applied by hand", async () => {
+
+test("settling an electrical ledger save applies nausea alongside the knockout without a separate sheet operation", async () => {
+  const previous = { CONFIG: globalThis.CONFIG, Roll: globalThis.Roll, ChatMessage: globalThis.ChatMessage };
+  globalThis.CONFIG = { statusEffects: ["unconscious", "nauseated"].map(id => ({ id, name: id })) };
+  globalThis.Roll = class {
+    async evaluate() {
+      this.total = 4;
+      return this;
+    }
+  };
+  globalThis.ChatMessage = { create: async data => data, getSpeaker: () => ({}) };
+  try {
+    const { a, m } = pending({ kind: "subdual", damage: 15 });
+    a.name = "Electrical agent";
+    a.flags.spycraft2.damageEvents.event1.request.typedDamageType = "electrical";
+    m.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.split(".");
+        let at = m;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        at[keys.at(-1)] = structuredClone(value);
+      }
+    };
+    const result = await settlePendingDamageSave(a, confirm);
+    assert.equal(result.state, "settled");
+    assert.ok(a.statuses.has("unconscious"));
+    assert.ok(a.statuses.has("nauseated"));
+    assert.equal(a.effects.length, 2);
+    assert.equal(a.flags.spycraft2.electricalOutcomes.save.nauseatedRounds, 4);
+    await settlePendingDamageSave(a, { ...confirm, eventId: "event1" });
+    assert.equal(a.effects.length, 2);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+test("cancelled Drained review and unresolved critical outcomes stay pending; legacy GC manual settlement remains", async () => {
   for (const opts of [{ damage: 61 }, { damage: 1, criticalHit: true }]) {
     const { a } = pending(opts);
-    await assert.rejects(settlePendingDamageSave(a, confirm), /by hand/);
+    if (opts.damage === 61) {
+      a.items = [];
+      a.system.progression = [{ classId: "test" }];
+      assert.equal(await settlePendingDamageSave(a, confirm), null);
+    } else await assert.rejects(settlePendingDamageSave(a, confirm), /by hand/);
     assert.equal(a.effects.length, 0);
     assert.equal(a.flags.spycraft2.damageEvents.event1.state, "pending");
     assert.equal(a.system.accumulatedDamage.pending.length, 1);
@@ -270,6 +313,63 @@ test("Drained and below-threshold critical outcomes stay pending until the GC se
     assert.equal(a.effects.length, 0);
     assert.deepEqual(a.system.accumulatedDamage.pending, []);
   }
+});
+
+test("a tier-five stress settlement applies one retained Drained build and resumes without losing another level", async () => {
+  const { a } = pending({ damage: 61 });
+  globalThis.ChatMessage = { create: async data => data, getSpeaker: () => ({}) };
+  a.items = [];
+  a.system.progression = [{ classId: "test" }, { classId: "test" }];
+  foundry.applications.api.DialogV2.input = async () => ({
+    confirmed: true,
+    source: "Stress event",
+    note: "Confirmed retained options and other effects",
+    lifestyle: 0,
+    possessions: 0,
+    spendingCash: 0
+  });
+  const result = await settlePendingDamageSave(a, confirm);
+  assert.equal(result.state, "settled");
+  assert.equal(result.settlement.drainedApplied, true);
+  assert.equal(a.flags.spycraft2.drained.levels, 1);
+  assert.equal(a.flags.spycraft2.drained.applications["damage-event1"].applied, 1);
+  assert.equal(a.system.progression.length, 2);
+  await settlePendingDamageSave(a, { ...confirm, eventId: "event1" });
+  assert.equal(a.flags.spycraft2.drained.levels, 1);
+});
+
+test("a changed stress save invalidates its open Drained form before any level is suspended", async () => {
+  const { a, m: message } = pending({ damage: 61 });
+  a.items = [];
+  a.system.progression = [{ classId: "test" }, { classId: "test" }];
+  foundry.applications.api.DialogV2.input = async () => {
+    message.flags.spycraft2.effectiveTotal += 1;
+    return {
+      confirmed: true,
+      source: "Stress event",
+      note: "Stale original save",
+      lifestyle: 0,
+      possessions: 0,
+      spendingCash: 0
+    };
+  };
+  await assert.rejects(settlePendingDamageSave(a, confirm), /original stress save/);
+  assert.equal(a.flags.spycraft2.drained, undefined);
+});
+
+test("an inconsistent finished stress outcome is refused before offering or applying Drained", async () => {
+  const { a, m } = pending({ damage: 61 });
+  a.items = [];
+  a.system.progression = [{ classId: "test" }, { classId: "test" }];
+  m.flags.spycraft2.effectiveTotal = 40;
+  let forms = 0;
+  foundry.applications.api.DialogV2.input = async () => {
+    forms++;
+    return null;
+  };
+  await assert.rejects(settlePendingDamageSave(a, confirm), /disagrees/);
+  assert.equal(forms, 0);
+  assert.equal(a.flags.spycraft2.drained, undefined);
 });
 test("an interrupted final ledger commit resumes the exact Shaken application without applying the grade twice", async () => {
   const { a } = pending();
@@ -363,5 +463,23 @@ test("ordinary saves cannot activate critical results while One in a Million ret
       { ...opts, kind: "failure", samePayer: false, opponent: true, lineOfSight: true }
     ).blocked,
     true
+  );
+});
+
+test("a confirmed save offers Apply save on its own card and rejects a stale card identity", async () => {
+  await import("../module/apps/damage-types.mjs");
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const { a, m } = pending();
+  await assert.rejects(settlePendingDamageSave(a, { ...confirm, messageId: "older-card" }), /current save card/);
+  const context = { actor: a, message: m, check: m.flags.spycraft2, user: game.user, checkKind: "save" };
+  const control = rollPipeline.chatControls(context).find(control => control.label === "Apply save");
+  assert.ok(control);
+  foundry.applications = { api: { DialogV2: { input: async () => confirm } } };
+  await control.run();
+  assert.equal(a.flags.spycraft2.damageEvents.event1.state, "settled");
+  assert.deepEqual(a.system.accumulatedDamage.pending, []);
+  assert.equal(
+    rollPipeline.chatControls(context).some(control => control.label === "Apply save"),
+    false
   );
 });

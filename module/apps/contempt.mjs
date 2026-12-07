@@ -5,8 +5,14 @@ import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
 import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
 import { loc } from "../i18n.mjs";
+import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
-const targetData = t => ({ uuid: t.uuid, type: t.type, npcType: t.system.npcType });
+// A promoted NPC is special for this mission (p.398), so it cannot be a Contempt target.
+const targetData = t => ({
+  uuid: t.uuid,
+  type: t.type,
+  npcType: isSpecialCharacter(t.system) ? "special" : t.system.npcType
+});
 export async function takeContempt(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   finalAttackOptions(options);
@@ -17,7 +23,7 @@ export async function takeContempt(actor, options = {}) {
       rows = await Promise.all(
         damageTargetChoices().actors.map(async row => {
           const t = await resolveDamageTarget(row.uuid);
-          return t?.type === "npc" && ["standard", "animal"].includes(t.system.npcType) ? row : null;
+          return t?.type === "npc" && !isSpecialCharacter(t.system) ? row : null;
         })
       ),
       targets = rows
@@ -34,7 +40,7 @@ export async function takeContempt(actor, options = {}) {
       fields: [
         {
           select: "targetUuid",
-          label: loc`Actual standard target`,
+          label: loc`Standard target`,
           options: [["", loc`Choose target`]],
           optionsHtml: raw(targets)
         },
@@ -42,10 +48,12 @@ export async function takeContempt(actor, options = {}) {
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
           check: "targetStandardConfirmed",
-          label: loc`The GC confirms this actual target is a standard character (including a standard animal)`
+          agreed: true,
+          label: loc`The GC confirms this target is a standard character (including a standard animal)`
         },
         {
           check: "attackLegalConfirmed",
+          agreed: true,
           label: loc`This is a legal final Standard Attack against that target now; action/position/target requirements are satisfied`
         },
         {
@@ -61,7 +69,7 @@ export async function takeContempt(actor, options = {}) {
       if (!damageTargetChoices().actors.some(t => t.uuid === input.targetUuid))
         throw new Error(loc`The selected target is no longer available to this user.`);
       const target = await resolveDamageTarget(input.targetUuid);
-      if (!target || target.uuid === actor.uuid) throw new Error(loc`Choose the actual standard target.`);
+      if (!target || target.uuid === actor.uuid) throw new Error(loc`Choose the standard target.`);
       return target;
     },
     target = await currentTarget(),

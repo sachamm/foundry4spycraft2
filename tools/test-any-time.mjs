@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { anyTimeAnyPlaceSource, anyTimeAnyPlacePlan, temporaryFeatActive } from "../module/rules/temporary-feats.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
-import { computeAgent } from "../module/rules/engine.mjs";
+import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 const definitions = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url))),
@@ -82,7 +82,7 @@ test("Terrain grants reject missing sources, wrong trees and active duplicates w
   assert.ok(anyTimeAnyPlacePlan(state(8), [expired], feat("Forest Training")));
   assert.equal(temporaryFeatActive(state(8), expired), false);
 });
-test("an actual temporary Terrain feat derives its skill/travel benefits without permanent slots and loses them after the mission", () => {
+test("a temporary Terrain feat derives its skill/travel benefits without permanent slots and loses them after the mission", () => {
   const before = computeAgent(source(), [classItem], cfg),
     g = { ...anyTimeAnyPlacePlan(before, [], feat("Forest Training"), { epoch: "a" }), id: "forest" },
     active = computeAgent(source(), [classItem, g], cfg),

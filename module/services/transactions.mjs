@@ -1,7 +1,8 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { GM_TOKEN_PREFIX, gmLockingActive, lockTable, requestLock } from "../rules/gm-locks.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import {
   GC_RESOURCE_LOCK_ID,
@@ -9,7 +10,7 @@ import {
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID
 } from "../rules/resource-locks.mjs";
-import { Refusal, decline, refuseStep } from "../error-notices.mjs";
+import { Refusal, decline, refuseStep, withoutExpectedServerError } from "../error-notices.mjs";
 export { GC_RESOURCE_LOCK_ID, isResourceLock, RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID };
 /** v14 native embedded-document uniqueness serializes resource transactions across clients.
  * Uses the authenticated document API and existing ownership, without a privileged socket relay.
@@ -99,7 +100,7 @@ export async function payLockedActionDice(actor, count, perform) {
       // Keep the original failure visible: losing it behind the refund error hides why the spend failed.
       throw new AggregateError(
         [error, refundError],
-        loc`${error?.message ?? error} The ${count} action dice spent were not refunded; restore them by hand.`
+        loc`${error?.message ?? error} The ${count} ${countNoun(count, loc`action die`, loc`action dice`)} spent ${count === 1 ? loc`was` : loc`were`} not refunded; restore ${count === 1 ? loc`it` : loc`them`} by hand.`
       );
     }
     throw error;
@@ -179,15 +180,30 @@ async function requestLockClear(actor, scope) {
 }
 /** Answer other clients' requests to clear an abandoned bookkeeping lock. Call during `init`. */
 export function registerLockRecovery() {
-  CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}) => {
+  CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
+    if (!user?.id) return false;
     if (![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(scope)) return false;
     const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null;
-    if (actor?.documentName !== "Actor" || !actor.isOwner || lockClearer(actor)?.id !== game.user.id) return false;
+    if (
+      actor?.documentName !== "Actor" ||
+      !actor.isOwner ||
+      !actor.testUserPermission?.(user, "OWNER") ||
+      lockClearer(actor)?.id !== game.user.id
+    )
+      return false;
     return clearAbandonedLock(actor, scope);
   };
 }
 /** Pauses before a held lock is reported, in milliseconds. */
 const LOCK_RETRY_MS = [100, 250, 500];
+/** Wait for a lock another client just took to be released; true once it has gone. */
+async function lockCleared(actor, scope) {
+  for (const delay of [...LOCK_RETRY_MS, 1000]) {
+    await new Promise(resolve => setTimeout(resolve, delay));
+    if (!actor.items.get(scope)) return true;
+  }
+  return false;
+}
 async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } = {}) {
   if (!actor.isOwner) throw new Error(loc`You must own each character whose resources are being used.`);
   let existing = actor.items.get(scope);
@@ -204,9 +220,9 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   if (existing) {
     if (isResourceLock(existing))
       throw new ResourceLockedError(
-        loc`${actor.name}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
+        loc`${characterName(actor)}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
       );
-    throw new Error(loc`${actor.name}: the reserved resource-document ID is already used by another item.`);
+    throw new Error(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
@@ -219,7 +235,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
     }
     if (!answer.unreachable)
       throw new ResourceLockedError(
-        loc`${actor.name}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
+        loc`${characterName(actor)}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
       );
   }
   const token = foundry.utils.randomID(),
@@ -240,15 +256,21 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       }
     };
   let docs;
-  try {
-    docs = await actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false });
-  } catch (error) {
-    if (/already exists/.test(error.message))
-      throw new ResourceLockedError(
-        loc`${actor.name}: another client started a resource transaction. Retry after it finishes.`
+  // Two clients can both see no lock and both ask for it; the server admits one. The other waits for that
+  // transaction to end and asks once more, so a GC with a second GM connected is not stopped half way.
+  for (let attempt = 0; ; attempt++)
+    try {
+      docs = await withoutExpectedServerError(new RegExp(`_id \\[${scope}\\] already exists`), () =>
+        actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false })
       );
-    throw error;
-  }
+      break;
+    } catch (error) {
+      if (!/already exists/.test(String(error?.message ?? error))) throw error;
+      if (attempt >= 1 || !(await lockCleared(actor, scope)))
+        throw new ResourceLockedError(
+          loc`${characterName(actor)}: another client started a resource transaction. Retry after it finishes.`
+        );
+    }
   const lock = docs[0];
   if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
     throw new Error(loc`The server did not create the expected resource transaction lock.`);
@@ -329,10 +351,12 @@ export async function runNativeResourceTransaction(
         failures.push(error);
       }
     // Cleanup failure must not pretend a committed resource action failed and invite a duplicate retry.
-    if (failures.length)
+    if (failures.length) {
+      console.warn("Field Agent's Handbook | Resource lock cleanup failed", ...failures);
       ui.notifications.warn(
         loc`Resource transaction finished, but its lock needs GC recovery. Check the recorded result before retrying.`
       );
+    }
   }
   return result;
 }
@@ -404,8 +428,19 @@ export function periodResourceActors() {
   for (const scene of globalThis.game?.scenes ?? [])
     for (const token of scene.tokens ?? []) {
       const actor = token.actor;
-      if (actor?.type === "agent" && actor.isToken) actors.push(actor);
+      if (["agent", "npc"].includes(actor?.type) && actor.isToken) actors.push(actor);
     }
+  return [...new Map(actors.map(actor => [actor.uuid, actor])).values()];
+}
+
+/**
+ * Every actor whose derived numbers read the usage periods: world actors and every unlinked token's actor, NPCs
+ * included. A period change refreshes them all and locks every participating resource holder above.
+ */
+export function periodRefreshActors() {
+  const actors = [...(globalThis.game?.actors ?? [])];
+  for (const scene of globalThis.game?.scenes ?? [])
+    for (const token of scene.tokens ?? []) if (token.actor?.isToken) actors.push(token.actor);
   return [...new Map(actors.map(actor => [actor.uuid, actor])).values()];
 }
 

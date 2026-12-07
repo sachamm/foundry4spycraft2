@@ -40,7 +40,7 @@ export function readiedGuardWeapons(system, items = []) {
       return {
         version: 1,
         weapons: [],
-        blockedReason: loc`Review the actual Guard (GAR) quality: record one nonnegative whole bonus for each readied weapon.`
+        blockedReason: loc`Review the Guard (GAR) quality: record one nonnegative whole bonus for each readied weapon.`
       };
     weapons.push({
       id,
@@ -70,7 +70,7 @@ export function guardDefensePlan(system, { ranged = false } = {}) {
   if (ranged) return { version: 1, ranged: true, weapons: [], bonus: 0 };
   const state = system.guardWeapons ?? { version: 1, weapons: [], blockedReason: "" };
   if (state.version !== 1 || typeof state.blockedReason !== "string" || state.blockedReason)
-    throw Error(state.blockedReason || loc`Prepare the actual readied Guard weapons.`);
+    throw Error(state.blockedReason || loc`Prepare the readied Guard weapons.`);
   if (
     !Array.isArray(state.weapons) ||
     state.weapons.length > 2 ||

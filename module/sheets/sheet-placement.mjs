@@ -26,7 +26,19 @@ export function sheetPlacement(wanted, room, kind = "") {
   const width = Math.round(Math.max(Math.min(minWidthOf(kind), wanted.width), Math.min(wanted.width, available)));
   const top = 60 + step;
   const height = Math.round(Math.max(360, Math.min(wanted.height, room.height - top - GAP)));
-  return { left: CONTROLS + step, top, width, height };
+  return { left: clearOf(room.avoid, CONTROLS + step, width, room), top, width, height };
+}
+
+/**
+ * A left edge that keeps the sheet off a window the GC works from (the GC Console in its own window): beside it
+ * when there is room on the map for both, otherwise the usual place.
+ */
+function clearOf(avoid, left, width, room) {
+  if (!avoid || ![avoid.left, avoid.width].every(Number.isFinite)) return left;
+  const right = avoid.left + avoid.width;
+  if (left + width <= avoid.left || left >= right) return left;
+  const after = right + GAP;
+  return after + width <= room.width - room.sidebar ? after : left;
 }
 
 /** The room the browser window gives right now. */
@@ -37,8 +49,15 @@ export function currentRoom() {
     width: globalThis.innerWidth ?? 1600,
     height: globalThis.innerHeight ?? 900,
     sidebar: Number.isFinite(sidebar) && sidebar > 0 ? sidebar : 348,
-    open: doc?.querySelectorAll?.(".spycraft2.sheet.actor").length ?? 0
+    open: doc?.querySelectorAll?.(".spycraft2.sheet.actor").length ?? 0,
+    avoid: consoleWindow(doc)
   };
+}
+
+/** The GC Console's own window, where one is open: a new sheet opens beside it rather than over it. */
+function consoleWindow(doc) {
+  const rect = doc?.querySelector?.(".application.gc-console")?.getBoundingClientRect?.();
+  return rect && rect.width > 0 ? { left: rect.left, width: rect.width } : null;
 }
 
 const STORE = kind => `spycraft2.sheetPlacement.${kind}`;
@@ -59,16 +78,35 @@ export function rememberedPlacement(kept, room, kind = "") {
   return { left, top, width, height };
 }
 
+/** A height below this is a collapsed window, not a size the user chose to keep. */
+const MIN_KEPT_HEIGHT = 480;
+
 /** Keep where a sheet of this kind was when it closed, in this browser only. */
-export function rememberSheetPlacement(kind, position, storage = globalThis.localStorage) {
+export function rememberSheetPlacement(kind, position, storage = globalThis.localStorage, { minimized = false } = {}) {
   if (!kind || !position) return;
+  // A sheet closed while minimised measures only its header: its size is not one to open the next sheet at.
+  if (minimized) return;
   const { left, top, width, height } = position;
-  if (![left, top, width, height].every(Number.isFinite)) return;
+  if (![left, top, width, height].every(Number.isFinite) || height < MIN_KEPT_HEIGHT) return;
   try {
     storage?.setItem(STORE(kind), JSON.stringify({ left, top, width, height }));
   } catch {
     /* storage refused: the default placement stands next time */
   }
+}
+
+/**
+ * A sheet that is not minimised but measures no more than its header (a restore that lost its size) is given a usable
+ * height again: the one this user last kept, or the default.
+ */
+export function repairCollapsedSheet(app, kind, storage = globalThis.localStorage) {
+  const height = Number(app?.position?.height);
+  if (!app || app.minimized || !Number.isFinite(height) || height >= 200) return false;
+  const kept = keptPlacement(kind, storage);
+  const want = Number.isFinite(kept?.height) && kept.height >= MIN_KEPT_HEIGHT ? kept.height : 760;
+  const room = globalThis.window?.innerHeight ?? want;
+  app.setPosition?.({ height: Math.max(360, Math.min(want, room - GAP * 2)) });
+  return true;
 }
 
 function keptPlacement(kind, storage = globalThis.localStorage) {

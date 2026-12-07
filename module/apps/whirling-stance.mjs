@@ -15,7 +15,8 @@ export function whirlingAttackProof(actor, input = {}) {
   const targetUuid = input.characterTarget?.actorUuid || input.targetActorUuid;
   if (!targetUuid) return null;
   const target = attackCharacterTargetChoices().find(a => a.uuid === targetUuid && a.uuid !== actor.uuid);
-  if (!target) throw Error(loc`Choose the current observed flanking target.`);
+  // A target this player cannot read (an NPC, most often) carries no Whirling Stance to check: the flank stands.
+  if (!target) return null;
   const attackerLevel = characterCareerLevel(actor.type, actor.system),
     defender = {
       ...target.system,
@@ -35,7 +36,7 @@ export function validateWhirlingAttackProof(
     attackContext.targetFlanked !== true ||
     proof.targetUuid !== (attackContext.characterTarget?.actorUuid || attackContext.targetActorUuid)
   )
-    throw Error(loc`The Whirling flanking proof belongs to its actual attack and target.`);
+    throw Error(loc`The Whirling flanking proof belongs to its attack and target.`);
   if (rerollOf) {
     const original = globalThis.fromUuidSync?.(rerollOf),
       c = original?.flags?.spycraft2;
@@ -54,18 +55,17 @@ export function validateWhirlingAttackProof(
     stable(current) !== stable(proof) ||
     (current?.prevented && (checkKind === "attack" || sneakAttack?.targetFlanked !== false))
   )
-    throw Error(
-      loc`The actual target’s Whirling Stance or the characters’ career levels changed. Review flanking again.`
-    );
+    throw Error(loc`The target’s Whirling Stance or the characters’ career levels changed. Review flanking again.`);
 }
 export function whirlingDefenseContent(actor) {
+  if (combatStanceState(actor.system)?.key !== "whirling") return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${loc`Whirling Stance — flanking attacker`}</summary><p>${loc`While in Whirling Stance, characters with a lower career level cannot flank you. For this incoming attack, choose its actual attacker; the GC still confirms all ordinary flanking geometry and other participants. NPC career level uses current Threat Level, not its Tier-adjusted statistics (pp.179,452).`}</p><label>${loc`Actual attacker`} <select name="whirlingAttackerUuid"><option value="">${loc`Unrecorded attacker; GC level below`}</option>${attackCharacterTargetChoices()
+  return `<details><summary>${loc`Whirling Stance — flanking attacker`}</summary><p>${loc`While in Whirling Stance, characters with a lower career level cannot flank you. For this incoming attack, choose its attacker; the GC still confirms all ordinary flanking geometry and other participants. NPC career level uses current Threat Level, not its Tier-adjusted statistics (pp.179,452).`}</p><label>${loc`Attacker`} <select name="whirlingAttackerUuid"><option value="">${loc`Unrecorded attacker; GC level below`}</option>${attackCharacterTargetChoices()
     .filter(a => a.uuid !== actor.uuid)
     .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
     .join(
       ""
-    )}</select></label><label>${loc`Career level of unrecorded flanking attacker`} <input name="whirlingAttackerLevel" type="number" min="1" max="20" step="1" /></label><label><input name="whirlingLevelConfirmed" type="checkbox" /> ${loc`The GC confirms the unrecorded attacker’s actual career level`}</label></details>`;
+    )}</select></label><label>${loc`Career level of unrecorded flanking attacker`} <input name="whirlingAttackerLevel" type="number" min="1" max="20" step="1" /></label><label><input data-sc2-agreed name="whirlingLevelConfirmed" type="checkbox" /> ${loc`The GC confirms the unrecorded attacker’s career level`}</label></details>`;
 }
 export function whirlingDefensePreview(actor, input = {}) {
   const active = combatStanceState(actor.system)?.key === "whirling",
@@ -77,7 +77,7 @@ export function whirlingDefensePreview(actor, input = {}) {
       attacker = attackCharacterTargetChoices().find(
         a => a.uuid === input.whirlingAttackerUuid && a.uuid !== actor.uuid
       );
-      if (!attacker) throw Error(loc`Choose the actual observed flanking attacker.`);
+      if (!attacker) throw Error(loc`Choose the observed flanking attacker.`);
       level = characterCareerLevel(attacker.type, attacker.system);
     } else {
       level =
@@ -87,7 +87,7 @@ export function whirlingDefensePreview(actor, input = {}) {
             ? Number(input.whirlingAttackerLevel)
             : null;
       if (input.whirlingLevelConfirmed !== true)
-        throw Error(loc`The GC must confirm an unrecorded flanking attacker’s actual career level.`);
+        throw Error(loc`The GC must confirm an unrecorded flanking attacker’s career level.`);
     }
   }
   return {
@@ -99,7 +99,7 @@ export function whirlingDefensePreview(actor, input = {}) {
 export function validateWhirlingDefensePreview(actor, input, proof) {
   if (stable(whirlingDefensePreview(actor, input)) !== stable(proof))
     throw Error(
-      loc`Whirling Stance, its qualified feat or the actual flanking attacker’s career level changed. Reopen the Defense preview.`
+      loc`Whirling Stance, its qualified feat or the flanking attacker’s career level changed. Reopen the Defense preview.`
     );
 }
 export function validateWhirlingIncomingIdentity(proof, otherAttackerUuids = []) {
@@ -107,7 +107,7 @@ export function validateWhirlingIncomingIdentity(proof, otherAttackerUuids = [])
   for (const uuid of otherAttackerUuids.filter(Boolean))
     if (uuid !== proof.attackerUuid)
       throw Error(
-        loc`Whirling Stance, cover and invisibility must refer to the same actual incoming attacker; select that observed character for its career level.`
+        loc`Whirling Stance, cover and invisibility must refer to the same incoming attacker; select that observed character for its career level.`
       );
 }
 

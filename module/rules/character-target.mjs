@@ -12,7 +12,7 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
   if (!target) {
     if (!targetCharacterType || !targetName.trim()) {
       const error = new Error(
-        loc`Choose an actual character target, or enter the GC-confirmed type and name of the unrecorded target.`
+        loc`Choose a character target, or enter the GC-confirmed type and name of the unrecorded target.`
       );
       error.code = "NEED_CHARACTER_TARGET";
       throw error;
@@ -26,21 +26,27 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
     };
   }
   if (target.createdTime !== undefined && target.createdTime !== null && !Number.isFinite(target.createdTime))
-    throw new Error(loc`Review the actual target identity.`);
+    throw new Error(loc`Review the target identity.`);
   if (
     typeof target.uuid !== "string" ||
     !target.uuid ||
     !["agent", "npc"].includes(target.type) ||
-    (target.type === "npc" && !["standard", "special", "animal"].includes(target.npcType))
+    (target.type === "npc" && !["standard", "special", "villain", "animal"].includes(target.npcType))
   )
-    throw new Error(loc`Review the actual target’s character type.`);
-  const known = target.type === "agent" ? "special" : target.npcType === "animal" ? null : target.npcType;
+    throw new Error(loc`Review the target’s character type.`);
+  // A villain (the legacy special type) is a special character.
+  const known =
+    target.type === "agent" || target.npcType === "villain"
+      ? "special"
+      : target.npcType === "animal"
+        ? null
+        : target.npcType;
   if (known && targetCharacterType && targetCharacterType !== "object" && known !== targetCharacterType)
     throw new Error(
-      loc`The declared target type conflicts with its actual character sheet. Correct the source before attacking.`
+      loc`The declared target type conflicts with its character sheet. Correct the source before attacking.`
     );
   if (!known && !targetCharacterType) {
-    const error = new Error(loc`The GC must classify this actual animal as standard or special.`);
+    const error = new Error(loc`The GC must classify this animal as standard or special.`);
     error.code = "NEED_CHARACTER_TARGET";
     throw error;
   }

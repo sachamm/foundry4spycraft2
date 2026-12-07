@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * Requests a player's client hands to the GC's.
  *
@@ -9,15 +10,20 @@
  * A module registers what it can do for a player with `registerRelay(action, { describe, run, concerns })` and calls
  * `askGC(action, data)`. For the GC himself `askGC` runs the action directly.
  *
- * Trust: the requesting user's id travels in the request, so it is a claim, not proof. A GC never sends a relay
- * request (askGC runs locally for any GC), so a request claiming to come from a GC is refused. `concerns` lists what
- * does not fit the card (the requester did not roll it, the amount was raised); any concern puts the request on an
- * Allow card even when the world applies requests without asking.
+ * Trust: Foundry supplies the querying User in the handler context. The payload's user id must match that sender;
+ * it never establishes identity. A GC runs askGC locally, so a GC sender is refused here. `concerns` lists what does
+ * not fit the card (the requester did not roll it, the amount was raised); any concern puts the request on an Allow
+ * card even when the world applies requests without asking.
  */
 import { readSetting } from "../settings.mjs";
+import { alreadyAppliedBatch, damageBatchLines } from "./damage-batch.mjs";
 import { esc } from "../html.mjs";
 import { loc, locKey } from "../i18n.mjs";
-import { appliedDamageEntries } from "../rules/damage-application.mjs";
+import { relayAnswerContent } from "./relay-request-card.mjs";
+import { validBlastExposureReview } from "../rules/blast-exposure.mjs";
+import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
+import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
+import { rollEvidence } from "../rules/outcomes.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -25,7 +31,8 @@ const actions = new Map();
 /**
  * @param {string} action
  * @param {object} handler { run: async (data, user) => result, describe?: (data, user) => string|null,
- *                         concerns?: (data, user) => string[] }
+ *                         concerns?: (data, user) => string[], alwaysAsk?: boolean, acceptLabel?: string,
+ *                         resultLabel?: result => string }
  *                         describe returns the question put to the GC, or null to run without asking; concerns are
  *                         reasons to ask even when requests are applied without asking
  */
@@ -38,25 +45,64 @@ const autoApprove = () => {
 };
 
 /** The GC's side: check the request, ask if needed, do it. Always answers with { value } or { error }. */
-export async function handleRelay({ action, data, userId } = {}) {
+export async function handleRelay({ action, data, userId } = {}, { user: sender } = {}) {
+  let card = null;
   try {
     const handler = actions.get(action),
-      user = game.users.get(userId);
+      user = sender?.id ? game.users.get(sender.id) : null;
+    if (!user || user.id !== userId)
+      throw new Error(
+        loc`The request's player does not match its sender. Send the request again from your own client.`
+      );
     if (!handler || !user) throw new Error(loc`The GC's client does not know this request.`);
     // A GC's own client never relays, so this claim is false.
     if (user.isGM) throw new Error(loc`A relayed request cannot come from a GC.`);
     const question = handler.describe ? await handler.describe(data ?? {}, user) : null;
     const concerns = handler.concerns ? ((await handler.concerns(data ?? {}, user)) ?? []).filter(Boolean) : [];
-    if (question && (!autoApprove() || concerns.length)) {
-      const allowed = await askInChat(
+    if (question && (handler.alwaysAsk || !autoApprove() || concerns.length)) {
+      const asked = await askInChat(
         [question, ...concerns.map(concern => `<span class="bad">${esc(concern)}</span>`)].join("<br>"),
-        user
+        user,
+        { concern: concerns.length > 0, subject: damageSubject(action, data), acceptLabel: handler.acceptLabel }
       );
-      if (!allowed) throw new Error(loc`The GC declined the request.`);
+      // The GC applied the same damage from the card or the Console while the request waited: nothing is left to do.
+      if (asked.allowed === "done") {
+        await recordAnswer(
+          asked.message,
+          action === "applyDamageMany"
+            ? damageBatchLines(asked.result)
+            : asked.applied || loc`The GC applied this damage already.`
+        );
+        return { value: action === "applyDamageMany" ? asked.result : true };
+      }
+      if (!asked.allowed)
+        throw Object.assign(
+          new Error(
+            asked.timedOut
+              ? loc`The GC did not answer in time. Ask again, or ask the GC at the table.`
+              : loc`The GC declined the request.`
+          ),
+          { relayState: asked.timedOut ? "expired" : "declined" }
+        );
+      card = asked.message;
     }
-    return { value: (await handler.run(data ?? {}, user)) ?? null };
+    const value = (await handler.run(data ?? {}, user)) ?? null;
+    // The card's last word is what happened, not only what the GC chose.
+    if (card)
+      await recordAnswer(
+        card,
+        handler.resultLabel
+          ? handler.resultLabel(value)
+          : action === "applyDamageMany"
+            ? damageBatchLines(value)
+            : loc`Allowed and applied.`,
+        handler.alwaysAsk && !value ? "cancelled" : "done"
+      );
+    return { value };
   } catch (error) {
-    return { error: error?.message || loc`The request failed on the GC's client.` };
+    const reason = error?.message || loc`The request failed on the GC's client.`;
+    if (card) await recordAnswer(card, loc`Allowed, but it failed: ${reason}`);
+    return { error: reason, state: error.relayState ?? "failed" };
   }
 }
 
@@ -64,43 +110,154 @@ export async function handleRelay({ action, data, userId } = {}) {
 /*  Asking the GC without stopping play          */
 /* -------------------------------------------- */
 
-/** Requests waiting for the GC's answer on this client: id → resolve(boolean). */
+/** Requests waiting for the GC's answer on this client: id → resolve(boolean, or "done" once settled another way). */
 const waiting = new Map();
-const ASK_TIMEOUT = 110000;
+/** What a waiting damage request applies: id → { messageId, targets, message } (the targets' uuids). */
+const subjects = new Map();
+
+/** The damage card and targets a request would apply damage to, or null for any other request. */
+function damageSubject(action, data = {}) {
+  if (!["applyDamage", "applyDamageMany"].includes(action) || typeof data?.messageId !== "string") return null;
+  const inputs = action === "applyDamage" ? [data.input] : Array.isArray(data.inputs) ? data.inputs : [];
+  const targets = inputs.map(input => input?.targetUuid).filter(uuid => typeof uuid === "string" && uuid);
+  return targets.length
+    ? {
+        messageId: data.messageId,
+        targets,
+        hiddenTargets: inputs.filter(input => input?.hideTargetName).map(input => input.targetUuid)
+      }
+    : null;
+}
+
+/**
+ * A damage card the GC has applied (its own button or the Console's Apply) closes the player's waiting request to
+ * apply the same damage, so the GC is not asked to allow what is done. The `updateChatMessage` hook, on GC clients.
+ */
+export function settleAppliedRequests(message) {
+  if (!globalThis.game?.user?.isGM || !subjects.size) return;
+  const entries = appliedDamageEntries(message?.flags?.spycraft2 ?? {}),
+    applied = new Set(entries.map(entry => entry?.targetUuid));
+  for (const [id, subject] of subjects) {
+    // A request whose card is still being posted is settled once it is up (askInChat checks again then).
+    if (!subject.message || subject.messageId !== message?.id || !subject.targets.every(uuid => applied.has(uuid)))
+      continue;
+    subject.applied = appliedSummary(entries, subject.targets);
+    subject.result = alreadyAppliedBatch(entries, subject.targets, subject.hiddenTargets);
+    settleAsk(id, "done", subject.message);
+  }
+}
+
+/**
+ * What the GC applied to a request's targets, as the request card's last line: the amount can differ from the one
+ * the player asked for, so it is named.
+ */
+export function appliedSummary(entries = [], targets = []) {
+  const parts = targets
+    .map(uuid => entries.findLast?.(entry => entry?.targetUuid === uuid))
+    .filter(entry => entry && Number.isFinite(Number(entry.damage)))
+    .map(entry =>
+      loc`${Number(entry.damage)} ${entry.kind ?? ""} to ${entry.name ?? loc`the target`}`.replace(/ {2,}/g, " ")
+    );
+  return parts.length
+    ? loc`The GC applied this damage already: ${parts.join(", ")}.`
+    : loc`The GC applied this damage already.`;
+}
+/** How long the GC has to answer, in seconds (world setting); the player's client waits a little longer. */
+export const askTimeoutSeconds = () => {
+  const seconds = Number(readSetting("relayTimeout", 110));
+  return Number.isFinite(seconds) && seconds >= 15 ? Math.min(seconds, 900) : 110;
+};
+
+/** How many requests wait for this GC's answer: shown in the console's status strip. */
+export const pendingRequests = () => waiting.size;
+/** Requests this client has sent to the GC and is still waiting on (a player's side of the relay). */
+let outgoing = 0;
+export const outgoingRequests = () => outgoing;
+const pendingChanged = () => {
+  try {
+    globalThis.Hooks?.callAll?.("spycraft2.relayPending", waiting.size);
+  } catch {
+    /* nothing listens */
+  }
+};
 
 /**
  * Put a request to the GC as a card in the GC's own chat, with Allow and Decline, rather than a dialog that blocks
- * the screen. Requests made during a busy round line up in the chat log and are answered in any order.
- * @returns {Promise<boolean>}
+ * the screen. Requests made during a busy round line up in the chat log and are answered in any order. The card is
+ * kept as a record: its flags say whether it is still waiting, and a GC reload marks the ones it loses.
+ * @returns {Promise<{allowed: boolean, message: object|null}>}
  */
-export async function askInChat(question, user) {
-  const id = foundry.utils.randomID(12);
+export async function askInChat(question, user, { concern = false, subject = null, acceptLabel = "" } = {}) {
+  const id = foundry.utils.randomID(12),
+    seconds = askTimeoutSeconds(),
+    by = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const answer = new Promise(resolve => waiting.set(id, resolve));
+  pendingChanged();
+  // Registered before the card exists, so damage the GC applies while it is being posted is not missed.
+  const tracked = subject ? { ...subject, message: null } : null;
+  if (tracked) subjects.set(id, tracked);
   const message = await ChatMessage.create({
     whisper: [game.user.id],
     speaker: { alias: loc`${user.name} asks` },
-    content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`The name is the one the player's client sent.`}</p></div>`,
-    flags: { spycraft2: { relayAsk: id } }
+    content: `<div class="spycraft2 chat-note relay-ask"><p>${question}</p><p class="hint">${loc`Answer by ${by}, or this request expires.`}</p></div>`,
+    flags: {
+      spycraft2: {
+        relayAsk: id,
+        relayConcern: concern,
+        relayState: "waiting",
+        relayPrompt: `<p>${question}</p>`,
+        ...(acceptLabel ? { relayAcceptLabel: acceptLabel } : {})
+      }
+    }
   });
-  const timer = setTimeout(() => settleAsk(id, false, message, loc`No answer in time: declined.`), ASK_TIMEOUT);
+  if (tracked && subjects.has(id)) {
+    tracked.message = message;
+    // The GC may have applied it in the meantime.
+    const card = globalThis.game?.messages?.get?.(tracked.messageId);
+    if (card) settleAppliedRequests(card);
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    settleAsk(id, false, message, loc`No answer in time. Ask again.`, "expired");
+  }, seconds * 1000);
   const allowed = await answer;
   clearTimeout(timer);
-  return allowed;
+  return {
+    allowed,
+    message,
+    timedOut,
+    ...(tracked?.applied ? { applied: tracked.applied, result: tracked.result } : {})
+  };
 }
 
-async function settleAsk(id, allowed, message, note) {
-  const resolve = waiting.get(id);
-  if (!resolve) return;
-  waiting.delete(id);
-  resolve(allowed);
+async function recordAnswer(message, note, state = "done") {
   try {
+    const prompt = message.flags?.spycraft2?.relayPrompt ?? message.content;
     await message?.update({
-      content: `${message.content}<p class="relay-answer"><b>${esc(note)}</b></p>`,
-      "flags.spycraft2.relayAnswered": true
+      content: relayAnswerContent(prompt, note),
+      "flags.spycraft2.relayPrompt": prompt,
+      "flags.spycraft2.relayAnswered": true,
+      "flags.spycraft2.relayState": state
     });
   } catch {
     /* the card is only a record */
   }
+}
+
+async function settleAsk(id, allowed, message, note, state = "declined") {
+  const resolve = waiting.get(id);
+  if (!resolve) return;
+  waiting.delete(id);
+  subjects.delete(id);
+  pendingChanged();
+  // Remove the question and controls before the requested work begins; its final result replaces this status.
+  await recordAnswer(
+    message,
+    allowed ? (message.flags?.spycraft2?.relayAcceptLabel ? loc`Review in progress…` : loc`Allowed. Applying…`) : note,
+    allowed ? "applying" : state
+  );
+  resolve(allowed);
 }
 
 /** Allow and Decline on a waiting request card (the `renderChatMessageHTML` hook). */
@@ -114,9 +271,11 @@ export function renderRelayAsk(message, html) {
     note.className = "hint";
     note.textContent = loc`This request is no longer waiting.`;
     row.append(note);
-  } else
+  } else {
+    // A request the system flagged is not Allow-by-default: neither button leads.
+    const concern = message.flags.spycraft2.relayConcern === true;
     for (const [label, allowed, className] of [
-      [loc`Allow`, true, "sc2-primary-action"],
+      [message.flags.spycraft2.relayAcceptLabel || loc`Allow`, true, concern ? "" : "sc2-primary-action"],
       [loc`Decline`, false, ""]
     ]) {
       const button = document.createElement("button");
@@ -126,7 +285,30 @@ export function renderRelayAsk(message, html) {
       button.addEventListener("click", () => settleAsk(id, allowed, message, allowed ? loc`Allowed.` : loc`Declined.`));
       row.append(button);
     }
+  }
   html.append(row);
+}
+
+/** A GC's reload drops the requests it was holding: their cards say so, and the players ask again. */
+export async function markLostRequests(messages = globalThis.game?.messages ?? []) {
+  const lost = [...messages].filter(
+    message =>
+      message.flags?.spycraft2?.relayAsk &&
+      (!message.flags.spycraft2.relayAnswered || message.flags.spycraft2.relayState === "applying") &&
+      !waiting.has(message.flags.spycraft2.relayAsk) &&
+      message.isAuthor !== false
+  );
+  for (const message of lost) {
+    const applying = message.flags.spycraft2.relayState === "applying";
+    await recordAnswer(
+      message,
+      applying
+        ? loc`Interrupted after approval. Check whether it was applied before retrying.`
+        : loc`Lost when this GC's client reloaded: the player asks again.`,
+      applying ? "review" : "lost"
+    );
+  }
+  return lost.length;
 }
 
 /**
@@ -147,18 +329,43 @@ export const gcAvailable = () => game.user?.isGM === true || !!game.users?.activ
  * Have the GC's client do something this user may not.
  * @returns {Promise<*>} the action's result; throws with the reason when it is refused or cannot be sent
  */
-export async function askGC(action, data = {}, { timeout = 120000 } = {}) {
+export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() * 1000 + 10000 } = {}) {
   const handler = actions.get(action);
   if (!handler) throw new Error(loc`The GC's client does not know this request.`);
   if (game.user.isGM) return handler.run(data, game.user);
+  const request = {
+    id: foundry.utils.randomID(),
+    messageId: data.messageId ?? data.messageUuid?.split(".").at(-1) ?? null
+  };
   const gm = game.users.activeGM;
-  if (!gm) throw new Error(loc`No GC is connected to do this. Ask again when the GC is here.`);
+  if (!gm) {
+    const reason = loc`No GC is connected to do this. Ask again when the GC is here.`;
+    globalThis.Hooks?.callAll?.("spycraft2.relaySent", action, request);
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
+    throw new Error(reason);
+  }
+  // Foundry lets a player send a request to another user only with the "Query users" permission.
+  if (globalThis.CONST?.USER_PERMISSIONS?.QUERY_USER && game.user.can?.("QUERY_USER") === false)
+    throw new Error(
+      loc`Your user role cannot send requests to the GC. The GC can allow "Query users" for players in Foundry's permission settings.`
+    );
   let answer;
+  // A chat button's status line says the request is now with the GC (chat-action-feedback.mjs).
+  globalThis.Hooks?.callAll?.("spycraft2.relaySent", action, request);
+  outgoing += 1;
   try {
     answer = await gm.query(RELAY_QUERY, { action, data, userId: game.user.id }, { timeout });
   } catch (error) {
-    throw new Error(loc`The request did not reach the GC (${error.message}).`);
+    outgoing = Math.max(0, outgoing - 1);
+    const reason = loc`The request did not reach the GC (${error.message}).`;
+    globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
+    throw new Error(reason);
   }
+  outgoing = Math.max(0, outgoing - 1);
+  globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error, answer?.error ?? "", {
+    ...request,
+    state: answer?.state ?? (answer?.error ? "failed" : "complete")
+  });
   if (answer?.error) throw new Error(answer.error);
   return answer?.value ?? null;
 }
@@ -169,35 +376,67 @@ export async function askGC(action, data = {}, { timeout = 120000 } = {}) {
 
 /** Flags a player may set on a card that reports on his own character, with the values each may take. */
 const MARKS = {
+  blastExposureReview: validBlastExposureReview,
+  damageApplicationStarted: value => typeof value?.targetUuid === "string",
   "pendingSave.rolled": value => value === true,
   "hazardSave.resolved": value => value === true,
   firstAid: value => typeof value?.patientUuid === "string" && typeof value?.name === "string",
   stabilized: value => typeof value?.patientUuid === "string" && typeof value?.name === "string",
   criticalShotApplied: value => typeof value?.damageMessageId === "string",
+  incomingDefense: value =>
+    typeof value?.targetUuid === "string" &&
+    Number.isSafeInteger(value?.total) &&
+    Number.isSafeInteger(value?.cover) &&
+    value.cover >= 0 &&
+    value.cover <= 4 &&
+    (value.coverBonus === undefined || (Number.isSafeInteger(value.coverBonus) && value.coverBonus >= 0)),
   damageAppliedEntry: value =>
     typeof value?.targetUuid === "string" &&
     typeof value?.name === "string" &&
     Number.isFinite(value?.damage) &&
-    typeof value?.kind === "string"
+    typeof value?.kind === "string" &&
+    (value.summary === undefined || (typeof value.summary === "string" && value.summary.length <= 400)) &&
+    validReport(value?.report)
 };
 
 // Each damage record gets its own key, so two applies close together both survive: rewriting one array from a stale
 // copy could drop the first (read them with appliedDamageEntries).
-const markUpdate = (message, key, value) =>
-  key === "damageAppliedEntry"
-    ? { [`flags.spycraft2.damageAppliedBy.${foundry.utils.randomID()}`]: value }
+const ENTRY_ID = /^[A-Za-z0-9]{8,32}$/;
+const markUpdate = (message, key, value, entryId = null) =>
+  ["damageAppliedEntry", "blastExposureReview"].includes(key)
+    ? {
+        [`flags.spycraft2.${key === "damageAppliedEntry" ? "damageAppliedBy" : "blastExposureReviewsBy"}.${key === "damageAppliedEntry" && entryId && ENTRY_ID.test(entryId) ? entryId : foundry.utils.randomID()}`]:
+          value
+      }
     : { [`flags.spycraft2.${key}`]: value };
 
 registerRelay("markCard", {
-  async run({ messageId, key, value }, user) {
+  async run({ messageId, key, value, entryId = null }, user) {
     const message = game.messages.get(messageId),
       check = message?.flags?.spycraft2,
       actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
     if (!message || !Object.hasOwn(MARKS, key) || !MARKS[key](value))
       throw new Error(loc`That card cannot be marked this way.`);
+    if (
+      key === "incomingDefense" &&
+      (check.resolved ||
+        check.superseded ||
+        check.attackResolution ||
+        check.coverAwaiting ||
+        (value.evidence !== undefined && value.evidence !== rollEvidence(check)))
+    )
+      throw Error(
+        loc`This attack changed or was settled while Defense was open. The late answer was not applied; review the current card.`
+      );
     // The player whose own character took the damage may record that on the attacker's card: the damage itself, and
     // that the attack's critical shot is used up (the damage card must come from this attack and name that character).
-    let damaged = key === "damageAppliedEntry" && value?.targetUuid ? await fromUuid(value.targetUuid) : null;
+    let damaged =
+      ["damageAppliedEntry", "damageApplicationStarted"].includes(key) && value?.targetUuid
+        ? await fromUuid(value.targetUuid)
+        : null;
+    // The attack's own target reports the Defense its player worked out against it.
+    if (key === "incomingDefense" && value.targetUuid === check?.attackContext?.targetActorUuid)
+      damaged = await fromUuid(value.targetUuid);
     if (key === "criticalShotApplied") {
       const damage = game.messages.get(value.damageMessageId)?.flags?.spycraft2;
       if (damage?.sourceAttack?.uuid === message.uuid)
@@ -211,19 +450,66 @@ registerRelay("markCard", {
     }
     if (!user.isGM && !actor?.testUserPermission(user, "OWNER") && !damaged?.testUserPermission?.(user, "OWNER"))
       throw new Error(loc`Only the character's own player can mark that card.`);
-    await message.update(markUpdate(message, key, value));
+    if (key === "damageApplicationStarted") return markDamageApplicationStart(message, value);
+    await message.update(markUpdate(message, key, value, entryId));
+    if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
+      await message.update({ "flags.spycraft2.defenseResponsePending.state": "complete" });
+    return true;
+  }
+});
+
+// Undo of applied damage takes its own mark off the card: the player who owns the damaged character may do that
+// through the GC, as they may set it.
+registerRelay("unmarkDamage", {
+  async run({ messageId, entryId, legacyTargetUuid = null }, user) {
+    const message = game.messages.get(messageId);
+    // A card from before marks were keyed: its newest record for that target comes off the old array.
+    if (legacyTargetUuid) {
+      const rest = withoutLegacyDamageMark(message?.flags?.spycraft2, legacyTargetUuid);
+      if (!rest) throw new Error(loc`That card has no such damage mark.`);
+      const target = await fromUuid(legacyTargetUuid);
+      if (!user.isGM && !target?.testUserPermission?.(user, "OWNER"))
+        throw new Error(loc`Only the character's own player can clear that mark.`);
+      await message.update({ "flags.spycraft2.damageApplied": rest });
+      return true;
+    }
+    const entry = message?.flags?.spycraft2?.damageAppliedBy?.[entryId];
+    if (!entry || typeof entryId !== "string" || !ENTRY_ID.test(entryId))
+      throw new Error(loc`That card has no such damage mark.`);
+    const target = typeof entry.targetUuid === "string" ? await fromUuid(entry.targetUuid) : null;
+    if (!user.isGM && !target?.testUserPermission?.(user, "OWNER"))
+      throw new Error(loc`Only the character's own player can clear that mark.`);
+    await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.damageAppliedBy.${entryId}`)]));
     return true;
   }
 });
 
 /**
+ * Take one applied-damage mark off a card, through the GC when the card is someone else's. With no keyed mark,
+ * `legacyTargetUuid` names the target whose newest record comes off an old card's array.
+ */
+export async function unmarkDamage(message, entryId, { legacyTargetUuid = null } = {}) {
+  if (!entryId && legacyTargetUuid) {
+    if (!(message.isAuthor || game.user.isGM))
+      return askGC("unmarkDamage", { messageId: message.id, legacyTargetUuid });
+    const rest = withoutLegacyDamageMark(message.flags?.spycraft2, legacyTargetUuid);
+    return rest ? message.update({ "flags.spycraft2.damageApplied": rest }) : false;
+  }
+  if (message.isAuthor || game.user.isGM)
+    return message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.damageAppliedBy.${entryId}`)]));
+  return askGC("unmarkDamage", { messageId: message.id, entryId });
+}
+
+/**
  * Record on a chat card that one of its steps is done, through the GC when the card is someone else's.
  * Returns false, with a warning unless `quiet`, when it could not be recorded.
  */
-export async function markCard(message, key, value = true, { quiet = false } = {}) {
+export async function markCard(message, key, value = true, { quiet = false, entryId = null } = {}) {
   try {
-    if (message.isAuthor || game.user.isGM) await message.update(markUpdate(message, key, value));
-    else await askGC("markCard", { messageId: message.id, key, value });
+    if (message.isAuthor || game.user.isGM) {
+      if (key === "damageApplicationStarted") return await markDamageApplicationStart(message, value);
+      await message.update(markUpdate(message, key, value, entryId));
+    } else await askGC("markCard", { messageId: message.id, key, value, entryId });
     return true;
   } catch (error) {
     if (quiet) return false;
@@ -246,12 +532,25 @@ export function installGCRelay() {
   });
   game.settings.register("spycraft2", "showDefenseToPlayers", {
     name: locKey`Show opponents' Defense to players`,
-    hint: locKey`Players see a target's Defense when resolving an attack and can resolve against a recorded target in one click. Turn off to keep NPC Defense hidden; players then pick the target in the resolve dialog and the result still says hit or miss.`,
+    hint: locKey`When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.`,
     scope: "world",
     config: true,
     type: Boolean,
-    default: true
+    default: false
+  });
+  game.settings.register("spycraft2", "relayTimeout", {
+    name: locKey`Time to answer a player's request (seconds)`,
+    hint: locKey`How long a request card waits for Allow before it expires. The player's client waits ten seconds longer.`,
+    scope: "world",
+    config: true,
+    type: Number,
+    range: { min: 15, max: 900, step: 5 },
+    default: 110
   });
   CONFIG.queries[RELAY_QUERY] = handleRelay;
   Hooks.on("renderChatMessageHTML", renderRelayAsk);
+  Hooks.on("updateChatMessage", message => settleAppliedRequests(message));
+  Hooks.once("ready", () => {
+    if (game.users?.activeGM?.id === game.user?.id) markLostRequests().catch(() => 0);
+  });
 }

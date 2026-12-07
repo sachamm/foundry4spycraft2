@@ -46,7 +46,7 @@ test("all four exact origin sources have independent session limits; wrong types
     0
   );
 });
-test("Intuition grades, starting-die mission limit, actual class levels and validated inherited legacy grades", () => {
+test("Intuition grades, starting-die mission limit, class levels and validated inherited legacy grades", () => {
   for (const [level, grade] of [
     [0, 0],
     [1, 0],

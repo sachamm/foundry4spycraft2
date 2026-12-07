@@ -20,7 +20,8 @@ test("a dialog's choices are kept without the ones that belong to a single roll"
     modifier: "2",
     empty: ""
   });
-  assert.deepEqual(rememberedChoices(key), { attackAction: "burst", calledShotLocation: "head" });
+  // A Called Shot is declared for one attack and is not carried over either.
+  assert.deepEqual(rememberedChoices(key), { attackAction: "burst" });
   forgetChoices(key);
   assert.equal(rememberedChoices(key), null);
 });

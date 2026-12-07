@@ -1,10 +1,18 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { resolveSkillResult } from "./checks.mjs";
 
 /** Timing notes that the skill check shows through its own timing line; exported so they can be recognised exactly. */
 export const intelligenceAnalysisNote = () =>
   loc`Intelligence Analysis: half standard time, rounded up, minimum 1 minute.`;
 export const boobyTrapNote = () => loc`Booby Trap: half standard time, rounded down, minimum 1 half action.`;
+/** Clever and Vigilant talents (pp.18, 21): +1 to checks that determine surprise, +1 more at Career Levels 4, 8, 12, 16, 20. */
+export function talentSurpriseBonus(system) {
+  if (!["Clever", "Vigilant"].includes(system?.talentName)) return 0;
+  const level = Number.isSafeInteger(system.level) ? system.level : 0;
+  return 1 + Math.min(5, Math.floor(level / 4));
+}
 /** Reviewed conditional class options, pp.36,38,42,46–48,52. */
 export function classCheckEffects(
   system,
@@ -24,7 +32,7 @@ export function classCheckEffects(
     notes: []
   };
   if (["analysis", "investigation", "search"].includes(skill)) {
-    const level = system.classLevels?.fieldAnalyst ?? 0;
+    const level = classFeatureLevels(system)?.fieldAnalyst ?? 0;
     if (level >= 3)
       result.timeChoices.push({
         id: "questionsI",
@@ -88,6 +96,11 @@ export function classCheckEffects(
     result.bonuses.push({ value: 4, type: "" });
     result.notes.push(loc`Alertness: +4 to determine surprise.`);
   }
+  const talentSurprise = surprise ? talentSurpriseBonus(system) : 0;
+  if (talentSurprise) {
+    result.bonuses.push({ value: talentSurprise, type: "" });
+    result.notes.push(loc`${system.talentName}: +${talentSurprise} to determine surprise.`);
+  }
   return result;
 }
 
@@ -97,7 +110,7 @@ export function oneInAMillionEligible(
   { checkKind, checkId = "", ability = "", checkMethod = "roll", chooseTwice = false } = {}
 ) {
   return (
-    (system.classLevels?.soldier ?? 0) >= 14 &&
+    (classFeatureLevels(system)?.soldier ?? 0) >= 14 &&
     checkMethod === "roll" &&
     !chooseTwice &&
     (checkKind === "attack" ||
@@ -182,7 +195,7 @@ export const AUTOMATIC_SKILL_SOURCES = [
   }
 ];
 function automaticSkillLevel(system, source) {
-  const native = system.classLevels?.[source.classId] ?? 0;
+  const native = classFeatureLevels(system)?.[source.classId] ?? 0;
   if (native > 0) return native;
   const classes = new Map();
   for (const entry of system.inheritedClassChoices ?? [])
@@ -243,7 +256,7 @@ export function flawlessSearchPlan(system, check, options = {}) {
 
 /** Wheelman pp.50–51; the retry/physical half action is confirmed at the table. */
 export function manualAdjustmentSource(system) {
-  const native = system.classLevels?.wheelman ?? 0;
+  const native = classFeatureLevels(system)?.wheelman ?? 0;
   const owners = new Map();
   for (const entry of system.inheritedClassChoices ?? [])
     if (entry.name === "Wheelman: Manual adjustment I") {
@@ -315,7 +328,7 @@ export function tenSecondSolutionEligible(
   } = {}
 ) {
   return (
-    (system.classLevels?.scientist ?? 0) >= 14 &&
+    (classFeatureLevels(system)?.scientist ?? 0) >= 14 &&
     ["skill", "knowledge"].includes(checkKind) &&
     ability === "int" &&
     checkMethod === "roll" &&
@@ -329,7 +342,7 @@ export function tenSecondSolutionEligible(
 /** Schemer 2/7, p.79; the prose's scene limits govern its conflicting table. */
 export function cunningPlanEffect(system, error) {
   const reduction = system.abilities?.int?.mod;
-  if ((system.classLevels?.schemer ?? 0) < 2 || !Number.isSafeInteger(reduction) || reduction <= 0)
+  if ((classFeatureLevels(system)?.schemer ?? 0) < 2 || !Number.isSafeInteger(reduction) || reduction <= 0)
     throw new Error(loc`Cunning Plan requires Schemer 2 and a positive Intelligence modifier.`);
   if (!Number.isSafeInteger(error) || error <= 0)
     throw new Error(loc`This check has no positive error range to reduce.`);
@@ -375,7 +388,7 @@ export function flankingAttackEffects(
       attackBonus: 0,
       threatIncrease: 0,
       blocked: true,
-      reason: loc`This lower-level attacker cannot flank the actual opponent in Whirling Stance (p.179).`,
+      reason: loc`This lower-level attacker cannot flank the opponent in Whirling Stance (p.179).`,
       notes: []
     };
   const has = name =>
@@ -397,13 +410,17 @@ export function flankingAttackEffects(
     ranged,
     baseBonus,
     wolfpackBonus,
+    wolfpackMastery: has("Wolfpack Mastery"),
     attackBonus: baseBonus + wolfpackBonus,
     threatIncrease,
     blocked,
     reason: blocked ? loc`A ranged flanking opponent must be within CQB range (p.341).` : "",
     geometryConfirmed: true,
     notes: [
-      loc`Flanking: +${baseBonus + wolfpackBonus} attack (${ranged ? loc`ranged +1` : loc`unarmed/melee +2`}${wolfpackBonus ? loc`, Wolfpack Basics +2` : ""}). Confirm applicable opposite-side/adjacency and ready-weapon conditions (pp.176,341).`,
+      loc`Flanking: +${baseBonus + wolfpackBonus} attack (${ranged ? loc`ranged +1` : loc`unarmed/melee +2`}${wolfpackBonus ? ", " + loc`Wolfpack Basics +2` : ""}). Confirm legal positioning, adjacency and ready-weapon conditions (pp.176,341).`,
+      ...(has("Wolfpack Mastery")
+        ? [loc`Wolfpack Mastery: any configuration qualifies when you and a teammate are adjacent to the opponent.`]
+        : []),
       ...(threatIncrease ? [loc`Wolfpack Supremacy: threat range +1 against this flanked opponent.`] : [])
     ]
   };
@@ -447,3 +464,62 @@ rollPipeline.register({
 
 // Recorded on the posted check as the roll was given them.
 rollPipeline.register({ id: "classChecksRecord", order: 9635, record: ["attributeSubstitution"] });
+
+/**
+ * The same attack with its flanking bonus taken off: the GC rules the attacker was not flanking after all (p.341).
+ * Only while the attack is still open; the result, threat and triumph are worked out again from the rolled die.
+ */
+export function withoutFlanking(check) {
+  const flanking = check?.attackContext?.flanking;
+  if (check?.checkKind !== "attack" || !flanking?.declared || flanking.blocked || flanking.removed)
+    throw new Error(loc`This attack has no flanking bonus to take off.`);
+  if (
+    typeof check.successConfirmed === "boolean" ||
+    check.attackResolution ||
+    check.resolved ||
+    check.criticalSuccess ||
+    check.criticalFailure
+  )
+    throw new Error(loc`Take flanking off before the attack is resolved.`);
+  const bonus = Number(flanking.attackBonus) || 0,
+    threatDrop = Number(flanking.threatIncrease) || 0,
+    label = loc`Flanking`,
+    rawTotal = check.rawTotal - bonus,
+    threat = check.forcedThreat || !check.threat ? check.threat : Math.min(20, check.threat + threatDrop),
+    triumphLine = Number.isFinite(check.triumphAt) ? check.triumphAt : undefined;
+  const result = resolveSkillResult(rawTotal, check.naturalDie, {
+    cap: Object.hasOwn(check, "boostCap") ? check.boostCap : check.cap,
+    threat,
+    actionDieBonus: check.boostTotal ?? 0,
+    ...(triumphLine === undefined ? {} : { triumphAt: triumphLine }),
+    ceiling: check.resultCeiling ?? null
+  });
+  const baseThreat = check.attackContext.baseThreat,
+    escape = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    // The flanking lines the dialog wrote into the card's heading go with the bonus.
+    baseFlavor = (flanking.notes ?? []).reduce(
+      (flavor, note) => flavor.replace(` ${escape(note)}`, "").replace(escape(note), ""),
+      check.baseFlavor ?? ""
+    );
+  return {
+    ...check,
+    ...(check.baseFlavor === undefined ? {} : { baseFlavor }),
+    rawTotal,
+    rolledTotal: Number.isFinite(check.rolledTotal) ? check.rolledTotal - bonus : check.rolledTotal,
+    effectiveTotal: result.total,
+    capped: result.limited,
+    threat,
+    ...(Array.isArray(check.breakdown) ? { breakdown: check.breakdown.filter(row => row.label !== label) } : {}),
+    attackContext: {
+      ...check.attackContext,
+      targetFlanked: false,
+      ...(Number.isFinite(baseThreat) && threatDrop ? { baseThreat: Math.min(20, baseThreat + threatDrop) } : {}),
+      flanking: {
+        ...flanking,
+        removed: { attackBonus: bonus, threatIncrease: threatDrop },
+        attackBonus: 0,
+        threatIncrease: 0
+      }
+    }
+  };
+}

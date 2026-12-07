@@ -1,5 +1,18 @@
-import { isRefusal, lastRefusalMessage, refusalCount } from "../error-notices.mjs";
+import { isRefusal, lastRefusalMessage, plainErrorMessage, refusalCount } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
+
+// Request IDs and source cards identify relay replies. Older callers without identity are attributed only while
+// one action is running; two simultaneous actions on the same card also leave ambiguous replies unclaimed.
+let inFlight = 0;
+const activeCards = new Map();
+
+/**
+ * The name a declined step is kept under on its card: the step's own key where it has one, so two buttons drawn by
+ * the same step (a one-press apply and the full dialog) are not declined together.
+ */
+export const declineKey = button => button?.dataset?.rollKey || button?.dataset?.rollControl || "";
 
 /** Keep feedback local to an explicit action, rather than announcing historical chat on render. */
 export async function runChatAction(button, run) {
@@ -10,6 +23,16 @@ export async function runChatAction(button, run) {
   let status;
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
+  // Asking again is a fresh request: the keyboard may take it next time unless the GC declines it again.
+  if (button.dataset) delete button.dataset.gcDeclined;
+  {
+    const message = globalThis.game?.messages?.get?.(messageId),
+      step = declineKey(button);
+    if (step && message?.isOwner && message.flags?.spycraft2?.gcDeclinedSteps?.[step])
+      await message
+        .update?.(Object.fromEntries([deletionEntry(`flags.spycraft2.gcDeclinedSteps.${step}`)]))
+        ?.catch?.(() => null);
+  }
   if (doc) {
     button.nextElementSibling?.matches(".sc2-action-feedback") && button.nextElementSibling.remove();
     status = doc.createElement("p");
@@ -18,27 +41,136 @@ export async function runChatAction(button, run) {
     status.textContent = loc`Working…`;
     button.after(status);
   }
+  // While a player's step waits on the GC's client, say so rather than "Working…".
+  // The GC's answers: done only when every request this press sent came back done. A declined or lost request can
+  // be caught by the step and not reach here as an error, so it is tracked on its own.
+  let sentToGC = false,
+    gcRefused = false,
+    gcFailed = false,
+    finished = false;
+  let shared = false;
+  let identified = false;
+  const requests = new Set();
+  const alone = () => {
+    if (inFlight > 1) shared = true;
+    return !shared;
+  };
+  const relayed = (action, request) => {
+    if (request?.id) {
+      if (!messageId || request.messageId !== messageId || activeCards.get(messageId) !== 1) return;
+      requests.add(request.id);
+      identified = true;
+    } else if (!alone()) return;
+    sentToGC = true;
+    if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
+  };
+  let gcReason = "";
+  const answered = (action, ok, reason = "", request) => {
+    if (request?.id ? !requests.has(request.id) : !alone()) return;
+    if (ok) return;
+    gcFailed = true;
+    gcRefused ||= !request?.id || request.state === "declined";
+    gcReason ||= reason;
+  };
+  const relayHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relaySent", relayed) : null;
+  const answerHook = status && globalThis.Hooks?.on ? Hooks.on("spycraft2.relayAnswered", answered) : null;
+  // The card can be redrawn while the step runs, taking the status line with it (a pop-out copy, say): a result that
+  // is not done is then given as a notice, so it is never lost.
+  // A status line nobody can see (the chat sidebar collapsed, the card scrolled away) counts as lost too.
+  const seen = () => {
+    if (!status?.isConnected || !status.getClientRects?.().length) return false;
+    const box = status.getBoundingClientRect?.(),
+      view = status.ownerDocument?.defaultView;
+    if (!box || !view) return true;
+    const within = (outer, inner) =>
+      inner.bottom > outer.top && inner.top < outer.bottom && inner.right > outer.left && inner.left < outer.right;
+    if (!within({ top: 0, left: 0, bottom: view.innerHeight, right: view.innerWidth }, box)) return false;
+    // A scrolling box around it (the chat log) can hide it while it is still inside the window.
+    for (let node = status.parentElement; node && node !== status.ownerDocument.body; node = node.parentElement) {
+      const overflow = view.getComputedStyle?.(node)?.overflowY ?? "";
+      if (/(auto|scroll|hidden|clip)/.test(overflow) && !within(node.getBoundingClientRect(), box)) return false;
+    }
+    return true;
+  };
+  const say = (text, { notice = false } = {}) => {
+    const visible = seen();
+    if (status?.isConnected) status.textContent = text;
+    if (notice && !visible) globalThis.ui?.notifications?.warn?.(text);
+  };
+  const declined = (reason = "") => {
+    button.dataset.gcDeclined = "true";
+    button.classList.remove("sc2-primary-action");
+    // Kept on the card as well, so a redraw or a reload still shows the step as declined and the keyboard and the
+    // turn's warnings pass over it. A fresh press clears it again.
+    // The reason is kept with it, so a redraw can still say why.
+    const message = globalThis.game?.messages?.get?.(messageId),
+      step = declineKey(button);
+    if (message?.isOwner && step)
+      message.setFlag?.("spycraft2", "gcDeclinedSteps", { [step]: reason || true })?.catch?.(() => null);
+  };
+  inFlight += 1;
+  if (messageId) activeCards.set(messageId, (activeCards.get(messageId) ?? 0) + 1);
   try {
     const refusedBefore = refusalCount();
     const result = await run();
     // Three endings. A refusal is already on screen as a notice (see refuse()): the handler returned false, or a
     // nested step refused and its value was lost on the way up. null is a dialog the user closed, which needs no
     // status line. Anything else ran to the end.
-    if (!status?.isConnected) return;
-    if (refusalCount() > refusedBefore) status.textContent = loc`Not done: ${lastRefusalMessage()}`;
-    else if (result === false) status.textContent = loc`Not done: see the notice.`;
-    else if (result === null) status.remove();
-    else status.textContent = loc`Done. The next step is at the top of this card.`;
+    if (refusalCount() > refusedBefore) {
+      // A request the GC answered with no is a refusal too: it stops being the card's next step the same way.
+      if (gcRefused) declined(lastRefusalMessage());
+      say(loc`Not done: ${lastRefusalMessage()}`);
+    } else if (result === false && (sentToGC || gcFailed) && (!shared || identified)) {
+      // Only an explicit decline passes over this step. A failed or expired query stays available to retry.
+      if (gcRefused) declined(gcReason);
+      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
+        notice: true
+      });
+    } else if (result === false) say(loc`Not done.`, { notice: true });
+    else if (result === null) status?.remove();
+    // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
+    else if (typeof result?.cardStatus === "string" && result.cardStatus)
+      say(result.cardStatus, { notice: result.cardStatusBad === true });
+    // A step that posted a card of its own (Roll damage) continues there, not on this card.
+    else if (result?.documentName === "ChatMessage" && result.id !== messageId)
+      say(loc`Done. The next step is on the new card below.`);
+    // A request the GC declined, or that could not reach the GC, is not done, even when the step went on without it.
+    else if (shared && !identified) say(loc`Done.`);
+    else if (gcFailed) {
+      // The declined step stays on the card for a second try, but no longer as its next step: the keyboard passes
+      // over it and it loses its primary look until the card is redrawn.
+      if (gcRefused) declined(gcReason);
+      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
+        notice: true
+      });
+    } else if (sentToGC) {
+      // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
+      // press does not send the GC the same request again.
+      say(loc`Done by the GC.`);
+      finished = true;
+    } else say(loc`Done.`);
   } catch (error) {
     if (!status) throw error;
     status.setAttribute("role", "alert");
+    if (isRefusal(error) && gcRefused) declined(plainErrorMessage(error));
     // A thrown refusal is a rule saying no; anything else is a fault in the code.
-    status.textContent = isRefusal(error)
-      ? loc`Not done: ${error.message}`
-      : loc`Action failed: ${error?.message ?? String(error)}. Review the settings and try again.`;
+    say(
+      isRefusal(error)
+        ? loc`Not done: ${plainErrorMessage(error)}`
+        : loc`Action failed: ${plainErrorMessage(error)}. Review the settings and try again.`,
+      { notice: true }
+    );
     if (!isRefusal(error)) console.error(error);
   } finally {
-    button.disabled = false;
+    inFlight -= 1;
+    if (messageId) {
+      const count = (activeCards.get(messageId) ?? 1) - 1;
+      if (count) activeCards.set(messageId, count);
+      else activeCards.delete(messageId);
+    }
+    if (relayHook !== null) Hooks.off("spycraft2.relaySent", relayHook);
+    if (answerHook !== null) Hooks.off("spycraft2.relayAnswered", answerHook);
+    button.disabled = finished;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.
     if (focused && doc?.activeElement === doc.body) {
@@ -48,8 +180,47 @@ export async function runChatAction(button, run) {
         : message?.querySelector(".sc2-result-guide .sc2-guide-title, button[data-roll-control]");
       if (destination) {
         if (destination.tagName !== "BUTTON") destination.tabIndex = -1;
-        destination.focus();
+        destination.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        destination.focus({ preventScroll: true });
       }
     }
   }
+}
+
+/** Finish on an attack with no hit or miss recorded: closed only once the player says so. */
+export function confirmUnresolvedFinish() {
+  return systemDialog.confirm({
+    window: { title: loc`Finish without a hit or miss?` },
+    content: `<p>${loc`No hit or miss is recorded on this attack yet. Finishing closes the card, and its damage can no longer be rolled from it.`}</p>`,
+    yes: { label: loc`Finish the card` },
+    no: { label: loc`Keep it open` },
+    rejectClose: false
+  });
+}
+
+/** Ask before a damage card nobody has applied yet is closed: closing it ends its hand-off to the GC. */
+export function confirmUnappliedFinish() {
+  return systemDialog.confirm({
+    window: { title: loc`Finish without applying?` },
+    content: `<p>${loc`No damage from this card has been applied yet. Finishing closes the card, so the GC no longer sees it waiting.`}</p>`,
+    yes: { label: loc`Finish the card` },
+    no: { label: loc`Keep it open` },
+    rejectClose: false
+  });
+}
+
+/** Ask before a hit is closed with its damage unrolled or its critical undecided: Finish gives both up. */
+export function confirmOpenHitFinish(hitsLeft = 0) {
+  // Several hits still to roll are named, so the player knows how many damage rolls Finish gives up.
+  const what =
+    hitsLeft > 1
+      ? loc`${hitsLeft} hits still have no damage rolled. Finishing closes the card and gives those rolls up.`
+      : loc`This hit still has a step open: its damage is not rolled, or its critical is not decided. Finishing closes the card and gives that step up.`;
+  return systemDialog.confirm({
+    window: { title: hitsLeft > 1 ? loc`Finish these hits?` : loc`Finish this hit?` },
+    content: `<p>${what}</p>`,
+    yes: { label: loc`Finish the card` },
+    no: { label: loc`Keep it open` },
+    rejectClose: false
+  });
 }

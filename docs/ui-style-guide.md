@@ -1,6 +1,6 @@
 # UI style guide
 
-This guide sets how the Spycraft 2.0 system looks, reads and behaves in Foundry VTT v14. It covers sheets, dialogs, chat cards, the combat tracker, the GC Console, the NPC builder, the compendium browser and settings. It applies to **new work and to existing features**: section 10 lists where the current tree (main at `c2abca8`) diverges, with a suggested fix for each.
+This guide sets how the Spycraft 2.0 system looks, reads and behaves in Foundry VTT v14. It covers sheets, dialogs, chat cards, the combat tracker, the GC Console, the NPC builder, the compendium browser and settings. It applies to **new work and to existing features**: [backlog.md](backlog.md) lists where the current tree still diverges, with a suggested fix for each.
 
 It was written from five table perspectives (a rules expert, an expert GC, a novice GC, a seasoned player and a novice player) and from the live reviews of November 2026. Rule numbers and page references are to the printed rulebook. Nothing from the rulebook is quoted here; see [AGENTS.md](../AGENTS.md).
 
@@ -31,7 +31,7 @@ The system grew feature by feature, and each made sensible local choices. The re
 - **New features** follow the guide from the first PR. A reviewer may block a PR that adds a new divergence.
 - **Existing features** are brought in line in two ways:
   - when a PR touches a template, stylesheet or string, it fixes the divergences in the lines it touches (no sweeping rewrites hidden inside feature PRs);
-  - the audit in section 10 is worked through as its own PRs, P0 first. The first pass (PR 63) closed 82 of its 120 items; 10.14 lists what it added and where each pattern now lives, so later work reuses it.
+  - the open divergences are in [backlog.md](backlog.md) and are worked through as their own PRs, P0 first. The first pass (PR 63) closed 82 of the audit's 120 items; 10.14 lists what it added and where each pattern now lives, so later work reuses it.
 - When the guide and the rulebook disagree, the rulebook wins and the guide is wrong. Open a PR against this file.
 - When the guide and a GC's ruling disagree at the table, the GC wins. The system must make that ruling possible (section 8).
 
@@ -40,7 +40,7 @@ The system grew feature by feature, and each made sensible local choices. The re
 Propose a change as a PR that edits this file and nothing else, or that edits this file together with the code that motivates it. State:
 
 - the rule being added, changed or dropped;
-- the surfaces it affects and whether existing features then diverge (add them to section 10);
+- the surfaces it affects and whether existing features then diverge (add them to [backlog.md](backlog.md));
 - for vocabulary, the exact term and its banned variants, so the lint in section 11 can be updated.
 
 Keep rule changes small. A guide that changes every week is not a guide.
@@ -153,6 +153,8 @@ Definitions are our own short summaries for the `?` tooltip. They say what the t
 
 Capitalisation: **Defense**, **Initiative**, **Threat Level**, **Caliber**, **Career Level** and save names are always capitalised. **vitality**, **wounds**, **flat-footed**, **action dice** are lower case in running text and capitalised only as a field label or heading.
 
+Character names in notices, dialogs and cards use `characterName`: the token's name and persistent number on the scene, otherwise the actor's name. Pickers may append “not on the scene” as context. Visibility checks still decide whether a name may be shown.
+
 ### 4.3 Words that never reach a player
 
 Internal mechanics vocabulary describes how the code works, not what happened at the table. Do not use these in user-facing strings: _receipt, actual, recorded, settlement, candidate, supported, adjudication, RAW, client, relay, lock, flags, record_ (as a noun for game state), _npm_. Write "this attack", "the damage already applied", "the roll on this card" instead. Developer errors (`Roll contributor … flags must return an object`) go to `console.warn`, never to `lang/en.json`.
@@ -225,7 +227,7 @@ All values come from `styles/tokens.css`. A literal colour, size or spacing valu
 
 Rules:
 
-- Use role tokens in new code. The older aliases (`--sc2-paper`, `--sc2-teal`, `--sc2-bad`, `--sc2-brass` …, `tokens.css:28-39`) remain for existing rules; replace them when you touch a line.
+- Use role tokens only. The older aliases (`--sc2-paper`, `--sc2-teal`, `--sc2-bad`, `--sc2-brass` …) were removed on 2026-11-28 and a lint keeps them out.
 - **Danger red is for harm only.** Do not use it for hover, focus or decoration.
 - `--sc2-rule` (about 1.5:1 on the surface) is for dividers only. A border that is the only cue for a control's edge uses `--sc2-rule-strong` (3.2:1 light, 3.8:1 dark).
 - State never relies on colour alone: pair it with a word, an icon or a shape (5.6).
@@ -259,7 +261,7 @@ Dark `danger` on `raised` is just under target; nudge the dark `--sc2-danger` sl
 | `--sc2-value-size` | 22px | Tile values                                                 |
 | (card total)       | 28px | The one large number on a chat card                         |
 
-- **13px is the minimum for any text that carries information.** 12px is allowed only for decorative labels whose words are not needed to play (the dossier band label). Some rules at 12px remain (section 10.9); the console's section titles and tags are no longer among them.
+- **13px is the minimum for any text that carries information.** 12px is allowed only for decorative labels whose words are not needed to play (the dossier band label). Some rules at 12px remain (see [backlog.md](backlog.md)); the console's section titles and tags are no longer among them.
 - Faces: `--font-primary` (Foundry's Signika) for text; `--sc2-num` (system monospace) for values, dice and stamps; `--sc2-bar-font` only for the dossier band.
 - Prefer token sizes to `em` sizes. Do not add a new pixel size without adding a token.
 - No letter-spaced upper case for buttons or headings. Dialog footer buttons and GC Console section titles used to be exceptions and are now sentence case.
@@ -326,7 +328,7 @@ Motion is limited to colour transitions of 120ms or less, inside `@media (prefer
 
 A tile is a `.sc2-field`: caption above (`--sc2-text-s`, muted), value below (`--sc2-value-size`, monospace). A tile that rolls is a `button.sc2-field.sc2-stat-action`. A tile that does not roll is a `div` and never looks pressable. A tile whose value is changed by a condition shows a marker and names the condition in its breakdown ("Fatigued −2 Str"); it never silently drops.
 
-Every derived value has a breakdown tooltip that sums to the value. The `context.tips` pattern in `module/sheets/actor-sheet.mjs` is the model; extend it to weapon rows, skill error range and NPC graded values.
+Every derived value has a breakdown tooltip that sums to the value. A button that shows a roll bonus carries it on the button itself, at +0 and below as well: one part per line, then a bold total equal to the figure on the button. The parts come from `module/rules/bonus-breakdown.mjs` (which adds an "Other modifiers" row for anything it cannot name, so the lines always add up) and `module/sheets/bonus-tips.mjs` turns them into rows for the `sc2tip` helper. Attributes, saves, Initiative, skills, Knowledge and weapon Attack buttons use it; the other `context.tips` entries in `module/sheets/actor-sheet.mjs` (Defense, Speed, vitality, wounds) are the older form of the same pattern. Still to extend: skill error range and the NPC graded tiles (B-255).
 
 ### 6.3 Tabs and the rail
 
@@ -344,6 +346,7 @@ One partial for every limited use, everywhere (`templates/actor/parts/use-counte
 `[2/3] Name · per session [Use]`
 
 - The count chip (`.sc2-uses`) comes first; it turns `spent` at 0.
+- The shared partial also accepts a condition or scope qualifier; a use whose scope is not chosen yet hides the speculative count, and non-replenishing counters say so.
 - The Use button is disabled at 0, with a tooltip saying when uses return.
 - On Play, all limited uses are listed once, under "Abilities in play", grouped Combat / Social / Gear / Other.
 - Activations are declared in item data and rendered generically; templates do not branch on item names. (The Play tab list exists; declaring activations in item data is still open, A12.)
@@ -399,13 +402,13 @@ An empty list says what goes there and offers the one button that fills it: "No 
 5. Action dice: count (read-only, with a pencil), die type, pips; the one common spend (Boost Defense, disabled with its reason or showing that it is active, from `defenseBoostState()`). Roll action die, Heal and Refresh sit under "More".
 6. A single "Setup: N left" chip if setup is unfinished (opens Edit). The checklist itself is Edit only.
 
-**Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn) → attributes → weapons → trained and pinned skills → abilities in play (6.5) → active effects (one chip per running effect, from `activeEffectLines()`; expiry and an End button where the effect has them) → combat tools (disclosures) → reference (closed).
+**Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn) → attributes → weapons → trained and pinned skills → abilities in play (6.5) → active effects (one chip per running effect, from `activeEffectLines()`; expiry and an End button where the effect has them) → combat tools (disclosures) → reference (closed) → "What the system does for you" (closed). The strip's Attack uses the first equipped weapon, or the only one carried.
 
 **Weapon row** (`templates/actor/parts/weapon-row.hbs`, shared by the agent Play tab and the NPC sheet): name · "Attack +6 · 19–20" (primary) · damage dice (roll) · range increment or Reach · ammo loaded/capacity · state chips (untrained, not readied). Everything needed to attack without opening the item. Threat range, error range and range print as one facts line under the row.
 
 **Skill row:** name · total(s) as roll buttons (one per attribute option) · threat range · error range only when wider than 1.
 
-**Edit mode:** stepper, budgets (one "spent / available" widget, red with reason when over), browsers. "Next setup step" stays at the top of the rail. The stepper, the next-step button and the checklist read from one task list that ends with "Ready to play → Begin play".
+**Edit mode:** stepper, budgets (one "spent / available" widget, red with reason when over), browsers. "Next setup step" stays at the top of the rail. The stepper, the next-step button and the checklist read from one task list that ends with "Ready to play".
 
 ### 7.2 NPC sheet (stat block)
 
@@ -414,6 +417,7 @@ The NPC sheet is a stat block for play, not an agent-sized form.
 - **Size:** default 480×640; minimum width 420px. Per-kind minimums are the `MIN_WIDTHS` table in `module/sheets/sheet-placement.mjs`; the shared 640px minimum is for agents.
 - **Header chips:** TL · NPC kind and role · Defense · Initiative · health (V/W for special NPCs; "Save +4 · next DC 14 · ✗✗□" for standard NPCs) · condition stamps.
 - **Only the track the NPC uses:** a standard NPC shows its Damage-save track and no vitality/wounds; a special NPC shows vitality/wounds and stress/subdual and no Damage-save track.
+- **Attribute tiles** show the full names when they fit and the three-letter abbreviations (STR, DEX…) below a 690px container, with the full name in the button's accessible name and the abbreviation's tooltip. The agent Play strip does the same while the rail squeezes it (721–857px).
 - **Weapons first**, each row as in 7.1.
 - **Glance values read-only in Play.** BAB, saves, Defense and Initiative inputs are Edit only.
 - **Rare actions** (takedown, cheap shot, Shaken, Baffled/Incompetent review) live under "More actions"; a review warning appears only when one fires.
@@ -449,7 +453,11 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 7. Footer: one primary that names the result ("Roll attack: Beretta 92"), and Cancel. Enter submits; Esc cancels.
 
 - Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `module/apps/skill-dialog-ux.mjs` shows it in `.sc2-check-detail`.
-- When the GC opens a dialog, its GC confirmations arrive ticked with a note saying how many (`trustConfirmations(element, { asGC })` in `module/apps/dialog-theme.mjs`). _Trust the table_ does the same for everyone.
+- A box that would only say the GC agreed, or that the step is legal now, is not shown. Mark it `data-sc2-agreed` (`agreed: true` in a dialog-kit field): it stays in the form ticked, and when the action goes ahead its own chat card carries the agreement (flag `agreedAtTable`). A step shown on a card already in the chat (a Defense sent to an attack card, a critical activated on it) logs nothing more. Only an action with no card at all logs one line saying what was done, by whom and for which character (`module/apps/table-agreements.mjs`). The agreement wording is not shown on the card: the table settled it aloud. A box whose value changes the result stays a visible control.
+- What the action cannot go ahead without is marked as such. A tick box it needs (rapid communication and a minute for a Request, the half action a stance takes) is marked `data-sc2-required` (`required: true` in a dialog-kit field, or a rule such as `"kind=request"` when one option needs it): it opens ticked and says "(required)". A text box, number or list it needs carries `required` (or `data-sc2-required-when="choice=on"` while an option needs it): it is outlined and its caption says "(required)" (`module/apps/required-fields.mjs`).
+- A dialog never closes on an entry it would refuse. A missing required entry, or a reason from the dialog's `validate`, holds it open with the reason above the buttons and the choices kept (`holdUntilValid` in `module/apps/hold-until-valid.mjs`).
+- Every dialog that asks for something has Cancel beside its main button, doing what the corner cross does. A dialog opened without one gets it from `addCancelButton` in `module/apps/dialog-theme.mjs`; a dialog that only tells keeps its single button.
+- When the GC opens a dialog, the remaining declaration boxes arrive ticked with a note saying how many (`trustConfirmations(element, { asGC })` in `module/apps/dialog-theme.mjs`). _Trust the table_ does the same for everyone.
 - An option that depends on the kind of check names that kind: the critical dialog offers "Critical hit (you pay)" on an attack and "Critical success" elsewhere.
 - Width 560px for ordinary dialogs, 720px for tables (rosters, references). Height capped by `.sc2-dialog .dialog-content` (the screen height less 200px for header, footer and margins); the footer stays visible and the body is the only scrolling box.
 - Remember last choices per dialog and offer "Reset" (`module/apps/remembered-choices.mjs`).
@@ -458,12 +466,12 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 
 **Fixed anatomy:**
 
-1. **Header bar:** who → whom · what ("Latch → Mercenary · Attack (Tonfa)"). One display name per person; "(you)" after the viewer's own character. No paragraphs in the header.
+1. **Header bar:** who → whom · what ("Latch → Mercenary · Attack (Tonfa)"). One short display name per person: the code name when there is one, otherwise the name without the role a token name adds, with the full name as the tooltip (`shortSpeakerName()` in `module/rolls/chat-compact.mjs`); "(you)" after the viewer's own character. One line of what; no paragraphs in the header.
 2. **Outcome:** a stamp with word and icon (✓ HIT, ✗ MISS, SUCCESS, FAILURE, PENDING), never colour alone.
-3. **The number that matters:** the final total large, the natural die beside it, "16 → 25" when action dice changed it, and the comparison ("vs Defense 14: hit by 3"; "capped at 40" when a cap bit).
-4. **Next step:** one sentence saying who acts next, and exactly one primary button for it.
+3. **The number that matters:** the final total large, the natural die beside it, "16 → 25" when action dice changed it, and the comparison ("vs Defense 14: hit by 3"; "capped at 40" when a cap bit). Hovering or focusing the formula and total lists the die, each part of the bonus and the total (`renderCheckBreakdown()` in `module/rolls/chat-breakdown.mjs`); a roll records its parts as `breakdown` on the check. The parts add nothing to the card's height. An NPC's parts show only to someone who may open that NPC (7.2).
+4. **Next step:** exactly one primary button for it. The sentence saying who acts next is a hint (ⓘ) on the outcome title, not a paragraph.
 5. **Secondary actions** in one wrapping row at intrinsic width.
-6. **Why:** modifiers, ranges, feat notes and page cites in a collapsed "How this was worked out".
+6. **Why:** modifiers, ranges, feat notes and page cites, then what the system does and what the table decides, in one closed "Details" disclosure at the foot (`compactChatCard()` moves every flavor line after the first there).
 
 **Primary by state:**
 
@@ -518,11 +526,12 @@ A PR that pushes one of these over budget explains why.
 
 - **Prep | Play switch** at the top. Play hides mission editing and keeps one summary line (TL, Caliber, XP so far); Prep shows the mission, objectives, antagonists, complications and campaign qualities.
 - **Status strip** (`gc-now`): Scene, GC dice, Round, and "Pending N" (player requests + unresolved attack cards + open threats and errors), which jumps to the oldest. Add the team's action dice. Time already shows on the clock badge.
-- **During a combat, Combat comes first**, directly under the strip (`templates/apps/gc-console-combat.hbs`, rendered at the top while a combat exists and in its usual place otherwise). For the acting combatant it shows a mini stat block: Defense, health, conditions, half actions left, one button per weapon ("Attack +5 · 2d6", Shift-click semantics against the T-target), "Apply last damage to target", and Next. Each list row pans to the token and opens the sheet on click.
-- **One primary per section and state:** before the fight, "Roll NPC Initiative"; during it, "Next turn".
+- **During a combat, Combat comes first**, directly under the strip (`templates/apps/gc-console-combat.hbs`, rendered at the top while a combat exists and in its usual place otherwise; the views, the first-session note and the search follow it, and "What the system does for you" moves to the end). A running fight opens with the **turn bar** (Next turn, Previous turn, Spend GC dice), sticky at the top of the console, so Next turn never moves. Then the acting combatant: Defense, half actions left, health and conditions as one compact block, one button per weapon ("Attack +5 · 2d6", Shift-click semantics against the T-target), "Card: next step" (it reads "Card: apply damage to {target}" while that combatant's newest card is damage not yet applied), Delay and Ready, and the bookkeeping (Spend, Give back, Damage save) under "Turn actions". Alt+1 and Alt+2 press the first two weapon buttons on a standing NPC's turn. Every acting button carries `data-combatant` and does nothing, with a notice, once the turn has moved. The order is a name and Count list; a row press selects and pans to the token, a double press (or the acting name) opens the sheet, and hovering a row lights its token. Before the fight: the Initiative rolls first, then the list, then Begin combat on its own row, which says how many have not rolled; Add selected tokens and Combat references beside each other, and End combat in a closed "Fight tools". With no fight, Combat stays open in Play and offers "Start a fight with the selected tokens". During a fight, End combat sits under the order in danger style.
+- **One primary per view and state**, chosen by `primaryAction()` in `module/apps/gc/console-view.mjs`: the first-session step, else Start/Edit mission in Prep; before a fight Roll NPC Initiative while an NPC has no Count, else Begin combat (a disabled button is never the primary); Next turn during one; Begin session, else Spend dice, in Play; End mission, else XP report, in Wrap-up. Section "Add" buttons are secondary and name their object.
+- Alt+G opens the console as a window by default, so the chat log stays in the sidebar (client setting "GC Console in its own window"); the sidebar tab sits after Combat.
 - Rare tools (Recalculate TL, Clear record, exposure infractions) sit under "More mission tools".
 - Facts are label and value pairs in a `.gc-facts` grid of `.sc2-field` tiles (Threat Level, Caliber, standing reward, XP, GC action dice). A value with several parts is one string with placeholders (`SPYCRAFT.Console.*`).
-- Row buttons are verbs in sentence case with no dash before them: "Mark complete", "Mark faced", "Remove".
+- Row buttons are verbs in sentence case with no dash before them: "Mark done", "Mark faced", "Remove". A toggle carries `aria-pressed` and shows its on state; each row button's accessible name includes the row ("Remove Steal the ledger"). Remove is `.gc-danger`, set apart, shown in Prep only, and leaves an Undo note.
 - Section titles are 13px sentence case, set by one rule.
 - Every button that changes world state has a tooltip saying what it changes (the `Console.NextSceneHint` style).
 - Console search matches labels and hidden synonyms (`data-search-terms`): "npc", "add enemy", "initiative", "turn", "damage", "xp", "dice".
@@ -556,10 +565,11 @@ When the system cannot work something out (range not measured, quality not autom
 
 ### 8.2 Defaults, not attestations
 
-A "The GC confirms…" checkbox is a click in the middle of play. There are 159 distinct `…Confirmed` checkbox names across 74 files in `module/`, and 131 "The GC confirms" strings in `lang/en.json`.
+A "The GC confirms…" checkbox is a click in the middle of play.
 
 - **Target:** replace each with a pre-filled control whose label is the effect ("Flanking +2"), a tooltip with the condition and page, inference from the canvas where possible, and a GC override on the card afterwards.
-- **Until then:** when the user is the GC, pre-tick these boxes and say so in one line ("You are the GC: confirmations ticked"). _Trust the table_ does the same for players. Players' dialogs are otherwise unchanged.
+- **Now:** a box that only says the GC agreed or that the step is legal is not shown. It stays in the form ticked (`data-sc2-agreed`), and the action's own chat card is the record. An action that posts no card logs one line when it goes ahead, so the session keeps a record of what was done (`module/apps/table-agreements.mjs`). A record from the GC's own tools, or for a secret check, is whispered to the GC.
+- **Player declarations** ("I spend one half action…") remain. When the user is the GC they arrive pre-ticked with one line saying so; _Trust the table_ does the same for players.
 - A confirmation is justified only when the step cannot be undone (spending another player's dice, ending a mission, deleting a record).
 
 ### 8.3 Overrides and undo
@@ -601,8 +611,13 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 | Next turn / Previous turn                   | Alt+N / P | GC  |
 | Open or focus the GC Console                | Alt+G     | GC  |
 | Open the active combatant's sheet           | Alt+S     | GC  |
-| Press the primary button on the newest card | Alt+Enter | All |
-| GC boost on the newest open NPC card        | Alt+B     | GC  |
+| End my turn (only while the acting combatant is yours) | Alt+E | All |
+| Open my character sheet                     | Alt+C     | All |
+| Press the primary button on the acting combatant's newest card, else the newest card | Alt+Enter | All |
+| GC boost on the newest open NPC card (second press confirms) | Alt+B     | GC  |
+| Spend GC action dice (acting NPC chosen)    | Alt+D     | GC  |
+| Mob attack for the acting NPC's group | Alt+M | GC |
+| Attack with the acting NPC's first or second weapon | Alt+1, Alt+2 | GC |
 
 A new shortcut is added to that file's table, marked `restricted` when it is for the GC, and listed in `docs/gc-tools.md`. Card shortcuts find their button by `.sc2-primary-action` or `data-roll-key`, not by its text.
 
@@ -624,107 +639,11 @@ Heading levels do not skip: window title (h1, Foundry), section bars h2, sub-sec
 
 ## 10. Audit of existing features
 
-Line references are to `main` at `c2abca8`. Each item was checked against the tree; member claims that did not hold were dropped or corrected (see 10.12). Priorities:
+The audit of 2026-11-23 listed 120 places where the system diverged from this guide. PR 63 fixed 82 of them. The 38 still open moved to [backlog.md](backlog.md) on 2026-11-24, where each keeps its old id with an `SG-` prefix (`G2` is `SG-G2`), beside the findings of the later reviews. **New divergences go in the backlog, not here.**
 
-- **P0:** the UI shows a wrong rule or state, or a newcomer loses a resource or misreads the result.
-- **P1:** friction or confusion in a common action, or a direct breach of a principle in sections 2–8.
-- **P2:** consistency, polish and hygiene.
+What stays in this section is what a contributor needs while working: what already complies (10.11), claims that were checked and dropped (10.12), decisions already made (10.13) and the shared pieces to reuse (10.14).
 
-"Section" is the guide section the item breaks.
-
-### 10.1 Agent sheet
-
-| ID  | Where                                                                                                        | Divergence                                                                                         | Sec.     | P   | Fix                                                                                             |
-| --- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | -------- | --- | ----------------------------------------------------------------------------------------------- |
-| A10 | `templates/actor/play/combat-attacks.hbs:7-10`; `play/reference-combat.hbs:23`                               | Disarm, Cheap Shot, Counter-Trip, Trip final attack, Improved Fortune shown to every agent         | 2.4      | P1  | Gate on the feat or a prior result, like `combatTools.striking` (:5)                            |
-| A12 | `templates/actor/agent-feats.hbs:24-27`                                                                      | Feat activations keyed by item name in templates and only on Abilities                             | 6.5      | P1  | Declare activations in data; render in "Abilities in play"                                      |
-| A17 | `templates/actor/agent-gear.hbs:8,10,14`                                                                     | Two attack buttons (Attack, Measured attack); untrained styled `bad`; Error/Threat as bare bounds  | 2.5, 5.6 | P2  | One attack control; `.sc2-untrained`; ranges                                                    |
-| A18 | `templates/actor/agent-gear.hbs:69-116`                                                                      | Gear picks, Caliber and gear check buried in a closed panel below inventory                        | 7.1      | P2  | "Mission loadout" panel at the top of Gear                                                      |
-| A19 | `templates/actor/play/reference-combat.hbs:19-20`                                                            | Request and Gear check are values, not rolls (Knowledge beside them rolls)                         | 2.8      | P2  | Make them roll tiles                                                                            |
-| A23 | `templates/actor/play/identities.hbs`                                                                        | Cover identity only mid-page; not on rail or cards                                                 | 7.1, 7.5 | P2  | Rail chip "Cover: name [Leave]"; identity in card headers                                       |
-
-### 10.2 NPC sheet and builder
-
-| ID  | Where                                                                        | Divergence                                                                                     | Sec.     | P   | Fix                                                      |
-| --- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------- | --- | -------------------------------------------------------- |
-| N11 | `templates/actor/npc-sheet.hbs:68`                                           | Builder below the stat block; results not visible while editing grades                         | 7.8      | P2  | Sticky results strip                                     |
-| N14 | `spycraft2.mjs:222-226`                                                      | NPC token bars offer vitality/wounds only; a standard NPC's damage track has no bar            | 7.8      | P2  | Expose the Damage-save track as a bar attribute          |
-
-### 10.3 Vehicle sheet, item sheets and browser
-
-| ID  | Where                                                                                                     | Divergence                                                       | Sec. | P   | Fix                               |
-| --- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---- | --- | --------------------------------- |
-| I6  | `styles/sheet-item.css` browser rows                                                                      | Rows about 61px; preview empty until a pick                      | 7.9  | P2  | ~36px rows; preview first row     |
-
-### 10.4 Roll and option dialogs
-
-| ID  | Where                                                                                            | Divergence                                                                                               | Sec.     | P   | Fix                                                                     |
-| --- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | -------- | --- | ----------------------------------------------------------------------- |
-| D2  | `module/documents/actor/rolls.mjs:497-521`, `:529-551`                                           | Attribute checks never open a dialog; saves open one only for Reflex or certain feats                    | 7.4      | P1  | Minimal dialog (modifier, visibility) for both; same gestures           |
-| D3  | `module/sheets/actor-sheet.mjs:1731-1736`                                                        | Damage and Initiative ignore Shift                                                                       | 7.4      | P1  | Apply the gesture table                                                 |
-| D5  | `module/rolls/dialogs/attack.mjs:42` (and 159 `…Confirmed` names in 74 files)                    | Attestation-length checkbox labels; `briefOption` covers only listed fields                              | 6.8, 8.2 | P1  | Effect labels ("Flanking +2"), detail as hint; `briefOption` by default |
-| D9  | `module/apps/remembered-choices.mjs:93`                                                          | Shift-click documented only in a setting hint                                                            | 4.7      | P2  | Tooltip suffix on roll controls; one-time hint                          |
-| D10 | `module/apps/gc/combat.mjs:242-250`, `:577-593`                                                  | Fluid-event and combat-reference dialogs show every field for every choice                               | 6.8      | P2  | Show fields for the chosen event or lookup only                         |
-| D11 | `module/apps/rules-refresh.mjs:67`                                                               | Raw field paths and JSON shown to the GC                                                                 | 4.3      | P2  | Field labels from `ui-tooltips.mjs`; JSON under "Technical detail"      |
-| D12 | NPC attack and save dialogs (`module/apps/gc/npc-play.mjs:177` has `secret` for skills only)     | No per-roll "GC only" toggle on NPC attacks and saves                                                    | 8.4      | P2  | Add with a remembered default                                           |
-
-### 10.5 Chat cards
-
-| ID  | Where                                                                                      | Divergence                                                                                                      | Sec.     | P   | Fix                                                                      |
-| --- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------- | --- | ------------------------------------------------------------------------ |
-| C10 | `module/apps/damage-application.mjs:692,971,1033,1125`; `module/apps/gc/npc-card-dice.mjs` | No undo for applied damage or GC boosts                                                                         | 8.3      | P1  | Before-image on the card; Undo as the only remaining control             |
-| C11 | `module/apps/gc-relay.mjs:71,115,153`                                                      | Pending requests held in memory (lost on reload); 120 s auto-decline                                            | 8.5      | P1  | Persist on the message; timeout as a world setting; notify on lapse      |
-| C12 | `styles/chat.css:7`; `module/documents/actor/attack-rolls.mjs:825`                         | Header flavor carries up to ~15 rule notes                                                                      | 7.5      | P1  | Header who/whom/what; notes in the Why disclosure                        |
-| C16 | `module/apps/resolution-guide.mjs` on cards (`chat-guidance.mjs:66`)                       | "Automatic vs table / GC steps" on every card guide                                                             | 3.3      | P2  | Client setting to hide after first open                                  |
-
-### 10.6 Combat tracker and token HUD
-
-| ID  | Where                                      | Divergence                                                                                 | Sec. | P   | Fix                                                                  |
-| --- | ------------------------------------------ | ------------------------------------------------------------------------------------------ | ---- | --- | -------------------------------------------------------------------- |
-| T2  | `module/apps/gc/combat.mjs:546-567`        | Context menu lacks Delay…, Ready, Readied action triggered                                 | 7.6  | P1  | Add one-step entries that move the turn                              |
-
-### 10.7 GC Console
-
-| ID  | Where                                                                    | Divergence                                                                         | Sec. | P   | Fix                                                     |
-| --- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ---- | --- | ------------------------------------------------------- |
-| G2  | `templates/apps/gc-console.hbs:67`; `module/apps/gc/console.mjs:296-315` | Combat list is name, Count and pending only; rows do nothing on click              | 7.7  | P1  | Half actions, Defense, health, conditions; pan and open |
-| G6  | `templates/apps/gc-console.hbs:3`                                        | Status strip repeats the clock; no pending count or team dice                      | 7.7  | P2  | Replace Time with Pending N; team row                   |
-| G9  | `templates/apps/gc-console.hbs` (most buttons)                           | Only Begin session, Next scene and Record for XP have tooltips                     | 7.7  | P2  | One-line "what this changes" tooltip                    |
-
-### 10.8 Strings (`lang/en.json` and `loc` sources)
-
-Counts are over the 10,332 string values in `lang/en.json`.
-
-| ID  | Where                                                                                                           | Divergence                                                                        | Sec. | P   | Fix                                                         |
-| --- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ---- | --- | ----------------------------------------------------------- |
-| L9  | ~156 strings start or end with a separator or bracket (e.g. `:1293`, `:1371`)                                   | Fragment keys                                                                     | 4.5  | P2  | Whole-sentence keys                                         |
-| L10 | "actual" (487), "recorded" (335), "receipt" (111), "RAW" (`:149`), "Health" section (7)                         | Internal vocabulary; a "Health" section that does not exist                       | 4.3  | P2  | Plain words; name the real place                            |
-| L11 | 71 strings start "I ", 27 contain "I am"                                                                        | First person in labels                                                            | 4.1  | P2  | "you", or mark as the player's declaration                  |
-| L12 | 46 strings over 300 characters, 335 over 160                                                                    | Walls of text in hints                                                            | 4.1  | P2  | One sentence; rest in docs                                  |
-| L13 | `lang/en.json:7342`                                                                                             | Developer error shown to users                                                    | 4.3  | P2  | `console.warn` only                                         |
-| L14 | `lang/en.json:2925, 2976, 5927, 9553`                                                                           | Refusals without the fix, or in internal language                                 | 4.6  | P2  | What / why / next                                           |
-
-### 10.9 Visual system
-
-| ID  | Where                                                                                                                                                                            | Divergence                                                                           | Sec. | P   | Fix                               |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---- | --- | --------------------------------- |
-| S1  | `styles/spycraft2.css:7`, `styles/retro.css:108-113`, `styles/components.css:90`, `:142-147`                                                                                     | Section heading styled four times; first three mostly overridden                     | 5    | P2  | One rule in components.css        |
-| S2  | `styles/retro.css:114-123`, `:157-158` vs `styles/components.css:194-204`                                                                                                        | Tabs styled twice; microfilm border-image set then removed                           | 5    | P2  | One rule                          |
-| S6  | `styles/spycraft2.css:3`, `:199`; `styles/chat-search.css:23`                                                                                                                    | Literal colours and stale fallbacks outside tokens                                   | 5.1  | P2  | Tokens (`--sc2-warn` for hazards) |
-| S8  | `styles/tokens.css:104` (dark `--sc2-danger`)                                                                                                                                    | 4.48:1 on `raised`                                                                   | 5.3  | P2  | Lighten slightly; add to ui-lab   |
-| S9  | `styles/retro.css:154-156` vs `styles/sheet-agent.css:17`                                                                                                                        | Agent name rules disagree (nowrap 20px vs wrap 17px); retro.css header comment stale | 5    | P2  | One rule; update comment          |
-| S10 | `tools/tests/ui-lab.spec.mjs:45-70`                                                                                                                                              | Contrast test omits good, warn, danger-on-raised and borders                         | 5.3  | P2  | Cover every row of 5.3            |
-
-### 10.10 Docs
-
-| ID  | Where                                      | Divergence                                                                   | P   | Fix                                                         |
-| --- | ------------------------------------------ | ---------------------------------------------------------------------------- | --- | ----------------------------------------------------------- |
-| O2  | `docs/gc-quickstart.md`                    | Quickstart page exists; the console has no first-session checklist           | P1  | A dismissible console checklist linking the quickstart      |
-| O3  | `docs/npc-creation.md`, `docs/gc-tools.md` | GC and maintainer content mixed                                              | P2  | Split into GC and maintainer pages                          |
-
-### 10.11 Counts and what to keep
-
-**Totals:** 0 P0, 11 P1, 27 P2 (38 items) still open, of the 120 first listed (5 P0, 52 P1, 63 P2). Rows are removed from the tables above as they are fixed.
+### 10.11 What to keep
 
 **Keep — already compliant, do not regress:**
 
@@ -732,7 +651,7 @@ Counts are over the 10,332 string values in `lang/en.json`.
 - The `?` captions on vitality, wounds and action dice (`agent-rail.hbs`).
 - The attack dialog's quick/advanced split with a "N set" counter, `briefOption`, and remembered choices with Reset.
 - One-click Resolve with a hit/miss preview; NPC quick resolve against the T-target; the cover selector in Resolve (`damage-application.mjs:208`).
-- GC boost and GC activate threat on NPC cards, paid from the GC dice.
+- GC boost and Activate threat (GC dice) on NPC cards, paid from the GC dice.
 - Reach: block the player, ask the GC — the model for 8.3.
 - "Begin combat" warning with "Roll for NPCs and remind players" as the default (`module/apps/gc/combat.mjs:96-102`) — the model for 4.6 and 6.1.
 - _Trust the table_ marking what it ticked, and the same note for a GC (`trustConfirmations` in `dialog-theme.mjs`).
@@ -831,7 +750,7 @@ Two constraints met along the way, for whoever continues:
 
 ### 11.2 Lints that can run in CI
 
-These do not need the rulebook, so they can run in CI beside `npm test`. Each can start as a warning and become an error once the matching audit items are done. None is written yet. After the first pass few hits remain for Banned terms ("Current VP", "Current WP"), Glued numbers, Ranges and Templates: title (four authored `title` attributes), and Keybindings passes, so these five are the cheapest to turn on first.
+These do not need the rulebook, so they run in CI with `npm test`, in `tools/test-style-lints.mjs`. Banned terms, Glued numbers, Ranges, developer words, the three template lints and CSS sizes are hard rules: their count is nought and must stay there. Fragment keys, the internal words, First person, string length and CSS literals are ratchets: each has a cap equal to the count of old text still to reword, and a new string may not raise it; lower the cap whenever a count falls. One primary is covered by the console's own view test, and Keybindings by the keybinding tests. The audit ids in the last column are the audit's own.
 
 | Lint                     | Check                                                                                                                                                                                                                      | Audit items  |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |

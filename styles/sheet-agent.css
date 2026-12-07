@@ -32,12 +32,39 @@
   scrollbar-gutter: stable;
   padding-right: 6px;
 }
+/* A field focused under the Skills table's sticky header scrolls clear of it. */
+.spycraft2.sheet.agent .window-content > .tab:has(.skills-table) {
+  scroll-padding-top: 3em;
+}
 
 /* ---------- Rail ---------- */
 .spycraft2.sheet.agent .sheet-rail {
   display: flex;
   flex-direction: column;
   gap: var(--sc2-space-3);
+}
+.spycraft2.sheet.agent.play-mode .sheet-rail {
+  gap: var(--sc2-space-1);
+}
+.spycraft2.sheet.agent.play-mode .rail-id .agent-name {
+  grid-column: 2;
+  grid-row: 1;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .agent-codename {
+  grid-column: 2;
+  grid-row: 2;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .mode-toggle {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: start;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .portrait {
+  grid-row: 1 / span 3;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .origin > button {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
 }
 .spycraft2.sheet.agent .rail-id {
   display: grid;
@@ -89,12 +116,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px;
+  padding: var(--sc2-space-1);
   background: var(--sc2-danger-tint);
 }
 .spycraft2.sheet.agent .rail-block.resources {
   display: grid;
-  gap: var(--sc2-space-2);
+  gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .rail-block .sc2-meter {
   grid-template-columns: 1fr auto auto;
@@ -110,10 +137,10 @@
 .spycraft2.sheet.agent .rail-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .rail-fields .sc2-field {
-  min-height: 52px;
+  min-height: calc(var(--sc2-control) + var(--sc2-space-2));
   padding: 4px 6px;
 }
 .spycraft2.sheet.agent .rail-fields .rail-defense-note {
@@ -144,7 +171,7 @@
   gap: 2px;
 }
 .spycraft2.sheet.agent .res-actions .rail-more {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
 }
 .spycraft2.sheet.agent .res-actions .rail-more[open] {
   display: flex;
@@ -165,12 +192,8 @@
   width: auto;
   cursor: pointer;
 }
-.spycraft2.sheet.agent .sheet-rail :is(.setup-next, details.todo, details.warnings) {
+.spycraft2.sheet.agent .sheet-rail :is(details.todo, details.warnings) {
   margin: 0;
-}
-.spycraft2.sheet.agent .sheet-rail .setup-next {
-  flex-direction: column;
-  align-items: stretch;
 }
 .spycraft2.sheet.agent .sheet-rail details.todo ul {
   columns: 1;
@@ -204,12 +227,6 @@
   opacity: 1;
   color: var(--sc2-ink-muted);
 }
-.spycraft2.sheet.agent .condition-summary {
-  margin: 0;
-  padding: 6px 10px;
-  background: var(--sc2-bad-tint);
-  border-left: 3px solid var(--sc2-bad);
-}
 .spycraft2.sheet .sc2-weapon {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto auto;
@@ -219,6 +236,11 @@
 }
 .spycraft2.sheet .sc2-weapon .name {
   font-weight: 700;
+}
+/* A jammed or broken weapon's stamp and recovery button widen the attack cell: the name then takes its own line rather
+   than being squeezed to a sliver beside them. */
+.spycraft2.sheet .sc2-weapon:has(.sc2-weapon-attack :is(.sc2-stamp, .sc2-untrained)) .name {
+  grid-column: 1 / -1;
 }
 .spycraft2.sheet .sc2-weapon .sc2-primary-action {
   min-width: 7.5em;
@@ -286,11 +308,61 @@
 }
 
 /* ---------- Skills ---------- */
+.spycraft2.sheet.agent .skills-table-wrap {
+  max-width: 100%;
+  overflow: auto;
+  max-height: max(240px, calc(100dvh - 300px));
+}
+.spycraft2.sheet.agent .skills-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.spycraft2.sheet.agent.edit-mode .skills-table {
+  min-width: 720px;
+}
+.spycraft2.sheet.agent.edit-mode .skill-name-col {
+  width: 32%;
+}
+.spycraft2.sheet.agent .skill-override-col,
+.spycraft2.sheet.agent .skill-bonus-col {
+  width: 6%;
+}
+.spycraft2.sheet.agent .skill-points-col {
+  width: 10%;
+}
+.spycraft2.sheet.agent.edit-mode .skill-ranks-col {
+  width: 9%;
+}
+.spycraft2.sheet.agent .skill-misc-col,
+.spycraft2.sheet.agent.edit-mode .skill-threat-col,
+.spycraft2.sheet.agent.edit-mode .skill-cap-col {
+  width: 8%;
+}
+.spycraft2.sheet.agent.edit-mode .skill-total-col {
+  width: 13%;
+}
+.spycraft2.sheet.agent.play-mode .skill-name-col {
+  width: 44%;
+}
+.spycraft2.sheet.agent.play-mode .skill-ranks-col {
+  width: 14%;
+}
+.spycraft2.sheet.agent.play-mode .skill-total-col {
+  width: 18%;
+}
+.spycraft2.sheet.agent.play-mode .skill-threat-col,
+.spycraft2.sheet.agent.play-mode .skill-cap-col {
+  width: 12%;
+}
+.spycraft2.sheet.agent .skills-table td.skill-totals {
+  white-space: normal;
+}
 .spycraft2.sheet.agent .skills-table :is(th, td) {
   padding: 2px 4px;
 }
 .spycraft2.sheet.agent .skills-table tbody th {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .spycraft2.sheet.agent .skills-table tbody th .muted {
   font-size: var(--sc2-text-s);
@@ -298,7 +370,40 @@
   letter-spacing: 0.02em;
 }
 .spycraft2.sheet.agent .skills-table tr.class-skill th button {
-  color: var(--sc2-teal-dark);
+  color: var(--sc2-action-strong);
+}
+/* One line per skill: compact in-row controls (28px, guide 5.5), totals side by side, headers on one line. */
+.spycraft2.sheet.agent .skills-table :is(td, th) :is(button.sc2-action, input) {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+}
+.spycraft2.sheet.agent .skills-table td button.sc2-action {
+  min-width: 0;
+  padding: var(--sc2-space-hair) var(--sc2-space-1);
+}
+.spycraft2.sheet.agent .skills-table input.w-2 {
+  width: 2.6em;
+  padding-inline: var(--sc2-space-hair);
+}
+.spycraft2.sheet.agent .skills-table .skill-totals button + button {
+  margin-left: var(--sc2-space-hair);
+}
+.spycraft2.sheet.agent .skills-table .sc2-pin-skill {
+  min-width: var(--sc2-control-compact);
+}
+.spycraft2.sheet.agent .skills-table :is(.skill-totals, .skill-points, .skill-ranks) {
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .skills-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sc2-surface);
+}
+.spycraft2.sheet.agent .skills-table .sc2-cost {
+  margin-left: 2px;
+  font: 700 var(--sc2-text-s) / 1 var(--sc2-num);
+  color: var(--sc2-ink-muted);
 }
 
 /* ---------- Gear ---------- */
@@ -323,15 +428,15 @@
 }
 .spycraft2.sheet.agent .inventory-table .controls {
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-1);
 }
 
 /* Play mode reads top to bottom: figures first, reference text last. */
 .spycraft2.sheet.agent.play-mode .main-reference {
   flex-direction: column;
   gap: 0;
-}
-.spycraft2.sheet.agent.play-mode .main-reference > .col:first-child {
-  order: 2;
 }
 .spycraft2.sheet.agent.play-mode .main-reference .stat-grid {
   grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
@@ -394,6 +499,41 @@
   }
 }
 
+/* Compact Play keeps the turn pane beside an independently scrolling health rail. */
+@container (min-width: 560px) and (max-width: 720px) {
+  .spycraft2.sheet.agent.play-mode .window-content {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+    overflow-y: auto;
+  }
+  .spycraft2.sheet.agent.play-mode .window-content > .tab {
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spycraft2.sheet.agent.play-mode .play-dashboard .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .spycraft2.sheet.agent.play-mode .sc2-nonlethal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .portrait {
+    width: 56px;
+    height: 56px;
+  }
+}
+.spycraft2.sheet.agent .sc2-weapon .name {
+  grid-column: 1 / -1;
+}
+
 /* Attribute names are long; they stay on one line in their narrow tiles. */
 .spycraft2.sheet.agent .ability-strip .stat > span:first-child {
   letter-spacing: 0;
@@ -403,11 +543,18 @@
 .spycraft2.sheet.agent .ability-strip {
   margin-bottom: var(--sc2-space-2);
 }
+/* Between the rail folding (720px) and the default width, the rail squeezes the strip and the longest attribute
+   names no longer fit, so the tiles show abbreviations. */
+@container (min-width: 721px) and (max-width: 857px) {
+  .spycraft2.sheet.agent .ability-strip .ability-name {
+    display: none;
+  }
+  .spycraft2.sheet.agent .ability-strip .ability-abbr {
+    display: inline;
+  }
+}
 
 /* ---------- Creation track: the build order, each step in its own hue ---------- */
-.spycraft2.sheet.agent .creation-track[hidden] {
-  display: none;
-}
 .spycraft2.sheet.agent .creation-track {
   margin-bottom: var(--sc2-space-2);
 }
@@ -425,14 +572,13 @@
 }
 .spycraft2.sheet.agent .track-step .track-button {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-rows: 16px minmax(2.7em, auto) var(--sc2-space-6);
+  align-items: start;
   gap: 1px;
   width: 100%;
   height: 100%;
-  min-height: 46px;
+  min-height: 88px;
   margin: 0;
   padding: 4px 5px;
   font: inherit;
@@ -453,10 +599,12 @@
   border-color: var(--sc2-step);
 }
 .spycraft2.sheet.agent .track-number {
+  grid-row: 1;
   font: 700 13px/1.2 var(--sc2-num);
   color: var(--sc2-ink-muted);
 }
 .spycraft2.sheet.agent .track-label {
+  grid-row: 2;
   max-width: 100%;
   font: 600 13px/1.35 var(--font-primary, sans-serif);
   letter-spacing: 0;
@@ -472,26 +620,71 @@
   min-width: 0;
   padding: 0 5px;
 }
-.spycraft2.sheet.agent .track-step.waiting .track-label {
-  padding-right: 14px;
-}
 .spycraft2.sheet.agent .track-step.start .track-button {
   background: var(--sc2-action-tint);
   border-color: var(--sc2-step);
   box-shadow: inset 0 0 0 1px var(--sc2-step);
 }
 .spycraft2.sheet.agent .track-step.over .track-button {
-  border-color: var(--sc2-bad);
-  box-shadow: inset 0 0 0 1px var(--sc2-bad);
+  border-color: var(--sc2-danger);
+  box-shadow: inset 0 0 0 1px var(--sc2-danger);
 }
 .spycraft2.sheet.agent .track-step.over .sc2-uses {
-  background: var(--sc2-bad);
+  background: var(--sc2-danger);
   color: var(--sc2-on-action);
 }
+/*
+ * Every tile reserves a status row, even when it has no badge. Changing a reminder cannot move the tabs below.
+ * Text that does not fit is cut short; the button's name carries all of it.
+ */
+.spycraft2.sheet.agent .track-step.over .sc2-uses.track-over {
+  grid-row: 3;
+  position: static;
+  display: block;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A finished step reads as finished: a tick, a muted number and a flat tile. */
+.spycraft2.sheet.agent .track-step.done .track-button {
+  background: var(--sc2-surface);
+  border-style: dashed;
+  border-top-style: solid;
+}
+.spycraft2.sheet.agent .track-step.done .track-number {
+  color: var(--sc2-good);
+}
+/* The closing tile: muted until every step is done, then marked in the success colour with a tick. */
+.spycraft2.sheet.agent .track-step.track-ready .track-button {
+  border-top-color: var(--sc2-rule-strong);
+  border-style: dashed;
+}
+.spycraft2.sheet.agent .track-step.track-ready.done .track-button {
+  color: var(--sc2-ink-strong);
+  background: var(--sc2-surface-raised);
+  border-style: solid;
+  border-color: var(--sc2-good);
+  border-top-color: var(--sc2-good);
+}
+.spycraft2.sheet.agent .track-step.track-ready.done .track-number {
+  color: var(--sc2-good);
+}
 .spycraft2.sheet.agent .track-start {
+  grid-row: 3;
   font: 600 var(--sc2-text-s)/1.35 var(--font-primary, sans-serif);
   letter-spacing: 0;
   color: var(--sc2-action);
+}
+/* A step that asks for nothing says so in words, not only in its tooltip. */
+.spycraft2.sheet.agent .track-optional {
+  grid-row: 3;
+  font: var(--sc2-text-s)/1.35 var(--font-primary, sans-serif);
+  font-style: italic;
+  color: var(--sc2-ink-muted);
 }
 
 /* ---------- Round tracker and pinned tools ---------- */
@@ -506,7 +699,7 @@
 }
 .spycraft2.sheet.agent .round-pip {
   min-width: 7.5em;
-  min-height: 26px;
+  min-height: 28px;
   margin: 0;
   padding: 2px 10px;
   font: 600 var(--sc2-text-s)/1.2 var(--font-primary, sans-serif);
@@ -525,8 +718,10 @@
   border-color: var(--sc2-rule-strong);
   text-decoration: line-through;
 }
-.spycraft2.sheet.agent .pinned-tools[hidden] {
-  display: none;
+.spycraft2.sheet.agent .round-tracker .round-left {
+  margin-left: auto;
+  font: 600 var(--sc2-text-s)/1.2 var(--sc2-num);
+  color: var(--sc2-ink-muted);
 }
 .spycraft2.sheet.agent .pinned-tools {
   padding: 0;
@@ -606,10 +801,10 @@
   height: 5px;
   border: 0;
   appearance: none;
-  background: var(--sc2-paper-sunk);
+  background: var(--sc2-surface-sunk);
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter progress::-webkit-progress-bar {
-  background: var(--sc2-paper-sunk);
+  background: var(--sc2-surface-sunk);
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter progress::-webkit-progress-value {
   background: var(--sc2-warn);
@@ -617,6 +812,27 @@
 .spycraft2.sheet.agent .sc2-nonlethal-meter progress::-moz-progress-bar {
   background: var(--sc2-warn);
 }
+.spycraft2.sheet.agent .sc2-nonlethal-cue {
+  grid-column: 1 / -1;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.spycraft2.sheet.agent .sc2-nonlethal-meter .sc2-caption {
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-meter-value {
+  white-space: nowrap;
+}
 .spycraft2.sheet.agent .sc2-nonlethal-meter.pending b {
-  color: var(--sc2-bad);
+  color: var(--sc2-danger);
+}
+
+/* A control that is unavailable but stays reachable, so the reason in its tooltip can be read. */
+.spycraft2.sheet.agent button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: help;
+}
+/* Off the player's own turn an attack or reload still works (a readied action, the GC's call) but reads as quieter. */
+.spycraft2.sheet.agent button.sc2-off-turn {
+  opacity: 0.75;
 }

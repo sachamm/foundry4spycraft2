@@ -116,7 +116,14 @@ globalThis.foundry = {
   applications: { api: { DialogV2: { input: async () => ({ chosen: "1" }) } } }
 };
 globalThis.ui = { notifications: { warn: () => null } };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  create: async data => {
+    if (failPost) throw Error("post failed");
+    posts.push(data);
+    return data;
+  }
+};
 globalThis.Roll = class {
   constructor(formula, data) {
     this.total = 7 + data.total;
@@ -126,10 +133,9 @@ globalThis.Roll = class {
   async evaluate() {
     return this;
   }
-  async toMessage(data) {
-    if (failPost) throw Error("post failed");
-    posts.push(data);
-    return data;
+  async toMessage(data, options = {}) {
+    const prepared = { ...data, rolls: [this] };
+    return options.create === false ? prepared : ChatMessage.create(prepared);
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
@@ -276,7 +282,7 @@ test("an INT-converted Acrobatics check retains the worst applicable ACP when it
   assert.equal(a.system.resourceUses.allAccordingToPlan.used, 1);
   assert.equal(a.system.resourceUses.breakthrough.used, 1);
 });
-test("an owned forte for the actual Drive check survives substitution rather than becoming an unrelated key-skill forte", () => {
+test("an owned forte for the Drive check survives substitution rather than becoming an unrelated key-skill forte", () => {
   const s = state();
   s.classLevels.schemer = 4;
   s.abilities = { dex: { mod: 2 }, int: { mod: 5 } };
@@ -438,7 +444,7 @@ function nestState() {
   return s;
 }
 const nestOptions = { skillKey: "sneak", checkId: "hide", halfCoverConfirmed: true };
-test("Nest checks every Sneak option and native level, requires the earned choice and actual half-cover/visual confirmation", () => {
+test("Nest checks every Sneak option and native level, requires the earned choice and half-cover/visual confirmation", () => {
   for (let n = 0; n <= 10; n++)
     for (const check of cfg.skills.sneak.checks) {
       const s = nestState();
@@ -615,7 +621,7 @@ test("every named skill option applies ambient light only with its Vision tag; l
       if (vision) assert.match(dark.notes, /do not attempt a check requiring eyesight/);
     }
 });
-test("the actual skill path records lighting and Breakthrough retains the remaining ambient and equipment modifiers", async () => {
+test("the skill path records lighting and Breakthrough retains the remaining ambient and equipment modifiers", async () => {
   reset();
   const a = new SpycraftActor();
   a.system.armor = { visionCheck: -3 };

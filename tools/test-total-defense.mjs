@@ -17,7 +17,7 @@ const state = () => ({
   wounds: { value: 4 }
 });
 const options = () => ({ distanceFeet: 30, routeConfirmed: true, actionConfirmed: true });
-test("Total Defense requires the actual own Count and full action, and validates included movement against current Mobility, posture and adjacency", () => {
+test("Total Defense requires the own Count and full action, and validates included movement against current Mobility, posture and adjacency", () => {
   const s = state();
   assert.equal(totalDefensePlan(s, clock(), options()).movement.maximumFeet, 30);
   s.activeFeatNames = ["Combat Mobility"];
@@ -83,7 +83,7 @@ function calculate({ total = false, expertise = false, conditions = {} } = {}) {
     cfg
   );
 }
-test("the actual engine stacks Total Defense with Combat Expertise as dodge, loses the benefit when vulnerable, and does not change attack or skill checks", () => {
+test("the engine stacks Total Defense with Combat Expertise as dodge, loses the benefit when vulnerable, and does not change attack or skill checks", () => {
   for (const conditions of [
     {},
     { vulnerable: true },
@@ -164,7 +164,7 @@ function actor() {
   ];
   return a;
 }
-test("the actual Total Defense declaration handles cancellation and rechecks Count, ownership, route Speed and action availability", async () => {
+test("the Total Defense declaration handles cancellation and rechecks Count, ownership, route Speed and action availability", async () => {
   let a = actor();
   assert.equal(await takeTotalDefense(a), null);
   assert.equal(a.system.totalDefense, undefined);
@@ -184,7 +184,7 @@ test("the actual Total Defense declaration handles cancellation and rechecks Cou
   response = { ...options(), distanceFeet: "" };
   await assert.rejects(takeTotalDefense(a), /distance/);
 });
-test("queued declarations record the actual full action once and retain proven writes when a response or notice fails", async () => {
+test("queued declarations record the full action once and retain proven writes when a response or notice fails", async () => {
   for (const failure of ["none", "write", "post"]) {
     const a = actor();
     a.failAfter = failure === "write";
@@ -210,7 +210,7 @@ const covert = (count = 3) => [
   { name: "Equilibrium Basics", tree: "covert", choice: "" },
   ...Array.from({ length: count - 1 }, (_, i) => ({ name: "Covert " + i, tree: "covert", choice: "" }))
 ];
-test("Equilibrium Basics adds actual Covert selections including itself once, requires a valid current source, and leaves historical declarations unchanged", () => {
+test("Equilibrium Basics adds Covert selections including itself once, requires a valid current source, and leaves historical declarations unchanged", () => {
   for (let count = 1; count <= 30; count++) {
     const s = {
         ...state(),
@@ -360,7 +360,7 @@ test("Equilibrium dodge expires on the same own Count as the base action and nev
     assert.equal(totalDefenseState({ ...s, totalDefenseCombatContext: c }).bonus, bonus);
   assert.equal(totalDefensePlan({ ...s, totalDefense: null }, clock(), options()).equilibrium.bonus, 3);
 });
-test("actual declaration previews and records Equilibrium’s current count, rechecks dialog source drift and handles committed source-proof key order", async () => {
+test("declaration previews and records Equilibrium’s current count, rechecks dialog source drift and handles committed source-proof key order", async () => {
   let a = actor();
   a.system.activeFeatNames = ["Equilibrium Basics"];
   a.system.activeFeatSelections = covert(3);

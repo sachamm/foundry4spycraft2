@@ -12,6 +12,22 @@ import {
 import { COMBAT_STANCES } from "../module/rules/combat-stance.mjs";
 import { systemDialog } from "../module/apps/dialog-theme.mjs";
 
+test("an ongoing Intense Stance keeps its status group after qualification is lost, then disappears on expiry", () => {
+  for (const state of [
+    { holding: true, bonus: 0 },
+    { holding: false, bonus: 2 },
+    { holding: false, bonus: 0, suspended: true }
+  ]) {
+    const tools = combatToolVisibility({ activeFeatNames: [], intenseStanceState: state });
+    assert.equal(tools.styles, true);
+    assert.equal(tools.intense, false);
+  }
+  assert.equal(
+    combatToolVisibility({ intenseStance: { version: 1 }, intenseStanceState: { holding: false, bonus: 0 } }).styles,
+    false
+  );
+});
+
 test("the dialog skin preserves caller options, callbacks, cancellation and rejected operations", async () => {
   const previous = globalThis.foundry,
     render = () => {},
@@ -156,6 +172,10 @@ test("feat-specific outcome tools appear only with their feat, unless the GC ask
   assert.equal(combatToolVisibility({ combatStance: { key: "power" } }, COMBAT_STANCES).powerStance, true);
   const all = combatToolVisibility({}, COMBAT_STANCES, { showAll: true });
   assert.ok(Object.values(all).every(value => value === true));
+  const none = combatToolVisibility({}, COMBAT_STANCES);
+  assert.equal(none.counterTrip, false, "a counter-Trip shows only once a critical defense has earned one");
+  assert.equal(none.tripFinalAttack, false);
+  assert.equal(combatToolVisibility({}, COMBAT_STANCES, { earned: { counterTrip: true } }).counterTrip, true);
 });
 
 test("the rail's stamps, flat-footed Defense and Defense boost state follow the character", async () => {
@@ -170,7 +190,7 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
     ["Flat-footed", "Dazed", "Shaken II"]
   );
   assert.match(stamps[0].tip, /Defense/);
-  assert.equal(stamps[1].tip, "");
+  assert.match(stamps[1].tip, /duration and effects/);
   assert.match(stamps[2].tip, /action dice/);
   // Positive Dexterity and dodge bonuses are lost; a penalty stays; Uncanny Dodge keeps what it protects.
   const defense = { total: 18, dexterity: 3, dodgeBonuses: 2, dodgeLost: 0 };
@@ -183,6 +203,9 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
   assert.equal(defenseBoostState(dice, null, false).available, false);
   assert.match(defenseBoostState(dice, null, false).reason, /start of a combat round/);
   assert.equal(defenseBoostState(dice, { started: true }, true).available, true);
+  assert.equal(defenseBoostState(dice, { started: true, turn: 0 }, true).roundStart, true);
+  assert.equal(defenseBoostState(dice, { started: true, round: 2, turn: 3 }, true).available, false);
+  assert.match(defenseBoostState(dice, { started: true, round: 2, turn: 3 }, true).reason, /round 2 is under way/);
   assert.equal(defenseBoostState({ actionDice: { value: 0 } }, { started: true }, true).available, false);
   assert.match(defenseBoostState({ actionDieDefense: { bonus: 2, lastRound: 4 } }).active, /\+2 through round 4/);
   assert.deepEqual(activeEffectLines({}), []);
@@ -208,4 +231,36 @@ test("tracker rows name flat-footed for all and the wound state only where healt
   assert.deepEqual(trackerRowStates(actor, { health: true }), ["flat-footed", "dying"]);
   const mook = { type: "npc", statuses: new Set(), system: { npcType: "standard", wounds: { value: 0 } } };
   assert.deepEqual(trackerRowStates(mook, { health: true }), []);
+});
+
+test("Improved Fortune teammates is offered only when there is a teammate to pick", () => {
+  assert.equal(combatToolVisibility({}, COMBAT_STANCES).fortuneTeammates, false);
+  assert.equal(combatToolVisibility({}, COMBAT_STANCES, { earned: { fortuneTeammates: true } }).fortuneTeammates, true);
+});
+
+test("an overspent creation step says by how much in words", async () => {
+  const { buildCreationTrack } = await import("../module/sheets/agent-ux.mjs");
+  const { steps } = buildCreationTrack([
+    { order: 9, error: true, over: 2, tab: "main", text: "Attribute points overspent by 2: lower an attribute." }
+  ]);
+  const step = steps.find(s => s.error);
+  assert.equal(step.overLabel, "over by 2");
+  assert.ok(steps.filter(s => !s.error).every(s => s.overLabel === ""));
+});
+
+test("a creation step says over budget only for overspending, and names other problems as fixes", async () => {
+  const { buildCreationTrack } = await import("../module/sheets/agent-ux.mjs");
+  const { steps, ready } = buildCreationTrack([
+    { order: 53, error: true, tab: "training", text: "Contact 1: enter a name with 1–200 characters." }
+  ]);
+  const step = steps.find(s => s.error);
+  assert.equal(step.key, "interests");
+  assert.equal(step.overLabel, "");
+  assert.equal(step.fixLabel, "1 to fix");
+  assert.equal(step.tip, "Contact 1: enter a name with 1–200 characters.");
+  assert.equal(ready, false);
+  // Derived values are automatic and complete once the earlier class step is available.
+  assert.ok(steps.filter(s => s.key !== "interests" && !s.automatic).every(s => s.done));
+  assert.equal(steps.find(s => s.automatic).done, true);
+  assert.equal(buildCreationTrack([]).ready, true);
 });

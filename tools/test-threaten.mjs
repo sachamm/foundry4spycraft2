@@ -43,7 +43,7 @@ test("Threaten creates two distinct Wisdom-only combat checks with exact tags, h
   assert.equal(threatenSkillChecks("bluff", untouched), untouched);
   assert.equal(threatenCheckPlan(sys(), "intimidate", { id: "coercion" }, input()).evidence, null);
 });
-test("the ordinary Threaten injury requirement includes exactly5vitality or1wound caused by your own attacks, within inclusive CQB range", () => {
+test("the ordinary Threaten injury requirement includes exactly5vitality or 1 wound caused by your own attacks, within inclusive CQB range", () => {
   for (const vp of [0, 4, 5, 6])
     for (const wp of [0, 1, 2])
       for (const confirmed of [false, true])
@@ -59,7 +59,7 @@ test("the ordinary Threaten injury requirement includes exactly5vitality or1woun
           assert.equal(!p.blockedReason, confirmed && (vp >= 5 || wp >= 1) && distance <= 30);
         }
 });
-test("CQB Mastery waives injury only with an actual held/readied ranged weapon, while Basics adds one+2gear source to either participant", () => {
+test("CQB Mastery waives injury only with a held/readied ranged weapon, while Basics adds one+2gear source to either participant", () => {
   for (const role of ["attacker", "defender"])
     for (const basics of [false, true])
       for (const mastery of [false, true])
@@ -153,7 +153,7 @@ const complete = () => ({
     conditionContext: {}
   }),
   rollInput = () => ({ ...input(), gearStatus: "available", synergySkill: "none" });
-test("both actual action plans use Wisdom and typed gear stacking before ordinary caps without changing other named checks", () => {
+test("both action plans use Wisdom and typed gear stacking before ordinary caps without changing other named checks", () => {
   for (const [key, c] of [
     ["intimidate", atk()],
     ["resolve", def()]
@@ -255,7 +255,8 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor dispatch offers both distinct action checks, parses numeric form values and revalidates sources before posting", async () => {
+const { limitedUseAbilities } = await import("../module/rules/limited-uses.mjs");
+test("Actor dispatch offers both distinct action checks, parses numeric form values and revalidates sources before posting", async () => {
   for (const [key, id] of [
     ["intimidate", "threaten"],
     ["resolve", "resist-threaten"]
@@ -279,7 +280,7 @@ test("actual Actor dispatch offers both distinct action checks, parses numeric f
     assert.throws(() => r.options.validateSkillContext(), /weapon|changed/i);
   }
 });
-test("actual Threaten dialogs expose both named checks and bounded participants without changing normal Coercion or Concentrate entry", async () => {
+test("Threaten dialogs expose both named checks and bounded participants without changing normal Coercion or Concentrate entry", async () => {
   const api = foundry.applications;
   let content = "";
   foundry.applications = {
@@ -353,7 +354,7 @@ test("Glint does not waive opponent, range, own Count, fixed-result or current-s
   changed.glintOfMadness = false;
   assert.equal(rollEvidenceMatches(e, { ...context, threaten: changed }), false);
 });
-test("actual Glint Threaten dispatch succeeds against a confirmed healthy opponent with no weapon and keeps the check as an ordinary half action", async () => {
+test("Glint Threaten dispatch succeeds against a confirmed healthy opponent with no weapon and keeps the check as an ordinary half action", async () => {
   const a = new SpycraftActor();
   a.system.activeFeatNames = ["Glint of Madness"];
   a.system.readiedRangedWeapons = [];
@@ -373,4 +374,40 @@ test("actual Glint Threaten dispatch succeeds against a confirmed healthy oppone
   r.options.validateSkillContext();
   a.system.activeFeatNames = [];
   assert.throws(() => r.options.validateSkillContext(), /injured|lost|changed/i);
+});
+
+test("One Warning dispatch automatically records each opponent once per combat and consumes no second use on refusal", async () => {
+  const a = new SpycraftActor();
+  a.flags = {};
+  a.system.activeFeatNames = ["Spirit Moves"];
+  a.system.resourceUses = {};
+  a.system.actionDice = { value: 0, max: 3 };
+  a.system.limitedUses = limitedUseAbilities(a.system, a.items, cfg);
+  a.mentalLeapCombatContext = clock;
+  a.rollCheck = async (formula, data, options) => ({ data, options });
+  a.update = async patch => {
+    for (const [path, value] of Object.entries(patch)) {
+      const keys = path.split(".");
+      let target = a;
+      for (const key of keys.slice(0, -1)) target = target[key] ??= {};
+      const key = keys.at(-1);
+      if (key.startsWith("-=")) delete target[key.slice(2)];
+      else target[key] = value;
+    }
+  };
+  game.combat = { id: "combat", started: true, round: 1, combatants: [{ actor: a }] };
+  const options = {
+    ...rollInput(),
+    check: "threaten",
+    threatenOneWarning: true,
+    threatenVitalityLoss: 0,
+    threatenInjuryFromYourAttacksConfirmed: false,
+    threatenWeaponId: ""
+  };
+  assert.ok(await a.rollSkill("intimidate", null, options));
+  assert.equal(Object.values(a.system.resourceUses)[0].used, 1);
+  assert.ok(!(await a.rollSkill("intimidate", null, options)));
+  assert.ok(await a.rollSkill("intimidate", null, { ...options, threatenOpponentName: "Other guard" }));
+  assert.equal(Object.keys(a.system.resourceUses).length, 2);
+  game.combat = null;
 });

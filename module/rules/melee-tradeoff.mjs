@@ -43,7 +43,7 @@ export function validateMeleeTradeoffProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? [...(actor.items ?? [])].find(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.type !== "weapon" || item.uuid !== weaponUuid)
-    throw Error(loc`The actual All-out Attack weapon changed.`);
+    throw Error(loc`The All-out Attack weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -79,7 +79,7 @@ export function validateMeleeTradeoffProof(
       }
     );
   if (stable(p) !== stable(proof))
-    throw Error(loc`The All-out Attack choice, actual target, Strength or qualified source changed before posting.`);
+    throw Error(loc`The All-out Attack choice, target, Strength or qualified source changed before posting.`);
 }
 
 export function tradeoffTarget({ targetUuid = null, targetName = "", targetConfirmed = false } = {}) {
@@ -87,7 +87,7 @@ export function tradeoffTarget({ targetUuid = null, targetName = "", targetConfi
   if (typeof targetUuid !== "string" || !targetUuid) {
     if (typeof targetName !== "string" || !targetName.trim() || targetName.length > 200 || targetConfirmed !== true)
       throw Error(
-        loc`Choose the actual target, or name the unrecorded target and obtain GC confirmation before making this recorded attack.`
+        loc`Choose the target, or name the unrecorded target and obtain GC confirmation before making this recorded attack.`
       );
     manualTargetName = targetName.trim();
     targetUuid = "manual:" + manualTargetName;

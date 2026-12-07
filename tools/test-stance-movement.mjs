@@ -12,7 +12,7 @@ import { declareCombatStance } from "../module/apps/combat-stance.mjs";
 import { combatMovementPlan } from "../module/rules/combat-movement.mjs";
 import { hideMovementPlan, validateHideMovementProof } from "../module/rules/hide-movement.mjs";
 import { clock } from "./fixtures/feint.mjs";
-test("round movement totals are monotone and idempotent, independent of stance identity, and reset only with the actual round key", () => {
+test("round movement totals are monotone and idempotent, independent of stance identity, and reset only with the round key", () => {
   const a = actor(),
     record = review(a.system, { combat: clock(), totalFeet: 15, confirmed: true });
   a.system.stanceRoundMovement = record;
@@ -118,7 +118,7 @@ test("side-aware Hide route guards preserve Ghost pace/error rules and immutable
     })
   );
 });
-test("actual owned Hide replacement retains the historical stance movement constraint after completed movement and leaving", async () => {
+test("owned Hide replacement retains the historical stance movement constraint after completed movement and leaving", async () => {
   const a = actor();
   a.system.stanceRoundMovement = { version: 1, key: key(a.system, clock()), feet: 10 };
   const m = await a.rollSkill("sneak", null, {
@@ -139,7 +139,7 @@ test("actual owned Hide replacement retains the historical stance movement const
   assert.equal(r.flags.spycraft2.hideMovement.stanceMovement.priorFeet, 10);
   assert.equal(a.system.stanceRoundMovement.feet, 15);
 });
-test("out-of-combat six-second rounds and malformed records require actual finite context and strict declarations", () => {
+test("out-of-combat six-second rounds and malformed records require finite context and strict declarations", () => {
   const a = actor();
   assert.equal(key({ ...a.system, worldTime: 125 }, null), "world:20");
   assert.equal(key({ ...a.system, worldTime: 126 }, null), "world:21");

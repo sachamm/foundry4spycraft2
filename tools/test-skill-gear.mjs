@@ -116,7 +116,7 @@ test("kit aliases support both Electronics-or-Mechanics choices and First Aid II
   const architect = kits.find(k => k.kitType === "Architect’s Kit" && k.grade === 1);
   assert.equal(skillGearPlan({ tags: "Gear (Architect's Kit)" }, { gearItem: item(architect) }).kitGrade, 1);
 });
-test("non-portable kits require an actual recorded location and per-use confirmation; invalid grades cannot grant benefits", () => {
+test("non-portable kits require a recorded location and per-use confirmation; invalid grades cannot grant benefits", () => {
   const k = item(kits.find(k => k.name === "Appraisal Kit III"));
   assert.ok(skillGearPlan(appraise, { gearItem: k }).blockedReason);
   k.system.kitLocation = "";
@@ -165,7 +165,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual actor rejects unknown or missing Gear Only before rolling and freezes selected-kit benefits with current item availability", async () => {
+test("actor rejects unknown or missing Gear Only before rolling and freezes selected-kit benefits with current item availability", async () => {
   const a = new SpycraftActor();
   let rolls = 0;
   a.rollCheck = async (formula, data, options) => {

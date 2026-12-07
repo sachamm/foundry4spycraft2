@@ -1,6 +1,72 @@
 import { test, expect } from "@playwright/test";
 import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 
+test("attack previews start from the selected mode, name range and update after every choice", async ({ page }) => {
+  await page.setContent(`<dialog open><form><label>Target <select name="targetActorUuid"><option value="target">Target</option></select></label>
+    <label>Distance <input name="distanceFeet" type="number" value="60" required /></label>
+    <label>Mode <select name="fireMode"><option value="auto" selected>Full Auto</option><option value="burst">Burst</option></select></label>
+    <label>Action <select name="fireAction"><option value="">Ordinary attack</option><option value="coverFire">Cover Fire</option></select></label>
+    <footer><button type="button" data-action="ok">Roll +0</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { installAttackPreview } = await import(url);
+    installAttackPreview(document.querySelector("dialog"), {
+      weaponName: "Carbine",
+      targetFirst: true,
+      preview: values => ({
+        total: values.fireMode === "auto" ? 6 : 8,
+        rangeKnown: true,
+        rangePenalty: -2,
+        distanceFeet: Number(values.distanceFeet)
+      })
+    });
+  }, uiModuleUrl("module/apps/attack-preview.mjs"));
+  await expect(page.getByRole("button")).toHaveText("Roll Carbine attack (+6)");
+  await expect(page.getByRole("status")).toHaveText("Attack modifier +6. Range penalty -2 at 60 ft.");
+  await page.getByLabel("Mode").selectOption("burst");
+  await expect(page.getByRole("button")).toHaveText("Roll Carbine attack (+8)");
+  await page.locator('[name="fireAction"]').selectOption("coverFire");
+  await expect(page.getByRole("button")).toHaveText("Lay Cover Fire with Carbine");
+  await expect(page.getByRole("status")).toBeEmpty();
+  await page.locator('[name="fireAction"]').selectOption("");
+  await expect(page.getByRole("button")).toHaveText("Roll Carbine attack (+8)");
+});
+
+test("an NPC target picker takes focus before a missing range", async ({ page }) => {
+  await page.setContent(`<dialog open><form><label>Target <select name="targetActorUuid" data-sc2-first><option value="">Choose target</option></select></label>
+    <label>Distance <input name="distanceFeet" required /></label></form></dialog>`);
+  await page.evaluate(async url => {
+    const { focusWithinDialog } = await import(url);
+    focusWithinDialog(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  await expect(page.getByLabel("Target")).toBeFocused();
+});
+
+test("a named fire action replaces the ordinary attack declaration and switching back restores it", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
+    <label>Attack action <select name="attackAction"><option value="standard">Standard Attack (Single-Shot for firearms)</option><option value="other" selected>Other attack</option></select></label>
+    <label>Fire action <select name="fireAction"><option value="">One attack</option><option value="burst">Burst</option><option value="autofire">Autofire</option><option value="strafe">Strafe</option><option value="coverFire">Cover Fire</option></select></label>
+    </div></form></dialog>`);
+  await page.evaluate(async url => {
+    const { linkFireActionChoice } = await import(url);
+    linkFireActionChoice(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/attack-dialog-ux.mjs"));
+  const attack = page.locator('[name="attackAction"]');
+  for (const action of ["burst", "autofire", "strafe", "coverFire"]) {
+    await page.locator('[name="fireAction"]').selectOption(action);
+    await expect(attack).toBeHidden();
+    await expect(attack).toBeDisabled();
+    expect(await page.locator("form").evaluate(form => Object.fromEntries(new FormData(form)))).toEqual({
+      fireAction: action
+    });
+  }
+  await page.locator('[name="fireAction"]').selectOption("");
+  await expect(attack).toBeVisible();
+  await expect(attack).toBeEnabled();
+  await expect(attack).toHaveValue("other");
+});
+
 test("attack groups are searchable without losing collapsed or filtered declarations", async ({ page }) => {
   await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>
@@ -106,4 +172,69 @@ test("search narrows large groups to matching fields and reveals a filtered inva
   await expect(page.getByRole("searchbox", { name: "Find an option" })).toHaveValue("");
   await expect(page.locator('[name="confirmation"]')).toBeVisible();
   await expect(page.locator('[name="fog"]')).toBeVisible();
+});
+
+test("a refused entry keeps the dialog open with the reason inside it, and what was typed stays", async ({ page }) => {
+  await page.setContent(`<dialog open><form>
+    <label>Check <input name="check" /></label>
+    <footer class="form-footer"><button type="submit" data-action="ok">Spend dice</button>
+    <button type="submit" data-action="cancel">Cancel</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { holdUntilValid } = await import(url);
+    window.submitted = [];
+    // Foundry's own handler, on the form: it must only see an entry that passed.
+    document.querySelector("form").addEventListener("submit", event => {
+      event.preventDefault();
+      window.submitted.push(event.submitter?.dataset.action);
+    });
+    holdUntilValid(document.querySelector("dialog"), values => (values.check ? "" : "Name the check."));
+  }, uiModuleUrl("module/apps/dialog-kit.mjs"));
+  await page.getByRole("button", { name: "Spend dice" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Name the check.");
+  expect(await page.evaluate(() => window.submitted)).toEqual([]);
+  await page.getByLabel("Check").fill("vault door");
+  await page.getByRole("button", { name: "Spend dice" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.submitted)).toEqual(["ok"]);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => page.evaluate(() => window.submitted)).toEqual(["ok", "cancel"]);
+});
+
+test("a press Foundry handles from the click alone is checked too, with the fields' own limits", async ({ page }) => {
+  await page.setContent(`<dialog open><form>
+    <label>Count <input name="count" type="number" min="1" max="20" value="0" /></label>
+    <footer class="form-footer"><button type="submit" data-action="ok">Delay</button>
+    <button type="submit" data-action="cancel">Cancel</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { holdUntilValid } = await import(url);
+    window.pressed = [];
+    // As Foundry 14's dialog does: the button's click runs the dialog's handler; no submit event is needed.
+    const dialog = document.querySelector("dialog");
+    dialog.addEventListener("click", event => {
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      event.preventDefault();
+      window.pressed.push(button.dataset.action);
+    });
+    holdUntilValid(dialog, values => (Number(values.count) === 5 ? "Choose a lower Count." : ""));
+  }, uiModuleUrl("module/apps/dialog-kit.mjs"));
+  await page.getByRole("button", { name: "Delay" }).click();
+  expect(await page.evaluate(() => window.pressed)).toEqual([]);
+  await page.getByLabel("Count").fill("5");
+  await page.getByRole("button", { name: "Delay" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Choose a lower Count.");
+  expect(await page.evaluate(() => window.pressed)).toEqual([]);
+  await page.getByLabel("Count").fill("4");
+  await page.getByRole("button", { name: "Delay" }).click();
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok"]);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok", "cancel"]);
+  // Enter in a field and Enter on the button press it too, once the entry passes.
+  await page.evaluate(() => (window.pressed = []));
+  await page.getByLabel("Count").fill("3");
+  await page.getByLabel("Count").press("Enter");
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok"]);
+  await page.getByRole("button", { name: "Delay" }).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok", "ok"]);
 });

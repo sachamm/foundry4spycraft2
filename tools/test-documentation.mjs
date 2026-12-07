@@ -134,7 +134,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor skill dispatch records the named identity and rejects source or declaration changes before posting", async () => {
+test("Actor skill dispatch records the named identity and rejects source or declaration changes before posting", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
   const c = cfg.skills.bluff.checks[0],

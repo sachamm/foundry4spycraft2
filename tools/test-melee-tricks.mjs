@@ -53,7 +53,7 @@ test("Hack UI only offers an earned feat and strictly parses the explicit full-a
   ])
     assert.throws(() => meleeTrickInput(p));
 });
-test("Hack actual attack adds one attack and one threat range without changing ordinary damage or spending resources", async () => {
+test("Hack attack adds one attack and one threat range without changing ordinary damage or spending resources", async () => {
   const a = make(),
     normal = a.weaponAttack(a.items[0], opts()),
     m = await attack(a),
@@ -98,7 +98,7 @@ test("nonstandard, ranged, final, missing confirmations, wrong family and absent
     assert.equal(game.messages.length, 0);
   }
 });
-test("actual recorded hit supplies the four damage once before the ordinary minimum", async () => {
+test("recorded hit supplies the four damage once before the ordinary minimum", async () => {
   const { a, m } = await hit(),
     base = weaponDamage(a.system, a.items[0].system),
     d = await damage(a, m);
@@ -166,7 +166,7 @@ test("a changed target, miss, unresolved result and tampered trick cannot supply
     await assert.rejects(damage(a, m), /successful/);
   }
   const { a, m } = await hit();
-  await assert.rejects(damage(a, m, { targetActorUuid: "Actor.other" }), /actual target/);
+  await assert.rejects(damage(a, m, { targetActorUuid: "Actor.other" }), /target/);
 });
 test("concurrent damage claims post only one result and failed posting releases an unused claim", async () => {
   let { a, m } = await hit();
@@ -196,7 +196,7 @@ test("Hack replacements retain original declaration, require adoption and share 
   assert.equal(dr.flags.spycraft2.attackDamageBenefit.bonus, 4);
   assert.equal(a.system.attackDamageUses.length, 1);
 });
-test("forged reroll and redirected owned weapon cannot waive actual original source authentication", async () => {
+test("forged reroll and redirected owned weapon cannot waive original source authentication", async () => {
   const { a, m } = await hit(),
     p = m.flags.spycraft2.attackContext.meleeTrick,
     context = {
@@ -253,7 +253,7 @@ test("Hack and All-out must use the same named object and need no Actor sheet", 
     })
   );
 });
-test("Side die and combined Hack/All-out damage share the same actual result without base-queue deadlock", async () => {
+test("Side die and combined Hack/All-out damage share the same result without base-queue deadlock", async () => {
   const a = make();
   a.system.combatStance = { version: 1, key: "side", id: "side1" };
   const f = source(a);

@@ -65,12 +65,12 @@ test("only the three exact named uses accept the reduction; fortes, unarmed, unc
   );
   assert.equal(plan(s, cfg, "mechanics", { id: "repair" }, {}).applicable, false);
 });
-test("an actual selected weapon supplies its authoritative proficiency and model identity rather than submitted manual overrides", () => {
+test("a selected weapon supplies its authoritative proficiency and model identity rather than submitted manual overrides", () => {
   const s = { activeFeatSelections: [focus("rifle")] },
-    weapon = { type: "weapon", name: "Actual rifle", uuid: "Actor.a.Item.rifle", system: { proficiency: "rifle" } },
+    weapon = { type: "weapon", name: "Rifle", uuid: "Actor.a.Item.rifle", system: { proficiency: "rifle" } },
     r = plan(s, cfg, "mechanics", { id: "repair" }, { ...declaration("handgun"), weaponWorkItem: weapon });
   assert.equal(r.proficiency, "rifle");
-  assert.equal(r.targetName, "Actual rifle");
+  assert.equal(r.targetName, "Rifle");
   assert.equal(r.targetUuid, weapon.uuid);
   weapon.system.proficiency = "handgun";
   assert.ok(plan(s, cfg, "mechanics", { id: "repair" }, { ...declaration(), weaponWorkItem: weapon }).blockedReason);
@@ -91,7 +91,7 @@ function actor() {
   a.derive();
   return a;
 }
-test("actual skill calculations change only the target DC, preserving total/cap/time/error/threat and synergy across all six uses", () => {
+test("skill calculations change only the target DC, preserving total/cap/time/error/threat and synergy across all six uses", () => {
   const a = actor();
   for (const key of ["electronics", "mechanics"])
     for (const id of ["build", "modify", "repair"]) {
@@ -106,7 +106,7 @@ test("actual skill calculations change only the target DC, preserving total/cap/
       assert.equal(r.blocked, base.blocked);
     }
 });
-test("the actual character entry saves the DC context, accepts owned or confirmed blueprint targets, and rejects stale/mismatched target selections", async () => {
+test("the character entry saves the DC context, accepts owned or confirmed blueprint targets, and rejects stale/mismatched target selections", async () => {
   const a = actor();
   let calls = 0;
   a.rollCheck = async (formula, data, options) => {
@@ -117,7 +117,7 @@ test("the actual character entry saves the DC context, accepts owned or confirme
     id: "target",
     uuid: "Actor.fatigue.Item.target",
     type: "weapon",
-    name: "Actual target rifle",
+    name: "Target rifle",
     system: { proficiency: "rifle", quantity: 1, weight: 0, carried: true }
   };
   a.items.push(target);
@@ -184,7 +184,7 @@ test("source removal immediately blocks the DC benefit and outcome evidence cann
   );
 });
 
-test("a selected target that disappears between preview and actual resolution is rejected before the roll", async () => {
+test("a selected target that disappears between preview and resolution is rejected before the roll", async () => {
   const a = actor(),
     target = { id: "target", type: "weapon", name: "Rifle", system: { proficiency: "rifle" } };
   let reads = 0,

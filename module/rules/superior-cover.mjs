@@ -2,6 +2,7 @@ import { terrainCoverPlan, validateTerrainCoverProof } from "./terrain-cover.mjs
 import { validOwnCountClock, ownCountDurationActive } from "./own-count-duration.mjs";
 import { coverPlan } from "./cover.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(s);
 function terrainRecordCover(system, r) {
   if (!r.terrainCover) return coverPlan({ personalCover: r.personalCover, sceneryCover: r.sceneryCover });
@@ -66,14 +67,21 @@ export function superiorCoverState(system) {
       needsReview: true,
       reason: loc`Review the saved Superior Cover Reflex bonus.`
     };
-  const active = ownCountDurationActive(r, c);
+  const active = ownCountDurationActive(r, c),
+    suspended = active && drainedTimedBenefitSuppressed(system, "superiorCover", r.id);
   return {
     active,
     penalty: active ? 2 : 0,
-    dr: active && !r.coverLost ? cover.reflexBonus : 0,
+    dr: active && !r.coverLost && !suspended ? cover.reflexBonus : 0,
     needsReview: false,
     coverLost: r.coverLost,
-    dueRound: r.dueRound
+    dueRound: r.dueRound,
+    ...(suspended
+      ? {
+          suspended: true,
+          suspensionLabel: loc`Superior Cover: DR suspended while Drained. The original −2 attack/skill penalty remains.`
+        }
+      : {})
   };
 }
 export function superiorCoverPlan(
@@ -102,7 +110,7 @@ export function superiorCoverPlan(
     partialSubmersionCover,
     terrainCoverConfirmed
   });
-  if (!cover.reflexBonus) throw new Error(loc`Superior Cover requires actual cover.`);
+  if (!cover.reflexBonus) throw new Error(loc`Superior Cover requires cover.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
     throw new Error(loc`Confirm the current cover, its source and the full-round attack/skill penalty.`);
   if (superiorCoverState(system).needsReview)
@@ -138,7 +146,7 @@ export function superiorCoverReviewPlan(
   if (state.needsReview || !state.active)
     throw new Error(loc`Superior Cover is not an active valid full-round declaration.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
-    throw new Error(loc`Confirm the actual current cover and a source/review note.`);
+    throw new Error(loc`Confirm the current cover and a source/review note.`);
   const cover = coverPlan({
     personalCover,
     sceneryCover,

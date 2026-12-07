@@ -1,5 +1,15 @@
+import { installUndo } from "./module/apps/undo.mjs";
+import "./module/apps/directed-checks.mjs";
+import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
+import { installTokenNumbers } from "./module/apps/token-labels.mjs";
+import { installTokenMovement } from "./module/apps/token-movement.mjs";
+import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
+import { installNpcImport } from "./module/apps/npc-import.mjs";
+import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
 import { renderOpenSheet } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
+import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
+import { installFocusReturn } from "./module/apps/focus-return.mjs";
 import { installSampleAgentHooks } from "./module/sample-agents.mjs";
 import { registerGCTableSetup, setupGCTables, inputRollTableClass } from "./module/gc-table-setup.mjs";
 import { registerSoundtrackSetup, setupSoundtrack } from "./module/soundtrack.mjs";
@@ -7,9 +17,12 @@ import { registerSampleSceneSetup, setupSampleScenes } from "./module/sample-sce
 import { registerActorFolderSetup, setupActorFolders } from "./module/actor-folders.mjs";
 import { installDialogThemeHooks, registerTableTrustSetting } from "./module/apps/dialog-theme.mjs";
 import { installChatSearchHooks } from "./module/apps/chat-search.mjs";
+import { installChatDiceHooks } from "./module/apps/chat-dice.mjs";
 import { installPowerStanceInitiativeHooks } from "./module/apps/power-stance.mjs";
+import { installPoolMaxHooks } from "./module/apps/pool-max.mjs";
 import { installFuriousStanceHooks } from "./module/apps/furious-stance.mjs";
 import { installCombatStanceHooks } from "./module/apps/combat-stance.mjs";
+import { installFallingTimeHooks } from "./module/apps/falling-time.mjs";
 import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/apps/shaken-initiative.mjs";
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
@@ -18,8 +31,12 @@ import { registerGmLocks } from "./module/rules/gm-locks.mjs";
 import { registerMapSettings } from "./module/apps/map.mjs";
 import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs";
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
+import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
-import { renderCheckControls } from "./module/rolls/chat-controls.mjs";
+import { installAnnouncements } from "./module/announcements.mjs";
+import { renderCheckControls, primaryCardStep } from "./module/rolls/chat-controls.mjs";
+import { compactChatCard } from "./module/rolls/chat-compact.mjs";
+import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
 import {
   startUsagePeriod,
   refreshUsagePeriodActors,
@@ -45,7 +62,10 @@ import {
   currentCampaignEffects,
   missionXP
 } from "./module/apps/gc/state.mjs";
-import { openGCConsole, registerGCConsoleTab } from "./module/apps/gc/console.mjs";
+import { openGCConsole, registerGCConsoleTab, runConsoleTool } from "./module/apps/gc/console.mjs";
+import { installGCRulingMenu } from "./module/apps/gc/card-ruling.mjs";
+import { installDramaticInitiative } from "./module/apps/gc/spend.mjs";
+import { installLateInitiative } from "./module/apps/gc/late-initiative.mjs";
 import { registerKeybindings } from "./module/apps/keybindings.mjs";
 import {
   installFluidInitiativeHooks,
@@ -64,6 +84,7 @@ import * as gcTables from "./module/apps/gc/tables.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
+import { drainedActiveEffectClass } from "./module/rules/drained-effects.mjs";
 import { SpycraftAgentSheet, SpycraftNpcSheet } from "./module/sheets/actor-sheet.mjs";
 import { SpycraftItemSheet } from "./module/sheets/item-sheet.mjs";
 import { SpycraftVehicleSheet } from "./module/sheets/vehicle-sheet.mjs";
@@ -78,10 +99,11 @@ import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
 import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
-import { registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
+import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
 import { installTurnCue } from "./module/apps/turn-cue.mjs";
+import { installPendingCardCue } from "./module/apps/pending-card-cue.mjs";
 import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
-import { installCharacterOwnership } from "./module/apps/character-ownership.mjs";
+import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
@@ -136,8 +158,11 @@ Hooks.once("init", () => {
   registerErrorNotices();
   console.log("Field Agent's Handbook | Initializing system");
   installChatSearchHooks();
+  installChatDiceHooks();
   installDialogThemeHooks();
   installUITooltipHooks();
+  installNumberFieldHooks();
+  installFocusReturn();
   CONFIG.SPYCRAFT = SPYCRAFT;
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them
@@ -196,6 +221,19 @@ Hooks.once("init", () => {
     default: {},
     onChange() {
       for (const actor of game.actors ?? []) renderOpenSheet(actor);
+      // Cards drawn before the GC's dice were set up offer their GC-dice buttons once the pool is there: every
+      // card drawn in a chat log or pop-out, however old.
+      const drawn = new Set(
+        [...(globalThis.document?.querySelectorAll?.(".chat-message[data-message-id]") ?? [])].map(
+          node => node.dataset.messageId
+        )
+      );
+      for (const id of drawn) {
+        const message = game.messages?.get?.(id);
+        if (message?.flags?.spycraft2?.checkKind) ui.chat?.updateMessage?.(message);
+      }
+      // The GC Console's dice line follows at once.
+      game.spycraft2?.gc?.console?.render?.(false);
     }
   });
   registerGCSettings();
@@ -213,26 +251,48 @@ Hooks.once("init", () => {
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
   installGCRelay();
+  installUndo();
   registerFastPathSetting();
   registerQuickResolveSetting();
   registerTableTrustSetting();
   installCharacterOwnership();
   installTokenLinks();
   installTurnCue();
+  installPendingCardCue({ primaryStep: primaryCardStep });
+  installCoverLabelRefresh();
+  // A tooltip whose control was redrawn or closed would stay on screen over other controls: it goes with it.
+  for (const hook of ["closeApplicationV2", "renderApplicationV2"])
+    Hooks.on(hook, app => {
+      if (app?.element?.classList?.contains?.("spycraft2") || hook === "closeApplicationV2")
+        globalThis.game?.tooltip?.deactivate?.();
+    });
   installHotbar();
   registerAutomaticFluidSetting();
   installRoundStateEffects();
-  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass);
+  CONFIG.Combat.documentClass = fluidCombatClass(CONFIG.Combat.documentClass, { canAdvance: nextTurnAllowed });
   installFluidInitiativeHooks();
+  installGCRulingMenu();
+  installLateInitiative();
+  installDramaticInitiative();
   installRoundReminders();
+  installInitiativeBoost();
+  installIdentitySpeaker();
+  installTokenNumbers();
+  installTokenMovement();
+  installNpcImport();
+  installCheckRequests();
   installTargetNotices();
+  installAnnouncements();
   CONFIG.Combatant.documentClass = shakenCombatantClass(CONFIG.Combatant.documentClass);
   installShakenInitiativeHooks();
   installCombatStanceHooks();
+  installFallingTimeHooks();
   installPowerStanceInitiativeHooks();
+  installPoolMaxHooks();
   installFuriousStanceHooks();
   CONFIG.Actor.documentClass = SpycraftActor;
   CONFIG.Item.documentClass = SpycraftItem;
+  CONFIG.ActiveEffect.documentClass = drainedActiveEffectClass(CONFIG.ActiveEffect.documentClass);
   Object.assign(CONFIG.Actor.dataModels, dataModels.actor);
   Object.assign(CONFIG.Item.dataModels, dataModels.item);
   CONFIG.Actor.trackableAttributes = {
@@ -246,6 +306,7 @@ Hooks.once("init", () => {
   game.spycraft2 = {
     gc: {
       open: openGCConsole,
+      run: runConsoleTool,
       console: null,
       mission: { ...gcMission, get: getMission, threatLevel: missionThreatLevel, xp: missionXP },
       spend: spendGCDice,
@@ -264,7 +325,8 @@ Hooks.once("init", () => {
         disposition: manageDisposition
       },
       campaign: { qualities: qualitiesInForce, effects: currentCampaignEffects },
-      tables: gcTables
+      tables: gcTables,
+      newAgentForPlayer
     },
     resourceLocks: nativeResourceLocks,
     SpycraftBrowser,
@@ -319,6 +381,9 @@ Hooks.once("init", () => {
 
 // Buttons under posted checks come from roll pipeline contributors (module/rolls/chat-controls.mjs).
 Hooks.on("renderChatMessageHTML", renderCheckControls);
+// Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
+Hooks.on("renderChatMessageHTML", compactChatCard);
+Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
 // advance updates many combatants) are gathered into one pass; a combat change only touches that combat's agents.
@@ -396,7 +461,11 @@ Hooks.on("updateCombat", (combat, changed) => {
 Hooks.on("updateCombatant", (combatant, changed) => {
   if (["initiative", "actorId", "tokenId", "sceneId", "group"].some(key => Object.hasOwn(changed, key)))
     refreshCombatActorData(combatActors(combatant.parent));
-  else game.spycraft2?.gc?.console?.render(false);
+  else {
+    if (changed.flags?.spycraft2?.actions || Object.hasOwn(changed, "flags.spycraft2.actions"))
+      renderOpenSheet(combatant.actor);
+    game.spycraft2?.gc?.console?.render(false);
+  }
 });
 Hooks.on("createCombatant", combatant => refreshCombatActorData(combatActors(combatant.parent)));
 Hooks.on("deleteCombatant", combatant =>
@@ -413,6 +482,13 @@ function refreshFortuneRecipients(source) {
 }
 Hooks.on("updateActor", (actor, changed, options) => {
   if (options?.spycraft2Migration) return;
+  if (
+    (changed.system || Object.keys(changed).some(key => key.startsWith("system."))) &&
+    primaryWriterFor(actor)?.id === game.user?.id
+  )
+    actor
+      .refreshCurrentFeatAcquisitions?.()
+      .catch(error => console.warn("Field Agent's Handbook | Feat eligibility refresh failed", error));
   if (changed.system?.progression || Object.hasOwn(changed, "system.progression")) refreshFortuneRecipients(actor);
 });
 Hooks.on("deleteActor", refreshFortuneRecipients);
@@ -420,10 +496,23 @@ for (const event of ["createItem", "updateItem", "deleteItem"])
   Hooks.on(event, (item, ...rest) => {
     // A migration writes many items at once and changes no class levels a teammate reads.
     if (rest.some(arg => arg?.spycraft2Migration)) return;
+    if (item.parent?.documentName === "Actor" && primaryWriterFor(item.parent)?.id === game.user?.id)
+      item.parent
+        .refreshCurrentFeatAcquisitions?.()
+        .catch(error => console.warn("Field Agent's Handbook | Feat eligibility refresh failed", error));
     if (item.type === "class" && item.parent?.documentName === "Actor") refreshFortuneRecipients(item.parent);
   });
 
 // A mission's Threat Level and campaign qualities affect derived numbers; refresh sheets when a scene or session starts.
 Hooks.on("updateSetting", setting => {
   if (setting.key === "spycraft2.usagePeriods") game.spycraft2?.gc?.console?.render(false);
+});
+
+// Toasts are read out by screen readers: "Your turn", "Press again within 3 seconds" and refusals included.
+Hooks.once("ready", () => {
+  const notes = document.getElementById("notifications");
+  if (notes && !notes.hasAttribute("aria-live")) {
+    notes.setAttribute("role", "status");
+    notes.setAttribute("aria-live", "polite");
+  }
 });

@@ -100,7 +100,7 @@ globalThis.game = {
 };
 globalThis.foundry = {
   utils: { randomID: () => String(++serial), escapeHTML: String },
-  applications: { api: { DialogV2: { input: async () => null } } }
+  applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
@@ -194,7 +194,7 @@ const opts = { sourceEffectsResolved: true, errorActivationDeclinedConfirmed: tr
       taskChallengeDC: 50,
       taskChallengeDCConfirmed: true
     });
-test("the frozen task source projection preserves other character state and never grants or removes an actual feat", () => {
+test("the frozen task source projection preserves other character state and never grants or removes a feat", () => {
   const a = actor();
   a.system.activeFeatNames = ["Tracking Mastery", "Unfair Advantage"];
   const before = structuredClone(a.system),
@@ -283,7 +283,7 @@ test("failed pressure recorded before source expiry still freezes and applies it
     assert.equal(evaluations.stress, 1);
   }
 });
-test("an actual activated pressure critical failure retains its extra error consequence after source loss, including full resistance and original payment", async () => {
+test("an activated pressure critical failure retains its extra error consequence after source loss, including full resistance and original payment", async () => {
   for (const resistance of [0, "all"]) {
     const a = actor();
     a.system.survivalStats.resistances.stress = resistance;
@@ -362,7 +362,7 @@ test("an interrupted historical receipt settlement can retain its exact progress
   m.update = update;
   await a.reviewAnalysisTaskSettlement({
     keep: true,
-    reason: "The actual successful check preceded source expiry",
+    reason: "The successful check preceded source expiry",
     confirmed: true
   });
   assert.equal(a.system.analysisTasks[t.id].completed, 1);
@@ -370,7 +370,7 @@ test("an interrupted historical receipt settlement can retain its exact progress
   assert.equal(m.flags.spycraft2.analysisTaskSettlement.state, "settled");
 });
 
-test("the actual GC dialog allows source expiry while settling a prior roll but still refuses changed sources for creating a new task", async () => {
+test("the GC dialog allows source expiry while settling a prior roll but still refuses changed sources for creating a new task", async () => {
   const a = actor(),
     t = await create(a),
     m = await skill(a, t);

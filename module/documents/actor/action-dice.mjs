@@ -1,7 +1,18 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
+import { deletionEntry, recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { missionSettlementDefaults } from "../../apps/gc/mission-defaults.mjs";
+import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
+import {
+  missionSettlementDefaults,
+  reviewCrossroadsMissionXP,
+  reviewCrossroadsSession,
+  completeCrossroads,
+  crossroadsXPContext
+} from "../../apps/gc/mission-defaults.mjs";
+import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
+import { undoHook } from "../undo-hook.mjs";
 import {
   mixedHealingFundingControl,
   mixedHealingFundingInput,
@@ -26,7 +37,6 @@ import {
   markMultipartActionDieReview
 } from "../../apps/action-die-payments.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
-import { startingDiceEntryPlan } from "../../rules/starting-dice.mjs";
 import {
   actionDiceFundingContext,
   actionDicePaymentPlan,
@@ -51,15 +61,29 @@ import {
   noFearPlan
 } from "../../rules/health.mjs";
 import { actionDieAwardPlan, missionXPPlan } from "../../rules/action-dice.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { same } from "../../rules/equal.mjs";
 
 export const ActorActionDice = Base =>
   class ActorActionDice extends Base {
+    reviewCrossroadsMissionXP(options = {}) {
+      return reviewCrossroadsMissionXP(this, options);
+    }
+    reviewCrossroadsSession(options = {}) {
+      return reviewCrossroadsSession(this, options);
+    }
+    completeCrossroads(options = {}) {
+      return completeCrossroads(this, options);
+    }
     get actionDiceFundingSystem() {
       return {
         ...this.system,
         ...this.attributeRuleContext,
+        actorUuid: this.uuid,
+        drainedBenefitPolicy: this.flags?.spycraft2?.drained ?? null,
+        favoredGearSessions: this.flags?.spycraft2?.favoredGearSessions ?? {},
+        favoredGearForfeits: this.flags?.spycraft2?.favoredGearForfeits ?? {},
+        favoredGearSources: [...(this.items ?? [])].filter(i => ["weapon", "armor", "gear"].includes(i.type)),
         bonusPoolCombats: Object.fromEntries(
           [...(game.combats ?? [])].map(c => [c.id, { id: c.id, started: c.started, round: c.round }])
         ),
@@ -103,29 +127,7 @@ export const ActorActionDice = Base =>
     }
 
     actorRecordRestorePatch(path, before) {
-      if (before === undefined) {
-        const keys = path.split("."),
-          last = keys.pop();
-        return { [keys.join(".") + ".-=" + last]: null };
-      }
-      const patch = { [path]: structuredClone(before) },
-        walk = (at, old, current) => {
-          if (
-            !old ||
-            !current ||
-            typeof old !== "object" ||
-            typeof current !== "object" ||
-            Array.isArray(old) ||
-            Array.isArray(current)
-          )
-            return;
-          for (const key of Object.keys(current)) {
-            if (!Object.hasOwn(old, key)) patch[at + ".-=" + key] = null;
-            else walk(at + "." + key, old[key], current[key]);
-          }
-        };
-      walk(path, before, this.actorRecordValue(path));
-      return patch;
+      return recordReplacementPatch(path, before, this.actorRecordValue(path));
     }
 
     async settleActionDiceHealing(
@@ -204,7 +206,7 @@ export const ActorActionDice = Base =>
               }
             }
           },
-          text = loc`${kind === "refresh" ? loc`Refresh completed. ` : ""}Spent ${payment.count} action dice${payment.surcharge ? loc` (${payment.surcharge} surcharge; ${fresh.cost} benefit dice)` : ""}; recovered ${result.healedVitality} vitality and ${result.healedWounds} wounds.`;
+          text = loc`${kind === "refresh" ? loc`Refresh completed. ` : ""}Spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (${payment.surcharge} surcharge; ${fresh.cost} benefit dice)` : ""}; recovered ${result.healedVitality} vitality and ${result.healedWounds} wounds.`;
         if (roll) await roll.toMessage({ ...message, flavor: text });
         else await ChatMessage.create({ ...message, content: text });
         return result;
@@ -507,32 +509,65 @@ export const ActorActionDice = Base =>
 
     async boostDefenseWithActionDie(options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
-      let input = options;
+      // `roundStart` only says the round has just begun, so the dialog starts with that box ticked.
+      const { roundStart = false, ...given } = options;
+      let input = given;
       const expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
       const roundSignature = () => {
           const c = this.participatingCombat;
           return JSON.stringify(c ? { id: c.id, round: c.round } : null);
         },
         expectedRound = roundSignature();
+      const context = (values = input) => {
+        const c = this.participatingCombat;
+        return {
+          combat: c ? { id: c.id, round: c.round, started: c.started } : null,
+          options: { ...values, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
+        };
+      };
+      const validate = values => {
+        const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+          bonusPoolId: values.bonusPoolId ?? "",
+          periods: this.usagePeriods
+        });
+        if (funding.blocked) return funding.reason;
+        const now = context(values),
+          plan = defenseBoostPlan(funding.system, now.combat, now.options);
+        if (plan.blocked)
+          return {
+            reason: plan.reason,
+            field: !values.atStartOfRound
+              ? "atStartOfRound"
+              : !values.replaceExisting
+                ? "replaceExisting"
+                : "bonusPoolId"
+          };
+        try {
+          actionDieBenefitQuote(this, {
+            baseCost: 1,
+            bonusPoolId: values.bonusPoolId ?? "",
+            ...surchargeFundingInput(values),
+            purpose: "Defense boost",
+            benefit: "defenseBoost"
+          });
+        } catch (error) {
+          return error.message;
+        }
+        return null;
+      };
       if (!Object.keys(input).length) {
         input = await systemDialog.input({
           window: { title: loc`Boost Defense for rolled rounds` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox" /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
+          validate,
+          content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox"${roundStart ? " checked" : ""} /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
         });
         if (!input) return null;
       }
-      const context = () => {
-          const c = this.participatingCombat;
-          return {
-            combat: c ? { id: c.id, round: c.round, started: c.started } : null,
-            options: { ...input, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
-          };
-        },
-        funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
-          bonusPoolId: input.bonusPoolId ?? "",
-          periods: this.usagePeriods
-        });
+      const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+        bonusPoolId: input.bonusPoolId ?? "",
+        periods: this.usagePeriods
+      });
       if (funding.blocked) return refuse(funding.reason);
       const first = context(),
         plan = defenseBoostPlan(funding.system, first.combat, first.options);
@@ -715,7 +750,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review interrupted action-die use` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${esc(saved.payment.label)}; current health ${current.vitality} vitality / ${current.wounds} wounds. If health needs correction, close this dialog, correct health on Main, and reopen this review before confirming.`}</p><p>${esc(saved.reason)}</p><label>${loc`Confirmed action-die balance`} <input name="balance" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${saved.limitedUseSettlement?.length ? `<label><input name="restoreLimitedUses" type="checkbox" /> ${loc`No replacement result or other activation effect remains; restore this activation’s recorded limited uses`}</label>` : ""}<label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="healthReviewed" type="checkbox" /> ${loc`The GC reviewed actual health, action state and action-die balances and completed any required corrections`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${esc(saved.payment.label)}; current health ${current.vitality} vitality / ${current.wounds} wounds. If health needs correction, close this dialog, correct health on Main, and reopen this review before confirming.`}</p><p>${esc(saved.reason)}</p><label>${loc`Confirmed action-die balance`} <input name="balance" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${saved.limitedUseSettlement?.length ? `<label><input name="restoreLimitedUses" type="checkbox" /> ${loc`No replacement result or other activation effect remains; restore this activation’s recorded limited uses`}</label>` : ""}<label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="healthReviewed" type="checkbox" /> ${loc`The GC reviewed health, action state and action-die balances and completed any required corrections`}</label></div>`
         });
         if (!input) return null;
       }
@@ -911,8 +946,8 @@ export const ActorActionDice = Base =>
     async awardActionDice(options = {}) {
       if (!game.user?.isGM) throw new Error(loc`Only the GC can award action dice.`);
       if (this.type !== "agent" || !this.isOwner) return null;
-      if (this.startingDiceEntry?.blocked === false)
-        throw new Error(loc`Begin this character’s first session with starting dice before recording awards.`);
+      if (this.system.companionOf?.feat === "Personal Lieutenant")
+        throw new Error(loc`Personal Lieutenant cannot receive additional action dice.`);
       if (this.flags?.spycraft2?.missionXPReview?.needsReview)
         throw new Error(loc`Review the interrupted mission XP settlement before recording more awards.`);
       if (this.flags?.spycraft2?.actionDieAwardReview?.needsReview)
@@ -928,8 +963,6 @@ export const ActorActionDice = Base =>
       }
       return queueResources([this], () =>
         withGCDicePool(async pool => {
-          if (this.startingDiceEntry?.blocked === false)
-            throw new Error(loc`Begin this character’s first session with starting dice before recording awards.`);
           if (this.flags?.spycraft2?.missionXPReview?.needsReview)
             throw new Error(loc`Review the interrupted mission XP settlement before recording more awards.`);
           if (!game.user?.isGM || this.flags?.spycraft2?.actionDieAwardReview?.needsReview)
@@ -949,7 +982,7 @@ export const ActorActionDice = Base =>
           if (!Number.isSafeInteger(value)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
           const beforeLedger = structuredClone(this.system.actionDieAwards?.[plan.key] ?? null),
             beforeBalance = this.system.actionDice.value,
-            next = { ...pool, value, lastReason: loc`Player action-die award: ${this.name}` },
+            next = { ...pool, value, lastReason: loc`Player action-die award: ${characterName(this)}` },
             transaction = {
               id,
               key: plan.key,
@@ -987,7 +1020,7 @@ export const ActorActionDice = Base =>
             try {
               await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: this }),
-                content: loc`${foundry.utils.escapeHTML(this.name)} receives ${plan.units} d${plan.die} action dice from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
+                content: loc`${foundry.utils.escapeHTML(characterName(this))} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
                 flags: {
                   spycraft2: {
                     actorUuid: this.uuid,
@@ -1082,7 +1115,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review interrupted award` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the actual player dice, recorded award, GC action dice and any posted receipt. Initialize this session’s GC action dice first if the session changed.`}</p><label>${loc`Award`} <select name="retainAward"><option value="retain">${loc`Retain this award in the mission XP ledger`}</option><option value="cancel">${loc`Cancel this award in the mission XP ledger`}</option></select></label><label>${loc`Confirmed player dice`} <input name="playerBalance" type="number" min="0" step="1" value="${current.player}" /></label><label>${loc`Confirmed GC dice`} <input name="gcBalance" type="number" min="0" step="1" value="${current.gc?.value ?? 0}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed the award, actual balances and receipt`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the player dice, recorded award, GC action dice and any posted receipt. Initialize this session’s GC action dice first if the session changed.`}</p><label>${loc`Award`} <select name="retainAward"><option value="retain">${loc`Retain this award in the mission XP ledger`}</option><option value="cancel">${loc`Cancel this award in the mission XP ledger`}</option></select></label><label>${loc`Confirmed player dice`} <input name="playerBalance" type="number" min="0" step="1" value="${current.player}" /></label><label>${loc`Confirmed GC dice`} <input name="gcBalance" type="number" min="0" step="1" value="${current.gc?.value ?? 0}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed the award, balances and receipt`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -1154,6 +1187,11 @@ export const ActorActionDice = Base =>
         throw new Error(loc`Review the interrupted award before settling mission XP.`);
       if (!game.user?.isGM) throw new Error(loc`Only the GC can settle mission XP.`);
       if (this.type !== "agent" || !this.isOwner) return null;
+      const existingMissionKey = encodeURIComponent(String(this.usagePeriods.mission ?? "initial")).replaceAll(
+        ".",
+        "%2E"
+      );
+      if (this.system.missionXPRewards?.[existingMissionKey]) throw Error(loc`This mission’s XP was already settled.`);
       const settlementContext = () => {
           const mission = String(this.usagePeriods.mission ?? "initial"),
             key = encodeURIComponent(mission).replaceAll(".", "%2E");
@@ -1162,19 +1200,42 @@ export const ActorActionDice = Base =>
             level: this.system.level,
             xp: this.system.xp,
             awards: this.system.actionDieAwards?.[key] ?? null,
-            reward: this.system.missionXPRewards?.[key] ?? null
+            reward: this.system.missionXPRewards?.[key] ?? null,
+            crossroads: crossroadsMissionXPPolicy(crossroadsXPContext(this), { mission, actorUuid: this.uuid })
           });
         },
-        expectedContext = settlementContext();
-      let input = options;
+        ensureEligibility = crossroadsMissionXPPolicy(crossroadsXPContext(this));
+      if (ensureEligibility.needsReview) {
+        const reviewed = await reviewCrossroadsMissionXP(this, options.crossroadsReview ?? {});
+        if (!reviewed) return null;
+      }
+      const expectedContext = settlementContext();
+      const { crossroadsReview: _review, ...settlementOptions } = options;
+      let input = settlementOptions;
       if (!Object.keys(input).length) {
+        const xpPolicy = crossroadsMissionXPPolicy(crossroadsXPContext(this));
+        const offered = missionSettlementDefaults();
         input = await systemDialog.input({
           window: { title: loc`Settle mission XP — p.440` },
+          ok: { label: loc`Settle mission XP` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Base mission XP gains 25 per awarded action die, capped at 25 × Career Level. Multiply that combined base by the lower of Career Level and Threat Level. Current award count: ${this.system.actionDieAwardSummary?.count ?? 0}.`}</p><label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label><label>${loc`Team Threat Level`} <input type="number" name="threatLevel" min="1" value="${missionSettlementDefaults().threatLevel ?? Math.max(1, this.system.level)}" required /></label><label>${loc`Additional post-multiplier XP`} <input type="number" name="additionalXP" min="0" value="0" /></label><label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Crossroads, Triumph or other bonus`}" /></label><p>${loc`Crossroads and Triumph percentages are not calculated by this control. Review their eligibility and rounding, then enter their final XP contribution above. A Crossroads Title first earned this mission starts its benefits next mission.`}</p><label><input type="checkbox" name="missionCompleteConfirmed" /> ${loc`The mission has ended; all post-multiplier modifiers were reviewed and included`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Base mission XP gains 25 per awarded action die, capped at 25 × Career Level. Multiply that combined base by the lower of Career Level and Threat Level. Current award count: ${this.system.actionDieAwardSummary?.count ?? 0}.`}</p><label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label><label>${loc`Team Threat Level`} <input type="number" name="threatLevel" min="1" value="${missionSettlementDefaults().threatLevel ?? Math.max(1, this.system.level)}" required /></label><label>${loc`Other post-multiplier XP (exclude Crossroads)`} <input type="number" name="additionalXP" min="0" value="0" /></label><label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Triumph or other bonus`}" /></label><p>${loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base automatically, rounded up. A title first earned this mission starts its XP benefit next mission. Enter Triumph and other separately calculated modifiers as other XP; exclude Crossroads from that amount.`}</p>${xpPolicy.percent > 0 ? `<label><input type="checkbox" name="additionalExcludesCrossroads" /> ${loc`If other XP is entered, it excludes the automatic Crossroads bonus`}</label>` : ""}<label><input data-sc2-required type="checkbox" name="missionCompleteConfirmed" /> ${loc`The mission has ended; all post-multiplier modifiers were reviewed and included`}</label></div>`
         });
         if (!input) return null;
+        // The mission's figures are read again: a dialog left open while the record changed shows old ones.
+        const now = missionSettlementDefaults();
+        if (now.baseXP !== offered.baseXP || now.threatLevel !== offered.threatLevel)
+          throw new Error(
+            loc`The mission's figures changed while this dialog was open (base XP ${offered.baseXP} → ${now.baseXP}, Threat Level ${offered.threatLevel ?? "—"} → ${now.threatLevel ?? "—"}). Open the settlement again.`
+          );
       }
+      // Undo takes the XP and this mission's reward record back off, so a wrong settlement can be settled again.
+      return undoHook.run([this], loc`Mission XP settled: ${characterName(this)}`, () =>
+        this.#settleMissionXP(input, settlementContext, expectedContext)
+      );
+    }
+
+    #settleMissionXP(input, settlementContext, expectedContext) {
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Error(loc`Only the GC can settle mission XP.`);
         if (this.flags?.spycraft2?.missionXPReview?.needsReview)
@@ -1186,13 +1247,15 @@ export const ActorActionDice = Base =>
             loc`Mission, level, XP or award counts changed while settlement was being prepared. Review the current mission.`
           );
         const mission = this.usagePeriods.mission ?? "initial",
-          plan = missionXPPlan(this.system, {
+          plan = missionXPPlan(crossroadsXPContext(this), {
             baseXP: Number(input.baseXP ?? 0),
             threatLevel: Number(input.threatLevel ?? 1),
             additionalXP: Number(input.additionalXP ?? 0),
             modifierReason: input.modifierReason,
             missionCompleteConfirmed: !!input.missionCompleteConfirmed,
             mission,
+            actorUuid: this.uuid,
+            additionalExcludesCrossroads: input.additionalExcludesCrossroads === true,
             at: Date.now()
           });
         const settlementId = foundry.utils.randomID(),
@@ -1212,7 +1275,7 @@ export const ActorActionDice = Base =>
             );
           } catch {}
           ui.notifications.warn(
-            loc`The mission XP settlement needs GC review. Check actual XP and the recorded mission reward before retrying.`
+            loc`The mission XP settlement needs GC review. Check XP and the recorded mission reward before retrying.`
           );
         };
         try {
@@ -1222,14 +1285,16 @@ export const ActorActionDice = Base =>
           });
         } catch (error) {
           if (!same(current(), record)) {
-            if (current() !== null || this.system.xp !== beforeXP) await markReview(error);
+            // Nothing written leaves the earlier record of a reopened mission (or none) and the XP as they were.
+            const earlier = JSON.parse(expectedContext).reward ?? null;
+            if (!same(current(), earlier) || this.system.xp !== beforeXP) await markReview(error);
             throw error;
           }
         }
         try {
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            content: loc`Mission XP: (${plan.record.baseXP} base + ${plan.record.awardBaseBonus} action-die award base XP) × ${plan.record.multiplier} + ${plan.record.additionalXP} declared post-multiplier XP = ${plan.record.totalXP} XP. ${foundry.utils.escapeHTML(plan.record.modifierReason)}`,
+            content: loc`Mission XP: (${plan.record.baseXP} base + ${plan.record.awardBaseBonus} action-die award base XP) × ${plan.record.multiplier}${plan.record.triumphXP ? loc` + ${plan.record.triumphXP} Triumph (${plan.record.triumphPercent}%)` : ""}${plan.record.crossroadsXP ? loc` + ${plan.record.crossroadsXP} Crossroads (${plan.record.crossroads?.percent ?? 0}%)` : ""} + ${plan.record.additionalXP} declared post-multiplier XP = ${plan.record.totalXP} XP.${Number.isSafeInteger(plan.record.gainedXP) ? ` ${loc`${plan.record.previousTotalXP} XP was settled before the mission was resumed, so ${plan.record.gainedXP} XP is added now.`}` : ""} ${foundry.utils.escapeHTML(plan.record.modifierReason)}`,
             flags: { spycraft2: { actorUuid: this.uuid, checkKind: "missionXP", ...record, actionDiceAllowed: false } }
           });
         } catch (error) {
@@ -1242,15 +1307,27 @@ export const ActorActionDice = Base =>
             )
           )
             return record;
-          if (!same(current(), record) || !Number.isSafeInteger(this.system.xp) || this.system.xp < record.totalXP) {
+          if (
+            !same(current(), record) ||
+            !Number.isSafeInteger(this.system.xp) ||
+            this.system.xp < (Number.isSafeInteger(record.gainedXP) ? record.gainedXP : record.totalXP)
+          ) {
             await markReview(error);
             throw error;
           }
-          const restoredXP = this.system.xp - record.totalXP;
+          // A second settlement of a reopened mission put back the earlier record; a first one removes its own.
+          const gained = Number.isSafeInteger(record.gainedXP) ? record.gainedXP : record.totalXP,
+            restoredXP = this.system.xp - gained,
+            earlier = JSON.parse(expectedContext).reward;
           try {
-            await this.update({ "system.xp": restoredXP, [`system.missionXPRewards.-=${plan.key}`]: null });
+            await this.update({
+              "system.xp": restoredXP,
+              ...(earlier
+                ? this.actorRecordRestorePatch("system.missionXPRewards." + plan.key, earlier)
+                : { ...Object.fromEntries([deletionEntry(`system.missionXPRewards.${plan.key}`)]) })
+            });
           } catch (rollback) {
-            if (this.system.xp !== restoredXP || current() !== null) {
+            if (this.system.xp !== restoredXP || !same(current(), earlier ?? null)) {
               await markReview(rollback);
               throw new AggregateError([error, rollback], loc`The mission XP could not be safely restored.`);
             }
@@ -1293,7 +1370,7 @@ export const ActorActionDice = Base =>
         r.combinedBase !== r.baseXP + baseBonus ||
         r.multiplier !== multiplier ||
         r.coreXP !== (r.baseXP + baseBonus) * multiplier ||
-        r.totalXP !== r.coreXP + r.additionalXP ||
+        r.totalXP !== r.coreXP + (r.triumphXP ?? 0) + (r.crossroadsXP ?? 0) + r.additionalXP ||
         r.source !== "p.440 (user-confirmed)"
       )
         throw new Error(loc`The saved mission XP formula is invalid; review its source before restoring it.`);
@@ -1308,7 +1385,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review interrupted mission XP` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${foundry.utils.escapeHTML(saved.reason)}</p><label>${loc`Mission reward`} <select name="retainSettlement"><option value="retain">${loc`Retain the recorded mission settlement`}</option><option value="cancel">${loc`Cancel this settlement`}</option></select></label><label>${loc`Confirmed total XP`} <input name="xp" type="number" min="0" step="1" value="${this.system.xp}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The GC reviewed actual XP, mission reward and any posted receipt`}</label><p>${loc`This sets the confirmed XP balance; it does not add the reward again.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><p>${foundry.utils.escapeHTML(saved.reason)}</p><label>${loc`Mission reward`} <select name="retainSettlement"><option value="retain">${loc`Retain the recorded mission settlement`}</option><option value="cancel">${loc`Cancel this settlement`}</option></select></label><label>${loc`Confirmed total XP`} <input name="xp" type="number" min="0" step="1" value="${this.system.xp}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed XP, mission reward and any posted receipt`}</label><p>${loc`This sets the confirmed XP balance; it does not add the reward again.`}</p></div>`
         });
         if (!input) return null;
         input = {
@@ -1359,48 +1436,6 @@ export const ActorActionDice = Base =>
             throw error;
         }
         return completed;
-      });
-    }
-
-    get startingDiceEntry() {
-      return startingDiceEntryPlan(
-        { ...this.actionDiceFundingSystem, missionXPReview: this.flags?.spycraft2?.missionXPReview },
-        this.flags?.spycraft2?.startingDiceCreation,
-        { session: this.usagePeriods.session ?? "initial", resetReceipt: this.flags?.spycraft2?.sessionDiceReset }
-      );
-    }
-
-    initializeStartingDice() {
-      if (this.type !== "agent" || !this.isOwner) return null;
-      return queueResources([this], async () => {
-        if (!this.isOwner) throw new Error(loc`Choose an owned character.`);
-        const plan = this.startingDiceEntry;
-        if (plan.blocked) return refuseStep(plan.reason);
-        const receiptId = foundry.utils.randomID(),
-          record = {
-            ...this.flags.spycraft2.startingDiceCreation,
-            claimed: true,
-            starting: plan.value,
-            die: plan.die,
-            receiptId,
-            claimedAt: game.time?.worldTime ?? 0
-          };
-        // A character that has never played has empty health tracks; it enters play at full health.
-        const health = {};
-        for (const track of ["vitality", "wounds"]) {
-          const { value, max } = this.system[track] ?? {};
-          if (value === 0 && max > 0) health[`system.${track}.value`] = max;
-        }
-        try {
-          await this.update({
-            "system.actionDice.value": plan.value,
-            ...health,
-            ...this.actorRecordRestorePatch("flags.spycraft2.startingDiceCreation", record)
-          });
-        } catch (error) {
-          if (this.flags?.spycraft2?.startingDiceCreation?.receiptId !== receiptId) throw error;
-        }
-        return record;
       });
     }
 

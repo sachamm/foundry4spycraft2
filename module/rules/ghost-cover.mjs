@@ -31,7 +31,7 @@ export function ghostCoverPlan(
     !name(actorName) ||
     !name(opponentName)
   )
-    throw new Error(loc`Choose distinct actual Ghost and opponent characters.`);
+    throw new Error(loc`Choose distinct Ghost and opponent characters.`);
   if (
     !system ||
     typeof system !== "object" ||
@@ -45,7 +45,7 @@ export function ghostCoverPlan(
   if (typeof hiddenFromOpponent !== "boolean")
     throw new Error(loc`Declare whether the Ghost character is currently hidden from this opponent.`);
   if (!Number.isSafeInteger(sceneryCover) || sceneryCover < 0 || sceneryCover > 4)
-    throw new Error(loc`Choose the actual scenery cover grade from 0 to 4; personal cover does not count.`);
+    throw new Error(loc`Choose the scenery cover grade from 0 to 4; personal cover does not count.`);
   if (
     typeof visibleMaterialPercent !== "number" ||
     !Number.isFinite(visibleMaterialPercent) ||
@@ -55,9 +55,7 @@ export function ghostCoverPlan(
     !Number.isFinite(disturbingMovementFeet) ||
     disturbingMovementFeet < 0
   )
-    throw new Error(
-      loc`Enter actual visible-material coverage (0–100 percent) and nonnegative disturbing movement in feet.`
-    );
+    throw new Error(loc`Enter visible-material coverage (0–100 percent) and nonnegative disturbing movement in feet.`);
   const requiredSceneryCover = sources.includes("Ghost Supremacy") ? 2 : 3;
   const lostToMaterial = visibleMaterialPercent >= 25,
     lostToDisturbance = disturbingMovementFeet > 5;

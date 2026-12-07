@@ -82,7 +82,7 @@ export function drivingHit(actor, reference) {
   const targetUuid = c.attackContext?.targetActorUuid ?? c.attackContext?.characterTarget?.actorUuid,
     target = targetUuid && globalThis.fromUuidSync?.(targetUuid);
   if (!targetUuid || !["agent", "npc"].includes(target?.type) || target.uuid === actor.uuid)
-    throw Error(loc`The Driving Stance hit must identify its actual character opponent.`);
+    throw Error(loc`The Driving Stance hit must identify its character opponent.`);
   return {
     version: 1,
     actorUuid: actor.uuid,
@@ -106,9 +106,7 @@ export function drivingFacts(actor, reference, input = {}) {
     typeof input.follow !== "boolean" ||
     (input.outcome === "blocked" && input.follow)
   )
-    throw Error(
-      loc`Confirm the actual push route or occupied/blocked destination; following is available only after a push.`
-    );
+    throw Error(loc`Confirm the push route or occupied/blocked destination; following is available only after a push.`);
   return {
     ...hit,
     outcome: input.outcome,
@@ -156,7 +154,7 @@ export function drivingRows(actor) {
 export function validateDrivingSource(actor, proof) {
   const fresh = drivingHit(actor, proof.sourceMessage),
     { outcomeId, outcome, pushFeet, followFeet, damagePenalty, damageFormula, damageType, ...old } = proof;
-  if (stableDriving(fresh) !== stableDriving(old)) throw Error(loc`The actual Driving Stance hit or target changed.`);
+  if (stableDriving(fresh) !== stableDriving(old)) throw Error(loc`The Driving Stance hit or target changed.`);
   const expected = drivingFacts(actor, proof.sourceMessage, {
     outcome,
     outcomeConfirmed: true,

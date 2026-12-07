@@ -6,12 +6,24 @@
  * most; each helper's critical success adds a further +1 that is not a synergy bonus. One helper's critical
  * failure ruins the task. Nobody takes 10 or 20. Table 2.9 says how many helpers a check allows.
  */
+import { triumphAt } from "./check-candidates.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { resolveSkillResult } from "./checks.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { campaignSkillDC } from "./campaign-rules.mjs";
 
 export const HELPER_BASE_DC = 15;
+/** The helpers' base DC after Cakewalk or Comedy of Errors (p.406). */
+export const helperBaseDC = () => campaignSkillDC(HELPER_BASE_DC);
 export const HELPER_SYNERGY_LIMIT = 5;
+
+/** Dynamic named checks participate in the same cooperation rules as catalog checks. */
+export function cooperativeChecks(skillKey, actor) {
+  return rollPipeline.skillChecks(
+    { actor: actor?.system ? actor : { system: {} }, checkKind: "skill", skillKey, options: {}, optionalRules: [] },
+    globalThis.CONFIG?.SPYCRAFT?.skills?.[skillKey]?.checks ?? []
+  );
+}
 
 /**
  * How many helpers a named check allows.
@@ -26,11 +38,14 @@ export function helperLimit(check, { charismaMod = 0 } = {}) {
   return { allowed: max === null || max > 0, max, special: false, smallItem: rule.smallItem === true };
 }
 
-/** The DC each helper rolls against. */
+/**
+ * The DC each helper rolls against: 10, or the leader's result less 10 when that is higher (p.91). Cakewalk and
+ * Comedy of Errors shift the whole DC, whichever it is.
+ */
 export function helperDC({ setDC = false, leaderResult = null } = {}) {
-  if (setDC) return HELPER_BASE_DC;
+  if (setDC) return helperBaseDC();
   if (!Number.isFinite(leaderResult)) throw new Error(loc`The leader's result is needed to set the helpers' DC.`);
-  return Math.max(HELPER_BASE_DC, leaderResult - 10);
+  return campaignSkillDC(Math.max(HELPER_BASE_DC, leaderResult - 10));
 }
 
 /**
@@ -88,7 +103,8 @@ export function applyCooperativeBonus(check, helpers, { max = null } = {}) {
   const resolved = resolveSkillResult(rawTotal, check.naturalDie, {
     cap: check.boostCap ?? check.cap ?? null,
     threat: check.threat ?? 0,
-    actionDieBonus: check.boostTotal ?? 0
+    actionDieBonus: check.boostTotal ?? 0,
+    triumphAt: triumphAt(check)
   });
   return {
     ...check,
@@ -106,11 +122,16 @@ export function cooperativeNotes(check) {
   if (coop.role === "helper")
     return [loc`Helping ${coop.leaderName || loc`the leader`} with a cooperative check: DC ${coop.dc} (p.91).`];
   if (coop.role !== "leader") return [];
-  const limit = coop.max === null || coop.max === undefined ? loc`no stated limit` : loc`up to ${coop.max} helper(s)`;
+  const limit =
+    coop.max === null || coop.max === undefined
+      ? loc`no stated limit`
+      : loc`up to ${coop.max} ${countNoun(coop.max, loc`helper`, loc`helpers`)}`;
   const notes = [
     coop.setDC
-      ? loc`Cooperative check, leader: ${limit}; each helper rolls against DC ${HELPER_BASE_DC} (p.91).`
-      : loc`Cooperative check, leader: ${limit}; each helper rolls against this result less 10, at least ${HELPER_BASE_DC} (p.91).`
+      ? loc`Cooperative check, leader: ${limit}; each helper rolls against DC ${helperBaseDC()} (p.91).`
+      : Number.isFinite(check.effectiveTotal)
+        ? loc`Cooperative check, leader: ${limit}; each helper rolls against DC ${helperDC({ leaderResult: check.effectiveTotal })} (p.91).`
+        : loc`Cooperative check, leader: ${limit}; each helper rolls against this result less 10, at least ${helperBaseDC()} (p.91).`
   ];
   const result = coop.result;
   if (result?.ruined) notes.push(loc`A helper's critical failure ruined the task; it has to be started again.`);
@@ -118,7 +139,10 @@ export function cooperativeNotes(check) {
     notes.push(
       loc`Helpers: ${result.successes} of ${result.helpers} succeeded, synergy +${result.synergy} (${result.synergyGain} beyond the synergy already counted); ${result.criticals} critical success(es) +${result.unnamed}. Result raised by ${result.bonus}.`
     );
-  if (result?.ignored) notes.push(loc`${result.ignored} helper(s) beyond the limit were not counted.`);
+  if (result?.ignored)
+    notes.push(
+      loc`${result.ignored} ${countNoun(result.ignored, loc`helper`, loc`helpers`)} beyond the limit ${result.ignored === 1 ? loc`was` : loc`were`} not counted.`
+    );
   return notes;
 }
 
@@ -127,6 +151,16 @@ export function validateCooperative(cooperative, { check, checkMethod = "roll", 
   if (!cooperative) return;
   if (!["leader", "helper"].includes(cooperative.role)) throw new Error(loc`Choose leader or helper.`);
   if (checkMethod !== "roll") throw new Error(loc`Nobody takes 10 or 20 in a cooperative check (p.91).`);
+  if (
+    check?.id === "grapple" &&
+    (cooperative.grappleConfirmed !== true ||
+      !["opening", "joined"].includes(cooperative.grappleMode) ||
+      ![1, 3, 7].includes(cooperative.max) ||
+      cooperative.setDC === true)
+  )
+    throw Error(
+      loc`Confirm a simultaneous opening or a group already joined with the required action, positions and the Size limit. Use 1, 3 or 7 helpers and an opposed check.`
+    );
   const limit = helperLimit(check, { charismaMod });
   if (cooperative.role === "leader" && !limit.allowed)
     throw new Error(
@@ -136,8 +170,8 @@ export function validateCooperative(cooperative, { check, checkMethod = "roll", 
     );
   if (cooperative.role === "helper") {
     if (!check?.cooperative) throw new Error(loc`This check cannot be made as a cooperative check (Table 2.9).`);
-    if (!Number.isFinite(cooperative.dc) || cooperative.dc < HELPER_BASE_DC)
-      throw new Error(loc`A helper needs the DC set by the leader's check, at least ${HELPER_BASE_DC}.`);
+    if (!Number.isFinite(cooperative.dc) || cooperative.dc < helperBaseDC())
+      throw new Error(loc`A helper needs the DC set by the leader's check, at least ${helperBaseDC()}.`);
   }
 }
 
@@ -147,7 +181,7 @@ rollPipeline.register({
   order: 9700,
   validate({ actor, options, checkMethod, skillKey, checkId, phase }) {
     if (!options.cooperative || phase !== "before") return;
-    const check = (globalThis.CONFIG?.SPYCRAFT?.skills?.[skillKey]?.checks ?? []).find(c => c.id === checkId);
+    const check = cooperativeChecks(skillKey, actor).find(c => c.id === checkId);
     validateCooperative(options.cooperative, {
       check,
       checkMethod,

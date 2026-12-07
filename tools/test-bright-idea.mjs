@@ -124,7 +124,14 @@ globalThis.ui = {
     }
   }
 };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  create: async data => {
+    if (failPost) throw Error("post failed");
+    posts.push(data);
+    return data;
+  }
+};
 globalThis.Roll = class {
   constructor(_formula, data) {
     const n = ++rolls % 2 ? 4 : 12;
@@ -134,10 +141,9 @@ globalThis.Roll = class {
   async evaluate() {
     return this;
   }
-  async toMessage(data) {
-    if (failPost) throw Error("post failed");
-    posts.push(data);
-    return data;
+  async toMessage(data, options = {}) {
+    const prepared = { ...data, rolls: [this] };
+    return options.create === false ? prepared : ChatMessage.create(prepared);
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
@@ -151,7 +157,7 @@ function reset() {
   warnings = [];
   game.user.isGM = true;
 }
-test("actual skill workflow exhausts Scientist and Field Analyst independently, chooses two dice once and records which pool paid", async () => {
+test("skill workflow exhausts Scientist and Field Analyst independently, chooses two dice once and records which pool paid", async () => {
   reset();
   const a = new SpycraftActor();
   for (let i = 0; i < 6; i++) await a.rollSkill("electronics", "int", { gearStatus: "available", ...input });

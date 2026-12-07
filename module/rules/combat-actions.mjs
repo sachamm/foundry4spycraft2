@@ -12,8 +12,12 @@
  *
  * This module is pure. The fire actions join an attack as a term of its plan (module/rules/roll-pipeline.mjs).
  */
+import { campaignRules } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { specialtyAttackAction, specialtyAttackBonus } from "./specialty-attacks.mjs";
+import { unlimitedAmmunition } from "./ammunition-use.mjs";
+import { validateAnimalGrapple, animalAttackActionRefusal } from "./animal-grapple.mjs";
 
 /**
  * The time each sheet action takes, where the action table gives one (pp.352–353). Most sheet tools record or
@@ -27,19 +31,41 @@ export const ACTION_COSTS = Object.freeze({
   standOff: "free"
 });
 
+/** Aim remains against its target until that target moves or the Aim is withdrawn (p.356). */
+export const aimMarked = (flag, combat, targetUuid = "") =>
+  !!flag &&
+  !!combat?.started &&
+  flag.combatId === combat.id &&
+  (!flag.targetUuid || !targetUuid || flag.targetUuid === targetUuid);
+
+/** Refunding an Aim pip withdraws its benefit; earlier refunds move the remaining pip positions along. */
+export function aimAfterActionRefund(flag, { combatId, round, combatantUuid, index = null }) {
+  const origin = flag?.actionOrigin;
+  if (!flag || flag.combatId !== combatId || flag.round !== round || origin?.combatantUuid !== combatantUuid)
+    return flag;
+  if (index === null || (index >= origin.firstPip && index < origin.firstPip + origin.cost)) return null;
+  return index < origin.firstPip ? { ...flag, actionOrigin: { ...origin, firstPip: origin.firstPip - 1 } } : flag;
+}
+
 /** Fire actions that take the whole turn (pp.355–361). */
 const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiveFire"]);
 
 /**
  * The time an attack took, read from what it produced: a full action for Autofire, Strafe, Cover Fire, Suppressive
- * Fire, Pummel and an untrained Disarm, otherwise a half action.
+ * Fire, Pummel, an untrained Disarm and any untrained attack, otherwise a half action.
  */
 export function attackActionCost(result) {
+  const counted = result?.flags?.spycraft2?.limitedTrickUse;
+  if (counted?.kind === "hurricaneKick" && Number.isSafeInteger(counted.attack))
+    return counted.attack === 1 ? "full" : null;
   const context = result?.flags?.spycraft2?.attackContext ?? {};
   const fire = result?.fireAction ?? context.fireAction?.action ?? context.fireAction;
+  // A feat's once-a-round use can make a full-action fire a half action (Autofire Basics' Cover Fire).
+  if (result?.halfAction === true) return "half";
   if (FULL_ACTION_FIRE.has(fire)) return "full";
   if (context.pummel && !context.pummel.blocked) return "full";
   if (context.disarm?.fullAction === true) return "full";
+  // A Standard Attack carries no Proficiency tag (p.353): untrained, it takes the attack penalty but not double time.
   return "half";
 }
 
@@ -96,7 +122,10 @@ export function fireActionPlan(facts = {}, declared = {}) {
   return {
     ...plan,
     shots,
-    notes: [...plan.notes, loc`Flamethrower Basics: this uses ${shots} shot(s) instead of ${plan.shots} (p.181).`]
+    notes: [
+      ...plan.notes,
+      loc`Flamethrower Basics: this uses ${shots} ${countNoun(shots, loc`shot`, loc`shots`)} instead of ${plan.shots} (p.181).`
+    ]
   };
 }
 function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares = null, shotsRemaining = null } = {}) {
@@ -114,7 +143,8 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
     if (!feats.includes(rule.feat)) return stop(loc`Two-Shot Burst needs Autofire Basics.`);
     if (!rule.modes.includes(facts.fireMode)) return stop(loc`A Two-Shot Burst is fired in Single-Shot or Burst mode.`);
     if (facts.attackAction !== "standard") return stop(loc`A Two-Shot Burst is a trick on a Standard Attack.`);
-    const left = shotsRemaining === null || shotsRemaining === "" ? null : count(Number(shotsRemaining));
+    const left =
+      facts.unlimitedShots || shotsRemaining === null || shotsRemaining === "" ? null : count(Number(shotsRemaining));
     if (left !== null && left < rule.shots) return stop(loc`A Two-Shot Burst needs 2 shots in the weapon.`);
     return {
       action,
@@ -124,7 +154,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: burstError,
       shots: rule.shots,
       notes: [
-        loc`Two-Shot Burst: 2 shots${burstError ? loc`, error range +1` : ""}. One shot hits; two if the result beats Defense by 5; never a third (p.180).`
+        loc`Two-Shot Burst: 2 shots${burstError ? ", " + loc`error range +1` : ""}. One shot hits; two if the result beats Defense by 5; never a third (p.180).`
       ]
     };
   }
@@ -134,7 +164,8 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
         ? loc`A Burst needs the weapon set to Burst mode.`
         : loc`This action needs the weapon set to Full Auto mode.`
     );
-  const remaining = shotsRemaining === null || shotsRemaining === "" ? null : count(Number(shotsRemaining));
+  const remaining =
+    facts.unlimitedShots || shotsRemaining === null || shotsRemaining === "" ? null : count(Number(shotsRemaining));
   if (remaining !== null && (!Number.isSafeInteger(remaining) || remaining < 0))
     return stop(loc`Enter the shots left in the weapon as a whole number.`);
   if (action === "burst") {
@@ -163,8 +194,10 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       notes: [loc`Suppressive Fire: final attack at –4 on an opponent crossing the square; no Aim bonus (p.361).`]
     };
   }
-  if (remaining === null) return stop(loc`Enter the shots left in the weapon.`);
-  const limit = fireActionLimit(action, remaining, rule);
+  if (remaining === null && !facts.unlimitedShots) return stop(loc`Enter the shots left in the weapon.`);
+  const limit = facts.unlimitedShots
+    ? Math.min(rule.most, Math.floor(Number.MAX_SAFE_INTEGER / rule.shotsEach))
+    : fireActionLimit(action, remaining, rule);
   if (!limit)
     return stop(
       action === "autofire"
@@ -175,8 +208,8 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
   if (!Number.isSafeInteger(chosen) || chosen < 1 || chosen > limit)
     return stop(
       action === "autofire"
-        ? loc`Choose 1 to ${limit} volleys (${rule.shotsEach} shots each${rock ? "" : loc`, 10 at most`}).`
-        : loc`Choose 1 to ${limit} squares (${rule.shotsEach} shots each${rock ? "" : loc`, 10 at most`}).`
+        ? loc`Choose 1 to ${limit} volleys (${rule.shotsEach} shots each${rock ? "" : ", " + loc`10 at most`}).`
+        : loc`Choose 1 to ${limit} squares (${rule.shotsEach} shots each${rock ? "" : ", " + loc`10 at most`}).`
     );
   if (action === "autofire")
     return {
@@ -188,7 +221,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: rule.error,
       shots: chosen * rule.shotsEach,
       notes: [
-        loc`Autofire: ${chosen} volley(s), ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
+        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
       ]
     };
   // The check's recoil penalty counts twice.
@@ -202,7 +235,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
     error: rule.error,
     shots: chosen * rule.shotsEach,
     notes: [
-      loc`Strafe: ${chosen} adjacent square(s), ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
+      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
     ]
   };
 }
@@ -263,9 +296,12 @@ export function blastProfile(damage, incrementFeet = 5) {
 }
 
 /** A blast increment in feet from a weapon's qualities ("BLS (25 ft.)"), or the default single square. */
-export function blastIncrementFeet(qualities = "") {
+export function blastIncrementFeet(qualities = "", campaignEffects = campaignRules()) {
   const match = String(qualities).match(/\bBLS\s*\((\d[\d,]*)\s*ft\.?/i);
-  return match ? Number(match[1].replace(/,/g, "")) : 5;
+  const multiplier = campaignEffects.blastIncrementMultiplier ?? 1;
+  if (!Number.isFinite(multiplier) || multiplier < 1)
+    throw new Error(loc`Review the campaign's blast-increment multiplier.`);
+  return (match ? Number(match[1].replace(/,/g, "")) : 5) * multiplier;
 }
 
 /* -------------------------------------------- */
@@ -291,18 +327,75 @@ export function grappleAllowed(difference) {
   return Math.trunc(Number(difference) || 0) >= -1;
 }
 
+/** Recorded Size takes precedence over a manual difference; unknown history requires an explicit declaration. */
+export function grappleOpeningContext(
+  system,
+  opponentSystem,
+  {
+    sizeDifference: declared,
+    grappleContextConfirmed = false,
+    otherGrapplers = 0,
+    heldOpponents = 0,
+    secondOpponentBenefit = false
+  } = {}
+) {
+  validateAnimalGrapple(system, { heldOpponents });
+  const knownSize = source => {
+    const value = source?.size ?? source?.qualityEffects?.size;
+    const base = typeof value === "string" ? value.replace(/\s*\(.*\)$/, "") : "";
+    return SIZES.includes(base) ? base : null;
+  };
+  const size = knownSize(system),
+    otherSize = knownSize(opponentSystem);
+  const recorded = !!(size && otherSize);
+  const difference = recorded ? sizeDifference(size, otherSize) : declared;
+  if (grappleContextConfirmed !== true)
+    throw new Error(loc`Confirm adjacency and the current participants' Sizes before starting a grapple.`);
+  if (!Number.isSafeInteger(difference) || Math.abs(difference) >= SIZES.length)
+    throw new Error(loc`Record a valid Size difference for the grapple participants.`);
+  if (!grappleAllowed(difference))
+    throw new Error(loc`The target is more than one Size category larger; this opening grapple is not allowed.`);
+  if (
+    !Number.isSafeInteger(heldOpponents) ||
+    heldOpponents < 0 ||
+    heldOpponents > 2 ||
+    heldOpponents >= 2 ||
+    (heldOpponents === 1 && secondOpponentBenefit !== true) ||
+    (secondOpponentBenefit === true && heldOpponents !== 1)
+  )
+    throw new Error(
+      loc`A new hold requires no held opponent, or exactly one held (not pinned) opponent and the earned second-opponent benefit; never a third target.`
+    );
+  const limit = grapplerLimit(-difference);
+  if (!Number.isSafeInteger(otherGrapplers) || otherGrapplers < 0)
+    throw new Error(loc`Enter the number of other characters grappling this target.`);
+  if (otherGrapplers + 1 > limit)
+    throw new Error(loc`This target already has the maximum ${limit} grapplers for the acting character's Size.`);
+  return {
+    difference,
+    size,
+    otherSize,
+    recorded,
+    grapplers: otherGrapplers + 1,
+    limit,
+    secondOpponent: heldOpponents === 1
+  };
+}
+
 /** The most characters who may grapple one target, by the target's Size relative to theirs (p.357). */
 export function grapplerLimit(targetDifference) {
-  const d = Math.trunc(Number(targetDifference) || 0);
+  if (!Number.isSafeInteger(targetDifference))
+    throw new Error(loc`Record a whole Size difference for the grappler limit.`);
+  const d = targetDifference;
   return d < 0 ? 2 : d === 0 ? 4 : d === 1 ? 8 : 0;
 }
 
 /** Grapple benefits (p.357). Summaries are our own; the page has the full terms. */
 export const GRAPPLE_BENEFITS = [
-  { id: "breakPin", needs: "pinnedSelf" },
+  { id: "breakPin", needs: "pinnedParticipant" },
   { id: "disarm" },
   { id: "draw" },
-  { id: "escape", needs: "heldSelf" },
+  { id: "escape", needs: "heldParticipant" },
   { id: "injure" },
   { id: "second" },
   { id: "gear" },
@@ -319,7 +412,7 @@ export const GRAPPLE_BENEFITS = [
  * Benefits with no entry change no condition.
  */
 export const GRAPPLE_BENEFIT_CONDITIONS = {
-  breakPin: { winner: { remove: ["pinned"] } },
+  breakPin: { winner: { remove: ["pinned"], add: ["held"] } },
   escape: { winner: { remove: ["held", "pinned"] } },
   mute: { loser: { add: ["mute"] } },
   pin: { loser: { add: ["pinned"] } },
@@ -341,6 +434,61 @@ export function grappleBenefitChanges(benefits = []) {
   return changes;
 }
 
+/** Check ordered prerequisites before any benefit changes conditions or rolls damage. */
+export function grappleBenefitEligibility(
+  benefits,
+  {
+    winnerSystem = {},
+    winnerStatuses = [],
+    loserStatuses = [],
+    winnerUuid = "winner",
+    loserUuid = "loser",
+    recipients = [],
+    recipientsConfirmed = false
+  } = {}
+) {
+  validateAnimalGrapple(winnerSystem, { benefits });
+  const winner = new Set(winnerStatuses),
+    loser = new Set(loserStatuses),
+    participants = new Map([
+      [winnerUuid, winner],
+      [loserUuid, loser]
+    ]),
+    result = [];
+  for (const recipient of recipients) {
+    if (recipient?.uuid && !participants.has(recipient.uuid))
+      participants.set(recipient.uuid, new Set(recipient.statuses ?? []));
+  }
+  for (const [index, id] of benefits.entries()) {
+    if (!GRAPPLE_BENEFITS.some(b => b.id === id)) throw Error(loc`Choose a listed grapple benefit.`);
+    const recipient = recipients[index],
+      assisted = recipient?.uuid && recipient.uuid !== winnerUuid;
+    if (assisted && (!["breakPin", "escape"].includes(id) || recipientsConfirmed !== true))
+      throw Error(
+        loc`Only Break Pin or Escape Hold may help another participant. Confirm the recipient belongs to this grapple.`
+      );
+    const freed = assisted ? participants.get(recipient.uuid) : winner,
+      held = loser.has("held") || loser.has("pinned"),
+      pinned = loser.has("pinned");
+    if (
+      (id === "breakPin" && !freed.has("pinned")) ||
+      (id === "escape" && !freed.has("held") && !freed.has("pinned")) ||
+      (id === "useWeapon" && !pinned) ||
+      (["injure", "pin", "mute", "sprawl", "throw"].includes(id) && !held)
+    )
+      throw Error(
+        loc`This benefit needs a held or pinned participant in the chosen order. Review the current grapple.`
+      );
+    result.push({ heldTarget: held, pinnedTarget: pinned, ...(assisted ? { recipientUuid: recipient.uuid } : {}) });
+    for (const change of grappleBenefitChanges([id])) {
+      const statuses = change.side === "winner" ? (["breakPin", "escape"].includes(id) ? freed : winner) : loser;
+      if (change.active) statuses.add(change.id);
+      else statuses.delete(change.id);
+    }
+  }
+  return result;
+}
+
 /** Names and one-line summaries of the grapple benefits, in the reader's language. */
 export function grappleBenefitText(id) {
   return {
@@ -355,7 +503,10 @@ export function grappleBenefitText(id) {
     mute: [loc`Mute`, loc`Silence the opponent, at –2 to your own Athletics checks while it lasts.`],
     pin: [loc`Pin`, loc`A held opponent becomes pinned.`],
     sprawl: [loc`Sprawl Opponent`, loc`The opponent is sprawled and takes 1d4 + Str subdual; you end prone.`],
-    throw: [loc`Throw`, loc`Throw the opponent into an adjacent square: unarmed damage + Str, sprawled, released.`],
+    throw: [
+      loc`Throw`,
+      loc`Empty adjacent square; standard unarmed damage + Str bonus (min +1); sprawled and released.`
+    ],
     useWeapon: [loc`Use Opponent's Weapon`, loc`Turn a pinned opponent's one-handed weapon on its wielder.`]
   }[id];
 }
@@ -396,8 +547,8 @@ export function grappleOutcome({
       benefits: decisive ? 2 : 1,
       effects: [
         winner === "actor"
-          ? loc`You win the check and gain ${decisive ? 2 : 1} grapple benefit(s).`
-          : loc`The opponent wins the check and gains ${decisive ? 2 : 1} grapple benefit(s).`
+          ? loc`You win the check and gain ${decisive ? 2 : 1} ${countNoun(decisive ? 2 : 1, loc`grapple benefit`, loc`grapple benefits`)}.`
+          : loc`The opponent wins the check and gains ${decisive ? 2 : 1} ${countNoun(decisive ? 2 : 1, loc`grapple benefit`, loc`grapple benefits`)}.`
       ]
     };
   if (winner === "actor")
@@ -454,13 +605,14 @@ rollPipeline.register({
         fireMode: firing.firearm ? firing.fireMode : "burst",
         attackAction: stance.attackAction,
         feats: system.activeFeatNames ?? [],
-        recoilPenalty: firing.recoilPenalty
+        recoilPenalty: firing.recoilPenalty,
+        unlimitedShots: unlimitedAmmunition(weapon, system.campaignEffects)
       },
       {
         action: options.fireAction ?? "",
         volleys: options.fireVolleys ?? null,
         squares: options.fireSquares ?? null,
-        shotsRemaining: options.shotsRemaining ?? null
+        shotsRemaining: unlimitedAmmunition(weapon, system.campaignEffects) ? null : (options.shotsRemaining ?? null)
       }
     );
     const pummel = pummelPlan(
@@ -470,18 +622,29 @@ rollPipeline.register({
       },
       { pummel: options.pummel === true, strengthMod: system.abilities?.str?.mod ?? 0 }
     );
-    const blocked = [plan, pummel].find(part => part?.blocked);
+    const animal = animalAttackActionRefusal(system, {
+      fireAction: options.fireAction ?? "",
+      pummel: options.pummel === true
+    });
+    const blocked = animal ? { reason: animal } : [plan, pummel].find(part => part?.blocked);
+    const specialty = specialtyAttackBonus(
+      system,
+      specialtyAttackAction(plan && !plan.blocked ? plan.action : "", pummel && !pummel.blocked)
+    );
     return [
       {
         key: "fireAction",
         plan: plan && !plan.blocked ? plan : null,
         rowAt: 255,
-        rows: plan
-          ? [
-              [loc`Fire action`, plan.attack],
-              [loc`Strafe recoil`, plan.extraRecoil]
-            ]
-          : [],
+        rows: [
+          ...(plan
+            ? [
+                [loc`Fire action`, plan.attack],
+                [loc`Strafe recoil`, plan.extraRecoil]
+              ]
+            : []),
+          ...(specialty ? [[loc`Specialty: ${system.specialtyName}`, specialty]] : [])
+        ],
         error: plan?.error ?? 0,
         blockAt: 195,
         blocked: blocked?.reason ?? "",

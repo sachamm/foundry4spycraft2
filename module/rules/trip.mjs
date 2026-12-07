@@ -1,3 +1,4 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { ruleName } from "./rule-name.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { stillStandingResistancePlan } from "./still-standing.mjs";
@@ -25,7 +26,7 @@ export function responseOwnSize(system) {
   const size = system?.size;
   if (size === undefined) return null;
   if (typeof size !== "string" || !size.trim() || size.trim().length > 200)
-    throw Error(loc`Review the character’s actual current Size before this response.`);
+    throw Error(loc`Review the character’s current Size before this response.`);
   return size.trim();
 }
 /** p.361 opposed response; p.352 action error +1 applies to every check in the action. */
@@ -68,7 +69,7 @@ export function tripDefensePlan(
     reject = blockedReason => ({ ...empty, blockedReason });
   if (key !== "acrobatics" || check?.id !== "resist-trip") return empty;
   if (method !== "roll")
-    return reject(loc`Trip is opposed and part of a combat action; taking10/20 is unavailable (pp.91,352).`);
+    return reject(loc`Trip is opposed and part of a combat action; taking 10/20 is unavailable (pp.91,352).`);
   if (
     typeof tripOpponentName !== "string" ||
     !tripOpponentName.trim() ||
@@ -79,11 +80,11 @@ export function tripDefensePlan(
     Math.abs(tripSizeDifference) > 11
   )
     return reject(
-      loc`Name the actual adjacent opponent and confirm a legal incoming Trip and your Size-category difference (your Size minus the attacker’s).`
+      loc`Name the adjacent opponent and confirm a legal incoming Trip and your Size-category difference (your Size minus the attacker’s).`
     );
   if (tripSizeDifference > 1)
     return reject(
-      loc`An ordinary Trip cannot target a character more than one Size category larger than its attacker (p.361); review any actual exception separately.`
+      loc`An ordinary Trip cannot target a character more than one Size category larger than its attacker (p.361); review any exception separately.`
     );
   const names = system?.activeFeatNames;
   if (!Array.isArray(names) || names.some(n => typeof n !== "string" || !n.trim()))
@@ -96,15 +97,15 @@ export function tripDefensePlan(
     return reject(error.message);
   }
   if (typeof tripOpponentUuid !== "string" || tripOpponentUuid.length > 500)
-    return reject(loc`Choose the actual opposing character for this Trip response.`);
+    return reject(loc`Choose the opposing character for this Trip response.`);
   if (tripOpponentUuid) {
     if (!validOwnCountClock(tripDefenseCombat))
-      return reject(loc`Record the actual incoming Trip response in a started combat.`);
+      return reject(loc`Record the incoming Trip response in a started combat.`);
     if (
       tripOpponentSize !== null &&
       (typeof tripOpponentSize !== "string" || !tripOpponentSize.trim() || tripOpponentSize.length > 200)
     )
-      return reject(loc`Review the actual Trip attacker Size.`);
+      return reject(loc`Review the Trip attacker Size.`);
     const own = tripSizeIndex(ownSize),
       other = tripSizeIndex(tripOpponentSize);
     if (own >= 0 && other >= 0 && own - other !== tripSizeDifference)
@@ -205,9 +206,9 @@ export function validateTripDefenseProof(
     attributeSubstitution?.source === "All According to Plan" &&
     attributeSubstitution.originalAbility === "dex" &&
     attributeSubstitution.ability === "int" &&
-    (system.classLevels?.schemer ?? 0) >= 4;
+    (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "dex"))
-    throw Error(loc`The Trip response key attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Trip response key attribute or substitution source changed before posting.`);
   const candidate = proof.version === 1 && p.evidence ? { ...p.evidence, version: 1 } : p.evidence;
   if (proof.version === 1 && candidate) delete candidate.ownSize;
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(candidate) !== stable(proof))
