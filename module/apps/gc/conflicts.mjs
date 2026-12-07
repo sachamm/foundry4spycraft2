@@ -24,7 +24,7 @@ import {
   easedRoom,
   crashOut,
   bailOutCrash,
-  bailOutVictoryCrash,
+  bailOutEndCrash,
   chainBlocker,
   chainBehind,
   conflictRoom,
@@ -478,13 +478,17 @@ export async function advanceConflict(id) {
         next.chase = { ...next.chase, smash: spent.smash };
         await say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(next, smashNow.side))} — ${esc(spent.note)}`);
       }
-      // A winning Bail Out! still owes its crash: record that with the victory, so a failure below can be resumed.
-      if (bailOutVictoryCrash(next))
+      // Bail Out! still owes its crash when the chase ends this round: record it with the result, so a failure below
+      // can be resumed.
+      if (bailOutEndCrash(next))
         next = {
           ...next,
           pendingCrash: {
             side: "prey",
-            note: loc`${sideName(next, "prey")} gets away, but Bail Out! ends the escape in a crash.`
+            note:
+              next.winner === "prey"
+                ? loc`${sideName(next, "prey")} gets away, but Bail Out! ends the escape in a crash.`
+                : loc`${sideName(next, "prey")} is caught, and Bail Out! still ends the round in a crash.`
           }
         };
       await saveConflict(id, next);

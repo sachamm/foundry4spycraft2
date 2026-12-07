@@ -529,10 +529,13 @@ export function crashOut(conflict, side) {
   return { ...structuredClone(conflict), winner: other(side), step: "ended", crashed: side };
 }
 
-/** Bail Out! still crashes the Prey when Long Gone wins the chase outright; the victory stands. */
-export const bailOutVictoryCrash = conflict =>
+/**
+ * Bail Out!'s Long Gone always ends the round in a crash for the Prey, so a chase that ends that round still owes it,
+ * whichever side won; the result stands.
+ */
+export const bailOutEndCrash = conflict =>
   conflict.type === "chase" &&
-  conflict.winner === "prey" &&
+  !!conflict.winner &&
   conflict.step === "ended" &&
   !conflict.crashed &&
   conflict.prey?.strategy === "long-gone" &&

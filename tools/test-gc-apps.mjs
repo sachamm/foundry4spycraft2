@@ -1686,15 +1686,18 @@ test("an interrupted crash resumes from Next step without rolling its damage twi
 test("a winning Bail Out! keeps its victory and its owed crash through an interrupted Advantages step", async () => {
   const rules = await import("../module/rules/gc/conflict.mjs");
   const fast = { Acceleration: 10, Turning: 10 };
-  const atAdvantages = () => {
+  const atAdvantages = (lead = 5, predatorWins = false) => {
     let c = rules.startConflict("chase", {
-      lead: 5,
+      lead,
       predator: { name: "Hunters", ratings: fast, feats: [] },
       prey: { name: "Runner", ratings: fast, feats: ["Bail Out!"] }
     });
     c = rules.chooseStrategy(c, "predator", "attack-run", { confirmOther: true });
     c = rules.chooseStrategy(c, "prey", "long-gone", { confirmOther: true });
-    return { ...rules.resolveCheck(c, { predator: { result: 10 }, prey: { result: 12 } }), name: "Rooftops" };
+    const results = predatorWins
+      ? { predator: { result: 12 }, prey: { result: 10 } }
+      : { predator: { result: 10 }, prey: { result: 12 } };
+    return { ...rules.resolveCheck(c, results), name: "Rooftops" };
   };
   const crashRolls = () => messages.filter(message => /Roll Runner's crash/.test(message.content)).length;
   const create = ChatMessage.create;
@@ -1729,6 +1732,19 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
     answer({ action: "remove", lead: 0 });
     await conflicts.manageConflict(id);
   }
+  // Caught in the Bail Out! round: the Predator's win stands and the Prey still crashes, once.
+  await state.saveConflict("bail-caught", atAdvantages(1, true));
+  const before = crashRolls();
+  answer({ "pick-lead": 1, leadShift: "" });
+  await conflicts.advanceConflict("bail-caught");
+  const caught = state.getConflicts()["bail-caught"];
+  assert.deepEqual([caught.winner, caught.crashed, caught.pendingCrash], ["predator", "prey", undefined]);
+  assert.equal(crashRolls(), before + 1);
+  assert.ok(
+    messages.some(message => /Runner is caught, and Bail Out! still ends the round in a crash/.test(message.content))
+  );
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict("bail-caught");
 });
 
 test("a chase Strategy can be chosen privately on the player's screen", async () => {

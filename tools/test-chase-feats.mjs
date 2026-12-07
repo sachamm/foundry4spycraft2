@@ -198,7 +198,7 @@ const {
   advantageEffects,
   crashOut,
   bailOutCrash,
-  bailOutVictoryCrash,
+  bailOutEndCrash,
   chainBlocker,
   chainBehind
 } = await import("../module/rules/gc/conflict.mjs");
@@ -353,11 +353,17 @@ test("Swap trades the chase's participant records with the roles", () => {
   assert.deepEqual([swapped.chase.predator, swapped.chase.prey], ["Actor.bike", "Actor.car"]);
 });
 
-test("Bail Out! crashes a Prey whose Long Gone wins the chase, without taking the win away", () => {
+test("Bail Out! crashes a Prey whose Long Gone round ends the chase, without changing who won", () => {
   const c = chooseAdvantages(won(chase([], ["Bail Out!"], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
   assert.equal(c.winner, "prey");
-  assert.equal(bailOutVictoryCrash(c), true);
-  assert.equal(bailOutVictoryCrash({ ...c, crashed: "prey" }), false);
+  assert.equal(bailOutEndCrash(c), true);
+  assert.equal(bailOutEndCrash({ ...c, crashed: "prey" }), false);
   const plain = chooseAdvantages(won(chase([], [], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
-  assert.equal(bailOutVictoryCrash(plain), false);
+  assert.equal(bailOutEndCrash(plain), false);
+  // Long Gone through Bail Out! crashes at the round's end even when the Predator ends the chase that round.
+  const caught = chooseAdvantages(won(chase([], ["Bail Out!"], 1, fast), "redline", "long-gone", "predator", 2), [
+    "lead"
+  ]);
+  assert.equal(caught.winner, "predator");
+  assert.equal(bailOutEndCrash(caught), true);
 });

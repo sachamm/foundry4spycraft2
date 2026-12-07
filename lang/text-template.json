@@ -5313,6 +5313,7 @@
    "IsAlreadyResponsibleForThisSave_1v0n7f5": "{0} is already responsible for this save.",
    "IsAnUnarmedAttack_1ai8inq": "{0} is an unarmed attack.",
    "IsAttackingCheckDefenseOnThe_1sbaf9o": "{0} is attacking {1}: Check Defense on the card.",
+   "IsCaughtAndBailOutStill_0515a1n": "{0} is caught, and Bail Out! still ends the round in a crash.",
    "IsChainedBehindTakeThisStep_1p75pet": "{0} is chained behind {1}: take this step there first (front to back, p.365).",
    "IsDestroyedAndCannotBeRepaired_1o66rsb": "{0} is destroyed and cannot be repaired.",
    "IsDyingRollToStabilizeAt_1u4ttww": "{0} is dying: roll to stabilize at the end of the round.",
