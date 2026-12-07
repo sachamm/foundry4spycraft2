@@ -381,7 +381,7 @@
    "AddComplication": "Add complication",
    "RecordAntagonist": "Record for XP",
    "Shortcuts": "Keyboard shortcuts",
-   "ShortcutsLine": "Next turn {next} · Previous turn {previous} · Card next step {card} · GC boost {boost} · Spend dice {spend} · Acting sheet {sheet} · Console {console} · Mob attack {mob} · Weapons {weapon1}, {weapon2}. Holding Alt also lights every token's border on the map (Foundry's own highlight); in some browsers Alt with a digit switches tabs, so rebind those keys if they clash.",
+   "ShortcutsLine": "Next turn {next} · Previous turn {previous} · Card next step {card} · GC boost {boost} · Spend dice {spend} · Acting sheet {sheet} · Console {console} · Mob attack {mob} · Weapons {weapon1}, {weapon2}. If a browser uses Alt+digit for tabs, rebind those keys.",
    "OpenWindow": "Open in a window",
    "OpenWindowHint": "Opens the console as a window, so the chat log stays in the sidebar",
    "AdjustPool": "Adjust or award GC dice…",
@@ -746,7 +746,7 @@
    },
    "LockMode": {
     "Name": "Resource locking",
-    "Hint": "How two clients are kept from spending the same character's resources at once. The default writes a short-lived lock on the character. The alternative asks the GC's client instead and writes nothing, so other players' sheets do not redraw on every spend; it needs a GC connected, and must not be used while the GC is signed in from two browsers at once. If the GC's client stops answering, spending falls back to the character lock and asks again a minute later.",
+    "Hint": "Stops two people spending one character's resources at once. The default marks the character briefly. The other choice asks the GC's screen instead, so sheets redraw less; it needs the GC connected in one browser only, and falls back to the default if the GC stops answering.",
     "Items": "Lock on the character (default)",
     "Gm": "Arbitrated by the GC's client"
    },
@@ -2124,7 +2124,6 @@
    "SearchCatalog": "Search the catalog"
   },
   "Text": {
-   "APlayerWhoHitsACharacter_00l5597": "A player who hits a character they do not own, or treats another player's agent, sends the result to the GC's client to apply. When off, each one waits for Allow on a card in the GC's chat. When on, a request that does not fit its card (damage raised above the roll, or a card the player did not post) still waits for Allow.",
    "AdvanceTheClockEachCombatRound_07owtjr": "Advance the clock each combat round",
    "AllowPCOwnersToTickTheir_1wum5z6": "Allow PC owners to tick their own Possession, feat and contact approval boxes. Each change records its author. This grants no GC tools and is separate from Trust the table and automatic relay approval.",
    "AltGOpensTheGCConsole_1mzfhnr": "Alt+G opens the GC Console as a window beside the chat log, instead of in the chat's place in the sidebar.",
@@ -2183,6 +2182,7 @@
    "TimeToAnswerAPlayerS_1cty95o": "Time to answer a player's request (seconds)",
    "TrustTheTable_1koylua": "Trust the table",
    "WhatEveryPlayerCanDoWith_0zdjqua": "What every player can do with a newly created agent. Observer lets the table see each other's sheets; the owning player still needs Owner, which the ownership review can set.",
+   "WhenAPlayerHitsOrTreats_126vjr6": "When a player hits or treats a character they don't own, the GC's screen applies it. Off: each waits for Allow in the GC's chat. On: only requests that don't match their card (raised damage, someone else's card) wait.",
    "WhenAppliedDamageCostsACombatant_0u1z8xn": "When applied damage costs a combatant wounds, the matching end-of-round Initiative change is logged for you.",
    "WhenOffPlayersStillSetTimers_0seh8gb": "When off, players still set timers and see the time each has left, but not the time of day.",
    "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.",

@@ -1184,7 +1184,7 @@ export const ActorOutcomes = Base =>
                 .join("")}`
           )
           .join("")}</details>
-        <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and class abilities that change a critical's cost are applied automatically. Jinx lowers the paying opponent's cost by 1 (minimum 0) and uses their own session allowance. A Shaken payer adds the surcharge after that, even if the cost reaches 0; surcharge dice are not rolled. The GC can pay from other players' characters or from the GC action dice. Apply the effect at the table.`}</p></details></div>`
+        <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and abilities that change a critical's cost apply automatically. Jinx makes the opponent pay 1 less (minimum 0). A Shaken payer adds the surcharge after that. The GC can pay from any character or the GC dice.`}</p></details></div>`
         });
         if (!input) {
           globalThis.ui?.notifications?.info?.(

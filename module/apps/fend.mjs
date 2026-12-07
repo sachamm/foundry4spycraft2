@@ -200,7 +200,7 @@ export async function recordFendMovement(actor, input = {}) {
       window: { title: loc`Record Fend movement` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish the Standard Attack declared with Fend, hit or miss. Confirm its legal 5 ft move completed immediately afterward. First use Record round movement for all earlier movement this round. Resolve the route and move the token at the table first; this control records completed movement and does not grant an action or move again. Respect all current conditions and stance round limits. A Logged source is review only: do not move again.`}</p><label>${loc`Logged Fend attack`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`After the Fend attack, hit or miss, move the token 5 ft. at the table, then confirm here. Log earlier movement this round first. This only notes the move; it grants no extra move.`}</p><label>${loc`Logged Fend attack`} <select name="sourceMessage">` +
         choices
           .map(({ m, s }, i) => {
             const old = history.find(r => r.proof.rootAttackUuid === s.facts.rootAttackUuid),

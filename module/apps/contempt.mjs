@@ -36,7 +36,7 @@ export async function takeContempt(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Contempt final attack`,
-      intro: loc`Once per round, make one free final Standard Attack against a standard character. Your per-combat allowance equals your starting action-die count, including character options; this does not spend your dice. A new round does not refill the combat allowance. Special NPCs and player characters cannot qualify; the GC confirms an animal is standard.`,
+      intro: loc`Once per round, a free final Standard Attack against a standard character, up to your starting action-die count per combat (no dice spent). Special NPCs and agents don't qualify.`,
       fields: [
         {
           select: "targetUuid",

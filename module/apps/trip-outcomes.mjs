@@ -231,7 +231,7 @@ export async function manageTripOutcomes(actor, input = {}) {
       window: { title: loc`Trip outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark one winner and one loser. Ordinary settlement applies sprawled to a losing defender or flat-footed to a losing attacker. Select reciprocal participant cards. A winning attacker’s critical success or losing defender’s critical failure earns one Trip final attack at−4 after settlement. Use Trip final attack immediately. A critical defensive win earns one free counter-Trip through Main’s Counter-Trip control. The second Trip cannot grant a third; its winning attacking critical may still earn one final attack. Weapon TRP remains separate.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark the winner. A losing defender is sprawled; a losing attacker is flat-footed. An attacker's critical win earns a Trip final attack at −4; a defender's earns a free counter-Trip from Main. A second Trip never grants a third.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
         options(acting) +
         `</select></label><label>${loc`Resist Trip`} <select name="defendingMessage">` +
         options(defending) +

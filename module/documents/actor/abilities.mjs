@@ -1316,7 +1316,7 @@ export const ActorAbilities = Base =>
         input = await systemDialog.input({
           window: { title: loc`Mental Leap` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Add your current starting action-die count (${this.system.actionDice.max}) to one attribute for ten rounds. When it ends, exhaustion lasts twice the active rounds. Ending during the activation initiative counts as one round and two exhausted rounds. Existing unnamed Mental Leap bonuses may overlap; repeated exhaustion causes unconsciousness.`}</p><label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label><label><input name="confirmed" type="checkbox" /> ${loc`I activate Mental Leap now (during my initiative if in combat)`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`Add your starting action-die count (${this.system.actionDice.max}) to one attribute for up to ten rounds, then be exhausted for twice as long (ending in the same Count counts as one round). Exhausted again means unconscious.`}</p><label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label><label><input name="confirmed" type="checkbox" /> ${loc`I activate Mental Leap now (during my initiative if in combat)`}</label></div>`
         });
         if (!input) return null;
       }

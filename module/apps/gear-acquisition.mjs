@@ -261,7 +261,7 @@ export async function rollGearAcquisition(actor, options = {}) {
        ""
      )}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`Other funders are teammates`}</label></details>
    <p>${loc`Sources uses one hour consulting contacts in person or by phone, its earned Resource option, and class level in place of Career Level.`}</p>
-   <p>${loc`Current Shaken surcharge for a Request: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, including after a class/origin cost waiver. An ordinary Request consumes its Reserve pick. Privileged and Rescuer instead supply their exact Caliber II Resource once per mission, including Caliber I missions, without consuming a Reserve pick or rolling a Request check. Its base action-die cost equals Caliber unless a selected benefit waives that base cost. Executive Decision also succeeds automatically and ignores the mission Caliber limit (Requests remain I–IV). A Gear check consumes one Reserve Common Item. These checks have no threat/error range. Boost before resolving the result.`}</p></div>`
+   <p>${loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request uses a Reserve pick and costs action dice equal to its Caliber; Privileged and Rescuer give one Caliber II Resource a mission with no pick or check. A Gear check uses a Reserve Common Item. Boost before the result.`}</p></div>`
     });
     if (!input) return null;
     input.funding = fundingRows(funders, input);

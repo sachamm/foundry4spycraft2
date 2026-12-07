@@ -28,7 +28,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Declare two-weapon combat`,
-      intro: loc`At the start of your Initiative Count, choose the full-round tradeoff. Mark the two one-handed weapons equipped and carried on Gear first. Each final attack is one free-action Standard Attack; tricks may apply, but adjustments and action combinations do not (p.329). Use Main to take each final attack; the GC counts attacks to determine the least-used weapon.`,
+      intro: loc`At the start of your Count, choose the full-round tradeoff (equip two one-handed weapons on Gear first). Each final attack is a free Standard Attack: tricks apply, adjustments do not (p.329). Take them from Main.`,
       fields: [
         { select: "firstWeaponId", label: loc`First weapon`, optionsHtml: raw(choices) },
         { select: "secondWeaponId", label: loc`Second weapon`, optionsHtml: raw(choices) },
@@ -248,7 +248,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Two-weapon final attack`,
-      intro: loc`One free-action Standard Attack. The GC counts all attacks this round and confirms the least-used original weapon (choose in a tie). Set Single-Shot mode beforehand. Tricks and normal Standard Attack benefits apply; adjustments and action combinations do not. Use other class attack controls and GC counter review for combined class declarations.`,
+      intro: loc`One free Standard Attack with the weapon used least this round (your choice in a tie), in Single-Shot mode. Tricks apply; adjustments and action combinations do not.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
         raw(standardAttackContextContent(actor)),

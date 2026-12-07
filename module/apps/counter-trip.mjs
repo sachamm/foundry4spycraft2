@@ -149,7 +149,7 @@ export async function takeCounterTrip(actor, input = {}) {
       window: { title: loc`Earned free counter-Trip` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Use the free Trip earned by a critical defensive win against the original attacker. This is a free action during the original participant’s Count, not a new half action. Ordinary adjacency, Size, Acrobatics/DEX, Armor Check Penalty and action error+1 still apply. The second Trip cannot grant a third Trip.`}</p><label>${loc`Settled critical defense`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`The free Trip from a critical defensive win, against the original attacker, during their Count. The usual Trip rules apply. It can't earn a third Trip.`}</p><label>${loc`Settled critical defense`} <select name="sourceMessage">` +
         ms
           .map(
             m =>

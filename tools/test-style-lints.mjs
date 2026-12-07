@@ -46,6 +46,7 @@ const HARD = {
     /\b(GM|HP|VP|WP|AD)\b|Game Master|Game Controller|game moderator|Threat level|GC pool|session pool|[Ss]aving throw|[Ff]lat ?[Ff]ooted|defence|Tyre/,
   "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use|or)\d|[a-z]{3,}\d+[a-z]/,
   "a hyphen in a number range; use the en dash (4.4)": /\d+-\d+/,
+  "more than 300 characters": /^.{301,}$/s,
   "developer words (4.3)": /\bRAW\b|\bnpm\b|flags must|\b[Aa]ctual\b|receipt|\b[Rr]ecorded\b/
 };
 for (const [name, pattern] of Object.entries(HARD))
@@ -58,8 +59,7 @@ for (const [name, pattern] of Object.entries(HARD))
 const RATCHET = {
   "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
   "the first person": [/^I |I am/, 88],
-  "more than 160 characters": [/^.{161,}$/s, 393],
-  "more than 300 characters": [/^.{301,}$/s, 46]
+  "more than 160 characters": [/^.{161,}$/s, 388]
 };
 for (const [name, [pattern, cap]] of Object.entries(RATCHET))
   test(`strings with ${name} do not grow past ${cap}`, () => {

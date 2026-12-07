@@ -204,7 +204,7 @@ export async function manageDrivingStance(actor, input = {}) {
       window: { title: loc`Driving Stance outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish and confirm the melee hit first. Review the opponent’s square 5 ft. directly away: push if free, or roll 1d4 subdual if occupied or blocked. Only a push permits the optional 5 ft. move toward that opponent. Resolve positions and damage defenses/health at the table. One outcome is logged per original hit.`}</p><label>${loc`Logged hit or review`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`After the melee hit: if the square behind the opponent is free, push them 5 ft. (you may follow); if it's blocked, they take 1d4 subdual. One outcome per hit.`}</p><label>${loc`Logged hit or review`} <select name="operation">` +
         hits
           .map(
             ({ m, p }, i) =>

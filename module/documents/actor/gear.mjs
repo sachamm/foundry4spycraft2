@@ -223,7 +223,7 @@ export const ActorGear = Base =>
         input = await systemDialog.input({
           window: { title: loc`Big Stick: mission weapon` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Record mission Caliber in the reserve setup first. Import the weapon and assign its normal paid Weapon pick. Big Stick permits one covered pick at one higher Caliber; it does not grant another pick. At Caliber V it grants extra upgrades instead; upgrade purchasing still requires separate adjudication.`}</p><label>${loc`Weapon`} <select name="itemId">${this.items
+          content: `<div class="spycraft2-roll-options"><p>${loc`Set the mission Caliber in the reserve first, then give the weapon its Weapon pick. Big Stick lets one pick be one Caliber higher (at Caliber V, extra upgrades instead); it adds no pick.`}</p><label>${loc`Weapon`} <select name="itemId">${this.items
             .filter(i => i.type === "weapon")
             .map(
               item => `<option value="${item.id}">${loc`${esc(item.name)} (Caliber ${item.system.caliber})`}</option>`

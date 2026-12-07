@@ -10,7 +10,7 @@ const eligible = a =>
 export function ghostCoverContent(opponent) {
   if (!actors().some(a => a !== opponent && eligible(a))) return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${loc`Ghost attacker’s scenery cover (optional)`}</summary><p>${loc`This checks whether a hidden Ghost attacker is invisible to this character. Its scenery cover is separate from this character’s defensive cover above. Confirm the current grade after other adjudicated scenery improvements; do not substitute personal cover or apply an attack’s cover Defense reductions.`}</p><label><input name="ghostCoverDeclared" type="checkbox" /> ${loc`Check this Ghost attacker’s current invisibility`}</label><label>${loc`Ghost attacker`} <select name="ghostActorUuid"><option value="">${loc`Choose a character`}</option>${actors()
+  return `<details><summary>${loc`Ghost attacker’s scenery cover (optional)`}</summary><p>${loc`Checks whether a hidden Ghost attacker is invisible to this character. Use the attacker's scenery cover (not personal cover), after GC adjustments and before any attack reductions.`}</p><label><input name="ghostCoverDeclared" type="checkbox" /> ${loc`Check this Ghost attacker’s current invisibility`}</label><label>${loc`Ghost attacker`} <select name="ghostActorUuid"><option value="">${loc`Choose a character`}</option>${actors()
     .filter(a => a !== opponent && eligible(a))
     .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
     .join(

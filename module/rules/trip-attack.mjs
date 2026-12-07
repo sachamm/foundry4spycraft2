@@ -136,7 +136,7 @@ export function tripAttackPlan(
     sizeBonus,
     notes: [
       loc`${counter ? loc`Earned free counter-Trip` : loc`Trip`} against ${tripAttackOpponentName.trim()}: ${counter ? loc`one earned free action` : loc`one half action`}, opposed Acrobatics(DEX), Armor Check Penalty, base error 1 plus action error+1; only the larger participant gains +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,361).`,
-      loc`For reciprocal logged characters, finish both checks in chat and use Main’s Trip outcomes, then Trip final attack for an earned winning critical follow-up at−4. An original critical defensive win earns Main’s Counter-Trip; the second Trip never grants a third. Unrecorded opponents and weapon-quality variants remain separate.`
+      loc`Finish both checks in chat, then use Main’s Trip outcomes and any earned final attack at −4. A critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
     ]
   };
 }

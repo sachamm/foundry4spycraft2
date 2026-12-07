@@ -59,7 +59,7 @@ export async function declareDarting(actor, options = {}) {
   if (!Object.hasOwn(input, "extraAttacks")) {
     input = await formDialog({
       title: loc`Darting / Flashing Weapon`,
-      intro: loc`At the start of your Initiative Count, gain final melee or hurled attacks and accept the attack/skill penalty until the start of your next Initiative Count. These attacks do not require a particular pair or the least-used weapon. Main tracks the granted attacks; normal weapon, action and ammunition requirements still apply.`,
+      intro: loc`At the start of your Count, take the extra melee or hurled final attacks and the attack/skill penalty until your next Count. Any weapon may make them; Main tracks how many are left.`,
       fields: [
         {
           select: "extraAttacks",

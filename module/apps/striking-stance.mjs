@@ -288,7 +288,7 @@ export async function takeStrikingAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><p>${loc`A Logged selection only returns its original attack; it does not grant another entry or roll.`}</p><p>${loc`While already in Striking Stance, once per round you may make one immediate melee final Standard Attack when an opponent moves from a nonadjacent square into an adjacent square. Any legal melee weapon may be used. The GC confirms the movement and geometry; this control does not move tokens or infer a trigger.`}</p><p>${loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`}</p><label>${loc`Opponent who just entered adjacency`} <select name="opponentUuid">` +
+        `</select></label><p>${loc`A Logged selection only returns its original attack; it does not grant another entry or roll.`}</p><p>${loc`In Striking Stance, once a round, when an opponent moves next to you, make a melee final Standard Attack with any melee weapon. The GC confirms the move.`}</p><p>${loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`}</p><label>${loc`Opponent who just entered adjacency`} <select name="opponentUuid">` +
         attackCharacterTargetChoices()
           .filter(a => a.uuid !== actor.uuid)
           .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")

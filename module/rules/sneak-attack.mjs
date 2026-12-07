@@ -153,7 +153,7 @@ export function sneakAttackDamagePlan(
     targetCharacter: true,
     targetVitalsConfirmed: true,
     successfulStandardAttack: true,
-    notes: loc`Sneak attack: +${dice}d6${bonus ? ` + ${bonus}` : ""} ${damageType} damage, combined with the attack; apply 1 stress damage to the target. Action dice may boost only the base attack damage, never these sneak attack dice. ${extendedRange ? loc`Sniper extended sneak attack range applies. ` : ""}Known target immunity is checked when a target sheet is supplied; confirm other immunities, damage resistance, damage conversion and health application at the table (pp.80,193–196,339).`
+    notes: loc`Sneak attack: +${dice}d6${bonus ? ` + ${bonus}` : ""} ${damageType} damage with the attack, and 1 stress damage to the target. Action dice boost only the base damage. ${extendedRange ? loc`Sniper extended sneak attack range applies. ` : ""}Immunities on the target's sheet are checked; confirm the rest at the table (pp.80,193–196,339).`
   };
 }
 

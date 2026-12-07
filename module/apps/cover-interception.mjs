@@ -408,7 +408,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         });
       },
       ok: { label: loc`Record cover results` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Use the original damage shown for each shot. Record cover contacts in physical order, Damage save results, penetration and damage remaining. Special-character cover uses its Constitution score for its Damage save (p.345); scenery and items use p.224. Record damage to the cover separately, or apply the original card to its first contact after this review.`}</p>${originals
+      content: `<div class="spycraft2-roll-options"><p>${loc`For each shot, list the cover it hits in order, with each Damage save and the damage that gets through. A special character as cover saves with Constitution (p.345); scenery and items use p.224.`}</p>${originals
         .map(row => {
           const direct = row.index <= pending.basis.directHits,
             saved = previous?.rows?.[row.index - 1];
