@@ -81,3 +81,13 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   attack, "once per trigger" guards (B-187) and the pending GC relay asks. Clearing the chat log discards them: an
   earned opportunity is lost, a guard can be used again, and Undo notes for those cards stop working. Actor and
   mission records (resources, XP, the mission record, usage periods) are not affected.
+
+## Architectural decisions
+
+- **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
+  The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
+  `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can
+  plug in conditional fields at numeric anchors without editing a shared template. Moving those dialogs to static
+  `.hbs` templates would either centralize dozens of unrelated rule modules into one template or still inject
+  JS-built HTML fragments. Improving the readability of individual field builders stays with `dialog-kit.mjs` under
+  B-202 (`#239`).
