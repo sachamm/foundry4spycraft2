@@ -483,15 +483,16 @@ export async function advanceConflict(id) {
       }
       // Bail Out! still owes its crash when the chase ends this round: record it with the result, so a failure below
       // can be resumed.
-      if (bailOutEndCrash(next))
+      const bailOut = bailOutEndCrash(next);
+      if (bailOut)
         next = {
           ...next,
           pendingCrash: {
-            side: "prey",
+            side: bailOut,
             note:
-              next.winner === "prey"
-                ? loc`${sideName(next, "prey")} gets away, but Bail Out! ends the escape in a crash.`
-                : loc`${sideName(next, "prey")} is caught, and Bail Out! still ends the round in a crash.`
+              next.winner === bailOut
+                ? loc`${sideName(next, bailOut)} wins, but Bail Out! still ends the round in a crash.`
+                : loc`${sideName(next, bailOut)} loses, and Bail Out! still ends the round in a crash.`
           }
         };
       await saveConflict(id, next);
@@ -506,8 +507,12 @@ export async function advanceConflict(id) {
       return next;
     }
     if (conflict.step === "outside") {
-      if (bailOutCrash(conflict))
-        return crashSide(id, conflict, "prey", loc` (Bail Out!: Long Gone ends in a crash at the end of the round)`);
+      const bailOut = bailOutCrash(conflict);
+      if (bailOut)
+        return crashSide(id, bailOut, loc` (Bail Out!: Long Gone ends in a crash at the end of the round)`, {
+          step: "outside",
+          round: conflict.round
+        });
       const next = nextRound(conflict),
         state = chaseState(next);
       if (state) {
@@ -559,13 +564,9 @@ async function rollEffect(conflict, effect) {
  * Crash a side (p.365): a vehicle takes collision damage at the chase's speed and its occupants save; someone on foot
  * takes 1d4 lethal. The crashed participant is out, which ends this pair's Conflict.
  */
-async function crashSide(id, conflict, side, why = "") {
-  const ended = {
-    ...crashOut(conflict, side),
-    pendingCrash: { side, note: loc`${sideName(conflict, side)} crashes and is out of the chase${why}.` }
-  };
-  await saveConflict(id, ended);
-  return announceEnd(id, (await runPendingCrash(id)).conflict ?? ended);
+async function crashSide(id, side, why = "", expect = null) {
+  const done = await runPendingCrash(id, { side, why, expect });
+  return done.ran ? announceEnd(id, done.conflict) : decline(loc`This chase already ended; nothing was crashed.`);
 }
 
 export const CRASH_QUERY = "spycraft2.conflictCrash";
@@ -584,10 +585,32 @@ function queuedCrash(id, work) {
   return run;
 }
 
-/** One pass over a conflict's owed crash, reading the stored record afresh. */
-async function crashOnce(id) {
-  const conflict = getConflicts()[id],
-    pending = conflict?.pendingCrash;
+/**
+ * One pass over a conflict's owed crash, reading the stored record afresh. With `start` ({ side, why, expect }) the
+ * crash is first recorded here, in the same queue, and only on a chase still running (and, with `expect`, still at that
+ * step and round), so a crash chosen from a stale view cannot be recorded twice.
+ */
+async function crashOnce(id, start = null) {
+  let conflict = getConflicts()[id];
+  if (start) {
+    if (
+      !conflict ||
+      conflict.winner ||
+      conflict.pendingCrash ||
+      (start.expect && (conflict.step !== start.expect.step || conflict.round !== start.expect.round))
+    )
+      return { conflict: conflict ?? null, ran: false };
+    if (!["predator", "prey"].includes(start.side)) throw new Error(loc`Choose Predator or Prey.`);
+    conflict = {
+      ...crashOut(conflict, start.side),
+      pendingCrash: {
+        side: start.side,
+        note: loc`${sideName(conflict, start.side)} crashes and is out of the chase${String(start.why ?? "")}.`
+      }
+    };
+    await saveConflict(id, conflict);
+  }
+  const pending = conflict?.pendingCrash;
   if (!pending) return { conflict: conflict ?? null, ran: false };
   if (pending.started)
     await say(
@@ -612,25 +635,26 @@ async function crashOnce(id) {
  * client (game.users.activeGM), which takes the calls for a conflict one at a time and reads the stored record
  * inside each, so two GCs pressing Next step together roll it once. The crash is marked as started before its damage
  * is rolled and cleared once done: when a start was recorded but not its finish, the GC is asked to check the chat
- * for the roll instead of rolling it again. Returns { conflict, ran }; ran is false when nothing was left to do.
+ * for the roll instead of rolling it again. With `start`, a new crash is recorded inside the same queue (see crashOnce).
+ * Returns { conflict, ran }; ran is false when nothing was left to do.
  * Limit: a lead GC signed in from two browsers has two queues, as with the GC's in-memory locks.
  */
-export async function runPendingCrash(id) {
+export async function runPendingCrash(id, start = null) {
   const lead = game.users?.activeGM;
   if (lead && lead.id !== game.user?.id && typeof lead.query === "function") {
-    const answer = await lead.query(CRASH_QUERY, { id }, { timeout: CRASH_TIMEOUT_MS });
+    const answer = await lead.query(CRASH_QUERY, { id, start }, { timeout: CRASH_TIMEOUT_MS });
     if (!answer || answer.error) throw new Error(answer?.error ?? loc`The lead GC did not answer. Try again.`);
     return answer.value;
   }
-  return queuedCrash(id, () => crashOnce(id));
+  return queuedCrash(id, () => crashOnce(id, start));
 }
 
 /** The lead GC's side of runPendingCrash. Always answers with { value } or { error }. */
-export async function answerCrashQuery({ id } = {}, { user } = {}) {
+export async function answerCrashQuery({ id, start = null } = {}, { user } = {}) {
   try {
     if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
     if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
-    return { value: await queuedCrash(String(id), () => crashOnce(String(id))) };
+    return { value: await queuedCrash(String(id), () => crashOnce(String(id), start)) };
   } catch (error) {
     return { error: error?.message ?? String(error) };
   }
@@ -806,7 +830,7 @@ export async function manageConflict(id) {
   if (!input) return null;
   try {
     if (input.action === "remove") return saveConflict(id, null);
-    if (input.action.startsWith("crash-")) return crashSide(id, conflict, input.action.slice("crash-".length));
+    if (input.action.startsWith("crash-")) return crashSide(id, input.action.slice("crash-".length));
     if (input.action.startsWith("photoFinish-")) {
       const side = input.action.slice("photoFinish-".length),
         next = photoFinish(conflict, side);

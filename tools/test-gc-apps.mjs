@@ -1741,7 +1741,7 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
   assert.deepEqual([caught.winner, caught.crashed, caught.pendingCrash], ["predator", "prey", undefined]);
   assert.equal(crashRolls(), before + 1);
   assert.ok(
-    messages.some(message => /Runner is caught, and Bail Out! still ends the round in a crash/.test(message.content))
+    messages.some(message => /Runner loses, and Bail Out! still ends the round in a crash/.test(message.content))
   );
   answer({ action: "remove", lead: 0 });
   await conflicts.manageConflict("bail-caught");
@@ -1798,6 +1798,29 @@ test("two GCs resuming the same owed crash at once roll it once", async () => {
     game.users = users;
     game.user = self;
   }
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("two GCs choosing a crash from Manage at once record and roll it once", async () => {
+  answer(
+    { type: "chase", name: "Underpass", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  const before = crashRolls();
+  answer({ action: "crash-prey", lead: 5 }, { action: "crash-prey", lead: 5 });
+  const results = await Promise.all([conflicts.manageConflict(id), conflicts.manageConflict(id)]);
+  assert.equal(crashRolls(), before + 1);
+  assert.equal(results.filter(result => result?.crashed === "prey").length, 1);
+  const saved = state.getConflicts()[id];
+  assert.deepEqual([saved.winner, saved.crashed, saved.pendingCrash], ["predator", "prey", undefined]);
+  // A crash chosen later from a view opened before the end changes nothing.
+  answer({ action: "crash-predator", lead: 5 });
+  await conflicts.manageConflict(id);
+  assert.equal(state.getConflicts()[id].winner, "predator");
+  assert.equal(crashRolls(), before + 1);
   answer({ action: "remove", lead: 0 });
   await conflicts.manageConflict(id);
 });

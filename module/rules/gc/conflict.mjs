@@ -530,24 +530,24 @@ export function crashOut(conflict, side) {
 }
 
 /**
- * Bail Out!'s Long Gone always ends the round in a crash for the Prey, so a chase that ends that round still owes it,
- * whichever side won; the result stands.
+ * The side whose participant took Long Gone through Bail Out! this round, or null. A Swap can move that participant
+ * to the Predator's role, so the strategy and feat are looked for on both sides.
+ */
+const bailOutSide = conflict =>
+  conflict.type === "chase"
+    ? (SIDES.find(side => conflict[side]?.strategy === "long-gone" && has(conflict, side, "Bail Out!")) ?? null)
+    : null;
+
+/**
+ * Bail Out!'s Long Gone always ends the round in a crash for its participant, so a chase that ends that round still
+ * owes it, whichever side won; the result stands. Returns the side that crashes, or null.
  */
 export const bailOutEndCrash = conflict =>
-  conflict.type === "chase" &&
-  !!conflict.winner &&
-  conflict.step === "ended" &&
-  !conflict.crashed &&
-  conflict.prey?.strategy === "long-gone" &&
-  has(conflict, "prey", "Bail Out!");
+  conflict.winner && conflict.step === "ended" && !conflict.crashed ? bailOutSide(conflict) : null;
 
-/** Bail Out!: a Prey that took Long Gone through the feat crashes at the end of the round. */
+/** Bail Out!: the participant who took Long Gone through the feat crashes at the end of the round. Side, or null. */
 export const bailOutCrash = conflict =>
-  conflict.type === "chase" &&
-  conflict.step === "outside" &&
-  !conflict.winner &&
-  conflict.prey?.strategy === "long-gone" &&
-  has(conflict, "prey", "Bail Out!");
+  conflict.step === "outside" && !conflict.winner ? bailOutSide(conflict) : null;
 
 const STEPS = ["strategies", "check", "advantages", "outside"];
 const progress = conflict => conflict.round * STEPS.length + Math.max(0, STEPS.indexOf(conflict.step));

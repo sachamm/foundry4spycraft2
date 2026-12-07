@@ -286,10 +286,10 @@ test("a crash puts the side out and ends the pair; Bail Out! crashes after Long 
   assert.throws(() => crashOut(out, "predator"), /over/);
   let c = won(chase([], ["Bail Out!"], 3, fast), "attack-run", "long-gone", "predator", 2);
   c = chooseAdvantages(c, ["attack"]);
-  assert.equal(bailOutCrash(c), true);
+  assert.equal(bailOutCrash(c), "prey");
   assert.equal(
     bailOutCrash(chooseAdvantages(won(chase([], [], 5, fast), "attack-run", "outfox", "predator", 2), ["attack"])),
-    false
+    null
   );
 });
 
@@ -356,14 +356,22 @@ test("Swap trades the chase's participant records with the roles", () => {
 test("Bail Out! crashes a Prey whose Long Gone round ends the chase, without changing who won", () => {
   const c = chooseAdvantages(won(chase([], ["Bail Out!"], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
   assert.equal(c.winner, "prey");
-  assert.equal(bailOutEndCrash(c), true);
-  assert.equal(bailOutEndCrash({ ...c, crashed: "prey" }), false);
+  assert.equal(bailOutEndCrash(c), "prey");
+  assert.equal(bailOutEndCrash({ ...c, crashed: "prey" }), null);
   const plain = chooseAdvantages(won(chase([], [], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
-  assert.equal(bailOutEndCrash(plain), false);
+  assert.equal(bailOutEndCrash(plain), null);
   // Long Gone through Bail Out! crashes at the round's end even when the Predator ends the chase that round.
   const caught = chooseAdvantages(won(chase([], ["Bail Out!"], 1, fast), "redline", "long-gone", "predator", 2), [
     "lead"
   ]);
   assert.equal(caught.winner, "predator");
-  assert.equal(bailOutEndCrash(caught), true);
+  assert.equal(bailOutEndCrash(caught), "prey");
+  // A Swap moves the Long Gone participant into the Predator's role; the crash follows them there.
+  const slow = { Acceleration: 5, Turning: 5 };
+  const swapped = chooseAdvantages(
+    won(chase([], ["Bail Out!"], 3, slow), "quick-reverse", "long-gone", "predator", 4),
+    ["swap"]
+  );
+  assert.deepEqual([swapped.step, swapped.winner, swapped.predator.strategy], ["outside", null, "long-gone"]);
+  assert.equal(bailOutCrash(swapped), "predator");
 });
