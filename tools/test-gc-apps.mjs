@@ -1216,6 +1216,20 @@ test("the GC must press twice to skip an untouched player's turn", async () => {
   }
 });
 
+test("an untouched NPC's turn asks twice too, the same as a player's (XG41-04)", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["idle-npc", guard, 30, false]]),
+    previous = game.messages;
+  fight.id = "untouched-npc";
+  game.messages = [];
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+  } finally {
+    game.messages = previous;
+  }
+});
+
 test("Next turn skips a second turn created by a triggered Ready without skipping the next round", async () => {
   const Guarded = combat.fluidCombatClass(
     class {

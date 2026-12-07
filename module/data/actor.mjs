@@ -601,7 +601,13 @@ export class AgentData extends foundry.abstract.TypeDataModel {
 
     const profs = {};
     for (const k of PROF_KEYS)
-      profs[k] = new SchemaField({ proficient: new BooleanField(), forte: new BooleanField() });
+      // The pick stamps record the order the boxes were ticked, so earned slots pay the earliest picks first.
+      profs[k] = new SchemaField({
+        proficient: new BooleanField(),
+        forte: new BooleanField(),
+        proficientAt: int(0, { min: 0 }),
+        forteAt: int(0, { min: 0 })
+      });
 
     const misc = {};
     for (const k of [
