@@ -503,6 +503,12 @@ export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey,
   const proof = options.directedBenefit;
   if (!proof) return;
   const record = validateGrant(actor, proof);
+  // A paid teaching penalty is secret: only a GC may choose it, and only on a roll players cannot see.
+  if (record.kind === "penalty") {
+    gm();
+    if (options.rollMode !== "blindroll")
+      throw Error(loc`A teaching penalty is secret: roll this check blind, so only GCs see it.`);
+  }
   if (
     checkKind !== "skill" ||
     skillKey !== record.skillKey ||

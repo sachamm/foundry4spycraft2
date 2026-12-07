@@ -592,6 +592,8 @@ export const ActorSkillRolls = Base =>
                   rollMode: "blindroll"
                 }
               : {}),
+            // A secret teaching penalty the GC matched by hand stays GC-only, whatever roll mode was chosen.
+            ...(fresh.directedBenefit?.kind === "penalty" ? { rollMode: "blindroll" } : {}),
             focus: input.focus || checkFocus(key, check),
             cleanAndPolished: cleanAndPolishedApplies(this.system, currentGear?.system),
             gearUuid: currentGear?.uuid ?? "",

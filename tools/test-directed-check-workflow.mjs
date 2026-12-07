@@ -369,6 +369,27 @@ test("a secret teaching penalty is matched by hand on the GC side and never show
     }
   });
   const resolve = uuid => (uuid === f.student.uuid ? f.student : null);
+  // Choosing it on a roll: only a GC, and only on a blind roll; a public or default roll is refused.
+  const roll = (rollMode, user = game.user) => {
+    const previous = game.user;
+    game.user = user;
+    try {
+      return validateDirectedRoll({
+        actor: f.student,
+        options: { directedBenefit: f.proof(), focus: penalty.focus, ...(rollMode ? { rollMode } : {}) },
+        checkKind: "skill",
+        skillKey: penalty.skillKey,
+        checkId: penalty.checkId,
+        checkMethod: "roll"
+      });
+    } finally {
+      game.user = previous;
+    }
+  };
+  assert.throws(() => roll(undefined), /roll this check blind/);
+  assert.throws(() => roll("publicroll"), /roll this check blind/);
+  assert.throws(() => roll("blindroll", { id: "player", isGM: false }), /GC/);
+  assert.doesNotThrow(() => roll("blindroll"));
   // Same skill, check and focus: a note for the GC to judge, with the taught task and the total it would give.
   const note = teachingPenaltyNotice(posted(), resolve);
   assert.ok(note.includes(penalty.task));
