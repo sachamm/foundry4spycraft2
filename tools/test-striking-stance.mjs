@@ -1,3 +1,5 @@
+// The system entry point registers every roll contributor first; the attack below needs the app-layer ones.
+import "../module/apps/roll-contributors.mjs";
 import { prep } from "./fixtures/feint.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";

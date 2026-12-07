@@ -80,7 +80,7 @@ test("every system module is reachable from spycraft2.mjs", () => {
  */
 const UPWARD_EDGE_LIMITS = {
   "documents -> apps": 62,
-  "rolls -> apps": 60,
+  "rolls -> apps": 8,
   "services -> apps": 2,
   "apps -> sheets": 1,
   "data -> services": 1,
@@ -106,4 +106,24 @@ test("layers do not gain imports that point upward", () => {
     );
   // A limit left above the real count hides the next upward import.
   assert.deepEqual(counts, UPWARD_EDGE_LIMITS, "An upward import was removed: lower its limit to match.");
+});
+
+test("the app-layer contributor list keeps the rolls layer's registration order", async () => {
+  const { readFileSync } = await import("node:fs");
+  const imports = (file, prefix) =>
+    readFileSync(new URL(`../${file}`, import.meta.url), "utf8")
+      .split("\n")
+      .filter(line => line.startsWith('import "'))
+      .map(line => line.slice(8, -2).replace(prefix, ""));
+  const rolls = imports("module/rolls/index.mjs", /^\.\//).map(path => path.replace(/^\.\.\/rules\//, "rules/"));
+  const apps = imports("module/apps/roll-contributors.mjs", /^\.\.\/rolls\//)
+    .map(path => path.replace(/^\.\.\/rules\//, "rules/"))
+    .filter(path => !path.startsWith("./"));
+  assert.deepEqual(apps, rolls, "List the module in both files, in the same place.");
+  assert.ok(
+    readFileSync(new URL("../spycraft2.mjs", import.meta.url), "utf8").startsWith(
+      'import "./module/apps/roll-contributors.mjs";'
+    ),
+    "The entry point imports the contributor list first, so its order is the registration order."
+  );
 });
