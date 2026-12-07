@@ -81,3 +81,12 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   attack, "once per trigger" guards (B-187) and the pending GC relay asks. Clearing the chat log discards them: an
   earned opportunity is lost, a guard can be used again, and Undo notes for those cards stop working. Actor and
   mission records (resources, XP, the mission record, usage periods) are not affected.
+
+## Architectural decisions
+
+- **Keep `renderOpenSheet` after a usage-period reset** (W16, `#247`).
+  Advancing a scene, mission or round updates only the `spycraft2.usagePeriods` world setting; no `actor.update()` runs
+  on actors. In Foundry VTT, `actor.reset()` re-runs `prepareData()` in memory without redrawing open sheets, so
+  `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
+  counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
+  constructing `_sheet`.
