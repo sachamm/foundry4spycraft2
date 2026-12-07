@@ -118,7 +118,8 @@ export async function applyBaffled(actor, options = {}) {
         } catch {}
         throw new AggregateError(
           [error, ...failures],
-          loc`Baffled event needs GC review before further skill checks or applications.`
+          loc`Baffled event needs GC review before further skill checks or applications.`,
+          { cause: error }
         );
       }
       throw error;

@@ -164,7 +164,7 @@ export function networkLockQueryHandler(table = lockTable, { resolve = uuid => g
 
 /** Whether this world asks the GM to arbitrate, and one is connected. */
 export function gmLockingActive(game = globalThis.game) {
-  let mode = "items";
+  let mode;
   try {
     mode = game?.settings?.get?.("spycraft2", "lockMode") ?? "items";
   } catch {

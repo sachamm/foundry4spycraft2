@@ -112,7 +112,7 @@ const actingCard = (card, acting) => {
 // Kept for this browser tab, so a GC who reloads is not offered again a step they already opened and left.
 const GC_STEPS_STORE = "spycraft2.gcStepsPressed";
 const gcStepsPressed = (() => {
-  let saved = [];
+  let saved;
   try {
     saved = JSON.parse(globalThis.sessionStorage?.getItem(GC_STEPS_STORE) ?? "[]");
   } catch {
@@ -600,7 +600,7 @@ export function pressNextStep(selector, { event } = {}) {
     : [myCharacter(game.user, [...(game.actors ?? [])])];
   for (const mine of agents.filter(actor => actor?.type === "agent" && actor.isOwner)) {
     // A save whose card cannot be read needs a look by hand: the usual order carries on and nothing is rolled anew.
-    let unrolled = false,
+    let unrolled,
       finished = false;
     try {
       const record = pendingDamageSave(mine, undefined, { allowSettling: true });
@@ -1072,7 +1072,7 @@ function openMySheet() {
       const combat = game.combat?.started ? game.combat : null;
       const mine = combat ? [...combat.combatants].find(row => row.actor?.uuid === actor.uuid) : null;
       const ownTurn = !!mine && combat.combatant?.id === mine.id;
-      let fresh = false;
+      let fresh;
       try {
         fresh = ownTurn && halfActionsLeft(mine) >= 1;
       } catch {
