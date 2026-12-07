@@ -929,7 +929,7 @@ test("the Grapple settlement exposes opening Size context and keeps confirmation
     await page.locator('[name="heldOpponents"]').fill("1");
     await page.locator('[name="secondOpponentBenefit"]').check();
     await page.locator('[name="grappleContextConfirmed"]').check();
-    await expect(page.locator("body")).toContainText("recorded character Sizes take precedence");
+    await expect(page.locator("body")).toContainText("logged character Sizes take precedence");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1800,7 +1800,7 @@ test("fire-stress mode and the existing defense controls keep the full damage di
     await render(page, 800, content);
     await page.locator("[name=damageMode]").selectOption("fireStressBeforeDefenses");
     await page.locator("[name=newDamage]").fill("13");
-    await expect(page.locator("body")).toContainText("not the underlying fire damage");
+    await expect(page.locator("body")).toContainText("(not fire damage)");
     await page.locator("[name=confirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -1874,7 +1874,7 @@ test("Forensics task scope remains explicit beside the pressure and deadline cho
   await page.locator("[name=forensicsOnlyConfirmed]").check();
   await page.locator("[name=baseChallenges]").fill("6");
   await page.locator("[name=unpressuredConfirmed]").check();
-  await expect(page.locator("body")).toContainText("every recorded Challenge uses Forensics");
+  await expect(page.locator("body")).toContainText("every logged Challenge uses Forensics");
   await expect(page.locator("body")).toContainText("Apply both reductions before the minimum 1");
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
@@ -2372,7 +2372,7 @@ test("Ghost attacker cover stays distinct from defender cover and all incoming-D
     await page.locator("[name=ghostVisibleMaterial]").fill("24.9");
     await page.locator("[name=ghostDisturbingMovement]").fill("5");
     await page.locator("[name=ghostCoverConfirmed]").check();
-    await expect(page.locator("body")).toContainText("separate from this character’s defensive cover");
+    await expect(page.locator("body")).toContainText("not personal cover");
     await page.locator("[name=sceneryCover]").selectOption("1");
     await page.locator("[name=coupDeGraceExceptionSource]").fill("GC-confirmed ability");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -2415,7 +2415,7 @@ test("Hide crowd and hiding-place declarations keep confirmation reachable along
     await page.locator("[name=hideLocationKnown]").check();
     await page.locator("[name=hideDistractionOpportunity]").check();
     await page.locator("[name=hideCircumstancesConfirmed]").check();
-    await expect(page.locator("body")).toContainText("chooses the normal key attribute automatically");
+    await expect(page.locator("body")).toContainText("Fewer than 10 people in a 30 ft. square area uses Dexterity");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2451,7 +2451,7 @@ test("Balance surface row, movement and cumulative modifiers remain reachable wi
     await page.locator("[name=balanceBuckled]").check();
     await page.locator("[name=balanceSlippery]").check();
     await page.locator("[name=balanceConfirmed]").check();
-    await expect(page.locator("body")).toContainText("receipt lists the DC and number of checks");
+    await expect(page.locator("body")).toContainText("card lists the DC and number of checks");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2517,7 +2517,7 @@ test("the distinct Resist Trip response keeps opponent, Size and legality confir
     await page.locator("[name=tripAdjacent]").check();
     await page.locator("[name=tripSizeDifference]").fill("1");
     await page.locator("[name=tripIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("current Covert-count dodge bonus unless you are vulnerable");
+    await expect(page.locator("body")).toContainText("adds its dodge bonus unless you are vulnerable");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -4479,7 +4479,7 @@ for (const height of [768, 1000])
           await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
           await page.locator("[name=" + key + "]").check();
         }
-        await expect(page.locator("body")).toContainText("Armor Check Penalty and action error+1");
+        await expect(page.locator("body")).toContainText("with armor check penalty and error range +1");
         await page.locator("#confirm").scrollIntoViewIfNeeded();
         const r = await page.locator("#confirm").boundingBox();
         expect(r.y).toBeGreaterThanOrEqual(0);
@@ -4725,7 +4725,7 @@ for (const height of [768, 1000])
               await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
               await page.locator("[name=" + key + "]").check();
             }
-            await expect(page.locator("body")).toContainText("The second Trip cannot grant a third Trip");
+            await expect(page.locator("body")).toContainText("It can't earn a third Trip.");
           } else {
             await page.locator("[name=confirmed]").check();
             await page.locator("[name=closeUnused]").check();
@@ -5098,7 +5098,7 @@ for (const height of [768, 1000])
       await expect(page.locator("[name=sourceMessage] option")).toContainText("active");
       await page.locator("[name=operation]").selectOption("escape");
       await page.locator("[name=escapeMessage]").fill("ChatMessage.actualEscape");
-      await expect(page.locator("body")).toContainText("required immediate Standard Move");
+      await expect(page.locator("body")).toContainText("take the Standard Move");
       await page.locator("[name=operation]").selectOption("movedBeyond");
       await page.locator("[name=separationFeet]").fill("10");
       for (const key of ["holderMovedConfirmed", "confirmed"]) {

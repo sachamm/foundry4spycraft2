@@ -387,6 +387,7 @@ const inline = source =>
     .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/references.mjs"', JSON.stringify(uiModuleUrl("module/rules/references.mjs")))
     .replace('"./agent-layout.mjs"', JSON.stringify(uiModuleUrl("module/sheets/agent-layout.mjs")))
+    .replace('"../apps/disclosure-memory.mjs"', JSON.stringify(uiModuleUrl("module/apps/disclosure-memory.mjs")))
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
