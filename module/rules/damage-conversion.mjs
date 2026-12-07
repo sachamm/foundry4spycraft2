@@ -26,7 +26,7 @@ export function normalDamageType(weapon = {}) {
 
 /** The Club Basics waiver: the attacking weapon is one of the readied reviewed clubs the feat recognises. */
 function readiedClubWaiver(system, sourceWeapon) {
-  let source = null;
+  let source;
   try {
     source = readiedMeleeFeatSource(system, { name: "Club Basics", family: "club", bonus: 0 });
   } catch {

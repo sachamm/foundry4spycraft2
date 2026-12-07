@@ -31,7 +31,7 @@ export function breakdownTipRows(check) {
 function mayExplain(message, check, user) {
   if (message.isContentVisible === false || (message.blind && !user?.isGM)) return false;
   if (user?.isGM || message.isAuthor) return true;
-  let actor = null;
+  let actor;
   try {
     actor = check.actorUuid ? globalThis.fromUuidSync?.(check.actorUuid) : null;
   } catch {

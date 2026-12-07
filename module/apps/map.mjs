@@ -243,7 +243,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
  */
 function flanksFrom(actor, isAdjacent) {
   const items = [...(actor?.items ?? [])];
-  let ranged = [];
+  let ranged;
   try {
     ranged = readiedRangedWeapons(actor?.system, items);
   } catch {

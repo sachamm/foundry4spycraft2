@@ -409,7 +409,7 @@ test("an interrupted condition creation preserves the prepared plan, and changed
   m.flags.spycraft2.rawTotal = 6;
   await assert.rejects(settlePendingDamageSave(a, confirm), /changed/);
   assert.equal(a.effects.length, 0);
-  ({ a, m } = pending());
+  ({ a } = pending());
   a.fail = "createBefore";
   await assert.rejects(settlePendingDamageSave(a, { confirmed: true, selfInflicted: true }));
   a.fail = null;
@@ -442,7 +442,7 @@ test("ownership, secret-result permissions and cancelled settlement confirmation
   game.user.isGM = false;
   await assert.rejects(settlePendingDamageSave(a, confirm), /secret/);
   assert.equal(a.effects.length, 0);
-  ({ a, m } = pending());
+  ({ a } = pending());
   assert.equal(await settlePendingDamageSave(a), null);
   assert.equal(a.effects.length, 0);
   assert.equal(a.flags.spycraft2.damageEvents.event1.state, "pending");

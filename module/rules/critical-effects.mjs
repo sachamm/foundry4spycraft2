@@ -151,7 +151,7 @@ export function presetForTarget(check, hits) {
     return null;
   }
   if (check.attackResolution?.hitsCover && !check.attackResolution.hit) return null;
-  let target = null;
+  let target;
   try {
     // The target the attack was settled against, when Resolve chose another than the one declared.
     const uuid = check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid;

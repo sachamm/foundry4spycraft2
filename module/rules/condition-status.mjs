@@ -83,7 +83,8 @@ async function applyConditionStatus(
         } catch (rollback) {
           throw new AggregateError(
             [error, rollback],
-            loc`Condition creation could not be rolled back; review its current status before retrying.`
+            loc`Condition creation could not be rolled back; review its current status before retrying.`,
+            { cause: rollback }
           );
         }
       throw error;
@@ -151,7 +152,8 @@ async function applyConditionStatus(
     if (failures.length)
       throw new AggregateError(
         [error, ...failures],
-        loc`Condition removal could not be fully restored; review its sources before retrying.`
+        loc`Condition removal could not be fully restored; review its sources before retrying.`,
+        { cause: error }
       );
     throw error;
   }

@@ -73,7 +73,7 @@ export function reservedDamageUse({ field, flag, rows: readRows, validateSource,
       try {
         await settle(receipt);
       } catch (cleanup) {
-        throw new AggregateError([error, cleanup], messages().review);
+        throw new AggregateError([error, cleanup], messages().review, { cause: cleanup });
       }
       if (receipt) return receipt;
       throw error;
