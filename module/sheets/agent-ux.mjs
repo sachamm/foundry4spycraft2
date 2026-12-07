@@ -250,21 +250,21 @@ export function focusSetupTask(element, { tab, order, field: named, skillLevel }
       ? '[name^="originChoice."]'
       : Number(order) === 11
         ? '[name^="system.abilityIncreases."]'
-        : loc`[name^="system.abilities."][name$=".base"]`,
+        : '[name^="system.abilities."][name$=".base"]',
     classes:
       Number(order) === 15
         ? '[data-action="rollVitality"]'
-        : loc`[name^="choice."], [name^="classSkillChoice."], [name^="inheritedChoice."], [name^="specialistChoice."], [name^="classField."]`,
+        : '[name^="choice."], [name^="classSkillChoice."], [name^="inheritedChoice."], [name^="specialistChoice."], [name^="classField."]',
     skills: '[name^="skillpts."]',
-    feats: Number(order) === 42 ? '[data-action="itemEdit"]' : loc`[data-action="browse"][data-type="feat"]`,
+    feats: Number(order) === 42 ? '[data-action="itemEdit"]' : '[data-action="browse"][data-type="feat"]',
     training:
       {
         50: '[name^="system.proficiencies."]',
-        51: loc`[data-action="toggleFocus"], [name="professionText"], [name="fortesText"]`,
+        51: '[data-action="toggleFocus"], [name="professionText"], [name="fortesText"]',
         52: '[name="system.interests"]',
-        53: loc`[name^="contacts."][name$=".name"], [data-action="addRow"][data-list="contacts"]`,
-        54: loc`[name^="subplots."][name$=".name"], [data-action="addRow"][data-list="subplots"]`
-      }[Number(order)] ?? loc`input:not([disabled]), select:not([disabled]), textarea:not([disabled])`,
+        53: '[name^="contacts."][name$=".name"], [data-action="addRow"][data-list="contacts"]',
+        54: '[name^="subplots."][name$=".name"], [data-action="addRow"][data-list="subplots"]'
+      }[Number(order)] ?? "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
     gear:
       Number(order) === 60
         ? '[name^="system.wealthAllocation."]'

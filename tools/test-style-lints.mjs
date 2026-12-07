@@ -47,6 +47,7 @@ const HARD = {
   "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use|or)\d|[a-z]{3,}\d+[a-z]/,
   "a hyphen in a number range; use the en dash (4.4)": /\d+-\d+/,
   "more than 300 characters": /^.{301,}$/s,
+  "a CSS selector (selectors are code, not text)": /\[(name|data-[\w-]+)[\^$*]?=|:not\(\[/,
   "developer words (4.3)": /\bRAW\b|\bnpm\b|flags must|\b[Aa]ctual\b|receipt|\b[Rr]ecorded\b/
 };
 for (const [name, pattern] of Object.entries(HARD))
