@@ -1,9 +1,8 @@
 import { campaignRules } from "./campaign-rules.mjs";
-import { focusName } from "./focus-names.mjs";
+import { skillFocusPlan } from "./skill-focus.mjs";
 import { classFeatureLevels } from "./class-features.mjs";
-import { checkFocus, sizeStealthCheck } from "./check-identity.mjs";
+import { sizeStealthCheck } from "./check-identity.mjs";
 import { campaignSkillDCPolicy } from "./campaign-skill-dc.mjs";
-import { cakewalkSkillSelected } from "./cakewalk.mjs";
 import { signatureBonus } from "./favored-gear.mjs";
 import { tripAttackSkillChecks, tripCounterSkillCheck } from "./trip-attack.mjs";
 import "./stalking-stance.mjs";
@@ -62,7 +61,7 @@ import { possessedActionDice } from "./bonus-pools.mjs";
 import { attributeActionBlock, conditionAbilityPenalty, conditionRollPenalties } from "./attributes.mjs";
 import { underwaterCheckPlan } from "./environment.mjs";
 import { qualitySkillChecks } from "./quality-checks.mjs";
-import { campaignSkillChecks, moraleSkillPenalty, isMoralePenalty } from "./campaign-skills.mjs";
+import { campaignSkillChecks, moraleSkillPenalty, isMoralePenalty, campaignSkillError } from "./campaign-skills.mjs";
 import { shakenSkillPenalty } from "./shaken.mjs";
 import { medicalSkillPlan } from "./medical.mjs";
 import { littleDetailsSkillPlan } from "./little-details.mjs";
@@ -396,26 +395,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     ? Math.min(0, system.armor?.check ?? 0, system.encumbrance?.check ?? 0)
     : 0;
   const vision = check.tags.includes("Vision") ? (system.armor?.visionCheck ?? 0) : 0;
-  const norm = value =>
-    String(value ?? "")
-      .trim()
-      .toLowerCase();
-  const applicableFocus = focusName(key, focus || checkFocus(key, check), weaponWorkConfig);
-  const owned = system.focusTotals?.[key] ?? system.focuses?.[key] ?? [];
-  const missingFocus =
-    skill.focus && !owned.some(value => norm(focusName(key, value, weaponWorkConfig)) === norm(applicableFocus));
-  const rankAdjustment = missingFocus ? -Math.ceil(skill.ranks / 2) : 0;
-  const hasForte =
-    !!forte &&
-    (system.skillForteTotals ?? system.skillFortes ?? []).some(
-      row =>
-        row.skill === key &&
-        norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus) &&
-        row.forte?.trim()
-    );
-  const conditional = (system.conditionalSkillBonuses ?? []).filter(
-    row => row.skill === key && norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus)
-  );
+  const { applicableFocus, missingFocus, rankAdjustment, hasForte, conditional } = skillFocusPlan(system, key, check, {
+    focus,
+    forte,
+    cfg: weaponWorkConfig
+  });
   const misc = conditional.filter(row => row.kind === "misc");
   const classEffects = classCheckEffects(system, key, check, { gearCategory, usingComputer, installingTrap, surprise });
   const contactFeat = contactFeatCheckPlan(system, key, check, { contactName, contactThreatLevel });
@@ -586,15 +570,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     conditional.filter(row => row.kind === "errorReduction").reduce((n, row) => n + row.value, 0) +
     terms.sum("errorReduction");
   const campaign = system.campaignEffects ?? {};
-  const attributeScores = ["str", "dex", "con", "int", "wis", "cha"].map(k => system.abilities?.[k]?.value);
-  const lowestAttribute =
-    attributeScores.every(Number.isFinite) && system.abilities?.[selected]?.value === Math.min(...attributeScores);
-  const campaignErrorIncrease =
-    (lowestAttribute ? (campaign.lowestAttributeSkillError ?? 0) : 0) +
-    (key === "medicine" ? Math.max(0, campaign.medicineError ?? 0) : 0);
-  const cakewalk = cakewalkSkillSelected(system, key);
-  const campaignErrorReduction =
-    (key === "medicine" ? Math.max(0, -(campaign.medicineError ?? 0)) : 0) + (cakewalk ? 2 : 0);
+  const {
+    increase: campaignErrorIncrease,
+    reduction: campaignErrorReduction,
+    cakewalk
+  } = campaignSkillError(system, key, selected);
   const errorFloor = Math.max(
     skill.errorFloor ?? 0,
     ...conditional.filter(row => row.kind === "errorFloor").map(row => row.value)
