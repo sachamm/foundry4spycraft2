@@ -84,10 +84,22 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
 
 ## Architectural decisions
 
+- **Keep soft `RecordField` validation for dynamic workflow records rather than hard `SchemaField` rejection** (W10, `#246`).
+  Every Actor and Item data model already has zero untyped `ObjectField`s (enforced by `tools/test-record-shapes.mjs`
+  and verified against Foundry v14 by `npm run check:schemas`). Dynamic workflow records use `RecordField`
+  (`module/data/record-field.mjs`) backed by `RECORD_SHAPES` (`module/data/record-shapes.mjs`), which logs mismatches
+  once per session in production without invalidating historical actors on world load, and supports strict developer
+  validation via `CONFIG.debug.spycraft2Records = true`. Any future tightening of an individual record into a strict
+  `SchemaField` must be paired with `migrateData` and tested one record at a time against an isolated played-world
+  snapshot.
 - **Per-actor item locks remain the default (`spycraft2.lockMode = "items"`)** (JS-04 part 3, W1, `#244`).
   `module/rules/gm-locks.mjs` offers `"gm"` (GC-arbitrated in-memory locking via `CONFIG.queries`) as an opt-in world
-  setting, but `"items"` stays the default because the arbitrated `lockTable` lives in one active GM client's memory.
-  When no GM is connected (for example, players updating sheets between sessions), when the active GM reloads or
-  disconnects mid-action, or across multi-GM setups, `"gm"` mode stalls on `QUERY_TIMEOUT_MS` before falling back to
-  document locks and cannot share in-memory lock state across clients. Per-actor item locks work without an active GM,
-  survive disconnects, and are covered by `registerLockRecovery`.
+  setting, but `"items"` stays the default because the arbitrated `lockTable` lives in one client's memory. When no
+  active GM is connected, `gmLockingActive()` is `false` and transactions fall back immediately to per-actor document
+  locks (`requestLock()` also returns immediately). However, when a connected active GM stops responding or answers
+  slowly, callers wait up to `QUERY_TIMEOUT_MS` before falling back (followed by shorter `PROBE_TIMEOUT_MS` probes
+  during `UNREACHABLE_MEMORY_MS`), leaving a window where a slow GC response can race with a fallback document lock.
+  In addition, because each client holds its own in-memory table, split-state risk arises if the same active GM is
+  signed in across multiple browsers or active-GM authority changes mid-action. Per-actor item locks persist on the
+  character document, work without an active GM, avoid separate client lock tables, and are covered by
+  `registerLockRecovery`.
