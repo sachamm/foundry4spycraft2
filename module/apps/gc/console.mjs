@@ -1164,6 +1164,8 @@ export function consoleContext() {
             : [],
           unrolled: combatNow.turns.filter(c => !Number.isFinite(c.initiative) && !c.isDefeated).length,
           // The NPC Initiative buttons are off, with the reason, when no NPC is waiting for a roll.
+          // How many NPCs the Initiative buttons roll for; with none left the buttons give way to a status line.
+          npcWaiting: combatNow.turns.filter(npcWithoutCount).length,
           npcRollBlocked: combatNow.turns.some(npcWithoutCount)
             ? ""
             : loc`Every NPC in this fight already has an Initiative Count.`,

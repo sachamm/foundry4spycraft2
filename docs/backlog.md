@@ -72,6 +72,5 @@ Existing behavior and remaining alternatives are recorded here.
 
 | Question | Positions | Suggested |
 | --- | --- | --- |
-| Group initiative | One prominent control, or both modes side by side | Both while NPCs still need a roll, with counts; collapse to a status line after |
 | Fast attacks against confirmation | Novice wants review before damage; expert wants Shift-click kept | Keep the fast path for one stable target and show what it assumed; review for target changes, batches and corrections |
 | Placing an NPC and recording it for XP | One step, or two | Two decisions; offer "Record for XP" right after placing |
