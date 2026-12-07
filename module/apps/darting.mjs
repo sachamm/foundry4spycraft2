@@ -3,7 +3,7 @@ import { dartingDeclarationPlan, dartingFinalAttackPlan, FINAL_ATTACK_TRADEOFFS 
 import { dartingStyleState } from "../rules/darting-state.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { finalAttackOptions, postFinalAttack } from "./final-attack.mjs";
+import { finalAttackOptions, limitedFinalAttack } from "./final-attack.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
@@ -156,28 +156,27 @@ export async function takeDartingFinalAttack(actor, options = {}) {
       id: foundry.utils.randomID(),
       source: { followUp: "followUpShot", twoHit: "twoHitCombo" }[actor.system.dartingStyle?.kind] ?? "dartingWeapon"
     };
-  return actor.useLimitedAbility(
-    "dartingFinalAttack",
-    async status => {
-      const validate = () => {
-        if (!actor.isOwner || snapshot(actor) !== before)
-          throw new Error(loc`The Darting Weapon declaration or ownership changed.`);
-        const fresh = dartingFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input),
-          counter = actor.system.resourceUses?.dartingFinalAttack,
-          current = actor.items.get(plan.weaponId);
-        if (
-          !same(fresh, plan) ||
-          counter?.epoch !== plan.declarationId ||
-          counter.used !== status.used + 1 ||
-          !current ||
-          JSON.stringify(actor.weaponAttack(current, attackOptions)) !== signature
-        )
-          throw new Error(loc`The final attack, weapon or reserved use changed. Review it again.`);
-      };
-      return postFinalAttack(actor, plan.weaponId, attackOptions, { ...receipt, sequence: status.used + 1 }, validate);
+  return limitedFinalAttack(actor, "dartingFinalAttack", {
+    weaponId: plan.weaponId,
+    options: attackOptions,
+    receipt: status => ({ ...receipt, sequence: status.used + 1 }),
+    check: () => {
+      if (!actor.isOwner || snapshot(actor) !== before)
+        throw new Error(loc`The Darting Weapon declaration or ownership changed.`);
     },
-    { workflow: "dartingFinalAttack" }
-  );
+    changed: () => {
+      const fresh = dartingFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input),
+        current = actor.items.get(plan.weaponId);
+      // The use belongs to this declaration's own period.
+      return (
+        !same(fresh, plan) ||
+        actor.system.resourceUses?.dartingFinalAttack?.epoch !== plan.declarationId ||
+        !current ||
+        JSON.stringify(actor.weaponAttack(current, attackOptions)) !== signature
+      );
+    },
+    changedMessage: loc`The final attack, weapon or reserved use changed. Review it again.`
+  });
 }
 export async function reviewDarting(actor, options = {}) {
   if (!game.user.isGM || !actor.isOwner)
