@@ -17,7 +17,7 @@ export function damageTargetChoices({ declared = "" } = {}) {
       actors.set(token.actor.uuid, { uuid: token.actor.uuid, name: token.name ?? token.actor.name });
   // The attack's own target first, then the fight and the scene in view, as the Apply dialog offers them; the
   // world's whole cast only when there is no scene to read.
-  let named = null;
+  let named;
   try {
     named = declared ? globalThis.fromUuidSync?.(declared) : null;
   } catch {

@@ -131,7 +131,7 @@ export function assistantWithdrawalPlan(
   const status = assistantGroupStatus(system, group);
   if (!status.active) throw new Error(loc`Only an active, valid assistant group can withdraw.`);
   if (confirmed !== true) throw new Error(loc`Confirm that at least one group member met the withdrawal condition.`);
-  let reason = "";
+  let reason;
   if (event === "failedMorale") reason = loc`A member failed a Morale check.`;
   else if (event === "criticalInjury") reason = loc`A member suffered a critical injury.`;
   else if (group.source !== "friendsOnForce" && event === "failedDamageSave")

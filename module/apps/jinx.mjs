@@ -70,7 +70,9 @@ export async function withJinxReservation(payer, plan, message, perform, { valid
       try {
         await refund();
       } catch (rollback) {
-        throw new AggregateError([error, rollback], loc`The failed Jinx reservation needs GC counter review.`);
+        throw new AggregateError([error, rollback], loc`The failed Jinx reservation needs GC counter review.`, {
+          cause: rollback
+        });
       }
     throw error;
   }

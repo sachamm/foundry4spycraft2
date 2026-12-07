@@ -15,7 +15,7 @@ export async function applyFuriousStanceRound(combat, round) {
   for (const c of combat.combatants ?? []) {
     const actor = c.actor;
     if (!actor || !["agent", "npc"].includes(actor.type)) continue;
-    let plan = null;
+    let plan;
     try {
       plan = furiousStanceRoundPlan(actor.system, {
         initiative: c.initiative,
