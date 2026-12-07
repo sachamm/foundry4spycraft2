@@ -254,6 +254,22 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         club: loc`Club`
       },
       gripOptions: { 0: loc`Normal required grip`, 1: loc`One hand`, 2: loc`Both hands` },
+      // Personal-gear source and signature level (templates/item/parts/acquisition.hbs); labels are localized there.
+      possessionSources: {
+        "": "SPYCRAFT.Template.ItemItemGear.UnclassifiedNotAPossession",
+        wealth: "SPYCRAFT.Template.ItemItemGear.WealthPossessionsAllowance",
+        gcGrant: "SPYCRAFT.Template.ItemItemGear.AdditionalGCGrantedPossession",
+        favoredGear: "SPYCRAFT.Template.ItemItemGear.FavoredGearPossession",
+        bugBasics: "SPYCRAFT.Template.ItemItemGear.BugBasicsPossession",
+        diseaseBasics: "SPYCRAFT.Template.ItemItemGear.DiseaseBasicsPossession",
+        poisonBasics: "SPYCRAFT.Template.ItemItemGear.PoisonBasicsPossession",
+        superiorDocumentation: "SPYCRAFT.Template.ItemItemGear.SuperiorDocumentationPossession"
+      },
+      signatureLevels: {
+        0: "SPYCRAFT.Template.ItemItemGear.SignatureGearNone",
+        1: "SPYCRAFT.Template.ItemItemGear.SignatureGearOne",
+        2: "SPYCRAFT.Template.ItemItemGear.SignatureGearTwo"
+      },
       pickOptions: Object.fromEntries([
         ["", "—"],
         ...Object.entries(cfg.gearPicks).map(([k, v]) => [k, `${k} — ${v}`])
