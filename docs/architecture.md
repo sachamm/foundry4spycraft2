@@ -81,3 +81,13 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   attack, "once per trigger" guards (B-187) and the pending GC relay asks. Clearing the chat log discards them: an
   earned opportunity is lost, a guard can be used again, and Undo notes for those cards stop working. Actor and
   mission records (resources, XP, the mission record, usage periods) are not affected.
+
+## Architectural decisions
+
+- **Per-actor item locks remain the default (`spycraft2.lockMode = "items"`)** (JS-04 part 3, W1, `#244`).
+  `module/rules/gm-locks.mjs` offers `"gm"` (GC-arbitrated in-memory locking via `CONFIG.queries`) as an opt-in world
+  setting, but `"items"` stays the default because the arbitrated `lockTable` lives in one active GM client's memory.
+  When no GM is connected (for example, players updating sheets between sessions), when the active GM reloads or
+  disconnects mid-action, or across multi-GM setups, `"gm"` mode stalls on `QUERY_TIMEOUT_MS` before falling back to
+  document locks and cannot share in-memory lock state across clients. Per-actor item locks work without an active GM,
+  survive disconnects, and are covered by `registerLockRecovery`.
