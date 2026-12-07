@@ -107,7 +107,7 @@ test("source-scoped focuses and fortes execute checks while preserving permanent
   assert.equal(forte.error, 1);
   assert.ok(s.forcedFocuses.science.includes("Engineering"));
 });
-test("mission expiry, source removal and invalid source history remove both actual choices and forte bonuses while preserving genuine permanent choices", () => {
+test("mission expiry, source removal and invalid source history remove both choices and forte bonuses while preserving genuine permanent choices", () => {
   const f = temp("one", choices),
     patch = {
       focuses: { cultures: [], drive: [], profession: [], science: ["Genetics"], fortes: [] },

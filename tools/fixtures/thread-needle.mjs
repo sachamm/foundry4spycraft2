@@ -21,7 +21,7 @@ export function actor() {
   const target = makeFatigueActor();
   target.uuid = "Actor.target";
   target.id = "target";
-  target.name = "Actual held target";
+  target.name = "Held target";
   target.isOwner = true;
   target.documentName = "Actor";
   const derive = target.derive;

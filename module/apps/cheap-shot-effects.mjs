@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { unarmedWeapon } from "../rules/kick.mjs";
 import {
   cheapShotApplyPlan,
@@ -9,8 +10,19 @@ import { queueResources } from "../services/transactions.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { loc } from "../i18n.mjs";
+import { withUndo } from "./undo.mjs";
 const now = () => game.time.worldTime;
-export async function settleCheapShot(actor, message) {
+/** The settlement, with one Undo note for both characters; Undo also clears the card's settled mark. */
+export function settleCheapShot(actor, message) {
+  const actors = [
+    actor,
+    globalThis.fromUuidSync?.(message?.flags?.spycraft2?.attackContext?.cheapShot?.targetUuid ?? "")
+  ].filter(Boolean);
+  return withUndo(actors, loc`Cheap Shot: ${characterName(actor)}`, () => settleCheapShotWork(actor, message), {
+    cardMarks: [{ messageId: message?.id, key: "cheapShotSettlement" }]
+  });
+}
+async function settleCheapShotWork(actor, message) {
   const original = message?.flags?.spycraft2,
     p = original?.attackContext?.cheapShot;
   if (!actor.isOwner || original?.actorUuid !== actor.uuid || !p?.active)
@@ -189,7 +201,7 @@ export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted Cheap Shot recovery` },
       rejectClose: false,
-      content: `<p>${loc`If a save was posted, finish and apply that existing receipt. If no receipt exists, this review closes the reserved attempt while retaining the minute as spent. It never authorizes another roll during the same minute.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the actual posted saves and reserved attempt`}</label>`
+      content: `<p>${loc`If a save was posted, finish and apply that existing receipt. If no receipt exists, this review closes the reserved attempt while retaining the minute as spent. It never authorizes another roll during the same minute.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the posted saves and reserved attempt`}</label>`
     });
     if (input?.confirmed !== true) return null;
   }

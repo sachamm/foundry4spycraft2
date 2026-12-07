@@ -46,7 +46,7 @@ test("unprepared, malformed, fractional and unsafe stress resistance or damage c
     stressDefensePlan({ ...system(), survivalStats: { resistances: { stress: 2 }, resistanceSources: {} } }, 3)
   );
 });
-test("actual prepared class, quality and feat resistance keeps its existing stacking rules instead of summing the audit sources again", () => {
+test("prepared class, quality and feat resistance keeps its existing stacking rules instead of summing the audit sources again", () => {
   const sys = {
     classLevels: { grunt: 4 },
     abilities: { con: { value: 16, mod: 3 } },
@@ -129,9 +129,49 @@ function actor(resistance = 2) {
     }
   };
 }
-const baseline = { stress: 0, subdual: 0, note: "GC verified actual totals", confirmed: true },
+const baseline = { stress: 0, subdual: 0, note: "GC verified totals", confirmed: true },
   raw = { source: "hit", kind: "stress", newDamage: 13, damageMode: "stressBeforeResistance", confirmed: true };
-test("actual ledger events apply resistance to each hit before accumulation and create a save only when net total exceeds the threshold", async () => {
+
+test("ledger applies campaign stress once before resistance and preserves its receipt after the campaign changes", async () => {
+  const a = actor();
+  a.system.campaignEffects = { stressDamageMultipliers: [2] };
+  await reviewDamageLedger(a, baseline);
+  const r = await applyAccumulatedDamage(a, { ...raw, newDamage: 5 });
+  assert.equal(r.newDamage, 8);
+  assert.equal(r.defenseContext.campaign.multiplier, 2);
+  a.system.campaignEffects = { stressDamageMultipliers: [0.5], stressDamageMinimum: 1 };
+  const replay = await applyAccumulatedDamage(a, { ...raw, newDamage: 5 });
+  assert.deepEqual(replay, r);
+  assert.equal(a.system.accumulatedDamage.stress, 8);
+  const final = await applyAccumulatedDamage(a, {
+    ...raw,
+    source: "already adjusted landing",
+    newDamage: 5,
+    campaignStressAdjusted: true
+  });
+  assert.equal(final.newDamage, 3);
+  const net = await applyAccumulatedDamage(a, {
+    ...raw,
+    source: "GC final net damage",
+    newDamage: 5,
+    damageMode: "net"
+  });
+  assert.equal(net.newDamage, 5);
+});
+
+test("changed campaign modifiers while the ledger dialog is open reject the stale stress calculation", async () => {
+  const a = actor();
+  a.system.campaignEffects = { stressDamageMultipliers: [2] };
+  await reviewDamageLedger(a, baseline);
+  response = { ...raw };
+  hook = () => {
+    a.system.campaignEffects = { stressDamageMultipliers: [0.5], stressDamageMinimum: 1 };
+  };
+  await assert.rejects(applyAccumulatedDamage(a), /stress resistance changed/);
+  assert.equal(a.system.accumulatedDamage.stress, 0);
+  hook = null;
+});
+test("ledger events apply resistance to each hit before accumulation and create a save only when net total exceeds the threshold", async () => {
   const a = actor();
   await reviewDamageLedger(a, baseline);
   let r = await applyAccumulatedDamage(a, raw);
@@ -187,7 +227,7 @@ test("duplicate raw input returns its historical defense receipt after resistanc
   assert.equal(a.system.accumulatedDamage.revision, revision);
   await assert.rejects(applyAccumulatedDamage(a, { ...raw, newDamage: 11, damageMode: "net" }), /different damage/);
 });
-test("the actual damage dialog exposes both calculation modes and stops a changed resistance before applying an unexpected amount", async () => {
+test("the damage dialog exposes both calculation modes and stops a changed resistance before applying an unexpected amount", async () => {
   let a = actor();
   await reviewDamageLedger(a, baseline);
   response = { ...raw, newDamage: "13" };
@@ -239,7 +279,7 @@ test("fire stress halves once rounded down before prepared resistance across all
   s.activeFeatNames = ["Firefighter Training"];
   assert.equal(stressDefensePlan(s, 1, { fromFire: true }).companionEffectsNegated, false);
 });
-test("actual fire-stress ledger records the original stress dose, halving and resistance without changing health or dice", async () => {
+test("fire-stress ledger records the original stress dose, halving and resistance without changing health or dice", async () => {
   const a = actor();
   a.system.activeFeatNames = ["Firefighter Training"];
   await reviewDamageLedger(a, baseline);
@@ -292,7 +332,7 @@ test("historical fire events stay idempotent after feat/resistance changes, but 
   await assert.rejects(applyAccumulatedDamage(a, { ...input, damageMode: "stressBeforeResistance" }), /different/);
   await assert.rejects(applyAccumulatedDamage(a, { ...input, newDamage: 12 }), /different/);
 });
-test("the actual fire-stress dialog requires a current feat/resistance snapshot and exposes the stress-dose distinction", async () => {
+test("the fire-stress dialog requires a current feat/resistance snapshot and exposes the stress-dose distinction", async () => {
   let a = actor();
   a.system.activeFeatNames = ["Firefighter Training"];
   await reviewDamageLedger(a, baseline);

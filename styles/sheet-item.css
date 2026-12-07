@@ -2,12 +2,13 @@
 /* Browser */
 .spycraft2.browser .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   margin-bottom: 6px;
 }
 .spycraft2.browser .filters input[type="search"] {
-  flex: 1;
+  flex: 1 1 200px;
 }
 .spycraft2.browser .browser-list {
   list-style: none;
@@ -16,6 +17,7 @@
   overflow-y: auto;
 }
 .spycraft2.browser .browser-list li {
+  cursor: pointer;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -24,21 +26,43 @@
 }
 .spycraft2.browser .row-main {
   flex: 1;
+  min-width: 0;
 }
 .spycraft2.browser .row-main .name {
   font-weight: bold;
   margin-right: 6px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .spycraft2.browser .prereq {
   font-size: 0.85em;
 }
 /* Unqualified rows stay at full contrast; the tag and the red prerequisite line carry the state. */
 .spycraft2.browser li.unqualified .unqualified-tag {
-  color: var(--sc2-bad);
+  color: var(--sc2-danger);
   border-color: currentColor;
   opacity: 1;
   margin-right: 6px;
   white-space: nowrap;
+}
+/* Something the agent already has: a plain tag, so the state never rests on the add button's icon alone. */
+.spycraft2.browser li.owned .owned-tag {
+  color: var(--sc2-ink-muted);
+  border-color: currentColor;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+/* Gear newer than the game clock's year, shown on request: the tag carries the state, as for unqualified rows. */
+.spycraft2.browser li.future .future-tag {
+  color: var(--sc2-ink-muted);
+  border-color: currentColor;
+  margin-right: 6px;
+}
+.spycraft2.browser .browser-era {
+  margin: 0 0 6px;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
 }
 .spycraft2.browser li button {
   flex: 0 0 32px;
@@ -76,6 +100,10 @@
   flex: 1;
   min-width: 0;
 }
+/* The whole sheet scrolls with the wheel; Foundry's window content clips its overflow by default. */
+.spycraft2.sheet.item .window-content {
+  overflow-y: auto;
+}
 .spycraft2.item .item-details {
   padding-top: var(--sc2-space-1);
 }
@@ -92,15 +120,27 @@
 .spycraft2.browser .browser-list li {
   align-items: flex-start;
   gap: var(--sc2-space-2);
-  padding: 6px 4px;
+  padding: 0 var(--sc2-space-1);
 }
 .spycraft2.application.browser .row-main .name {
   font-weight: 700;
   color: var(--sc2-ink-strong);
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  min-height: var(--sc2-control-touch);
+  padding: 0;
+  line-height: 1.2;
+}
+.spycraft2.application.browser .row-main .name .muted {
+  font-weight: 400;
 }
 .spycraft2.application.browser .row-main .name:hover {
-  color: var(--sc2-teal);
+  color: var(--sc2-action);
   text-decoration: underline;
 }
 .spycraft2.browser .row-main .summary {
@@ -110,11 +150,11 @@
 }
 .spycraft2.application.browser li button[data-action="add"] {
   flex: 0 0 var(--sc2-control);
-  background: var(--sc2-paper-raised);
+  background: var(--sc2-surface-raised);
   border-color: var(--sc2-rule);
 }
 .spycraft2.application.browser li button.owned {
-  background: var(--sc2-teal-tint);
+  background: var(--sc2-action-tint);
   border-color: var(--sc2-good);
 }
 
@@ -131,6 +171,13 @@
 }
 
 /* Browser: the list on the left, the chosen entry on the right. */
+/* The results part has one root: the era line above the two panes, which take the rest of the height. */
+.spycraft2.browser .browser-results {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .spycraft2.browser .browser-panes {
   flex: 1;
   min-height: 0;

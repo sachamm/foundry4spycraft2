@@ -1,5 +1,5 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
 /** Table2.10 and Balance p.106; Equilibrium Basics/Mastery p.194. */
 export const BALANCE_SURFACES = {
@@ -105,7 +105,7 @@ export function balanceSurfacePlan(
     balanceDistanceFeet < 0
   )
     return reject(
-      loc`The GC must confirm the actual Balance table row, cumulative surface conditions and legal counted movement. Inclines above60° require Climb, not Balance.`
+      loc`The GC must confirm the Balance table row, cumulative surface conditions and legal counted movement. Inclines above 60° require Climb, not Balance.`
     );
   if (!Array.isArray(system?.activeFeatNames) || system.activeFeatNames.some(n => typeof n !== "string" || !n.trim()))
     return reject(loc`Review the character’s current qualified Equilibrium sources.`);
@@ -167,7 +167,7 @@ export function balanceSurfacePlan(
     errorIncrease,
     errorReduction,
     notes: [
-      loc`Balance: ${row.label}; DC ${dc}, error +${errorIncrease}${mastery ? loc`, Equilibrium Mastery error −1 and Vision tag ignored` : ""}; ${requiredChecks} check(s) for this movement (pp.106,194).`,
+      loc`Balance: ${row.label}; DC ${dc}, error +${errorIncrease}${mastery ? ", " + loc`Equilibrium Mastery error −1 and Vision tag ignored` : ""}; ${requiredChecks} ${countNoun(requiredChecks, loc`check`, loc`checks`)} for this movement (pp.106,194).`,
       ...(basic
         ? [
             loc`Equilibrium Basics replaces the ordinary two movement checks with one; it does not waive the check or expand permitted movement.`

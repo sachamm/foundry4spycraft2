@@ -58,7 +58,7 @@ export function validateDrivingDamageProof(
     throw Error(loc`The damage condition changed before the Driving Stance roll posted.`);
   const held = lease && leases.get(lease);
   if (row.receiptUuid || held?.actor !== actor || held.id !== row.id)
-    throw Error(loc`Reserve the blocked Driving Stance outcome through its actual hit.`);
+    throw Error(loc`Reserve the blocked Driving Stance outcome through its hit.`);
 }
 function factsFor(actor, reference, input) {
   const facts = drivingFacts(actor, reference, input),
@@ -146,7 +146,7 @@ export async function settleDrivingStance(actor, reference, input = {}) {
         }
       });
     const posted = currentDrivingReceipt(actor, find(actor, p));
-    if (receipt && !posted) throw Error(loc`The actual Driving Stance outcome posted no matching receipt.`);
+    if (receipt && !posted) throw Error(loc`The Driving Stance outcome posted no matching receipt.`);
     await stamp(posted);
     return posted ?? receipt;
   } catch (error) {
@@ -204,7 +204,7 @@ export async function manageDrivingStance(actor, input = {}) {
       window: { title: loc`Driving Stance outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish and confirm the actual melee hit first. Review the opponent’s square 5 ft. directly away: push if free, or roll 1d4 subdual if occupied or blocked. Only a push permits the optional 5 ft. move toward that opponent. Resolve positions and damage defenses/health at the table. One outcome is recorded per original hit.`}</p><label>${loc`Recorded hit or review`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish and confirm the melee hit first. Review the opponent’s square 5 ft. directly away: push if free, or roll 1d4 subdual if occupied or blocked. Only a push permits the optional 5 ft. move toward that opponent. Resolve positions and damage defenses/health at the table. One outcome is recorded per original hit.`}</p><label>${loc`Recorded hit or review`} <select name="operation">` +
         hits
           .map(
             ({ m, p }, i) =>
@@ -233,7 +233,7 @@ export async function manageDrivingStance(actor, input = {}) {
               )
               .join("")
           : "") +
-        `</select></label><label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label><label><input name="follow" type="checkbox" /> ${loc`After the push, move 5 ft. toward that opponent`}</label><label><input name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the actual destination and legal push/follow route`}</label><label><input name="outcomeConfirmed" type="checkbox" /> ${loc`The GC confirms this actual hit’s outcome; for recovery, all clients are idle and existing receipts were checked`}</label></div>`
+        `</select></label><label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label><label><input name="follow" type="checkbox" /> ${loc`After the push, move 5 ft. toward that opponent`}</label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the destination and legal push/follow route`}</label><label><input data-sc2-agreed name="outcomeConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s outcome; for recovery, all clients are idle and existing receipts were checked`}</label></div>`
     });
     if (!input) return null;
   }

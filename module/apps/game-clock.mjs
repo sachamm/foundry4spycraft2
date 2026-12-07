@@ -1,3 +1,5 @@
+import { characterName } from "../rules/token-numbers.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * The game clock: what time it is, the GC moving it on, timers that anyone can set, and conditions that end by it.
  * It is built on Foundry's own timekeeping wherever Foundry has the piece:
@@ -38,6 +40,7 @@ import {
 } from "../rules/timers.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { periodMoneyModifier, setCampaignYearSource } from "../rules/period-money.mjs";
 
 const pad = n => String(n).padStart(2, "0");
 const now = () => Math.max(0, Math.floor(Number(game.time?.worldTime) || 0));
@@ -55,7 +58,19 @@ export function clockEpoch() {
   return Number.isSafeInteger(epoch) ? epoch : null;
 }
 
+/** The year the clock shows, or null while the GC has set no date. The gear browser hides gear newer than this. */
+export function clockYear(time = now()) {
+  const epoch = clockEpoch(),
+    calendar = game.time?.calendar;
+  if (epoch === null || typeof calendar?.timeToComponents !== "function") return null;
+  const year = calendar.timeToComponents(time + epoch)?.year;
+  return Number.isSafeInteger(year) ? year : null;
+}
+
 /** Players see the clock unless the GC hides it; their timers show time left either way. */
+// Money under the Historical quality follows the year the clock shows (Table 7.4).
+setCampaignYearSource(() => clockYear());
+
 export const clockVisible = () => game.user?.isGM === true || setting("clockVisibleToPlayers") !== false;
 
 /** A world time as the table reads it: a date when the GC has set one, a day count otherwise. */
@@ -475,13 +490,16 @@ export async function liftExpiredCondition(effect) {
       special: Number(actor.system?.wounds?.max) > 0
     });
     if (action === "keep")
-      await effect.update({ duration: { value: null, expiry: null, expired: false }, "flags.spycraft2.-=timed": null });
+      await effect.update({
+        duration: { value: null, expiry: null, expired: false },
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.timed")])
+      });
     else {
       const name = effect.name;
       await effect.delete();
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(actor.name)}: ${esc(name)} has run its time and ends.`}</p></div>`
+        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(characterName(actor))}: ${esc(name)} has run its time and ends.`}</p></div>`
       });
     }
   } catch (error) {
@@ -513,7 +531,7 @@ export function announceDueHazards() {
       const key = `${actor.uuid}:${entry.id}:${entry.dueAt}`;
       if (announcedOnsets.has(key)) continue;
       announcedOnsets.add(key);
-      ui.notifications.info(loc`${actor.name}: a save against ${entry.label ?? loc`a contagion`} is due.`);
+      ui.notifications.info(loc`${characterName(actor)}: a save against ${entry.label ?? loc`a contagion`} is due.`);
     }
   }
 }
@@ -683,10 +701,33 @@ function mountClockBadge(app, html) {
   root.prepend(badge);
 }
 
+let lastMoneyModifier = null;
+/** Agents' spending cash follows the clock's year under Historical (Table 7.4): recompute them when that changes. */
+function refreshMoneyForYear() {
+  let modifier;
+  try {
+    modifier = periodMoneyModifier();
+  } catch {
+    return;
+  }
+  const changed = lastMoneyModifier !== null && modifier !== lastMoneyModifier;
+  lastMoneyModifier = modifier;
+  if (!changed) return;
+  for (const actor of game.actors ?? [])
+    if (actor.type === "agent") {
+      actor.reset();
+      if (actor.sheet?.rendered) actor.sheet.render(false);
+    }
+}
+
 function refreshClock() {
+  refreshMoneyForYear();
   for (const span of document.querySelectorAll(".sc2-clock-badge span")) span.textContent = badgeText();
   if (clockWindow?.rendered) clockWindow.render();
   game.spycraft2?.gc?.console?.render?.(false);
+  // Open item browsers hide gear by the clock's year.
+  for (const app of foundry.applications.instances.values())
+    if (app.rendered && typeof app.refreshForClock === "function") app.refreshForClock();
 }
 
 /* -------------------------------------------- */

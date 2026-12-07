@@ -1,8 +1,43 @@
 /** Shots spent by attacks and restored by Reload actions; the rules are in module/rules/ammunition-use.mjs. */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
-import { ammunitionState, reloadPlan, resupplyPlan, spendShotsPlan } from "../rules/ammunition-use.mjs";
-import { loc } from "../i18n.mjs";
+import {
+  ammunitionState,
+  reloadPlan,
+  resupplyPlan,
+  spendShotsPlan,
+  unlimitedAmmunition
+} from "../rules/ammunition-use.mjs";
+import { currentCampaignRules } from "../rules/gc/campaign.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { weaponErrorState } from "../rules/weapon-use.mjs";
+import { withUndo } from "./undo.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
+
+/** Recovery from Table 5.4 does not reload the weapon or erase unrelated damage. */
+export async function clearWeaponError(item) {
+  if (!item?.isOwner) return null;
+  const state = weaponErrorState(item.system);
+  if (!state?.recovery) return null;
+  if (item.system.errorState === "broken") {
+    if (!game.user?.isGM) return refuse(loc`Ask the GC to confirm this weapon's repair.`);
+    const repaired = await systemDialog.confirm({
+      window: { title: loc`Confirm weapon repair` },
+      content: `<p>${loc`Has ${esc(item.name)} been repaired? Clear its broken state only after the repair succeeds.`}</p>`,
+      yes: { label: loc`Repair completed` },
+      no: { label: loc`Keep broken`, default: true },
+      rejectClose: false
+    });
+    if (!repaired) return null;
+  }
+  return withUndo([item], loc`${state.recovery}: ${item.name}`, async () => {
+    // A repair question may have waited while another user changed the weapon.
+    if (weaponErrorState(item.system)?.label !== state.label)
+      return refuse(loc`The weapon's state changed. Review its row and try again.`);
+    await item.update({ "system.errorState": "", "system.errorStateByRoll": "" });
+    return state;
+  });
+}
 
 /** World setting "Count ammunition"; on unless turned off. */
 export function ammunitionCounted() {
@@ -14,10 +49,26 @@ export function ammunitionCounted() {
 }
 
 /** A weapon item's ammunition state, or null when shots are not counted for it. */
+export const weaponHasUnlimitedAmmunition = item =>
+  item?.type === "weapon" && unlimitedAmmunition(item.system, currentCampaignRules().effects);
+
 export function weaponAmmunition(item) {
   if (!ammunitionCounted() || item?.type !== "weapon" || typeof item.update !== "function" || !item.parent) return null;
   const state = ammunitionState(item.system);
+  if (weaponHasUnlimitedAmmunition(item)) return null;
   return state.tracked ? state : null;
+}
+
+/**
+ * The shots a fire action may draw on: what a counted weapon holds, or a full load under Bottomless Clip (p.405),
+ * where shots are never spent. Null when the player has to enter it.
+ */
+export function weaponShotsLeft(item) {
+  if (item?.type !== "weapon") return null;
+  const counted = weaponAmmunition(item);
+  if (counted) return counted.loaded;
+  const state = ammunitionState(item.system);
+  return state.bottomless ? state.capacity : null;
 }
 
 /** Take shots out of a weapon after an attack. Returns the plan, or null when shots are not counted. */
@@ -39,6 +90,8 @@ export async function spendWeaponShots(item, shots) {
 /** One Reload action (a half action, p.359). */
 export async function reloadWeapon(item) {
   if (!item?.isOwner) return null;
+  if (unlimitedAmmunition(item.system, currentCampaignRules().effects))
+    return refuse(loc`Bottomless Clip supplies this weapon without a Reload.`);
   let plan;
   try {
     plan = reloadPlan(ammunitionState(item.system));
@@ -48,7 +101,7 @@ export async function reloadWeapon(item) {
   await item.update({ "system.shotsLoaded": plan.shotsLoaded, "system.shotsSpare": plan.shotsSpare });
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: item.parent }),
-    content: `<div class="spycraft2 chat-note"><p>${loc`Reload: ${esc(item.name)} takes ${plan.moved} shot(s) — ${plan.shotsLoaded} loaded, ${plan.shotsSpare} in reserve. A half action.`}</p></div>`
+    content: `<div class="spycraft2 chat-note"><p>${loc`Reload: ${esc(item.name)} takes ${plan.moved} ${countNoun(plan.moved, loc`shot`, loc`shots`)} — ${plan.shotsLoaded} loaded, ${plan.shotsSpare} in reserve. A half action.`}</p></div>`
   });
   return plan;
 }

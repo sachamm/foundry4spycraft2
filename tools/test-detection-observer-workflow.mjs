@@ -45,7 +45,7 @@ const state = () => ({
     ["notice", "awareness"],
     ["search", "perception"]
   ];
-test("each actual detection scope applies normal grades and Ghost extra as check adjustments, preserving cap/threat/timing and other skill/Knowledge math", () => {
+test("each detection scope applies normal grades and Ghost extra as check adjustments, preserving cap/threat/timing and other skill/Knowledge math", () => {
   for (const ghost of [false, true])
     for (const [severity, penalty, increase] of [
       ["minor", -2, 0],
@@ -71,7 +71,7 @@ test("each actual detection scope applies normal grades and Ghost extra as check
       resolveKnowledgeCheck(state(), { skill }).total
     );
 });
-test("distraction penalties survive Baffled/Incompetent and their separate errors precede ordinary reductions; actual distraction forbids fixed methods even when safety is declared", () => {
+test("distraction penalties survive Baffled/Incompetent and their separate errors precede ordinary reductions; distraction forbids fixed methods even when safety is declared", () => {
   for (const condition of [{}, { baffled: true }, { incompetent: true }]) {
     const s = state();
     s.conditionContext = condition;
@@ -137,7 +137,7 @@ const request = (patch = {}) => ({
   ...plain,
   ...patch
 });
-test("actual target access honors Owner/GM/Observer and does not read private source data or accept generic NPC targets", () => {
+test("target access honors Owner/GM/Observer and does not read private source data or accept generic NPC targets", () => {
   const t = target();
   game.user.isGM = false;
   t.isOwner = false;
@@ -170,7 +170,7 @@ test("actual target access honors Owner/GM/Observer and does not read private so
   assert.throws(() => detectionObserverContext(request()), /generic NPC/);
   game.user.isGM = true;
 });
-test("actual actor entry overrides forged source/name payloads and keeps the target after deferred skill spending", async () => {
+test("actor entry overrides forged source/name payloads and keeps the target after deferred skill spending", async () => {
   const t = target(),
     a = new SpycraftActor();
   let allocations = 0;
@@ -205,7 +205,7 @@ test("actual actor entry overrides forged source/name payloads and keeps the tar
     /readable agent/
   );
 });
-test("replacement proof binds actual current target/source/name/permissions and immutable grade while unrelated saved key order is tolerated", () => {
+test("replacement proof binds current target/source/name/permissions and immutable grade while unrelated saved key order is tolerated", () => {
   const t = target(),
     c = detectionObserverContext(request()),
     proof = detectionObserverPlan(
@@ -292,7 +292,7 @@ test("real RNG target source loss/addition, renaming and input-grade changes rej
   }
   hook = async () => {};
 });
-test("actual posting retains both normal and Ghost components, and stale replacement targets fail before rolling", async () => {
+test("posting retains both normal and Ghost components, and stale replacement targets fail before rolling", async () => {
   const t = target(),
     a = new SpycraftActor();
   posts = [];

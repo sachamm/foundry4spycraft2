@@ -42,7 +42,7 @@ const trip = tripDefenseSkillChecks("acrobatics", [])[0],
     ...patch
   }),
   saveInput = { resistingTakedown: true, takedownAttackConfirmed: true };
-test("earned Still Standing adds four to only the actual ordinary Trip response, stacks with Mastery and remains while vulnerable", () => {
+test("earned Still Standing adds four to only the ordinary Trip response, stacks with Mastery and remains while vulnerable", () => {
   for (const conditionContext of [{}, { vulnerable: true }, { baffled: true }, { incompetent: true }]) {
     const s = state(["Equilibrium Mastery", "Equilibrium Basics", "Faceless"]);
     s.conditionContext = conditionContext;
@@ -131,7 +131,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Fortitude adds eight once only to a confirmed attack-takedown save; plain/disabled/other saves remain ordinary", async () => {
+test("Fortitude adds eight once only to a confirmed attack-takedown save; plain/disabled/other saves remain ordinary", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -167,7 +167,7 @@ test("actual Fortitude adds eight once only to a confirmed attack-takedown save;
   assert.equal(zero.flags.spycraft2.rollData.total, 6);
   assert.equal(zero.flags.spycraft2.stillStandingSave.bonus, 0);
 });
-test("actual Trip source gain/loss during RNG rejects a stale response without changing ordinary proof compatibility", async () => {
+test("Trip source gain/loss during RNG rejects a stale response without changing ordinary proof compatibility", async () => {
   for (const gain of [false, true]) {
     const a = new SpycraftActor();
     if (gain) a.system.classOptionSelections = [];
@@ -180,7 +180,7 @@ test("actual Trip source gain/loss during RNG rejects a stale response without c
   }
   hook = async () => {};
 });
-test("actual Fortitude source gain/loss, current slot/level or purpose drift during RNG rejects without posting", async () => {
+test("Fortitude source gain/loss, current slot/level or purpose drift during RNG rejects without posting", async () => {
   for (const change of ["gain", "loss", "slot", "level", "purpose"]) {
     const a = new SpycraftActor(),
       request = { ...saveInput };
@@ -199,7 +199,7 @@ test("actual Fortitude source gain/loss, current slot/level or purpose drift dur
   }
   hook = async () => {};
 });
-test("replacement validates the actual save scope and current class selection before RNG", async () => {
+test("replacement validates the save scope and current class selection before RNG", async () => {
   const a = new SpycraftActor(),
     proof = stillStandingTakedownPlan(a.system, saveInput),
     scope = { checkKind: "save", checkId: "fort", stillStandingSave: proof };

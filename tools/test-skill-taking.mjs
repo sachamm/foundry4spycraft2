@@ -152,6 +152,31 @@ globalThis.Roll = class {
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 
+test("Climb dialog refuses missing gear before closing and accepts a corrected entry without rolling", async () => {
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs"),
+    old = systemDialog.input;
+  const actor = new SpycraftActor();
+  actor.system = {
+    size: "Medium",
+    skillTotals: {
+      athletics: { name: "Athletics", ranks: 2, cap: 25, threat: 20, totals: [{ ability: "con", total: 4 }] }
+    }
+  };
+  let checks = 0;
+  systemDialog.input = async options => {
+    assert.match(options.validate({ check: "climb", ability: "con", method: "roll" }), /gear|kit/i);
+    assert.equal(options.validate({ check: "climb", ability: "con", method: "roll", gearStatus: "available" }), null);
+    checks++;
+    return null;
+  };
+  try {
+    assert.equal(await actor.rollSkill("athletics"), null);
+    assert.equal(checks, 1);
+  } finally {
+    systemDialog.input = old;
+  }
+});
+
 test("document integration posts a capped fixed 20 with no natural die, threat, error or action-die permission", async () => {
   const [key, use] = Object.values(cfg.skills).flatMap(skill =>
     skill.checks
@@ -379,7 +404,7 @@ test("Well-Funded does not waive safety, Concentration, unsupported methods or c
   s.activeFeatNames = [];
   assert.match(resolveSkillCheck(s, "bureaucracy", { ...c, error: 5 }, opts).blockedReason, /error range/);
 });
-test("the actual Bribe fixed-result receipt records and freezes the Well-Funded permission; source loss during evaluation blocks posting", async () => {
+test("the Bribe fixed-result receipt records and freezes the Well-Funded permission; source loss during evaluation blocks posting", async () => {
   const a = new SpycraftActor();
   a.system = {
     activeFeatNames: ["Well-Funded"],

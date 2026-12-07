@@ -9,3 +9,5 @@ The artwork was created with the built-in OpenAI image generator. `assets/icons/
 Scene backgrounds and NPC portrait artwork are preserved. Foundry v14 Playlist and PlaylistSound documents have no image field, so the soundtrack documents are unchanged. No unsupported image properties are added to them.
 
 Run `npm run build` after changing assignments. Fresh compendium imports include the new icons; existing world items retain their current artwork. The icon gallery under `assets/icons/catalog.html` provides a compact visual index with the entries assigned to each icon.
+
+Each of the 18 compendium tiles also has its own original vector banner in `assets/banners/`, registered through Foundry's native `banner` manifest field. The 290 × 70 images use simple category symbols in the same cream, brass and teal palette. They contain no external artwork or text. `node tools/build-compendium-banners.mjs` reproduces them from the original paths.

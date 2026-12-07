@@ -104,7 +104,7 @@ globalThis.game = {
 };
 globalThis.foundry = {
   utils: { randomID: () => String(++serial), escapeHTML: String },
-  applications: { api: { DialogV2: { input: async () => null } } }
+  applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
@@ -203,7 +203,7 @@ async function fixture() {
   assert.equal(m.flags.spycraft2.errorConfirmed, true);
   return { a, b, m };
 }
-test("actual critical activation consumes exactly one payer session use and waives a one-die cost with an empty pool", async () => {
+test("critical activation consumes exactly one payer session use and waives a one-die cost with an empty pool", async () => {
   const { a, b, m } = await fixture();
   await a.activateCritical(m, options(b));
   const c = m.flags.spycraft2;
@@ -218,7 +218,7 @@ test("actual critical activation consumes exactly one payer session use and waiv
   assert.equal(a.system.actionDice.value, 0);
   assert.equal(b.system.actionDice.value, 0);
 });
-test("actual paid activation discounts only the payer cost and leaves the original table cost and target dice unchanged", async () => {
+test("paid activation discounts only the payer cost and leaves the original table cost and target dice unchanged", async () => {
   const { a, b, m } = await fixture();
   b.system.actionDice.value = 3;
   await a.activateCritical(m, { ...options(b), baseCost: 2 });
@@ -316,7 +316,7 @@ test("source, session, Chance allowance and target cost drift while reserving Ji
     assert.equal(b.system.resourceUses.jinx, undefined);
   }
 });
-test("a failed fee refund retains Jinx in the same multipart GC review and actual cancellation review restores both fee and unused allowance", async () => {
+test("a failed fee refund retains Jinx in the same multipart GC review and cancellation review restores both fee and unused allowance", async () => {
   const { a, b, m } = await fixture();
   b.system.conditionContext = { shakenGrade: 2 };
   b.system.actionDice.value = 1;
@@ -364,7 +364,7 @@ test("Jinx accepts a declared split payer payment and freezes its source proof i
   changed.criticalActivation.jinx.costBefore = 9;
   assert.equal(rollEvidenceMatches(evidence, changed), false);
 });
-test("the actual critical dialog exposes an explicit payer-owned Jinx choice and cancellation spends nothing", async () => {
+test("the critical dialog exposes an explicit payer-owned Jinx choice and cancellation spends nothing", async () => {
   const { a, b, m } = await fixture();
   let content;
   const input = foundry.applications.api.DialogV2.input;

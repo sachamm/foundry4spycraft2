@@ -181,7 +181,7 @@ function receipt(uuid, c) {
   };
   return m;
 }
-test("actual settlement serializes competing hits, persists idempotent application, and cannot change a previously recorded weakness", async () => {
+test("settlement serializes competing hits, persists idempotent application, and cannot change a previously recorded weakness", async () => {
   const source = actor("Actor.attacker"),
     target = actor("Actor.target");
   globalThis.fromUuid = async () => target;

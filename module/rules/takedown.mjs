@@ -43,7 +43,7 @@ export function takedownRollRoot(m, kind) {
 export function takedownDC({ preDRDamage, netDamage, woundsLost, confirmed, targetConfirmed } = {}) {
   if (confirmed !== true || targetConfirmed !== true || typeof woundsLost !== "boolean")
     throw Error(
-      loc`The GC must confirm this actual character, applied damage before/after DR and whether the attack lost any wounds.`
+      loc`The GC must confirm this character, applied damage before/after DR and whether the attack lost any wounds.`
     );
   if (
     !Number.isSafeInteger(preDRDamage) ||
@@ -109,7 +109,7 @@ export function takedownSource(
     a.attackContext?.characterTarget?.characterType === "object"
   )
     throw Error(
-      loc`Choose the actual finished successful takedown attack and its finished positive damage result with the same weapon.`
+      loc`Choose the finished successful takedown attack and its finished positive damage result with the same weapon.`
     );
   const target =
       a.attackContext?.targetActorUuid ||
@@ -124,7 +124,7 @@ export function takedownSource(
     (linked?.targetUuid && linked.targetUuid !== actor.uuid && linked.targetUuid !== "manual:" + actor.name) ||
     (linked?.attackUuid && linked.attackUuid !== attack.uuid)
   )
-    throw Error(loc`Use the actual recorded takedown target and damage from this exact attack.`);
+    throw Error(loc`Use the recorded takedown target and damage from this exact attack.`);
   const named =
     a.attackContext?.characterTarget?.source === "gcManual"
       ? a.attackContext.characterTarget.name
@@ -132,7 +132,7 @@ export function takedownSource(
         a.attackContext?.bullseye?.manualTargetName ??
         a.attackContext?.meleeTrick?.manualTargetName);
   if (!target && named && named !== actor.name)
-    throw Error(loc`The recorded unrecorded target name must match this actual character.`);
+    throw Error(loc`The recorded unrecorded target name must match this character.`);
   return {
     version: 1,
     targetUuid: actor.uuid,

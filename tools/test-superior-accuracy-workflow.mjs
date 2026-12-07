@@ -40,7 +40,7 @@ const system = (trained = true) => ({
   }),
   attack = (s = system(), w = weapon(), opts = {}) =>
     weaponAttack(s, w, cfg, "agent", { attackAction: "standard", braced: true, stableSurface: true, ...opts });
-test("live threat math uses SPA only with actual training and valid Aim, retains error/damage/range and adds an explicit note", () => {
+test("live threat math uses SPA only with training and valid Aim, retains error/damage/range and adds an explicit note", () => {
   for (const trained of [false, true])
     for (const aimed of [false, true])
       for (const qualities of ["", "SPA"]) {
@@ -63,12 +63,12 @@ test("SPA stacks once with the existing Sharpshooter threat benefit, respects th
   assert.equal(attack(s, { ...weapon(), threat: 0 }, { aimed: true }).threat, 0);
 });
 function sourceActor(w = weapon(), s = system()) {
-  const item = { id: w.id, name: "Actual weapon", type: "weapon", system: w },
+  const item = { id: w.id, name: "Weapon", type: "weapon", system: w },
     items = [item];
   items.get = id => items.find(i => i.id === id);
   return { type: "agent", system: s, items };
 }
-test("actual source validation binds the owned Item and derives launcher-mode proficiency rather than trusting a training flag", () => {
+test("source validation binds the owned Item and derives launcher-mode proficiency rather than trusting a training flag", () => {
   const a = sourceActor(),
     p = attack(a.system, a.items[0].system, { aimed: true }).superiorAccuracy,
     c = { checkKind: "attack", weaponProficiency: "handgun", attackContext: { aimed: true, braced: true } };
@@ -141,7 +141,7 @@ function actor(trained = true, qualities = "SPA") {
     {
       id: "gun",
       uuid: "Actor.superiorAccuracy.Item.gun",
-      name: "Actual owned gun",
+      name: "Owned gun",
       type: "weapon",
       system: weapon(qualities)
     }
@@ -151,7 +151,7 @@ function actor(trained = true, qualities = "SPA") {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual Actor stores current weapon identity, training, Aim and the adjusted threat while ignoring fabricated source payloads", async () => {
+test("Actor stores current weapon identity, training, Aim and the adjusted threat while ignoring fabricated source payloads", async () => {
   const a = actor();
   posts = [];
   hook = async () => {};
@@ -169,7 +169,7 @@ test("actual Actor stores current weapon identity, training, Aim and the adjuste
   assert.equal(m.flags.spycraft2.attackContext.superiorAccuracy.trained, true);
   assert.equal(m.flags.spycraft2.attackContext.superiorAccuracy.aimed, true);
 });
-test("actual RNG quality/proficiency gains/losses, source proficiency/category and owned-weapon removal reject without posting", async () => {
+test("RNG quality/proficiency gains/losses, source proficiency/category and owned-weapon removal reject without posting", async () => {
   for (const change of [
     "qualityGain",
     "qualityLoss",

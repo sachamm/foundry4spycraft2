@@ -1,3 +1,5 @@
+import { deletionEntry } from "./record-patch.mjs";
+import { classFeatureLevels } from "./class-features.mjs";
 import { classAbilityUseSpecs } from "./class-ability-uses.mjs";
 import { jinxUseSpec } from "./jinx.mjs";
 import { markSource } from "./mark.mjs";
@@ -40,6 +42,7 @@ import { hasMasterThief, manualAdjustmentSource } from "./class-checks.mjs";
 import { hasImprovisation } from "./class-gear.mjs";
 import { resolveFeatChoices } from "./feats.mjs";
 import { loc } from "../i18n.mjs";
+import { manualUseSpecs } from "./manual-uses.mjs";
 const norm = value =>
   String(value ?? "")
     .trim()
@@ -49,7 +52,7 @@ const key = value => encodeURIComponent(value).replaceAll(".", "%2E");
 export function skillFeatRules(system, items, cfg) {
   const active = new Set(items.filter(i => i.type === "feat" && system.featStatus?.[i.id]?.ok).map(i => i.id));
   const virtuoso = items.find(
-    i => i.type === "class" && i.system.identifier === "virtuoso" && system.classLevels?.virtuoso
+    i => i.type === "class" && i.system.identifier === "virtuoso" && classFeatureLevels(system)?.virtuoso
   );
   const rules = [];
   for (const feat of items.filter(i => active.has(i.id))) {
@@ -81,7 +84,7 @@ export function appliesToSkill(rule, skill, focus = "") {
 }
 /** Only reviewed limits are registered here; descriptive actions still require their stated circumstances. */
 export function limitedUseAbilities(system, items, cfg) {
-  const out = [...hintSources(system, items), ...requestSources(system, items)],
+  const out = [...hintSources(system, items), ...requestSources(system, items), ...manualUseSpecs(system, items)],
     add = entry => out.push({ cost: 0, period: "session", ...entry });
   for (const t of Object.values(system.analysisTasks ?? {})) {
     try {
@@ -178,7 +181,7 @@ export function limitedUseAbilities(system, items, cfg) {
     add({
       id: "surgeOfSpeed",
       name: loc`Surge of Speed (free non-attack half action)`,
-      limit: system.actionDice?.max ?? 0,
+      limit: (system.actionDice?.max ?? 0) + (classFeatureLevels(system)?.tactician ?? 0),
       workflow: "featFreeAction",
       hidden: true
     });
@@ -334,7 +337,7 @@ export function limitedUseAbilities(system, items, cfg) {
       id: "dartingFinalAttack",
       name: loc`Darting Weapon final attacks (recorded declaration)`,
       period: "darting declaration",
-      limit: darting.extraAttacks,
+      limit: darting.suspended ? 0 : darting.extraAttacks,
       workflow: "dartingFinalAttack",
       hidden: true,
       requiresEpochReceipt: true,
@@ -346,7 +349,7 @@ export function limitedUseAbilities(system, items, cfg) {
       id: "twoWeaponFinalAttack",
       name: loc`Two-weapon final attacks (recorded declaration)`,
       period: "two-weapon declaration",
-      limit: twoWeapon.extraAttacks,
+      limit: twoWeapon.allowedAttacks,
       workflow: "twoWeaponFinalAttack",
       hidden: true,
       requiresEpochReceipt: true,
@@ -387,7 +390,7 @@ export function limitedUseAbilities(system, items, cfg) {
       hidden: true
     });
   }
-  if ((system.classLevels?.schemer ?? 0) >= 8)
+  if ((classFeatureLevels(system)?.schemer ?? 0) >= 8)
     add({
       id: "masterPlan",
       name: loc`Master Plan (free action; scene bonus d4s)`,
@@ -395,12 +398,12 @@ export function limitedUseAbilities(system, items, cfg) {
       limit: 1,
       workflow: "masterPlan"
     });
-  if ((system.classLevels?.schemer ?? 0) >= 2)
+  if ((classFeatureLevels(system)?.schemer ?? 0) >= 2)
     add({
       id: "cunningPlan",
       name: loc`Cunning Plan (free action, reduce error range)`,
       period: "scene",
-      limit: system.classLevels.schemer >= 7 ? 2 : 1,
+      limit: classFeatureLevels(system).schemer >= 7 ? 2 : 1,
       workflow: "cunningPlan"
     });
   const genius = everydayGeniusSource(system);
@@ -449,22 +452,22 @@ export function limitedUseAbilities(system, items, cfg) {
       limit: anyTime.limit,
       workflow: "selfTerrainFeat"
     });
-  if ((system.classLevels?.schemer ?? 0) >= 3)
+  if ((classFeatureLevels(system)?.schemer ?? 0) >= 3)
     add({
       id: "renaissanceMan",
       name: loc`Renaissance Man (temporary Basic Skill feat; free action)`,
       period: "mission",
-      limit: system.classLevels.schemer >= 7 ? 2 : 1,
+      limit: classFeatureLevels(system).schemer >= 7 ? 2 : 1,
       workflow: "selfTemporaryFeat"
     });
-  if ((system.classLevels?.schemer ?? 0) >= 4)
+  if ((classFeatureLevels(system)?.schemer ?? 0) >= 4)
     add({
       id: "allAccordingToPlan",
       name: loc`All According to Plan (substitute INT)`,
       limit: system.actionDice?.max ?? 0,
       workflow: "attributeSubstitution"
     });
-  if ((system.classLevels?.sniper ?? 0) >= 10)
+  if ((classFeatureLevels(system)?.sniper ?? 0) >= 10)
     add({
       id: "millionDollarSkill",
       name: loc`Million Dollar Skill (vulnerable opponent; eligible weapon)`,
@@ -484,7 +487,7 @@ export function limitedUseAbilities(system, items, cfg) {
   const adjustment = manualAdjustmentSource(system);
   if (adjustment) out.push(adjustment);
   out.push(...classAbilityUseSpecs(system));
-  if ((system.classLevels?.stuntman ?? 0) >= 8)
+  if ((classFeatureLevels(system)?.stuntman ?? 0) >= 8)
     add({
       id: "iKnowWhatDoing",
       name: loc`…I Know What I’m Doing. (STR/DEX skill, DC > Career Level +20)`,
@@ -507,7 +510,7 @@ export function limitedUseAbilities(system, items, cfg) {
       limit: system.actionDice?.max ?? 0,
       workflow: "improvisation"
     });
-  if ((system.classLevels?.virtuoso ?? 0) >= 10)
+  if ((classFeatureLevels(system)?.virtuoso ?? 0) >= 10)
     add({
       id: "breakthrough",
       name: loc`Breakthrough (INT/WIS skill or Knowledge)`,
@@ -515,14 +518,14 @@ export function limitedUseAbilities(system, items, cfg) {
       limit: 1,
       workflow: "breakthrough"
     });
-  if ((system.classLevels?.scientist ?? 0) >= 14)
+  if ((classFeatureLevels(system)?.scientist ?? 0) >= 14)
     add({
       id: "tenSecondSolution",
       name: loc`10-Second Solution (standalone INT skill or Knowledge)`,
       limit: 1,
       workflow: "tenSecondSolution"
     });
-  if ((system.classLevels?.soldier ?? 0) >= 14)
+  if ((classFeatureLevels(system)?.soldier ?? 0) >= 14)
     add({ id: "oneInAMillion", name: loc`One in a Million`, limit: 1, workflow: "oneInAMillion" });
   out.push(...brightIdeaSources(system));
   if (system.coreClassIds?.includes("virtuoso")) {
@@ -574,7 +577,7 @@ export function limitedUseAbilities(system, items, cfg) {
         workflow: "intelTemporaryFeat"
       });
   }
-  if ((system.classLevels?.stuntman ?? 0) >= 7)
+  if ((classFeatureLevels(system)?.stuntman ?? 0) >= 7)
     add({ id: "noFear", name: loc`No Fear II (temporary stress resistance)`, limit: 1, workflow: "noFear" });
   if (system.legacyAbilities?.fortunesOfWar?.grade > 0)
     add({
@@ -611,7 +614,7 @@ export function limitedUseAbilities(system, items, cfg) {
     hidden: true
   });
   add(finalAttackRoundSpec(system));
-  return out;
+  return out.map(spec => ({ ...spec, manualReviewable: true }));
 }
 export function resourceStatus(spec, uses = {}, periods = {}) {
   const epoch = String(periods[spec.period] ?? "initial"),
@@ -620,15 +623,30 @@ export function resourceStatus(spec, uses = {}, periods = {}) {
   const unknownEpoch =
     hasRecord &&
     (typeof stored !== "object" || Array.isArray(stored) || typeof stored.epoch !== "string" || !stored.epoch);
-  const current = !unknownEpoch && stored?.epoch === epoch;
-  const invalidCount = current && (!Number.isSafeInteger(stored.used) || stored.used < 0);
+  const history = spec.period === "day" ? (stored?.history ?? []) : [];
+  const invalidHistory =
+    !Array.isArray(history) ||
+    history.some(
+      row => !row || typeof row.epoch !== "string" || !row.epoch || !Number.isSafeInteger(row.used) || row.used < 0
+    ) ||
+    new Set(history.map(row => row?.epoch)).size !== history.length;
+  const record =
+    !unknownEpoch && stored?.epoch === epoch
+      ? stored
+      : !invalidHistory
+        ? history.find(row => row.epoch === epoch)
+        : null;
+  const current = !!record;
+  const invalidCount = current && (!Number.isSafeInteger(record.used) || record.used < 0);
   const counterReview =
+    (spec.period === "day" && !periods.day) ||
     (spec.requiresEpochReceipt === true && !current) ||
     unknownEpoch ||
+    invalidHistory ||
     invalidCount ||
     !Number.isSafeInteger(spec.limit) ||
     spec.limit < 0;
-  const used = current && !invalidCount ? stored.used : 0;
+  const used = current && !invalidCount ? record.used : 0;
   return {
     ...spec,
     epoch,
@@ -637,8 +655,25 @@ export function resourceStatus(spec, uses = {}, periods = {}) {
     ...(counterReview ? { counterReview: true } : {})
   };
 }
+function useRecord(spec, previous, status, used) {
+  const record = { epoch: status.epoch, used };
+  if (spec.period === "day") {
+    const history = new Map(
+      (Array.isArray(previous?.history) ? previous.history : [])
+        .filter(row => row && typeof row.epoch === "string" && Number.isSafeInteger(row.used) && row.used >= 0)
+        .map(row => [row.epoch, row])
+    );
+    if (typeof previous?.epoch === "string" && Number.isSafeInteger(previous.used) && previous.used >= 0)
+      history.set(previous.epoch, { epoch: previous.epoch, used: previous.used });
+    history.delete(status.epoch);
+    if (history.size) record.history = [...history.values()];
+  }
+  return record;
+}
 export function resourceUsePlan(spec, uses, periods, actionDice = 0) {
   if (!spec) return { blocked: true, reason: loc`This ability is not currently available.` };
+  if (spec.manualScope && !spec.scopeKey)
+    return { blocked: true, reason: loc`Choose the target, task or conflict for this use.` };
   const status = resourceStatus(spec, uses, periods);
   if (status.counterReview)
     return { blocked: true, reason: loc`${spec.name}: review its saved use count or limit before spending.` };
@@ -646,7 +681,7 @@ export function resourceUsePlan(spec, uses, periods, actionDice = 0) {
     return { blocked: true, reason: loc`Review the ability cost and current action-die balance before spending.` };
   if (!status.remaining) return { blocked: true, reason: loc`${spec.name}: no uses remain this ${spec.period}.` };
   if (actionDice < spec.cost) return { blocked: true, reason: loc`${spec.name} requires ${spec.cost} action die.` };
-  return { blocked: false, status, record: { epoch: status.epoch, used: status.used + 1 } };
+  return { blocked: false, status, record: useRecord(spec, uses?.[spec.id], status, status.used + 1) };
 }
 export function rerollEligibility(spec, check, { failed = false, criticalFailure = false, forced = false } = {}) {
   if (forced && check?.noForcedReroll) return false;
@@ -659,6 +694,7 @@ export function rerollEligibility(spec, check, { failed = false, criticalFailure
     check.naturalDie == null ||
     check.checkKind === "damage" ||
     check.resolved ||
+    check.npcDefensePending ||
     check.superseded
   )
     return false;
@@ -682,11 +718,13 @@ export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = 
   if (!spec || !Number.isSafeInteger(spec.limit) || spec.limit < 0)
     throw new Error(loc`Correct this ability’s source/limit before reviewing its use count.`);
   const status = resourceStatus(spec, uses, periods);
+  if (spec.manualScope && !spec.scopeKey && spec.scopeLimit === undefined)
+    throw Error(loc`Choose a saved target or task counter before correcting its count.`);
   if (!status.counterReview && !spec.manualReviewable) throw new Error(loc`This saved counter no longer needs review.`);
   if (!confirmed || !Number.isSafeInteger(used) || used < 0 || !String(reason).trim())
     throw new Error(loc`Enter the GC-confirmed current-period use count and a reason.`);
   return {
-    record: { epoch: status.epoch, used },
+    record: useRecord(spec, uses?.[spec.id], status, used),
     previous: structuredClone(uses?.[spec.id]),
     reason: String(reason).trim(),
     period: spec.period
@@ -695,10 +733,11 @@ export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = 
 
 /** Foundry merges ObjectField children: remove keys introduced by the correction when restoring missing history. */
 export function resourceCounterRestorePatch(id, previous) {
-  if (previous === undefined) return { [`system.resourceUses.-=${id}`]: null };
+  if (previous === undefined) return { ...Object.fromEntries([deletionEntry(`system.resourceUses.${id}`)]) };
   const patch = { [`system.resourceUses.${id}`]: previous };
   if (previous && typeof previous === "object" && !Array.isArray(previous))
-    for (const key of ["epoch", "used"])
-      if (previous[key] === undefined) patch[`system.resourceUses.${id}.-=${key}`] = null;
+    for (const key of ["epoch", "used", "history"])
+      if (previous[key] === undefined)
+        Object.assign(patch, Object.fromEntries([deletionEntry(`system.resourceUses.${id}.${key}`)]));
   return patch;
 }

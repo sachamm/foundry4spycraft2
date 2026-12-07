@@ -52,7 +52,7 @@ test("normal on-foot Bull Rush attack is a distinct full-action STR/Armor check 
     false
   );
 });
-test("counted direct distance is capped at actual Speed, not Run/Combat Mobility; inability to Run does not ban this action", () => {
+test("counted direct distance is capped at Speed, not Run/Combat Mobility; inability to Run does not ban this action", () => {
   for (const speed of [5, 15, 30, 31, 60]) {
     const s = { ...sys(), speed, canRun: false, activeFeatNames: ["Combat Mobility", "Run"] },
       r = p(s, { bullRushAttackDistanceFeet: speed });
@@ -100,7 +100,7 @@ test("current own Count, explicit full action/contact and other-opponent adjacen
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const c of skill.checks) assert.equal(plan(sys(), key, c, input()).evidence, null, key + "/" + c.id);
 });
-test("prepared Bull Rush posture, actual incapacities/Speed and immobility cannot be replaced by caller declarations", () => {
+test("prepared Bull Rush posture, incapacities/Speed and immobility cannot be replaced by caller declarations", () => {
   for (const patch of [
     { postureMovement: { bullRush: false } },
     { incapacitatedForMovement: true },
@@ -120,7 +120,7 @@ test("prepared Bull Rush posture, actual incapacities/Speed and immobility canno
   s.speed = 15;
   assert.equal(p(s, { bullRushAttackDistanceFeet: 15 }).blockedReason, "");
 });
-test("exact proof binds Size/Speed, route and current Count, supports native order and actual attribute substitution without mutation", () => {
+test("exact proof binds Size/Speed, route and current Count, supports native order and attribute substitution without mutation", () => {
   const s = sys(),
     i = input({ bullRushAttackSizeDifference: 1 }),
     before = structuredClone({ s, i }),

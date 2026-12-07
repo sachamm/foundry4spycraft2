@@ -1,12 +1,18 @@
+import { characterName } from "../../rules/token-numbers.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 /**
  * Combat tracker support for Spycraft's order of combat (pp.323–324):
  * flat-footed at the start, tie-breaking by Initiative bonus, fluid initiative at the end of each
  * round, Delay / Press / Ready, group initiative for NPCs and surprise rounds.
  */
+import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
+import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
+import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
+import { getMission, teamActors } from "./state.mjs";
 import {
   FLUID_EVENTS,
   fluidModifier,
@@ -19,6 +25,7 @@ import {
   surpriseRound
 } from "../../rules/gc/fluid-initiative.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { GC_DATA } from "../../rules/gc-tables.mjs";
 import {
   ENCOUNTER_DISTANCES,
   ENCOUNTER_LABELS,
@@ -32,13 +39,33 @@ import {
   senseLimit,
   surfaceMove
 } from "../../rules/gc/combat-reference.mjs";
-import { loc, locKey } from "../../i18n.mjs";
-import { HALF_ACTIONS_PER_TURN, actionBudget, resetActions, spendAction } from "../../rules/action-budget.mjs";
+import { queueInitiative } from "../../services/combat-queue.mjs";
+import { countNoun, loc, locKey } from "../../i18n.mjs";
+import { aimAfterActionRefund } from "../../rules/combat-actions.mjs";
+import {
+  ACTION_COST,
+  HALF_ACTIONS_PER_TURN,
+  actionBudget,
+  resetActions,
+  setActionsUsed,
+  spendAction
+} from "../../rules/action-budget.mjs";
+import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
+export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
+import { markAntagonistsFaced } from "./mission.mjs";
+import { queueResources } from "../../services/transactions.mjs";
+import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
+import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
+import { isLeadGM } from "../../writers.mjs";
+import { tokenNumber, combatantName } from "../token-labels.mjs";
+import { actorConditionContext, actorUnableToAct } from "../../rules/condition-context.mjs";
+import "../../rolls/initiative-reminder.mjs";
 
-const ask = (title, content) => formDialog({ title, fields: [raw(content)] });
+const ask = (title, content, ok, validate = null, dialog = undefined) =>
+  formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
 const options = (rows, selected) =>
   rows
     .map(
@@ -55,7 +82,6 @@ const fluidForRound = (combatant, round) => {
   return saved.round === round ? saved : { round, modifiers: [], delayed: 0, pressed: false };
 };
 const bonusOf = combatant => combatant.actor?.system?.initiative?.total ?? 0;
-const isLeadGM = () => game.users?.activeGM?.id === game.user.id;
 const say = (content, { whisper = false } = {}) =>
   ChatMessage.create({
     speaker: { alias: loc`Game Control` },
@@ -66,9 +92,9 @@ const say = (content, { whisper = false } = {}) =>
 async function condition(actor, id, label) {
   if (!actor) return;
   try {
-    await setConditionStatus(actor, id, true, { label });
+    await setConditionStatus(actor, id, true, { label, quiet: true });
   } catch (error) {
-    console.warn(loc`Field Agent's Handbook | ${label} not applied to ${actor.name}`, error);
+    console.warn(loc`Field Agent's Handbook | ${label} not applied to ${characterName(actor)}`, error);
   }
 }
 
@@ -89,10 +115,18 @@ export async function confirmInitiativeBeforeStart(combat) {
   const names = missing.map(c => esc(c.name)).join(", ");
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
-    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins sorts in above the current turn and misses the first round.`}</p>`,
+    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
     rejectClose: false,
     buttons: [
-      ...(npcs.length ? [{ action: "roll", label: loc`Roll for NPCs and remind players`, default: true }] : []),
+      ...(npcs.length
+        ? [
+            {
+              action: "roll",
+              label: npcs.length === 1 ? loc`Roll 1 NPC` : loc`Roll ${npcs.length} NPCs`,
+              default: true
+            }
+          ]
+        : []),
       { action: "remind", label: loc`Remind players`, default: !npcs.length },
       { action: "begin", label: loc`Begin anyway` }
     ]
@@ -102,41 +136,240 @@ export async function confirmInitiativeBeforeStart(combat) {
   if (choice === "roll" && npcs.length) await combat.rollInitiative(npcs.map(c => c.id));
   missing = unrolledCombatants(combat).filter(c => c.hasPlayerOwner);
   if (missing.length) {
-    const owners = [...new Set(missing.flatMap(c => c.players?.map(user => user.id) ?? []))];
-    await ChatMessage.create({
-      content: `<p>${loc`Roll Initiative before the fight begins: ${missing.map(c => esc(c.name)).join(", ")}.`}</p>`,
-      whisper: owners
-    });
+    for (const entry of missing) {
+      const owners = entry.players?.map(user => user.id) ?? [];
+      if (!owners.length) continue;
+      await ChatMessage.create({
+        content: `<p>${loc`Roll Initiative before the fight begins: ${esc(entry.name)}.`}</p>`,
+        whisper: owners,
+        ...(entry.actor?.uuid
+          ? {
+              flags: {
+                spycraft2: {
+                  actorUuid: entry.actor.uuid,
+                  checkKind: "note",
+                  initiativeReminder: { combatUuid: combat.uuid, combatantId: entry.id }
+                }
+              }
+            }
+          : {})
+      });
+    }
     ui.notifications.info(loc`Players reminded. Begin combat again once everyone has rolled.`);
     return false;
   }
   return true;
 }
 
-export function fluidCombatClass(Base) {
+/** The Count a combatant acts on this round: the joint action's while one covers the round, else their own. */
+export function jointCount(combatant, round) {
+  const joint = combatant?.flags?.spycraft2?.jointAction;
+  return joint && joint.round === round && Number.isFinite(joint.count) ? joint.count : combatant?.initiative;
+}
+
+/**
+ * A Joint Action's limits (p.358): the leader may include Charisma modifier + 1 teammates or allies, 1 at least, and
+ * the Tactics DC is 10 for each one included.
+ */
+export function jointActionPlan(charismaMod, included) {
+  const limit = Math.max(1, (Number(charismaMod) || 0) + 1);
+  return { limit, dc: 10 * included, over: included > limit, none: included < 1 };
+}
+
+/**
+ * Where the turn stands once a joint action ends and its members go back to their own Counts. The acting combatant
+ * keeps the turn unless it was one of the members, whose turns are used up: then it passes to the first combatant
+ * in the new order who had not acted yet. `handed` says the turn passed on.
+ */
+export function turnAfterJointEnd({ order, turn }, newOrder, endedIds) {
+  const acting = order[turn],
+    waiting = order.slice(turn + 1).filter(id => !endedIds.includes(id));
+  const next = endedIds.includes(acting) ? newOrder.findIndex(id => waiting.includes(id)) : -1;
+  return next >= 0 ? { index: next, handed: true } : { index: newOrder.indexOf(acting), handed: false };
+}
+
+/**
+ * Joint Action (p.358): after the leader's Tactics check succeeds, the leader and those included act on the leader's
+ * Count during the next round, in any order, then go back to their own Counts. The same dialog ends one early, for
+ * when a check or attack made as part of it fails.
+ */
+export async function jointActionDialog() {
+  if (!game.user?.isGM) return refuse(loc`The GC records a Joint Action.`);
+  const combat = game.combat;
+  if (!combat?.started) return refuse(loc`Start the combat first.`);
+  const labels = combatantLabels(combat),
+    rolled = (combat.turns ?? [...combat.combatants]).filter(c => c.isOwner && Number.isFinite(c.initiative)),
+    running = rolled.filter(c => (c.flags?.spycraft2?.jointAction?.round ?? -1) >= combat.round);
+  if (rolled.length < 2)
+    return refuse(loc`A Joint Action needs a leader and at least one other combatant with a Count.`);
+  const name = c => labels.get(c.id) ?? c.name;
+  const input = await ask(
+    loc`Joint Action`,
+    `<p>${loc`The leader makes a Tactics check as a full action: DC 10 for each teammate or ally included, at most Charisma modifier + 1 of them. With success, all of them act on the leader's Count next round (p.358).`}</p>
+    <label>${loc`Leader`} <select name="leader">${options(
+      rolled.map(c => [c.id, `${name(c)}: ${c.initiative}`]),
+      combat.combatant?.id
+    )}</select></label>
+    <fieldset><legend>${loc`Included`}</legend>${rolled
+      .map(c => `<label><input type="checkbox" name="in-${esc(c.id)}" /> ${esc(name(c))}</label>`)
+      .join("")}</fieldset>
+    <label><input type="checkbox" name="passed" /> ${loc`The Tactics check succeeded`}</label>
+    ${running.length ? `<label><input type="checkbox" name="end" /> ${loc`End the joint action the combatant chosen above is in: a check or attack in it failed`}</label>` : ""}`,
+    loc`Record the Joint Action`,
+    values => {
+      if (values.end) return "";
+      const leader = combat.combatants.get(values.leader),
+        included = rolled.filter(c => c.id !== values.leader && values[`in-${c.id}`]),
+        plan = jointActionPlan(leader?.actor?.system?.abilities?.cha?.mod, included.length);
+      if (plan.none) return loc`Tick at least one teammate or ally to include.`;
+      const busy = [leader, ...included].filter(c => running.includes(c));
+      if (busy.length)
+        return loc`${busy.map(name).join(", ")}: already in a joint action. End that one first, or wait until its round is over.`;
+      if (plan.over) return loc`${name(leader)} may include ${plan.limit} at most (Charisma modifier + 1).`;
+      if (!values.passed) return loc`Tick the box once the Tactics check, DC ${plan.dc}, has succeeded.`;
+      return "";
+    }
+  );
+  if (!input) return null;
+  if (input.end) {
+    // Only the joint action the chosen leader leads, or belongs to: another group's stays.
+    const chosen = combat.combatants.get(input.leader)?.flags?.spycraft2?.jointAction,
+      ending = running.filter(c => {
+        const joint = c.flags.spycraft2.jointAction;
+        return chosen && joint.leader === chosen.leader && joint.round === chosen.round;
+      });
+    if (!ending.length) return refuse(loc`Choose a leader or member of the joint action to end.`);
+    // Ended in its own round, the actions its members still had are lost (p.358); ended before, nothing is.
+    const underWay = chosen.round === combat.round,
+      before = { order: (combat.turns ?? []).map(c => c.id), turn: combat.turn ?? 0 };
+    for (const c of ending)
+      await c.update({
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.jointAction")]),
+        ...(underWay
+          ? {
+              "flags.spycraft2.actions": setActionsUsed(
+                actionsOf(c),
+                HALF_ACTIONS_PER_TURN + extraHalfActions(c),
+                loc`Joint Action ended`
+              )
+            }
+          : {})
+      });
+    await combat.setupTurns?.();
+    // The members go back to their own Counts, so the order changes under the turn: point it at who acts now.
+    const turn = turnAfterJointEnd(
+      before,
+      (combat.turns ?? []).map(c => c.id),
+      underWay ? ending.map(c => c.id) : []
+    );
+    if (turn.index >= 0 && turn.index !== combat.turn) await combat.update({ turn: turn.index }, KEEP_TURN);
+    actingIn.set(combat.id, combat.combatant?.id ?? null);
+    if (turn.handed) await turnStart(combat, combat.combatant);
+    await say(
+      underWay
+        ? loc`The joint action ends: the actions still to come in it are lost, and its members' turns are marked used (p.358).`
+        : loc`The joint action planned for next round is called off.`
+    );
+    return { ended: ending.length };
+  }
+  const leader = combat.combatants.get(input.leader),
+    members = [leader, ...rolled.filter(c => c.id !== input.leader && input[`in-${c.id}`])],
+    joint = { round: combat.round + 1, count: leader.initiative, leader: leader.id };
+  for (const c of members) await c.update({ "flags.spycraft2.jointAction": joint });
+  await say(
+    loc`Joint Action: next round ${esc(members.map(name).join(", "))} act on Count <b>${joint.count}</b>, in any order. If a check or attack in it fails, it ends and the actions still to come are lost (p.358).`
+  );
+  return joint;
+}
+
+export function fluidCombatClass(Base, { canAdvance = () => true } = {}) {
+  const advancing = new WeakSet();
   return class extends Base {
+    async nextTurn({ spycraft2Checked = false } = {}) {
+      if (advancing.has(this)) return this;
+      if (!spycraft2Checked && !canAdvance(this, { ownTurn: !game.user?.isGM })) return this;
+      advancing.add(this);
+      try {
+        let result = await super.nextTurn();
+        for (
+          let skipped = 0;
+          skipped < (this.turns?.length ?? 0) && this.combatant?.flags?.spycraft2?.readiedTurnSpentRound === this.round;
+          skipped++
+        )
+          result = await super.nextTurn();
+        return result;
+      } finally {
+        advancing.delete(this);
+      }
+    }
+
     async startCombat() {
       if (!(await confirmInitiativeBeforeStart(this))) return this;
       return super.startCombat();
     }
 
     _sortCombatants(a, b) {
+      // A joint action puts its members on the leader's Count for one round; each keeps their own Count (p.358).
+      const round = a.parent?.round ?? b.parent?.round;
       return compareCombatants(
-        { id: a.id, count: a.initiative, bonus: bonusOf(a), tiebreak: a.flags?.spycraft2?.tiebreak },
-        { id: b.id, count: b.initiative, bonus: bonusOf(b), tiebreak: b.flags?.spycraft2?.tiebreak }
+        { id: a.id, count: jointCount(a, round), bonus: bonusOf(a), tiebreak: a.flags?.spycraft2?.tiebreak },
+        { id: b.id, count: jointCount(b, round), bonus: bonusOf(b), tiebreak: b.flags?.spycraft2?.tiebreak }
       );
     }
   };
 }
 
+/**
+ * What recordFluidEvent would refuse for these values, worked out without writing anything, so the dialog can say it
+ * and stay open with the choices kept. "" when the event can be recorded.
+ */
+export function fluidEventRefusal(combatant, id, input = {}) {
+  if (!combatant) return loc`Choose a combatant.`;
+  if (!combatant.isOwner) return loc`You do not control that combatant.`;
+  const count = combatant.initiative;
+  if (!Number.isFinite(count)) return loc`${combatantName(combatant)} has not rolled Initiative yet: roll it first.`;
+  const state = fluidForRound(combatant, combatant.parent?.round);
+  try {
+    if (["delay", "ready"].includes(id) && actionUnavailable(combatant)) return actionUnavailable(combatant);
+    if (id === "delay")
+      delay(count, Number(input.times) || 1, { initiativeBonus: bonusOf(combatant), usedThisRound: state.delayed });
+    else if (id === "press") press(count, { pressedThisRound: state.pressed });
+    else if (id === "ready") readyTrigger(count, Number(input.triggerCount));
+    else {
+      const modifier = fluidModifier(id, {
+        times: Number(input.times) || 1,
+        amount: input.amount === undefined || input.amount === "" ? null : Number(input.amount),
+        weapon: input.weapon ?? "",
+        intBonus: Math.max(0, combatant.actor?.system?.abilities?.int?.mod ?? 0)
+      });
+      const added = addFluidModifier(state.modifiers, modifier);
+      if (!added.added) return added.reason;
+    }
+  } catch (error) {
+    return error.message;
+  }
+  return "";
+}
+
 /** Record one Table 5.2 event against a combatant for the current round; immediate ones change the Count now. */
 export async function recordFluidEvent(combatant, id, input = {}) {
+  return queueResources(
+    [combatant?.actor],
+    () => recordFluidEventLocked(combatant.parent?.combatants.get?.(combatant.id) ?? combatant, id, input),
+    { messages: [combatant?.parent].filter(Boolean) }
+  );
+}
+async function recordFluidEventLocked(combatant, id, input = {}) {
+  if (combatant?.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
+    throw Error(loc`Finish this combatant's recorded end-of-round conditions from Fluid initiative event first.`);
   if (!combatant?.isOwner) throw new Error(loc`You do not control that combatant.`);
   const combat = combatant.parent,
     round = combat.round,
     state = fluidForRound(combatant, round);
   const count = combatant.initiative;
   if (!Number.isFinite(count)) throw new Error(loc`Roll Initiative first.`);
+  if (input.sourceUuid && state.modifiers.some(entry => entry.sourceUuid === input.sourceUuid))
+    return { count, pending: state.modifiers.reduce((sum, entry) => sum + entry.amount, 0), already: true };
   if (id === "delay") {
     const result = delay(count, Number(input.times) || 1, {
       initiativeBonus: bonusOf(combatant),
@@ -144,19 +377,27 @@ export async function recordFluidEvent(combatant, id, input = {}) {
     });
     const wasActing = combat?.started && combat.combatant?.id === combatant.id,
       turnBefore = combat?.turn;
-    await combatant.update({ initiative: result.count, "flags.spycraft2.fluid": { ...state, delayed: result.used } });
+    // The acting character stepping down hands the turn on; anyone else's Count change leaves the turn where it is.
     // The delaying character steps down the order; the turn goes to whoever now stands in that place, so the
-    // characters between the old and the new Count still act this round (p.356).
-    if (wasActing && Number.isInteger(turnBefore)) {
-      combat.setupTurns?.();
-      const now = combat.turns?.findIndex?.(c => c.id === combatant.id) ?? -1;
-      if (now > turnBefore) await combat.update({ turn: turnBefore });
-    }
-    return { count: result.count };
+    // characters between the old and the new Count still act this round (p.356). The lead GM moves the turn and
+    // starts the next one (keepActingTurn), so a player who delays needs no right to change the fight.
+    await combatant.update(
+      { initiative: result.count, "flags.spycraft2.fluid": { ...state, delayed: result.used } },
+      wasActing && Number.isInteger(turnBefore) ? { spycraft2HandOver: true, spycraft2HandOverTurn: turnBefore } : {}
+    );
+    const stillFirst = wasActing && combat.turns?.findIndex(c => c.id === combatant.id) === turnBefore;
+    return {
+      count: result.count,
+      ...(stillFirst ? { note: loc`This Delay passed nobody; this character still acts.` } : {})
+    };
   }
   if (id === "press") {
     const result = press(count, { pressedThisRound: state.pressed });
-    await combatant.update({ initiative: result.count, "flags.spycraft2.fluid": { ...state, pressed: true } });
+    await combatant.update({
+      initiative: result.count,
+      "flags.spycraft2.fluid": { ...state, pressed: true },
+      "flags.spycraft2.mustPress": false
+    });
     return { count: result.count, note: loc`Gains 1 extra half action now; other actions happen at the new Count.` };
   }
   if (id === "ready") {
@@ -170,6 +411,7 @@ export async function recordFluidEvent(combatant, id, input = {}) {
     weapon: input.weapon ?? "",
     intBonus: Math.max(0, combatant.actor?.system?.abilities?.int?.mod ?? 0)
   });
+  if (typeof input.sourceUuid === "string" && input.sourceUuid) modifier.sourceUuid = input.sourceUuid;
   const added = addFluidModifier(state.modifiers, modifier);
   if (!added.added) throw new Error(added.reason);
   await combatant.update({ "flags.spycraft2.fluid": { ...state, modifiers: added.list } });
@@ -183,19 +425,49 @@ export async function recordFluidEvent(combatant, id, input = {}) {
  */
 export async function recordAutomaticFluidEvent(actor, id) {
   const enabled = readSetting("autoFluidEvents", true) !== false;
-  const combat = game.combat;
-  if (!enabled || !combat?.started || !actor) return null;
-  const combatant = [...combat.combatants].find(
-    entry => entry.actor === actor || (entry.actor?.uuid && entry.actor.uuid === actor.uuid)
-  );
+  if (!enabled || !actor) return null;
+  // The character's own fight, whichever scene this client is viewing; the viewed fight is tried first.
+  const fights = [game.combat, ...(game.combats ?? [])].filter(
+      (combat, i, all) => combat?.started && all.indexOf(combat) === i
+    ),
+    all = fights.flatMap(combat => [...combat.combatants]),
+    exact = all.filter(entry => entry.actor === actor || (entry.actor?.uuid && entry.actor.uuid === actor.uuid)),
+    // A world actor whose one token in the fights is unlinked is still that combatant.
+    loose = exact.length || actor.isToken ? [] : all.filter(entry => entry.actorId === actor.id),
+    combatant = exact[0] ?? (loose.length === 1 ? loose[0] : null);
   if (!combatant?.isOwner || !Number.isFinite(combatant.initiative)) return null;
   const event = FLUID_EVENTS.find(entry => entry.id === id);
   try {
     await recordFluidEvent(combatant, id);
-  } catch {
-    return null;
+  } catch (error) {
+    console.warn("Field Agent's Handbook | Fluid initiative was not recorded from damage.", error);
+    return loc`Fluid initiative was not recorded for this (${error?.message ?? ""}); add it with Fluid initiative event.`;
   }
-  return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}); change it with Fluid initiative event if it should not count.`;
+  return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}). The GC can take it back if it should not count.`;
+}
+
+/** Persistent fatigue is an event in every round it affects, including the first round after a reconnect. */
+export async function queueRoundFatigue(combat) {
+  if (!combat?.started || readSetting("autoFluidEvents", true) === false) return;
+  for (const combatant of combat.combatants ?? []) {
+    if (!combatant.isOwner || !Number.isFinite(combatant.initiative)) continue;
+    const state = fluid(combatant);
+    if (state.round !== null && state.round !== combat.round) continue;
+    const context = actorConditionContext(combatant.actor);
+    for (const id of ["fatigued", "exhausted"]) {
+      if (!context[id] || state.dismissedConditions?.includes(id) || state.modifiers.some(entry => entry.id === id))
+        continue;
+      await queueResources(
+        [combatant.actor],
+        async () => {
+          const current = fluidForRound(combatant, combat.round);
+          if (!current.dismissedConditions?.includes(id) && !current.modifiers.some(entry => entry.id === id))
+            await recordFluidEventLocked(combatant, id);
+        },
+        { messages: [combat] }
+      );
+    }
+  }
 }
 
 export function registerAutomaticFluidSetting() {
@@ -210,42 +482,214 @@ export function registerAutomaticFluidSetting() {
 }
 
 /** Dialog: choose a combatant and an event. */
+/**
+ * Each combatant's name as the console shows it: a name several combatants share gets "#1", "#2"… in turn order, so
+ * three "Guard" rows, the acting heading and a notice can be told apart.
+ */
+export function combatantLabels(combat) {
+  const turns = [...(combat?.turns ?? [])],
+    totals = new Map(),
+    seen = new Map();
+  for (const combatant of turns) totals.set(combatant.name, (totals.get(combatant.name) ?? 0) + 1);
+  return new Map(
+    turns.map(combatant => {
+      // The token's own number, the same one every picker and card shows, even when only one of its name fights;
+      // turn order only when there is no token.
+      const own = tokenNumber(combatant.token ?? combatant);
+      if (own) return [combatant.id, `${combatant.name} ${own}`];
+      if (totals.get(combatant.name) < 2) return [combatant.id, combatant.name];
+      const number = (seen.get(combatant.name) ?? 0) + 1;
+      seen.set(combatant.name, number);
+      return [combatant.id, `${combatant.name} #${number}`];
+    })
+  );
+}
+
+/** Whether two recorded events are the same entry: every stored field equal. */
+export const sameFluidEvent = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+/** The recorded event a "combatantId:index" choice names, or null when it is no longer there. */
+function removalOf(combat, choice) {
+  const [id, at] = String(choice ?? "").split(":"),
+    combatant = combat?.combatants?.get?.(id),
+    index = Number(at),
+    entry = combatant ? fluidForRound(combatant, combat.round).modifiers[index] : null;
+  return entry && combatant.isOwner ? { combatant, index, entry } : null;
+}
+/** Take one recorded end-of-round event off a combatant; nothing has been applied yet, so the Count stays. */
+export async function removeFluidEvent(combatant, index, expected = null) {
+  return queueResources(
+    [combatant?.actor],
+    async () => {
+      const fresh = combatant.parent?.combatants.get?.(combatant.id) ?? combatant,
+        state = fluidForRound(fresh, fresh.parent?.round),
+        entry = state.modifiers[index];
+      if (!entry || (expected && (entry.id !== expected.id || entry.amount !== expected.amount)))
+        throw Error(loc`That event is no longer recorded.`);
+      await fresh.update({
+        "flags.spycraft2.fluid": {
+          ...state,
+          modifiers: state.modifiers.filter((_, at) => at !== index),
+          ...(["fatigued", "exhausted"].includes(entry.id)
+            ? { dismissedConditions: [...new Set([...(state.dismissedConditions ?? []), entry.id])] }
+            : {})
+        }
+      });
+      return entry;
+    },
+    { messages: [combatant?.parent].filter(Boolean) }
+  );
+}
+/** One line saying when the chosen event moves the Count: at once, or with the rest at the end of the round. */
+export function fluidPreviewLine(id, { count, due, immediate } = {}) {
+  if (id === "remove") return loc`Nothing has been applied yet: the event just stops counting at the end of the round.`;
+  if (immediate) return loc`Changes the Count at once${Number.isFinite(count) ? loc` (now ${count})` : ""}.`;
+  if (!due || !Number.isFinite(count)) return loc`Applies when the round ends.`;
+  const sign = value => `${value > 0 ? "+" : ""}${value}`;
+  return due.rows.length
+    ? loc`Applies when the round ends. As recorded so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? ", " + loc`limited to ±10` : ""}).`
+    : loc`Applies when the round ends; nothing is recorded for this combatant yet.`;
+}
+
 export async function fluidEventDialog(combat = game.combat, preset = null) {
+  const pendingRounds = [
+    ...new Set(
+      [...(combat?.combatants ?? [])]
+        .map(c => c.flags?.spycraft2?.fluidSettlement)
+        .filter(s => s?.state === "effectsPending")
+        .map(s => s.round)
+    )
+  ];
+  for (const round of pendingRounds) await applyEndOfRound(combat, round);
   if (!combat?.started) return refuse(loc`Start the combat first.`);
-  const mine = combat.combatants.filter(combatant => combatant.isOwner);
+  // The acting combatant first, then the rest in turn order, numbered when they share a name.
+  const labels = combatantLabels(combat),
+    mine = (combat.turns ?? [...combat.combatants])
+      .filter(combatant => combatant.isOwner)
+      .sort((a, b) => (b.id === combat.combatant?.id) - (a.id === combat.combatant?.id));
   if (!mine.length) return refuse(loc`You control no combatant in this fight.`);
+  const signedCount = value => `${value > 0 ? "+" : ""}${value}`;
+  // What the round's end will do to each Count as things stand: the raw sum, and what the ±10 limit leaves of it.
+  const outlook = combatant => {
+    const state = fluidForRound(combatant, combat.round);
+    return endOfRound(combatant.initiative, state.modifiers, { alreadyApplied: -(Number(state.delayed) || 0) });
+  };
   const rows = mine.map(combatant => {
-    const pending = fluidForRound(combatant, combat.round).modifiers.reduce((sum, entry) => sum + entry.amount, 0);
+    const due = outlook(combatant),
+      raw = due.rows.reduce((sum, entry) => sum + entry.amount, 0);
     return [
       combatant.id,
-      `${combatant.name} — Count ${combatant.initiative ?? "—"}${pending ? ` (${pending > 0 ? "+" : ""}${pending} pending)` : ""}`
+      `${labels.get(combatant.id) ?? combatant.name}: ${combatant.initiative ?? loc`not rolled`}${
+        raw
+          ? due.capped
+            ? loc` (${signedCount(raw)} pending, ${signedCount(due.delta)} after the ±10 limit)`
+            : loc` (${signedCount(raw)} pending)`
+          : ""
+      }`
     ];
   });
+  // Events already recorded this round, so a mistaken one can be taken back.
+  const recorded = mine.flatMap(combatant =>
+    fluidForRound(combatant, combat.round).modifiers.map((entry, index) => [
+      `${combatant.id}:${index}`,
+      `${labels.get(combatant.id) ?? combatant.name}: ${entry.label} (${signedCount(entry.amount)})`
+    ])
+  );
+  // What each choice named when the dialog opened: a list changed meanwhile must not shift the choice to another event.
+  const offered = new Map(
+      mine.flatMap(combatant =>
+        fluidForRound(combatant, combat.round).modifiers.map((entry, index) => [`${combatant.id}:${index}`, entry])
+      )
+    ),
+    offeredRound = combat.round;
   const groups = [...new Set(FLUID_EVENTS.map(event => event.group))];
-  const eventOptions = groups
-    .map(
-      group =>
-        `<optgroup label="${esc(group)}">${options(FLUID_EVENTS.filter(event => event.group === group).map(event => [event.id, `${event.label}${event.amount === null ? "" : ` (${event.amount > 0 ? "+" : ""}${event.amount})`}`]))}</optgroup>`
-    )
-    .join("");
+  const eventOptions =
+    groups
+      .map(
+        group =>
+          `<optgroup label="${esc(group)}">${options(FLUID_EVENTS.filter(event => event.group === group).map(event => [event.id, `${event.label}${event.amount === null ? "" : ` (${event.amount > 0 ? "+" : ""}${event.amount})`}`]))}</optgroup>`
+      )
+      .join("") +
+    (recorded.length
+      ? `<optgroup label="${esc(loc`Corrections`)}">${options([["remove", loc`Take back a recorded event`]])}</optgroup>`
+      : "");
+  const immediate = new Set(["delay", "press", "ready"]);
   const input = await ask(
     loc`Fluid initiative — Table 5.2`,
     `
     <p>${loc`Recorded modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
-    <label>${loc`Combatant`} <select name="combatantId">${options(rows, preset?.id ?? combat.combatant?.id)}</select></label>
+    <label>${loc`Combatant and Initiative Count`} <select name="combatantId">${options(rows, preset?.id ?? combat.combatant?.id)}</select></label>
     <label>${loc`Event`} <select name="id">${eventOptions}</select></label>
-    <label>${loc`Times it applies (attacks, dice spent, damage points, Counts delayed)`} <input type="number" name="times" min="1" value="1" /></label>
-    <label>${loc`Rolled Count loss (Diversion only)`} <input type="number" name="amount" min="1" max="8" /></label>
-    <label>${loc`Weapon (proficiency penalty only)`} <input name="weapon" /></label>
-    <label>${loc`Count at which the Ready trigger occurred`} <input type="number" name="triggerCount" value="${combat.combatant?.initiative ?? 0}" /></label>`
+    <p class="hint" data-fluid-preview aria-live="polite"></p>
+    ${recorded.length ? `<label data-when="id=remove">${loc`Recorded event to take back`} <select name="removal">${options(recorded)}</select></label>` : ""}
+    <label data-when="id!=press|ready|bleeding|fatigued|exhausted|shaken2|criticalInjury|diversion|regroup|remove">${loc`Times it applies (attacks, dice spent, damage points, Counts delayed)`} <input type="number" name="times" min="1" value="1" /></label>
+    <label data-when="id=diversion">${loc`Rolled Count loss (Diversion only)`} <input type="number" name="amount" min="1" max="8" /></label>
+    <label data-when="id=unproficient">${loc`Weapon (proficiency penalty only)`} <input name="weapon" /></label>
+    <label data-when="id=ready">${loc`Count at which the Ready trigger occurred`} <input type="number" name="triggerCount" value="${combat.combatant?.initiative ?? 0}" /></label>`,
+    loc`Record event`,
+    // Refused inside the dialog, so the combatant and event chosen stay chosen.
+    values => {
+      if (values.id === "remove") return removalOf(combat, values.removal) ? "" : loc`Choose the event to take back.`;
+      if (values.id === "diversion" && !(Number(values.amount) >= 1))
+        return loc`Enter the rolled Count loss for Diversion.`;
+      const timed = !/^(press|ready|bleeding|fatigued|exhausted|shaken2|criticalInjury|diversion|regroup)$/.test(
+        values.id
+      );
+      if (timed && !(Number(values.times) >= 1)) return loc`Times it applies must be 1 or more.`;
+      return fluidEventRefusal(combat.combatants.get(values.combatantId), values.id, values);
+    },
+    {
+      // One line under the event says when the Count moves: now, or with the rest when the round ends.
+      render: (event, app) => {
+        const root = app?.element ?? event?.target,
+          line = root?.querySelector?.("[data-fluid-preview]"),
+          who = root?.querySelector?.('[name="combatantId"]'),
+          what = root?.querySelector?.('[name="id"]');
+        if (!line || !who || !what) return;
+        const show = () => {
+          const combatant = combat.combatants.get(who.value);
+          line.textContent = fluidPreviewLine(what.value, {
+            count: combatant?.initiative,
+            due: combatant ? outlook(combatant) : null,
+            immediate: immediate.has(what.value)
+          });
+        };
+        for (const field of [who, what]) field.addEventListener("change", show);
+        show();
+      }
+    }
   );
   if (!input) return null;
+  if (input.id === "remove") {
+    const removal = removalOf(combat, input.removal),
+      shown = offered.get(input.removal);
+    if (!removal) return refuse(loc`That event is no longer recorded.`);
+    if (combat.round !== offeredRound || !shown || !sameFluidEvent(shown, removal.entry))
+      return refuse(
+        loc`The recorded events changed while this was open. Open Fluid initiative event again and choose.`
+      );
+    try {
+      await withUndo(
+        [removal.combatant.actor],
+        loc`Fluid initiative: ${combatantName(removal.combatant)}, ${removal.entry.label} taken back`,
+        () => removeFluidEvent(removal.combatant, removal.index, removal.entry)
+      );
+      await say(
+        loc`${esc(combatantName(removal.combatant))}: ${esc(removal.entry.label)} (${signedCount(removal.entry.amount)}) taken back; it no longer counts at the end of the round.`
+      );
+      return { removed: removal.entry };
+    } catch (error) {
+      return refuse(error.message);
+    }
+  }
   const combatant = combat.combatants.get(input.combatantId);
   try {
-    const result = await recordFluidEvent(combatant, input.id, input);
-    const label = FLUID_EVENTS.find(event => event.id === input.id).label;
+    // The Undo note puts the Count and the round's fluid record back, as long as nothing changed them since.
+    const label = FLUID_EVENTS.find(event => event.id === input.id)?.label ?? input.id;
+    const result = await withUndo([combatant.actor], loc`Fluid initiative: ${combatantName(combatant)}, ${label}`, () =>
+      recordFluidEvent(combatant, input.id, input)
+    );
     await say(
-      `${esc(combatant.name)}: ${esc(label)} — ${result.pending === undefined ? `${loc`Initiative Count is now`} <b>${result.count}</b>.` : loc`${result.pending > 0 ? "+" : ""}${result.pending} pending at the end of the round.`}${result.note ? ` ${esc(result.note)}` : ""}`
+      `${esc(combatantName(combatant))}: ${esc(label)} — ${result.pending === undefined ? `${loc`Initiative Count is now`} <b>${result.count}</b>.` : loc`${result.pending > 0 ? "+" : ""}${result.pending} pending at the end of the round.`}${result.note ? ` ${esc(result.note)}` : ""}`
     );
     return result;
   } catch (error) {
@@ -257,21 +701,76 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
 const actionsOf = combatant =>
   actionBudget(combatant.flags?.spycraft2?.actions, { round: combatant.parent?.round ?? 0 });
 
+/** Half actions a combatant has spent this turn, whatever a Press added to its budget. */
+export const halfActionsSpent = combatant => actionsOf(combatant).used;
+
 /** A Press this round buys one more half action. */
 const extraHalfActions = combatant => (fluidForRound(combatant, combatant.parent?.round).pressed ? 1 : 0);
 
+/** Half actions a combatant still has this turn, counting a Press. */
+export const halfActionsLeft = combatant =>
+  HALF_ACTIONS_PER_TURN + extraHalfActions(combatant) - actionsOf(combatant).used;
+
 /** Spend a half or full action from a combatant's turn, or give the turn's actions back with kind "reset". */
-export async function spendTurnAction(combatant, kind) {
+export async function spendTurnAction(combatant, kind, { quiet = false, label = loc`the GC Console` } = {}) {
   if (!combatant) return null;
+  if (triggeredReadied(combatant)) {
+    if (kind !== "half")
+      return refuse(loc`A triggered readied action supplies one half action; finish or spend that action first.`);
+    await combatant.update({ "flags.spycraft2.readiedTriggered.used": true });
+    return { ok: true, readied: true };
+  }
   const state = actionsOf(combatant);
-  if (kind === "reset") return combatant.update({ "flags.spycraft2.actions": resetActions(state) });
-  const result = spendAction(state, kind, { extra: extraHalfActions(combatant) });
+  if (kind === "reset") {
+    const result = await combatant.update({ "flags.spycraft2.actions": resetActions(state) });
+    const actor = combatant.actor;
+    const before = actor?.getFlag?.("spycraft2", "aim");
+    const after = aimAfterActionRefund(before, {
+      combatId: combatant.parent?.id,
+      round: combatant.parent?.round,
+      combatantUuid: combatant.uuid
+    });
+    if (after !== before) await actor.setFlag("spycraft2", "aim", after);
+    return result;
+  }
+  const result = spendAction(state, kind, { extra: extraHalfActions(combatant), label });
   if (!result.ok) {
-    ui.notifications.warn(loc`${combatant.name} has ${result.left} half action(s) left this turn.`);
+    // As with an attack that goes over: what is left is used up and the GC is told, rather than nothing recorded.
+    if (!quiet)
+      ui.notifications.warn(
+        loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more, and the turn is now used up.`
+      );
+    if (result.left > 0)
+      await combatant.update({
+        "flags.spycraft2.actions": setActionsUsed(state, state.used + result.left, label)
+      });
     return null;
   }
   await combatant.update({ "flags.spycraft2.actions": result.state });
   return result;
+}
+
+/**
+ * Before an action from the sheet: say so when the acting character's turn has too little left for it, so the
+ * warning comes before the roll and not after. `need` is the half actions the action takes at least.
+ * @returns {boolean} whether a warning was shown
+ */
+export function warnBeforeOverspend(actor, need = 1) {
+  const combat = actor?.participatingCombat;
+  const ready = combat?.started
+    ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
+    : null;
+  if (ready && need <= 1) return false;
+  const combatant = combat?.started ? combat.combatant : null;
+  if (!combatant || combatant.actor?.uuid !== actor.uuid) return false;
+  const left = halfActionsLeft(combatant);
+  if (left >= need) return false;
+  ui.notifications.warn(
+    left > 0
+      ? loc`${combatantName(combatant)} has ${left} half action left this turn, and this takes ${need}. The GC decides whether it stands.`
+      : loc`${combatantName(combatant)} has no half actions left this turn. The GC decides whether this stands.`
+  );
+  return true;
 }
 
 /**
@@ -282,15 +781,32 @@ export async function spendTurnAction(combatant, kind) {
  * @param {"half"|"full"} kind
  * @returns {Promise<object|null>} the spend, or null when nothing was marked
  */
-export async function markActionSpent(actor, kind) {
+export async function markActionSpent(actor, kind, { label = "", warned = false } = {}) {
   const combat = actor?.participatingCombat;
+  const ready = combat?.started
+    ? [...(combat.combatants ?? [])].find(c => c.actor?.uuid === actor.uuid && triggeredReadied(c, combat))
+    : null;
+  if (ready?.isOwner) {
+    await ready.update({ "flags.spycraft2.readiedTriggered.used": true });
+    return { ok: true, readied: true };
+  }
   const combatant = combat?.started ? combat.combatant : null;
   if (!combatant || combatant.actor?.uuid !== actor.uuid || !combatant.isOwner) return null;
-  const result = spendAction(actionsOf(combatant), kind, { extra: extraHalfActions(combatant) });
+  const result = spendAction(actionsOf(combatant), kind, { extra: extraHalfActions(combatant), label });
   if (!result.ok) {
-    ui.notifications.warn(
-      loc`${combatant.name} had ${result.left} half action(s) left this turn; this took more. Check with the GC.`
-    );
+    // The action stands, as the GC ruled by taking it; the turn is recorded as used up (the same as a Spend). When
+    // the sheet already said so before the action, it is not said twice.
+    if (!warned)
+      ui.notifications.warn(
+        game.user?.isGM
+          ? loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more, and the turn is now used up.`
+          : loc`${combatantName(combatant)} had ${result.left} ${countNoun(result.left, loc`half action`, loc`half actions`)} left this turn; this took more. The GC decides whether it stands.`
+      );
+    // The turn is recorded as used up, so anything further this turn warns as well.
+    if (result.left > 0)
+      await combatant.update({
+        "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), actionsOf(combatant).used + result.left, label)
+      });
     return null;
   }
   await combatant.update({ "flags.spycraft2.actions": result.state });
@@ -301,46 +817,125 @@ export async function markActionSpent(actor, kind) {
  * Wrap a sheet action so that, once it goes through, it marks its time on the actor's turn. `kind` is the time, or a
  * function that reads it from the action's result (an attack's cost depends on what was declared).
  */
-export const costsAction = (kind, handler) =>
+export const costsAction = (kind, handler, label = "") =>
   async function (event, target) {
+    // Where the pressed control sits (its row, its window), read before the action can redraw it away.
+    const place = target?.isConnected ? describe(target) : null;
+    // A fixed cost is known before the action; one read from the result takes a half action at least. `label`
+    // names the action on the pip it marks; an action that may cost nothing (no label) is not warned about.
     const result = await handler.call(this, event, target);
     const spent = typeof kind === "function" ? kind(result) : kind;
-    if (result && spent && (await markActionSpent(this.actor, spent))) this.render?.();
+    const name = typeof label === "function" ? label() : label;
+    // Only an action that went ahead is warned about: a refused one has said why already.
+    const warned = result && spent && label ? warnBeforeOverspend(this.actor, ACTION_COST[spent] ?? 1) : false;
+    if (result && spent && (await markActionSpent(this.actor, spent, { label: name, warned }))) this.render?.();
+    // The redraw replaces the pressed button: a keyboard user keeps the focus on its copy, not the page.
+    // The copy on the same row, as focus-return finds it: never the first control of that kind on another row.
+    const doc = target?.ownerDocument;
+    if (doc && place && this.element) laterUnlessMoved(doc, () => restore(place, doc), [60, 400]);
     return result;
   };
 
 /** Apply every combatant's recorded modifiers for the round that just ended. */
-export async function applyEndOfRound(combat, endedRound) {
+export function applyEndOfRound(combat, endedRound) {
+  // Queued with the dramatic-scene doubling, so each reads the Count the other wrote.
+  return queueInitiative(() => endOfRoundWork(combat, endedRound));
+}
+/**
+ * An untriggered readied action stays active into the next round, until its owner's Initiative Count comes round
+ * again (p.355); it lapses then. The note goes where the Ready note went: to the GC only for a GC character.
+ */
+export async function lapseReadied(combat, combatant) {
+  const readied = combatant?.flags?.spycraft2?.readied;
+  if (!readied || !Number.isFinite(readied.round) || readied.round >= combat.round) return false;
+  await combatant.update({ "flags.spycraft2.readied": null });
+  // The trigger itself is not repeated: this note may be read by the whole table.
+  await say(loc`${esc(combatantName(combatant))}'s readied action lapsed unused.`, gcOnly(combatant));
+  return true;
+}
+async function endOfRoundWork(combat, endedRound) {
   const lines = [];
-  for (const combatant of combat.combatants) {
-    const state = fluid(combatant);
-    if (state.round !== endedRound || !Number.isFinite(combatant.initiative)) continue;
-    const result = endOfRound(combatant.initiative, state.modifiers);
-    const pieces = result.rows.map(row => `${row.label} ${row.amount > 0 ? "+" : ""}${row.amount}`);
-    if (!result.delta && !result.reeling && !result.mustPress) {
-      if (state.modifiers.length || state.delayed || state.pressed)
-        await combatant.update({ "flags.spycraft2.fluid": { round: null, modifiers: [], delayed: 0, pressed: false } });
-      continue;
-    }
-    await combatant.update({
-      initiative: result.count,
-      "flags.spycraft2.fluid": { round: null, modifiers: [], delayed: 0, pressed: false },
-      "flags.spycraft2.mustPress": result.mustPress
-    });
-    if (result.reeling) {
-      await condition(combatant.actor, "reeling", "Reeling");
-      await condition(combatant.actor, "flat-footed", "Flat-footed");
-    }
-    lines.push(
-      `${esc(combatant.name)}: ${combatant.initiative}${pieces.length ? ` (${esc(pieces.join(", "))}${result.capped ? loc`; limited to ±10` : ""})` : ""}${result.reeling ? ` — <b>${loc`reeling and flat-footed`}</b>${loc`: Count was 0 or less, +20`}` : ""}${result.mustPress ? ` — <b>${loc`must Press`}</b> ${loc`as the first action (Count 50+)`}` : ""}`
+  for (const candidate of [...combat.combatants]) {
+    await queueResources(
+      [candidate.actor],
+      async () => {
+        const combatant = combat.combatants.get?.(candidate.id) ?? candidate;
+        const prior = combatant.flags?.spycraft2?.fluidSettlement;
+        if (prior?.round === endedRound && prior.state === "effectsPending") {
+          await finishFluidConditions(combatant, prior);
+          return;
+        }
+        if (prior?.round === endedRound && prior.state === "complete") return;
+        const state = fluid(combatant);
+        if ((state.round !== null && state.round !== endedRound) || !Number.isFinite(combatant.initiative)) return;
+        // Counts given up to Delay this round use up the same ±10 limit (p.324).
+        let modifiers = state.round === endedRound ? state.modifiers : [];
+        if (readSetting("autoFluidEvents", true) !== false) {
+          const context = actorConditionContext(combatant.actor);
+          for (const id of ["fatigued", "exhausted"])
+            if (context[id] && !(state.round === endedRound && state.dismissedConditions?.includes(id)))
+              modifiers = addFluidModifier(modifiers, fluidModifier(id)).list;
+        }
+        const result = endOfRound(combatant.initiative, modifiers, {
+          alreadyApplied: state.round === endedRound ? -(Number(state.delayed) || 0) : 0
+        });
+        const pieces = result.rows.map(row => `${row.label} ${row.amount > 0 ? "+" : ""}${row.amount}`);
+        if (!result.delta && !result.reeling && !result.mustPress) {
+          await combatant.update({
+            "flags.spycraft2.fluid": { round: null, modifiers: [], delayed: 0, pressed: false },
+            "flags.spycraft2.fluidSettlement": { round: endedRound, result, state: "complete" },
+            ...settledCountEvents(combatant, endedRound)
+          });
+          return;
+        }
+        await combatant.update({
+          initiative: result.count,
+          "flags.spycraft2.fluid": { round: null, modifiers: [], delayed: 0, pressed: false },
+          "flags.spycraft2.mustPress": result.mustPress,
+          "flags.spycraft2.fluidSettlement": {
+            round: endedRound,
+            result,
+            state: result.reeling ? "effectsPending" : "complete"
+          },
+          ...settledCountEvents(combatant, endedRound)
+        });
+        if (result.reeling) await finishFluidConditions(combatant, { round: endedRound, result });
+        lines.push(
+          `${esc(combatantName(combatant))}: ${combatant.initiative}${pieces.length ? ` (${esc(pieces.join(", "))}${result.capped ? loc`; limited to ±10` : ""})` : ""}${result.reeling ? ` — <b>${loc`reeling and flat-footed`}</b>${loc`: Count was 0 or less, +20`}` : ""}${result.mustPress ? ` — <b>${loc`must Press`}</b> ${loc`as the first action (Count 50+)`}` : ""}`
+        );
+      },
+      { messages: [combat] }
     );
   }
   if (lines.length) await say(`<b>${loc`Fluid initiative — end of round ${endedRound}`}</b><br>${lines.join("<br>")}`);
   return lines;
 }
 
-/** Break remaining ties (same Count and bonus) with a d20 roll-off stored on the combatants. */
-export async function rollTiebreaks(combat = game.combat) {
+async function finishFluidConditions(combatant, settlement) {
+  for (const [id, label] of [
+    ["reeling", loc`Reeling`],
+    ["flat-footed", loc`Flat-footed`]
+  ])
+    await setConditionStatus(combatant.actor, id, true, {
+      label,
+      operationId: `fluid-${combatant.id}-${settlement.round}-${id}`
+    });
+  await combatant.update({ "flags.spycraft2.fluidSettlement.state": "complete" });
+}
+
+/**
+ * Break remaining ties (same Count and bonus) with a d20 roll-off stored on the combatants. Only members with no
+ * stored roll-off roll, so two tied combatants never swap places when a third joins them; one pass runs at a time
+ * for each fight.
+ */
+const tiebreakRuns = new Map();
+export function rollTiebreaks(combat = game.combat) {
+  const key = combat?.id ?? "";
+  const run = (tiebreakRuns.get(key) ?? Promise.resolve()).catch(() => 0).then(() => rollTiebreaksNow(combat));
+  tiebreakRuns.set(key, run);
+  return run;
+}
+async function rollTiebreaksNow(combat) {
   const groups = new Map();
   for (const combatant of combat?.combatants ?? []) {
     if (!Number.isFinite(combatant.initiative)) continue;
@@ -349,9 +944,10 @@ export async function rollTiebreaks(combat = game.combat) {
   }
   let rolled = 0;
   for (const tied of groups.values()) {
-    if (tied.length < 2 || tied.every(combatant => Number.isFinite(combatant.flags?.spycraft2?.tiebreak))) continue;
-    const seen = new Set();
-    for (const combatant of tied) {
+    const stored = combatant => Number.isFinite(combatant.flags?.spycraft2?.tiebreak);
+    if (tied.length < 2 || tied.every(stored)) continue;
+    const seen = new Set(tied.filter(stored).map(combatant => combatant.flags.spycraft2.tiebreak));
+    for (const combatant of tied.filter(entry => !stored(entry))) {
       let value;
       do {
         value = (await new Roll("1d20").evaluate()).total + Math.random();
@@ -365,12 +961,19 @@ export async function rollTiebreaks(combat = game.combat) {
 }
 
 /** One Initiative check for a set of NPCs (p.323): by default every unrolled non-player combatant, grouped by actor. */
+const combatantsOf = combat => [...(combat?.combatants ?? [])];
+
 export async function rollGroupInitiative(combat = game.combat, { single = false } = {}) {
   if (!game.user.isGM) return null;
   if (!combat) return refuse(loc`There is no active combat.`);
-  const pending = combat.combatants.filter(
-    combatant => !combatant.hasPlayerOwner && combatant.initiative === null && combatant.actor
-  );
+  // NPCs only: an agent nobody owns today (an absent player's character) still rolls its own check, so it can be
+  // boosted, and is named in the report instead.
+  const unrolled = combat.combatants.filter(
+      combatant => combatant.initiative === null && combatant.actor && !combatant.isDefeated
+    ),
+    // An NPC a player runs is that player's to roll.
+    pending = unrolled.filter(combatant => combatant.actor.type === "npc" && !combatant.hasPlayerOwner),
+    left = unrolled.filter(combatant => combatant.actor.type !== "npc" && !combatant.hasPlayerOwner);
   const groups = new Map();
   for (const combatant of pending) {
     const key = single
@@ -381,13 +984,61 @@ export async function rollGroupInitiative(combat = game.combat, { single = false
     groups.set(key, [...(groups.get(key) ?? []), combatant]);
   }
   const lines = [];
-  for (const members of groups.values()) {
-    const roll = await new Roll("1d20").evaluate();
-    for (const combatant of members) await combatant.update({ initiative: roll.total + bonusOf(combatant) });
-    lines.push(`${esc(members.map(member => member.name).join(", "))}: d20 ${roll.total}`);
+  let rolled = 0;
+  const keyOf = combatant =>
+    combatant.actor?.isToken ? (combatant.token?.baseActor?.id ?? combatant.actorId) : combatant.actorId;
+  for (const [key, group] of groups) {
+    // A late arrival of a kind already rolled joins that kind's Count instead of rolling its own (p.323).
+    const rolledKin = single
+      ? null
+      : combatantsOf(combat).find(
+          other => Number.isFinite(other.initiative) && other.actor?.type === "npc" && keyOf(other) === key
+        );
+    if (rolledKin) {
+      for (const combatant of group) await combatant.update({ initiative: rolledKin.initiative });
+      lines.push(
+        loc`${esc(group.map(member => member.name).join(", "))}: joins ${esc(rolledKin.name)} on Count ${rolledKin.initiative}`
+      );
+      rolled += 1;
+      continue;
+    }
+    // Each member's own Initiative roll is asked for first, so a Shaken source waiting for review holds that member
+    // back, as it would on a roll of its own.
+    const members = [],
+      held = [];
+    for (const combatant of group) {
+      try {
+        combatant.getInitiativeRoll?.();
+        members.push(combatant);
+      } catch (error) {
+        held.push(loc`${esc(combatantName(combatant))}: not rolled (${esc(error.message)})`);
+      }
+    }
+    lines.push(...held);
+    if (!members.length) continue;
+    // The group's d20 comes from the first member's own roll, so Lightning Reflexes (roll twice, keep one) applies.
+    let roll;
+    try {
+      roll = await (members[0].getInitiativeRoll?.() ?? new Roll("1d20")).evaluate();
+    } catch (error) {
+      lines.push(loc`${esc(members.map(member => member.name).join(", "))}: not rolled (${esc(error.message)})`);
+      continue;
+    }
+    const d20 = Number.isFinite(roll.dice?.[0]?.total) ? roll.dice[0].total : roll.total - bonusOf(members[0]);
+    for (const combatant of members) await combatant.update({ initiative: d20 + bonusOf(combatant) });
+    // The card gives each member's Count, with the shared die beside it.
+    lines.push(
+      loc`d20 ${d20}: ${esc(members.map(member => loc`${member.name} Count ${member.initiative}`).join(", "))}`
+    );
+    rolled += 1;
   }
+  if (left.length)
+    lines.push(
+      loc`Not rolled, no player owns them: ${esc(left.map(member => member.name).join(", "))}. Roll from the sheet or the tracker.`
+    );
   if (lines.length) await say(`<b>${loc`Group Initiative`}</b><br>${lines.join("<br>")}`, { whisper: true });
-  return lines.length;
+  else ui.notifications?.info(loc`Every NPC in this fight already has an Initiative Count.`);
+  return rolled;
 }
 
 /** Surprise round (p.323): enter each group's opposed result; winners are flagged and announced. */
@@ -414,7 +1065,8 @@ export async function surpriseRoundDialog(combat = game.combat) {
         ["opponents", loc`Opponents`]
       ],
       "opponents"
-    )}</select></label>`
+    )}</select></label>`,
+    loc`Set the surprise round`
   );
   if (!input) return null;
   let result;
@@ -430,9 +1082,12 @@ export async function surpriseRoundDialog(combat = game.combat) {
   } catch (error) {
     return refuse(error.message);
   }
+  const was = combat.flags?.spycraft2?.surprise ?? null;
   await combat.update({
     "flags.spycraft2.surprise": result.occurs ? { winners: result.winners, round: combat.round } : null
   });
+  // Undo sets the fight's surprise mark back to what it was before.
+  await postUndo(loc`Surprise round set`, [], { combatSurprise: { combat: combat.id, was } }).catch(() => null);
   await say(
     result.occurs
       ? `<b>${loc`Surprise round:`}</b> ${loc`${result.winners[0] === "players" ? "the player characters" : "the opponents"} act — 1 free, half or full action each, in Initiative order. Everyone else waits for round 1.`}`
@@ -462,35 +1117,403 @@ export function flatFootedEndsOnTurn(combat, { playerSide }) {
 // The flat-footed marking at the start of the latest combat; the first turn waits for it before clearing.
 let startPass = Promise.resolve();
 
-export function installFluidInitiativeHooks() {
-  // Everyone starts a fight flat-footed unless he joins it deliberately after it begins (p.323).
-  Hooks.on("combatStart", combat => {
-    if (!isLeadGM() || !setting("startFlatFooted")) return;
-    startPass = (async () => {
-      for (const combatant of combat.combatants) await condition(combatant.actor, "flat-footed", "Flat-footed");
-    })();
-    return startPass;
-  });
-  // Flat-footedness ends when the character acts (p.342): clear it as the combatant's turn begins.
-  Hooks.on("updateCombat", async (combat, changed, options) => {
-    if (!isLeadGM() || !combat?.started) return;
-    if (!Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round")) return;
-    if (options?.direction < 0) return;
-    await startPass;
-    if (Object.hasOwn(changed, "round")) {
-      await null;
-      await fluidRoundSettled();
+/** Whose turn it is in each fight, as the lead GM last saw it, and the fights whose round is being settled. */
+const actingIn = new Map(),
+  settling = new Set();
+/**
+ * A Count that changes re-sorts the order, but the fight stores its turn as a place in that order, so the turn
+ * would pass to whoever now stands in the old place. Unless the acting character stepped down on purpose, the
+ * lead GM points the turn back at the same character.
+ */
+/**
+ * How the turn is moved onto a combatant after the order changed. The core fight re-reads its turn locally from the
+ * combatant it last started, so the stored turn number may already equal the one wanted while the fight still
+ * shows the old combatant: the update is always written (diff false), never dropped as unchanged.
+ */
+const KEEP_TURN = { spycraft2KeepTurn: true, turnEvents: false, diff: false };
+
+/** Whether the combat tracker skips defeated combatants (the world default here). */
+function skipsDefeated() {
+  try {
+    return globalThis.game?.settings?.get?.("core", "combatTrackerConfig")?.skipDefeated === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The late-turn record as it stood before a Delay handed the turn to an owed late roller, by combat. */
+const lateBeforeDelay = new Map();
+/** A Delay's hand-over in progress: for a few seconds, a turn moved back onto the delayer is moved on again. */
+const handOvers = new Map();
+export async function holdHandOver(combat) {
+  const pending = handOvers.get(combat?.id);
+  if (!pending || Date.now() > pending.until) {
+    handOvers.delete(combat?.id);
+    return null;
+  }
+  if (!combat.started || combat.combatant?.id === pending.id) return null;
+  const want = combat.turns?.findIndex?.(entry => entry.id === pending.id) ?? -1;
+  if (want < 0) return null;
+  return combat.update({ turn: want }, KEEP_TURN);
+}
+
+/**
+ * Undo of a Delay: the turn goes back to the character who delayed, once its Count is back, and no hand-over still
+ * under way moves it on again.
+ */
+export async function restoreActingTurn(combat, combatantId) {
+  if (!combat?.started || !combatantId) return null;
+  handOvers.delete(combat.id);
+  // A Delay that handed the turn to a late roller took their owed turn off the record: it goes back with the Undo.
+  const kept = lateBeforeDelay.get(combat.id);
+  lateBeforeDelay.delete(combat.id);
+  if (kept?.delayer === combatantId && kept.round === combat.round)
+    await combat.update({ "flags.spycraft2.late": kept.late });
+  actingIn.set(combat.id, combatantId);
+  combat.setupTurns?.();
+  const index = combat.turns?.findIndex?.(entry => entry.id === combatantId) ?? -1;
+  if (index < 0) return null;
+  return combat.update({ turn: index }, KEEP_TURN);
+}
+
+turnRestorer.run = restoreActingTurn;
+
+export async function keepActingTurn(combat, { handOver = false, handOverTurn = null } = {}) {
+  if (!combat?.started || settling.has(combat.id)) return null;
+  combat.setupTurns?.();
+  const expected = actingIn.get(combat.id);
+  const index = expected ? (combat.turns?.findIndex?.(entry => entry.id === expected) ?? -1) : -1;
+  if (handOver && Number.isInteger(handOverTurn)) {
+    // The acting character delayed: whoever now stands in its old place acts next, with its turn start. That one is
+    // named by id now, from the new order: Foundry may still move the turn to keep the delayer active, so the turn is
+    // set after that settles and checked again by id, never left on the delayer.
+    const delayer = expected;
+    // The fight skips defeated combatants: the turn goes to the first standing one, and when only defeated ones were
+    // passed the delayer keeps its turn.
+    let next = combat.turns?.[handOverTurn] ?? null;
+    if (skipsDefeated())
+      for (let at = handOverTurn; next && next.id !== delayer && next.isDefeated;) next = combat.turns?.[++at] ?? null;
+    // A turn owed to a late roller comes before whoever now stands in the delayer's old place, as at any turn's end.
+    const order = (combat.turns ?? []).map(entry => entry.id);
+    const owed =
+      next && next.id !== delayer && combat.flags?.spycraft2?.late?.current !== delayer
+        ? lateTurnRedirect({
+            round: combat.round,
+            turn: order.indexOf(delayer),
+            nextTurn: order.indexOf(next.id),
+            nextRound: combat.round,
+            order,
+            late: combat.flags?.spycraft2?.late ?? null,
+            skip: skippedIds(combat)
+          })
+        : null;
+    if (owed && !owed.round && combat.turns?.[owed.turn] && owed.turn !== order.indexOf(next.id)) {
+      next = combat.turns[owed.turn];
+      // Kept so an Undo of this Delay gives the late roller their owed turn back.
+      lateBeforeDelay.set(combat.id, { delayer, round: combat.round, late: combat.flags?.spycraft2?.late ?? null });
+      await combat.update({ "flags.spycraft2.late": owed.late ?? null });
     }
-    const combatant = combat.combatant,
-      actor = combatant?.actor;
-    if (!actor?.statuses?.has?.("flat-footed")) return;
-    const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
-    if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
+    // A Delay that passes nobody leaves the delayer in its place: its turn goes on, at the new Count.
+    if (next && next.id === delayer) {
+      if (combat.combatant?.id !== delayer)
+        await combat.update({ turn: combat.turns.findIndex(entry => entry.id === delayer) }, KEEP_TURN);
+      actingIn.set(combat.id, combat.combatant?.id ?? null);
+      globalThis.ui?.notifications?.info?.(
+        loc`This Delay passed nobody: ${combatantName(next)} still acts, at the lower Count.`
+      );
+      return null;
+    }
+    const nextId = next?.id ?? null;
+    // Learned before anything is awaited: a tie roll-off or another Count change in the meantime keeps the turn with
+    // the one taking over, not with the delayer.
+    const token = nextId ? { id: nextId, until: Date.now() + 3000, round: combat.round } : null;
+    if (token) {
+      actingIn.set(combat.id, nextId);
+      handOvers.set(combat.id, token);
+    }
+    for (let attempt = 0; attempt < 3 && nextId; attempt++) {
+      // Next or Previous turn, or a new round, cancels the hand-over: the retry stops there.
+      if (handOvers.get(combat.id) !== token || combat.round !== token.round) return null;
+      combat.setupTurns?.();
+      const want = combat.turns?.findIndex?.(entry => entry.id === nextId) ?? -1;
+      if (want < 0 || (combat.turn === want && combat.combatant?.id === nextId && attempt > 0)) break;
+      await combat.update({ turn: want }, KEEP_TURN);
+      await new Promise(resolve => setTimeout(resolve, 60));
+    }
+    actingIn.set(combat.id, combat.combatant?.id ?? null);
+    await turnStart(combat, combat.combatant);
+    return null;
+  }
+  if (handOver || index < 0) {
+    actingIn.set(combat.id, combat.combatant?.id ?? null);
+    return null;
+  }
+  if (index === combat.turn) return null;
+  return combat.update({ turn: index }, KEEP_TURN);
+}
+
+/**
+ * What happens as a combatant's turn begins, whichever way the turn reached it (Next turn, a Delay handing it on): a
+ * readied action left from an earlier round lapses (p.355), and flat-footedness ends (p.342).
+ */
+export async function turnStart(combat, combatant) {
+  const actor = combatant?.actor;
+  if (!combat?.started || !combatant) return;
+  await lapseReadied(combat, combatant);
+  // A reeling character loses its next 2 half actions (p.344): this turn's are marked spent and the condition ends.
+  // It has not acted, so flat-footedness stays.
+  if (actor?.statuses?.has?.("reeling")) {
+    try {
+      await combatant.update({ "flags.spycraft2.actions": setActionsUsed(actionsOf(combatant), 2, loc`Reeling`) });
+      await setConditionStatus(actor, "reeling", false, { label: loc`Reeling` });
+      await say(
+        loc`${combatantName(combatant)} is reeling and loses this turn's 2 half actions (p.344).`,
+        gcOnly(combatant)
+      );
+    } catch {
+      /* left for the GC */
+    }
+    return;
+  }
+  if (!actor?.statuses?.has?.("flat-footed")) return;
+  const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
+  if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+  } catch {
+    /* supplied by another source: left for the GC */
+  }
+}
+
+/**
+ * Turns that went by while no GC was connected ran no turn start, so flat-footedness that should have ended is still
+ * marked. When the lead GC's client loads, each started fight catches up: in round 1 everyone whose turn has come, and
+ * the acting combatant in any round.
+ */
+export async function catchUpFlatFooted(combat) {
+  if (!combat?.started) return;
+  const turns = combat.turns ?? [];
+  const due = combat.round === 1 ? turns.slice(0, Math.max(0, combat.turn) + 1) : [combat.combatant].filter(Boolean);
+  const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
+  for (const combatant of due) {
+    const actor = combatant?.actor;
+    if (!actor?.statuses?.has?.("flat-footed")) continue;
+    // A turn lost to reeling is not acted, so its flat-footedness stays (see turnStart).
+    const sources = actionsOf(combatant).sources ?? [];
+    if (sources.includes(loc`Reeling`)) continue;
+    // A late roller still owed their turn this round has not acted: flat-footed stays until that turn.
+    const late = combat.flags?.spycraft2?.late;
+    if (late?.round === combat.round && late.ids?.includes(combatant.id)) continue;
+    if (combatant.flags?.spycraft2?.lateRoll === combat.round && combatant !== combat.combatant) continue;
+    // The acting combatant counts only once it has acted: until then a flat-footed mark may be newer than its turn.
+    // Its first action, or its turn ending, clears it then (see installFluidInitiativeHooks).
+    if (combatant === combat.combatant && !sources.length) {
+      awaitingFirstAction.add(combatant.uuid ?? combatant.id);
+      continue;
+    }
+    if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) continue;
     try {
       await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
     } catch {
       /* supplied by another source: left for the GC */
     }
+  }
+}
+
+/** Acting combatants the catch-up left flat-footed until they act: their first action ends it. */
+const awaitingFirstAction = new Set();
+
+/** The catch-up's waiting combatant has acted (or its turn has passed): its flat-footedness ends now. */
+async function clearOnFirstAction(combatant) {
+  const key = combatant?.uuid ?? combatant?.id;
+  if (!key || !awaitingFirstAction.has(key)) return;
+  awaitingFirstAction.delete(key);
+  const combat = combatant.parent ?? combatant.combat,
+    actor = combatant.actor;
+  if (!combat?.started || !actor?.statuses?.has?.("flat-footed")) return;
+  const facts = { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null };
+  if (!flatFootedEndsOnTurn(facts, { playerSide: actor.hasPlayerOwner === true })) return;
+  if ((actionsOf(combatant).sources ?? []).includes(loc`Reeling`)) return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+  } catch {
+    /* supplied by another source: left for the GC */
+  }
+}
+
+/** Fights whose start has already made everyone flat-footed: the pass runs once per fight. */
+const flatFootedFights = new Set();
+
+/** Recover a paid error's Count loss from its durable card, including after a GC reconnects. */
+export async function catchUpCriticalMiss(message) {
+  const check = message?.flags?.spycraft2,
+    activation = check?.criticalActivation;
+  if (!check?.criticalFailure || activation?.kind !== "failure" || !(activation.cost > 0)) return false;
+  if (readSetting("autoFluidEvents", true) === false) return false;
+  const context = activation.initiativeContext ?? check.rollCombat;
+  const combat = [...(game.combats ?? []), game.combat].find(entry => entry?.id === context?.id && entry.started);
+  if (!combat || combat.round !== context.round) return false;
+  const combatant = [...combat.combatants].find(entry => entry.actor?.uuid === check.actorUuid);
+  if (!combatant || (!message.uuid && !message.id)) return false;
+  return recordFluidEvent(combatant, "criticalMiss", {
+    times: activation.cost,
+    sourceUuid: message.uuid ?? message.id
+  });
+}
+
+export function installFluidInitiativeHooks() {
+  const catchUp = () => {
+    if (!isLeadGM()) return;
+    for (const combat of game.combats ?? []) {
+      catchUpFlatFooted(combat).catch(() => null);
+      queueRoundFatigue(combat).catch(error => ui.notifications.warn(error.message));
+    }
+    for (const message of game.messages ?? []) catchUpCriticalMiss(message).catch(() => null);
+  };
+  if (game.ready) catchUp();
+  else Hooks.once("ready", catchUp);
+  Hooks.on("updateChatMessage", message => {
+    if (isLeadGM()) catchUpCriticalMiss(message).catch(error => ui.notifications.warn(error.message));
+  });
+  Hooks.on("userConnected", user => {
+    if (user?.isGM) catchUp();
+  });
+  // A readied action set, triggered or used changes what the owner's sheet offers off-turn (Reload): redraw it.
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    const flags = changed?.flags?.spycraft2 ?? {};
+    if (!("readied" in flags || "readiedTriggered" in flags || "-=readied" in flags)) return;
+    const sheet = combatant.actor?.sheet;
+    if (sheet?.rendered) sheet.render();
+  });
+  Hooks.on("updateCombat", noteTurnAdvance);
+  Hooks.on("updateCombatant", (combatant, changed) => {
+    if (
+      !awaitingFirstAction.size ||
+      !isLeadGM() ||
+      !foundry.utils.hasProperty(changed ?? {}, "flags.spycraft2.actions")
+    )
+      return;
+    if ((actionsOf(combatant).sources ?? []).length) clearOnFirstAction(combatant).catch(() => null);
+  });
+  Hooks.on("updateCombat", (combat, changed) => {
+    if (!awaitingFirstAction.size || !isLeadGM() || !("turn" in (changed ?? {}) || "round" in (changed ?? {}))) return;
+    for (const combatant of combat.combatants ?? [])
+      if (combatant !== combat.combatant && awaitingFirstAction.has(combatant.uuid ?? combatant.id))
+        clearOnFirstAction(combatant).catch(() => null);
+  });
+  // Becoming fatigued or exhausted in a fight changes the Count at the end of the round (Table 5.2, p.324), recorded
+  // for the round as wound loss is, once the application has gone through. The client that applied it records it.
+  Hooks.on("spycraft2.fatigueApplied", (actor, kind) => {
+    if (!["exhausted", "fatigued"].includes(kind)) return;
+    recordAutomaticFluidEvent(actor, kind)
+      .then(line => line && ui.notifications?.info?.(line))
+      .catch(() => null);
+  });
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (isLeadGM() && changed?.round === 1 && !(options?.direction < 0))
+      queueRoundFatigue(combat).catch(error => ui.notifications.warn(error.message));
+  });
+  // Everyone starts a fight flat-footed unless he joins it deliberately after it begins (p.323).
+  // The start is read from the combat's own update, which every client sees: the lead GM marks the fight whoever
+  // pressed Begin combat.
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (changed?.round !== 1 || options?.direction < 0) return;
+    if (!isLeadGM() || !setting("startFlatFooted")) return;
+    // Round 1 can be entered twice (back to round 0 and forward again): the fight starts flat-footed once.
+    if (flatFootedFights.has(combat.id)) return;
+    flatFootedFights.add(combat.id);
+    startPass = (async () => {
+      for (const combatant of combat.combatants) await condition(combatant.actor, "flat-footed", "Flat-footed");
+      const text = loc`Combat begins. Characters start flat-footed until they can act, unless an ability prevents it.`;
+      await ChatMessage.create({
+        content: `<p>${text}</p>`,
+        speaker: { alias: loc`Game Control` },
+        flags: { spycraft2: { combatStartNotice: text } }
+      });
+    })();
+    return startPass;
+  });
+  // An NPC in a running fight has been faced: its row in the mission's XP list is marked, once, by the lead GM.
+  const faced = combatants =>
+    isLeadGM() &&
+    markAntagonistsFaced([...combatants].map(combatant => game.actors?.get?.(combatant.actorId))).catch(() => 0);
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (changed?.round === 1 && !(options?.direction < 0)) faced(combat.combatants);
+  });
+  // A fight starts with the GC's action dice unset for the session: the GC is offered the set-up there and then
+  // (p.397), suggesting the mission team just as Begin session does. The GC enters actual attendance; token
+  // ownership and repeated or absent tokens do not change the suggested head count.
+  // Read from the fight's own update, like the flat-footed start, so it holds whichever GC began the fight.
+  const diceOffered = new Set();
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (changed?.round !== 1 || options?.direction < 0 || diceOffered.has(combat.id)) return;
+    if (!isLeadGM() || gcDiceStatus().current) return;
+    diceOffered.add(combat.id);
+    // One short dialog: the two numbers, the count they give and Set up the pool; closing it means not now.
+    const mission = getMission();
+    return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error =>
+      ui.notifications.warn(error.message)
+    );
+  });
+  Hooks.on("createCombatant", combatant => {
+    if (combatant.combat?.started) faced([combatant]);
+  });
+  // Flat-footedness ends when the character acts (p.342): clear it as the combatant's turn begins.
+  Hooks.on("updateCombat", (combat, changed) => {
+    if (Object.hasOwn(changed, "turn") || Object.hasOwn(changed, "round"))
+      actingIn.set(combat.id, combat.combatant?.id ?? null);
+  });
+  Hooks.on("deleteCombat", combat => {
+    actingIn.delete(combat.id);
+    flatFootedFights.delete(combat.id);
+    // Flat-footedness belongs to a fight (p.342): a fight ended before someone acted leaves no stale marker, unless
+    // that character is still in another running fight.
+    if (!isLeadGM()) return;
+    const stillFighting = new Set(
+      [...(game.combats ?? [])]
+        .filter(other => other.id !== combat.id && other.started)
+        .flatMap(other => [...other.combatants].map(combatant => combatant.actor?.uuid))
+    );
+    return (async () => {
+      for (const combatant of combat.combatants ?? []) {
+        const actor = combatant.actor;
+        if (!actor?.statuses?.has?.("flat-footed") || stillFighting.has(actor.uuid)) continue;
+        await setConditionStatus(actor, "flat-footed", false, {
+          label: loc`Flat-footed`,
+          aliases: ["flatFooted"]
+        }).catch(() => null);
+      }
+    })();
+  });
+  // After a reload the lead GM learns who is acting before any Count can move.
+  const learn = () => {
+    for (const combat of game.combats ?? []) if (combat.started) actingIn.set(combat.id, combat.combatant?.id ?? null);
+  };
+  if (game.ready) learn();
+  else Hooks.once("ready", learn);
+  // The core fight may keep its current combatant active after a Count change, moving the turn back onto a
+  // character who just delayed past others: the lead GM moves it on again.
+  Hooks.on("updateCombat", (combat, changed, options) => {
+    if (!isLeadGM() || !Object.hasOwn(changed, "turn") || Object.hasOwn(changed, "round")) return;
+    // Next or Previous turn is a real move: the hand-over is over and is not pressed again.
+    if (options?.direction) return void handOvers.delete(combat.id);
+    holdHandOver(combat).catch(() => null);
+  });
+  Hooks.on("updateCombat", async (combat, changed, options) => {
+    if (!isLeadGM() || !combat?.started) return;
+    if (!Object.hasOwn(changed, "turn") && !Object.hasOwn(changed, "round")) return;
+    // The same character is still acting: only its place in the order moved.
+    if (options?.direction < 0 || options?.spycraft2KeepTurn) return;
+    // Who this turn belongs to is read now: a quick second Next turn must not make this pass act on someone else.
+    const captured = combat.combatant;
+    await startPass;
+    if (Object.hasOwn(changed, "round")) {
+      await null;
+      await fluidRoundSettled();
+      // A new round may have been reordered; its first turn is whoever leads the new order.
+      return turnStart(combat, combat.combatant);
+    }
+    return turnStart(combat, captured);
   });
   Hooks.on("updateCombat", async (combat, changed, options) => {
     if (!isLeadGM() || !Object.hasOwn(changed, "round") || !setting("fluidInitiative")) return;
@@ -498,71 +1521,475 @@ export function installFluidInitiativeHooks() {
     if (!(options?.direction > 0 || changed.round > previous) || previous < 1) return;
     let settle;
     endOfRoundPass = new Promise(resolve => (settle = resolve));
+    settling.add(combat.id);
     try {
       const changedCounts = await applyEndOfRound(combat, previous);
-      await rollTiebreaks(combat);
-      // The new round starts from the top of the revised order, not from whoever led the last one.
-      if (changedCounts.length) {
-        combat.setupTurns?.();
-        if (combat.turn !== 0) await combat.update({ turn: 0 });
-      }
+      // Tiebreaks and the turn reset wait their place on the Initiative queue, behind any dramatic doubling the
+      // pass set off, so the new order already holds the doubled Counts.
+      await queueInitiative(async () => {
+        await rollTiebreaks(combat);
+        // The new round starts from the top of the revised order, not from whoever led the last one.
+        if (changedCounts.length) {
+          combat.setupTurns?.();
+          if (combat.turn !== 0) await combat.update({ turn: 0 });
+        }
+      });
+      await queueRoundFatigue(combat);
       ui.combat?.render();
     } catch (error) {
       ui.notifications.warn(loc`Fluid initiative needs review: ${error.message}`);
     } finally {
+      settling.delete(combat.id);
+      actingIn.set(combat.id, combat.combatant?.id ?? null);
       settle();
     }
   });
-  Hooks.on("updateCombatant", (combatant, changed) => {
+  Hooks.on("updateCombatant", (combatant, changed, options) => {
+    if (Object.hasOwn(changed ?? {}, "initiative"))
+      for (const message of game.messages ?? [])
+        if (
+          message.flags?.spycraft2?.initiativeReminder?.combatantId === combatant.id &&
+          message.flags.spycraft2.initiativeReminder.combatUuid === combatant.parent?.uuid
+        )
+          globalThis.ui?.chat?.updateMessage?.(message);
     // The sheet's half-action pips read the same record as the tracker's menu.
     if (changed.flags?.spycraft2?.actions && combatant.actor?.sheet?.rendered) combatant.actor.sheet.render();
-    if (Object.hasOwn(changed, "initiative") && isLeadGM()) rollTiebreaks(combatant.parent).catch(() => {});
+    if (!isLeadGM()) return;
+    const moved = Object.hasOwn(changed, "initiative");
+    if (moved || Object.hasOwn(changed.flags?.spycraft2 ?? {}, "tiebreak"))
+      keepActingTurn(combatant.parent, {
+        handOver: options?.spycraft2HandOver === true,
+        handOverTurn: options?.spycraft2HandOverTurn
+      }).catch(() => {});
+    if (moved) rollTiebreaks(combatant.parent).catch(() => {});
   });
   // Beside each name: what is left of the acting combatant's turn, and the states that change how it is attacked.
   Hooks.on("renderCombatTracker", (_app, html) => {
     const root = html instanceof HTMLElement ? html : html?.[0];
+    const start = root?.querySelector?.('[data-action="startCombat"]');
+    if (start) {
+      (start.querySelector?.("span") ?? start).textContent = loc`Begin combat`;
+      start.setAttribute("aria-label", loc`Begin combat`);
+    }
     const combat = game.combat;
     for (const combatant of combat?.combatants ?? []) {
       const row = root?.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
+      // The acting row says so to a screen reader too, not by its highlight alone.
+      if (row) {
+        if (combat.started && combatant.id === combat.combatant?.id) row.setAttribute("aria-current", "true");
+        else row.removeAttribute("aria-current");
+      }
       const name = row?.querySelector?.(".token-name .name, .token-name");
       if (!name || name.querySelector(".spycraft2-row-state")) continue;
+      // Same-named tokens carry the number every card and list uses for them.
+      const own = tokenNumber(combatant.token ?? combatant);
+      const title = name.matches?.(".name") ? name : name.querySelector?.(".name, h4, strong");
+      if (own && title && !title.textContent.includes(own)) title.textContent = `${title.textContent.trim()} ${own}`;
       const notes = [];
       if (combatant.id === combat.combatant?.id) {
         const left = HALF_ACTIONS_PER_TURN + extraHalfActions(combatant) - actionsOf(combatant).used;
         notes.push(left === 1 ? loc`1 half action left` : loc`${left} half actions left`);
       }
       // Health is shown only to someone who may open the sheet; a flat-footed character is plain to all.
+      if (combatant.flags?.spycraft2?.readied) notes.push(loc`readied action`);
       notes.push(...trackerRowStates(combatant.actor, { health: combatant.actor?.isOwner === true }));
       if (!notes.length) continue;
       const badge = document.createElement("span");
       badge.className = "spycraft2-actions-left spycraft2-row-state";
-      badge.textContent = ` (${notes.join(", ")})`;
+      // One line beside the name; a narrow tracker cuts it short and the tooltip keeps the whole of it.
+      badge.textContent = notes.join(" · ");
+      badge.dataset.tooltip = notes.join(", ");
+      name.classList.add("spycraft2-row-name");
       name.append(badge);
     }
   });
-  // Combat tracker entries: record an event for one combatant.
-  Hooks.on("getCombatantContextOptions", (_app, entries) => {
-    const picked = li => game.combat?.combatants.get((li instanceof HTMLElement ? li : li?.[0])?.dataset?.combatantId);
-    for (const [kind, name, icon] of [
-      ["half", loc`Spend a half action`, "fa-circle-half-stroke"],
-      ["full", loc`Spend a full action`, "fa-circle"],
-      ["reset", loc`Give back this round's actions`, "fa-rotate-left"]
-    ])
-      entries.push({
-        name,
-        icon: `<i class="fa-solid ${icon}"></i>`,
-        condition: li => picked(li)?.isOwner === true,
-        callback: li => spendTurnAction(picked(li), kind)
-      });
-    entries.push({
-      name: loc`Fluid initiative event`,
-      icon: '<i class="fa-solid fa-arrows-up-down"></i>',
-      callback: li => {
-        const el = li instanceof HTMLElement ? li : li?.[0];
-        fluidEventDialog(game.combat, game.combat?.combatants.get(el?.dataset?.combatantId));
+  // Foundry 14 builds the tracker's right-click menu under the tracker's own class name.
+  Hooks.on("getCombatTrackerContextOptions", (_app, entries) => {
+    entries.push(...trackerMenuEntries());
+  });
+}
+
+const rowCombatant = li => {
+  const id = (li?.dataset ?? li?.[0]?.dataset)?.combatantId;
+  return (ui.combat?.viewed ?? game.combat)?.combatants?.get(id) ?? game.combat?.combatants?.get(id) ?? null;
+};
+
+/** Report one immediate fluid event for a combatant, or say why it cannot be recorded. */
+/** Hidden combatants keep their posture private. Visible NPCs share the same turn notices as player characters. */
+export const combatNoticeAudience = combatant => ({
+  whisper:
+    combatant?.hidden === true ||
+    combatant?.token?.hidden === true ||
+    (!(combatant?.hasPlayerOwner || combatant?.actor?.hasPlayerOwner) &&
+      (!combatant?.token || combatant.token.object?.visible === false))
+});
+const gcOnly = combatNoticeAudience;
+/**
+ * Whether the combatant has acted this round: its place in the order is behind the turn pointer, or it is the acting
+ * combatant and has already spent a half action this turn (Delay is chosen instead of acting, p.357).
+ */
+const hasActed = combatant => {
+  const combat = combatant?.parent,
+    at = combat?.turns?.findIndex?.(entry => entry.id === combatant.id) ?? -1;
+  if (!combat?.started || !Number.isInteger(combat.turn) || at < 0) return false;
+  if (at < combat.turn) return true;
+  return at === combat.turn && (actionsOf(combatant)?.used ?? 0) > 0;
+};
+
+async function quickFluidEvent(combatant, id, input, label) {
+  if (!combatant) return null;
+  if (!combatant.parent?.started) return refuse(loc`Start the combat first.`);
+  try {
+    const result = await recordFluidEvent(combatant, id, input);
+    await say(
+      `${esc(combatantName(combatant))}: ${esc(label)} — ${loc`Initiative Count is now`} <b>${result.count}</b>.${result.note ? ` ${esc(result.note)}` : ""}`,
+      gcOnly(combatant)
+    );
+    return result;
+  } catch (error) {
+    return refuse(error.message);
+  }
+}
+
+/** Whether this combatant is taking a turn owed for a late Initiative roll, out of its place in the order. */
+function onOwedTurn(combatant) {
+  const late = combatant?.parent?.flags?.spycraft2?.late;
+  return !!late && late.round === combatant.parent.round && late.current === combatant.id && !late.afterOwn;
+}
+const owedTurnNoDelay = combatant =>
+  loc`${combatantName(combatant)} is taking a turn owed for a late roll, after their Count passed: there is no later Count to Delay to this round. End the turn instead.`;
+
+/** A stale dialog or tracker action must respect current conditions before spending or changing a Count. */
+function actionUnavailable(combatant) {
+  return combatant?.isDefeated || actorUnableToAct(combatant?.actor)
+    ? loc`${combatantName(combatant)} cannot act in this condition. Recover before taking an action.`
+    : "";
+}
+
+const delayAfterAction = combatant => {
+  if (combatant.parent?.combatant?.id !== combatant.id)
+    return loc`${combatantName(combatant)}'s turn has passed this round. Use Fluid initiative event to correct its Count.`;
+  const left = halfActionsLeft(combatant);
+  return left === 1
+    ? loc`${combatantName(combatant)} has spent an action and cannot Delay; 1 half action is still left.`
+    : loc`${combatantName(combatant)} has no actions left this turn. Use Fluid initiative event to correct its Count.`;
+};
+
+/** Why this combatant cannot Delay at all right now, or "": shown on the Console's Delay button before a press. */
+export function delayUnavailable(combatant) {
+  if (!combatant) return "";
+  if (actionUnavailable(combatant)) return actionUnavailable(combatant);
+  try {
+    if (onOwedTurn(combatant)) return owedTurnNoDelay(combatant);
+    if (hasActed(combatant)) return delayAfterAction(combatant);
+    const now = combatant.initiative ?? 0;
+    for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
+      if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return "";
+    return (
+      fluidEventRefusal(combatant, "delay", { times: 1 }) ||
+      loc`${combatantName(combatant)} cannot Delay any lower this round.`
+    );
+  } catch {
+    return "";
+  }
+}
+
+/** Delay by a number of Counts; with no number, ask for one. */
+export async function delayCombatant(combatant, counts = null) {
+  if (!combatant) return null;
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
+  // Delay is chosen on a character's own turn, or before it: after it, a lower Count would be a second turn.
+  if (hasActed(combatant)) return refuse(delayAfterAction(combatant));
+  // An owed late turn is already out of order: a lower Count would hand the turn to those who have acted.
+  if (onOwedTurn(combatant)) return refuse(owedTurnNoDelay(combatant));
+  let times = counts;
+  if (times === null) {
+    // The GC names the Count to act on; the ones still to come this round are listed to choose from.
+    const now = combatant.initiative ?? 0,
+      turns = combatant.parent?.turns ?? [],
+      at = turns.findIndex(other => other.id === combatant.id),
+      // Those still to act are the ones after this character in the order (ties included), standing ones only.
+      later = turns
+        .slice(at + 1)
+        .filter(other => other.id !== combatant.id && !other.isDefeated && Number.isFinite(other.initiative)),
+      // The lowest Count this Delay can reach this round: never below the floor, nor past the round's Delay uses.
+      floor = (() => {
+        for (let count = GC_DATA.core.fluidInitiative.delayFloor; count < now; count++)
+          if (!fluidEventRefusal(combatant, "delay", { times: now - count })) return count;
+        return null;
+      })();
+    // No legal Count left (at the floor, or the round's Delays used up): said before any dialog opens.
+    if (floor === null) {
+      const why = fluidEventRefusal(combatant, "delay", { times: 1 });
+      return refuse(why || loc`${combatantName(combatant)} cannot Delay any lower this round.`);
+    }
+    const reachable = later.filter(other => other.initiative > floor);
+    // Late rollers still owed a turn this round take it before anyone after this character.
+    const lateRecord = combatant.parent?.flags?.spycraft2?.late;
+    const owedNames =
+      lateRecord?.round === combatant.parent?.round
+        ? (lateRecord.ids ?? [])
+            .map(id => turns.find(other => other.id === id))
+            .filter(other => other && other.id !== combatant.id && !other.isDefeated)
+            .map(other => combatantName(other))
+        : [];
+    const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
+    const stepsFor = values => now - Math.trunc(Number(values.count));
+    const input = await formDialog({
+      title: loc`Delay: ${combatantName(combatant)}`,
+      ok: loc`Delay to this Count`,
+      fields: [
+        raw(
+          `<label>${loc`Act on Count (now ${now})`} <input type="number" name="count" required step="1" min="${floor}" max="${now - 1}" value="${suggested}" /></label><p class="hint">${esc(loc`A Delay goes no lower than Count ${floor}: the absolute minimum is 5, and this round's limit is Initiative bonus +10 Counts (p.356).`)}</p>${
+            // Only those a Delay can still fall behind: one below the floor is out of reach.
+            reachable.length
+              ? `<p class="hint">${esc(loc`Still to act this round: ${reachable.map(other => `${combatantName(other)} ${other.initiative}`).join(", ")}. One below a Count acts after that character.`)}</p>`
+              : ""
+          }${
+            owedNames.length ? `<p class="hint">${esc(loc`Owed a late turn first: ${owedNames.join(", ")}.`)}</p>` : ""
+          }`
+        )
+      ],
+      validate: values => {
+        // Each refusal is about the Count typed, so that field is the one marked.
+        const field = "count";
+        if (values.count === null || values.count === undefined || String(values.count).trim() === "")
+          return { reason: loc`Enter the Count to act on, from ${floor} to ${now - 1}.`, field };
+        const steps = stepsFor(values);
+        if (!Number.isSafeInteger(steps) || steps < 1) return { reason: loc`Choose a Count below ${now}.`, field };
+        if (Number(values.count) < floor)
+          return { reason: loc`Count ${values.count} is too low: choose ${floor} to ${now - 1}.`, field };
+        const why = fluidEventRefusal(combatant, "delay", { times: steps });
+        return why ? { reason: why, field } : "";
       }
     });
+    if (!input) return null;
+    times = stepsFor(input);
+    // Checked again here: an entry that slipped past the dialog never becomes a Delay it did not ask for.
+    if (!Number.isSafeInteger(times) || times < 1) {
+      ui.notifications.warn(loc`Choose a Count below ${now}.`);
+      return null;
+    }
+  }
+  return quickFluidEvent(combatant, "delay", { times }, loc`Delay`);
+}
+
+/**
+ * Step back one turn. The first turn of round 1 is as far back as a fight goes: stepping past it would un-start the
+ * fight, and starting it again would mark everyone flat-footed a second time.
+ */
+export function stepBackTurn(combat) {
+  if (!combat?.started) return null;
+  if (combat.round <= 1 && !(combat.turn > 0)) {
+    ui.notifications.info(loc`This is the first turn of the fight.`);
+    return null;
+  }
+  // A defeated combatant takes no turn, so stepping back passes over it to the one who acted before.
+  const turns = combat.turns ?? [];
+  for (let index = (combat.turn ?? 0) - 1; index >= 0; index--)
+    if (!turns[index]?.isDefeated) return combat.update({ turn: index }, { direction: -1 });
+  return combat.previousTurn();
+}
+
+/** Mark a combatant as holding a readied action: a full action now (p.355), and a note on its tracker row. */
+export async function readyCombatant(combatant) {
+  if (!combatant) return null;
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
+  const combat = combatant.parent;
+  if (!combat?.started) return refuse(loc`Start the combat first.`);
+  if (combatant.flags?.spycraft2?.readied)
+    return refuse(loc`${combatantName(combatant)} already has a readied action.`);
+  // Ready spends a full action on the character's own turn and holds one half action for its trigger.
+  if (combat.combatant?.id !== combatant.id)
+    return refuse(loc`${combatantName(combatant)} can ready an action only on its own turn.`);
+  const spend = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
+  if (!spend.ok)
+    return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
+  // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
+  const input = await formDialog({
+    title: loc`Ready an action: ${combatantName(combatant)}`,
+    ok: loc`Ready the action`,
+    fields: [
+      raw(`<label>${loc`Trigger and half action`} <input type="text" name="trigger" required maxlength="200" placeholder="${esc(loc`e.g. fire at the first guard through the door`)}" /></label>
+      <label><input type="checkbox" name="endTurn" checked /> ${loc`Then end the turn`}</label>`)
+    ],
+    // The trigger is what makes it a readied action: without one there is nothing to watch for.
+    validate: values =>
+      String(values.trigger ?? "").trim() ? null : loc`Write what sets the action off and what it does.`
   });
+  if (!input) return null;
+  // The dialog may have stayed open while the turn moved on or a half action was spent elsewhere: check again, and
+  // take the full action from the budget as it stands now.
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
+  if (combat.combatant?.id !== combatant.id || combatant.flags?.spycraft2?.readied)
+    return refuse(loc`${combatantName(combatant)}'s turn changed while the dialog was open. Nothing was readied.`);
+  const now = spendAction(actionsOf(combatant), "full", { extra: extraHalfActions(combatant), label: loc`Ready` });
+  if (!now.ok) return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
+  const trigger = String(input.trigger ?? "")
+    .trim()
+    .slice(0, 200);
+  // One write for the full action and the readied mark, so a second press finds the mark already there.
+  await combatant.update({
+    "flags.spycraft2.actions": now.state,
+    "flags.spycraft2.readied": { round: combat.round, ...(trigger ? { trigger } : {}) }
+  });
+  const audience = gcOnly(combatant);
+  if (!audience.whisper && !(combatant.hasPlayerOwner || combatant.actor?.hasPlayerOwner))
+    await say(loc`${esc(combatantName(combatant))} readies an action.`);
+  await say(
+    trigger
+      ? loc`${esc(combatantName(combatant))} readies an action: ${esc(trigger)}. When it happens, press Readied action triggered in the GC Console or on its tracker row.`
+      : loc`${esc(combatantName(combatant))} readies an action. When its trigger happens, press Readied action triggered in the GC Console or on its tracker row.`,
+    combatant.hasPlayerOwner || combatant.actor?.hasPlayerOwner ? audience : { whisper: true }
+  );
+  if (input.endTurn && combat.combatant?.id === combatant.id) await combat.nextTurn();
+  return true;
+}
+
+/** The readied action goes off now: the combatant drops to the acting combatant's Count if that is lower. */
+/**
+ * Whether a readied action has lapsed (p.355): it lasts into the next round until its owner's Count comes round, so
+ * one from the last round is gone once the owner's turn in this round has begun. An Undo can restore such a mark.
+ */
+export function readiedLapsed(readied, combat, combatant) {
+  if (!readied || !Number.isFinite(readied.round) || !Number.isFinite(combat?.round)) return false;
+  if (readied.round < combat.round - 1) return true;
+  if (readied.round === combat.round - 1) {
+    const index = [...(combat.turns ?? [])].findIndex(row => row.id === combatant?.id);
+    return index >= 0 && Number.isFinite(combat.turn) && index <= combat.turn;
+  }
+  return false;
+}
+
+/** How many times each fight's turn was deliberately moved (Next, Previous, a new round), by fight id. */
+const turnAdvances = new Map();
+function noteTurnAdvance(combat, changed, options) {
+  if (!(options?.direction && ("turn" in (changed ?? {}) || "round" in (changed ?? {})))) return;
+  turnAdvances.set(combat.id, (turnAdvances.get(combat.id) ?? 0) + 1);
+  // A triggered readied action not marked used (an attack, reload or skill check from the sheet marks it) ends once
+  // the turn moves on: the table is told, without claiming it went unused, since other actions are not tracked.
+  if (!isLeadGM() || !(options.direction > 0)) return;
+  for (const combatant of combat.combatants ?? []) {
+    const fired = combatant.flags?.spycraft2?.readiedTriggered;
+    if (!fired || fired.used || fired.lapsed || (fired.round === combat.round && fired.turn === combat.turn)) continue;
+    combatant.update({ "flags.spycraft2.readiedTriggered.lapsed": true }).catch(() => null);
+    ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ token: combatant.token, actor: combatant.actor }),
+      flags: { spycraft2: { postureNote: true } },
+      // An NPC's plans stay between the GCs, as its other readied-action notices do.
+      ...(gcOnly(combatant).whisper ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {}),
+      content: `<p>${loc`${esc(combatantName(combatant))}'s triggered readied action ends as the turn moves on: if it was not taken, it is lost.`}</p>`
+    })?.catch?.(() => null);
+  }
+}
+
+export async function triggerReadied(combatant) {
+  if (!combatant) return null;
+  if (actionUnavailable(combatant)) return refuse(actionUnavailable(combatant));
+  const combat = combatant.parent,
+    at = combat?.combatant?.initiative ?? combatant.initiative;
+  const acted = hasActed(combatant),
+    readied = combatant.flags?.spycraft2?.readied ?? null;
+  if (!readied) return refuse(loc`This character has no readied action waiting.`);
+  const active = actingCombatantFor(combat);
+  if (active && active.id !== combatant.id && triggeredReadied(active, combat))
+    return refuse(loc`Finish ${combatantName(active)}'s triggered readied action before triggering another.`);
+  // A readied action lasts into the next round until its owner's Count (p.355); one older than that has lapsed, even
+  // if its mark was restored (Undo) or never cleared.
+  if (readiedLapsed(readied, combat, combatant)) {
+    await combatant.update({ "flags.spycraft2.readied": null });
+    return refuse(loc`${combatantName(combatant)}'s readied action was from round ${readied.round} and has lapsed.`);
+  }
+  // The marker comes off before the Count moves and the card posts, so nobody sees a readied action that went off.
+  await combatant.update({ "flags.spycraft2.readied": null });
+  // Whose turn the trigger interrupts: the new Count can sort the readied character into that place in the order,
+  // and the interrupted turn must not be lost to it.
+  const interrupted = combat?.combatant?.id !== combatant.id ? (combat?.combatant?.id ?? null) : null;
+  const advancesBefore = turnAdvances.get(combat?.id) ?? 0;
+  let result;
+  try {
+    result = await quickFluidEvent(combatant, "ready", { triggerCount: at }, loc`Readied action triggered`);
+  } catch (error) {
+    await combatant.update({ "flags.spycraft2.readied": readied });
+    throw error;
+  }
+  if (!result) {
+    await combatant.update({ "flags.spycraft2.readied": readied });
+    return result;
+  }
+  // Only the new Count's re-sort is put right: a turn the GC moved on while the card was posting stays moved on.
+  if (interrupted && combat.combatant?.id !== interrupted && (turnAdvances.get(combat.id) ?? 0) === advancesBefore) {
+    const back = [...(combat.turns ?? [])].findIndex(row => row.id === interrupted);
+    // The interrupted turn resumes: it does not start again.
+    if (back >= 0) await combat.update({ turn: back }, KEEP_TURN);
+  }
+  // The triggered action is taken now, during someone else's turn: until that turn passes the owner may act on it
+  // (a readied Reload, say) without the sheet refusing it as off-turn.
+  await combatant.update({
+    "flags.spycraft2.readiedTriggered": {
+      round: combat.round,
+      turn: combat.turn,
+      used: false,
+      lapsed: false,
+      trigger: readied.trigger ?? ""
+    }
+  });
+  // The readied action was this round's action. If the new Count puts the combatant ahead of the turn pointer
+  // again, its turn is marked as used up so the tracker and console show nothing left to do.
+  const again = acted && !hasActed(combatant) && combat.combatant?.id !== combatant.id;
+  if (again)
+    await combatant.update({
+      "flags.spycraft2.readiedTurnSpentRound": combat.round,
+      "flags.spycraft2.actions": {
+        round: combat.round,
+        used: HALF_ACTIONS_PER_TURN + Math.max(0, extraHalfActions(combatant))
+      }
+    });
+  return result;
+}
+
+/**
+ * The system's entries for the combat tracker's right-click menu, in the shape Foundry 14 reads: a label, an icon
+ * class, a visibility test and a click handler that both receive the row.
+ */
+export function trackerMenuEntries() {
+  const mine = li => rowCombatant(li)?.isOwner === true,
+    started = li => mine(li) && rowCombatant(li)?.parent?.started === true,
+    readied = li => !!rowCombatant(li)?.flags?.spycraft2?.readied,
+    // A step the row's turn cannot take is left off the menu, as the Console turns its button off, not refused after.
+    acting = li =>
+      rowCombatant(li)?.parent?.started === true && rowCombatant(li)?.parent?.combatant?.id === rowCombatant(li)?.id,
+    canPay = need => li =>
+      mine(li) && (acting(li) ? halfActionsLeft(rowCombatant(li)) >= need : !hasActed(rowCombatant(li))),
+    canDelay = li => started(li) && acting(li) && !delayUnavailable(rowCombatant(li));
+  const entry = (label, icon, visible, run) => ({
+    label,
+    icon: `fa-solid ${icon}`,
+    visible,
+    onClick: (_event, li) => run(rowCombatant(li))
+  });
+  return [
+    // Named as the GC Console names the same steps, so the two read as one tool.
+    entry(loc`Spend half action`, "fa-circle-half-stroke", canPay(1), c => spendTurnAction(c, "half")),
+    entry(loc`Spend full action`, "fa-circle", canPay(2), c => spendTurnAction(c, "full")),
+    entry(loc`Give back this turn's actions`, "fa-rotate-left", mine, c => spendTurnAction(c, "reset")),
+    entry(loc`Delay 1 Count`, "fa-arrow-down", canDelay, c => delayCombatant(c, 1)),
+    entry(loc`Delay…`, "fa-arrow-down-wide-short", canDelay, c => delayCombatant(c)),
+    entry(
+      loc`Ready an action`,
+      "fa-hourglass-half",
+      // Ready is a full action on the row's own turn (p.355), as the Console offers it.
+      li => started(li) && !readied(li) && acting(li) && halfActionsLeft(rowCombatant(li)) >= 2,
+      c => readyCombatant(c)
+    ),
+    entry(
+      loc`Readied action triggered`,
+      "fa-bolt",
+      li => started(li) && readied(li),
+      c => triggerReadied(c)
+    ),
+    entry(loc`Fluid initiative event…`, "fa-arrows-up-down", started, c => fluidEventDialog(c?.parent, c))
+  ];
 }
 
 /** The short state words a tracker row shows for an actor: flat-footed, and the wound state when it may be seen. */
@@ -570,6 +1997,7 @@ export function trackerRowStates(actor, { health = false } = {}) {
   const states = [];
   if (!actor) return states;
   if (actor.statuses?.has?.("flat-footed")) states.push(loc`flat-footed`);
+  if (actor.statuses?.has?.("reeling")) states.push(loc`reeling`);
   if (health && actor.system?.wounds && (actor.type !== "npc" || npcIsSpecial(actor))) {
     const state = woundState(Number(actor.system.wounds.value), actor.system.deathThreshold);
     const word = {
@@ -597,17 +2025,29 @@ export async function combatReferenceDialog() {
       ["gas", loc`Gas cloud spread`],
       ["surface", loc`Special surface (Table 5.3)`]
     ])}</select></label>
-    <label>${loc`Location (encounter)`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
-    <label>${loc`Range increment to the target (deviation)`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
-    <label>${loc`Rounds since release (gas)`} <input type="number" name="rounds" min="0" value="0" /></label>
-    <label>${loc`Wind (gas)`} <select name="wind">${options([
+    <label data-when="tool=encounter">${loc`Location (encounter)`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
+    <label data-when="tool=deviation">${loc`Range increment to the target (deviation)`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
+    <label data-when="tool=gas">${loc`Rounds since release (gas)`} <input type="number" name="rounds" min="0" value="0" /></label>
+    <label data-when="tool=gas">${loc`Wind (gas)`} <select name="wind">${options([
       ["none", loc`Still`],
       ["light", loc`Light`],
       ["moderate", loc`Moderate`],
       ["strong", loc`Strong or severe`]
     ])}</select></label>
-    <label>${loc`Surface`} <select name="surface">${options(Object.keys(SURFACES).map(key => [key, SURFACE_LABELS[key]]))}</select></label>
-    <label>${loc`Speed for the move (surface)`} <input type="number" name="speed" min="0" value="30" /></label>`
+    <label data-when="tool=surface">${loc`Surface`} <select name="surface">${options(Object.keys(SURFACES).map(key => [key, SURFACE_LABELS[key]]))}</select></label>
+    <label data-when="tool=surface">${loc`Speed for the move (surface)`} <input type="number" name="speed" min="0" value="30" /></label>`,
+    loc`Look up`,
+    // Refused inside the dialog, so the tool and the figures chosen stay; nothing is quietly clamped.
+    values => {
+      const whole = (value, min, max = Infinity) =>
+        Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max && String(value).trim() !== "";
+      if (values.tool === "deviation" && !whole(values.increment, 1, 10))
+        return loc`Enter a range increment from 1 to 10.`;
+      if (values.tool === "gas" && !whole(values.rounds, 0))
+        return loc`Enter the whole rounds since release, 0 or more.`;
+      if (values.tool === "surface" && !whole(values.speed, 0)) return loc`Enter the Speed in feet, 0 or more.`;
+      return null;
+    }
   );
   if (!input) return null;
   const roll = async formula => new Roll(formula).evaluate();
@@ -631,7 +2071,7 @@ export async function combatReferenceDialog() {
       speaker: { alias: loc`Game Control` },
       whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id),
       rolls: [distance, direction],
-      content: `<p>${loc`The miss strays ${distance.total} square(s) in direction ${direction.total} of the Deviation Diagram (p.346). Off something with a Damage save of +10 or better it ricochets, with ${ricochetSquares(distance.total)} square(s) left.`}</p>`
+      content: `<p>${loc`The miss strays ${distance.total} ${countNoun(distance.total, loc`square`, loc`squares`)} in direction ${direction.total} of the Deviation Diagram (p.346). Off something with a Damage save of +10 or better it ricochets, with ${ricochetSquares(distance.total)} ${countNoun(ricochetSquares(distance.total), loc`square`, loc`squares`)} left.`}</p>`
     });
   }
   if (input.tool === "gas") {
@@ -642,10 +2082,10 @@ export async function combatReferenceDialog() {
       speaker: { alias: loc`Game Control` },
       whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id),
       rolls: [linger],
-      content: `<p>${loc`The cloud covers ${increments} blast increment(s).`} ${
+      content: `<p>${loc`The cloud covers ${increments} ${countNoun(increments, loc`blast increment`, loc`blast increments`)}.`} ${
         clearing.immediate
           ? loc`The wind clears it at once.`
-          : loc`Once fully grown it lingers ${clearing.lingerMinutes} minute(s), then loses an increment every ${clearing.minutesPerIncrement} minute(s).`
+          : loc`Once fully grown it lingers ${clearing.lingerMinutes} ${countNoun(clearing.lingerMinutes, loc`minute`, loc`minutes`)}, then loses an increment every ${clearing.minutesPerIncrement} ${countNoun(clearing.minutesPerIncrement, loc`minute`, loc`minutes`)}.`
       }</p>`
     });
   }
@@ -656,4 +2096,42 @@ export async function combatReferenceDialog() {
       : loc`${SURFACE_LABELS[input.surface]}: a ${Number(input.speed) || 0} ft. move covers ${move.feet} ft.${move.bonusStep ? "" : loc` No bonus 5-ft. step across it.`}`,
     { whisper: true }
   );
+}
+
+/**
+ * Put the selected tokens into a fight on this scene, starting one when there is none: the console's way into a fight,
+ * so the GC does not need Foundry's tracker for it. Tokens already in that fight are left alone.
+ */
+export async function addSelectedToFight() {
+  const scene = globalThis.canvas?.scene,
+    tokens = [...(globalThis.canvas?.tokens?.controlled ?? [])].map(token => token.document).filter(Boolean);
+  if (!scene) return refuse(loc`Open a scene first.`);
+  if (!tokens.length) return refuse(loc`Select the tokens to add on the map first (click, or drag a box round them).`);
+  // The fight the GC is viewing comes first, linked to a scene or not; only with none is one looked for or made here.
+  let fight =
+    game.combat ?? [...(game.combats ?? [])].find(entry => entry.scene?.id === scene.id && entry.active) ?? null;
+  fight ??= await CONFIG.Combat.documentClass.create({ scene: scene.id, active: true });
+  if (!fight) return null;
+  const present = new Set([...(fight.combatants ?? [])].map(combatant => combatant.tokenId));
+  const fresh = tokens.filter(token => !present.has(token.id));
+  if (!fresh.length) {
+    ui.notifications.info(loc`Every selected token is already in the fight.`);
+    return fight;
+  }
+  await fight.createEmbeddedDocuments(
+    "Combatant",
+    fresh.map(token => ({ tokenId: token.id, sceneId: scene.id, actorId: token.actorId, hidden: token.hidden }))
+  );
+  ui.notifications.info(
+    fresh.length === 1
+      ? loc`${fresh[0].name} joins the fight.`
+      : loc`${fresh.length} join the fight: ${fresh.map(token => token.name).join(", ")}.`
+  );
+  return fight;
+}
+
+/** End the fight the console runs; Foundry's own end-combat question confirms it. */
+export async function endFight(fight = game.combat) {
+  if (!fight) return refuse(loc`No fight is running.`);
+  return fight.endCombat();
 }

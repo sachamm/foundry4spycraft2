@@ -107,13 +107,13 @@ export function signatureDefense(system, sensor, { fasterThanCruising = false, r
   const qualities = system.qualitiesNow ?? system.qualities ?? "";
   const listed = signatureSizes(qualities)[sensor];
   let size = listed ?? sizeCode(system.size || system.sizeLabel);
-  let sizeLabel = loc`${listed ? loc`Signature` : loc`Actual`} Size ${size}`;
+  let sizeLabel = loc`${listed ? loc`Signature` : loc`Own`} Size ${size}`;
   if (jamming && sensor === "radar" && hasQuality(qualities, "JAM")) {
     const steps = Math.floor(Math.max(0, qualityNumber(qualities, "JAM") ?? 0) / 2);
     const index = Math.min(SIZE_CODES.length - 1, sizeIndex(size) + steps);
     if (steps && sizeIndex(size) >= 0) {
       size = SIZE_CODES[index];
-      sizeLabel += loc`, jamming: as ${size}`;
+      sizeLabel += ", " + loc`jamming: as ${size}`;
     }
   }
   const base = table.bySize[size];

@@ -1,11 +1,12 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
 /** Brawler Ploy: Still Standing, p.66. Actual derived class selection, not a feat name. */
 export function stillStandingSource(system) {
-  const level = system?.classLevels?.brawler ?? 0;
+  const level = classFeatureLevels(system)?.brawler ?? 0;
   if (!Number.isSafeInteger(level) || level < 0 || level > 10)
-    throw Error(loc`Review the actual Brawler class level before applying Still Standing.`);
+    throw Error(loc`Review the Brawler class level before applying Still Standing.`);
   if (level < 3) return null;
   if (
     !Array.isArray(system.classOptionSelections) ||
@@ -27,7 +28,7 @@ export function stillStandingSource(system) {
 /** Called only after the enclosing controller establishes an actual skill response. */
 export function stillStandingResistancePlan(system, response) {
   if (!["trip", "bull-rush"].includes(response))
-    throw Error(loc`Still Standing resistance applies only to actual Trip or Bull Rush skill responses.`);
+    throw Error(loc`Still Standing resistance applies only to Trip or Bull Rush skill responses.`);
   const source = stillStandingSource(system);
   return { version: 1, response, source, bonus: source ? 4 : 0 };
 }

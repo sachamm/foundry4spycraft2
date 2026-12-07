@@ -3,15 +3,53 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { readSetting } from "../settings.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
+import { holdUntilValid } from "./hold-until-valid.mjs";
+import { watchDialogSpace } from "./dialog-space.mjs";
+import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
+import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
+export { formValues } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
-  return { ...options, classes: [...new Set([...(options.classes ?? []), "spycraft2", "sc2-dialog"])] };
+  return {
+    ...options,
+    // The style guide's width for an ordinary dialog, unless the dialog sets its own.
+    position: { width: 560, ...(options.position ?? {}) },
+    classes: [...new Set([...(options.classes ?? []), "spycraft2", "sc2-dialog"])]
+  };
+}
+
+/**
+ * An option dialog that answers null when closed also gets a Cancel button, which answers the same way, so no dialog
+ * has only its main button and the corner cross to leave by. A dialog that names its own buttons is left as written.
+ */
+export function withCancel(options = {}) {
+  if (options.rejectClose !== false || (options.buttons ?? []).length) return options;
+  return { ...options, buttons: [{ action: "cancel", label: loc`Cancel` }] };
+}
+/**
+ * `validate(values)` keeps the dialog open with the reason shown in it while the entry would be refused, so the
+ * choices made are not lost to a toast.
+ */
+function withValidation({ validate, ...options }) {
+  if (typeof validate !== "function") return options;
+  const render = options.render;
+  return {
+    ...options,
+    render: (event, dialog) => {
+      render?.(event, dialog);
+      holdUntilValid(dialog?.element ?? event?.target, validate);
+    }
+  };
+}
+async function inputWithCancel(options) {
+  const result = await foundry.applications.api.DialogV2.input(themedOptions(withCancel(withValidation(options))));
+  return result === "cancel" ? null : result;
 }
 
 export const systemDialog = {
-  input: options => foundry.applications.api.DialogV2.input(themedOptions(options)),
+  input: options => inputWithCancel(options),
   confirm: options => foundry.applications.api.DialogV2.confirm(themedOptions(options)),
   prompt: options => foundry.applications.api.DialogV2.prompt(themedOptions(options)),
   wait: options => foundry.applications.api.DialogV2.wait(themedOptions(options))
@@ -20,27 +58,186 @@ export const systemDialog = {
 /** Existing roll-option dialogs identify themselves through their system-owned content. */
 export function themeSystemDialog(dialog) {
   const element = dialog.element;
-  if (!element || (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options")))
+  if (
+    !element ||
+    (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options, [data-sc2-agreed]"))
+  )
     return;
   element.classList.add("spycraft2", "sc2-dialog");
+  globalThis.game?.tooltip?.deactivate?.();
+  // A dialog opened with Foundry's stock 400px takes the style guide's 560px, as one opened through systemDialog does.
+  if (dialog.position?.width === 400 && !dialog._sc2Widened) {
+    dialog._sc2Widened = true;
+    dialog.setPosition?.({ width: 560 });
+  }
+  nameMainButton(element);
+  addCancelButton(dialog);
+  enterFromSelect(element);
+  // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
+  for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
+  // What the action cannot go ahead without is ticked and tagged before the trust note counts the rest, and a
+  // missing entry holds the dialog open.
+  markRequiredFields(element);
+  if (hasRequirements(element)) holdUntilValid(element);
+  // Boxes that only say the GC agreed are settled at the table and recorded in the chat, not ticked by hand.
+  watchAgreements(dialog);
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
+  focusWithinDialog(element);
+  watchDialogSpace(element);
 }
 
-/** The world setting that lets players' declarations stand without ticking each GC confirmation. */
+/** Start on the first missing requirement and keep keyboard navigation inside the active dialog. */
+export function focusWithinDialog(element) {
+  if (!element?.addEventListener || element.dataset.sc2FocusWithin) return;
+  element.dataset.sc2FocusWithin = "true";
+  const controls = () =>
+    [...element.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]')].filter(
+      control =>
+        !control.disabled &&
+        control.tabIndex >= 0 &&
+        !control.closest("[hidden], [inert]") &&
+        control.getClientRects().length
+    );
+  element.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const entries = controls(),
+      first = entries[0],
+      last = entries.at(-1);
+    if (!first) return;
+    const active = element.ownerDocument.activeElement;
+    if (event.shiftKey ? active === first || !entries.includes(active) : active === last || !entries.includes(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
+  const missing = [...element.querySelectorAll("[required]")].find(
+    control => !control.disabled && !control.closest("[hidden], [inert]") && control.validity?.valueMissing
+  );
+  const preferred =
+    controls().find(control => control.matches("[data-sc2-first]")) ??
+    missing ??
+    controls().find(control => control.matches("input, select, textarea")) ??
+    element.querySelector("[autofocus]");
+  if (!preferred) return;
+  for (const control of element.querySelectorAll("[autofocus]")) control.removeAttribute("autofocus");
+  preferred.setAttribute("autofocus", "");
+  if (missing)
+    for (let fold = missing.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+  (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+    if (!element.isConnected) return;
+    const activeDialog = element.ownerDocument.activeElement?.closest("dialog, .sc2-dialog");
+    if (activeDialog && activeDialog !== element) return;
+    preferred.focus({ preventScroll: true });
+  });
+}
+
+/** A footer button that already lets the person back out. */
+const LEAVES = ["cancel", "close", "no"];
+
+/**
+ * A system dialog that asks for something and has no way out but the corner cross gets a Cancel button, which does
+ * what the cross does. A dialog that only tells (one button, nothing to fill in) is left as it is. Returns whether
+ * a button was added.
+ */
+export function addCancelButton(dialog) {
+  const element = dialog?.element,
+    footer = element?.querySelector?.(".form-footer");
+  if (!footer || footer.querySelector('[data-sc2-added-cancel], button[data-action="cancel"]')) return false;
+  const buttons = [...footer.querySelectorAll("button")];
+  if (!buttons.length || buttons.some(button => LEAVES.includes(button.dataset?.action))) return false;
+  const asks = [...(element.querySelectorAll?.("input, select, textarea") ?? [])].some(
+    control => control.type !== "hidden" && !control.disabled && !control.hasAttribute?.("data-sc2-agreed")
+  );
+  if (!asks && buttons.length < 2) return false;
+  const cancel = element.ownerDocument.createElement("button");
+  cancel.type = "button";
+  cancel.dataset.action = "cancel";
+  cancel.dataset.sc2AddedCancel = "true";
+  cancel.formNoValidate = true;
+  cancel.className = buttons
+    .at(-1)
+    .className.replace(/\b(default|sc2-primary-action)\b/g, "")
+    .trim();
+  const face = element.ownerDocument.createElement("span");
+  face.textContent = loc`Cancel`;
+  cancel.append(face);
+  // Foundry knows no action by this name: the press is handled here and closes the dialog as the cross does.
+  cancel.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    dialog.close?.();
+  });
+  footer.append(cancel);
+  return true;
+}
+
+/**
+ * Enter on a closed select rolls, as Enter in a field does: a keyboard user picking a target need not reach for Roll.
+ * An Enter that picks an option in an open list changes the value, and that one is left alone.
+ */
+export function enterFromSelect(element) {
+  if (!element?.addEventListener || element.dataset.sc2EnterSelect) return;
+  element.dataset.sc2EnterSelect = "true";
+  let changes = 0,
+    answered = 0;
+  element.addEventListener(
+    "click",
+    event => {
+      const button = event.target?.closest?.("button");
+      if (button?.dataset?.action || button?.type === "submit") answered++;
+    },
+    true
+  );
+  element.addEventListener("change", event => event.target?.tagName === "SELECT" && changes++, true);
+  element.addEventListener("keydown", event => {
+    const select = event.target;
+    if (event.key === "Escape") {
+      answered++;
+      return;
+    }
+    if (event.key !== "Enter" || select?.tagName !== "SELECT" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const changesAtPress = changes;
+    const answerAtPress = answered;
+    setTimeout(() => {
+      if (element.isConnected === false || answered !== answerAtPress || changes !== changesAtPress) return;
+      element.querySelector('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')?.click();
+    }, 50);
+  });
+}
+
+/**
+ * A main button still carrying Foundry's stock "Confirm" takes the dialog's own title, so it says what it will do
+ * (style guide, Dialogs). A long title or a question is left alone. Returns the label set, or "".
+ */
+export function nameMainButton(element) {
+  const button = element.querySelector?.('.form-footer button[data-action="ok"]'),
+    title = element.querySelector?.(".window-title")?.textContent?.trim() ?? "";
+  if (!button || !title || title.length > 36 || /[?:…]$/.test(title)) return "";
+  const stock = globalThis.game?.i18n?.localize?.("Confirm") ?? "Confirm",
+    text = button.querySelector("span") ?? button;
+  if (text.textContent.trim() !== stock) return "";
+  text.textContent = title;
+  // The accessible name follows the face: a stock aria-label would still read "Confirm".
+  if (button.getAttribute?.("aria-label")) button.setAttribute("aria-label", title);
+  return title;
+}
+
+/** The world setting that lets players' declarations stand without ticking each one. */
 export function tableTrusted() {
   return readSetting("trustTheTable", false) === true;
 }
 
 /**
- * Tick every unticked confirmation box ("…Confirmed") in a dialog and say so at the top, so the declarations still
+ * Tick every unticked declaration box ("…Confirmed") in a dialog and say so at the top, so the declarations still
  * show and any that do not hold can be unticked. Returns how many were ticked. `asGC` words the note for the GC,
  * whose own dialogs open ticked whatever the setting says.
  */
 export function trustConfirmations(element, { asGC = false } = {}) {
   const boxes = [...(element.querySelectorAll?.('input[type="checkbox"][name$="Confirmed"]') ?? [])].filter(
-    box => !box.checked && !box.disabled
+    // A box that states a choice rather than confirms a check (data-sc2-choice) is never ticked for anyone.
+    box => !box.checked && !box.disabled && !box.hasAttribute?.("data-sc2-choice")
   );
   for (const box of boxes) {
     box.checked = true;
@@ -52,8 +249,8 @@ export function trustConfirmations(element, { asGC = false } = {}) {
     const note = document.createElement("p");
     note.className = "hint sc2-trusted-note";
     note.textContent = asGC
-      ? loc`You are the GC: ${boxes.length} confirmation(s) ticked for you. Untick any that do not hold.`
-      : loc`Trusting the table: ${boxes.length} confirmation(s) ticked for you. Untick any that do not hold.`;
+      ? loc`You are the GC: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`
+      : loc`Trusting the table: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`;
     holder.prepend?.(note);
   }
   return boxes.length;
@@ -61,13 +258,30 @@ export function trustConfirmations(element, { asGC = false } = {}) {
 
 export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", themeSystemDialog);
+  // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
+  });
+  Hooks.on("closeDialogV2", recordAgreementsOnClose);
+  // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
+  globalThis.document?.addEventListener?.(
+    "toggle",
+    event => {
+      const details = event.target;
+      if (!details?.matches?.("details")) return;
+      const element = details.closest(".spycraft2.application.sc2-dialog");
+      const app = element && globalThis.foundry?.applications?.instances?.get?.(element.id);
+      app?.setPosition?.({ height: "auto" });
+    },
+    { capture: true }
+  );
 }
 
 /** Register the table-trust setting. Call during `init`. */
 export function registerTableTrustSetting() {
   game.settings.register("spycraft2", "trustTheTable", {
     name: locKey`Trust the table`,
-    hint: locKey`Dialogs open with every "the GC confirms" box already ticked, so declarations stand unless someone unticks them. Leave off to confirm each one.`,
+    hint: locKey`Dialogs open with the remaining declaration boxes already ticked, so they stand unless someone unticks them. The chat logs every GC agreement.`,
     scope: "world",
     config: true,
     type: Boolean,

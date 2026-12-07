@@ -98,7 +98,7 @@ function actor(kind = "stress") {
     base = reviewDamageLedgerPlan(
       empty,
       empty,
-      { stress: 0, subdual: 0, note: "Actual totals", confirmed: true },
+      { stress: 0, subdual: 0, note: "Totals", confirmed: true },
       "review",
       "gc",
       0
@@ -128,7 +128,38 @@ function actor(kind = "stress") {
   };
   return a;
 }
-test("the actual Actor save retains the frozen event DC, uses its normal modifier and binds exactly one original result", async () => {
+test("the GC's card shortcut reaches a managed agent's unrolled save and then its finished result off turn", async () => {
+  const { pressNextStep } = await import("../module/apps/keybindings.mjs");
+  const a = actor();
+  a.name = "Managed agent";
+  const previousDocument = globalThis.document;
+  globalThis.document = { querySelector: () => ({ querySelectorAll: () => [] }) };
+  game.actors = [a];
+  game.users = [];
+  game.combat = { started: true, combatant: { name: "Guard", actor: { id: "guard" } } };
+  const titles = [];
+  const input = foundry.applications.api.DialogV2.input;
+  foundry.applications.api.DialogV2.input = async options => {
+    titles.push(options.window.title);
+    return null;
+  };
+  ui.notifications.info = () => {};
+  try {
+    assert.equal(pressNextStep("button"), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(titles, ["Roll save"]);
+    const save = await rollPendingDamageSave(a, { confirmed: true });
+    save.flags.spycraft2.resolved = true;
+    assert.equal(pressNextStep("button"), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(titles.at(-1), "Apply save");
+  } finally {
+    globalThis.document = previousDocument;
+    foundry.applications.api.DialogV2.input = input;
+  }
+});
+
+test("the Actor save retains the frozen event DC, uses its normal modifier and binds exactly one original result", async () => {
   const a = actor(),
     before = structuredClone(a.system.accumulatedDamage),
     m = await rollPendingDamageSave(a, { confirmed: true });
@@ -154,7 +185,7 @@ test("the actual Actor save retains the frozen event DC, uses its normal modifie
   assert.match(content, /Current recorded result 9/);
   assert.equal(rolls, 1);
 });
-test("Fortitude keeps its actual conditional-save dialog and benefits while preserving controller metadata through that dialog", async () => {
+test("Fortitude keeps its conditional-save dialog and benefits while preserving controller metadata through that dialog", async () => {
   const a = actor("subdual");
   a.system.activeFeatNames = ["Swamp Training"];
   responses = [{ poison: true }];
@@ -164,7 +195,7 @@ test("Fortitude keeps its actual conditional-save dialog and benefits while pres
   assert.equal(m.flags.spycraft2.terrainSave.adjustment, 2);
   assert.equal(m.flags.spycraft2.damageSave.eventId, "event1");
 });
-test("cancelling confirmation or the actual save context rolls nothing and leaves the event unbound", async () => {
+test("cancelling confirmation or the save context rolls nothing and leaves the event unbound", async () => {
   let a = actor();
   assert.equal(await rollPendingDamageSave(a), null);
   assert.equal(rolls, 0);
@@ -320,4 +351,31 @@ test("finishing a damage save requires its correct confirmed result even without
   await a.finishCheck(m);
   assert.equal(m.flags.spycraft2.successConfirmed, false);
   assert.equal(m.flags.spycraft2.resolved, true);
+});
+
+test("a player secret save binds its posted result before handing it to the GC", async () => {
+  const a = actor();
+  game.user = { id: "player", isGM: false };
+  a.rollSave = async (key, options) => {
+    const message = {
+      id: "secret",
+      uuid: "ChatMessage.secret",
+      blind: true,
+      flags: {
+        spycraft2: {
+          actorUuid: a.uuid,
+          checkKind: "save",
+          checkId: key,
+          damageSave: options.damageSave,
+          effectiveTotal: 10
+        }
+      }
+    };
+    game.messages.push(message);
+    return message;
+  };
+  const message = await rollPendingDamageSave(a, { confirmed: true });
+  assert.equal(message.blind, true);
+  assert.equal(a.flags.spycraft2.damageEvents.event1.saveMessageId, message.id);
+  assert.equal(a.flags.spycraft2.damageEvents.event1.saveReceiptId, message.flags.spycraft2.damageSave.receiptId);
 });

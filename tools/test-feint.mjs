@@ -49,7 +49,7 @@ test("both participants require adjacency, target eligibility this round and a l
   assert.equal(plan(system(), "notice", defending, input({ feintCombat: otherTurn })).blockedReason, "");
   assert.equal(plan(system(), "bluff", { id: "feint" }, input()).evidence, null);
 });
-test("Fencing Feint gear bonus requires current qualification, actual one-handed FIN sword and legal held capacity in both roles", () => {
+test("Fencing Feint gear bonus requires current qualification, one-handed FIN sword and legal held capacity in both roles", () => {
   for (const names of [[], ["Fencing Basics"]])
     for (const family of ["", "axe", "oneHandedSword"])
       for (const qualities of ["", "FIN"]) {
@@ -81,7 +81,7 @@ test("Fencing Feint gear bonus requires current qualification, actual one-handed
     assert.equal(plan(s, "notice", defending, input()).bonuses.length, Number(grant));
   }
 });
-test("immutable Feint proof checks live owned Items, local null UUIDs, explicit UUIDs, current round and actual substituted attribute", () => {
+test("immutable Feint proof checks live owned Items, local null UUIDs, explicit UUIDs, current round and substituted attribute", () => {
   const items = [sword()],
     a = { items, system: system() },
     proof = plan(a.system, "sleightOfHand", acting, input()).evidence,

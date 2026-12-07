@@ -21,6 +21,25 @@ function prepared({ melee = 3, other = 1, resistance = 0, training = {}, natural
   return sys;
 }
 const event = { rawDamage: 10, attackKind: "unarmed" };
+test("typed subdual applies both generic and specific resistance after DR and preserves Not the Face", () => {
+  const sys = prepared({ resistance: 2 });
+  sys.survivalStats.resistances.CD = 4;
+  const plan = subdualDefensePlan(sys, { rawDamage: 14, attackKind: "other", typedDamageType: "cold" });
+  assert.equal(plan.netDamage, 6);
+  assert.equal(plan.typedResistance.source.key, "CD");
+  assert.equal(
+    subdualDefensePlan(sys, { rawDamage: 14, attackKind: "other", typedDamageType: "cold", armorPiercingAll: true })
+      .netDamage,
+    8
+  );
+  sys.survivalStats.resistances.CD = "all";
+  assert.equal(subdualDefensePlan(sys, { ...event, typedDamageType: "cold", criticalHit: true }).netDamage, 0);
+  assert.throws(() => subdualDefensePlan(sys, { ...event, typedDamageType: "laser" }));
+  sys.notTheFaceDR = 3;
+  sys.armorDRByAttack.unarmed += 3;
+  assert.equal(subdualDefensePlan(sys, { rawDamage: 18, attackKind: "unarmed" }).listedDR, 6);
+});
+
 test("AP reduces listed DR before each remaining point absorbs two subdual; AP(all) and AP at least equal to DR bypass it", () => {
   const sys = prepared(),
     normal = subdualDefensePlan(sys, event),
@@ -63,7 +82,7 @@ test("subdual resistance applies after DR and bruising, rather than allowing res
   assert.equal(p.afterDR, 4);
   assert.equal(p.netDamage, 1);
 });
-test("all five actual attack categories retain armor-training and natural/class source rules without confusing ranged DR with subdual DR", () => {
+test("all five attack categories retain armor-training and natural/class source rules without confusing ranged DR with subdual DR", () => {
   let sys = prepared();
   for (const kind of ["unarmed", "meleeWeapon", "hurledWeapon"])
     assert.equal(subdualDefensePlan(sys, { rawDamage: 10, attackKind: kind }).effectiveDR, 6);
@@ -158,7 +177,7 @@ function actor(options) {
     }
   };
 }
-const baseline = { stress: 0, subdual: 14, note: "GC verified actual totals", confirmed: true },
+const baseline = { stress: 0, subdual: 14, note: "GC verified totals", confirmed: true },
   raw = {
     source: "hit",
     kind: "subdual",
@@ -168,7 +187,47 @@ const baseline = { stress: 0, subdual: 14, note: "GC verified actual totals", co
     armorPiercing: 0,
     confirmed: true
   };
-test("actual ledger events use net subdual per hit and retain individual ordinary or critical saves without touching health or dice", async () => {
+
+test("typed ledger events retain original resistance and refuse changes before committing", async () => {
+  const a = actor({ resistance: 2 });
+  a.system.survivalStats.resistances.EL = 4;
+  await reviewDamageLedger(a, { ...baseline, subdual: 0 });
+  const input = { ...raw, typedDamageType: "electrical", armorPiercingAll: true };
+  const record = await applyAccumulatedDamage(a, input);
+  assert.equal(record.newDamage, 4);
+  assert.equal(record.request.typedDamageType, "electrical");
+  assert.equal(record.defenseContext.typedResistance.source.resistance, 4);
+  a.system.survivalStats.resistances.EL = 0;
+  assert.deepEqual(await applyAccumulatedDamage(a, input), record, "a completed event retains its source policy");
+  await assert.rejects(applyAccumulatedDamage(a, { ...input, typedDamageType: "cold" }), /different damage/);
+  game.spycraft2.resourceLocks = {
+    run: async (_actors, work) => {
+      a.system.survivalStats.resistances.EL = 5;
+      return work();
+    }
+  };
+  try {
+    await assert.rejects(applyAccumulatedDamage(a, { ...input, source: "new-hit" }), /defenses changed/);
+    assert.equal(a.system.accumulatedDamage.subdual, 4);
+  } finally {
+    delete game.spycraft2.resourceLocks;
+  }
+});
+
+test("Foibles is applied and retained in a real subdual ledger event with its incoming proficiency", async () => {
+  const a = actor();
+  a.system.weaponSpecialist = { abilities: ["Foibles"], proficiencies: ["unarmed"] };
+  await reviewDamageLedger(a, baseline);
+  const input = { ...raw, weaponProficiency: "unarmed", armorPiercing: 1 };
+  const result = await applyAccumulatedDamage(a, input);
+  assert.equal(result.newDamage, 4);
+  assert.equal(result.defenseContext.listedDR, 4);
+  assert.equal(result.request.weaponProficiency, "unarmed");
+  a.system.weaponSpecialist.abilities = [];
+  assert.deepEqual(await applyAccumulatedDamage(a, input), result);
+  await assert.rejects(applyAccumulatedDamage(a, { ...input, weaponProficiency: "rifle" }), /different damage/);
+});
+test("ledger events use net subdual per hit and retain individual ordinary or critical saves without touching health or dice", async () => {
   const a = actor();
   await reviewDamageLedger(a, baseline);
   let r = await applyAccumulatedDamage(a, raw);
@@ -189,7 +248,7 @@ test("actual ledger events use net subdual per hit and retain individual ordinar
   assert.equal(r.save.dc, 16);
   assert.equal(r.save.tier, 1);
 });
-test("historical duplicate receipts survive DR changes, but changing actual AP or source category cannot reuse the same reference", async () => {
+test("historical duplicate receipts survive DR changes, but changing AP or source category cannot reuse the same reference", async () => {
   const a = actor();
   await reviewDamageLedger(a, baseline);
   const first = await applyAccumulatedDamage(a, { ...raw, armorPiercing: 1 }),
@@ -202,7 +261,7 @@ test("historical duplicate receipts survive DR changes, but changing actual AP o
   for (const patch of [{ armorPiercing: 2 }, { attackKind: "rangedWeapon" }, { damageMode: "net", newDamage: 6 }])
     await assert.rejects(applyAccumulatedDamage(a, { ...raw, armorPiercing: 1, ...patch }), /different damage/);
 });
-test("the actual dialog parses AP and checks source changes, while unsupported critical bruising cannot silently select a save policy", async () => {
+test("the dialog parses AP and checks source changes, while unsupported critical bruising cannot silently select a save policy", async () => {
   let a = actor();
   await reviewDamageLedger(a, baseline);
   response = { ...raw, newDamage: "10", armorPiercing: "1" };
@@ -242,4 +301,12 @@ test("final-net mode never applies DR/resistance twice, and fully resisted criti
   assert.equal(r.criticalHit, true);
   assert.equal(r.save, null);
   assert.equal(a.system.accumulatedDamage.pending.length, 0);
+});
+test("Foibles adds DR 1/— against subdual damage from the chosen proficiency (p.50)", () => {
+  const sys = { ...prepared(), weaponSpecialist: { proficiencies: ["blunt"], abilities: ["Foibles"] } };
+  const plain = subdualDefensePlan(sys, { ...event, attackKind: "meleeWeapon" });
+  const against = subdualDefensePlan(sys, { ...event, attackKind: "meleeWeapon", proficiency: "blunt" });
+  assert.equal(against.foibles, 1);
+  assert.equal(against.effectiveDR, plain.effectiveDR + 2);
+  assert.equal(subdualDefensePlan(sys, { ...event, attackKind: "meleeWeapon", proficiency: "edged" }).foibles, 0);
 });

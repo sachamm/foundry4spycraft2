@@ -6,6 +6,7 @@
  * character, and this module adds or removes the matching effect whenever that record or the combat clock changes.
  * Only the active GM's client writes, so two clients never create the same effect.
  */
+import { isLeadGM } from "../writers.mjs";
 import { readSetting } from "../settings.mjs";
 import { combatExpertiseState } from "../rules/combat-expertise.mjs";
 import { fightDefensivelyState } from "../rules/fight-defensively.mjs";
@@ -16,6 +17,7 @@ import { superiorCoverState } from "../rules/superior-cover.mjs";
 import { totalDefenseState } from "../rules/total-defense.mjs";
 import { twoWeaponStyleState } from "../rules/two-weapon-state.mjs";
 import { loc } from "../i18n.mjs";
+import { renderOpenSheet } from "../services/refresh.mjs";
 
 const ICON = "icons/svg/aura.svg";
 
@@ -124,10 +126,30 @@ const mirrorEffects = actor =>
     .filter(effect => effect.flags?.spycraft2?.roundState)
     .map(effect => ({ id: effect.id, name: effect.name, key: effect.flags.spycraft2.roundState }));
 
+const pendingSyncs = new WeakMap();
+/** Re-read effects and state after the preceding write; overlapping actor/combat hooks must not reuse a plan. */
+export function syncRoundStateEffects(actor, options = {}) {
+  const pending = (pendingSyncs.get(actor) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => applyRoundStateEffects(actor, options));
+  pendingSyncs.set(actor, pending);
+  const clear = () => {
+    if (pendingSyncs.get(actor) === pending) pendingSyncs.delete(actor);
+  };
+  pending.then(clear, clear);
+  return pending;
+}
+
 /** Bring one character's mirror effects in line with its states. Returns what was changed. */
-export async function syncRoundStateEffects(actor, { states = ROUND_STATES } = {}) {
+async function applyRoundStateEffects(actor, { states = ROUND_STATES } = {}) {
+  if (actor.type === "npc") states = states.filter(state => state.key === "defenseBoost");
   const plan = planRoundStateEffects(mirrorEffects(actor), activeRoundStates(actor.system, states));
-  if (plan.remove.length) await actor.deleteEmbeddedDocuments("ActiveEffect", plan.remove, { render: false });
+  // Another client (or a status toggle) may have removed an effect first: only those still there are deleted.
+  const remove = plan.remove.filter(id => actor.effects?.has?.(id) ?? true);
+  if (remove.length)
+    await actor.deleteEmbeddedDocuments("ActiveEffect", remove, { render: false }).catch(error => {
+      if (!/does not exist/.test(String(error?.message ?? error))) throw error;
+    });
   if (plan.rename.length)
     await actor.updateEmbeddedDocuments(
       "ActiveEffect",
@@ -152,7 +174,7 @@ export async function syncRoundStateEffects(actor, { states = ROUND_STATES } = {
 const enabled = () => {
   return readSetting("roundStateEffects", false) !== false;
 };
-const mine = actor => enabled() && actor?.type === "agent" && game.users?.activeGM?.isSelf === true;
+const mine = actor => enabled() && ["agent", "npc"].includes(actor?.type) && isLeadGM();
 const report = error => console.error(loc`Field Agent's Handbook | Could not update round-state effects`, error);
 
 /** Register the setting and the hooks. Call during `init`. */
@@ -170,16 +192,26 @@ export function installRoundStateEffects() {
     syncRoundStateEffects(actor).catch(report);
   });
   // Round-long states end on the combat clock, without the character's data changing.
-  const sweep = () => {
-    if (!game.users?.activeGM?.isSelf || !enabled()) return;
-    for (const actor of game.actors ?? []) {
-      if (actor.type !== "agent") continue;
+  const sweep = combat => {
+    const actors = new Set([
+      ...(game.actors ?? []),
+      ...[...(combat?.combatants ?? [])].map(c => c.actor).filter(Boolean)
+    ]);
+    for (const actor of actors)
+      if (actor.type === "npc" && actor.system.defenseBoost) {
+        actor.reset?.();
+        renderOpenSheet(actor);
+      }
+    if (!isLeadGM() || !enabled()) return;
+    for (const actor of actors) {
+      if (!["agent", "npc"].includes(actor.type)) continue;
       if (mirrorEffects(actor).length || activeRoundStates(actor.system).length)
         syncRoundStateEffects(actor).catch(report);
     }
   };
   Hooks.on("updateCombat", (combat, changed) => {
-    if (Object.hasOwn(changed, "round") || Object.hasOwn(changed, "turn") || Object.hasOwn(changed, "active")) sweep();
+    if (Object.hasOwn(changed, "round") || Object.hasOwn(changed, "turn") || Object.hasOwn(changed, "active"))
+      sweep(combat);
   });
   Hooks.on("deleteCombat", sweep);
 }

@@ -10,6 +10,8 @@ import {
   wearOffPlan,
   damageProfile,
   drForAttack,
+  damageReductionBreakdown,
+  damageReductionSummary,
   dyingPlan,
   appliedDamageEntries,
   criticalDamageDefaults,
@@ -21,7 +23,8 @@ import {
   opposedOutcome,
   reducedDamage,
   restPlan,
-  woundState
+  woundState,
+  withoutLegacyDamageMark
 } from "../module/rules/damage-application.mjs";
 import { grappleBenefitChanges } from "../module/rules/combat-actions.mjs";
 import { ammunitionLabel, ammunitionState, reloadPlan, spendShotsPlan } from "../module/rules/ammunition-use.mjs";
@@ -75,11 +78,36 @@ test("a printed damage entry gives its kind, special type, armor-piercing and bl
   assert.deepEqual(damageProfile("1d10+1", "—"), { kind: "lethal", type: "", armorPiercing: 0, blast: false });
   assert.equal(damageProfile("1d6 subdual").kind, "subdual");
   assert.equal(damageProfile("2d4 sub").kind, "subdual");
+  assert.equal(damageProfile("1d6 stress").kind, "stress");
   assert.equal(damageProfile("4d4+2 (AP 4)").armorPiercing, 4);
   assert.equal(damageProfile("2d6", "AP (2), TKD").armorPiercing, 2);
   assert.equal(damageProfile("3d6 explosive", "BLS (10 ft.)").type, "explosive");
   assert.equal(damageProfile("3d6 explosive", "BLS (10 ft.)").blast, true);
   assert.equal(damageProfile("2d6 fire (AP 5)").type, "fire");
+  assert.equal(damageProfile("2d6 acid").armorPiercing, 1);
+  assert.equal(damageProfile("2d6 acid", "AP (0)").armorPiercing, 1);
+  assert.equal(damageProfile("2d6 acid", "AP (6)").armorPiercing, 6);
+  assert.equal(reducedDamage({ damage: 10, dr: 4, armorPiercing: damageProfile("2d6 acid").armorPiercing }).net, 7);
+  for (const type of [
+    "acid",
+    "cold",
+    "heat",
+    "collision",
+    "electrical",
+    "explosive",
+    "flash",
+    "bang",
+    "laser",
+    "vacuum"
+  ]) {
+    const profile = damageProfile(`2d6 ${type}`);
+    assert.equal(profile.type, type);
+    assert.equal(profile.kind, ["cold", "heat", "electrical"].includes(type) ? "subdual" : "lethal");
+  }
+  assert.equal(damageProfile("2d6 flashpoint").type, "", "only whole type names identify damage");
+  assert.equal(damageProfile("4d8 (flash & bang)").type, "flashBang");
+  assert.equal(damageProfile("4d8 (bang and flash)").type, "flashBang");
+  assert.equal(damageProfile("4d8 (flash or bang)").type, "bang", "alternatives are not simultaneous damage");
 });
 
 test("damage reduction comes off first, and armor-piercing lowers it", () => {
@@ -133,11 +161,15 @@ test("damage reduction that stops a hit bruises, and big hits call for a Fortitu
   assert.equal(lethalHitPlan({ vitality: 60, wounds: 12, woundsMax: 12 }, { damage: 24 }).massive, null);
   assert.deepEqual(lethalHitPlan({ vitality: 60, wounds: 12, woundsMax: 12 }, { damage: 31 }).massive, {
     dc: 15,
-    toMinusNine: false
+    toMinusNine: false,
+    min: 25,
+    threshold: 50
   });
   assert.deepEqual(lethalHitPlan({ vitality: 60, wounds: 12, woundsMax: 12 }, { damage: 52, dr: 1 }).massive, {
     dc: 25,
-    toMinusNine: true
+    toMinusNine: true,
+    min: 25,
+    threshold: 50
   });
   const lines = lethalHitLines(
     "Kevin",
@@ -147,6 +179,38 @@ test("damage reduction that stops a hit bruises, and big hits call for a Fortitu
   assert.match(lines.join(" "), /Vitality –4, now 0/);
   assert.match(lines.join(" "), /Wounds –3, now 9/);
   assert.match(lines.join(" "), /fatigued/);
+});
+
+test("the rail and damage application use the same trained DR with named parts that sum to it", () => {
+  const system = {
+    damageReductionComponents: { natural: 2, class: 3, armorMelee: 4, armorOther: 1, feat: 2 },
+    armorFeatRules: { meleeWeaponDR: 2, rangedWeaponDR: 1 },
+    superiorCoverState: { dr: 2 },
+    notTheFaceDR: 1,
+    dr: { melee: 9, other: 6 },
+    armorDRByAttack: { unarmed: 10, meleeWeapon: 12, hurledWeapon: 10, rangedWeapon: 7, other: 6 }
+  };
+  const summary = damageReductionSummary(system);
+  assert.deepEqual(summary.byAttack, system.armorDRByAttack);
+  assert.match(summary.tip, /Superior Cover: 2/);
+  assert.match(summary.tip, /Not the Face: 1/);
+  for (const kind of Object.keys(summary.byAttack)) {
+    const breakdown = damageReductionBreakdown(system, kind);
+    assert.equal(breakdown.total, drForAttack(system, kind));
+    assert.equal(
+      breakdown.parts.reduce((sum, part) => sum + part.value, 0),
+      breakdown.total
+    );
+  }
+  const natural = {
+    ...system,
+    damageReductionComponents: { ...system.damageReductionComponents, natural: 20 },
+    armorDRByAttack: { rangedWeapon: 22 }
+  };
+  assert.deepEqual(
+    damageReductionBreakdown(natural, "rangedWeapon").parts.map(part => part.value),
+    [20, 2]
+  );
 });
 
 test("damage reduction is read from the column the attack uses", () => {
@@ -307,7 +371,10 @@ test("firing spends shots and Reload refills from the reserve", () => {
 });
 
 test("stress and subdual damage on a character without a ledger add up against its thresholds", () => {
-  const system = { abilities: { wis: { value: 12 }, con: { value: 10 } } };
+  const system = {
+    abilities: { wis: { value: 12 }, con: { value: 10 } },
+    survivalStats: { resistances: {}, resistanceSources: [] }
+  };
   const light = nonLethalHitPlan(system, { stress: 0, subdual: 0 }, { kind: "subdual", damage: 8 });
   assert.deepEqual([light.net, light.total, light.saveRequired, light.totals.subdual], [8, 8, false, 8]);
   const heavy = nonLethalHitPlan(system, { stress: 0, subdual: 8 }, { kind: "subdual", damage: 10 });
@@ -315,7 +382,17 @@ test("stress and subdual damage on a character without a ledger add up against i
   // Damage reduction counts twice against subdual damage; armor-piercing lowers it first.
   assert.equal(nonLethalHitPlan(system, {}, { kind: "subdual", damage: 10, dr: 3 }).net, 4);
   assert.equal(nonLethalHitPlan(system, {}, { kind: "subdual", damage: 10, dr: 3, armorPiercing: 2 }).net, 8);
-  assert.equal(nonLethalHitPlan(system, {}, { kind: "subdual", damage: 5, dr: 3 }).stopped, true);
+  assert.equal(
+    nonLethalHitPlan(system, {}, { kind: "subdual", damage: 5, dr: 3 }).net,
+    1,
+    "DR leaves one bruising point before resistance"
+  );
+  assert.throws(
+    () => nonLethalHitPlan(system, {}, { kind: "subdual", damage: 5, dr: 3, critical: true }),
+    /GC must review/
+  );
+  system.survivalStats.resistances.subdual = 1;
+  assert.equal(nonLethalHitPlan(system, {}, { kind: "subdual", damage: 5, dr: 3, critical: true }).net, 0);
   // Stress ignores damage reduction; a critical hit forces a save below every threshold.
   const stress = nonLethalHitPlan(system, { stress: 20 }, { kind: "stress", damage: 8, dr: 5 });
   assert.deepEqual(
@@ -365,4 +442,15 @@ test("grapple benefits name the conditions they change on each side", () => {
   ]);
   assert.deepEqual(grappleBenefitChanges(["draw", "injure"]), []);
   assert.throws(() => grappleBenefitChanges(["tickle"]), /listed grapple benefit/);
+});
+
+test("Undo frees an old card's array of marks: the newest record for that target comes off", () => {
+  const a = { targetUuid: "Actor.a", damage: 3 },
+    b = { targetUuid: "Actor.b", damage: 4 },
+    a2 = { targetUuid: "Actor.a", damage: 5 };
+  assert.deepEqual(withoutLegacyDamageMark({ damageApplied: [a, b, a2] }, "Actor.a"), [a, b]);
+  assert.deepEqual(withoutLegacyDamageMark({ damageApplied: [a] }, "Actor.a"), []);
+  assert.equal(withoutLegacyDamageMark({ damageApplied: [b] }, "Actor.a"), null);
+  assert.equal(withoutLegacyDamageMark({ damageAppliedBy: { x: a } }, "Actor.a"), null);
+  assert.equal(withoutLegacyDamageMark({ damageApplied: [a] }, undefined), null);
 });

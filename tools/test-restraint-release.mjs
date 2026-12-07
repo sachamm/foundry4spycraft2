@@ -332,7 +332,7 @@ test("optional cleanup and chat annotation failures do not reverse a committed r
     assert.equal(a.system.actionDice.value, 3);
   }
 });
-test("mandatory movement blocks further voluntary actions until actual legal movement is recorded once, including committed receipt errors", async () => {
+test("mandatory movement blocks further voluntary actions until legal movement is recorded once, including committed receipt errors", async () => {
   const a = actor([{ _id: "h", name: "Hold", statuses: ["held"] }]),
     m = message(a);
   await applyRestraintEscape(a, m, benefit("escapeHold"));
@@ -445,7 +445,7 @@ test("a rejected movement receipt leaves the same mandatory move pending without
   const result = await confirmRestraintEscapeMove(a, m, { distance: 5, confirmed: true });
   assert.equal(result.movement.distance, 5);
 });
-test("GC release recovery requires separate movement adjudication and reconciles committed final review writes without altering actual effects", async () => {
+test("GC release recovery requires separate movement adjudication and reconciles committed final review writes without altering effects", async () => {
   for (const disposition of ["keep", "cancel"]) {
     const a = actor([{ _id: "h", name: "Hold", statuses: ["held"] }]),
       m = message(a);
@@ -462,13 +462,13 @@ test("GC release recovery requires separate movement adjudication and reconciles
     const before = a.effects.map(e => e.toObject());
     if (disposition === "keep")
       await assert.rejects(
-        reviewRestraintRelease(a, m, { disposition, resolution: "Reviewed actual release", confirmed: true }),
+        reviewRestraintRelease(a, m, { disposition, resolution: "Reviewed release", confirmed: true }),
         /movement/
       );
     a.fail = "receiptAfter";
     const result = await reviewRestraintRelease(a, m, {
       disposition,
-      resolution: "Reviewed actual release and movement separately",
+      resolution: "Reviewed release and movement separately",
       movementResolvedConfirmed: true,
       confirmed: true
     });

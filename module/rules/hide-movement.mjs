@@ -50,11 +50,11 @@ export function hideMovementPlan(
     typeof hidePassesThreat !== "boolean"
   )
     return reject(
-      loc`Confirm the legal Hide action and actual ground route, counted distance, terrain costs and threatening opponents with the GC.`
+      loc`Confirm the legal Hide action and ground route, counted distance, terrain costs and threatening opponents with the GC.`
     );
   const speed = system.speed;
   if (!Number.isFinite(speed) || speed < 0 || system.conditionSpeedReview)
-    return reject(loc`Resolve the character’s actual current Speed before declaring Hide movement.`);
+    return reject(loc`Resolve the character’s current Speed before declaring Hide movement.`);
   if (!Number.isFinite(hideDistanceFeet) || hideDistanceFeet < 0)
     return reject(loc`Enter a nonnegative counted Hide movement distance in feet.`);
   const sources = GHOST.filter(name => system.activeFeatNames?.includes(name)),
@@ -65,7 +65,7 @@ export function hideMovementPlan(
     halfSpeedMaximumFeet = Math.floor(speed / 2);
   if (!Number.isFinite(maximumFeet)) return reject(loc`Review the maximum Hide movement distance.`);
   if (hideDistanceFeet > maximumFeet)
-    return reject(loc`The declared Hide movement exceeds the actual ${maximumFeet} ft. included allowance.`);
+    return reject(loc`The declared Hide movement exceeds the ${maximumFeet} ft. included allowance.`);
   if (hideDistanceFeet > 0) {
     const block = restraintActionBlock(system) || attributeActionBlock(system, { kind: "skill", ability: "dex" });
     if (block) return reject(block);
@@ -78,7 +78,7 @@ export function hideMovementPlan(
       return reject(loc`The current condition or posture prevents this ground movement.`);
     if (hideAdjacentThreat || hidePassesThreat)
       return reject(
-        loc`Resolve threatening adjacency with Withdraw or an actual movement exception separately before declaring this Hide route.`
+        loc`Resolve threatening adjacency with Withdraw or a movement exception separately before declaring this Hide route.`
       );
   }
   let stanceMovement;
@@ -127,7 +127,7 @@ export function hideMovementPlan(
             loc`Combat stance: this route adds ${stanceMovement.distanceFeet} ft. to ${stanceMovement.priorFeet} ft. already moved, total ${stanceMovement.totalFeet}/${stanceMovement.maximumRoundFeet} ft. this round. Record completed movement after the action.`
           ]
         : []),
-      loc`Hide ground movement: ${hideDistanceFeet} / ${maximumFeet} counted ft.; current Speed ${speed} ft., half-Speed threshold ${halfSpeedMaximumFeet} ft.; check ${penalty}, error range +${errorIncrease} before normal reductions${pace === "full" && basic ? loc` (Ghost Basics waives only the check penalty)` : pace === "faster" && supremacy ? loc` (Ghost Supremacy)` : pace === "faster" && mastery ? loc` (Ghost Mastery)` : ""}. Resolve the actual action, movement and observers at the table.`
+      loc`Hide ground movement: ${hideDistanceFeet} / ${maximumFeet} counted ft.; current Speed ${speed} ft., half-Speed threshold ${halfSpeedMaximumFeet} ft.; check ${penalty}, error range +${errorIncrease} before normal reductions${pace === "full" && basic ? loc` (Ghost Basics waives only the check penalty)` : pace === "faster" && supremacy ? loc` (Ghost Supremacy)` : pace === "faster" && mastery ? loc` (Ghost Mastery)` : ""}. Resolve the action, movement and observers at the table.`
     ]
   };
 }

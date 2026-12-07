@@ -17,6 +17,13 @@
  * or alters an update, because a shape learnt from examples can be incomplete.
  */
 export const RECORD_SHAPES = {
+  cakewalkSkills: {
+    version: "number",
+    epoch: "string",
+    intelligenceModifier: "number",
+    skills: ["string"],
+    note: "string"
+  },
   accumulatedDamage: {
     lastReview: {
       $also: "null",
@@ -143,14 +150,73 @@ export const RECORD_SHAPES = {
       ap: "number",
       suffered: "number",
       scarChecked: "boolean",
+      sourceId: "string",
       startedAt: "null|number"
+    },
+    fireSources: {
+      "*": {
+        label: "string",
+        suffered: "number",
+        scarChecked: "boolean",
+        needsReview: "boolean",
+        startedAt: "null|number",
+        scarRoll: { attempt: "string", state: "string", messageUuid: "null|string" },
+        review: { note: "string", reviewer: "string", at: "number" }
+      }
     },
     acid: {
       $also: "null",
+      version: "number",
+      sourceIds: ["string"],
       damage: "number",
       suffered: "number",
       injuryChecked: "boolean",
       startedAt: "null|number"
+    },
+    acidSources: {
+      "*": {
+        version: "number",
+        provenSingleAttack: "boolean",
+        label: "string",
+        damage: "number",
+        suffered: "number",
+        phase: "string",
+        rounds: "number",
+        injuryChecked: "boolean",
+        needsReview: "boolean",
+        startedAt: "null|number",
+        lastCombat: { $also: "null", id: "string", round: "number" },
+        hitContext: {
+          critical: "boolean",
+          criticalDice: "number",
+          blast: "boolean",
+          attackKind: "string",
+          weaponProficiency: "string"
+        },
+        protection: {
+          $also: "null",
+          ap: "number",
+          reduction: "number",
+          unarmoredReduction: "number",
+          armorHit: "boolean",
+          armorPresent: "boolean",
+          armorSaveVerified: "boolean",
+          armorUuid: "string"
+        },
+        roundAttempt: {
+          attempt: "string",
+          resistanceSource: "any",
+          bruiseResistanceSource: "any",
+          state: "string",
+          damage: "number",
+          reduction: "number",
+          net: "number",
+          suffered: "number",
+          combat: { $also: "null", id: "string", round: "number" }
+        },
+        injuryRoll: { attempt: "string", state: "string", messageUuid: "null|string" },
+        review: { note: "string", reviewer: "string", at: "number" }
+      }
     },
     exposure: {
       $also: "null",
@@ -178,6 +244,8 @@ export const RECORD_SHAPES = {
         kind: "string",
         missionId: "string",
         requested: "number",
+        resistance: "number",
+        resistanceSource: "string",
         source: "string",
         version: "number",
         worldTime: "number"
@@ -343,7 +411,9 @@ export const RECORD_SHAPES = {
   companionOf: {
     $also: "null",
     feat: "string",
-    ownerUuid: "string"
+    ownerUuid: "string",
+    ownerLevelAtAcquisition: "number",
+    historyReview: { reviewer: "string", note: "string", at: "number" }
   },
   identities: [
     {
@@ -421,6 +491,7 @@ export const RECORD_SHAPES = {
   },
   defenseBoost: {
     $also: "null",
+    gcFunded: "boolean",
     actionDiceReceiptId: "string",
     combatId: "string",
     custom: {
@@ -592,6 +663,9 @@ export const RECORD_SHAPES = {
     startRound: "number"
   },
   gearPickLosses: {
+    "*": "any"
+  },
+  gearRestrictionLosses: {
     "*": "any"
   },
   inheritedChoices: {
@@ -795,14 +869,21 @@ export const RECORD_SHAPES = {
       baseXP: "number",
       combinedBase: "number",
       coreXP: "number",
+      crossroadsPercent: "number",
+      crossroadsXP: "number",
+      gainedXP: "number",
       level: "number",
       mission: "string",
       modifierReason: "string",
       multiplier: "number",
+      previousTotalXP: "number",
+      reopened: "boolean",
       settlementId: "string",
       source: "string",
       threatLevel: "number",
-      totalXP: "number"
+      totalXP: "number",
+      triumphPercent: "number",
+      triumphXP: "number"
     }
   },
   noFearBoost: {
@@ -869,6 +950,16 @@ export const RECORD_SHAPES = {
   progressionSkills: {
     "*": "number"
   },
+  skillPurchasePolicy: {
+    version: "number",
+    careerLevel: "number",
+    allSkillsClass: "boolean",
+    confirmed: "boolean",
+    reviewerId: "string",
+    note: "string",
+    source: "string",
+    at: "number"
+  },
   promotion: {
     "*": "any",
     mission: "any"
@@ -907,6 +998,21 @@ export const RECORD_SHAPES = {
       used: "number|string"
     }
   },
+  manualUseDefinitions: [
+    {
+      id: "string",
+      name: "string",
+      source: "string",
+      itemId: "string",
+      scope: "string",
+      limit: "number",
+      cost: "number",
+      period: "string",
+      configuredBy: "string",
+      configuredAt: "number"
+    }
+  ],
+  manualUsePeriods: { "*": "string" },
   safeHouses: {
     "*": {
       at: "number",

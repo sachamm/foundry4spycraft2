@@ -25,7 +25,7 @@ export function targetSkillEffectPlan(
     !actorName.trim() ||
     confirmed !== true
   )
-    return reject(loc`Choose an actual target character and confirm with the GC that this skill check targets them.`);
+    return reject(loc`Choose a target character and confirm with the GC that this skill check targets them.`);
   if (!targetSystem || !targetSkillEffectApplicable(targetSystem, key))
     return reject(loc`The selected target no longer has an applicable target feat source for this skill.`);
   if (typeof purpose !== "string" || !["", "past", "location", "intentions", "motives"].includes(purpose))
@@ -76,28 +76,6 @@ export function targetSkillEffectPlan(
     notes: [
       loc`${actorName.trim()}: ${sources.map(s => (s.source === "Faceless" ? loc`Faceless: time required to determine ${purpose === "past" ? "their past" : purpose} ×3` : `${s.source} error range ${s.errorIncrease >= 0 ? "+" : ""}${s.errorIncrease}`)).join("; ")}. Error modifiers precede the acting character’s error reductions. The check targets this GC-confirmed character.`
     ]
-  };
-}
-
-/** Initial Faceless timing scope: a rolled check with no other time changes.
- * Combined timing remains explicitly unavailable pending the p.329/Cross-Check ruling. */
-export function targetSkillTimingPlan(timing, target) {
-  if (target.timeMultiplier !== 3) return { ...timing, blockedReason: "" };
-  if (
-    timing.timeMultiplier !== 1 ||
-    timing.minimumTimeSeconds !== 0 ||
-    timing.timeReduction !== "none" ||
-    timing.timeRounding
-  )
-    return {
-      ...timing,
-      blockedReason: loc`Faceless combined with taking, Cross-Check or another timing effect requires the pending GC multiplier ruling. Use an ordinary rolled check with no time reduction for this implemented path.`
-    };
-  return {
-    ...timing,
-    timeMultiplier: 3,
-    notes: loc`${timing.notes} Faceless triples the required information-gathering time (p.195).`.trim(),
-    blockedReason: ""
   };
 }
 

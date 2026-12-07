@@ -10,7 +10,7 @@ import {
   activeFortunesOfWar,
   fortunesOfWarPlan
 } from "../module/rules/health.mjs";
-import { computeAgent } from "../module/rules/engine.mjs";
+import { isolatedClassAbilityCalculation as computeAgent } from "./lib/class-ability-fixture.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 const system = () => ({
   size: "Medium",
@@ -23,7 +23,13 @@ const combat = { id: "combat", started: true, round: 2 };
 test("RAW pp.331,349: death thresholds are size-adjusted negative ten, independent of Constitution and maximum wounds", () => {
   assert.equal(deathThreshold(), -10);
   assert.equal(deathThreshold("Small"), -7);
-  assert.equal(deathThreshold("Large (1×1)"), -15);
+  // Table 5.13's note sets a nearer death point for Small and smaller only (p.349); larger Sizes keep −10.
+  assert.equal(deathThreshold("Large (1×1)"), -10);
+  assert.equal(deathThreshold("Huge"), -10);
+  assert.equal(deathThreshold("Tiny"), -5);
+  assert.equal(deathThreshold("Diminutive"), -4);
+  assert.equal(deathThreshold("Fine"), -3);
+  assert.equal(deathThreshold("Nuisance"), -2);
   const cls = {
     id: "c",
     name: "Test",
@@ -156,12 +162,10 @@ let failPost = false,
   rollResults = [4, 3],
   rollTotal = 9,
   rollCount = 0,
-  posts = 0,
   postHook = null;
 const post = async () => {
   postHook?.();
   if (failPost) throw Error("message rejected");
-  posts++;
   return {};
 };
 globalThis.ChatMessage = { getSpeaker: () => ({}), create: post };
@@ -225,6 +229,35 @@ test("document Defense boosts store combat and expiry, reject stacking, and rest
   assert.deepEqual(actor.system.defenseBoost, old);
   failPost = false;
   game.combat = null;
+});
+
+test("Defense dialog validates the round declaration and dice before it closes or spends anything", async () => {
+  const { systemDialog } = await import("../module/apps/dialog-theme.mjs"),
+    old = systemDialog.input;
+  const actor = new SpycraftActor();
+  actor.actionDiceFundingControl = () => "";
+  actor.actionDiceSurchargeControl = () => "";
+  game.combat = { ...combat, combatants: [{ actor: { uuid: actor.uuid } }] };
+  let checks = 0;
+  systemDialog.input = async options => {
+    assert.match(options.validate({}).reason, /start.*round/i);
+    assert.equal(options.validate({ atStartOfRound: true }), null);
+    actor.system.actionDice.value = 0;
+    assert.match(
+      String(options.validate({ atStartOfRound: true })?.reason ?? options.validate({ atStartOfRound: true })),
+      /die|dice/i
+    );
+    checks++;
+    return null;
+  };
+  try {
+    assert.equal(await actor.boostDefenseWithActionDie(), null);
+    assert.equal(checks, 1);
+    assert.equal(actor.system.defenseBoost, undefined);
+  } finally {
+    systemDialog.input = old;
+    game.combat = null;
+  }
 });
 
 test("healing and per-round counters follow the actor’s participating combat, not whichever encounter is being viewed", async () => {
@@ -713,7 +746,7 @@ test("the recovery calculator returns rates or cancels without changing health, 
 const originDefinitions = JSON.parse(
   await (await import("node:fs/promises")).readFile(new URL("../src/data/origins.json", import.meta.url), "utf8")
 );
-test("the full engine derives Fast Healing recovery from the actual Test Subject selection and updates rates on source removal", () => {
+test("the full engine derives Fast Healing recovery from the Test Subject selection and updates rates on source removal", () => {
   const subject = originDefinitions.specialties.find(o => o.name === "Test Subject"),
     origin = {
       id: "subject",
@@ -821,7 +854,7 @@ const awaitClassText = await (
   awaitFeatText = await (
     await import("node:fs/promises")
   ).readFile(new URL("../src/data/feats.json", import.meta.url), "utf8");
-test("Quick Healer applies only while its actual prerequisite-qualified feat is active and expires with a temporary mission grant", () => {
+test("Quick Healer applies only while its prerequisite-qualified feat is active and expires with a temporary mission grant", () => {
   const d = JSON.parse(awaitClassText),
     soldier = d.find(c => c.key === "soldier"),
     f = JSON.parse(awaitFeatText),

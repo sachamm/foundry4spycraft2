@@ -1,5 +1,6 @@
 import { buildSampleNpcs } from "./sample-npcs.mjs";
 import { buildSampleAgents } from "./sample-agents.mjs";
+import { commonItemCatalog } from "./common-items.mjs";
 import { buildGlassWake } from "./glass-wake.mjs";
 /**
  * Turns src/data/*.json into compendium documents and the generated rules modules, in memory.
@@ -14,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { weaponRanges } from "../../module/rules/gear.mjs";
+import { addPeriodGear, dateGear, gearYearIndex, markHouseItems } from "./period-gear.mjs";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -21,6 +23,8 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export function buildPacks() {
   const generated = {};
   const read = f => JSON.parse(readFileSync(join(ROOT, "src/data", f), "utf8"));
+  generated["module/data/rule-references.mjs"] =
+    `// GENERATED from src/data/rule-references.json by tools/build-packs.mjs.\nexport const RULE_REFERENCES = ${JSON.stringify(read("rule-references.json"), null, 1)};\n`;
   const core = read("core.json");
   const npcRules = read("npcs.json");
   generated["module/rules/npc-tables.mjs"] =
@@ -57,11 +61,19 @@ export function buildPacks() {
     });
   }
   const gear = read("gear.json");
+  const commonCatalog = commonItemCatalog(
+    read("npc-common-items.json"),
+    { sourcePage: 213, items: read("sample-agents.json").commonSupplies },
+    read("common-items.json")
+  );
   const vehicles = read("vehicles.json");
   const upgrades = read("upgrades.json");
   const gearSummaries = read("gear-summaries.json").summaries;
   const contagions = read("contagions.json");
   const system = JSON.parse(readFileSync(join(ROOT, "system.json"), "utf8"));
+  const periodGear = read("period-gear.json");
+  const houseNames = addPeriodGear({ equipment, gear, gearSummaries, vehicles, upgrades }, periodGear);
+  dateGear({ equipment, gear, vehicles, upgrades, kits, ammunition }, read("gear-years.json"));
 
   const camel = s => {
     const parts = s
@@ -228,7 +240,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     });
     const desc = [
       `<p><strong>Core Ability — ${esc(c.coreAbility.name)}:</strong> ${esc(coreText)}</p>`,
-      `<p><strong>Skill points:</strong> ${c.skillPoints} + Int modifier per level (×4 at Career Level 1). <strong>Vitality:</strong> ${c.vitality} + Con modifier per level.</p>`
+      `<p><strong>Skill points:</strong> ${c.skillPoints} + Int modifier per level (×4 at Career Level 1). <strong>Vitality:</strong> 1d${c.vitality} + Con modifier per level (the full ${c.vitality} + Con at Career Level 1).</p>`
     ].join("");
     packs.classes.docs.push(
       item(
@@ -400,7 +412,8 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
           maxRangeIncrements: w.maxRangeIncrements ?? 0,
           sizeHands: String(w.sizeHands ?? ""),
           qualities: String(w.qualities ?? ""),
-          untrainedPenalty: w.untrainedPenalty ?? PENALTY[prof] ?? -4
+          untrainedPenalty: w.untrainedPenalty ?? PENALTY[prof] ?? -4,
+          year: w.year
         },
         packs.weapons.folders[wprofs.indexOf(w.proficiency)]._id,
         w.num
@@ -425,7 +438,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
         "armor",
         "icons/svg/shield.svg",
         {
-          description: "",
+          description: p(a.rulesNote),
           source: `Spycraft 2.0 p.${a.sourcePage}`,
           quantity: 1,
           equipped: false,
@@ -434,6 +447,8 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
           armorType: a.armorType,
           armorSlot: a.armorSlot,
           sealed: a.sealed,
+          ...(a.contagionSaveBonus ? { contagionSaveBonus: a.contagionSaveBonus } : {}),
+          ...(a.radiationSaveBonus ? { radiationSaveBonus: a.radiationSaveBonus } : {}),
           visionPenalty: a.visionPenalty,
           gearCategory: "S",
           caliber: ROMAN[a.caliber] ?? 0,
@@ -446,7 +461,8 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
           defensePenalty: Number(a.defensePenalty) || 0,
           armorCheck: Number(a.acp) || 0,
           speedPenalty: Number(a.speed) || 0,
-          notice: String(a.notice ?? "")
+          notice: String(a.notice ?? ""),
+          year: a.year
         },
         null,
         a.num
@@ -483,7 +499,8 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
         kitGrade: kit.grade,
         kitSize: kit.size,
         kitNonPortable: kit.nonPortable,
-        kitLocation: ""
+        kitLocation: "",
+        year: kit.year
       })
     );
 
@@ -543,7 +560,8 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     noted: !!row.noted,
     footnotes: footnoteLabels(row, footnotesFor(row.sourceTable)),
     bundled: row.bundled ?? "",
-    perTeamMember: (row.notes ?? []).includes("teamIssue")
+    perTeamMember: (row.notes ?? []).includes("teamIssue"),
+    year: row.year ?? ""
   });
   /** Our one-line summary for a gear row; every row must have one. */
   const gearSummary = row => {
@@ -1006,6 +1024,39 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     docs: [{ ...soundtrack, sounds: sounds.map(sound => sound._id), _stats: stats, embedded: { sounds } }]
   };
 
+  const commonFolder = folder("gear", "Common Items", packs.gear.folders.length);
+  packs.gear.folders.push(commonFolder);
+  for (const entry of commonCatalog) {
+    const collision = packs.gear.docs.some(doc => doc.name === entry.name);
+    const doc = item(
+      "gear",
+      collision ? `${entry.name} (Common Item)` : entry.name,
+      "gear",
+      "icons/svg/item-bag.svg",
+      {
+        description:
+          p(
+            entry.description ??
+              "An ordinary Common Item. The GC adjudicates its use; an individual component grants no kit bonus."
+          ) + p("Review the item's weight and availability for the campaign before play."),
+        source: `Common Item — Spycraft 2.0 p.${entry.sourcePage}`,
+        quantity: entry.bundleSize ?? 1,
+        bundleSize: entry.bundleSize ?? 1,
+        weight: entry.weight ?? 0,
+        year: entry.year ?? "",
+        caliber: 0,
+        common: true,
+        carried: true,
+        equipped: false,
+        reserve: false,
+        pick: "",
+        gearCategory: ""
+      },
+      commonFolder._id
+    );
+    doc.flags.spycraft2 = { commonItemId: entry.id, weightNeedsReview: entry.weight === undefined };
+    packs.gear.docs.push(doc);
+  }
   const iconData = read("compendium-icons.json");
   applyCompendiumIcons(packs, iconData);
 
@@ -1014,7 +1065,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     id,
     stats,
     skillKeys: new Set(core.skills.map(skill => skill.key)),
-    commonCatalog: read("npc-common-items.json").items,
+    commonCatalog,
     ammoCatalog: ammunition
   };
   const npcTemplates = read("npc-templates.json");
@@ -1027,7 +1078,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
     id,
     stats,
     iconData,
-    commonCatalog: read("npc-common-items.json").items,
+    commonCatalog,
     ammoCatalog: ammunition
   });
   generated["module/data/sample-agent-companions.mjs"] =
@@ -1037,5 +1088,7 @@ export const VEHICLE_RULES = ${JSON.stringify({ classes: vehicles.classes, damag
       2
     )};\n`;
   packs["glass-wake"] = buildGlassWake(read("glass-wake.json"), packs, { stats });
+  markHouseItems(packs, houseNames, periodGear);
+  generated["module/data/gear-year-index.mjs"] = gearYearIndex(packs);
   return { packs, generated, system };
 }

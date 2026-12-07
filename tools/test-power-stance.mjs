@@ -126,7 +126,7 @@ test("Power shares legal own-count half-action entry and enforces a ten-foot rou
     /10 ft/
   );
 });
-test("canonical Great Sword Basics adds actual Strength to newly rolled Initiative and removes it after forced exit in the real engine", async () => {
+test("canonical Great Sword Basics adds Strength to newly rolled Initiative and removes it after forced exit in the real engine", async () => {
   const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs"),
     { readFileSync } = await import("node:fs"),
     a = makeFatigueActor(),
@@ -272,7 +272,7 @@ const setShaken = (a, on = true) => {
       ]
     : [];
 };
-test("actual legal Power entry adjusts an existing tracked Count once and normal exit removes only its known component", async () => {
+test("legal Power entry adjusts an existing tracked Count once and normal exit removes only its known component", async () => {
   const { a, c } = fixture();
   await declareCombatStance(a, entry());
   assert.equal(c.initiative, 34);
@@ -300,7 +300,7 @@ test("first legacy normal Count needs the explicit GC zero-inclusion confirmatio
   assert.equal(c.initiative, 34);
   assert.equal(c.flags.spycraft2.powerStanceInitiative.includedBonus, 14);
 });
-test("an already-active legacy Power Count is held until GC confirms its actual included bonus", async () => {
+test("an already-active legacy Power Count is held until GC confirms its included bonus", async () => {
   const { a, c, combat } = fixture({ active: true, count: 34, powerRecord: false });
   await reconcilePowerStanceInitiative(a);
   assert.equal(c.initiative, 34);
@@ -308,7 +308,7 @@ test("an already-active legacy Power Count is held until GC confirms its actual 
   await assert.rejects(preparePowerStanceEntry(a, entry({ powerCountConfirmed: true })), /verified|review|Review/);
   await reviewPowerStanceInitiative(a, combat.id, c.id, {
     includedBonus: 14,
-    resolution: "Existing Count includes the actual Strength14 bonus"
+    resolution: "Existing Count includes the Strength14 bonus"
   });
   assert.equal(c.initiative, 34);
   assert.equal(powerStanceInitiativeReviews(a).length, 0);
@@ -340,9 +340,9 @@ test("current Strength changes and unrelated Count loss survive stance exit with
   assert.equal(c.initiative, 15);
   assert.equal(c.flags.spycraft2.shakenInitiative.count, 15);
 });
-test("actual protected incoming Shaken loss remains minus two through Power removal, then clears independently", async () => {
+test("protected incoming Shaken loss remains minus two through Power removal, then clears independently", async () => {
   const { a, c } = fixture({ active: true, count: 34 });
-  a.system.classLevels = { intruder: 16 };
+  a.system.classLevels = a.system.activeClassLevels = { intruder: 16 };
   setShaken(a);
   await reconcileShakenInitiative(a);
   assert.equal(c.initiative, 32);
@@ -358,7 +358,7 @@ test("actual protected incoming Shaken loss remains minus two through Power remo
 });
 test("a fresh final Initiative check retains the full Shaken check penalty alongside Power rather than reclassifying it as a protected loss", async () => {
   const { a, c } = fixture({ active: true, count: 34 });
-  a.system.classLevels = { intruder: 16 };
+  a.system.classLevels = a.system.activeClassLevels = { intruder: 16 };
   setShaken(a);
   await c.update({ initiative: 30 });
   assert.equal(c.flags.spycraft2.shakenInitiative.includedPenalty, -4);
@@ -412,7 +412,7 @@ test("simultaneous reconciliations serialize one component update and do not chu
   assert.equal(c.initiative, 34);
   assert.equal(c.writes.filter(p => Object.hasOwn(p, "initiative")).length, 1);
 });
-test("unrolled Count reconciliation remains null and adds no Strength until an actual final Count is entered", async () => {
+test("unrolled Count reconciliation remains null and adds no Strength until a final Count is entered", async () => {
   const { a, c } = fixture({ active: true, count: null, powerRecord: false });
   await reconcilePowerStanceInitiative(a);
   assert.equal(c.initiative, null);
@@ -485,7 +485,7 @@ test("a known legacy Count drift is held for inclusion review rather than replac
   await endCombatStance(a, "power1");
   assert.equal(c.initiative, 5);
 });
-test("actual ranged attack removes the Count bonus before RNG even inside an already-paid base callback", async () => {
+test("ranged attack removes the Count bonus before RNG even inside an already-paid base callback", async () => {
   const { a, c } = fixture({ active: true, count: 34 });
   a.items[0].system = { ...a.items[0].system, proficiency: "hurled", range: 20, sizeHands: "T/1h" };
   let drew = false;

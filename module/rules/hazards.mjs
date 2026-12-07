@@ -100,8 +100,10 @@ export function hazardState(system) {
     contagions: { ...(stored?.contagions ?? {}) },
     recovered: [...(stored?.recovered ?? [])],
     fire: stored?.fire ? { ...stored.fire } : null,
+    ...(stored?.fireSources ? { fireSources: { ...stored.fireSources } } : {}),
     // Other damage types and survival saves (module/rules/damage-types.mjs).
     acid: stored?.acid ? { ...stored.acid } : null,
+    ...(stored?.acidSources ? { acidSources: { ...stored.acidSources } } : {}),
     exposure: stored?.exposure
       ? { ...stored.exposure, injuriesChecked: [...(stored.exposure.injuriesChecked ?? [])] }
       : null,
@@ -163,10 +165,15 @@ export function contagionDue(entry, worldTime) {
 }
 
 /** The Fortitude save a contagion calls for now. */
-export function contagionSavePlan(entry, { sealedSuit = false } = {}) {
+export function contagionSavePlan(entry, { sealedSuit = false, armor = {} } = {}) {
   const phase = entry.phase === "primary" ? entry.primary : entry.secondary;
-  // A sealed suit helps only against a radiation contagion's first save (p.287).
-  const suit = sealedSuit && entry.phase === "primary" && /radiation/i.test(entry.name) ? SEALED_SUIT_BONUS : 0;
+  const radiation = /radiation/i.test(entry.name);
+  const bonuses = [armor.contagionSaveBonus ?? 0, radiation ? (armor.radiationSaveBonus ?? 0) : 0];
+  if (bonuses.some(value => !Number.isSafeInteger(value) || value < 0))
+    throw Error(loc`Review the protective gear's primary contagion save bonuses before rolling.`);
+  // NBC gear and radiation/space suits protect the Primary Phase only (pp.284,287).
+  // A declared suit and the same equipped suit must never supply its bonus twice.
+  const suit = entry.phase === "primary" ? Math.max(...bonuses, sealedSuit && radiation ? SEALED_SUIT_BONUS : 0) : 0;
   return {
     id: entry.id,
     label: entry.label,
@@ -246,18 +253,20 @@ const fireDamage = value => {
 };
 
 /** Set a character on fire with the damage that lit them. A hotter fire replaces a cooler one. */
-export function ignitePlan(hazards = empty(), { damage, ap = 0, worldTime = null } = {}) {
+export function ignitePlan(hazards = empty(), { damage, ap = 0, worldTime = null, sourceId } = {}) {
   fireDamage(damage);
   if (damage === 0) return hazards;
   const current = hazards.fire;
+  const source = sourceId ? hazards.fireSources?.[sourceId] : null;
   if (current && current.damage >= damage) return hazards;
   return {
     ...hazards,
     fire: {
       damage,
       ap: Math.max(0, Math.trunc(Number(ap) || 0)),
-      suffered: current?.suffered ?? 0,
-      scarChecked: current?.scarChecked ?? false,
+      suffered: source?.suffered ?? current?.suffered ?? 0,
+      scarChecked: source?.scarChecked ?? current?.scarChecked ?? false,
+      ...(sourceId ? { sourceId } : {}),
       startedAt: current?.startedAt ?? worldTime
     }
   };
@@ -343,7 +352,7 @@ rollPipeline.register({
       rowAt: 110,
       rows: [
         [loc`Extra doses`, save.dosePenalty ?? 0],
-        [loc`Sealed suit`, save.suitBonus ?? 0],
+        [loc`Protective gear`, save.suitBonus ?? 0],
         // A hazard's own situational modifier (movement before an explosion, half actions given up to acid, armor
         // against heat), labelled by the rule that set it.
         ...(Number(save.bonus) ? [[String(save.bonusLabel ?? loc`Hazard modifier`), Number(save.bonus)]] : [])

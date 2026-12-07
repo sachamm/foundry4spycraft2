@@ -16,7 +16,7 @@ test("quick ranged Aim/action controls preserve explicit choices, use one field 
   assert.match(selected, /already taken separately/);
   assert.match(content({ attackAction: "autofire" }), /value="autofire" selected/);
 });
-test("input accepts only actual checkbox/action declarations, ignores bonus payloads and preserves missing legacy fields", () => {
+test("input accepts only checkbox/action declarations, ignores bonus payloads and preserves missing legacy fields", () => {
   assert.deepEqual(input({ aimed: true, attackAction: "standard", trained: true, accurized: { bonus: 99 } }), {
     aimed: true,
     attackAction: "standard"
@@ -68,7 +68,7 @@ function actor({ trained = true, melee = false, cqb = false } = {}) {
     {
       id: "weapon",
       uuid: "Actor.fatigue.Item.weapon",
-      name: "Actual owned weapon",
+      name: "Owned weapon",
       type: "weapon",
       system: {
         proficiency: melee ? "edged" : "rifle",
@@ -93,7 +93,7 @@ function actor({ trained = true, melee = false, cqb = false } = {}) {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual quick controller applies selected valid Aim and Standard Attack to both ordinary Aim math and ACC threat, with current training authoritative", async () => {
+test("quick controller applies selected valid Aim and Standard Attack to both ordinary Aim math and ACC threat, with current training authoritative", async () => {
   for (const [trained, aimed, threat, aimBonus] of [
     [true, true, 19, 1],
     [true, false, 20, 0],
@@ -153,4 +153,63 @@ test("melee quick dialogs receive no ranged Aim controls or retained forged chec
   assert.equal(await a.rollAttack(a.items[0], { askContext: true }), null);
   assert.equal(posts.length, 0);
   assert.equal(a.system.actionDice.value, 0);
+});
+
+test("recorded Aim preselects its opponent and applies to later quick Standard Attacks, while another target gets no bonus", async () => {
+  const previous = { combat: game.combat, user: game.user, actors: game.actors };
+  try {
+    game.combat = { id: "aim-combat", started: true, round: 8 };
+    game.user = { isGM: true, targets: new Set() };
+    const a = actor();
+    a.getFlag = () => a.flags.aim;
+    a.flags.aim = { combatId: "aim-combat", round: 1, targetUuid: "Actor.aim-target" };
+    const target = {
+      uuid: "Actor.aim-target",
+      name: "Aim target",
+      type: "agent",
+      visible: true,
+      isOwner: true,
+      system: {}
+    };
+    game.actors = [target, { ...target, uuid: "Actor.other", name: "Other target" }];
+    const oldFromUuid = globalThis.fromUuidSync;
+    globalThis.fromUuidSync = uuid => game.actors.find(row => row.uuid === uuid) ?? null;
+    try {
+      reply = { targetAnimal: false, attackAction: "standard" };
+      let m = await a.rollAttack(a.items[0], { askContext: true });
+      assert.equal(m.flags.spycraft2.attackContext.aimBonus, 1);
+      assert.match(captured, /value="Actor.aim-target" selected/);
+      assert.equal(m.flags.spycraft2.attackContext.targetActorUuid, target.uuid);
+      m = await a.rollAttack(a.items[0], { quickEntered: { attackAction: "standard", targetActorUuid: target.uuid } });
+      assert.equal(m.flags.spycraft2.attackContext.aimBonus, 1);
+      assert.ok(a.flags.aim, "a shot does not consume Aim");
+      m = await a.rollAttack(a.items[0], {
+        quickEntered: { attackAction: "standard", targetActorUuid: "Actor.other" }
+      });
+      assert.equal(m.flags.spycraft2.attackContext.aimBonus, 0);
+      const SavedRoll = globalThis.Roll;
+      try {
+        globalThis.Roll = class extends SavedRoll {
+          async evaluate() {
+            a.flags.aim = null;
+            return super.evaluate();
+          }
+        };
+        posts = [];
+        await assert.rejects(
+          a.rollAttack(a.items[0], {
+            quickEntered: { attackAction: "standard", targetActorUuid: target.uuid }
+          }),
+          /Aim changed during this attack/
+        );
+        assert.equal(posts.length, 0);
+      } finally {
+        globalThis.Roll = SavedRoll;
+      }
+    } finally {
+      globalThis.fromUuidSync = oldFromUuid;
+    }
+  } finally {
+    Object.assign(game, previous);
+  }
 });

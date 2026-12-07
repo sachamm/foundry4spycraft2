@@ -6,11 +6,21 @@ const searches = new WeakMap();
 
 export function configuredOptions(root) {
   return [...root.querySelectorAll("input[name], select[name], textarea[name]")].filter(control => {
-    if (control.disabled) return false;
+    if (control.disabled || control.hasAttribute("data-sc2-agreed")) return false;
     if (["checkbox", "radio"].includes(control.type)) return control.checked;
-    if (control.type === "number") return control.value !== "" && Number(control.value) !== 0;
-    if (control.tagName === "SELECT") return control.selectedIndex > 0;
-    return control.type !== "hidden" && !!control.value.trim();
+    // A number counts once it differs from the value the dialog started with (Volleys 1 and the shots in the
+    // weapon are not choices); an empty-start field counts once it holds something other than 0.
+    if (control.type === "number")
+      return (
+        control.value !== "" &&
+        control.value !== (control.defaultValue ?? "") &&
+        ((control.defaultValue ?? "") !== "" || Number(control.value) !== 0)
+      );
+    if (control.tagName === "SELECT")
+      return (
+        control.value !== ([...control.options].find(option => option.defaultSelected) ?? control.options[0])?.value
+      );
+    return control.type !== "hidden" && !!control.value.trim() && control.value !== (control.defaultValue ?? "");
   }).length;
 }
 
@@ -207,6 +217,21 @@ export function enhanceDamageDialog(_event, dialog) {
   const root = dialog.element?.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.damageUx || !root.querySelector('[name="damage"]')) return;
   root.dataset.damageUx = "true";
+  const missNote = root.querySelector("[data-miss-notes]"),
+    target = root.querySelector('[name="targetUuid"]');
+  if (missNote && target) {
+    let notes = {};
+    try {
+      notes = JSON.parse(missNote.dataset.missNotes || "{}");
+    } catch {
+      notes = {};
+    }
+    target.addEventListener("change", () => {
+      const note = notes[target.value] ?? "";
+      missNote.textContent = note;
+      missNote.hidden = !note;
+    });
+  }
   const details = root.ownerDocument.createElement("details");
   details.className = "sc2-damage-options";
   const summary = root.ownerDocument.createElement("summary");

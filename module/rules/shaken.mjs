@@ -159,7 +159,7 @@ export function getShakenApplicationReview(actor) {
       source: tag.source,
       record: { ...tag, effectId: effect.id },
       needsReview: true,
-      reason: loc`A Shaken source has no matching completed application receipt. Review its actual effect before applying another event.`
+      reason: loc`A Shaken source has no matching completed application receipt. Review its effect before applying another event.`
     };
   }
   return saved ?? {};

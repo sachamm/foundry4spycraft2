@@ -117,7 +117,7 @@ async function otherDamage(
   await target.update({ "system.attributeDamage": p.record });
   return p;
 }
-test("actual actor lookup, GC/ownership, strict declarations and dialog cancellation prevent fabricated target damage", async () => {
+test("actor lookup, GC/ownership, strict declarations and dialog cancellation prevent fabricated target damage", async () => {
   let { source, target } = fixture();
   assert.equal(await settleSilverTongueVictory(source), null);
   assert.equal(source.updates, 0);
@@ -303,13 +303,13 @@ test("failed correction target write is resumable and a mismatched target event 
   assert.equal(target.system.abilities.wis.value, 7);
   assert.equal(target.system.attributeDamage.recoveries.length, 0);
 });
-test("mission-end recovery uses the actual current mission, heals temporary Silver Wisdom once, preserves permanent damage and every source receipt", async () => {
+test("mission-end recovery uses the current mission, heals temporary Silver Wisdom once, preserves permanent damage and every source receipt", async () => {
   const { source, target } = fixture();
   await otherDamage(target, { id: "permanent", kind: "permanent", amount: 1 });
   await settleSilverTongueVictory(source, input());
   const raw = structuredClone(target.system.attributeDamage.events);
   assert.equal(target.system.abilities.wis.value, 6);
-  await assert.rejects(recoverSilverTongueAtMissionEnd(target, { confirmed: "true" }), /actual end/);
+  await assert.rejects(recoverSilverTongueAtMissionEnd(target, { confirmed: "true" }), /end/);
   const a = await recoverSilverTongueAtMissionEnd(target, { confirmed: true });
   assert.equal(a.recovery.kind, "missionEnd");
   assert.equal(target.system.abilities.wis.value, 7);

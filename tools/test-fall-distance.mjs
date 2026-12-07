@@ -10,7 +10,7 @@ const sys = (activeFeatNames = []) => ({ activeFeatNames }),
     ...patch
   }),
   p = (s = sys(), patch = {}) => plan(s, input(patch));
-test("Equilibrium Basics reduces falling damage distance by twenty feet, clamped at zero, independently of actual fall length", () => {
+test("Equilibrium Basics reduces falling damage distance by twenty feet, clamped at zero, independently of fall length", () => {
   for (const distance of [0, 0.1, 5, 19.999, 20, 20.001, 30, 200, 1000, Number.MAX_SAFE_INTEGER]) {
     const r = p(sys(["Equilibrium Basics"]), { fallDistanceFeet: distance });
     assert.equal(r.actualDistanceFeet, distance);
@@ -38,7 +38,7 @@ test("soft or yielding landing removes ten damage-distance feet, stacking additi
         assert.equal(r.reductions.length, (names.includes("Equilibrium Basics") ? 1 : 0) + (fallSoftSurface ? 1 : 0));
       }
 });
-test("higher feats and unrelated defenses do not invent a distance reduction or alter the actual physical fall", () => {
+test("higher feats and unrelated defenses do not invent a distance reduction or alter the physical fall", () => {
   const s = sys(["Equilibrium Mastery", "Equilibrium Supremacy", "Spider Mastery", "Mountain Training"]);
   for (const key of ["abilities", "survivalStats", "actionDice"])
     Object.defineProperty(s, key, {
@@ -50,7 +50,7 @@ test("higher feats and unrelated defenses do not invent a distance reduction or 
   assert.deepEqual(p(s).reductions, []);
   assert.equal(p(s).actualDistanceFeet, 30);
 });
-test("strict actual finite distance, boolean surface and GC confirmation reject ambiguous declarations", () => {
+test("strict finite distance, boolean surface and GC confirmation reject ambiguous declarations", () => {
   for (const patch of [
     { fallDeclared: "true" },
     { fallConfirmed: false },

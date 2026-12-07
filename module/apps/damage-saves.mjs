@@ -4,6 +4,7 @@ import {
   damageSaveContext,
   damageSaveMessageMatches,
   currentDamageSaveMessage,
+  plainSource,
   damageSaveSourceSnapshot
 } from "../rules/damage-saves.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -17,13 +18,31 @@ export async function rollPendingDamageSave(actor, options = {}) {
   const existing = currentDamageSaveMessage(actor, record, game.messages ?? []);
   if (existing) {
     if (existing.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret save.`);
+    // A save still open on its card: go to the card, where it is settled, rather than describe it in a dialog.
+    if (options.confirmed !== true && !existing.flags?.spycraft2?.resolved) {
+      const card = [
+        ...(globalThis.document?.querySelectorAll?.("#chat [data-message-id], .chat-log [data-message-id]") ?? [])
+      ]
+        .filter(element => element.dataset.messageId === existing.id)
+        .at(-1);
+      const step = card?.querySelector?.("button.sc2-primary-action:not([disabled])");
+      if (step) {
+        // A collapsed sidebar keeps the card off the screen: it is opened first, so the step is seen where it lands.
+        if (globalThis.ui?.sidebar?.expanded === false) globalThis.ui.sidebar.toggleExpanded?.(true);
+        globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
+        card.scrollIntoView?.({ block: "nearest" });
+        step.focus({ preventScroll: true });
+        ui.notifications.info(loc`The save is rolled: confirm it on its card.`);
+        return existing;
+      }
+    }
     if (options.confirmed !== true) {
       const esc = foundry.utils.escapeHTML,
         c = existing.flags.spycraft2;
       await foundry.applications.api.DialogV2.input({
         window: { title: loc`Pending damage save` },
         rejectClose: false,
-        content: `<div class="spycraft2-roll-options"><p>${loc`${esc(record.source)}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><p>${loc`Current recorded result ${esc(c.effectiveTotal ?? c.rawTotal ?? "unavailable")}. Outcome: ${typeof c.successConfirmed === "boolean" ? (c.successConfirmed ? "success" : "failure") : loc`not confirmed`}.`}</p><p>${loc`This event already has a save. Use its chat result for eligible boosts, rerolls and outcome confirmation. Damage settlement remains separate.`}</p></div>`
+        content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><p>${loc`Current recorded result ${esc(c.effectiveTotal ?? c.rawTotal ?? "unavailable")}. Outcome: ${typeof c.successConfirmed === "boolean" ? (c.successConfirmed ? "success" : "failure") : loc`not confirmed`}.`}</p><p>${loc`This event already has a save. Use its chat result for eligible boosts, rerolls and outcome confirmation. Damage settlement remains separate.`}</p></div>`
       });
     }
     return existing;
@@ -32,9 +51,9 @@ export async function rollPendingDamageSave(actor, options = {}) {
   if (input.confirmed !== true) {
     const esc = foundry.utils.escapeHTML;
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Resolve next damage save` },
+      window: { title: loc`Roll save` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(record.source)}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`}</label><p>${loc`The recorded DC remains fixed. The actual save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`}</label><p>${loc`The recorded DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`}</p></div>`
     });
     if (!input) return null;
   }
@@ -81,10 +100,9 @@ export async function rollPendingDamageSave(actor, options = {}) {
       if (!root) return null;
     }
     if (!damageSaveMessageMatches(root, actor, record))
-      throw new Error(loc`The actual save has no matching damage-event receipt.`);
+      throw new Error(loc`The save has no matching damage-event receipt.`);
     if (!actor.isOwner || !same(damageLedgerSnapshot(actor), expected))
       throw new Error(loc`The damage event changed after the save was posted. Preserve that result for review.`);
-    if (root.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret save.`);
     const updated = { ...record, saveMessageId: root.id, saveReceiptId: root.flags.spycraft2.damageSave.receiptId };
     try {
       await actor.update({ ["flags.spycraft2.damageEvents." + record.id]: updated });
@@ -93,6 +111,10 @@ export async function rollPendingDamageSave(actor, options = {}) {
     }
     if (!same(actor.flags?.spycraft2?.damageEvents?.[record.id], updated))
       throw new Error(loc`Review the posted save and its event binding before retrying.`);
+    if (root.blind && !game.user.isGM) {
+      globalThis.ui?.notifications?.info?.(loc`The secret save is with the GC. Its damage event remains linked.`);
+      return root;
+    }
     return currentDamageSaveMessage(actor, updated, game.messages ?? []);
   });
 }

@@ -1,6 +1,8 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+
 /** Equilibrium Basics p.194 and soft/ yielding landing p.336: damage-distance calculation only. */
 export function fallDistancePlan(
   system,
@@ -17,7 +19,7 @@ export function fallDistancePlan(
     fallDistanceFeet > Number.MAX_SAFE_INTEGER
   )
     throw Error(
-      loc`The GC must confirm the actual nonnegative fall distance and whether the landing surface is soft or yielding.`
+      loc`The GC must confirm the nonnegative fall distance and whether the landing surface is soft or yielding.`
     );
   const names = system?.activeFeatNames;
   if (!Array.isArray(names) || names.some(n => typeof n !== "string" || !n.trim()))
@@ -31,7 +33,7 @@ export function fallDistancePlan(
   // Spider Mastery, p.196: each die of falling damage is 1 lower, never below 1.
   const spider = names.includes("Spider Mastery");
   // Fall Guy (Stuntman 4th): each die of falling damage is 2 lower.
-  const fallGuy = (system?.classLevels?.stuntman ?? 0) >= 4,
+  const fallGuy = (classFeatureLevels(system)?.stuntman ?? 0) >= 4,
     perDieReduction = (spider ? 1 : 0) + (fallGuy ? 2 : 0);
   return {
     version: 1,

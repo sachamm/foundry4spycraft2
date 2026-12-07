@@ -18,7 +18,10 @@ test("RAW pp.96–97,330: natural 1 is only a potential error until failure is c
   assert.equal(checkCandidates(check).error, true);
   assert.equal(adjudicateCheck(check, true).errorConfirmed, false);
   assert.equal(adjudicateCheck(check, false).errorConfirmed, true);
-  assert.match(checkFlavor({ ...check, baseFlavor: "Test" }), /Error, if it fails/);
+  assert.match(
+    checkFlavor({ ...check, baseFlavor: "Test" }),
+    /Error: if it fails, the other side can make it a critical failure/
+  );
   assert.equal(
     actionDieBoostPlan({ actionDice: { value: 1, die: 4 } }, { ...check, successConfirmed: true }).blocked,
     false
@@ -102,6 +105,9 @@ globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = { utils: { escapeHTML: s => s } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const weapon = {
+  type: "weapon",
+  uuid: "Actor.test.Item.weapon",
+  parent: { uuid: "Actor.test" },
   system: { destroyed: false, destroyedByRoll: "" },
   async update(data) {
     for (const [key, value] of Object.entries(data)) this.system[key.slice(7)] = value;
@@ -144,6 +150,21 @@ function message(patch = {}) {
     }
   };
 }
+
+test("players cannot claim an opponent declined through either boost API", async () => {
+  const actor = new SpycraftActor(),
+    msg = message({ errorConfirmed: true, successConfirmed: false });
+  game.user.isGM = false;
+  try {
+    const before = structuredClone(msg.flags.spycraft2);
+    assert.equal(await actor.boostCheck(msg, { count: 1, errorDeclined: true }), null);
+    assert.equal(await actor.boostWithGenerous(msg, { errorDeclined: true }), false);
+    assert.equal(actor.system.actionDice.value, 3);
+    assert.deepEqual(msg.flags.spycraft2, before);
+  } finally {
+    game.user.isGM = true;
+  }
+});
 test("confirming a hit never destroys an improvised weapon; a confirmed failed error does, and a corrected result restores only linked destruction", async () => {
   const actor = new SpycraftActor(),
     msg = message();
@@ -392,6 +413,7 @@ test("ranges print as die faces and attacks hit or miss where other checks succe
   const { formatRange, outcomeLabel } = await import("../module/rules/outcome-labels.mjs");
   assert.equal(formatRange("threat", 19), "19–20");
   assert.equal(formatRange("threat", 20), "20");
+  assert.equal(formatRange("threat", 21), "—", "a range a villain role closed");
   assert.equal(formatRange("error", 1), "1");
   assert.equal(formatRange("error", 3), "1–3");
   assert.equal(formatRange("error", 0), "—");
@@ -405,4 +427,22 @@ test("ranges print as die faces and attacks hit or miss where other checks succe
   assert.match(checkFlavor({ ...attack, criticalFailure: true }), /Critical miss\./);
   assert.match(checkFlavor(attack), /Error range 1–2; threat range 19–20\./);
   assert.doesNotMatch(checkFlavor({ ...attack, criticalSuccess: true }), /Critical success/);
+});
+
+test("confirming an attack keeps the forward observer's result ceiling (p.300)", () => {
+  const attack = {
+    checkKind: "attack",
+    checkMethod: "roll",
+    rawTotal: 80,
+    effectiveTotal: 22,
+    resultCeiling: 22,
+    naturalDie: 12,
+    error: 1,
+    threat: 20,
+    boostTotal: 0,
+    boostSpent: 0
+  };
+  const outcome = adjudicateCheck(attack, true);
+  assert.equal(outcome.effectiveTotal, 22);
+  assert.equal(outcome.triumphed, false);
 });

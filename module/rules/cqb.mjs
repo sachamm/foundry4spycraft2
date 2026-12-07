@@ -67,7 +67,7 @@ export function cqbRangePlan(system, weapon, { distanceFeet, targetOpponentConfi
       !supplied
         ? loc`CQB range not measured; resolve range-dependent benefits after confirming target distance.`
         : within
-          ? loc`CQB Range: target ${distance} ft. within ${range} ft.${basics ? (kind === "damage" ? loc` CQB Basics: damage +1.` : loc` CQB Basics: attack +1, damage +1 when resolved.`) : ""}${threatIncrease ? loc` CQB Mastery: opponent threat range +1.` : mastery && kind === "attack" ? loc` Confirm an opponent target before applying CQB Mastery’s threat benefit.` : ""}`
+          ? loc`CQB Range: target ${distance} ft. within ${range} ft.${basics ? (kind === "damage" ? loc` CQB Basics: includes +1 damage.` : loc` CQB Basics: includes +1 attack; +1 damage applies when damage is rolled.`) : ""}${threatIncrease ? loc` CQB Mastery: opponent threat range +1.` : mastery && kind === "attack" ? loc` Confirm an opponent target before applying CQB Mastery’s threat benefit.` : ""}`
           : loc`CQB Range: target ${distance} ft. beyond ${range} ft.; no CQB range bonus.`
     ]
   };
@@ -78,7 +78,7 @@ export function meleeFirePlan(system, weapon, { firingOutOfMelee = false, firing
   const ranged = cqbRangedWeapon(weapon);
   if (!ranged) return { applies: false, attackPenalty: 0, errorIncrease: 0, notes: [] };
   if ([firingOutOfMelee, firingIntoMelee].some(v => typeof v !== "boolean"))
-    throw new Error(loc`Declare into/out-of-melee firing with the actual checkboxes.`);
+    throw new Error(loc`Declare into/out-of-melee firing with the checkboxes.`);
   const basics = system.activeFeatNames?.includes("CQB Basics") === true,
     mastery = system.activeFeatNames?.includes("CQB Mastery") === true,
     outPenalty = firingOutOfMelee && !basics,
@@ -157,7 +157,7 @@ rollPipeline.register({
     if (!needsCQB) return null;
     const distanceFeet = enteredDistance(entered.distanceFeet);
     if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-      throw new Error(loc`Enter the actual finite nonnegative CQB attack distance.`);
+      throw new Error(loc`Enter the finite nonnegative CQB attack distance.`);
     return { distanceFeet, targetOpponentConfirmed: entered.targetOpponentConfirmed === true };
   }
 });

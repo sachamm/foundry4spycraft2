@@ -21,7 +21,7 @@ export function contemptPlan(
     attackLegalConfirmed !== true
   )
     throw new Error(
-      loc`Choose an actual standard NPC or GC-confirmed standard animal and confirm this legal attack; special characters cannot qualify.`
+      loc`Choose a standard NPC or GC-confirmed standard animal and confirm this legal attack; special characters cannot qualify.`
     );
   const allowance = system.actionDice?.max;
   if (!Number.isSafeInteger(allowance) || allowance < 0)

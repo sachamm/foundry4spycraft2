@@ -15,7 +15,7 @@ test("all nine catalog Reach distances are feet and repeated identical quality d
   assert.equal(feet("RCH (+5 ft.), RCH (5 ft.)"), 5);
   for (const text of ["", "ARCH (+5 ft.)", "RCHER", "TRP (+2)"]) assert.equal(feet(text), 0);
 });
-test("trained adjacent attacks take exactly minus five unless actual polearm waiver applies; extra distance stays separate from base Reach", () => {
+test("trained adjacent attacks take exactly minus five unless polearm waiver applies; extra distance stays separate from base Reach", () => {
   for (const trained of [false, true])
     for (const adjacent of [false, true])
       for (const polearmBasics of [false, true]) {

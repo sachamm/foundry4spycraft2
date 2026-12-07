@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { validateCounterTripReceipt, tripActiveCombatantId } from "./counter-trip.mjs";
 import { tripOutcomePlan } from "../rules/trip-outcomes.mjs";
@@ -11,6 +12,7 @@ const sweepFor = uuid => globalThis.fromUuidSync?.(uuid)?.system?.activeFeatName
 import { endCombatStance } from "./combat-stance.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { loc } from "../i18n.mjs";
+import { withUndo } from "./undo.mjs";
 const stable = v =>
   JSON.stringify(v, (_k, x) =>
     x && typeof x === "object" && !Array.isArray(x)
@@ -29,7 +31,7 @@ function participants(actor, a, d) {
     d?.flags?.spycraft2?.actorUuid !== opponent.uuid ||
     ![a, d].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`An owner of both actual Trip participants must choose their visible recorded checks.`);
+    throw Error(loc`An owner of both Trip participants must choose their visible recorded checks.`);
   return opponent;
 }
 function savedOutcome(a, d) {
@@ -86,7 +88,16 @@ async function stamp(a, d, prepared, result = {}) {
   for (const m of [a, d]) await m.update({ "flags.spycraft2.tripSettlement": final });
   return final;
 }
-export async function settleTripOutcome(actor, a, d, input = {}) {
+/** The settlement, with one Undo note for both characters; Undo also clears the card's settled mark. */
+export function settleTripOutcome(actor, a, d, input = {}) {
+  const actors = [actor, ...[a, d].map(m => globalThis.fromUuidSync?.(m?.flags?.spycraft2?.actorUuid ?? ""))].filter(
+    Boolean
+  );
+  return withUndo(actors, loc`Trip: ${characterName(actor)}`, () => settleTripOutcomeWork(actor, a, d, input), {
+    cardMarks: [a, d].map(m => ({ messageId: m?.id, key: "tripSettlement" }))
+  });
+}
+async function settleTripOutcomeWork(actor, a, d, input = {}) {
   const opponent = participants(actor, a, d);
   if (a.flags.spycraft2.tripAttack?.version === 2) validateCounterTripReceipt(actor, a);
   if (input.opposedConfirmed !== true) throw Error(loc`Confirm these checks belong to the same ordinary opposed Trip.`);
@@ -220,13 +231,13 @@ export async function manageTripOutcomes(actor, input = {}) {
       window: { title: loc`Trip outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark one winner and one loser. Ordinary settlement applies sprawled to a losing defender or flat-footed to a losing attacker. Select actual reciprocal participant cards. A winning attacker’s critical success or losing defender’s critical failure earns one Trip final attack at−4 after settlement. Use Trip final attack immediately. A critical defensive win earns one free counter-Trip through Main’s Counter-Trip control. The second Trip cannot grant a third; its winning attacking critical may still earn one final attack. Weapon TRP remains separate.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark one winner and one loser. Ordinary settlement applies sprawled to a losing defender or flat-footed to a losing attacker. Select reciprocal participant cards. A winning attacker’s critical success or losing defender’s critical failure earns one Trip final attack at−4 after settlement. Use Trip final attack immediately. A critical defensive win earns one free counter-Trip through Main’s Counter-Trip control. The second Trip cannot grant a third; its winning attacking critical may still earn one final attack. Weapon TRP remains separate.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
         options(acting) +
         `</select></label><label>${loc`Resist Trip`} <select name="defendingMessage">` +
         options(defending) +
-        `</select></label><label><input type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
+        `</select></label><label><input data-sc2-required type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input data-sc2-agreed type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
         (game.user.isGM
-          ? `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label><label><input type="checkbox" name="reviewConfirmed" /> ${loc`I reviewed the actual condition history and interrupted paired receipts`}</label>`
+          ? `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label><label><input type="checkbox" name="reviewConfirmed" /> ${loc`I reviewed the condition history and interrupted paired receipts`}</label>`
           : "") +
         "</div>"
     });
@@ -261,7 +272,7 @@ registerRelay("settleTrip", {
     if (!actor.testUserPermission(user, "OWNER"))
       throw new Error(loc`That player does not own the tripping character.`);
     const esc = foundry.utils.escapeHTML;
-    return loc`${esc(user.name)} asks to settle ${esc(actor.name)}'s Trip against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
+    return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Trip against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
   async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed, tieResolvedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;
@@ -284,7 +295,7 @@ export function tripFinalSource(actor, message) {
     a?.flags?.spycraft2?.actorUuid !== actor.uuid ||
     ![a, d].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`Choose your actual visible critical Trip pair.`);
+    throw Error(loc`Choose your visible critical Trip pair.`);
   const saved = savedOutcome(a, d);
   if (
     saved?.state !== "applied" ||
@@ -293,7 +304,7 @@ export function tripFinalSource(actor, message) {
     saved.attackerUuid !== actor.uuid ||
     saved.finalAttackPenalty !== 4
   )
-    throw Error(loc`Settle the actual winning critical Trip before taking its final attack.`);
+    throw Error(loc`Settle the winning critical Trip before taking its final attack.`);
   return { acting: a, defending: d, settlement: saved };
 }
 
@@ -304,7 +315,7 @@ export function counterTripSource(actor, defending) {
     defending?.flags?.spycraft2?.actorUuid !== actor.uuid ||
     ![acting, defending].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`Choose your actual visible settled critical Trip defense.`);
+    throw Error(loc`Choose your visible settled critical Trip defense.`);
   const saved = savedOutcome(acting, defending);
   if (
     saved?.state !== "applied" ||

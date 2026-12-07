@@ -83,7 +83,7 @@ export function meleeArmorPiercingPlan(system, weapon, { grip } = {}) {
       },
       notes: [
         definition.feat +
-          loc`: this actual readied ` +
+          loc`: this readied ` +
           weapon.meleeFamily +
           loc` gains AP (2); preserve higher intrinsic AP and apply the effective quality to weapon damage (pp.` +
           definition.page +
@@ -110,7 +110,7 @@ export function validateMeleeArmorPiercingProof(
     proof.armorPiercing !== 2 ||
     !["Axe Basics", "Hammer Basics"].includes(proof.feat)
   )
-    throw Error(loc`The actual owned readied AP weapon changed.`);
+    throw Error(loc`The owned readied AP weapon changed.`);
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2,
       old = c?.meleeArmorPiercing;
@@ -140,7 +140,7 @@ export function validateMeleeArmorPiercingProof(
         ? grantedMeleeQuality(current.effectiveQualities, attackContext?.meleeTrick?.grantedQuality)
         : current.effectiveQualities;
   if (grip.blocked || stable(current.evidence) !== stable(proof) || weaponQualities !== expectedQualities)
-    throw Error(loc`The qualified feat, actual readied AP weapon or legal grip changed before posting.`);
+    throw Error(loc`The qualified feat, readied AP weapon or legal grip changed before posting.`);
 }
 
 /** Historical card invariant; read-only recovery never asks for a new held weapon. */

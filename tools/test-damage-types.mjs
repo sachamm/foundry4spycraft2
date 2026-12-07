@@ -4,10 +4,8 @@ import {
   DAMAGE_TYPES,
   acidFirstDamage,
   acidHitsArmor,
-  acidRoundPlan,
   acidSavePlan,
   addExposure,
-  applyAcid,
   bangOutcome,
   breathRounds,
   electricalFailure,
@@ -17,7 +15,6 @@ import {
   exposureInterval,
   fallingStress,
   flashOutcome,
-  halveAcid,
   injuriesReached,
   laserDamage,
   survivalFailure,
@@ -25,11 +22,46 @@ import {
   survivalSaveMade,
   survivalSavePlan,
   typedStress,
+  typedHitContext,
   vacuumDamage
 } from "../module/rules/damage-types.mjs";
 import { hazardState } from "../module/rules/hazards.mjs";
 import { checkRecord } from "../module/rules/record-check.mjs";
 import { RECORD_SHAPES } from "../module/data/record-shapes.mjs";
+
+test("typed hits freeze critical size and DR scope and reject malformed context before effects", () => {
+  const source = {
+    critical: true,
+    criticalDice: 2,
+    blast: true,
+    attackKind: "meleeWeapon",
+    weaponProficiency: "blunt"
+  };
+  const saved = typedHitContext(source);
+  source.critical = false;
+  source.criticalDice = 0;
+  assert.deepEqual(saved, {
+    critical: true,
+    criticalDice: 2,
+    blast: true,
+    attackKind: "meleeWeapon",
+    weaponProficiency: "blunt"
+  });
+  assert.equal(typedHitContext().criticalDice, 0);
+  for (const invalid of [
+    null,
+    [],
+    { critical: "true" },
+    { critical: true, criticalDice: 0 },
+    { critical: false, criticalDice: 1 },
+    { criticalDice: -1 },
+    { critical: true, criticalDice: Infinity },
+    { blast: 1 },
+    { attackKind: "invented" },
+    { weaponProficiency: 5 }
+  ])
+    assert.throws(() => typedHitContext(invalid), /original typed hit/);
+});
 
 test("stress comes back as the listed share of vitality and wounds lost", () => {
   assert.deepEqual(typedStress("acid", 5), { points: 2, formula: null });
@@ -71,25 +103,13 @@ test("laser loses a die per range increment past the first", () => {
   assert.throws(() => laserDamage("lots"), /dice/);
 });
 
-test("acid: armor roll, Reflex DC and bonus, halving, lingering and the scarring threshold", () => {
+test("acid: armor roll and initial Reflex DC, bonus and damage", () => {
   assert.equal(acidHitsArmor("partial", 2), true);
   assert.equal(acidHitsArmor("partial", 3), false);
   assert.equal(acidHitsArmor("full", 4), true);
   assert.equal(acidHitsArmor("none", 1), false);
   assert.deepEqual(acidSavePlan(11, 5), { dc: 11, bonus: 2 });
   assert.equal(acidFirstDamage(11, true), 5);
-  let hazards = applyAcid(hazardState({}), { damage: 5, suffered: 5, worldTime: 0 });
-  assert.equal(hazards.acid.damage, 5);
-  hazards = halveAcid(hazards);
-  assert.equal(hazards.acid.damage, 2);
-  const round = acidRoundPlan(hazards);
-  assert.equal(round.damage, 2);
-  assert.equal(round.hazards.acid.suffered, 7);
-  hazards = halveAcid(halveAcid(round.hazards));
-  assert.equal(hazards.acid, null, "halving 1 leaves nothing");
-  const heavy = acidRoundPlan(applyAcid(hazardState({}), { damage: 10, suffered: 20 }));
-  assert.equal(heavy.injurySaveDue, true);
-  assert.throws(() => acidRoundPlan(hazardState({})), /No acid/);
 });
 
 test("electrical failure: nausea, Count loss, and unconsciousness instead of reeling", () => {
@@ -150,7 +170,7 @@ test("survival saves start at their base DC, rise by 1 each, and reset", () => {
 });
 
 test("the hazards record keeps acid, exposure and survival counts and fits its shape", () => {
-  let hazards = applyAcid(hazardState({}), { damage: 6, suffered: 3, worldTime: 12 });
+  let hazards = hazardState({ hazards: { acid: { damage: 6, suffered: 3, injuryChecked: false, startedAt: 12 } } });
   hazards = addExposure(hazards, { type: "cold", amount: 4, source: "lake", interval: 60 }).hazards;
   hazards = survivalSaveMade(hazards, "sleep", { worldTime: 99 });
   const reread = hazardState({ hazards });

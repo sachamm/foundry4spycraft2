@@ -1,3 +1,4 @@
+import { campaignRules } from "./campaign-rules.mjs";
 import { analysisChallengeCount } from "./forensic-genius.mjs";
 import { taskPressureState, taskPressureUseSpec, taskPressureUseProof } from "./task-pressure.mjs";
 import { rollEvidence, errorDecisionPending } from "./outcomes.mjs";
@@ -33,15 +34,20 @@ export function analysisTaskValid(t) {
     (t.forensicsOnly !== undefined && typeof t.forensicsOnly !== "boolean") ||
     (t.forensicsOnly === true && typeof t.trackingMastery !== "boolean") ||
     (t.forensicsOnly !== true && t.trackingMastery !== undefined) ||
-    t.requiredChallenges !== Math.max(1, t.baseChallenges - (t.forensicGenius ? 2 : 0) - (t.trackingMastery ? 1 : 0)) ||
+    (t.campaignChallenges !== undefined && !Number.isSafeInteger(t.campaignChallenges)) ||
+    t.requiredChallenges !==
+      Math.max(
+        1,
+        Math.max(1, t.baseChallenges - (t.forensicGenius ? 2 : 0) - (t.trackingMastery ? 1 : 0)) +
+          (t.campaignChallenges ?? 0)
+      ) ||
     !whole(t.revision) ||
     !Array.isArray(t.events) ||
     t.revision !== t.events.length
   )
     return false;
-  let pressure;
   try {
-    pressure = taskPressureState(t);
+    taskPressureState(t);
   } catch {
     return false;
   }
@@ -151,13 +157,16 @@ export function createAnalysisTaskPlan(
       loc`Enter a whole unmodified Challenge count of at least 2 (pp.99–100); apply feat reductions afterward.`
     );
   const forensicGenius = forensicTaskSource(system),
-    counts = analysisChallengeCount(system, baseChallenges, { forensics: forensicsOnlyConfirmed });
+    counts = analysisChallengeCount(system, baseChallenges, { forensics: forensicsOnlyConfirmed }),
+    campaignShift = Math.trunc(Number(campaignRules().complexTaskChallenges) || 0);
   return {
     version: 1,
     id,
     title: title.trim(),
     baseChallenges,
-    requiredChallenges: counts.required,
+    // Speed-Frame needs 1 Challenge fewer and Thriller 1 more (p.408), fixed when the task begins.
+    requiredChallenges: Math.max(1, counts.required + campaignShift),
+    ...(campaignShift ? { campaignChallenges: campaignShift } : {}),
     forensicGenius,
     ...(forensicsOnlyConfirmed ? { forensicsOnly: true, trackingMastery: counts.trackingMastery } : {}),
     ...(pressuredConfirmed === true ? { pressured: true, pressureAttempts: [] } : {}),
@@ -216,7 +225,7 @@ export function analysisTaskCheckPlan(
     );
   const dc = typeof taskChallengeDC === "string" && taskChallengeDC.trim() ? Number(taskChallengeDC) : taskChallengeDC;
   if (pressureCheck && (!Number.isSafeInteger(dc) || dc < 0 || taskChallengeDCConfirmed !== true))
-    return reject(loc`Confirm the upcoming Challenge’s actual whole DC before its Resolve pressure check.`);
+    return reject(loc`Confirm the upcoming Challenge’s whole DC before its Resolve pressure check.`);
   const spec = pressureCheck ? taskPressureUseSpec(t) : null;
   return {
     context: {
@@ -303,7 +312,7 @@ export function settleAnalysisTaskPlan(
   )
     throw new Error(loc`The critical result contradicts the recorded outcome.`);
   if (t.timing && (!Number.isFinite(check.analysisTask.completedAt) || check.analysisTask.completedAt > at))
-    throw new Error(loc`The task receipt needs its actual completion time, no later than the GC settlement.`);
+    throw new Error(loc`The task receipt needs its completion time, no later than the GC settlement.`);
   let change = check.successConfirmed ? 1 : 0,
     activationCount = 0;
   if (check.criticalSuccess) {
@@ -314,7 +323,7 @@ export function settleAnalysisTaskPlan(
   if (check.criticalFailure) {
     const a = check.criticalActivation;
     if (a?.kind !== "failure" || !whole(a.cost))
-      throw new Error(loc`The critical failure needs its recorded actual activation-die cost.`);
+      throw new Error(loc`The critical failure needs its recorded activation-die cost.`);
     activationCount = a.cost;
     change = -activationCount;
   }

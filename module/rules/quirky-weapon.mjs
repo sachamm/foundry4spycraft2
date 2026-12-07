@@ -24,9 +24,7 @@ export function validateQuirkyWeaponProof(actor, proof, context = {}) {
       : (weapon.untrainedPenalty ?? -4),
     current = quirkyWeaponPlan(weapon, { trained, operatingProficiency, untrainedPenalty });
   if (stable(current) !== stable(proof))
-    throw Error(
-      loc`The Quirky weapon source, actual operating proficiency or base untrained penalty changed before posting.`
-    );
+    throw Error(loc`The Quirky weapon source, operating proficiency or base untrained penalty changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

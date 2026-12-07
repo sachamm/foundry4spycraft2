@@ -22,6 +22,29 @@
  */
 import { loc } from "../i18n.mjs";
 
+/** Preserve the original hit while a type-specific save waits for resolution. */
+export function typedHitContext(input = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw Error(loc`Review the original typed hit's critical size, blast and DR category.`);
+  const critical = input.critical ?? false,
+    criticalDice = input.criticalDice ?? (critical ? 1 : 0),
+    blast = input.blast ?? false,
+    attackKind = input.attackKind ?? "other",
+    weaponProficiency = input.weaponProficiency ?? "";
+  if (
+    typeof critical !== "boolean" ||
+    typeof blast !== "boolean" ||
+    !Number.isSafeInteger(criticalDice) ||
+    criticalDice < 0 ||
+    (critical ? criticalDice < 1 : criticalDice !== 0) ||
+    !["unarmed", "meleeWeapon", "hurledWeapon", "rangedWeapon", "other"].includes(attackKind) ||
+    typeof weaponProficiency !== "string" ||
+    weaponProficiency.length > 100
+  )
+    throw Error(loc`Review the original typed hit's critical size, blast and DR category.`);
+  return { critical, criticalDice, blast, attackKind, weaponProficiency };
+}
+
 /** Fortitude save against a lasting injury from heavy damage of one type (pp.333–340). */
 export const INJURY_SAVE_DC = 15;
 
@@ -33,6 +56,7 @@ export const DAMAGE_TYPES = {
   acid: {
     page: 333,
     damage: "lethal",
+    minimumArmorPiercing: 1,
     stress: { share: 1 / 2, round: "down" },
     injuries: [{ at: 25, ability: "cha" }],
     convertible: false
@@ -238,6 +262,22 @@ export function laserDamage(formula, increment = 1) {
   return { formula: left ? `${left}d${match[2]}${match[3] ?? ""}` : "0", dice: left, removed };
 }
 
+/** Laser range loss belongs to the base weapon dice, before separately granted damage dice (pp.329,338). */
+export function laserWeaponDamage(text, expression, rangeIncrement, distanceFeet) {
+  if (!/\blaser\b/i.test(text)) return null;
+  if (!Number.isFinite(rangeIncrement) || rangeIncrement <= 0 || !Number.isFinite(distanceFeet) || distanceFeet < 0)
+    return {
+      blocked: true,
+      reason: loc`Enter the target's distance and a positive range increment before rolling laser damage.`
+    };
+  const increment = Math.max(1, Math.ceil(distanceFeet / rangeIncrement));
+  try {
+    return { ...laserDamage(expression, increment), increment, rangeIncrement, distanceFeet };
+  } catch (error) {
+    return { blocked: true, reason: error.message };
+  }
+}
+
 /* -------------------------------------------- */
 /*  Acid                                         */
 /* -------------------------------------------- */
@@ -260,58 +300,6 @@ export function acidSavePlan(damage, halfActionsGivenUp = 0) {
 
 /** The first acid damage applied: halved (rounded down) by a made Reflex save. */
 export const acidFirstDamage = (damage, saved) => (saved ? Math.floor(damage / 2) : damage);
-
-const acidEntry = acid =>
-  acid
-    ? {
-        damage: whole(acid.damage, loc`Acid damage`),
-        suffered: whole(acid.suffered ?? 0, loc`Acid damage taken`),
-        injuryChecked: acid.injuryChecked === true,
-        startedAt: acid.startedAt ?? null
-      }
-    : null;
-
-/** Put acid on a character, or more on top of acid already there (the larger amount lingers). */
-export function applyAcid(hazards, { damage, suffered = 0, worldTime = null } = {}) {
-  const amount = whole(damage, loc`Acid damage`),
-    current = acidEntry(hazards?.acid);
-  const lingering = Math.max(current?.damage ?? 0, amount);
-  if (!lingering) return { ...hazards, acid: current };
-  return {
-    ...hazards,
-    acid: {
-      damage: lingering,
-      suffered: (current?.suffered ?? 0) + whole(suffered, loc`Acid damage taken`),
-      injuryChecked: current?.injuryChecked ?? false,
-      startedAt: current?.startedAt ?? worldTime
-    }
-  };
-}
-
-/** The start of a round: the lingering acid's damage is taken again. */
-export function acidRoundPlan(hazards) {
-  const acid = acidEntry(hazards?.acid);
-  if (!acid) throw new Error(loc`No acid is on this character.`);
-  const suffered = acid.suffered + acid.damage;
-  return {
-    damage: acid.damage,
-    injurySaveDue: !acid.injuryChecked && suffered >= DAMAGE_TYPES.acid.injuries[0].at,
-    hazards: { ...hazards, acid: { ...acid, suffered } }
-  };
-}
-
-/** The end of a round, or a full action washing it off: the acid is halved, rounded down; at 0 it is gone. */
-export function halveAcid(hazards) {
-  const acid = acidEntry(hazards?.acid);
-  if (!acid) return hazards;
-  const damage = Math.floor(acid.damage / 2);
-  return { ...hazards, acid: damage ? { ...acid, damage } : null };
-}
-
-/** Record that this acid's injury save has been made. */
-export function acidInjuryChecked(hazards) {
-  return hazards?.acid ? { ...hazards, acid: { ...hazards.acid, injuryChecked: true } } : hazards;
-}
 
 /* -------------------------------------------- */
 /*  Electrical, cold, heat and vacuum            */
@@ -521,3 +509,7 @@ export function survivalFailure(kind, { standard = false, days = 1, depth = 100 
       throw new Error(loc`Choose a listed survival hazard.`);
   }
 }
+
+/** Whether a weapon deals laser damage: its damage entry says so, or a GC marked its damage type. */
+export const laserWeapon = (weapon = {}) =>
+  weapon.damageType === "laser" || /\blaser\b/i.test(String(weapon.damage ?? ""));

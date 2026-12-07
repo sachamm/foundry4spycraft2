@@ -124,7 +124,7 @@ export function missTrickPlan(
         [undefined, "other"].includes(check?.attackContext?.attackAction));
   const definition = MISS_TRICKS[trick];
   if (!definition || !system.activeFeatNames?.includes(definition.feat) || !current?.sources?.includes(trick))
-    throw Error(loc`Choose a qualified miss trick with its actual readied weapon.`);
+    throw Error(loc`Choose a qualified miss trick with its readied weapon.`);
   if (
     !validOwnCountClock(combat) ||
     !check ||
@@ -157,7 +157,7 @@ export function missTrickPlan(
     sameTargetConfirmed !== true ||
     attackLegalConfirmed !== true
   )
-    throw Error(loc`Confirm the same actual opponent and immediate reaction to this miss.`);
+    throw Error(loc`Confirm the same opponent and immediate reaction to this miss.`);
   const knownTarget =
     check.attackContext?.targetActorUuid ||
     check.attackContext?.cheapShot?.targetUuid ||

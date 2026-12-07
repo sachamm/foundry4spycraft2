@@ -70,7 +70,7 @@ export function sideStanceAttackRoot(actor, proof, receipt, { replacing = false 
     (replacing && (first.resolved || first.superseded)) ||
     stable(first.attackContext?.sideStance) !== stable(proof)
   )
-    throw Error(loc`Use the actual original Side Stance attack.`);
+    throw Error(loc`Use the original Side Stance attack.`);
   const rows = validateSideStanceSources(actor, proof),
     wanted = new Set(rows.map(r => r.receiptUuid)),
     seen = new Set();
@@ -131,7 +131,7 @@ export function validateSideStanceAttackProof(
       !attackCharacterTargetChoices().some(a => a.uuid === proof.targetUuid) ||
       !hasSideStanceLease(actor, proof, lease)
     )
-      throw Error(loc`Reserve the Side Stance die for the actual observed opponent through its attack.`);
+      throw Error(loc`Reserve the Side Stance die for the observed opponent through its attack.`);
     const rows = validateSideStanceSources(actor, proof);
     if (rows.some(r => r.usedBy !== proof.attemptId)) throw Error(loc`This Side Stance die belongs to another attack.`);
   }

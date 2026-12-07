@@ -1,7 +1,238 @@
 # Changelog
 
+## Unreleased
+
+- Token drags and arrow-key movement share the Standard Move allowance and spend actions. The scene ruler shows
+  green movement within one allowance and yellow beyond it; free or forced movement remains available.
+- Attack, cover, critical, Ready, damage-save and Undo workflows retain their decisions and original results across
+  clients. DR-stopped criticals explain the bruising rule and the GC override while preserving the paid activation.
+- Character setup and gear approval keep required choices, remaining picks and approval status visible. Dialogs,
+  chat steps and sheet controls improve keyboard focus, announcements, NPC save breakdowns and touch targets.
+- Foundry 14 update deletions use native operators with compatibility fallback.
+
+## 0.9.0 — 2026-12-01
+
+- Dialogs mark what an action cannot go ahead without. Required tick boxes (a Request's rapid communication and
+  minute of contact, being past the Intel Phase, the half or free action a step takes) open ticked and say
+  "(required)"; required text boxes are outlined and say "(required)". A dialog missing one, or whose entry would be
+  refused, stays open with the reason instead of closing. Every dialog that asks for something now has Cancel.
+
+- Agent-based companions no longer enter PC mission teams, Threat Level averages, starting GC-dice counts
+  or standing payouts. An invalid explicit team stays empty instead of selecting other PCs automatically.
+  PC-only affiliation restrictions, Fast/Slow advancement cadences and alternate feat-tree choices no longer apply to companions;
+  global special-character effects such as Fragile and Big Budget remain active.
+
+- Big Budget mission overflow now links each extra Caliber I item to a funded source pick, including
+  class-raised picks and Armor Use. Reserves reduce the available source budget; duplicate, oversized,
+  wrong-category or simultaneously paid claims remain setup errors.
+
+- Campaign Caliber changes now apply to ordinary mission-pick limits, class-raised mission picks, Big Stick
+  and Armor Use. Class exceptions retain their source mission/grade records. Vehicle mission picks receive
+  the same Caliber checks as other gear, and malformed mission Caliber stays reviewable without breaking preparation.
+
+- Campaign Caliber shifts now affect Wealth Possessions allowances. Shoe String Budget removes picks lowered
+  below Caliber I. Big Budget's overflow items use explicit same-category source links and cannot exceed the
+  funded source's allowance. Vehicle gear now participates in Possessions accounting and can be classified
+  on its item sheet.
+
+- Feat Purchase now spends the required post-mission XP once per mission and grants a permanent extra feat
+  choice. It preserves the current career level's XP minimum, including Growth policy, records the purchase
+  durably, and retains purchase-level prerequisite/source checks when selecting the feat.
+
+- Skill cards with campaign DC changes now offer Resolve against campaign DC. The GC confirms the source's
+  fixed DC; the system applies the recorded campaign modifiers, resolves the check, and shows both DC values.
+  Opposed checks continue to use their opposing result.
+
+- Campaign Medicine error modifiers now affect actual skill plans. Comedy of Errors adds its lowest-attribute
+  error penalty, uses four-times base time for taking 10, and refuses skill-error activations costing more
+  than two action dice. Specific normal-time take-10 benefits remain available.
+
+- Under the confirmed Fragile ruling, grade-built special NPCs retain Health-table vitality. Special NPC
+  sheets now flag class-die health exceptions for GC review instead of inventing a grade conversion.
+
+- Faction, Freelance and Hybrid campaign qualities now validate PC affiliation and block incompatible reserve
+  setup or field acquisition. Standing rewards and exposure use the character's campaign currency; Hybrid
+  teams receive separate Reputation and Net Worth awards in one payout.
+
+- The recorded-save damage tool now accepts Fortitude and Will as well as Reflex saves, and applies
+  Blockbuster when the GC confirms that the source normally allows a save for half. Evasion retains its
+  own Reflex eligibility and failed-save reduction.
+
+- Blockbuster now prevents acid, explosion and first-round vacuum damage after a successful saving throw,
+  including secondary effects. Pending hazard saves retain the campaign policy recorded when they began.
+
+- Bottomless Clip now bypasses ammunition limits for weapons supplied with at least five shots, for both PCs and NPCs.
+  Activating or ending the quality preserves the weapon's saved ammunition counts.
+
+- Gunmen's doubled range increments and the campaign's CQB distances now affect PC and NPC calculations.
+  Range multipliers combine with feats using the standard multiplier rule. Blockbuster's tripled blast
+  increment now agrees between map previews and damage application.
+- Critical-injury activation now applies Bulletproof/Gritty's cost modifier to ready-made injuries and explicitly
+  declared custom injuries. Payment rechecks the live campaign policy; ordinary wounds criticals keep their
+  normal cost.
+- Fragile now replaces later PC vitality dice with its fixed contributions, then applies Constitution and the
+  normal minimum. The sheet shows the fixed value; original saved rolls remain available if policy changes.
+  Big Budget adds its four Wealth and Soap adds its extra Subplot allowance.
+- Campaign qualities that allow alternate feat trees now reuse existing restricted choices, including explicit
+  class bonus-feat sources, without creating extra slots. The sheet identifies replacements. Elite Ops does not
+  turn an Advanced Skill choice into a Basic Skill choice; fixed granted feats remain grants.
+- Invalid saved vitality can now be corrected through Review vitality. Rolling refuses impossible saved values;
+  a confirmed correction preserves the previous value in its review history and does not reroll or heal.
+- Laser attacks now ignore positive dodge bonuses and receive their critical-hit discount. Laser weapon damage
+  uses the attack's measured range to remove base dice, reaching zero when all are lost. Direct damage rolls
+  ask for missing distance; cancelled distance entry rolls nothing.
+- Bulletproof and Gritty now change injury-save and massive-damage thresholds on damage cards. A pending save
+  retains the thresholds used for its hit even if campaign policy changes before the save is rolled. Conflicting
+  injury policies require a GC choice before lethal damage can be applied.
+- Fast/Slow Attributes, Feats, Proficiencies, Interests and Growth now change character creation and level-up
+  calculations. Interest awards keep their first additional pick at level 2, then use the campaign spacing.
+  Attribute choices retain their saved level keys when campaign policy changes.
+- Underwater melee attacks now carry their declaration into damage. Weapons using Strength deal half standard
+  damage, rounded up; separate sneak attack dice retain their own rules. The damage card explains the reduction.
+- Foibles now adds its conditional dodge bonus when resolving an incoming attack and its damage reduction when
+  applying lethal or subdual damage from a covered weapon. The incoming-attack preview offers the weapon's
+  proficiency; attack cards carry it forward automatically. Vulnerability removes the dodge bonus, while
+  armor piercing and subdual doubling apply to the damage reduction normally.
+- Creation review now keeps invalid base attributes and unassigned attribute increases in the setup checklist.
+  Later vitality gains must be whole results within the class die; invalid saved gains need review and no longer
+  inflate maximum vitality. Saved choices remain available for correction.
+- **Weapon years from the weapon tables (world update, schema 8).** Weapons in the compendium now carry the year
+  printed in the weapon tables (pp.250–271). A weapon in the world or on a character that still holds the year the
+  0.8.0 update gave it takes the corrected year; a year someone typed in is kept.
+- **Action dice on Initiative.** Under an agent's Initiative roll, a button spends one action die and raises the
+  Count, while the Count is still the one that roll left.
+- **Fire actions on the one attack button.** The attack dialog now offers a firearm's Burst, Autofire, Strafe,
+  Cover Fire and Suppressive Fire, so an NPC's attack and the Play tab reach them.
+- **Commander on the NPC sheet.** An unlinked Minion token's sheet can mark or clear it as the squad's Commander.
+- **Size and Blend.** An agent's Size now modifies its Blend Stealth checks as well as its Hide checks (p.349).
+
+## 0.8.7 — 2026-11-25
+
+- **Tooltips that show where a bonus comes from.** Every button on a character sheet that shows a roll bonus now
+  lists its parts on hover or keyboard focus, one per line, ending in a total that matches the button: attributes
+  (what the score is made of, then its modifier), saves, Initiative, skills (each total when a skill has two
+  attributes), Knowledge and each weapon's Attack button, on the Play tab, the Skills and Gear tabs and the NPC
+  sheet. A bonus of +0 or below is explained too. Roll cards in chat do the same on their result: the die, each part
+  of the bonus and the total, with anything a rule added at roll time. Damage cards list the parts of their flat
+  bonus. The cards are no taller than before. An NPC's parts are shown only to the GC.
+
+## 0.8.0 — 2026-11-25
+
+- **Characters kept on tokens move to the Actors list (world update, schema 7).** An agent or companion whose sheet
+  was edited from an unlinked token kept those edits on the token only. The update now copies what each such token
+  holds to its character in the Actors list and links the token, without waiting for the GC's link review. It starts
+  with the scene the GC is on and covers every scene. A token whose character was deleted from the Actors list gets a
+  new character built from what the token holds. When two unlinked tokens of one character both hold changes, only
+  the first is copied; the other stays in the link review so neither is overwritten unseen.
+- **Agent tokens stay linked.** An agent or companion token placed unlinked is linked as it is created when it holds
+  nothing of its own, and Import Data on an agent keeps its token linked even when the file comes from an older
+  version with unlinked tokens.
+- **Dice bar under the chat log.** **Roll d20** rolls 1d20 straight away. The d4 to d20 buttons and the −/+
+  modifier write a roll such as `/r 1d8+2` in the chat box; press **Roll** or Enter to roll it, or edit it first.
+  Clicking a die again adds another (`/r 2d6`) and right-clicking takes one away; a right-click on − or + steps the
+  other way. Ctrl-click (Cmd-click) on any of them adds the step and rolls at once. Shift-click on any roll
+  button rolls with advantage (each die twice, keep the highest) and Option-click (Alt) with disadvantage. The cursor stays in the chat box between clicks, and the bar starts over once the chat box is sent or
+  cleared. While another sidebar tab is open, the bar sits just above the chat box there.
+- **Shorter check cards.** The header names the roller by code name (or the name without the token's role), with
+  the full name as its tooltip, and keeps one line of what was rolled. Rule notes such as error and threat ranges,
+  and the System / You and GC reminder, move into a closed **Details** at the foot of the card. The next-step
+  sentence under Pending, Hit and the other states is now a hint on the ⓘ beside the title.
+- **Second council, live part.** Four reviewers ran the GC side on a test build. Fixed from what they saw:
+  - Undoing subdual or stress damage on an agent no longer leaves a damaged record that blocked every later hit of
+    that kind. Vitality and wounds that moved again since the step get back what the step took. A hit that could
+    not be recorded does not mark its card as applied.
+  - Alt+B boosts the card under the pointer in a popped-out chat log too. A boost or critical bought from a card
+    leaves no Undo note, because the note could not take it off the card.
+  - A readied action that goes off after the combatant's turn, or a Delay on someone who has already acted, no
+    longer gives a second turn in the round. Previous turn stops at the first turn of round 1.
+  - The console's Game clock heading no longer collapses to one letter a line. Combat stays on screen in every
+    view while a fight runs, a defeated combatant gets no action buttons, and another scene's fight does not
+    redraw the console.
+  - Begin session and Next scene say when a session has begun or a fight is running. A listed antagonist is marked
+    faced when it is in a started fight.
+  - The Damage save card's large number is the save total. Add NPC to scene starts in the search field and shows
+    the chosen row. Delay and Ready lines for NPCs go to the GCs only.
+
+- **Gear by the game clock's year.** Every gear, weapon, armor and vehicle entry now has the year it came out: the
+  book's Year column where it prints one, and our own dates (from public history) for the rest. The browser hides
+  anything newer than the year on the game clock; **Show future gear** lists it again, marked "Not yet". With no
+  date on the clock nothing is hidden and the box is greyed out, with a note to set a date. The browser also filters by Caliber, and gear and vehicles by restriction.
+- **Period gear.** Twenty house items fill gaps where a kind of gear had nothing from 1939–1949: a 60mm mortar,
+  a wired bug, a radio homing beacon, an infrared viewer, an early parabolic microphone, a police-band receiver, an
+  early portable radar, an early phone tap, a polygraph, a flare pistol, a line-throwing gun, dried plasma,
+  amphetamine tablets, sulfa and field dressings, a subminiature camera, a 16mm movie camera, a wire recorder, an
+  early helicopter, an early infrared sight and a time-pencil detonator. Each is marked as a house item and names the
+  book entry its numbers come from.
+- **World update (schema 6).** Gear, weapons, armor and vehicles already in a world or on a character take their
+  compendium entry's year. A world that keeps its own imported copies of a gear compendium gets copies of the new
+  period items too.
+- **Second council, fixes to the changes above** (none of them had been released):
+  - End mission, Resume and the mission dialog no longer write back an old copy of the mission, so an objective
+    ticked while a question is open is kept. The standing award re-reads who was paid after its dialog and cannot pay
+    an agent twice from two dialogs. Start mission refuses on an active mission, and asks before clearing any record
+    that holds results, including one ended by an older version.
+  - A wounded NPC whose maximum falls and comes back (End then Resume, or a type switched and switched back) gets
+    its damage back instead of being healed.
+  - Undo works on a standard NPC's first Damage save, asks only when a value really changed again, runs once however
+    often it is pressed, takes back the fluid initiative event the damage recorded, and is visible to the GC for a
+    step a player took.
+  - The turn stays with the acting character when a readied action goes off, someone delays off-turn or Initiative
+    is rolled mid-fight. Mob attack runs only on the group's turn, with the members whose turn has not passed.
+  - A hidden dialog field can no longer hold the main button, Cancel always closes, console buttons run once at a
+    time, and a view chosen in one fight does not hide Combat in the next.
+  - A threat range closed by a Henchman or Mastermind prints as none, not "20".
+- **Test builds.** A "Test build" workflow packages any branch for the test server; see `docs/test-install.md`.
+- **Ending a mission is safe.** End mission asks first and says what it does, the console shows the mission as
+  ended, and **Resume mission** reopens it with nothing changed. The ended record still feeds the XP report and each
+  agent's XP settlement. **Start again** on an ended mission asks, then clears the last run's completed objectives,
+  antagonists faced, infractions, scenes and standing payout, so old results cannot count twice.
+- **The standing award pays each agent once per mission.** The dialog lists who has been paid, a second press pays
+  only those still unpaid, and a correction box pays again on purpose.
+- **Threat Level bonus dice arrive whichever button comes first.** Begin session and Start mission can be pressed in
+  either order; the second gives only the dice the first could not. The quickstart now lists Start mission first.
+- **A new special NPC starts unhurt.** An NPC's vitality and wounds now follow their maximums the way an agent's do:
+  a new NPC that becomes a special character starts full, a Threat Level change moves a hurt NPC by the same amount,
+  and existing NPCs keep their current values.
+- **The combat tracker's right-click menu is back on Foundry 14**, with new one-step entries: **Delay 1 Count**,
+  **Delay…**, **Ready an action** and **Readied action triggered**. A readied combatant is marked on its row.
+- **Henchman and Mastermind critical rules are applied.** An attack that names such an NPC as its target threatens
+  on a narrower range and its critical hit costs more action dice; the attack card says so.
+- **A fight begun by any GM starts flat-footed.** The lead GM marks the fight whoever pressed Begin combat.
+- **Group Initiative rolls NPCs only.** An agent no player owns is named in the report instead of being rolled.
+- **The GC Console has Prep, Play and Wrap-up views.** It picks one from the state of play and keeps your choice
+  until that state changes. Prep carries a first-session list that ticks itself; Wrap-up lists the closing steps.
+  The strip at the top now names the mission, the scene period, the round and whose turn, and GC dice left of the
+  starting number.
+- **The console can run a turn.** Its Combat section shows the acting combatant with Defense, health, conditions,
+  half actions left and a button per weapon, and follows the fight as turns change. Each row opens that combatant.
+  **Mob attack** rolls one attack for every standing member of a group of identical standard NPCs and moves the turn
+  past them.
+- **The console keeps its place.** A redraw no longer drops the scroll position, keyboard focus, search text or the
+  open "More mission tools" list.
+- **Shortcuts keep working after a mouse click.** Alt+B now acts on the card under the pointer or on your own newest
+  card, never another GC's, and names the card. Alt+S waits for a turn change and follows the turn with one sheet.
+- **Undo for steps that changed a character.** Applying damage, a standard NPC's Damage save and a GC action-dice
+  spend each leave a one-line note, whispered to whoever did it, with an **Undo** button. Undo puts back the
+  numbers, conditions and tracker state from before the step, returns the GC dice, lets the damage card be applied
+  again, and warns first if a value has changed since.
+- **The NPC builder comes first in Edit**, under a pinned strip of the numbers the choices produce. Renaming an NPC
+  renames its prototype token and its placed tokens that still carry the old name, numbered ones included.
+- **Console dialogs have a Cancel button, a named main button and the cursor in the first field.** The spend-dice,
+  complication, fluid initiative, combat reference and disposition dialogs show only the fields for the option
+  chosen.
+- **Add NPC to scene places a group.** The list shows its rows, and the dialog takes a number of copies, placed on
+  free squares with numbered names, hostile by default, hidden if wanted, joined to a running fight on its kind's
+  Count, and optionally recorded for mission XP. It is also on the Play view.
+
 ## 0.7.0 — 2026-11-23
 
+- **New agents start at full vitality, wounds and action dice.** A new agent starts at the Career Level 0
+  maximums, and every build choice that changes a maximum (a class level, a vitality roll, Constitution, an origin,
+  a feat) moves the current value by the same amount. In play, a raised maximum adds the increase and leaves damage
+  already taken; a lowered one removes the same amount but never knocks a character out by itself. Existing agents
+  keep their current values. The **Begin play** button is gone, since there is nothing left for it to fill. GC
+  action-die awards no longer wait for it, and a new agent's first session start gives starting dice as for anyone.
+  A character still opens in Edit mode while it has setup reminders and has not been through a session.
 - **The system is now The Field Agent's Handbook.** Its rules data is used as Open Game Content under the Open
   Game License 1.0a, which forbids using another publisher's trademark to signal compatibility. The system's
   title, descriptions, sheet names, compendium folder and messages use the new name. The package id stays
@@ -12,6 +243,12 @@
   partners are now always placed with linked tokens. On the first load, existing agents and companions are switched
   to linked tokens, and so are placed tokens with no changes of their own. Any placed token that does hold changes
   is listed for the GC: a ticked row copies the token's changes to the character, then links the token.
+- **Players can change their pictures.** Foundry's file browser needs the "Use File Browser" permission, which
+  players do not have by default, so clicking a portrait did nothing. Players now get a small dialog that takes a web
+  address or a Data folder path, with a preview. Users who can browse files still get Foundry's picker.
+- **The ownership review says what it did.** After the GC applies it, the GC is told who now owns which character,
+  and the player sees a notice that they can now edit the sheet. The review's rows no longer split the description
+  into a separate column.
 - **Style-guide audit, rules and results.** The Dying button follows the character's size instead of a fixed
   −1 to −9 band. A standard NPC built by hand no longer shows vitality and wounds boxes it does not use. Attack
   cards say "Critical hit" and "Critical miss"; other checks keep "Critical success" and "Critical failure". Threat
@@ -353,7 +590,7 @@
 
 - Added contextual tooltips across system sheets, dialogs, chat actions and Game Control, including fields, buttons, tabs and expandable sections. Existing authored help is preserved.
 
-Not yet tried in a running Foundry world; see "Clock, timers and the GC relay" in `docs/remaining-work.md`.
+Not yet tried in a running Foundry world; see "Clock, timers and the GC relay" in `docs/archive/build-notes-2026-11.md`.
 
 - **Game clock.** The world keeps the time. A badge above the players list shows it and opens the Clock window; the
   GC moves it on in steps (a round, a minute, ten minutes, an hour, eight hours, a day) or by any amount, from that
@@ -438,7 +675,7 @@ Fixes from a live test of 0.5.0:
 
 - Added the Sample Level-1 Agents compendium: 16 complete characters across all 12 base classes, four alternate builds, matching compressed WebP portraits and tokens, and a linked Scout animal partner created on import.
 
-Not yet tried in a running Foundry world; see `docs/remaining-work.md` for the checks to make.
+Not yet tried in a running Foundry world; see `docs/backlog.md` for the checks still to make.
 
 - Attacks resolve against a target: "Resolve against Defense" on an attack card, "Roll damage" on a hit, and "Apply
   damage to a target" on a damage card (vitality and wounds, damage reduction, critical hits, conditions, standard NPC

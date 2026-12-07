@@ -75,7 +75,7 @@ test("every Extra Gear prerequisite requires its exact earned choice, not merely
     assert.equal(s.featStatus[name].ok, false);
   }
 });
-test("all four focused Science prerequisites enforce both purchased ranks and the actual focus, even with manual confirmation", () => {
+test("all four focused Science prerequisites enforce both purchased ranks and the focus, even with manual confirmation", () => {
   for (const [name, [focus, min]] of Object.entries(focuses))
     for (const ranks of [0, min - 1, min])
       for (const selected of [focus, "Biology", ""]) {
@@ -135,7 +135,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ session: "s" }) } };
 globalThis.foundry = { utils: { deepClone: structuredClone } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual actor/capture paths check exact categories and exclude temporary-only sources for permanent qualification", async () => {
+test("actor/capture paths check exact categories and exclude temporary-only sources for permanent qualification", async () => {
   const { captureFeatAcquisition } = await import("../module/rules/feat-acquisition.mjs"),
     a = new SpycraftActor(),
     target = feat("Electronic Warrior");

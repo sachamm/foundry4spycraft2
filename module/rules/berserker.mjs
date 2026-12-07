@@ -13,7 +13,8 @@
  * save, since saves do not record what they resist.
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 
 export const BERSERKER_TIERS = Object.freeze([
   { feat: "Berserker Supremacy", duration: "4d4+4", bonus: 5, enter: "free", end: "free", after: "fatigued" },
@@ -56,6 +57,21 @@ export function berserkerRageState(rage, combat) {
   };
 }
 
+export const berserkerBenefitId = rage => rage?.id || `${rage?.combatId}:${rage?.startRound}`;
+export function preparedBerserkerRageState(system) {
+  const state = berserkerRageState(system.berserkerRage, system.bonusPoolCombats?.[system.berserkerRage?.combatId]);
+  if (!state.active || !drainedTimedBenefitSuppressed(system, "berserkerRage", berserkerBenefitId(state.record)))
+    return state;
+  return {
+    ...state,
+    bonusSuspended: true,
+    suspensionLabel: loc`The rage's attribute bonus is suspended while Drained.`
+  };
+}
+
+/** Losing the feat cannot turn calming down into a free action. */
+export const berserkerEndTier = system => berserkerTier(system) ?? BERSERKER_TIERS.at(-1);
+
 /** Start a rage: the rolled duration, the tier's bonus and the round it began. */
 export function berserkerStartPlan(system, combat, { id, rolledRounds, actionConfirmed = false } = {}) {
   const tier = berserkerTier(system);
@@ -79,7 +95,7 @@ export function berserkerStartPlan(system, combat, { id, rolledRounds, actionCon
 
 /** End a rage, early or when it runs out: the condition that follows and for how many minutes. */
 export function berserkerEndPlan(system, combat, { actionConfirmed = false } = {}) {
-  const tier = berserkerTier(system),
+  const tier = berserkerEndTier(system),
     state = berserkerRageState(system.berserkerRage, combat);
   if (!state.record) throw Error(loc`This character is not raging.`);
   if (state.active && tier?.end === "half" && actionConfirmed !== true)
@@ -90,8 +106,8 @@ export function berserkerEndPlan(system, combat, { actionConfirmed = false } = {
 
 export const berserkerNote = (name, plan) =>
   plan.after === "fatigued"
-    ? loc`${name}’s rage ends after ${plan.rounds} rounds: fatigued for ${plan.minutes} minutes (Berserker Supremacy).`
-    : loc`${name}’s rage ends after ${plan.rounds} rounds: exhausted for ${plan.minutes} minutes.`;
+    ? loc`${name}’s rage ends after ${plan.rounds} ${countNoun(plan.rounds, loc`round`, loc`rounds`)}: fatigued for ${plan.minutes} ${countNoun(plan.minutes, loc`minute`, loc`minutes`)} (Berserker Supremacy).`
+    : loc`${name}’s rage ends after ${plan.rounds} ${countNoun(plan.rounds, loc`round`, loc`rounds`)}: exhausted for ${plan.minutes} ${countNoun(plan.minutes, loc`minute`, loc`minutes`)}.`;
 
 // Berserker Supremacy (p.184): +4 on saves to resist becoming frenzied, declared in the save dialog.
 export const frenzySaveBonus = (system, input = {}) =>

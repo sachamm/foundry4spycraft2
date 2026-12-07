@@ -10,6 +10,7 @@ import {
   forgetUnreachableGM,
   gmLockingActive,
   lockQueryHandler,
+  networkLockQueryHandler,
   requestLock
 } from "../module/rules/gm-locks.mjs";
 
@@ -31,6 +32,31 @@ test("the lock table grants every key or none, and only the holder can give a ke
   assert.equal(table.size, 2);
   assert.equal(table.acquire([], "t3", "u3").ok, false);
   assert.equal(table.acquire(["Actor.z"], "", "u3").ok, false);
+});
+
+test("network locks require the real sender's ownership and cannot borrow or release another holder's token", () => {
+  const table = new LockTable();
+  const actor = { documentName: "Actor", items: new Map(), testUserPermission: user => ["p1", "p2"].includes(user.id) };
+  const handler = networkLockQueryHandler(table, { resolve: uuid => (uuid === "Actor.a" ? actor : null) });
+  const key = "Actor.a:sc2ResourceLock1";
+  const acquire = { action: "acquire", keys: [key], token: "gm:p1", userId: "p1" };
+  for (const context of [undefined, {}, { user: { id: "p2" } }]) assert.equal(handler(acquire, context).ok, false);
+  assert.equal(handler({ ...acquire, userId: "outsider" }, { user: { id: "outsider" } }).ok, false);
+  assert.equal(handler({ ...acquire, keys: ["Actor.a:ordinary-item"] }, { user: { id: "p1" } }).ok, false);
+  assert.equal(table.size, 0);
+  assert.equal(handler(acquire, { user: { id: "p1" } }).ok, true);
+  const other = { ...acquire, userId: "p2" };
+  assert.equal(handler(other, { user: { id: "p2" } }).ok, false);
+  assert.deepEqual(handler({ ...other, token: "gm:p2" }, { user: { id: "p2" } }), {
+    ok: false,
+    busy: [key],
+    holders: ["p1"]
+  });
+  assert.equal(handler({ ...other, action: "release" }, { user: { id: "p2" } }).ok, false);
+  assert.equal(table.holder(key).userId, "p1");
+  // Losing ownership or deleting the actor must not prevent the original holder's cleanup.
+  actor.testUserPermission = () => false;
+  assert.deepEqual(handler({ ...acquire, action: "release" }, { user: { id: "p1" } }), { ok: true, released: 1 });
 });
 
 test("a disconnecting user's locks are dropped, and the GC can clear one by hand", () => {

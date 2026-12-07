@@ -17,12 +17,12 @@ function show(sheet) {
     if (!header) return;
     badge = root.ownerDocument.createElement("span");
     badge.className = "sc2-save-status";
-    badge.setAttribute("role", "status");
-    badge.setAttribute("aria-live", "polite");
     badge.setAttribute("aria-atomic", "true");
     header.querySelector(".window-title")?.after(badge);
   }
   badge.dataset.state = sheet._saveState ?? "idle";
+  // Only a failed save is spoken: "Saving… Saved" after every field would talk over the user's own typing.
+  badge.setAttribute("aria-live", badge.dataset.state === "error" ? "polite" : "off");
   badge.textContent = messages()[badge.dataset.state];
 }
 
@@ -31,12 +31,26 @@ export const SaveFeedback = Base =>
   class extends Base {
     _onRender(context, options) {
       super._onRender(context, options);
-      show(this);
       const root = this.element;
+      if (this._saveState === "dirty" && !this._saving?.size && root?.querySelectorAll) {
+        const changed = [...root.querySelectorAll("input[name], textarea[name], select[name]")].some(field =>
+          field.tagName === "SELECT"
+            ? [...field.options].some(option => option.selected !== option.defaultSelected)
+            : ["checkbox", "radio"].includes(field.type)
+              ? field.checked !== field.defaultChecked
+              : field.value !== field.defaultValue
+        );
+        if (!changed && !this._dirtyProse) {
+          this._saveState = "saved";
+          this._savedRevision = this._editRevision ?? 0;
+        }
+      }
+      show(this);
       if (!this.isEditable || root.dataset.saveFeedback) return;
       root.dataset.saveFeedback = "true";
       root.addEventListener("input", event => {
         if (!event.target.matches?.("input[name], select[name], textarea[name], prose-mirror[name]")) return;
+        this._dirtyProse = event.target.tagName === "PROSE-MIRROR";
         this._editRevision = (this._editRevision ?? 0) + 1;
         this._saveState = "dirty";
         show(this);

@@ -107,7 +107,7 @@ export function reviewDamageLedgerPlan(current, expected, { stress, subdual, not
     !reviewer ||
     !Number.isFinite(at)
   )
-    throw new Error(loc`Confirm actual whole stress/subdual totals and a bounded GC review note.`);
+    throw new Error(loc`Confirm whole stress/subdual totals and a bounded GC review note.`);
   const review = {
       id,
       reviewer,
@@ -131,14 +131,20 @@ export function damageLedgerEventPlan(
     criticalHit = false,
     confirmed,
     damageMode = "net",
+    campaignStressAdjusted = false,
     attackKind,
+    weaponProficiency = "",
     armorPiercing = 0,
-    armorPiercingAll = false
+    armorPiercingAll = false,
+    typedDamageType = null,
+    proficiency = ""
   } = {},
   id,
   at
 ) {
   const ledger = validateDamageLedger(current.ledger);
+  if (typeof campaignStressAdjusted !== "boolean")
+    throw new Error(loc`Confirm whether campaign stress modifiers are already included.`);
   if (typeof source !== "string" || !source.trim() || source.length > 300 || !eventId(id) || !Number.isFinite(at))
     throw new Error(loc`Name this unique damage event with a bounded source reference.`);
   if (!current.events || typeof current.events !== "object" || Array.isArray(current.events))
@@ -155,13 +161,23 @@ export function damageLedgerEventPlan(
     (damageMode === "subdualBeforeDefenses" && kind !== "subdual")
   )
     throw new Error(loc`Choose resolved net damage or the matching stress/subdual defense calculation.`);
+  if (typedDamageType !== null && (kind !== "subdual" || damageMode !== "subdualBeforeDefenses"))
+    throw new Error(loc`Typed subdual resistance requires the original subdual defense calculation.`);
   const request = {
     kind,
     newDamage,
     criticalHit,
     damageMode,
+    ...(campaignStressAdjusted ? { campaignStressAdjusted } : {}),
     ...(damageMode === "subdualBeforeDefenses"
-      ? { attackKind, armorPiercing: armorPiercingAll ? 0 : armorPiercing, armorPiercingAll }
+      ? {
+          attackKind,
+          ...(typedDamageType !== null ? { typedDamageType } : {}),
+          ...(weaponProficiency ? { weaponProficiency } : {}),
+          armorPiercing: armorPiercingAll ? 0 : armorPiercing,
+          armorPiercingAll,
+          ...(proficiency ? { proficiency } : {})
+        }
       : {})
   };
   const previous = records.find(r => r.source === source.trim());
@@ -184,9 +200,21 @@ export function damageLedgerEventPlan(
   assertSnapshot(current, expected);
   if (Object.hasOwn(current.events, id)) throw new Error(loc`The damage-event reference is already in use.`);
   const defenseContext = ["stressBeforeResistance", "fireStressBeforeDefenses"].includes(damageMode)
-    ? stressDefensePlan(system, newDamage, { fromFire: damageMode === "fireStressBeforeDefenses" })
+    ? stressDefensePlan(system, newDamage, {
+        fromFire: damageMode === "fireStressBeforeDefenses",
+        campaignAdjusted: campaignStressAdjusted
+      })
     : damageMode === "subdualBeforeDefenses"
-      ? subdualDefensePlan(system, { rawDamage: newDamage, attackKind, armorPiercing, armorPiercingAll, criticalHit })
+      ? subdualDefensePlan(system, {
+          rawDamage: newDamage,
+          attackKind,
+          weaponProficiency,
+          armorPiercing,
+          armorPiercingAll,
+          criticalHit,
+          typedDamageType,
+          proficiency
+        })
       : null;
   if (defenseContext?.criticalBruisingReview)
     throw new Error(
@@ -257,6 +285,7 @@ export function nonLethalMeters(system = {}) {
     .map(row => ({
       ...row,
       pending,
+      cue: pending ? loc`Roll save` : "",
       action: pending ? "rollPendingDamageSave" : "checkAccumulatedDamage",
       tooltip: pending
         ? loc`${row.label} damage ${row.total}, threshold ${row.threshold}. A save is waiting: click to roll it.`

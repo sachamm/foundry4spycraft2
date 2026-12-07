@@ -1,4 +1,6 @@
+import { editPortrait } from "../apps/portrait-picker.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
+import { weaponFocusOptions } from "../rules/feats.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
 import { KeepPlace } from "./keep-place.mjs";
@@ -13,6 +15,7 @@ import { ammunitionConfiguration, compatibleAmmunition } from "../rules/ammuniti
 import { ammunitionState } from "../rules/ammunition-use.mjs";
 import { FIRE_MODES, FIREARM_CATEGORIES, weaponFireModes } from "../rules/firearms.mjs";
 import { equipmentCategory, armorSlot } from "../rules/gear.mjs";
+import { pickCategory } from "../rules/mission-gear.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
 import { humanizeTemplate, renderTemplate } from "../rules/formula.mjs";
 import { VEHICLE_RULES } from "../rules/tables.mjs";
@@ -34,6 +37,7 @@ import { batteryState, gadgetState, repairPlan } from "../rules/gear-play-rules.
 import { parseStandingCost } from "../rules/standing.mjs";
 import { qualityReference } from "../rules/vehicle-play-rules.mjs";
 import { loc } from "../i18n.mjs";
+import { canApprove, approvalHistory } from "../approvals.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -46,6 +50,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     window: { resizable: true },
     form: { submitOnChange: true },
     actions: {
+      // Players without Foundry's file browser can still change the picture (module/apps/portrait-picker.mjs).
+      editImage: editPortrait,
       reviewCandidate() {
         return reviewCandidate(this.item);
       },
@@ -96,7 +102,11 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     // The details template follows the item type (_configureRenderParts); feats and origins share the bonuses table.
     details: {
       template: `${TPL}/item-gear.hbs`,
-      templates: [`${TPL}/parts/bonuses.hbs`, "systems/spycraft2/templates/parts/editor.hbs"],
+      templates: [
+        `${TPL}/parts/bonuses.hbs`,
+        `${TPL}/parts/possession-pick.hbs`,
+        "systems/spycraft2/templates/parts/editor.hbs"
+      ],
       scrollable: [""]
     }
   };
@@ -109,6 +119,25 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    if (!this.element.dataset.sc2EscapeClose) {
+      this.element.dataset.sc2EscapeClose = "true";
+      this.element.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog, [role='dialog']"))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      });
+    }
+    if (options.focusField) {
+      const field = this.element.querySelector(`[name="${CSS.escape(options.focusField)}"]`);
+      for (let parent = field?.parentElement; parent && parent !== this.element; parent = parent.parentElement)
+        if (parent.tagName === "DETAILS") parent.open = true;
+      this.bringToFront?.();
+      field?.scrollIntoView({ block: "center" });
+      field?.focus({ preventScroll: true });
+      field?.select?.();
+    }
     const zone = this.element.querySelector(".gadget-drop");
     if (!zone || !this.isEditable) return;
     zone.addEventListener("dragover", event => event.preventDefault());
@@ -162,6 +191,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     Object.assign(context, {
       item,
       isGM: game.user?.isGM === true,
+      canApprove: canApprove(item),
+      approvalHistory: approvalHistory(item),
       // Prefix for element ids, so two open sheets never share one.
       appId: this.id,
       system: sys,
@@ -230,21 +261,70 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
     if (sys.ammunitionOnly) {
       context.calibers = { ...cfg.calibers, 0: loc`Ammunition stockpile (no Caliber pick)` };
-      context.pickOptions = { "": loc`— (upgrade/Common Item stockpile)` };
+      context.pickOptions = { "": "— " + loc`(upgrade/Common Item stockpile)` };
       if (sys.pick) context.pickOptions[sys.pick] = loc`${sys.pick} — review legacy ammunition pick`;
     }
     if (sys.fireMode && !Object.hasOwn(context.fireModeOptions, sys.fireMode))
       context.fireModeOptions[sys.fireMode] = loc`Unavailable mode — review choice`;
     if (sys.loadedAmmoId && !Object.hasOwn(context.ammunitionOptions, sys.loadedAmmoId))
       context.ammunitionOptions[sys.loadedAmmoId] = loc`Missing ammunition — review link`;
-    if (["weapon", "armor", "gear"].includes(item.type)) {
-      const category = equipmentCategory(item);
+    if (["weapon", "armor", "gear", "vehicle"].includes(item.type)) {
+      const category = equipmentCategory(item),
+        paidWith = pickCategory(item);
       if (category)
         context.pickOptions = Object.fromEntries(
-          Object.entries(context.pickOptions).filter(([key]) => !key || key === "CHA" || key === category)
+          Object.entries(context.pickOptions).filter(([key]) => !key || key === "CHA" || key === paidWith)
         );
       if (sys.pick && !Object.hasOwn(context.pickOptions, sys.pick))
         context.pickOptions[sys.pick] = `${sys.pick} — review category`;
+      if (
+        sys.possessionSource === "wealth" &&
+        ((item.actor?.system.wealth?.possessions?.budget?.campaign?.extraI ?? 0) > 0 || sys.campaignBonusOf)
+      ) {
+        context.campaignBonusOptions = Object.fromEntries([
+          ["", loc`Ordinary Possessions pick`],
+          ...(item.actor?.items ?? [])
+            .filter(
+              i =>
+                i.id !== item.id &&
+                i.system?.possessionSource === "wealth" &&
+                !i.system.campaignBonusOf &&
+                equipmentCategory(i) === category
+            )
+            .map(i => [i.id, i.name])
+        ]);
+        if (sys.campaignBonusOf && !Object.hasOwn(context.campaignBonusOptions, sys.campaignBonusOf))
+          context.campaignBonusOptions[sys.campaignBonusOf] = loc`Missing source Possession — review link`;
+      } else if (
+        !sys.possessionSource &&
+        (sys.campaignBonusOf || (!sys.pick && item.actor?.system.campaignMissionBonusPicks?.sources?.length))
+      ) {
+        context.campaignBonusOptions = Object.fromEntries([
+          ["", loc`No extra mission-item source`],
+          ...(item.actor?.system.campaignMissionBonusPicks?.sources ?? [])
+            .filter(
+              source =>
+                source.id !== item.id && source.category === category && (!source.type || source.type === item.type)
+            )
+            .map(source => [source.id, source.name])
+        ]);
+        if (sys.campaignBonusOf && !Object.hasOwn(context.campaignBonusOptions, sys.campaignBonusOf))
+          context.campaignBonusOptions[sys.campaignBonusOf] = loc`Unavailable mission source — review link`;
+        context.campaignBonusLabel = loc`Big Budget extra Caliber I mission item from`;
+        context.campaignBonusHint = loc`This extra item uses no paid mission pick. Its source must supply an unused bonus pick in the same gear category.`;
+      }
+      if (item.type === "vehicle")
+        context.vehiclePossessionSources = {
+          "": loc`Unclassified — not a Possession`,
+          wealth: loc`Wealth Possessions allowance`,
+          gcGrant: loc`Additional GC-granted Possession`
+        };
+      if (
+        context.vehiclePossessionSources &&
+        sys.possessionSource &&
+        !Object.hasOwn(context.vehiclePossessionSources, sys.possessionSource)
+      )
+        context.vehiclePossessionSources[sys.possessionSource] = loc`${sys.possessionSource} — review source`;
     }
     if (item.type === "armor" && item.actor) {
       const adjusted = armorTrainingAdjustments(item, item.actor.system.armorTraining, armorSlot(item));
@@ -278,11 +358,13 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
           V: loc`Vehicles`,
           W: loc`Weapons`
         },
-        "Weapon Focus": Object.fromEntries(
-          Object.entries(cfg.proficiencies)
-            .filter(([key]) => key !== "unarmed")
-            .map(([key, v]) => [key, v.label])
-        ),
+        "Weapon Focus": item.actor
+          ? weaponFocusOptions(item.actor.system, cfg)
+          : Object.fromEntries(
+              Object.entries(cfg.proficiencies)
+                .filter(([key]) => key !== "unarmed")
+                .map(([key, value]) => [key, value.label])
+            ),
         "Martial Arts": cfg.abilities,
         "Unlocked Potential": Object.fromEntries(Object.entries(cfg.skills).map(([key, v]) => [key, v.name]))
       };

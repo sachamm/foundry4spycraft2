@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { markSource, markPlan, markRecordValid, markDisclosurePlan } from "../rules/mark.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
@@ -16,7 +17,7 @@ export async function useMark(actor, options = {}) {
       .join("");
     input = await formDialog({
       title: loc`Mark — name three skills`,
-      intro: loc`One character in line of sight; three different skills. A free action, usable once per active Style feat per session (p.203). The GC discloses the target’s actual total bonuses after the declaration.`,
+      intro: loc`One character in line of sight; three different skills. A free action, usable once per active Style feat per session (p.203). The GC discloses the target’s total bonuses after the declaration.`,
       fields: [
         { text: "target", label: loc`Target character`, maxlength: 200 },
         raw(
@@ -27,8 +28,12 @@ export async function useMark(actor, options = {}) {
             )
             .join("")
         ),
-        { check: "lineOfSightConfirmed", label: loc`The GC confirms this one character is within my line of sight` },
-        { check: "freeActionConfirmed", label: loc`This is a legal free action now` }
+        {
+          check: "lineOfSightConfirmed",
+          agreed: true,
+          label: loc`The GC confirms this one character is within my line of sight`
+        },
+        { check: "freeActionConfirmed", agreed: true, label: loc`This is a legal free action now` }
       ]
     });
     if (!input) return null;
@@ -82,7 +87,7 @@ export async function useMark(actor, options = {}) {
         if (posted) return record;
         if (actor.flags.spycraft2?.markObservations?.[id])
           try {
-            await actor.update({ ["flags.spycraft2.markObservations.-=" + id]: null });
+            await actor.update({ ...Object.fromEntries([deletionEntry("flags.spycraft2.markObservations." + id)]) });
           } catch {
             ui.notifications.warn(
               loc`The Mark declaration may still exist; its use remains spent. Ask the GC to review its history and counter.`
@@ -106,7 +111,7 @@ export async function discloseMark(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`GC: disclose Mark skill bonuses` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(original.target)}: disclose the actual total bonuses for the three named skills. Include the relevant attribute/focus or other context where needed; this does not roll checks or disclose the rest of the target’s sheet.`}</p>${original.skills.map(k => `<label>${loc`${esc(CONFIG.SPYCRAFT.skills[k].name)} total bonus`} <input name="bonus_${k}" type="number" step="1" required /></label><label>${loc`Bonus context`} <input name="context_${k}" maxlength="500" /></label>`).join("")}<label><input name="confirmed" type="checkbox" /> ${loc`I confirm these are this target’s actual total skill bonuses when observed`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(original.target)}: disclose the total bonuses for the three named skills. Include the relevant attribute/focus or other context where needed; this does not roll checks or disclose the rest of the target’s sheet.`}</p>${original.skills.map(k => `<label>${loc`${esc(CONFIG.SPYCRAFT.skills[k].name)} total bonus`} <input name="bonus_${k}" type="number" step="1" required /></label><label>${loc`Bonus context`} <input name="context_${k}" maxlength="500" /></label>`).join("")}<label><input name="confirmed" type="checkbox" /> ${loc`I confirm these are this target’s total skill bonuses when observed`}</label></div>`
     });
     if (!input) return null;
     input = {
@@ -183,7 +188,7 @@ export async function correctMark(actor, id, options = {}) {
     };
     try {
       await actor.update({
-        ["flags.spycraft2.markObservations.-=" + id]: null,
+        ...Object.fromEntries([deletionEntry("flags.spycraft2.markObservations." + id)]),
         "flags.spycraft2.markCorrections": [...history, entry]
       });
     } catch (error) {

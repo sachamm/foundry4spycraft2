@@ -26,7 +26,7 @@
 }
 .spycraft2 .bad,
 .spycraft2 .bad input {
-  color: var(--sc2-bad);
+  color: var(--sc2-danger);
   font-weight: bold;
 }
 .spycraft2 .tag {
@@ -176,13 +176,13 @@
   border-left: 2px solid var(--sc2-action);
 }
 .spycraft2 details.warnings {
-  border: 1px solid var(--sc2-bad);
+  border: 1px solid var(--sc2-danger);
   border-radius: 4px;
   padding: 2px 8px;
   margin: 4px 0;
 }
 .spycraft2 details.warnings summary {
-  color: var(--sc2-bad);
+  color: var(--sc2-danger);
   cursor: pointer;
 }
 .spycraft2 details.warnings ul {
@@ -223,6 +223,13 @@
 .spycraft2 .abilities td.score {
   font-weight: bold;
   font-size: 1.1em;
+}
+.spycraft2 .abilities .sc2-misc-granted {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  font-size: 0.85em;
 }
 .spycraft2 .increases {
   display: flex;
@@ -290,7 +297,7 @@
   font-style: italic;
 }
 .spycraft2 .feats-list li.unqualified .name {
-  color: var(--sc2-bad);
+  color: var(--sc2-danger);
   text-decoration: line-through;
 }
 .spycraft2 .feat-slots,
@@ -384,6 +391,48 @@
 .spycraft2 ul.rows li select {
   width: auto;
 }
+.spycraft2 ul.skill-forte-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sc2-space-1);
+}
+.spycraft2 ul.skill-forte-rows li > :is(select, input) {
+  grid-column: 1;
+  width: 100%;
+  min-width: 0;
+}
+.spycraft2 ul.skill-forte-rows li > button {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.spycraft2 ul.rows .subplot-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sc2-space-1);
+  margin-block: var(--sc2-space-2);
+}
+.spycraft2 .subplot-row > input[type="checkbox"] {
+  grid-column: 1;
+  grid-row: 1;
+}
+.spycraft2 .subplot-row > input[type="text"] {
+  grid-column: 2 / -1;
+  min-width: 0;
+  width: 100%;
+}
+.spycraft2 .subplot-row > input[name$=".name"] {
+  grid-column: 2;
+  grid-row: 1;
+}
+.spycraft2 .subplot-row > select {
+  grid-column: 2 / -1;
+  min-width: 0;
+  max-width: 100%;
+}
+.spycraft2 .subplot-row > button {
+  grid-column: 3;
+  grid-row: 1;
+}
 .spycraft2 .inline-fields {
   display: flex;
   gap: 12px;
@@ -439,7 +488,7 @@
   font-weight: bold;
 }
 .spycraft2-error {
-  color: var(--sc2-bad);
+  color: var(--sc2-danger);
   font-weight: bold;
 }
 
@@ -465,6 +514,10 @@
 .spycraft2 [data-tooltip-html] {
   cursor: help;
 }
+/* A button with a breakdown still reads as a button. */
+.spycraft2 button[data-tooltip-html] {
+  cursor: pointer;
+}
 .spycraft2.browser .row-main .summary {
   font-size: 0.85em;
   opacity: 0.85;
@@ -482,7 +535,9 @@
   min-height: 0;
   max-height: 50vh;
   overflow-y: auto;
-  padding-right: 0.35rem;
+  /* Room on every side for the focus ring (3px wide, 3px out), which a scrolling box would otherwise cut off. */
+  padding: 6px;
+  scroll-padding-block: 8px;
 }
 /* Feats the system does not work out, listed for the player to note on the roll. */
 .spycraft2-feat-reminders {
@@ -644,4 +699,22 @@
 }
 .sc2-icon-button:disabled > .sc2-button-icon {
   opacity: 0.45;
+}
+
+/* Combat tracker rows: the turn and state notes sit on the name's line in a smaller face, never on a line of their
+   own, so every row keeps Foundry's height. */
+#combat .spycraft2-row-name,
+#combat-popout .spycraft2-row-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+#combat .spycraft2-row-state,
+#combat-popout .spycraft2-row-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.8em;
+  font-weight: normal;
 }

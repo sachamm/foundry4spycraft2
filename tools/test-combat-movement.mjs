@@ -14,6 +14,26 @@ const system = () => ({
     postureMovement: { standardMove: true }
   }),
   input = () => ({ action: "standardMove", distanceFeet: 30, routeConfirmed: true });
+
+test("Wire Fu permits aerial and vertical routes, preserves movement limits and identifies unstable endings", () => {
+  for (const routeDirection of ["air", "vertical"]) {
+    assert.throws(() => combatMovementPlan(system(), { ...input(), routeDirection }), /Wire Fu/);
+    const p = combatMovementPlan(system(), { ...input(), routeDirection, wireFu: true, endsOnStableSurface: false });
+    assert.equal(p.startsFall, true);
+    assert.equal(p.maximumFeet, 30);
+    assert.equal(p.actionCost, "1 half action");
+    assert.equal(combatMovementPlan(system(), { ...input(), routeDirection, wireFu: true }).startsFall, false);
+    assert.throws(
+      () => combatMovementPlan(system(), { ...input(), distanceFeet: 31, routeDirection, wireFu: true }),
+      /allowance/
+    );
+  }
+  assert.equal(
+    combatMovementPlan(system(), { ...input(), distanceFeet: 0, wireFu: true, endsOnStableSurface: false }).startsFall,
+    false
+  );
+  assert.throws(() => combatMovementPlan(system(), { ...input(), wireFu: "yes" }), /route direction/);
+});
 test("Combat Mobility doubles only Total Defense movement and permits the exact Dexterity-bounded Run turns", () => {
   for (let dex = -5; dex <= 10; dex++) {
     const s = system();
@@ -85,7 +105,7 @@ test("only Standard Move can depart threatening adjacency with Combat Mobility, 
       assert.throws(() => combatMovementPlan(s, { ...input(), action, passesThreateningAdjacency: true }), /Stop/);
     }
 });
-test("movement declarations enforce actual Speed, posture, Run permissions, counted path cost and strict input types", () => {
+test("movement declarations enforce Speed, posture, Run permissions, counted path cost and strict input types", () => {
   const s = system();
   for (const distanceFeet of [-1, NaN, Infinity, "30", null, true])
     assert.throws(() => combatMovementPlan(s, { ...input(), distanceFeet }));
@@ -103,7 +123,7 @@ test("movement declarations enforce actual Speed, posture, Run permissions, coun
   assert.throws(() => combatMovementPlan(s, input()), /Speed/);
   s.conditionSpeedReview = false;
   s.canRun = false;
-  assert.throws(() => combatMovementPlan(s, { ...input(), action: "run" }), /cannot Run/);
+  assert.throws(() => combatMovementPlan(s, { ...input(), action: "run" }), /stops this character from running/);
   s.postureMovement.standardMove = false;
   assert.throws(() => combatMovementPlan(s, input()), /posture/);
   assert.equal(combatMovementPlan(s, { ...input(), action: "totalDefense", distanceFeet: 0 }).dodgeBonus, 4);
@@ -112,6 +132,39 @@ test("movement declarations enforce actual Speed, posture, Run permissions, coun
     x.conditionContext[condition] = true;
     assert.throws(() => combatMovementPlan(x, input()), condition);
   }
+});
+
+test("Withdraw must clear its initial threatening adjacency in the first square or two", () => {
+  const route = { ...input(), action: "withdraw", adjacentThreateningOpponent: true };
+  for (const distanceFeet of [0, 1, 4.9])
+    assert.throws(
+      () => combatMovementPlan(system(), { ...route, distanceFeet, withdrawClearsFirstSquare: true }),
+      /at least/
+    );
+  assert.throws(() => combatMovementPlan(system(), route), /Confirm.*first 5/);
+  assert.equal(
+    combatMovementPlan(system(), { ...route, distanceFeet: 5, withdrawClearsFirstSquare: true }).distanceFeet,
+    5
+  );
+  assert.throws(
+    () =>
+      combatMovementPlan(system(), {
+        ...route,
+        distanceFeet: 5,
+        withdrawClearsFirstSquare: true,
+        withdrawBetweenOpponents: true
+      }),
+    /first 10/
+  );
+  assert.equal(
+    combatMovementPlan(system(), {
+      ...route,
+      distanceFeet: 10,
+      withdrawClearsFirstSquare: true,
+      withdrawBetweenOpponents: true
+    }).distanceFeet,
+    10
+  );
 });
 test("Mobile Defense and Uncanny Dodge V prevent Run flat-footedness without granting extra distance, turns or a free dodge bonus", () => {
   for (const s of [
@@ -164,7 +217,7 @@ function actor() {
   response = null;
   return { type: "agent", isOwner: true, system: system() };
 }
-test("the actual movement checker parses route declarations, honors cancellation, and reads fresh Speed without mutating character state", async () => {
+test("the movement checker parses route declarations, honors cancellation, and reads fresh Speed without mutating character state", async () => {
   let a = actor(),
     before = structuredClone(a.system);
   assert.equal(await checkCombatMovement(a), null);
@@ -190,7 +243,7 @@ test("the actual movement checker parses route declarations, honors cancellation
   assert.equal(await checkCombatMovement(a), false);
 });
 
-test("the actual engine derives movement from the current legal feat set rather than a previous preparation", () => {
+test("the engine derives movement from the current legal feat set rather than a previous preparation", () => {
   const cls = {
       id: "test",
       type: "class",

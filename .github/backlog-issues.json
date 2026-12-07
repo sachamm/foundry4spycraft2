@@ -1,0 +1,645 @@
+{
+  "schemaVersion": 1,
+  "issues": [
+    {
+      "id": "01d0fcce263f2689d704",
+      "title": "B-046: Dramatic Conflicts",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 227,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/227",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 28,
+          "end": 28,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L28-L28"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "ec21ff62daa2510f35dd",
+      "title": "B-156: Internal vocabulary: recorded and receipt",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 228,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/228",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 29,
+          "end": 29,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L29-L29"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "a729f4a73c41cb1a61d6",
+      "title": "B-158: Long strings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 229,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/229",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 30,
+          "end": 30,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L30-L30"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "8ca6d074806b83843058",
+      "title": "B-044: GC dialog titles and select labels",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 230,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/230",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 31,
+          "end": 31,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L31-L31"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "dbcad5b589859ab37a11",
+      "title": "B-089: Click targets",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 231,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/231",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 32,
+          "end": 32,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L32-L32"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "49e29c06acd072526894",
+      "title": "B-104: Attestation-length checkbox labels",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 232,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/232",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 33,
+          "end": 33,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L33-L33"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "ec931c3469e8fc044b54",
+      "title": "B-165: Section heading styled four times; tabs styled twice; agent name rules",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 233,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/233",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 34,
+          "end": 34,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L34-L34"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "24dfc73f1caeac07fb41",
+      "title": "B-186: Advanced Grapple map assistance",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 234,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/234",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 35,
+          "end": 35,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L35-L35"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "c8630680d95716be3699",
+      "title": "B-188: GC corrections for finalized NPC Defense decisions",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 235,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/235",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 36,
+          "end": 36,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L36-L36"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "8f329aa23081e8366fde",
+      "title": "B-191: Rules not modelled",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 236,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/236",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 37,
+          "end": 37,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L37-L37"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "ff128b3359f81e7ad3e4",
+      "title": "B-200: No code throws Refusal",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 237,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/237",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 38,
+          "end": 38,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L38-L38"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "e24782733eb2dc56fce4",
+      "title": "B-201: resolveSkillCheck takes about 150 options",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 238,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/238",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 39,
+          "end": 39,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L39-L39"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "a8b10b09785c7486ce89",
+      "title": "B-202: Dialogs built as single-line HTML strings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 239,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/239",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 40,
+          "end": 40,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L40-L40"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "df303897af5818c556d7",
+      "title": "B-203: Final-attack workflow not unified",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 240,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/240",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 41,
+          "end": 41,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L41-L41"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "03c34694578c67880982",
+      "title": "B-207: Actor mixins mix persistence, rollback and dialog HTML",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 241,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/241",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 42,
+          "end": 42,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L42-L42"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "bb5537a4b982ca77a25d",
+      "title": "B-209: Layering: documents and rolls import from apps",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 242,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/242",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 43,
+          "end": 43,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L43-L43"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "07bf99e01c791569d1e1",
+      "title": "B-212: Template duplication and hidden edit markup",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 243,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/243",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 44,
+          "end": 44,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Reopened findings from the 2026-11-28 review",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L44-L44"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "49669e6e0d9398936511",
+      "title": "GC-arbitrated lock as the default",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 244,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/244",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 52,
+          "end": 52,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining architectural reviews",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L52-L52"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "b649141dff288fdffd54",
+      "title": "Token roots with light-dark(); @layer",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 245,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/245",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 53,
+          "end": 53,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining architectural reviews",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L53-L53"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "4678180ec8dff1fc473e",
+      "title": "Strict data-model schemas",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 246,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/246",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 54,
+          "end": 54,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining architectural reviews",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L54-L54"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "7bc435caeb9a96f2db23",
+      "title": "Removing the re-render after a usage-period reset",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 247,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/247",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 55,
+          "end": 55,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining architectural reviews",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L55-L55"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "30c8dca1d3a119060d24",
+      "title": "Roll dialogs as .hbs templates",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 248,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/248",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 56,
+          "end": 56,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining architectural reviews",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L56-L56"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "b224e422b86f6f3e37a5",
+      "title": "Shrinking the agent tabs",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 249,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/249",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 57,
+          "end": 57,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining architectural reviews",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L57-L57"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "024096fa35ba8a22b9ac",
+      "title": "Group initiative",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 250,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/250",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 72,
+          "end": 72,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining design follow-ups",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L72-L72"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "5f4e832b83ca38555153",
+      "title": "Fast attacks against confirmation",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 251,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/251",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 73,
+          "end": 73,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining design follow-ups",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L73-L73"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "b87844beb8d667232738",
+      "title": "Placing an NPC and recording it for XP",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 252,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/252",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 74,
+          "end": 74,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Remaining design follow-ups",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L74-L74"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "bdc0d4d10a252b07e4b9",
+      "title": "Complete human accessibility and broader gameplay acceptance",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 253,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/253",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 61,
+          "end": 64,
+          "sha": "b8da2baa7707ce333b049f46729d56b103ca6f7e",
+          "section": "Manual release acceptance",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/b8da2baa7707ce333b049f46729d56b103ca6f7e/docs/backlog.md#L61-L64"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": false
+    },
+    {
+      "id": "2ca15746589e324c6e2f",
+      "title": "B-482: review unmerged round-42 findings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 254,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/254",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 143,
+          "end": 143,
+          "sha": "11f403160e3aed319439c7999da06c98532d52ee",
+          "section": "Council round 42 (unmerged snapshot)",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/11f403160e3aed319439c7999da06c98532d52ee/docs/backlog.md#L143"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": true
+    },
+    {
+      "id": "e6ffef7fcd420ed7dbe0",
+      "title": "B-483: review unmerged round-42 findings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 255,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/255",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 144,
+          "end": 144,
+          "sha": "11f403160e3aed319439c7999da06c98532d52ee",
+          "section": "Council round 42 (unmerged snapshot)",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/11f403160e3aed319439c7999da06c98532d52ee/docs/backlog.md#L144"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": true
+    },
+    {
+      "id": "48309d82dbbcef503627",
+      "title": "B-484: review unmerged round-42 findings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 256,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/256",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 145,
+          "end": 145,
+          "sha": "11f403160e3aed319439c7999da06c98532d52ee",
+          "section": "Council round 42 (unmerged snapshot)",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/11f403160e3aed319439c7999da06c98532d52ee/docs/backlog.md#L145"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": true
+    },
+    {
+      "id": "346e57a60397d7d8dedf",
+      "title": "B-485: review unmerged round-42 findings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 257,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/257",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 146,
+          "end": 146,
+          "sha": "11f403160e3aed319439c7999da06c98532d52ee",
+          "section": "Council round 42 (unmerged snapshot)",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/11f403160e3aed319439c7999da06c98532d52ee/docs/backlog.md#L146"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": true
+    },
+    {
+      "id": "5577a7328388e4a03f64",
+      "title": "B-486: review unmerged round-42 findings",
+      "repository": "sachamm/foundry4spycraft2",
+      "issue": 258,
+      "url": "https://github.com/sachamm/foundry4spycraft2/issues/258",
+      "sources": [
+        {
+          "project": "spycraft-foundry",
+          "file": "docs/backlog.md",
+          "start": 147,
+          "end": 147,
+          "sha": "11f403160e3aed319439c7999da06c98532d52ee",
+          "section": "Council round 42 (unmerged snapshot)",
+          "url": "https://github.com/sachamm/foundry4spycraft2/blob/11f403160e3aed319439c7999da06c98532d52ee/docs/backlog.md#L147"
+        }
+      ],
+      "aliases": [],
+      "unmergedSource": true
+    }
+  ]
+}

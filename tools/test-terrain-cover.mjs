@@ -15,7 +15,7 @@ const sys = (names = ["Home Turf", "Aquatic Training"]) => ({ activeFeatNames: n
     partialSubmersionCover: true,
     terrainCoverConfirmed: true
   });
-test("Home Turf improves either actual cover source by one quarter only while total cover is partial", () => {
+test("Home Turf improves either cover source by one quarter only while total cover is partial", () => {
   for (const personal of [0, 1, 2, 3, 4])
     for (const scenery of [0, 1, 2, 3, 4])
       for (const source of ["personal", "scenery"]) {
@@ -31,7 +31,7 @@ test("Home Turf improves either actual cover source by one quarter only while to
         assert.equal(p.sceneryCover, scenery + (source === "scenery" && g < 4 ? 1 : 0));
       }
 });
-test("Aquatic Training improves actual partial-submersion scenery cover without inventing cover from a personal shield alone", () => {
+test("Aquatic Training improves partial-submersion scenery cover without inventing cover from a personal shield alone", () => {
   for (const personal of [0, 1, 2, 3, 4])
     for (const scenery of [0, 1, 2, 3, 4]) {
       if (!scenery) {
@@ -158,7 +158,7 @@ test("defender terrain increases precede attacker reductions, preserve ordinary 
     /Home Turf/
   );
 });
-test("Home Turf personal-source attribution retains the actual enhanced human-shield component for Safe Attack", () => {
+test("Home Turf personal-source attribution retains the enhanced human-shield component for Safe Attack", () => {
   const c = coverPlan({
     ...home(2, 1, "personal"),
     defenderSystem: complete(),
@@ -239,7 +239,7 @@ test("Superior Cover freezes adjusted grades once while live DR loses only an ex
   s.superiorCoverCombatContext = { ...clock(), round: 2 };
   assert.equal(superiorCoverState(s).active, false);
 });
-test("Superior Cover review starts from raw grades, can remove a declaration without accumulating quarters, and actual cover loss stays final", () => {
+test("Superior Cover review starts from raw grades, can remove a declaration without accumulating quarters, and cover loss stays final", () => {
   const s = complete(),
     r = superiorCoverPlan(s, clock(), { ...home(0, 1), confirmed: true, note: "Home wall" });
   s.superiorCover = { ...r, id: "declaration" };
@@ -295,7 +295,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Reflex entry and dialog expose both sources and add the improved cover once to ordinary save modifiers", async () => {
+test("Reflex entry and dialog expose both sources and add the improved cover once to ordinary save modifiers", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });
   const r = await a.rollSave("ref", { ...home(0, 1), partialSubmersionCover: true, effectBeyondCover: true });

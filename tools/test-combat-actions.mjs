@@ -16,15 +16,97 @@ import {
   grappleAllowed,
   grappleBenefitText,
   grappleOutcome,
+  grappleOpeningContext,
   grappleSizeBonus,
   grapplerLimit,
   pummelPlan,
   sizeDifference,
   strafeHits
 } from "../module/rules/combat-actions.mjs";
+
+test("opening grapples use recorded PC and NPC Sizes, including large origin labels, and require confirmed adjacency", () => {
+  const confirmed = { grappleContextConfirmed: true, sizeDifference: 0 };
+  assert.throws(
+    () => grappleOpeningContext({ size: "Small" }, { size: "Large (1×1)" }, confirmed),
+    /more than one Size/
+  );
+  assert.throws(
+    () => grappleOpeningContext({ size: "Medium" }, { qualityEffects: { size: "Huge" } }, confirmed),
+    /more than one Size/
+  );
+  assert.equal(grappleOpeningContext({ size: "Large (1×1)" }, { size: "Medium" }, confirmed).difference, 1);
+  assert.equal(grappleOpeningContext({ size: "Small" }, { size: "Medium" }, confirmed).difference, -1);
+  assert.throws(() => grappleOpeningContext({ size: "Medium" }, { size: "Medium" }), /Confirm adjacency/);
+  for (const difference of [undefined, NaN, -1.5, "0", 10])
+    assert.throws(
+      () => grappleOpeningContext({}, {}, { ...confirmed, sizeDifference: difference }),
+      /valid Size difference/
+    );
+  assert.equal(grappleOpeningContext({}, {}, confirmed).recorded, false);
+});
 import { SPYCRAFT as cfg } from "../module/config.mjs";
+test("opening crowd limits use the target's Size relative to the acting grappler and reject overflow or unknown counts", () => {
+  const options = { grappleContextConfirmed: true };
+  for (const [size, otherSize, limit] of [
+    ["Large", "Medium", 2],
+    ["Medium", "Medium", 4],
+    ["Small", "Medium", 8]
+  ]) {
+    const plan = grappleOpeningContext({ size }, { size: otherSize }, { ...options, otherGrapplers: limit - 1 });
+    assert.equal(plan.limit, limit);
+    assert.equal(plan.grapplers, limit);
+    assert.throws(
+      () => grappleOpeningContext({ size }, { size: otherSize }, { ...options, otherGrapplers: limit }),
+      /maximum/
+    );
+  }
+  for (const otherGrapplers of [-1, NaN, "1", 1.5])
+    assert.throws(
+      () => grappleOpeningContext({ size: "Medium" }, { size: "Medium" }, { ...options, otherGrapplers }),
+      /number/
+    );
+  for (const difference of [undefined, NaN, "1", 0.5]) assert.throws(() => grapplerLimit(difference), /whole Size/);
+});
+
+test("a second new hold requires its earned benefit and an existing held opponent; a third new hold is refused", () => {
+  const context = { grappleContextConfirmed: true },
+    system = { size: "Medium" },
+    target = { size: "Medium" };
+  assert.equal(
+    grappleOpeningContext(system, target, { ...context, heldOpponents: 1, secondOpponentBenefit: true }).secondOpponent,
+    true
+  );
+  for (const patch of [
+    { heldOpponents: 1 },
+    { heldOpponents: 2, secondOpponentBenefit: true },
+    { secondOpponentBenefit: true },
+    { heldOpponents: -1 },
+    { heldOpponents: "1" }
+  ])
+    assert.throws(() => grappleOpeningContext(system, target, { ...context, ...patch }), /never a third target/);
+});
 import { weaponAttack } from "../module/rules/gear.mjs";
-import { coverFireTargetLabel, fireActionInput } from "../module/apps/combat-actions.mjs";
+import {
+  coverFireTargetLabel,
+  fireActionInput,
+  validateCoverFireFinalOptions
+} from "../module/apps/combat-actions.mjs";
+
+test("Cover Fire final attacks retain their original opponent and cannot regain Aim in the attack dialog", () => {
+  const options = {
+    finalAttack: { source: "coverFire", opponentUuid: "Actor.target" },
+    attackContext: { targetActorUuid: "Actor.target", aimed: false }
+  };
+  assert.doesNotThrow(() => validateCoverFireFinalOptions(options));
+  assert.throws(
+    () => validateCoverFireFinalOptions({ ...options, attackContext: { ...options.attackContext, aimed: true } }),
+    /cannot use Aim/
+  );
+  assert.throws(
+    () => validateCoverFireFinalOptions({ ...options, attackContext: { targetActorUuid: "Actor.other" } }),
+    /opponent who failed/
+  );
+});
 
 const auto = { firearm: true, fireMode: "auto", attackAction: "autofire", recoilPenalty: -3 };
 const burstMode = { firearm: true, fireMode: "burst", attackAction: "standard", recoilPenalty: -2 };
@@ -339,4 +421,105 @@ test("the quick attack dialog reads an optional distance for a ranged weapon", a
     {}
   );
   assert.equal(Object.hasOwn(melee, "distanceFeet"), false, "a melee weapon has no range modifier");
+});
+
+test("the ordinary attack dialog offers a firearm's fire actions and reads them (B-028)", async () => {
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  globalThis.foundry ??= { utils: { escapeHTML: String } };
+  globalThis.game ??= { user: { targets: new Set() }, actors: [], scenes: [], canvas: null };
+  const item = { name: "Carbine", system: { ammo: "30 box" } };
+  const actor = { system: { activeFeatNames: [] }, weaponAttack: () => ({ firearm: true, modes: ["single", "auto"] }) };
+  const piece = rollPipeline.dialog({ dialog: "attack", actor, item, options: {} });
+  assert.match(piece, /name="fireAction"/);
+  assert.match(piece, /value="autofire"/);
+  assert.doesNotMatch(piece, /value="burst"/);
+  const melee = rollPipeline.dialog({
+    dialog: "attack",
+    actor: { ...actor, weaponAttack: () => ({}) },
+    item,
+    options: {}
+  });
+  assert.doesNotMatch(melee, /name="fireAction"/);
+  const read = rollPipeline.read(
+    { dialog: "attack", actor, item, entered: { fireAction: "autofire", fireCount: "2", situationalModifier: "0" } },
+    {}
+  );
+  assert.equal(read.fireAction, "autofire");
+  assert.equal(read.fireVolleys, 2);
+  assert.equal(read.attackAction, "autofire");
+});
+
+test("attack dialogs hide unearned class and feat choices and explain exhausted earned uses", async () => {
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const item = { system: { range: 30, sizeHands: "Medium/2h", proficiency: "rifle" } };
+  const preview = { range: 30, modes: ["single"], firearm: true, fireMode: "single" };
+  const actor = { system: { activeFeatNames: [] }, limitedUseStatus: [], weaponAttack: () => preview };
+  const content = () => rollPipeline.dialog({ dialog: "rangedAttack", actor, item, preview, options: {}, esc: String });
+  assert.doesNotMatch(
+    content(),
+    /name="(?:oneInAMillion|millionDollarSkill|cunningPlan|targetAnimal|targetFlatFooted|targetOpponentConfirmed|targetCharacter)"/
+  );
+  actor.limitedUseStatus = [
+    { id: "oneInAMillion", remaining: 0 },
+    { id: "millionDollarSkill", remaining: 1 },
+    { id: "cunningPlan", remaining: 1 }
+  ];
+  actor.system.classLevels = { sniper: 10 };
+  actor.system.activeFeatNames = ["CQB Mastery", "Night Training"];
+  actor.system.classOptionSelections = [{ classId: "scout", name: "Game Hunter" }];
+  const earned = content();
+  assert.match(earned, /name="oneInAMillion" disabled aria-description="No uses remain/);
+  for (const name of [
+    "millionDollarSkill",
+    "cunningPlan",
+    "targetAnimal",
+    "targetFlatFooted",
+    "targetOpponentConfirmed",
+    "targetCharacter"
+  ])
+    assert.ok(earned.includes(`name="${name}"`), name);
+});
+
+test("an animal cannot open a second grapple even with the earned benefit and reviewed context", () => {
+  const context = { grappleContextConfirmed: true, heldOpponents: 1, secondOpponentBenefit: true };
+  assert.throws(
+    () => grappleOpeningContext({ npcType: "animal", size: "Medium" }, { size: "Medium" }, context),
+    /Animals cannot/
+  );
+  assert.equal(
+    grappleOpeningContext({ npcType: "animal", size: "Medium" }, { size: "Medium" }, { grappleContextConfirmed: true })
+      .secondOpponent,
+    false
+  );
+});
+
+test("a ranged weapon's attack dialog folds in the measured-shot fields and reads them (B-028)", async () => {
+  await import("../module/rolls/index.mjs");
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  const { measuredShotFields } = await import("../module/rolls/dialogs/attack.mjs");
+  globalThis.foundry ??= { utils: { escapeHTML: String } };
+  globalThis.game ??= { user: { targets: new Set() }, actors: [], scenes: [], canvas: null };
+  const item = { name: "Carbine", system: { ammo: "30 box", range: 100, qualities: "", weaponCategory: "rifle" } };
+  const actor = {
+    system: { activeFeatNames: [], classLevels: {} },
+    items: [],
+    weaponAttack: () => ({ firearm: true, modes: ["single", "auto"], fireMode: "single", range: 100 })
+  };
+  const html = rollPipeline.dialog({ dialog: "attack", actor, item, options: {} });
+  assert.match(html, /<details class="sc2-measured-shot">/);
+  for (const name of ["ambientLight", "obscurant", "vehicleMounted", "braced", "fireMode"])
+    assert.match(html, new RegExp(`name="${name}"`), name);
+  // No field appears twice: the distance, the target boxes and the fire action stay the attack dialog's own.
+  for (const name of ["distanceFeet", "targetFlanked", "fireAction", "calledShot"])
+    assert.equal(html.split(`name="${name}"`).length - 1, 1, name);
+  const names = measuredShotFields({ actor, item, options: {} });
+  assert.ok(names.has("ambientLight") && !names.has("distanceFeet"));
+  // A melee weapon has no such section.
+  const club = rollPipeline.dialog({
+    dialog: "attack",
+    actor,
+    item: { name: "Club", system: { qualities: "" } },
+    options: {}
+  });
+  assert.doesNotMatch(club, /sc2-measured-shot/);
 });

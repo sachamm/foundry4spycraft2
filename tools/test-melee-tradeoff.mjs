@@ -48,7 +48,7 @@ test("UI parsing never coerces a checkbox or fractional penalty and the earned d
   assert.match(allOutAttackContent(a), /max="3"/);
   assert.equal(allOutAttackContent({ system: {} }), "");
 });
-test("actual melee declaration changes the attack once, records its target and never grants extra damage to an unrelated damage roll", async () => {
+test("melee declaration changes the attack once, records its target and never grants extra damage to an unrelated damage roll", async () => {
   const a = make(),
     normal = a.weaponAttack(a.items[0], opts()),
     m = await attack(a);
@@ -71,7 +71,7 @@ test("mid-RNG Strength/feat/target changes reject unpublished attack results", a
     assert.equal(game.messages.length, 0);
   }
 });
-test("actual hit damage binds exact weapon/target and adds the earned bonus before minimum damage once per root attack", async () => {
+test("hit damage binds exact weapon/target and adds the earned bonus before minimum damage once per root attack", async () => {
   const { a, m } = await hit(),
     base = weaponDamage(a.system, a.items[0].system),
     d = await a.rollDamage(a.items[0], damageOptions(m));
@@ -101,10 +101,7 @@ test("wrong target/weapon, unresolved, miss, superseded and nonbonus attack cann
     assert.equal(a.system.attackDamageUses, undefined);
   }
   const { a, m } = await hit();
-  await assert.rejects(
-    a.rollDamage(a.items[0], { ...damageOptions(m), targetActorUuid: "Actor.other" }),
-    /actual target/
-  );
+  await assert.rejects(a.rollDamage(a.items[0], { ...damageOptions(m), targetActorUuid: "Actor.other" }), /target/);
   assert.throws(
     () => attackDamageBenefitSource(a, m, { ...a.items[0], uuid: "Actor.foreign.Item.fake" }),
     /exact weapon/
@@ -191,7 +188,7 @@ test("GC recovery attaches the existing posted damage receipt without rolling, o
   assert.equal((await reviewAttackDamageBenefit(b, { reservationId: "missing", confirmed: true })).released, true);
   assert.equal(b.system.attackDamageUses.length, 0);
 });
-test("Side Stance and All-Out combine in one actual damage result and claim both benefits without nested base queue locking", async () => {
+test("Side Stance and All-Out combine in one damage result and claim both benefits without nested base queue locking", async () => {
   const a = make();
   a.system.combatStance = { version: 1, key: "side", id: "side1" };
   const f = source(a);
@@ -213,7 +210,7 @@ test("Side Stance and All-Out combine in one actual damage result and claim both
   assert.equal(a.system.sideStanceDamageUses.length, 1);
   assert.equal(a.system.attackDamageUses[0].receiptUuid, a.system.sideStanceDamageUses[0].receiptUuid);
 });
-test("actual miss settlement applies flat-footed once and a later repeat cannot refresh a cleared condition", async () => {
+test("miss settlement applies flat-footed once and a later repeat cannot refresh a cleared condition", async () => {
   const a = make(),
     m = await attack(a);
   Object.assign(m.flags.spycraft2, { resolved: true, successConfirmed: false });
@@ -316,7 +313,7 @@ test("a caller cannot select different recorded attacks for an All-Out bonus and
   assert.equal(a.system.sideStanceDamageUses, undefined);
 });
 
-test("the actual canonical catalog feat and qualified engine source enable the workflow, while a failed Strength prerequisite removes it", async () => {
+test("the canonical catalog feat and qualified engine source enable the workflow, while a failed Strength prerequisite removes it", async () => {
   const { readFileSync } = await import("node:fs"),
     { computeAgent } = await import("../module/rules/engine.mjs"),
     { SPYCRAFT: cfg } = await import("../module/config.mjs"),
@@ -375,7 +372,7 @@ test("GC recovery rejects a posted receipt whose variable damage bonus was tampe
   assert.equal(a.system.attackDamageUses[0].receiptUuid, null);
 });
 
-test("an actual GC-confirmed unrecorded object receives the same attack-bound bonus without requiring an Actor sheet", async () => {
+test("a GC-confirmed unrecorded object receives the same attack-bound bonus without requiring an Actor sheet", async () => {
   const a = make(),
     m = await a.rollAttack(a.items[0], {
       attackAction: "standard",
@@ -400,7 +397,7 @@ test("an actual GC-confirmed unrecorded object receives the same attack-bound bo
       attackDamageSourceUuid: m.uuid,
       targetActorUuid: "Actor.target"
     }),
-    /actual target/
+    /target/
   );
 });
 test("manual target name, confirmation and conflicting Cleave classifications are guarded before rolling", async () => {
@@ -431,7 +428,7 @@ test("changing an unrecorded target declaration during RNG invalidates the unpub
   assert.equal(game.messages.length, 0);
 });
 
-test("an actual owned unarmed weapon uses All-out Attack through the same melee declaration and recorded damage path", async () => {
+test("an owned unarmed weapon uses All-out Attack through the same melee declaration and recorded damage path", async () => {
   const a = make(),
     w = a.items[0];
   Object.assign(w.system, { proficiency: "unarmed", meleeFamily: "", qualities: "", damage: "1d6" });

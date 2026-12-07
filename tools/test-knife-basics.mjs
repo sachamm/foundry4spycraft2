@@ -247,7 +247,7 @@ test("Circling halves a positive dodge bonus rounding up, for every bonus from 0
   );
   assert.deepEqual(circlingDefensePlan({}), { active: false, dodgeReduction: 0 });
 });
-test("Circling needs the actual stance, a melee attack and the unoccupied adjacent square; malformed declarations reject", () => {
+test("Circling needs the stance, a melee attack and the unoccupied adjacent square; malformed declarations reject", () => {
   const ok = { attackerSystem: circlingSystem(), ranged: false, unoccupiedAdjacentConfirmed: true, dodgeBonus: 4 };
   assert.equal(circlingDefensePlan(ok).dodgeReduction, 2);
   assert.equal(circlingDefensePlan({ ...ok, unoccupiedAdjacentConfirmed: false }).dodgeReduction, 0);
@@ -342,7 +342,7 @@ test("Between the Ribs is a full-action knife trick with no attack, damage or th
   assert.equal(meleeTrickInput({ meleeTrick: "betweenRibs" }).meleeTrick, "betweenRibs");
   assert.equal(meleeTrickContent(make([])), "");
 });
-test("the actual attack is unchanged numerically and records the trick; its hit supplies exactly one sneak die inside the same damage roll", async () => {
+test("the attack is unchanged numerically and records the trick; its hit supplies exactly one sneak die inside the same damage roll", async () => {
   const a = make(),
     w = a.items[0],
     raw = structuredClone(w.system),

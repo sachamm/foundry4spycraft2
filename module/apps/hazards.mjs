@@ -1,11 +1,15 @@
+import { characterName } from "../rules/token-numbers.mjs";
+import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
+import { campaignStressPolicy, campaignStressDamage } from "../rules/campaign-combat.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
   FIRE_AP,
   FIRE_REDUCTIONS,
   SCAR_SAVE_DC,
+  SEALED_SUIT_BONUS,
   attributeLoss,
   burningRoundPlan,
   contagionDue,
@@ -24,15 +28,31 @@ import {
   scarChecked
 } from "../rules/hazards.mjs";
 import { attributeDamagePlan } from "../rules/attribute-damage.mjs";
-import { DAMAGE_TYPE_LABELS, SURVIVAL_LABELS } from "../rules/damage-types.mjs";
+import { notTheFaceCharismaResistance } from "../rules/not-the-face.mjs";
+import { DAMAGE_TYPE_LABELS, SURVIVAL_LABELS, typedHitContext } from "../rules/damage-types.mjs";
+import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 import { coverFireOutcome } from "../rules/combat-actions.mjs";
 import { CONTAGIONS } from "../rules/tables.mjs";
 import { applyAccumulatedDamage } from "./damage-ledger.mjs";
-import { markCard } from "./gc-relay.mjs";
-import { setCondition, woundConditions } from "./wound-conditions.mjs";
+import { postNonLethalDamage } from "./nonlethal-damage.mjs";
+import { damageSaveState, npcDamageSave } from "./gc/npc-damage-save.mjs";
+import {
+  beginHazardResolution,
+  finishHazardResolution,
+  hazardResolution,
+  reviewHazardResolution
+} from "./hazard-resolution-records.mjs";
+import { setCondition, woundConditions, conditionDuration } from "./wound-conditions.mjs";
 import { lethalHitPlan, lethalHitLines } from "../rules/damage-application.mjs";
+import { currentInjuryEffects } from "../rules/gc/campaign.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { damageResistancePlan, damageResistanceSource } from "../rules/resistances.mjs";
+import { fireExposurePlan, legacyFireSourcePlan, readFireSource } from "../rules/fire-sources.mjs";
+import { rollFireSourceSave, markFireSourceScarring } from "./fire-sources.mjs";
+import { acidInjuryDue } from "../rules/acid-sources.mjs";
+import { withUndo } from "./undo.mjs";
+import { contagiousDisease, transmissionRecords } from "../rules/contagion-transmission.mjs";
 
 const now = () => game.time?.worldTime ?? 0;
 const owned = actor => actor?.isOwner === true;
@@ -58,12 +78,12 @@ export const post = (actor, lines, rolls = []) =>
 export function timeUntil(seconds) {
   if (seconds <= 0) return loc`now`;
   const units = [
-    [31536000, n => loc`${n} year(s)`],
-    [604800, n => loc`${n} week(s)`],
-    [86400, n => loc`${n} day(s)`],
-    [3600, n => loc`${n} hour(s)`],
-    [60, n => loc`${n} minute(s)`],
-    [6, n => loc`${n} round(s)`]
+    [31536000, n => loc`${n} ${countNoun(n, loc`year`, loc`years`)}`],
+    [604800, n => loc`${n} ${countNoun(n, loc`week`, loc`weeks`)}`],
+    [86400, n => loc`${n} ${countNoun(n, loc`day`, loc`days`)}`],
+    [3600, n => loc`${n} ${countNoun(n, loc`hour`, loc`hours`)}`],
+    [60, n => loc`${n} ${countNoun(n, loc`minute`, loc`minutes`)}`],
+    [6, n => loc`${n} ${countNoun(n, loc`round`, loc`rounds`)}`]
   ];
   for (const [size, label] of units) if (seconds >= size) return label(Math.ceil(seconds / size));
   return loc`1 round`;
@@ -72,12 +92,36 @@ export function timeUntil(seconds) {
 /** What a sheet shows for a character's hazards. */
 export function hazardsView(actor) {
   const state = hazardState(actor.system),
-    time = now();
+    time = now(),
+    pendingTransmissions =
+      owned(actor) && game.user?.isGM
+        ? Object.values(transmissionRecords(actor.uuid, game.messages)).filter(event => event.state !== "completed")
+        : [];
   return {
+    interruptedTransmissions: pendingTransmissions.map(event => ({
+      id: event.id,
+      label: event.contagion.name,
+      targetName: event.targetName
+    })),
+    interrupted:
+      owned(actor) && game.user?.isGM
+        ? Object.entries(actor.flags?.spycraft2?.hazardResolutions ?? {})
+            .filter(([id, row]) => /^[A-Za-z0-9_-]{1,80}$/.test(id) && row.state === "started")
+            .map(([id, row]) => ({
+              id,
+              label: row.evidence?.save?.label ?? row.evidence?.save?.kind ?? loc`Hazard`,
+              sourceMissing: !game.messages?.get?.(id)
+            }))
+        : [],
     contagions: Object.values(state.contagions).map(entry => {
       const plan = contagionSavePlan(entry);
       return {
         id: entry.id,
+        canTransmit:
+          owned(actor) &&
+          game.user?.isGM &&
+          contagiousDisease(entry) &&
+          !pendingTransmissions.some(event => event.contagionId === entry.id),
         label: entry.label,
         doses: entry.doses,
         phase: entry.phase === "primary" ? loc`primary phase` : loc`secondary phase`,
@@ -88,7 +132,43 @@ export function hazardsView(actor) {
       };
     }),
     fire: state.fire,
+    fireSources: Object.entries(state.fireSources ?? {}).map(([id, source]) => ({
+      ...source,
+      id,
+      due: source.suffered >= 25 && !source.scarChecked,
+      canRoll: owned(actor) && source.suffered >= 25 && !source.scarChecked && !source.needsReview && !source.scarRoll,
+      canReview: owned(actor) && game.user?.isGM === true
+    })),
+    fireSourceNeedsAttention: Object.values(state.fireSources ?? {}).some(
+      source => source.needsReview || (!source.scarChecked && source.suffered >= 25)
+    ),
     acid: state.acid,
+    acidLegacyNeedsReview: !!state.acid && !Array.isArray(state.acid.sourceIds),
+    acidCanReview: owned(actor) && game.user?.isGM === true,
+    acidSources: Object.entries(state.acidSources ?? {}).map(([id, source]) => {
+      const pending = source.roundAttempt?.state === "applying",
+        review = source.needsReview || pending,
+        active = source.damage > 0,
+        due = acidInjuryDue(source);
+      return {
+        ...source,
+        id,
+        active,
+        due,
+        needsReview: review,
+        canRound: owned(actor) && active && source.phase === "round" && !review,
+        canEnd: owned(actor) && active && source.phase === "end" && !review,
+        canWash: owned(actor) && active && !review,
+        canInjury: owned(actor) && due && !review && !source.injuryRoll,
+        injuryPending: due && !!source.injuryRoll,
+        armorAffected: source.protection?.armorHit === true,
+        canReview: owned(actor) && game.user?.isGM === true
+      };
+    }),
+    acidNeedsAttention: Object.values(state.acidSources ?? {}).some(
+      source =>
+        source.damage > 0 || source.needsReview || source.roundAttempt?.state === "applying" || acidInjuryDue(source)
+    ),
     exposure: state.exposure
       ? { ...state.exposure, label: DAMAGE_TYPE_LABELS[state.exposure.type] ?? state.exposure.type }
       : null,
@@ -97,18 +177,42 @@ export function hazardsView(actor) {
       label: SURVIVAL_LABELS[kind] ?? kind,
       saves: entry.saves
     })),
-    any: Object.keys(state.contagions).length > 0 || !!state.fire || !!state.acid || !!state.exposure
+    any:
+      Object.keys(state.contagions).length > 0 ||
+      !!state.fire ||
+      !!state.acid ||
+      !!state.exposure ||
+      Object.keys(state.fireSources ?? {}).length > 0 ||
+      pendingTransmissions.length > 0
   };
 }
 
 export async function writeHazards(actor, hazards) {
   // "==" replaces the hazards record whole (so ended contagions drop out) without touching the rest of `system`.
   // A non-recursive update would replace all of `system` and reset the character to defaults.
-  await actor.update({ "system.==hazards": hazards });
+  await actor.update(Object.fromEntries([replacementEntry("system.hazards", hazards)]));
 }
 
 /** Take lethal damage off vitality, then wounds, where the character tracks them. Returns what was lost. */
-export async function sufferLethal(actor, amount) {
+export async function sufferLethal(actor, amount, hitContext = {}) {
+  if (!owned(actor)) return null;
+  if (!Number.isSafeInteger(amount) || amount < 0) throw Error(loc`Enter nonnegative whole lethal damage.`);
+  const context = typedHitContext(hitContext);
+  if (actor.type === "npc" && !npcIsSpecial(actor)) {
+    const result = amount
+      ? await npcDamageSave(actor, {
+          damage: amount,
+          kind: "lethal",
+          criticalDice: context.criticalDice,
+          blast: context.blast
+        })
+      : null;
+    if (amount && !result)
+      throw Error(
+        loc`The standard character's lethal Damage save was not recorded. Review its damage before retrying.`
+      );
+    return { standard: true, damage: amount, vitalityLoss: 0, woundLoss: 0, notes: [], result };
+  }
   if (!Number.isFinite(actor.system.vitality?.max) || !actor.system.vitality.max) return null;
   const system = actor.system,
     plan = lethalHitPlan(
@@ -118,7 +222,8 @@ export async function sufferLethal(actor, amount) {
         woundsMax: system.wounds?.max,
         deathThreshold: system.deathThreshold
       },
-      { damage: amount }
+      { damage: amount, critical: context.critical },
+      currentInjuryEffects()
     );
   await actor.update({ "system.vitality.value": plan.vitality, "system.wounds.value": plan.wounds });
   // The same fatigue and wound conditions as any other lethal hit (p.331); notes report what was set.
@@ -129,16 +234,85 @@ export async function sufferLethal(actor, amount) {
   return { ...plan, notes: notes.filter(Boolean) };
 }
 
+/** An animal takes twice the stress that bang, fire or flash damage causes (p.445). */
+export const animalStressMultiplier = (actor, cause) =>
+  actor?.type === "npc" && actor.system?.npcType === "animal" && ["bang", "fire", "flash"].includes(cause) ? 2 : 1;
+
+/** The one subdual point left by DR (p.332), already past DR and before subdual resistance. */
+export async function sufferBruise(actor, hitContext = {}, originalSource = undefined, eventSource = "") {
+  const context = typedHitContext(hitContext);
+  const current = damageResistanceSource(actor.system, "subdual");
+  const plan = damageResistancePlan(
+    actor.system,
+    "subdual",
+    1,
+    originalSource === undefined ? current : originalSource
+  );
+  if (originalSource !== undefined && JSON.stringify(originalSource) !== JSON.stringify(current))
+    throw Error(
+      loc`Bruising resistance changed after the original save. The GC must apply the verified original bruising outcome.`
+    );
+  if (context.critical && plan.net)
+    throw Error(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
+  if (!plan.net) return loc`Subdual resistance prevents the one bruising point; no subdual save is required.`;
+  if (actor.type === "agent") {
+    const record = await applyAccumulatedDamage(actor, {
+      source: `${eventSource ? `${eventSource}: ` : ""}bruise-${foundry.utils.randomID()}`,
+      kind: "subdual",
+      newDamage: 1,
+      damageMode: "subdualBeforeDefenses",
+      attackKind: context.attackKind,
+      weaponProficiency: context.weaponProficiency,
+      armorPiercingAll: true,
+      confirmed: true
+    });
+    if (!record) throw Error(loc`Bruising was not recorded. Review the subdual damage before continuing.`);
+  } else if (npcIsSpecial(actor)) {
+    await postNonLethalDamage(actor, "subdual", 1, loc`Bruising`, { armorPiercingAll: true });
+  } else if (!(await npcDamageSave(actor, { damage: 1, kind: "subdual" }))) {
+    throw Error(loc`The bruising Damage save was not recorded. Review the result before continuing.`);
+  }
+  return loc`Damage reduction stops the injury; one subdual bruising point is recorded after resistance.`;
+}
+
 /** Record stress through the damage ledger, so resistances and thresholds apply. Returns a note on failure. */
-export async function sufferStress(actor, amount, source, damageMode = "stressBeforeResistance") {
+export async function sufferStress(
+  actor,
+  amount,
+  source,
+  damageMode = "stressBeforeResistance",
+  { cause = "", strict = false } = {}
+) {
   if (!amount) return "";
+  const doubled = animalStressMultiplier(actor, cause) === 2;
+  if (doubled) amount *= 2;
+  const prefix = doubled ? `${loc`An animal takes double stress from ${source} (p.445).`} ` : "";
   if (actor.type !== "agent") {
+    amount = campaignStressDamage(
+      amount,
+      campaignStressPolicy(actor.system.campaignEffects),
+      damageMode === "fireStressBeforeDefenses" && actor.system.activeFeatNames?.includes("Firefighter Training")
+        ? [0.5]
+        : []
+    ).adjustedDamage;
     // An NPC keeps a running total instead of a ledger; a standard NPC takes it through its Damage save.
-    if (!(Number(actor.system.vitality?.max) > 0)) return loc`${amount} stress damage: roll the Damage save for it.`;
-    const totals = actor.flags?.spycraft2?.nonLethal ?? {},
-      stress = Math.max(0, Math.trunc(Number(totals.stress) || 0)) + amount;
-    await actor.update({ "flags.spycraft2.nonLethal.stress": stress });
-    return loc`${amount} stress damage: ${stress} in all. Check it against the stress threshold.`;
+    if (!(Number(actor.system.vitality?.max) > 0)) {
+      if (damageSaveState(actor).track.state !== "active")
+        return (
+          prefix +
+          loc`${amount} stress damage after campaign modifiers; no further Damage save while the standard character is already out of the fight.`
+        );
+      if (amount > 0 && !(await npcDamageSave(actor, { damage: amount, kind: "stress", campaignStressAdjusted: true })))
+        throw Error(
+          loc`The standard character's stress Damage save was not recorded. Review its damage before retrying.`
+        );
+      return (
+        prefix +
+        loc`${amount} stress damage after campaign modifiers; the standard character's Damage save is recorded separately.`
+      );
+    }
+    await postNonLethalDamage(actor, "stress", amount, source, { campaignStressAdjusted: true });
+    return prefix + loc`${amount} stress damage recorded; any required Will save is on its damage report.`;
   }
   try {
     await applyAccumulatedDamage(actor, {
@@ -150,6 +324,8 @@ export async function sufferStress(actor, amount, source, damageMode = "stressBe
     });
     return loc`${amount} stress damage recorded.`;
   } catch (error) {
+    // A caller that marks the step done asks to hear of the failure instead.
+    if (strict) throw error;
     return loc`${amount} stress damage could not be recorded (${esc(error.message)}); record it by hand.`;
   }
 }
@@ -162,7 +338,9 @@ export async function sufferAttributeLoss(actor, effect, rolled, source) {
     if (actor.type !== "agent") {
       // An NPC's attributes are the numbers on its sheet: lower the score itself.
       const score = Math.max(0, Math.trunc(Number(actor.system.abilities?.[loss.ability]?.value) || 0)),
-        amount = Math.min(score, loss.amount);
+        resistance = loss.ability === "cha" ? notTheFaceCharismaResistance(actor.system) : 0,
+        amount = Math.min(score, Math.max(0, loss.amount - resistance));
+      if (resistance) lines.push(loc`Not the Face resists ${Math.min(loss.amount, resistance)} Charisma damage.`);
       if (amount) await actor.update({ [`system.abilities.${loss.ability}.value`]: score - amount });
       total += amount;
       lines.push(
@@ -184,6 +362,8 @@ export async function sufferAttributeLoss(actor, effect, rolled, source) {
       });
       await actor.update({ "system.attributeDamage": plan.record });
       total += plan.event.amount;
+      if (plan.event.resistance)
+        lines.push(loc`Not the Face resists ${Math.min(plan.event.requested, plan.event.resistance)} Charisma damage.`);
       lines.push(
         loss.kind === "permanent"
           ? loc`${plan.event.amount} permanent ${loss.ability.toUpperCase()} damage.`
@@ -243,17 +423,19 @@ export async function exposeToContagion(actor, options = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  await writeHazards(actor, plan.hazards);
-  await post(
-    actor,
-    [
-      plan.added
-        ? loc`Exposed to ${esc(plan.entry.label)}: Fortitude save DC ${plan.entry.primary.saveDC} in ${rolled.total} ${onset.unit}(s).`
-        : loc`Another dose of ${esc(plan.entry.label)}: ${plan.entry.doses} doses, saves at ${dosePenalty(plan.entry.doses)}.`
-    ],
-    plan.added ? [rolled.roll] : []
-  );
-  return plan.entry;
+  return withUndo([actor], loc`Contagion: ${characterName(actor)}`, async () => {
+    await writeHazards(actor, plan.hazards);
+    await post(
+      actor,
+      [
+        plan.added
+          ? loc`Exposed to ${esc(plan.entry.label)}: Fortitude save DC ${plan.entry.primary.saveDC} in ${rolled.total} ${countNoun(rolled.total, onset.unit, onset.unit + "s")}.`
+          : loc`Another dose of ${esc(plan.entry.label)}: ${plan.entry.doses} doses, saves at ${dosePenalty(plan.entry.doses)}.`
+      ],
+      plan.added ? [rolled.roll] : []
+    );
+    return plan.entry;
+  });
 }
 
 /** Roll the Fortitude save a contagion calls for. The posted save carries a button that applies its result. */
@@ -262,7 +444,12 @@ export async function rollContagionSave(actor, id, options = {}) {
   const entry = hazardState(actor.system).contagions[id];
   if (!entry) return refuse(loc`This contagion is no longer being tracked.`);
   let sealedSuit = options.sealedSuit === true;
-  if (options.sealedSuit === undefined && entry.phase === "primary" && /radiation/i.test(entry.name)) {
+  if (
+    options.sealedSuit === undefined &&
+    !(actor.system.armor?.radiationSaveBonus >= SEALED_SUIT_BONUS) &&
+    entry.phase === "primary" &&
+    /radiation/i.test(entry.name)
+  ) {
     const input = await systemDialog.input({
       window: { title: entry.label },
       rejectClose: false,
@@ -271,7 +458,7 @@ export async function rollContagionSave(actor, id, options = {}) {
     if (!input) return null;
     sealedSuit = input.sealedSuit === true;
   }
-  const plan = contagionSavePlan(entry, { sealedSuit });
+  const plan = contagionSavePlan(entry, { sealedSuit, armor: actor.system.armor ?? {} });
   return actor.rollSave("fort", { askContext: true, hazardSave: { kind: "contagion", ...plan } });
 }
 
@@ -281,9 +468,11 @@ export async function cureHazard(actor, id) {
   const state = hazardState(actor.system),
     entry = state.contagions[id];
   if (!entry) return null;
-  await writeHazards(actor, cureContagion(state, id));
-  await post(actor, [loc`${esc(entry.label)} ended (antidote or GC ruling).`]);
-  return true;
+  return withUndo([actor], loc`Contagion ended: ${characterName(actor)}`, async () => {
+    await writeHazards(actor, cureContagion(state, id));
+    await post(actor, [loc`${esc(entry.label)} ended (antidote or GC ruling).`]);
+    return true;
+  });
 }
 
 async function resolveContagionSave(actor, message, save, succeeded) {
@@ -318,23 +507,25 @@ async function resolveContagionSave(actor, message, save, succeeded) {
     } else if (effect.kind === "lethal") {
       const loss = await sufferLethal(actor, amount.total);
       lines.push(
-        loss
-          ? loc`${amount.total} lethal damage: vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`
-          : loc`${amount.total} lethal damage: the GC applies it.`,
+        loss?.standard
+          ? loc`${amount.total} lethal damage; the standard character's Damage save is recorded separately.`
+          : loss
+            ? loc`${amount.total} lethal damage: vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`
+            : loc`${amount.total} lethal damage: the GC applies it.`,
         ...(loss?.notes ?? [])
       );
     } else if (effect.kind === "condition") {
       const status = CONFIG.statusEffects?.find(s => s.id === effect.condition);
       if (status && actor.toggleStatusEffect) await actor.toggleStatusEffect(effect.condition, { active: true });
       lines.push(
-        loc`${esc(effect.condition)} for ${amount.total} ${effect.unit}(s); the GC ends it when the time is up.`
+        loc`${esc(effect.condition)} for ${amount.total} ${countNoun(amount.total, effect.unit, effect.unit + "s")}; the GC ends it when the time is up.`
       );
     }
   }
   // Attribute points lost to a contagion are matched by stress damage (p.335).
   lines.push(await sufferStress(actor, attributePoints, source));
   lines.push(
-    loc`Next Fortitude save: DC ${outcome.entry.secondary.saveDC} in ${rolled.total} ${onset.unit}(s) (${esc(outcome.entry.secondary.effect)} on a failure).`
+    loc`Next Fortitude save: DC ${outcome.entry.secondary.saveDC} in ${rolled.total} ${countNoun(rolled.total, onset.unit, onset.unit + "s")} (${esc(outcome.entry.secondary.effect)} on a failure).`
   );
   await post(actor, lines, rolls);
   return outcome;
@@ -345,26 +536,64 @@ async function resolveContagionSave(actor, message, save, succeeded) {
 /* -------------------------------------------- */
 
 /** Fire damage taken now: vitality and wounds, matching stress, and the running total for this fire. */
-async function sufferFire(actor, state, damage, reduction, label) {
-  const taken = Math.max(0, damage - Math.max(0, reduction)),
-    loss = await sufferLethal(actor, taken),
-    plan = fireDamagePlan(state.fire, taken);
+async function sufferFire(actor, state, damage, reduction, label, hitContext = {}, sourceId, sourceLabel) {
+  const resistance = damageResistancePlan(actor.system, "fire", Math.max(0, damage - Math.max(0, reduction))),
+    taken = resistance.net,
+    stopped = damage > 0 && damage <= Math.max(0, reduction),
+    tracked = sourceId
+      ? fireExposurePlan(state, { id: sourceId, label: sourceLabel ?? loc`Fire`, damage: taken, at: now() })
+      : null,
+    bruise = stopped && !resistance.negatesEffects ? await sufferBruise(actor, hitContext) : "",
+    loss = await sufferLethal(actor, taken, hitContext),
+    plan = tracked
+      ? {
+          fire:
+            state.fire?.sourceId === sourceId
+              ? {
+                  ...state.fire,
+                  suffered: tracked.source?.suffered ?? state.fire.suffered,
+                  scarChecked: tracked.source?.scarChecked ?? state.fire.scarChecked
+                }
+              : state.fire,
+          scarSaveDue: tracked.scarSaveDue
+        }
+      : fireDamagePlan(state.fire, taken);
+  if (!loss)
+    throw Error(loc`Fire damage was not recorded. Review the character's health and ownership before continuing.`);
   const lines = [
-    loss
-      ? loc`${label}: ${taken} fire damage, vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`
-      : loc`${label}: ${taken} fire damage; the GC applies it (a standard character saves against it).`,
+    loss?.standard
+      ? taken
+        ? loc`${label}: ${taken} fire damage; the standard character's Damage save is recorded separately.`
+        : loc`${label}: no fire damage remains after defenses.`
+      : loc`${label}: ${taken} fire damage, vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`,
     ...(loss?.notes ?? [])
   ];
-  const lost = loss ? loss.vitalityLoss + loss.woundLoss : taken;
-  lines.push(await sufferStress(actor, lost, loc`Fire`, "fireStressBeforeDefenses"));
+  if (bruise) lines.push(bruise);
+  const lost = loss.standard ? loss.damage : loss.vitalityLoss + loss.woundLoss;
+  lines.push(await sufferStress(actor, lost, loc`Fire`, "fireStressBeforeDefenses", { cause: "fire" }));
   if (plan.scarSaveDue)
     lines.push(
-      loc`This fire has now done ${plan.fire.suffered} damage: make the Fortitude save (DC ${SCAR_SAVE_DC}) against scarring from the sheet.`
+      loc`This fire has now done ${tracked?.source?.suffered ?? plan.fire.suffered} damage: make the Fortitude save (DC ${SCAR_SAVE_DC}) against scarring from the sheet.`
     );
-  return { lines, fire: plan.fire };
+  if (resistance.resisted) lines.push(loc`Fire resistance prevents ${resistance.resisted} damage.`);
+  return {
+    lines,
+    fire: plan.fire,
+    hazards: tracked?.hazards ?? state,
+    negatesEffects: resistance.negatesEffects || stopped
+  };
 }
 
 /** A fire in the character's square, contact with a fire, or a fire attack: damage now, then a save or catch fire. */
+const fireSourceFields = actor =>
+  `<label>${loc`Fire source`} <select name="sourceId"><option value="">${loc`New fire`}</option>${Object.entries(
+    hazardState(actor.system).fireSources ?? {}
+  )
+    .map(([id, source]) => `<option value="${esc(id)}">${esc(source.label)} (${source.suffered})</option>`)
+    .join(
+      ""
+    )}</select></label><label>${loc`Name for a new fire`} <input name="sourceLabel" value="${esc(loc`Fire`)}" maxlength="100" required /></label>`;
+
 export async function exposeToFire(actor, options = {}) {
   if (!owned(actor)) return null;
   let input = options;
@@ -373,33 +602,54 @@ export async function exposeToFire(actor, options = {}) {
       window: { title: loc`Fire` },
       rejectClose: false,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`The fire's current damage`} <input type="number" name="damage" min="1" step="1" required /></label><label>${loc`Temperature (sets the armor-piercing value)`} <select name="band">${FIRE_AP.map(band => `<option value="${band.id}"${band.id === "t1500" ? " selected" : ""}>${Number.isFinite(band.upTo) ? loc`up to ${band.upTo}°F — AP ${band.ap}` : loc`hotter — AP ${band.ap}`}</option>`).join("")}</select></label><label>${loc`Damage reduction left after armor-piercing`} <input type="number" name="reduction" value="0" min="0" step="1" /></label><label><input type="checkbox" name="save" checked /> ${loc`Ten or more points in the square: roll a Reflex save or catch fire`}</label></div>`
+      content: `<div class="spycraft2-roll-options">${fireSourceFields(actor)}<label>${loc`The fire's current damage`} <input type="number" name="damage" min="1" step="1" required /></label><label>${loc`Temperature (sets the armor-piercing value)`} <select name="band">${FIRE_AP.map(band => `<option value="${band.id}"${band.id === "t1500" ? " selected" : ""}>${Number.isFinite(band.upTo) ? loc`up to ${band.upTo}°F — AP ${band.ap}` : loc`hotter — AP ${band.ap}`}</option>`).join("")}</select></label><label>${loc`Damage reduction left after armor-piercing`} <input type="number" name="reduction" value="0" min="0" step="1" /></label><label><input type="checkbox" name="save" checked /> ${loc`Ten or more points in the square: roll a Reflex save or catch fire`}</label></div>`
     });
     if (!input) return null;
     input = {
-      damage: Math.trunc(Number(input.damage)),
+      sourceId: input.sourceId,
+      sourceLabel: input.sourceLabel,
+      damage: Number(input.damage),
       ap: FIRE_AP.find(band => band.id === input.band)?.ap ?? 0,
-      reduction: Math.trunc(Number(input.reduction) || 0),
+      reduction: Number(input.reduction),
       save: input.save === true
     };
   }
   if (!Number.isSafeInteger(input.damage) || input.damage < 1)
     return refuse(loc`Enter the fire's damage as a whole number.`);
+  if (![input.ap ?? 0, input.reduction ?? 0].every(value => Number.isSafeInteger(value) && value >= 0))
+    return refuse(loc`Enter whole fire armor-piercing and remaining DR, 0 or more.`);
+  const sourceId = input.sourceId || foundry.utils.randomID();
   const state = hazardState(actor.system),
-    result = await sufferFire(actor, state, input.damage, input.reduction ?? 0, loc`Fire (AP ${input.ap ?? 0})`);
-  if (result.fire) await writeHazards(actor, { ...state, fire: result.fire });
+    result = await sufferFire(
+      actor,
+      state,
+      input.damage,
+      input.reduction ?? 0,
+      loc`Fire (AP ${input.ap ?? 0})`,
+      input.hitContext,
+      sourceId,
+      input.sourceLabel ?? loc`Fire`
+    );
+  if (result.fire || result.hazards.fireSources) await writeHazards(actor, { ...result.hazards, fire: result.fire });
   await post(actor, result.lines);
-  if (input.save === false || input.damage < 10) return true;
+  if (result.negatesEffects || input.save === false || input.damage < 10) return true;
   return actor.rollSave("ref", {
     askContext: true,
-    hazardSave: { kind: "fire", label: loc`Catch fire`, dc: input.damage, damage: input.damage, ap: input.ap ?? 0 }
+    hazardSave: {
+      kind: "fire",
+      label: loc`Catch fire`,
+      dc: input.damage,
+      damage: input.damage,
+      ap: input.ap ?? 0,
+      fireSourceId: sourceId
+    }
   });
 }
 
 /** The start of a burning character's round. */
 export async function burningRound(actor, options = {}) {
   if (!owned(actor)) return null;
-  const state = hazardState(actor.system);
+  let state = hazardState(actor.system);
   if (!state.fire) return refuse(loc`This character is not on fire.`);
   let reduction = options.reduction;
   if (reduction === undefined) {
@@ -409,16 +659,28 @@ export async function burningRound(actor, options = {}) {
       content: `<div class="spycraft2-roll-options"><p>${loc`The fire does ${state.fire.damage} damage (AP ${state.fire.ap}).`}</p><label>${loc`Damage reduction left after armor-piercing`} <input type="number" name="reduction" value="0" min="0" step="1" /></label></div>`
     });
     if (!input) return null;
-    reduction = Math.trunc(Number(input.reduction) || 0);
+    reduction = Number(input.reduction);
   }
+  if (!Number.isSafeInteger(reduction) || reduction < 0) return refuse(loc`Enter whole remaining fire DR, 0 or more.`);
+  state = legacyFireSourcePlan(state, foundry.utils.randomID());
   const plan = burningRoundPlan(state),
-    result = await sufferFire(actor, state, plan.damage, reduction, loc`Burning (AP ${state.fire.ap})`);
-  await writeHazards(actor, { ...state, fire: result.fire });
-  result.lines.push(
-    loc`To do anything but leave the fire, drop prone and roll, make a Will save against DC ${state.fire.damage} (p.337).`
-  );
+    result = await sufferFire(
+      actor,
+      state,
+      plan.damage,
+      reduction,
+      loc`Burning (AP ${state.fire.ap})`,
+      {},
+      state.fire.sourceId,
+      state.fireSources[state.fire.sourceId].label
+    );
+  await writeHazards(actor, { ...result.hazards, fire: result.negatesEffects ? null : result.fire });
+  if (!result.negatesEffects)
+    result.lines.push(
+      loc`To do anything but leave the fire, drop prone and roll, make a Will save against DC ${state.fire.damage} (p.337).`
+    );
   await post(actor, result.lines);
-  return result.fire;
+  return result.negatesEffects ? null : result.fire;
 }
 
 /** Fight the fire on a character: roll on the ground, or take dice off it with water, a blanket or an extinguisher. */
@@ -440,28 +702,39 @@ export async function fightFire(actor, method) {
     next = reduceFire(state, rolled.total);
     line = loc`The fire is fought (${reduction.formula}): −${rolled.total}.`;
   }
-  await writeHazards(actor, next);
-  await post(
-    actor,
-    [line, next.fire ? loc`The fire now does ${next.fire.damage} damage.` : loc`The fire is out.`],
-    [roll]
-  );
-  return next.fire;
+  return withUndo([actor], loc`Fire fought: ${characterName(actor)}`, async () => {
+    await writeHazards(actor, next);
+    await post(
+      actor,
+      [line, next.fire ? loc`The fire now does ${next.fire.damage} damage.` : loc`The fire is out.`],
+      [roll]
+    );
+    return next.fire;
+  });
 }
 
 /** The Will save a burning character needs to act freely, or the Fortitude save against scarring. */
-export async function rollFireSave(actor, kind) {
+export async function rollFireSave(actor, kind, sourceId) {
   if (!owned(actor)) return null;
-  const fire = hazardState(actor.system).fire;
+  const state = hazardState(actor.system),
+    fire = state.fire;
+  if (kind !== "will" && (sourceId || fire?.sourceId)) {
+    try {
+      return await rollFireSourceSave(actor, sourceId || fire.sourceId);
+    } catch (error) {
+      return refuse(error.message);
+    }
+  }
   if (!fire) return null;
-  if (kind === "will")
-    return actor.rollSave("will", {
-      askContext: true,
-      hazardSave: { kind: "burningWill", label: loc`Act while burning`, dc: fire.damage, resolved: true }
-    });
-  return actor.rollSave("fort", {
+  if (kind !== "will") {
+    await writeHazards(actor, legacyFireSourcePlan(state, foundry.utils.randomID()));
+    return refuse(
+      loc`The earlier fire's initial damage is unknown. The GC must review its cumulative total before the scarring save.`
+    );
+  }
+  return actor.rollSave("will", {
     askContext: true,
-    hazardSave: { kind: "scar", label: loc`Scarring`, dc: SCAR_SAVE_DC }
+    hazardSave: { kind: "burningWill", label: loc`Act while burning`, dc: fire.damage, resolved: true }
   });
 }
 
@@ -470,9 +743,11 @@ export async function extinguish(actor) {
   if (!owned(actor)) return null;
   const state = hazardState(actor.system);
   if (!state.fire) return null;
-  await writeHazards(actor, { ...state, fire: null });
-  await post(actor, [loc`The fire is out.`]);
-  return true;
+  return withUndo([actor], loc`Fire put out: ${characterName(actor)}`, async () => {
+    await writeHazards(actor, { ...state, fire: null });
+    await post(actor, [loc`The fire is out.`]);
+    return true;
+  });
 }
 
 /* -------------------------------------------- */
@@ -485,47 +760,95 @@ export async function extinguish(actor) {
  */
 export const hazardSaveResolvers = new Map();
 
-/** Apply what a posted hazard save decides. The save's own result is read when the button is pressed. */
+/** Freeze a posted save before applying its effects; an interrupted application may retry the frozen result. */
 export async function resolveHazardSave(actor, message) {
-  const check = message.flags?.spycraft2,
+  let check = message.flags?.spycraft2,
     save = check?.hazardSave;
-  if (!save || save.resolved || !owned(actor)) return null;
-  const succeeded =
-    typeof check.successConfirmed === "boolean" ? check.successConfirmed : check.effectiveTotal >= save.dc;
-  if (hazardSaveResolvers.has(save.kind))
-    await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);
-  else if (save.kind === "contagion") await resolveContagionSave(actor, message, save, succeeded);
-  else if (save.kind === "fire") {
-    if (succeeded) await post(actor, [loc`The save succeeds: the character does not catch fire.`]);
-    else {
-      await writeHazards(
-        actor,
-        ignitePlan(hazardState(actor.system), { damage: save.damage, ap: save.ap, worldTime: now() })
-      );
-      await post(actor, [
-        loc`The save fails: the character is on fire and takes ${save.damage} fire damage as each round begins.`
-      ]);
+  if (!save || save.resolved || check.superseded || !owned(actor) || check.actorUuid !== actor.uuid) return null;
+  if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+  if (!Number.isFinite(save.dc) || !Number.isFinite(check.effectiveTotal)) return null;
+  if (!check.resolved) {
+    if (typeof check.successConfirmed !== "boolean") {
+      const confirmed = await actor.confirmCheckOutcome(message, {
+        succeeded: check.effectiveTotal >= save.dc,
+        difficultyClass: save.dc
+      });
+      if (!confirmed) return null;
     }
-  } else if (save.kind === "coverFire") {
-    const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
-    await post(actor, [
-      !outcome.failed
-        ? loc`Cover Fire: the save succeeds; no penalty.`
-        : outcome.finalAttack
-          ? loc`Cover Fire: the save fails by 5 or more. –4 to attack and skill checks for a round, and ${esc(save.attackerName ?? loc`the attacker`)} may spend an action die on a final attack.`
-          : loc`Cover Fire: the save fails. –4 to attack and skill checks for a round.`
-    ]);
-  } else if (save.kind === "scar") {
-    const state = hazardState(actor.system);
-    if (state.fire) await writeHazards(actor, scarChecked(state));
-    if (succeeded) await post(actor, [loc`The save succeeds: no scarring.`]);
-    else {
-      const result = await sufferAttributeLoss(actor, { ability: "cha", permanent: "all" }, 1, loc`Fire scarring`);
-      await post(actor, [loc`The save fails: scarring.`, ...result.lines]);
-    }
+    if (!(await actor.finishCheck(message))) return null;
+    check = message.flags?.spycraft2;
+    save = check?.hazardSave;
+    if (!check?.resolved || check.superseded || !save || save.resolved) return null;
   }
-  await markCard(message, "hazardSave.resolved");
-  return succeeded;
+  let succeeded =
+    typeof check.successConfirmed === "boolean" ? check.successConfirmed : check.effectiveTotal >= save.dc;
+  const lease = await beginHazardResolution(actor, message);
+  if (lease.alreadyComplete) return finishHazardResolution(actor, message, lease);
+  check = message.flags.spycraft2;
+  save = check.hazardSave;
+  succeeded = check.successConfirmed;
+  // Undo restores effects while the original outcome stays consumed; retry never rolls secondary dice anew.
+  return withUndo(
+    [actor],
+    loc`${save.label || loc`Save result`}: ${characterName(actor)}`,
+    async () => {
+      if (hazardSaveResolvers.has(save.kind))
+        await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);
+      else if (save.kind === "contagion") await resolveContagionSave(actor, message, save, succeeded);
+      else if (save.kind === "fire") {
+        if (succeeded) await post(actor, [loc`The save succeeds: the character does not catch fire.`]);
+        else {
+          if (save.fireSourceId) readFireSource(hazardState(actor.system), save.fireSourceId);
+          await writeHazards(
+            actor,
+            ignitePlan(hazardState(actor.system), {
+              damage: save.damage,
+              ap: save.ap,
+              worldTime: now(),
+              sourceId: save.fireSourceId
+            })
+          );
+          await post(actor, [
+            loc`The save fails: the character is on fire and takes ${save.damage} fire damage as each round begins.`
+          ]);
+        }
+      } else if (save.kind === "coverFire") {
+        const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
+        if (
+          outcome.failed &&
+          ![...(actor.effects ?? [])].some(effect => effect.flags?.spycraft2?.coverFire === message.uuid)
+        ) {
+          await actor.createEmbeddedDocuments("ActiveEffect", [
+            {
+              name: loc`Cover Fire: −4 attack and skill checks`,
+              img: "icons/svg/downgrade.svg",
+              statuses: [],
+              duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: "turnStart" },
+              flags: { spycraft2: { coverFire: message.uuid, timed: true } }
+            }
+          ]);
+        }
+        await post(actor, [
+          !outcome.failed
+            ? loc`Cover Fire: the save succeeds; no penalty.`
+            : outcome.finalAttack
+              ? loc`Cover Fire: the save fails by 5 or more. –4 to attack and skill checks for a round, and ${esc(save.attackerName ?? loc`the attacker`)} may spend an action die on a final attack.`
+              : loc`Cover Fire: the save fails. –4 to attack and skill checks for a round.`
+        ]);
+      } else if (save.kind === "scar") {
+        const state = hazardState(actor.system);
+        if (save.fireSourceId) await markFireSourceScarring(actor, save);
+        else if (state.fire) await writeHazards(actor, scarChecked(state));
+        if (succeeded) await post(actor, [loc`The save succeeds: no scarring.`]);
+        else {
+          const result = await sufferAttributeLoss(actor, { ability: "cha", permanent: "all" }, 1, loc`Fire scarring`);
+          await post(actor, [loc`The save fails: scarring.`, ...result.lines]);
+        }
+      }
+      return finishHazardResolution(actor, message, lease);
+    },
+    { resultCards: [{ messageId: message.id, actorUuid: actor.uuid }] }
+  );
 }
 
 rollPipeline.register({
@@ -534,6 +857,20 @@ rollPipeline.register({
   order: 9730,
   chatControls({ message, check, actor }) {
     if (!check.hazardSave || check.hazardSave.resolved || check.superseded) return null;
-    return [{ label: loc`Apply this save's result`, run: () => resolveHazardSave(actor, message) }];
+    if (hazardResolution(actor, message)?.state === "started")
+      return game.user?.isGM
+        ? [{ label: loc`Review interrupted hazard`, run: () => reviewHazardResolution(actor, message) }]
+        : null;
+    // Only someone who can update the card applies it: the GC, or the player who rolled it.
+    if (!game.user?.isGM && !message.isOwner) return null;
+    return [
+      {
+        label: loc`Apply this save's result`,
+        run: async () => {
+          const result = await resolveHazardSave(actor, message);
+          return message.flags?.spycraft2?.hazardSave?.resolved ? { cardStatus: loc`Save result applied.` } : result;
+        }
+      }
+    ];
   }
 });

@@ -1,6 +1,8 @@
+import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Checks a character rolls: the shared roll itself, attribute checks, saves and action dice. */
+import { actionDieTerm } from "../../rules/action-die-formula.mjs";
 import { refuse } from "../../error-notices.mjs";
-import { messageModeOption } from "../../rolls/message-mode.mjs";
+import { messageModeOption, npcRollMode } from "../../rolls/message-mode.mjs";
 import { blackCatRollEffect } from "../../rules/black-cat.mjs";
 import { allOrNothingEligible, allOrNothingRanges } from "../../rules/all-or-nothing.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -19,6 +21,8 @@ import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/a
 import { shakenRules } from "../../rules/shaken.mjs";
 import { restraintActionBlock } from "../../rules/restraints.mjs";
 import { evasionPlan, evasionSaveContext } from "../../rules/defense.mjs";
+import { ignoresSuccessfulHalfSave } from "../../rules/campaign-combat.mjs";
+import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { sleepingSourceSnapshot } from "../../rules/sleeping.mjs";
 import {
   attributeCollapsePlan,
@@ -33,9 +37,12 @@ import { unrestrictedBonusPools } from "../../rules/bonus-pools.mjs";
 import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
 import { weaponAttack } from "../../rules/gear.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
+import { skillCapsLifted, takeTenRefusal, triumphResult } from "../../rules/campaign-rules.mjs";
 import { characterReminders } from "../../rules/feat-reminders.mjs";
 import { loc } from "../../i18n.mjs";
+import { breakdownRows, expandRow, saveBreakdown } from "../../rules/bonus-breakdown.mjs";
 import { postedReceipt } from "../../services/message-lookup.mjs";
+import { useReservation } from "../../rules/use-reservations.mjs";
 
 export const ActorRolls = Base =>
   class ActorRolls extends Base {
@@ -46,12 +53,15 @@ export const ActorRolls = Base =>
      * @param {object} opts      { flavor, threat=20, error=1, cap }
      */
     async rollCheck(formula, data, options = {}) {
+      if (useReservation(this, "allOrNothing")) options = { ...options, allOrNothingCommitted: true };
+      if (useReservation(this, "cunningPlan")) options = { ...options, cunningPlanCommitted: true };
       let {
+        rollMode,
         flavor = "",
         threat = 20,
         error = 1,
         cap = null,
-        rollMode,
+        resultCeiling = null,
         actionDiceAllowed = true,
         checkMethod = "roll",
         checkKind = "check",
@@ -80,6 +90,17 @@ export const ActorRolls = Base =>
         opponentResult = null,
         requiredBonusPoolId = null
       } = options;
+      // An NPC the GC marked "GC only" keeps its attacks, damage and saves to the GC unless the roll chose otherwise.
+      rollMode = npcRollMode(this, checkKind, rollMode);
+      // Campaign qualities (pp.406–408): Omni-Competent lifts skill result caps; Tense forbids taking 10.
+      // An NPC skill roll from the GC tools is marked with npcSkill rather than its own check kind.
+      if (["skill", "knowledge"].includes(checkKind) || options.npcSkill) {
+        if (skillCapsLifted()) cap = null;
+      }
+      // Tense forbids taking 10 on any check, saves too (Evasion III's take 10 on Reflex saves).
+      const refusal = takeTenRefusal(checkMethod);
+      if (refusal) throw new Error(refusal);
+      const triumphAt = triumphResult();
       const attributeDamage = attributeDamageEvidence(this.system, checkKind);
       if (Object.hasOwn(options, "attributeDamage"))
         validateAttributeDamageProof(this.system, options.attributeDamage, { checkKind });
@@ -115,7 +136,7 @@ export const ActorRolls = Base =>
         checkKind === "skill" &&
         skillKey === "search" &&
         checkMethod === "roll" &&
-        (this.system.classLevels?.fieldAnalyst ?? 0) >= 8
+        (classFeatureLevels(this.system)?.fieldAnalyst ?? 0) >= 8
       ) {
         if (rollMode === "blindroll" && !game.user?.isGM)
           throw new Error(loc`The GC resolves Eye for Detail for a secret or passive Search check.`);
@@ -305,7 +326,8 @@ export const ActorRolls = Base =>
         await endCombatStance(this, this.system.combatStance?.id);
       let roll = await new Roll(twenty ? rollFormula.replace(/^1d20\b/, "20") : rollFormula, data).evaluate();
       let alternatives = null,
-        chosenIndex = 0;
+        chosenIndex = 0,
+        alternativeRolls = [];
       if (chooseTwice) {
         const second = await new Roll(rollFormula, data).evaluate(),
           rolls = [roll, second];
@@ -317,6 +339,7 @@ export const ActorRolls = Base =>
         });
         chosenIndex = Number(selection?.chosen) === 1 ? 1 : 0;
         roll = rolls[chosenIndex];
+        alternativeRolls = rolls.filter(r => r !== roll);
       }
       for (const payment of [options.preRollFunding, options.rerollFunding])
         if (
@@ -331,7 +354,7 @@ export const ActorRolls = Base =>
       const normalThreat = threat;
       if (twenty) threat = 20;
       const rawTotal = roll.total + minimumAdjustment + (oldSchool?.bonus ?? 0),
-        resolved = resolveSkillResult(rawTotal, die, { cap, threat });
+        resolved = resolveSkillResult(rawTotal, die, { cap, threat, triumphAt, ceiling: resultCeiling });
       const rollCombat = this.participatingCombat,
         recordedCombat = rollCombat?.started ? this.mentalLeapCombatContext(rollCombat) : null;
       const shaken = shakenRules(this.system);
@@ -354,9 +377,12 @@ export const ActorRolls = Base =>
       });
       const check = {
         ...rollPipeline.flags(rollContext),
+        ...(options.combatPersuasion ? { combatPersuasion: options.combatPersuasion } : {}),
         ...(pipelineModifiers.rows.length ? { pipelineModifiers: pipelineModifiers.rows } : {}),
         // Rows contributors added while the total was planned are already inside the total; they are recorded only.
         ...(options.planModifiers?.length ? { planModifiers: options.planModifiers } : {}),
+        // The labelled parts of the bonus, for the card's breakdown tooltip (module/rolls/chat-breakdown.mjs).
+        ...(Array.isArray(options.breakdown) && options.breakdown.length ? { breakdown: options.breakdown } : {}),
         attributeDamage,
         oldSchool,
         analysisTask: options.analysisTask
@@ -413,6 +439,7 @@ export const ActorRolls = Base =>
         noForcedReroll: twenty,
         normalThreat: options.normalThreat ?? normalThreat,
         rawTotal,
+        triumphAt,
         rolledTotal: roll.total,
         minimumAdjustment,
         practiceMakesPerfect,
@@ -447,6 +474,7 @@ export const ActorRolls = Base =>
         threat,
         error,
         cap,
+        ...(resultCeiling !== null && resultCeiling !== undefined ? { resultCeiling } : {}),
         baseFlavor: flavor,
         boostTotal: 0,
         boostSpent: 0,
@@ -459,22 +487,39 @@ export const ActorRolls = Base =>
         threatConfirmed: false,
         triumphed: false
       };
+      await options.recordRolledResult?.({ check, roll, alternativeRolls });
       try {
         if (check.drivingStance)
           return await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
             content: String(roll.total),
-            rolls: [roll],
+            rolls: [roll, ...alternativeRolls],
             blind: check.drivingStance.visibility.blind,
             whisper: check.drivingStance.visibility.whisper,
             flavor: checkFlavor(check),
             flags: { spycraft2: check }
           });
+        if (alternativeRolls.length) {
+          const prepared = await roll.toMessage(
+            {
+              speaker: ChatMessage.getSpeaker({ actor: this }),
+              flavor: checkFlavor(check),
+              flags: { spycraft2: check }
+            },
+            { ...messageModeOption(rollMode), create: false }
+          );
+          return await ChatMessage.create({ ...prepared, rolls: [roll, ...alternativeRolls] });
+        }
         return await roll.toMessage(
           { speaker: ChatMessage.getSpeaker({ actor: this }), flavor: checkFlavor(check), flags: { spycraft2: check } },
           messageModeOption(rollMode)
         );
       } catch (error) {
+        const useReceipt = check.limitedUseReceipt?.id;
+        if (useReceipt) {
+          const posted = postedReceipt(this, "limitedUseReceipt", useReceipt);
+          if (posted) return posted;
+        }
         if (check.analysisTask?.pressureRollId) {
           const posted = [...(game.messages ?? [])].find(
             m =>
@@ -501,8 +546,20 @@ export const ActorRolls = Base =>
           purelyMentalConfirmed: options.purelyMentalConfirmed
         });
       if (blocked) return refuse(blocked);
+      // A click asks for the GC's modifier first; a Shift-click rolls at once (style guide 7.4).
+      let situational = Math.trunc(Number(options.situationalModifier)) || 0;
+      if (options.askContext) {
+        const input = await systemDialog.input({
+          window: { title: game.i18n.localize(CONFIG.SPYCRAFT.abilities[key]) },
+          rejectClose: false,
+          ok: { label: loc`Roll the check` },
+          content: `<div class="spycraft2-roll-options"><label>${loc`Modifier the GC set for this check (0 for none)`} <input type="number" name="situationalModifier" step="1" value="0" autofocus /></label></div>`
+        });
+        if (!input) return null;
+        situational = Math.trunc(Number(input.situationalModifier)) || 0;
+      }
       const conditionAbilityAdjustment = conditionAbilityPenalty(this.system, key),
-        mod = (this.system.abilities[key]?.mod ?? 0) + conditionAbilityAdjustment;
+        mod = (this.system.abilities[key]?.mod ?? 0) + conditionAbilityAdjustment + situational;
       return this.rollCheck(
         "1d20 + @mod",
         { mod },
@@ -512,6 +569,11 @@ export const ActorRolls = Base =>
           checkKind: "ability",
           ability: key,
           conditionAbilityAdjustment,
+          breakdown: breakdownRows([
+            { label: key.toUpperCase(), value: this.system.abilities[key]?.mod, keep: true },
+            { label: loc`Drunk`, value: conditionAbilityAdjustment },
+            { label: loc`GC's modifier`, value: situational }
+          ]),
           ...(Object.hasOwn(options, "oldSchool") ? { oldSchool: options.oldSchool } : {})
         }
       );
@@ -528,26 +590,31 @@ export const ActorRolls = Base =>
           options.takedown && manualStandingContent
             ? `<p>${loc`This recorded Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
             : manualStandingContent;
+      // A click opens the save's dialog, which always has the GC's modifier and whatever this save can choose;
+      // a Shift-click rolls at once (style guide 7.4).
+      // A step that rolls the save for the player (a hazard, a damage event) asks only when the save has a choice.
       if (
-        input.askContext &&
-        (key === "ref" ||
-          feats.has("Swamp Training") ||
-          feats.has("Firefighter Training") ||
-          feats.has("Disease Basics") ||
-          feats.has("Poison Basics") ||
-          this.system.mentalLeapState?.fatigueSaveBonus ||
-          this.system.conditionContext?.baffled === true ||
-          !!stillStandingContent ||
-          characterReminders(this, { kind: "save", saveKey: key }).length > 0)
+        input.askModifier ||
+        (input.askContext &&
+          (key === "ref" ||
+            feats.has("Swamp Training") ||
+            feats.has("Firefighter Training") ||
+            feats.has("Disease Basics") ||
+            feats.has("Poison Basics") ||
+            this.system.mentalLeapState?.fatigueSaveBonus ||
+            this.system.conditionContext?.baffled === true ||
+            !!stillStandingContent ||
+            characterReminders(this, { kind: "save", saveKey: key }).length > 0))
       ) {
         input = await systemDialog.input({
           window: { title: game.i18n.localize(CONFIG.SPYCRAFT.saves[key].label) },
           rejectClose: false,
-          content: rollPipeline.dialog({ dialog: "save", actor: this, feats, key, stillStandingContent })
+          content: rollPipeline.dialog({ dialog: "save", actor: this, feats, key, stillStandingContent, options })
         });
         if (!input) return null;
       }
       input = rollPipeline.read({ dialog: "save", actor: this, key }, input);
+      if (options.reflexReducesDamage === true) input = { ...input, reflexReducesDamage: true };
       if (options.takedown) input = { ...input, resistingTakedown: true, takedownAttackConfirmed: true };
       // Each rule's part of the save (cover, Stone Cold, bracing, terrain, …) is a term it registers itself.
       const terms = planTerms("save", { actor: this, system: this.system, saveKey: key, input, options });
@@ -566,11 +633,21 @@ export const ActorRolls = Base =>
               reflexReducesDamage: input.reflexReducesDamage === true
             })
           : null;
-      const { total, planModifiers } = planTotal(
+      const saveBonusLabel = loc`Save bonus`,
+        situational = Math.trunc(Number(input.situationalModifier)) || 0;
+      const { total, planModifiers, modifiers } = planTotal(
         "save",
         { actor: this, system: this.system, saveKey: key, input },
-        terms.merge("rows", [[10, [loc`Save bonus`, this.system.saves?.[key]?.total ?? 0]]])
+        terms.merge("rows", [
+          [10, [saveBonusLabel, this.system.saves?.[key]?.total ?? 0]],
+          ...(situational ? [[900, [loc`GC's modifier`, situational]]] : [])
+        ])
       );
+      // The card's tooltip lists the save's own parts in place of the one "Save bonus" row.
+      const savePartRows = saveBreakdown(this.system, key, CONFIG.SPYCRAFT.saves[key].ability);
+      const breakdown = modifiers.some(row => row.label === saveBonusLabel)
+        ? expandRow(modifiers, saveBonusLabel, savePartRows)
+        : [...savePartRows, ...modifiers];
       const guards = terms.list.filter(term => typeof term.facts === "function"),
         planned = guards.map(term => term.facts());
       return this.rollCheck(
@@ -578,6 +655,7 @@ export const ActorRolls = Base =>
         { total },
         {
           planModifiers,
+          breakdown,
           featReminders: input.featReminders,
           flavor: terms
             .merge("flavor", [
@@ -596,6 +674,10 @@ export const ActorRolls = Base =>
           ...Object.assign({}, ...terms.all("options")),
           checkMethod,
           evasionContext,
+          campaignSaveContext: {
+            version: 1,
+            ignoreSuccessfulHalfSave: ignoresSuccessfulHalfSave(this, currentCampaignRules().effects)
+          },
           validateSaveContext: terms.list.some(term => term.guarded)
             ? () => {
                 if (guards.some((term, index) => term.facts() !== planned[index]))
@@ -633,7 +715,7 @@ export const ActorRolls = Base =>
         async payment => {
           const ad = payment.system.actionDice,
             roll = await new Roll(
-              `1d${ad.die}x>=${ad.explodeAt ?? ad.die}${ad.bonus ? ` + ${ad.bonus}` : ""}`
+              `${actionDieTerm(ad.die, ad.explodeAt, ad)}${ad.bonus ? ` + ${ad.bonus}` : ""}`
             ).evaluate();
           if (JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken)
             throw new Error(loc`The Shaken condition changed while rolling this action die.`);
@@ -736,7 +818,12 @@ export const ActorRolls = Base =>
     weaponAttack(item, options = {}) {
       return weaponAttack(
         this.system,
-        { ...item.system, id: item.id ?? item._id, name: item.name },
+        {
+          ...item.system,
+          favoredGearUnavailableReason: item.system.favoredGearUnavailableReason,
+          id: item.id ?? item._id,
+          name: item.name
+        },
         CONFIG.SPYCRAFT,
         this.type,
         this.weaponContext(item, options)

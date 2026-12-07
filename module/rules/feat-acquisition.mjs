@@ -1,4 +1,7 @@
+import { campaignRules } from "./campaign-rules.mjs";
 import { loc } from "../i18n.mjs";
+import { featAcquisitionLevel } from "./career-zero.mjs";
+import { campaignFeatReplacementAllowed } from "./campaign-creation.mjs";
 /** Explicit class bonus-feat sources, including Scientist Intense Study (p.42). */
 export function classFeatSources(items, progression) {
   const sources = [];
@@ -33,24 +36,24 @@ export function classFeatSources(items, progression) {
   return sources;
 }
 
-export function featAcquisition(feat, sources, items, { preview = false } = {}) {
+export function featAcquisition(feat, sources, items, { preview = false, campaignEffects = campaignRules() } = {}) {
   const key = feat.system.acquisitionSource;
   if (!key || feat.system.granted) return { ok: true, levelAllowance: 0 };
   const source = sources.find(s => s.id === key),
-    career = feat.system.acquiredAtLevel || 1;
-  if (!source)
-    return { ok: false, levelAllowance: 0, reason: loc`The selected class bonus-feat source is unavailable.` };
-  if (source.tree !== "any" && source.tree !== feat.system.tree)
+    career = featAcquisitionLevel(feat.system);
+  if (!source) return { ok: false, levelAllowance: 0, reason: loc`The selected bonus-feat source is unavailable.` };
+  const replaced = campaignFeatReplacementAllowed(source.tree, feat.system.tree, campaignEffects);
+  if (source.tree !== "any" && source.tree !== feat.system.tree && !replaced)
     return {
       ok: false,
       levelAllowance: 0,
-      reason: loc`The feat tree does not match its selected class bonus-feat source.`
+      reason: loc`The feat tree does not match its selected bonus-feat source.`
     };
   if (career < source.career)
     return {
       ok: false,
       levelAllowance: 0,
-      reason: loc`The selected class bonus feat had not been earned at acquisition.`
+      reason: loc`The selected bonus feat had not been earned at acquisition.`
     };
   const claimed = items.filter(i => i.type === "feat" && !i.system.granted && i.system.acquisitionSource === key);
   const winner = preview ? claimed.find(i => i.id !== feat.id) : claimed[0];
@@ -58,9 +61,10 @@ export function featAcquisition(feat, sources, items, { preview = false } = {}) 
     return {
       ok: false,
       levelAllowance: 0,
-      reason: loc`This class bonus-feat source is already assigned to another feat.`
+      reason: loc`This bonus-feat source is already assigned to another feat.`
     };
-  return { ok: true, source, levelAllowance: source.levelAllowance, effectiveLevel: career + source.levelAllowance };
+  const levelAllowance = source.levelAllowance;
+  return { ok: true, source, levelAllowance, effectiveLevel: career + levelAllowance };
 }
 
 const canonical = value =>
@@ -87,7 +91,8 @@ export function featAcquisitionSignature(system) {
     canonical({
       prerequisites: system.prerequisites ?? null,
       tree: system.tree,
-      source: system.acquisitionSource ?? ""
+      source: system.acquisitionSource ?? "",
+      ...(system.acquiredAtCareerZero === true ? { acquiredAtCareerZero: true } : {})
     })
   );
 }
@@ -101,7 +106,10 @@ export function captureFeatAcquisition(actor, system, excludeFeatId = null) {
   });
   return {
     ...result,
-    level: system.acquiredAtLevel || actor.system.level,
+    level:
+      system.acquiredAtCareerZero === true
+        ? featAcquisitionLevel(system)
+        : system.acquiredAtLevel || actor.system.level,
     signature: featAcquisitionSignature(system)
   };
 }
@@ -113,16 +121,16 @@ export function pendingFeatAcquisition(
   return {
     ok: false,
     unmet: [reason],
-    level: system.acquiredAtLevel || 1,
+    level: featAcquisitionLevel(system),
     signature: featAcquisitionSignature(system),
     needsReview: true
   };
 }
-export function historicalFeatEligibility(system) {
+export function historicalFeatEligibility(system, { currentLevel = null } = {}) {
   const snapshot = system.acquisitionCheck;
   if (!snapshot) return { ok: true, unknown: true };
   if (
-    snapshot.level !== (system.acquiredAtLevel || 1) ||
+    snapshot.level !== featAcquisitionLevel(system) ||
     !featAcquisitionSignaturesMatch(snapshot.signature, featAcquisitionSignature(system))
   )
     return {
@@ -137,6 +145,8 @@ export function historicalFeatEligibility(system) {
           ? snapshot.unmet.join("; ")
           : loc`Review recorded feat acquisition eligibility.`
     };
+  // A level still being built may meet a prerequisite after the feat was added. Earlier levels stay historical.
+  if (currentLevel !== null && featAcquisitionLevel(system) === currentLevel) return { ok: true, current: true };
   return snapshot.ok
     ? { ok: true }
     : { ok: false, reason: loc`Prerequisites were not met at acquisition: ${(snapshot.unmet ?? []).join("; ")}` };

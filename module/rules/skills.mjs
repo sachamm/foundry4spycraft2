@@ -1,4 +1,9 @@
-import { checkFocus, isHideCheck } from "./check-identity.mjs";
+import { campaignRules } from "./campaign-rules.mjs";
+import { focusName } from "./focus-names.mjs";
+import { classFeatureLevels } from "./class-features.mjs";
+import { checkFocus, sizeStealthCheck } from "./check-identity.mjs";
+import { campaignSkillDCPolicy } from "./campaign-skill-dc.mjs";
+import { cakewalkSkillSelected } from "./cakewalk.mjs";
 import { signatureBonus } from "./favored-gear.mjs";
 import { tripAttackSkillChecks, tripCounterSkillCheck } from "./trip-attack.mjs";
 import "./stalking-stance.mjs";
@@ -15,7 +20,8 @@ import { balanceSurfacePlan } from "./balance.mjs";
 import { hideCircumstancePlan } from "./hide-circumstances.mjs";
 import { detectionObserverPlan } from "./detection-observer.mjs";
 import { hideMovementPlan } from "./hide-movement.mjs";
-import { targetSkillEffectPlan, targetSkillTimingPlan } from "./target-skill-effects.mjs";
+import { targetSkillEffectPlan } from "./target-skill-effects.mjs";
+import { dispositionSkillPlan } from "./disposition-skills.mjs";
 import "./rank-synergy-feats.mjs";
 import { stoneColdSkillPlan } from "./stone-cold.mjs";
 import "./threaten.mjs";
@@ -40,11 +46,24 @@ import { weaponFocusWorkPlan } from "./weapon-work.mjs";
 import { combatExpertiseState } from "./combat-expertise.mjs";
 import { shakenRules } from "./shaken.mjs";
 import { restraintActionBlock, restraintSkillContext } from "./restraints.mjs";
-import { skillBonusCondition, skillConditionEntries, skillConditionCheckPenalty } from "./skill-conditions.mjs";
+import {
+  skillBonusCondition,
+  skillConditionEntries,
+  skillConditionCheckPenalty,
+  skillConditionCheckPenaltyEntries
+} from "./skill-conditions.mjs";
+import {
+  skillPenaltyValue,
+  skillPenaltyEntries,
+  intrinsicSkillPenaltyDelta,
+  skillPenaltyNotes
+} from "./skill-penalties.mjs";
 import { possessedActionDice } from "./bonus-pools.mjs";
 import { attributeActionBlock, conditionAbilityPenalty, conditionRollPenalties } from "./attributes.mjs";
 import { underwaterCheckPlan } from "./environment.mjs";
 import { qualitySkillChecks } from "./quality-checks.mjs";
+import { campaignSkillChecks, moraleSkillPenalty, isMoralePenalty } from "./campaign-skills.mjs";
+import { shakenSkillPenalty } from "./shaken.mjs";
 import { medicalSkillPlan } from "./medical.mjs";
 import { littleDetailsSkillPlan } from "./little-details.mjs";
 import { skillTagPlan } from "./skill-tags.mjs";
@@ -54,7 +73,8 @@ import { terrainSkillPlan, localHeroOppositionPlan } from "./terrain.mjs";
 import { trackingSkillPlan, trackingFeatEvidence } from "./tracking.mjs";
 import { ambushCheckPlan } from "./ambush.mjs";
 import { fogSmokePlan, ambientLightPlan, sensorySkillEffects, sensorySkillConditionPlan } from "./senses.mjs";
-import { falseStartRestart, skillTimingPlan } from "./timing.mjs";
+import { falseStartRestart, skillTimingPlan, requiredSkillSeconds } from "./timing.mjs";
+import "./directed-skill-terms.mjs";
 import {
   classCheckEffects,
   tenSecondSolutionEligible,
@@ -72,6 +92,11 @@ import { planTerms, planTotal } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 /** Rules common to the 100 named checks (pp.87–169). Context tags remain explicit. */
 export function resolveSkillCheck(system, key, check, input = {}) {
+  if (system.campaignEffects === undefined) {
+    const descriptors = Object.getOwnPropertyDescriptors(system);
+    descriptors.campaignEffects = { value: campaignRules(), enumerable: true, writable: true, configurable: true };
+    system = Object.create(Object.getPrototypeOf(system), descriptors);
+  }
   const {
     ability,
     modifier = 0,
@@ -135,6 +160,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     complexTaskNearby = false,
     dramaticConflictNearby = false,
     shiftingDisposition = false,
+    persuadingAction = false,
     seductionConflict = false,
     purelyMentalConfirmed = false,
     blinded = false,
@@ -183,6 +209,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     targetSkillActorName = "",
     targetSkillConfirmed = false,
     targetSkillPurpose = "",
+    dispositionTarget = null,
     stanceDistanceFeet = null,
     hideMovement = false,
     hideDistanceFeet = 0,
@@ -284,6 +311,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     confirmed: targetSkillConfirmed,
     purpose: targetSkillPurpose
   });
+  const disposition = dispositionSkillPlan(system, key, check, dispositionTarget);
   const analysisTask = analysisTaskCheckPlan(system, key, check, {
     analysisTaskId,
     inCombat,
@@ -305,15 +333,16 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     grappleContextConfirmed
   });
   check = restraint.check;
-  // Feat and action parts of the plan come from the rules that own them (module/rules/roll-pipeline.mjs, planTerms).
-  const terms = planTerms("skill", { system, skillKey: key, check, method, input });
   const conditionSystem =
     bound === true ? { ...system, conditionContext: { ...system.conditionContext, bound: true } } : system;
   const originalAbility =
     hideCircumstance.baseAbility ?? (check.attributes.includes(ability) ? ability : check.attributes[0]);
-  const accordingEligible = (system.classLevels?.schemer ?? 0) >= 4;
+  const accordingEligible = (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   const substituted = !!allAccordingToPlan && accordingEligible,
     selected = substituted ? "int" : originalAbility;
+  // Feat and action parts of the plan come from the rules that own them (module/rules/roll-pipeline.mjs, planTerms).
+  // They see the attribute the check actually uses, after any substitution.
+  const terms = planTerms("skill", { system, skillKey: key, check, method, input, ability: selected });
   const originalRow = skill.totals.find(t => t.ability === originalAbility),
     originalTotal =
       originalRow?.normalSkillBonus ?? originalRow?.total - skillConditionCheckPenalty(system, originalAbility);
@@ -371,17 +400,21 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     String(value ?? "")
       .trim()
       .toLowerCase();
-  const applicableFocus = focus || checkFocus(key, check);
+  const applicableFocus = focusName(key, focus || checkFocus(key, check), weaponWorkConfig);
   const owned = system.focusTotals?.[key] ?? system.focuses?.[key] ?? [];
-  const missingFocus = skill.focus && !owned.some(value => norm(value) === norm(applicableFocus));
+  const missingFocus =
+    skill.focus && !owned.some(value => norm(focusName(key, value, weaponWorkConfig)) === norm(applicableFocus));
   const rankAdjustment = missingFocus ? -Math.ceil(skill.ranks / 2) : 0;
   const hasForte =
     !!forte &&
     (system.skillForteTotals ?? system.skillFortes ?? []).some(
-      row => row.skill === key && norm(row.focus) === norm(applicableFocus) && row.forte?.trim()
+      row =>
+        row.skill === key &&
+        norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus) &&
+        row.forte?.trim()
     );
   const conditional = (system.conditionalSkillBonuses ?? []).filter(
-    row => row.skill === key && norm(row.focus) === norm(applicableFocus)
+    row => row.skill === key && norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus)
   );
   const misc = conditional.filter(row => row.kind === "misc");
   const classEffects = classCheckEffects(system, key, check, { gearCategory, usingComputer, installingTrap, surprise });
@@ -462,6 +495,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     method
   });
   const qualityChecks = qualitySkillChecks(system, key, check, { shiftingDisposition, seductionConflict, terrain });
+  const campaignChecks = campaignSkillChecks(system, key, check, { surprise, shiftingDisposition, persuadingAction });
   classEffects.timeChoices.push(...ambush.timeChoices);
   // Bonuses to this named check: the class abilities' own, the check's circumstances, and each registered term's.
   classEffects.bonuses = terms.merge("bonuses", [
@@ -469,6 +503,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [100, pursuit.bonuses],
     [110, appearancePlan.bonuses],
     [150, qualityChecks.bonuses],
+    [155, campaignChecks.bonuses],
+    [156, disposition.bonus ? [{ source: "Disposition", type: "", value: disposition.bonus }] : []],
     [
       160,
       [
@@ -506,7 +542,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   const originallySecret = check.mode === "Secret" || (!!secret && check.mode.includes("Secret"));
   const crossCheckAvailable =
     ambush.crossCheckGranted || check.tags.includes("Cross-Check") || (!!attention && originallySecret);
-  const forceActive = activeCore || hailMaryActive || (crossCheckActive && crossCheckAvailable);
+  const forceActive =
+    campaignChecks.policy?.active || activeCore || hailMaryActive || (crossCheckActive && crossCheckAvailable);
   const mode = forceActive ? "Active" : check.mode;
   const synergy = skillSynergy(
     system,
@@ -548,6 +585,16 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     (skill.errorReduction ?? 0) +
     conditional.filter(row => row.kind === "errorReduction").reduce((n, row) => n + row.value, 0) +
     terms.sum("errorReduction");
+  const campaign = system.campaignEffects ?? {};
+  const attributeScores = ["str", "dex", "con", "int", "wis", "cha"].map(k => system.abilities?.[k]?.value);
+  const lowestAttribute =
+    attributeScores.every(Number.isFinite) && system.abilities?.[selected]?.value === Math.min(...attributeScores);
+  const campaignErrorIncrease =
+    (lowestAttribute ? (campaign.lowestAttributeSkillError ?? 0) : 0) +
+    (key === "medicine" ? Math.max(0, campaign.medicineError ?? 0) : 0);
+  const cakewalk = cakewalkSkillSelected(system, key);
+  const campaignErrorReduction =
+    (key === "medicine" ? Math.max(0, -(campaign.medicineError ?? 0)) : 0) + (cakewalk ? 2 : 0);
   const errorFloor = Math.max(
     skill.errorFloor ?? 0,
     ...conditional.filter(row => row.kind === "errorFloor").map(row => row.value)
@@ -555,11 +602,13 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   const originalError = Math.max(
     contactFeat.minimumError ?? 0,
     check.error +
+      campaignErrorIncrease +
       tumblePath.errorIncrease +
       balance.errorIncrease +
       detectionObserver.errorIncrease +
       hideMovementPlanResult.errorIncrease +
       targetSkillEffect.errorIncrease +
+      disposition.errorIncrease +
       (analysisTask.context?.pressureErrorIncrease ?? 0) +
       (contactFeat.errorIncrease ?? 0) +
       appearancePlan.errorIncrease +
@@ -567,8 +616,10 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       ambush.errorIncrease +
       tracking.errorIncrease +
       medical.errorIncrease +
+      terms.sum("errorIncrease") +
       Math.max(0, Math.trunc(Number(vehicleErrorIncrease) || 0)) +
-      ((skill.ranks === 0 && !hailMaryUntrained) || missingFocus ? 2 : 0)
+      // A check without the needed focus is made untrained (p.98), so the 1-die Hail Mary lifts its +2 as well.
+      ((skill.ranks === 0 || missingFocus) && !hailMaryUntrained ? 2 : 0)
   );
   const zeroReduction =
     classEffects.errorReductionZero +
@@ -578,7 +629,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   const skillFeats = (system.skillFeatRules ?? []).filter(rule => appliesToSkill(rule, key, applicableFocus));
   const hasFeat = name => skillFeats.some(rule => rule.name === name);
   const cap =
-    hotDice || hailMaryUncap
+    hotDice || hailMaryUncap || campaignChecks.policy?.uncapped
       ? null
       : Math.max(
           0,
@@ -612,6 +663,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         : ""
     ],
     [150, targetSkillEffect.blockedReason],
+    [151, disposition.blockedReason],
     [
       200,
       analysisTask.context?.stage && method !== "roll"
@@ -656,7 +708,13 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     free:
       /free action/i.test(check.time ?? "") ||
       (mode.includes("Passive") && method === "roll" && cunningPlan && !tenSecondSolution),
-    escape: restraint.escape && originalAbility === "str"
+    escape: restraint.escape && originalAbility === "str",
+    grapple:
+      key === "athletics" &&
+      check.id === "grapple" &&
+      originalAbility === "str" &&
+      input.grappleParticipantConfirmed === true &&
+      method === "roll"
   });
   if (restraintBlock) blockedReasons.push(restraintBlock);
   const incapacity = attributeActionBlock(system, {
@@ -688,7 +746,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   if (crossCheckActive && !crossCheckAvailable) blockedReasons.push(loc`This check does not have the Cross-Check tag.`);
   if (hailMaryActive && !originallySecret && !check.mode.includes("Passive"))
     blockedReasons.push(loc`This Hail Mary option applies only to passive or secret checks.`);
-  if (hailMaryUntrained && skill.ranks > 0)
+  if (hailMaryUntrained && skill.ranks > 0 && !missingFocus)
     blockedReasons.push(loc`This Hail Mary option applies only to untrained checks.`);
   if (synergy.reason) blockedReasons.push(synergy.reason);
   if (cap !== null && cap < 5)
@@ -706,14 +764,30 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   try {
     timing = skillTimingPlan({
       method,
+      take10Base: campaign.take10Base ?? 2,
       take10Normal:
+        cakewalk ||
         tracking.take10Normal ||
         hasForte ||
         skill.take10TimeMultiplier === 1 ||
-        ((system.classLevels?.schemer ?? 0) >= 10 && selected === "int"),
+        ((classFeatureLevels(system)?.schemer ?? 0) >= 10 && selected === "int"),
       falseStart: hasFeat("False Start"),
       professional,
       classEffect: classEffects,
+      timeEffects: [
+        ...terms.all("timeEffects"),
+        ...(targetSkillEffect.timeMultiplier === 3 ? [{ id: "faceless", name: "Faceless", multiplier: 3 }] : []),
+        ...(disposition.priority !== 1
+          ? [
+              {
+                id: "disposition",
+                name: loc`Target disposition`,
+                multiplier: disposition.priority,
+                rounding: disposition.priority < 1 ? "up" : null
+              }
+            ]
+          : [])
+      ],
       time: listedTime,
       reduction: restraint.timeLocked ? "none" : wheel.selected ? "oneHandManeuver" : timingReduction,
       minimumRequired: tenSecondSolution ? 6 : 0,
@@ -721,14 +795,10 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     });
   } catch (error) {
     blockedReasons.push(error.message);
-    timing = skillTimingPlan({ method, time: listedTime });
+    timing = skillTimingPlan({ method, time: listedTime, take10Base: campaign.take10Base ?? 2 });
   }
-  timing = targetSkillTimingPlan(timing, targetSkillEffect);
-  if (timing.blockedReason) blockedReasons.push(timing.blockedReason);
   const { timeMultiplier, minimumTimeSeconds, minimumTime } = timing;
-  const requiredPreparationSeconds = ambush.applicable
-    ? Math.round(Math.max(ambush.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6
-    : null;
+  const requiredPreparationSeconds = ambush.applicable ? requiredSkillSeconds(ambush.baseSeconds, timing) : null;
   let error = Math.max(
     0,
     Math.max(
@@ -736,6 +806,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       originalError + timing.errorIncrease - reduction
     ) - zeroReduction
   );
+  if (campaignErrorReduction) error = Math.max(Math.min(error, 1), error - campaignErrorReduction);
   const actionDiceCost = (hailMaryUntrained ? 1 : 0) + (hailMaryUncap ? 3 : 0) + (hailMaryActive ? 4 : 0);
   let cunning = null;
   if (cunningPlan)
@@ -748,6 +819,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   if (taking && actionDiceCost)
     blockedReasons.push(loc`Choose a rolled check when spending action dice for Hail Mary.`);
   if (taking) {
+    if (method === "take10" && campaign.forbidTake10 === true)
+      blockedReasons.push(loc`Tense campaign quality: taking 10 on skill checks is unavailable (p.408).`);
     if (!safeToTake)
       blockedReasons.push(loc`Taking 10/20 requires being neither distracted nor endangered (pp.97–98).`);
     if (/with permission/i.test(check.time) && gcTakingPermissionConfirmed !== true)
@@ -773,31 +846,53 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   }
   // pp.87,92,101: distinguish the substituted skill bonus from modifiers on this named check.
   const baseSkillEntries = skillConditionEntries(system, skill.bonusEntries ?? []),
-    skillBonusEntries = [...baseSkillEntries, ...misc],
-    checkBonusEntries = [...classEffects.bonuses, ...synergyValues];
-  const normalSkillBonus = total + rankAdjustment + stacked(skillBonusEntries) - stacked(baseSkillEntries),
+    allSkillEntries = skillPenaltyEntries(system, [...baseSkillEntries, ...misc]),
+    allCheckEntries = skillPenaltyEntries(system, [...classEffects.bonuses, ...synergyValues]),
+    skillBonusEntries = allSkillEntries.filter(e => !isMoralePenalty(e)),
+    checkBonusEntries = allCheckEntries.filter(e => !isMoralePenalty(e)),
+    shakenPenalty = skillPenaltyValue(system, shakenSkillPenalty(conditionSystem, selected)),
+    moralePenalty = moraleSkillPenalty([...allSkillEntries, ...allCheckEntries], shakenPenalty);
+  const ownNormalSkillBonus =
+      total +
+      rankAdjustment +
+      stacked(skillBonusEntries) -
+      stacked(baseSkillEntries) +
+      intrinsicSkillPenaltyDelta(
+        system,
+        selected,
+        system.skills?.[key]?.misc ?? 0,
+        ["cultures", "impress", "networking", "profession"].includes(key) ? (system.lifestyleAppearance ?? 0) : 0
+      ),
+    normalSkillBonus =
+      terms.plans.directedBenefit?.kind === "replacement" && terms.plans.directedBenefit.useTutorBonus
+        ? terms.plans.directedBenefit.value
+        : ownNormalSkillBonus,
     skillBonus = skillBonusCondition(system, normalSkillBonus).total;
   const nonSynergy = checkBonusEntries.filter(e => e.type !== "synergy"),
     skillExtra = stacked([...skillBonusEntries, ...nonSynergy]) - stacked(skillBonusEntries),
     synergyExtra =
       stacked([...skillBonusEntries, ...checkBonusEntries]) - stacked([...skillBonusEntries, ...nonSynergy]),
     condition = skillBonusCondition(system, normalSkillBonus + skillExtra);
+  const checkPenaltyRows = [
+    ...skillConditionCheckPenaltyEntries(conditionSystem, selected).filter(row => row.key !== "shaken"),
+    { label: loc`Target disposition`, value: disposition.penalty },
+    { label: loc`Size (Hide)`, value: sizeStealthCheck(key, check) ? (system.sizeHideModifier ?? 0) : 0 },
+    { label: loc`Forte`, value: hasForte ? 1 : 0 },
+    { label: loc`Armor/load`, value: armor },
+    { label: loc`Vision`, value: vision },
+    { label: loc`Situational modifier`, value: Number(modifier) || 0 },
+    { label: loc`Hands`, value: skillTags.handPenalty },
+    { label: loc`Light`, value: light.skillModifier },
+    { label: loc`Fog/smoke`, value: fogSmoke.skillModifier },
+    { label: loc`Underwater`, value: underwaterContext.penalty },
+    { label: loc`Sensory conditions`, value: sensoryConditions.skillModifier },
+    { label: loc`Restraint Size`, value: restraint.sizeBonus },
+    { label: loc`Hide movement`, value: hideMovementPlanResult.penalty },
+    { label: loc`Observer distance`, value: detectionObserver.penalty },
+    ...terms.all("adjustment").map(value => ({ label: loc`Named check adjustment`, value }))
+  ];
   const checkAdjustment =
-    skillConditionCheckPenalty(conditionSystem, selected) +
-    (isHideCheck(key, check) ? (system.sizeHideModifier ?? 0) : 0) +
-    (hasForte ? 1 : 0) +
-    armor +
-    vision +
-    (Number(modifier) || 0) +
-    skillTags.handPenalty +
-    light.skillModifier +
-    fogSmoke.skillModifier +
-    underwaterContext.penalty +
-    sensoryConditions.skillModifier +
-    restraint.sizeBonus +
-    hideMovementPlanResult.penalty +
-    detectionObserver.penalty +
-    terms.sum("adjustment");
+    moralePenalty + skillPenaltyEntries(system, checkPenaltyRows).reduce((n, row) => n + row.value, 0);
   const terrainFeat =
     terrainPlan.homeTurf ||
     terrainPlan.bonuses.length ||
@@ -868,6 +963,18 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     : null;
   // The note text is a run of segments: the check's own, and one from each registered term, in a fixed order.
   const noteSegments = terms.merge("segment", [
+    [
+      5,
+      campaignErrorIncrease || campaignErrorReduction
+        ? loc`Campaign error range: +${campaignErrorIncrease}, reduction ${campaignErrorReduction}. `
+        : ""
+    ],
+    [
+      6,
+      method === "take10" && campaign.take10Base
+        ? loc`Campaign take-10 base time: ${campaign.take10Base}×, before any applicable time benefit. `
+        : ""
+    ],
     [10, vehicleControl?.note ? `${vehicleControl.note} ` : ""],
     [80, `${tumblePath.notes.join(" ")} `],
     [110, `${fallDistance.notes.join(" ")} `],
@@ -886,7 +993,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [
       280,
       contactFeat.evidence
-        ? loc`Contact ${contactFeat.evidence.contact.name}: DC ${contactFeat.evidence.dc}, summon ${contactTimeLabel(Math.round(Math.max(contactFeat.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6)}; after success, response ${contactFeat.evidence.response.formula} hours ×${contactFeat.evidence.response.missionMultiplier} (Table 2.35, p.144; response/outcomes resolved separately). `
+        ? loc`Contact ${contactFeat.evidence.contact.name}: DC ${contactFeat.evidence.dc}, summon ${contactTimeLabel(requiredSkillSeconds(contactFeat.baseSeconds, timing))}; after success, response ${contactFeat.evidence.response.formula} hours ×${contactFeat.evidence.response.missionMultiplier} (Table 2.35, p.144; response/outcomes resolved separately). `
         : ""
     ],
     [
@@ -938,6 +1045,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [450, `${hardCorePlan.notes.join(" ")} `],
     [460, `${underwaterContext.notes.join(" ")} `],
     [470, `${qualityChecks.notes.join(" ")} `],
+    [471, `${campaignChecks.notes.join(" ")} `],
+    [472, `${disposition.notes.join(" ")} `],
     [480, `${medical.notes.join(" ")} `],
     [490, `${details.notes.join(" ")} `],
     [500, `${skillTags.notes.join(" ")} `],
@@ -965,7 +1074,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [630, substituted ? loc`All According to Plan: Intelligence replaces the check’s key attribute (p.79). ` : ""],
     [
       640,
-      (system.classLevels?.schemer ?? 0) >= 10 && selected === "int" && method === "take10"
+      (classFeatureLevels(system)?.schemer ?? 0) >= 10 && selected === "int" && method === "take10"
         ? loc`Hyperconscious: take 10 without doubling time. `
         : ""
     ],
@@ -977,16 +1086,28 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [
       670,
       charmerPlan.evidence
-        ? loc`Required Influence time: ${Math.round(Math.max(charmerPlan.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6} seconds. `
+        ? loc`Required Influence time: ${requiredSkillSeconds(charmerPlan.baseSeconds, timing)} seconds. `
         : ""
     ],
     [
       680,
       hardCorePlan.evidence
-        ? loc`Required Influence time: ${Math.round(Math.max(hardCorePlan.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6} seconds. `
+        ? loc`Required Influence time: ${requiredSkillSeconds(hardCorePlan.baseSeconds, timing)} seconds. `
         : ""
     ],
     [690, armor ? loc`Armor/load check penalty ${armor}. ` : ""],
+    [
+      695,
+      skillPenaltyNotes(system, [
+        ...checkPenaltyRows,
+        ...baseSkillEntries.map(row => ({ label: row.source ?? row.type ?? loc`Skill modifier`, value: row.value })),
+        ...misc.map(row => ({ label: row.source ?? loc`Conditional skill modifier`, value: row.value })),
+        ...classEffects.bonuses.map(row => ({ label: row.source ?? loc`Class check modifier`, value: row.value })),
+        { label: loc`Attribute modifier`, value: system.abilities?.[selected]?.mod ?? 0 },
+        { label: loc`Skill misc.`, value: system.skills?.[key]?.misc ?? 0 },
+        { label: loc`Shaken`, value: shakenSkillPenalty(conditionSystem, selected) }
+      ])
+    ],
     [700, vision ? loc`Vision ${vision}. ` : ""],
     [710, hasForte ? loc`Forte +1. ` : ""],
     [720, Number(modifier) ? loc`Situational modifier ${Number(modifier) >= 0 ? "+" : ""}${Number(modifier)}. ` : ""],
@@ -1005,7 +1126,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [800, loc`${listedTime}. ${mode}. ${check.tags || loc`No tags`}. Rules p.${check.page}.`],
     [
       840,
-      restraint.escape
+      restraint.escape || restraint.grapple
         ? loc` Opposed Grapple: Size bonus +${restraint.sizeBonus}; ${restraint.timeLocked ? loc`untrained Proficiency: error +2, two full actions, no time reduction.` : loc`proficient: one full action.`}`
         : ""
     ]
@@ -1019,6 +1140,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     detectionObserver: detectionObserver.evidence,
     hideMovement: hideMovementPlanResult.evidence,
     targetSkillEffect: targetSkillEffect.evidence,
+    skillTiming: timing.skillTiming,
+    dispositionSkill: disposition.evidence,
     stoneCold: stoneCold.evidence,
     analysisTask: analysisTask.context,
     trackingFeat: trackingFeatEvidence(system, key, check, {
@@ -1075,8 +1198,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       ? {
           ...contactFeat.evidence,
           errorReduction: contactFeat.errorReduction,
-          requiredSeconds:
-            Math.round(Math.max(contactFeat.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6,
+          requiredSeconds: requiredSkillSeconds(contactFeat.baseSeconds, timing),
           timing: {
             applied: timing.timeReduction === "contactFeat",
             source: timing.timeReduction,
@@ -1091,8 +1213,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
           applied: timing.timeReduction === "charmer",
           reduction: timing.timeReduction,
           timeMultiplier,
-          requiredSeconds:
-            Math.round(Math.max(charmerPlan.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6
+          requiredSeconds: requiredSkillSeconds(charmerPlan.baseSeconds, timing)
         }
       : null,
     appearanceModifiers: appearancePlan.evidence
@@ -1116,17 +1237,18 @@ export function resolveSkillCheck(system, key, check, input = {}) {
           applied: timing.timeReduction === "hardCore",
           reduction: timing.timeReduction,
           timeMultiplier,
-          requiredSeconds:
-            Math.round(Math.max(hardCorePlan.baseSeconds * timeMultiplier, minimumTimeSeconds) * 1e6) / 1e6
+          requiredSeconds: requiredSkillSeconds(hardCorePlan.baseSeconds, timing)
         }
       : null,
     weaponFocusWork: weaponFocusWork.applicable ? weaponFocusWork : null,
+    campaignSkillDCPolicy: campaignSkillDCPolicy(campaign),
     gamblingDice,
     mode,
     sleepingCoreReview,
     sensoryConditions,
     underwaterContext,
     qualityChecks,
+    campaignSkillChecks: campaignChecks.evidence,
     medical: medical.applicable ? medical : null,
     littleDetails: details.active ? details : null,
     skillTags,
@@ -1181,14 +1303,21 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     threat: taking
       ? 0
       : conditionalThreat
-        ? Math.max(1, conditionalThreat - ambush.threatIncrease - terms.sum("threatIncrease"))
+        ? Math.max(
+            1,
+            conditionalThreat - ambush.threatIncrease - terms.sum("threatIncrease") - disposition.threatIncrease
+          )
         : 0,
     error: taking ? 0 : error,
     cap: method === "take20" && attention ? null : cap,
     blocked: blockedReasons.length > 0,
     rollMode: mode.includes("Passive") || mode === "Secret" || (!forceActive && secret) ? "blindroll" : undefined,
     take10TimeMultiplier:
-      (system.classLevels?.schemer ?? 0) >= 10 && selected === "int" ? 1 : (skill.take10TimeMultiplier ?? 2),
+      cakewalk || ((classFeatureLevels(system)?.schemer ?? 0) >= 10 && selected === "int")
+        ? 1
+        : skill.take10TimeMultiplier === 1
+          ? 1
+          : (campaign.take10Base ?? skill.take10TimeMultiplier ?? 2),
     notes: noteSegments.join("")
   };
 }

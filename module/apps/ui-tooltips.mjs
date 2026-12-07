@@ -1,10 +1,11 @@
 import { loc } from "../i18n.mjs";
 import { BUTTON_ICONS } from "./ui-button-catalog.mjs";
 import { verbIcon } from "./ui-verb-icons.mjs";
+import { controlPages, pageReference, withReference } from "../rules/references.mjs";
 
 const fields = () => ({
   attackAction: loc`Attack action`,
-  distanceFeet: loc`Range (ft)`,
+  distanceFeet: loc`Distance (ft)`,
   modifier: loc`Modifier`,
   bonus: loc`Bonus / penalty`,
   dc: loc`DC`,
@@ -20,18 +21,18 @@ const fields = () => ({
   search: loc`Search`,
   qualifiedOnly: loc`Qualified only`,
   name: loc`Name`,
-  "system.codename": loc`Codename`,
+  "system.codename": loc`Code name`,
   "system.biography": loc`Biography`,
   "system.description": loc`Description`,
-  "system.quantity": loc`Qty`,
+  "system.quantity": loc`Quantity`,
   "system.equipped": loc`Equipped`,
   "system.carried": loc`Carried`,
   "system.reserve": loc`Reserve gear`,
   "system.damage": loc`Damage`,
   "system.shotsLoaded": loc`Loaded ammo`,
   "system.shotsSpare": loc`Spare ammo`,
-  "system.vitality.value": loc`Current VP`,
-  "system.wounds.value": loc`Current WP`,
+  "system.vitality.value": loc`Vitality now`,
+  "system.wounds.value": loc`Wounds now`,
   "system.actionDice.value": loc`Action dice`,
   "system.caliber": loc`Caliber`,
   "system.pickCount": loc`Gear picks`,
@@ -40,7 +41,7 @@ const fields = () => ({
   "system.qualities": loc`Qualities`,
   "system.error": loc`Error range`,
   "system.threat": loc`Threat range`,
-  "system.damageReduction": loc`DR`,
+  "system.damageReduction": loc`Damage reduction`,
   "flags.spycraft2.nonLethal.stress": loc`Stress`,
   "flags.spycraft2.nonLethal.subdual": loc`Subdual`
 });
@@ -52,7 +53,6 @@ const actions = () => ({
   itemDelete: loc`Remove item`,
   toggleEditMode: loc`Edit character`,
   syncGrants: loc`Refresh grants`,
-  initializeStartingDice: loc`Starting dice`,
   startMission: loc`Start mission`,
   endMission: loc`End mission`,
   clearMission: loc`Clear mission`,
@@ -196,7 +196,19 @@ export function tooltipText({ name = "", action = "", label = "", type = "", min
     max !== ""
   )
     text += ` (${min}–${max})`;
-  return text;
+  return withReference(text, controlPages({ action }));
+}
+
+/** Preserve authored mechanics and HTML breakdowns; add only a verified citation for this rule control. */
+export function referenceTooltip(control) {
+  const pages = controlPages(control.dataset ?? {}),
+    reference = pageReference(pages);
+  if (!reference) return;
+  let text = control.getAttribute("data-tooltip") ?? control.getAttribute("title") ?? labelFor(control);
+  if (/^SPYCRAFT\.[\w.]+$/.test(text)) text = globalThis.game?.i18n?.localize?.(text) ?? text;
+  if (text) control.setAttribute("data-tooltip", withReference(text, pages));
+  const html = control.getAttribute("data-tooltip-html");
+  if (html && !html.includes(reference)) control.setAttribute("data-tooltip-html", `${html}<br>${reference}`);
 }
 
 export function buttonIconKind(action = "", label = "", data = {}) {
@@ -291,8 +303,9 @@ function enhanceButtonIcon(control, label) {
   if (icon) icon.className = art ? "sc2-button-icon" : `sc2-button-icon fa-solid ${glyph}`;
 }
 
+// A details summary takes focus too: left out, a dialog with a folded section would wrap Tab before reaching it.
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'summary, button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** The controls Tab can reach inside an element, in order: enabled and actually shown. */
 export function focusableIn(root) {
@@ -413,7 +426,7 @@ export function enhanceTooltips(root) {
       control.matches('input:not([type="hidden"]), select, textarea, prose-mirror') &&
       !control.hasAttribute("aria-label") &&
       !control.hasAttribute("aria-labelledby") &&
-      ![...(control.labels ?? [])].some(label => textWithoutControls(label)) &&
+      (control.matches("select") || ![...(control.labels ?? [])].some(label => textWithoutControls(label))) &&
       label
     )
       control.setAttribute("aria-label", label);
@@ -437,7 +450,9 @@ export function enhanceTooltips(root) {
       !control.hasAttribute("data-tooltip-html")
     ) {
       const text = tooltipText({ action: control.dataset.action ?? control.dataset.rollControl ?? "", label });
-      if (text) {
+      // A tooltip that only repeats or shortens the words on the button says nothing: only a button shown as a
+      // bare icon gets its name this way.
+      if (text && !repeatsVisibleLabel(control, text)) {
         control.setAttribute("data-tooltip", text);
         control.setAttribute(GENERATED, "");
         control.removeAttribute("title");
@@ -450,6 +465,7 @@ export function enhanceTooltips(root) {
         if (control.hasAttribute(attr)) control.setAttribute(attr, compactTooltip(control.getAttribute(attr)));
       }
     }
+    referenceTooltip(control);
     // Foundry owns hover help; a native title would show a second tooltip.
     if (control.hasAttribute("title")) {
       if (!control.hasAttribute("data-tooltip") && !control.hasAttribute("data-tooltip-html"))
@@ -486,14 +502,243 @@ export function enhanceTooltips(root) {
       step: control.getAttribute("step")
     });
     if (!text) continue;
+    // A section's heading is its own name: a tooltip or description made from its words (title and note run
+    // together) says nothing new.
+    if (control.matches("summary")) continue;
+    // Nor does help that only repeats the words a button or tab already shows.
+    if (control.matches("input, select, textarea") ? bare(text) === bare(label) : repeatsVisibleLabel(control, text))
+      continue;
     control.setAttribute("data-tooltip", text);
     control.setAttribute(GENERATED, "");
+    referenceTooltip(control);
     // Field guidance remains available to assistive technology without a native hover popup.
     if (!control.hasAttribute("aria-description")) control.setAttribute("aria-description", text);
   }
 }
 
+/** Letters and digits only, lower case: "Surprise rd" and "Surprise round" start alike. */
+const bare = text =>
+  clean(text)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+/** Whether help text only repeats the words a button already shows (whole, or shortened word by word). */
+export function repeatsVisibleLabel(control, text) {
+  if (buttonDisplay(control) === "icon") return false;
+  const shown = bare(control.querySelector?.(".sc2-button-content")?.textContent ?? control.textContent);
+  const help = bare(text);
+  if (!shown || !help) return false;
+  if (shown === help || shown.includes(help)) return true;
+  // An abbreviation: every word of the help is the start of a word on the button ("init" for "initiative").
+  const words = shown.split(" ");
+  return help.split(" ").every(part => words.some(word => word.startsWith(part) || part.startsWith(word)));
+}
+
+/** Hover help goes away when its control is pressed, so it never sits over what the press opened or redrew. */
+export function dismissTooltipOnPress(root = globalThis.document) {
+  root?.addEventListener?.(
+    "click",
+    event => {
+      const control = event.target?.closest?.("[data-tooltip], [data-tooltip-html]");
+      if (!control) return;
+      // The pressed control raises no help again until the pointer has left it: the pointer resting there after the
+      // press would otherwise bring the help back over whatever the press opened.
+      pressedControl = control;
+      pressedKey = controlKey(control);
+      globalThis.game?.tooltip?.deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
+  const left = event => {
+    // Leaving the control or any part of it counts; moving between its own parts does not.
+    if (!pressedControl || !pressedControl.contains?.(event.target)) return;
+    if (event.relatedTarget && pressedControl.contains?.(event.relatedTarget)) return;
+    pressedControl = null;
+    pressedKey = "";
+  };
+  root?.addEventListener?.("pointerout", left, { capture: true, passive: true });
+  root?.addEventListener?.("focusout", left, { capture: true, passive: true });
+}
+
+/** The control last pressed, which holds no help until the pointer leaves it. */
+let pressedControl = null;
+/** What the pressed control is, so its copy in a redrawn window is known as the same control. */
+let pressedKey = "";
+
+/** A control's window, action and help text: the same in a redraw's copy of it. */
+function controlKey(control) {
+  const own = control?.closest?.(".application, .app")?.id ?? "";
+  const data = control?.dataset ?? {};
+  const row = control?.closest?.("[data-uuid], [data-item-id], [data-index]"),
+    identity = row?.dataset?.uuid ?? row?.dataset?.itemId ?? row?.dataset?.index ?? "";
+  return [
+    own,
+    identity,
+    data.action ?? "",
+    data.tooltip ?? data.tooltipHtml ?? "",
+    control?.textContent?.trim() ?? ""
+  ].join("|");
+}
+
+/**
+ * Whether help raised for a control may stand: the pointer is over it or a keyboard user's focus is on it, and no other
+ * window covers it. Set once stale help is watched; until then every help may stand.
+ */
+let helpStands = () => true;
+
+/** Whether help raised for this control waits: it was just pressed and the pointer has not left it. */
+export function suppressedAfterPress(anchor) {
+  if (!pressedControl || !anchor) return false;
+  // The press redrew the window (the pointer still resting where it was): the new copy of the control is still the
+  // pressed one, and raises no help until the pointer leaves it.
+  if (pressedControl.isConnected === false) {
+    if (!anchor.isConnected || controlKey(anchor) !== pressedKey) return false;
+    pressedControl = anchor;
+  }
+  return pressedControl === anchor || !!pressedControl.contains?.(anchor) || !!anchor.contains?.(pressedControl);
+}
+
+/**
+ * Hover help never outlives its control: it goes when the pointer or the focus leaves the control, and when the
+ * control is redrawn or deleted from under it.
+ */
+export function dismissStaleTooltips(doc = globalThis.document) {
+  const tooltip = () => globalThis.game?.tooltip;
+  const leaving = event => {
+    const anchor = tooltip()?.element;
+    if (!anchor || !event.target?.contains?.(anchor)) return;
+    // Into the control's own parts, or onto the help itself (a locked tooltip can be read and scrolled), it stays.
+    if (event.relatedTarget && anchor.contains?.(event.relatedTarget)) return;
+    if (event.relatedTarget?.closest?.("#tooltip, .locked-tooltip")) return;
+    tooltip().deactivate?.();
+  };
+  doc?.addEventListener?.("pointerout", leaving, { capture: true, passive: true });
+  doc?.addEventListener?.("focusout", leaving, { capture: true, passive: true });
+  // Help whose control was redrawn away, or that a redraw's focus restore raised while the pointer is elsewhere, goes.
+  // Help stays while the pointer is over its control or keyboard focus is on it.
+  // Focus holds help only for a keyboard user: focus a script put back after a click (a step press, a redraw) must
+  // not keep help standing over the window that click opened.
+  let keyboard = false;
+  doc?.addEventListener?.("keydown", () => (keyboard = true), { capture: true, passive: true });
+  doc?.addEventListener?.("pointerdown", () => (keyboard = false), { capture: true, passive: true });
+  // A control another window now covers holds no help either: the help would sit over that window.
+  const covered = anchor => {
+    const box = anchor.getBoundingClientRect?.();
+    if (!box || !box.width || !box.height || typeof doc?.elementFromPoint !== "function") return false;
+    const top = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!top || anchor.contains(top) || top.closest?.("#tooltip, .locked-tooltip")) return false;
+    const own = anchor.closest?.(".application, .app, #interface");
+    return !own?.contains?.(top);
+  };
+  const held = anchor => {
+    try {
+      // The same exception as on leaving: help the pointer is reading stays.
+      if (doc?.querySelector?.("#tooltip:hover, .locked-tooltip:hover")) return true;
+      if (covered(anchor)) return false;
+      if (anchor.matches(":hover")) return true;
+      return keyboard && (anchor.matches(":focus-visible") || !!anchor.querySelector?.(":focus-visible"));
+    } catch {
+      return true;
+    }
+  };
+  // Leaving the window (another tab, another program) takes the help with it: nothing is pointing at it any more.
+  doc?.addEventListener?.("visibilitychange", () => {
+    if (doc.visibilityState === "hidden") tooltip()?.deactivate?.();
+  });
+  globalThis.window?.addEventListener?.("blur", () => tooltip()?.deactivate?.());
+  // A window that opens takes the help away: it was about a control the new window may now cover.
+  globalThis.Hooks?.on?.("renderApplicationV2", () => tooltip()?.deactivate?.());
+  // So does any drawing of a window of the older application class, and any window that closes: its controls are
+  // gone or redrawn.
+  globalThis.Hooks?.on?.("renderApplication", () => tooltip()?.deactivate?.());
+  // Only help on a control of the closing window, or on one no longer on the page, goes with it.
+  for (const hook of ["closeApplicationV2", "closeApplication"])
+    globalThis.Hooks?.on?.(hook, app => {
+      const anchor = tooltip()?.element;
+      if (!anchor) return;
+      const element = app?.element?.[0] ?? app?.element;
+      if (anchor.isConnected === false || element?.contains?.(anchor)) tooltip().deactivate?.();
+    });
+  // Changing a sheet's tab or section hides the control the help was about.
+  doc?.addEventListener?.(
+    "click",
+    event => {
+      if (event.target?.closest?.("[data-tab], [data-action='tab'], .sheet-tabs a, nav.tabs a"))
+        tooltip()?.deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
+  // A scroll moves the control out from under its help; help being read (the pointer on it) stays.
+  doc?.addEventListener?.(
+    "scroll",
+    event => {
+      const anchor = tooltip()?.element;
+      if (!anchor || !event.target?.contains?.(anchor)) return;
+      if (doc.querySelector?.("#tooltip:hover, .locked-tooltip:hover")) return;
+      tooltip().deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
+  helpStands = held;
+  if (globalThis.MutationObserver && doc?.body) {
+    const observer = new MutationObserver(() => {
+      if (tooltip()?.element?.isConnected === false) tooltip().deactivate?.();
+    });
+    observer.observe(doc.body, { childList: true, subtree: true });
+  }
+  return setInterval(() => {
+    const anchor = tooltip()?.element;
+    if (!anchor) return;
+    const shown = tooltip()._sc2Shown;
+    // Help text taken off the control (null) differs from what was raised, as changed text does.
+    const text = anchor.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : undefined;
+    if (
+      anchor.isConnected === false ||
+      (typeof anchor.matches === "function" && !held(anchor)) ||
+      (typeof shown === "string" && text !== undefined && shown !== text)
+    )
+      tooltip().deactivate?.();
+  }, 400);
+}
+
+/**
+ * Dismissed hover help is hidden at once. Foundry fades it out, and a fade that does not run (the page in the
+ * background) leaves it standing over other windows; showing it again lifts the hiding.
+ */
+export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
+  if (!manager || manager._sc2Hiding) return false;
+  manager._sc2Hiding = true;
+  const panel = () => manager.tooltip ?? globalThis.document?.getElementById?.("tooltip");
+  const { activate, deactivate } = manager;
+  if (typeof activate !== "function" || typeof deactivate !== "function") return false;
+  manager.activate = function (...args) {
+    if (suppressedAfterPress(args[0])) return undefined;
+    // Help whose raise was queued before a window opened over its control, or that focus moved by a script raised,
+    // never appears: nothing is pointing at that control any more.
+    if (args[0]?.isConnected === false) return undefined;
+    if (typeof args[0]?.matches === "function" && !helpStands(args[0])) return undefined;
+    const result = activate.apply(this, args);
+    // The help as it was raised: a control whose help text changes under it (a fixed warning) drops the old one.
+    const anchor = args[0];
+    manager._sc2Shown = anchor?.dataset ? (anchor.dataset.tooltip ?? anchor.dataset.tooltipHtml ?? null) : null;
+    // Lifted after Foundry's own work, which may dismiss the last help first.
+    const element = panel();
+    if (element?.style) element.style.visibility = "";
+    return result;
+  };
+  manager.deactivate = function (...args) {
+    const result = deactivate.apply(this, args);
+    const element = panel();
+    if (element?.style) element.style.visibility = "hidden";
+    return result;
+  };
+  return true;
+}
+
 export function installUITooltipHooks() {
+  globalThis.Hooks?.once?.("ready", () => hideDismissedTooltips());
+  dismissTooltipOnPress();
+  dismissStaleTooltips();
   const render = app => {
     const element = app.element;
     if (element?.matches?.(SCOPE) || element?.querySelector?.(SCOPE)) {
@@ -502,7 +747,13 @@ export function installUITooltipHooks() {
     }
   };
   // Foundry calls the render hook once for each class in an application's chain, so this one also covers dialogs.
-  Hooks.on("renderApplicationV2", render);
+  // A window drawn, redrawn or closed also takes away any hover help left over it from the control that opened it.
+  const dismiss = () => globalThis.game?.tooltip?.deactivate?.();
+  Hooks.on("renderApplicationV2", app => {
+    dismiss();
+    render(app);
+  });
+  Hooks.on("closeApplicationV2", dismiss);
   Hooks.on("renderChatMessageHTML", (message, html) => {
     if (!message.flags?.spycraft2) return;
     html.setAttribute("data-sc2-tooltip-scope", "");

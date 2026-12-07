@@ -158,7 +158,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor exposes the on-foot response, parses Size and records actual class/Size rather than fabricated bonus payloads", async () => {
+test("Actor exposes the on-foot response, parses Size and records class/Size rather than fabricated bonus payloads", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -185,7 +185,7 @@ test("actual Actor exposes the on-foot response, parses Size and records actual 
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG source gain/loss, own Size, declared Size difference or contact drift rejects without posting", async () => {
+test("RNG source gain/loss, own Size, declared Size difference or contact drift rejects without posting", async () => {
   for (const change of ["gain", "loss", "size", "difference", "contact"]) {
     const a = new SpycraftActor(),
       request = { check: "resist-bull-rush", ...input() };
@@ -204,7 +204,7 @@ test("actual RNG source gain/loss, own Size, declared Size difference or contact
   }
   hook = async () => {};
 });
-test("replacement validates current class selection, own Size and actual STR/substitution before RNG", async () => {
+test("replacement validates current class selection, own Size and STR/substitution before RNG", async () => {
   const a = new SpycraftActor(),
     proof = resolveSkillCheck(a.system, "athletics", response, input()).bullRushDefense,
     scope = {

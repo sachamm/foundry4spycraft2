@@ -128,7 +128,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor parses the fall and records authoritative source reductions rather than caller-supplied damage distances", async () => {
+test("Actor parses the fall and records authoritative source reductions rather than caller-supplied damage distances", async () => {
   const a = new SpycraftActor();
   hook = async () => {};
   posts = [];
@@ -152,7 +152,7 @@ test("actual Actor parses the fall and records authoritative source reductions r
     assert.equal(posts.length, n);
   }
 });
-test("actual RNG source addition/loss or fall/surface drift refuses a stale receipt without posting", async () => {
+test("RNG source addition/loss or fall/surface drift refuses a stale receipt without posting", async () => {
   for (const change of ["loss", "addition", "distance", "surface"]) {
     const a = new SpycraftActor(),
       request = { check: "falling", ...input() };

@@ -39,7 +39,7 @@ test("AP(2) grant raises absent, zero or lower AP while preserving stronger nume
   for (const text of ["AP", "AP (bad)", "AP (-1)", "AP (999999999999999999999)"])
     assert.throws(() => armorPiercingFloor(text), /Review/);
 });
-test("qualified actual readied hammer and axe derive AP(2) in attack and damage without changing the source Item or damage bonus", () => {
+test("qualified readied hammer and axe derive AP(2) in attack and damage without changing the source Item or damage bonus", () => {
   for (const family of ["hammer", "axe"]) {
     const a = make(family),
       w = a.items[0],
@@ -95,7 +95,7 @@ test("another held matching weapon cannot grant the quality to a different attac
   a.system = prep(a.system, a.items);
   assert.equal(a.weaponAttack(other, opts()).meleeArmorPiercing.evidence, null);
 });
-test("actual original attack and damage record earned AP evidence, and changing it invalidates outcome signatures", async () => {
+test("original attack and damage record earned AP evidence, and changing it invalidates outcome signatures", async () => {
   const a = make(),
     w = a.items[0],
     attack = await a.rollAttack(w, opts()),
@@ -137,7 +137,7 @@ test("owned unresolved original AP replacements retain their earned quality afte
     await assert.rejects(a.rollCheck(c.formula, c.rollData, { ...c }), /changed/);
   }
 });
-test("replacement quality changes, foreign receipts and loss of actual owned Item reject before RNG", async () => {
+test("replacement quality changes, foreign receipts and loss of owned Item reject before RNG", async () => {
   for (const change of [
     c => (c.weaponQualities = "AP (99)"),
     c => (c.meleeArmorPiercing = { ...c.meleeArmorPiercing, weaponId: "other" }),
@@ -161,7 +161,7 @@ test("replacement quality changes, foreign receipts and loss of actual owned Ite
   a.items = [];
   await assert.rejects(a.rollCheck(c.formula, c.rollData, { ...c, rerollOf: m.uuid }), /owned|changed/);
 });
-test("recorded Chop damage combines granted TKD and low intrinsic AP with the actual earned axe quality", async () => {
+test("recorded Chop damage combines granted TKD and low intrinsic AP with the earned axe quality", async () => {
   const a = make("axe"),
     w = a.items[0],
     attack = await a.rollAttack(w, {
@@ -191,7 +191,7 @@ test("qualified malformed AP requires review instead of fabricating a value", ()
   assert.equal(p.blocked, true);
   assert.match(p.blockedReason, /Review/);
 });
-test("canonical Hammer and Axe feats derive their AP floor in the actual engine only while their own weapon is readied", async () => {
+test("canonical Hammer and Axe feats derive their AP floor in the engine only while their own weapon is readied", async () => {
   const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs"),
     { readFileSync } = await import("node:fs"),
     feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url)));
@@ -211,7 +211,7 @@ test("canonical Hammer and Axe feats derive their AP floor in the actual engine 
     const w = {
       id: "actualWeapon",
       type: "weapon",
-      name: "Actual reviewed " + family,
+      name: "Reviewed " + family,
       system: {
         meleeFamily: family,
         proficiency,

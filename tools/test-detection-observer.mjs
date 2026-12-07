@@ -65,7 +65,7 @@ test("the distraction component is confined to Awareness and Perception across e
       assert.equal(p.penalty, eligible ? -6 : 0);
     }
 });
-test("actual named target, supported grade, rolled method and strict GC confirmation are mandatory", () => {
+test("named target, supported grade, rolled method and strict GC confirmation are mandatory", () => {
   for (const patch of [
     { actorUuid: "" },
     { actorUuid: "Item.target" },
@@ -90,7 +90,7 @@ test("actual named target, supported grade, rolled method and strict GC confirma
     { activeFeatNames: [""] }
   ])
     assert.ok(plan(system).blockedReason);
-  assert.equal(plan({}, { actorName: "  Actual target  " }).evidence.targetName, "Actual target");
+  assert.equal(plan({}, { actorName: "  Target  " }).evidence.targetName, "Target");
 });
 test("disabling the distraction grade ignores retained target fields and never reads a hidden target source", () => {
   const target = {};

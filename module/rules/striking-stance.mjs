@@ -1,3 +1,4 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { combatStanceState } from "./combat-stance.mjs";
 import { stanceMovementState } from "./stance-movement.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
@@ -16,7 +17,7 @@ export const strikingActorStats = s => ({
   ),
   conditions: s.conditionContext ?? {},
   feats: s.activeFeatNames ?? [],
-  classes: s.classLevels ?? {}
+  classes: classFeatureLevels(s) ?? {}
 });
 export function strikingTriggerPlan(
   system,
@@ -35,7 +36,7 @@ export function strikingTriggerPlan(
   if (stance?.key !== "striking" || !Number.isFinite(system.combatStance?.enteredAt))
     throw Error(loc`Enter the earned Striking Stance before the opponent moves into adjacency.`);
   if (!validOwnCountClock(combat) || typeof activeCombatantId !== "string" || !activeCombatantId)
-    throw Error(loc`Take the immediate Striking reaction in its actual started combat and active participant’s Count.`);
+    throw Error(loc`Take the immediate Striking reaction in its started combat and active participant’s Count.`);
   if (
     [entryConfirmed, alreadyInStanceConfirmed, immediateConfirmed, roundMovementConfirmed, attackLegalConfirmed].some(
       v => v !== true
@@ -44,7 +45,7 @@ export function strikingTriggerPlan(
     entryDescription.length > 300
   )
     throw Error(
-      loc`The GC must confirm this actual opponent just entered adjacency while you were already in this stance, the immediate legal melee final attack and all completed round movement.`
+      loc`The GC must confirm this opponent just entered adjacency while you were already in this stance, the immediate legal melee final attack and all completed round movement.`
     );
   const movement = stanceMovementState(system, combat);
   if (movement.feet > 5)

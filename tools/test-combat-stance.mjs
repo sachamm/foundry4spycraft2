@@ -151,7 +151,7 @@ test("real Actor binds stance to melee attack, excludes independent damage, and 
   }
   draw = async () => {};
 });
-test("actual ranged attack exits before dice, while cancelled quick dialog never exits or rolls", async () => {
+test("ranged attack exits before dice, while cancelled quick dialog never exits or rolls", async () => {
   const a = actor();
   a.items[0].system = { ...a.items[0].system, proficiency: "hurled", range: 20, sizeHands: "T/1h" };
   a.system = prep(a.system, a.items);

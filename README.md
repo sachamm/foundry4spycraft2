@@ -11,7 +11,13 @@ The **Sample Level-1 Agents** compendium contains 16 fully built agents covering
 
 The built-in **Operation Glass Wake** Adventure compendium prepares a first session for four level-1 agents: three staged encounters, four pregens, five NPCs, private GM notes, a player briefing and a mission-setup macro. Open **Compendium Packs → The Field Agent's Handbook → Operation Glass Wake**, open the adventure and choose **Import Adventure**. Then read **Start Here — Import and Mission Setup** in the imported GM journal. The macro asks before preparing an inactive TL 1 / Caliber II mission and refuses to replace an existing mission record; review and start it through GC Console, then initialize session resources. Import is optional and leaves the active scene unchanged. Reimporting can replace this adventure's previously imported documents after Foundry's overwrite prompt. No separate add-on module is needed.
 
+## Token movement
+
+During combat, ordinary token drags and arrow steps share the character’s current Speed allowance. Beginning each additional Standard Move marks one half action. The drag ruler shows total counted feet and move actions: green through the first Speed allowance, yellow beyond it. Terrain costs use Foundry’s measurement. Choose **Free / forced (no action)** in the token’s movement actions for a forced reposition, a bonus step, or movement already paid for by another action (such as Run or Total Defense). Scripted position updates do not declare a Standard Move. The GC can correct action marks in the turn controls.
+
 ## Development setup
+
+Builds, lint and tests require Node.js 22.22.2 or later on the 22.x line, 24.15.0 or later on the 24.x line, or Node.js 26 and later.
 
 Foundry loads systems from `{userData}/Data/systems/<id>`. Run this from the repository root to symlink this checkout there so edits show up after a reload:
 
@@ -62,7 +68,11 @@ kind and reduction source; armor penetration, critical hits and special damage h
 - **Shift-click** a weapon, save or skill to roll straight away with the choices you made last time for it. A player
   setting, *Roll without the dialog by default*, swaps plain click and Shift-click.
 - Roll dialogs remember your last choices for that weapon or skill for the rest of the session, and say how many were
-  carried over, with a **Reset** button. Targets, distances, Aim, Brace and anything the GC confirms always start blank.
+  carried over, with a **Reset** button. Distances, Brace and GC confirmations are entered for each roll.
+- **Aim** beside a readied ranged weapon uses that weapon's training to determine its action cost. A sole opponent
+  can be inferred without a map target. Active Aim selects its opponent in the attack dialog and applies to quick
+  Standard Attacks against that opponent. Shots do not consume Aim: it continues while the target stays within
+  5 ft. of its starting position (printed p.356). Refunding its action pip withdraws it.
 - Roll cards put the next step first as a highlighted button: **Spend 1 action die**, then **Resolve vs Defense** against
   the targeted token, then **Roll damage** (pre-filled from the attack), then **Apply** to the target or to each targeted
   token. The full dialogs stay one click away for anything unusual. **Finish** is a small button at the end.
@@ -85,10 +95,16 @@ The agent sheet calculates:
 - **Feats** — slots by level and by tree, prerequisite checking (with a compendium browser that shows what you qualify for).
 - **Training** — weapon proficiencies/fortes, focuses (Cultures, Drive, Profession, Science, generic), interests, contacts, subplots.
 - **Gear** — wealth split between lifestyle, possessions and spending cash; weapons with trained/untrained attack bonus;
-  armor affecting Defense, Reflex and Speed; mission gear picks by category.
+  armor affecting Defense, Reflex and Speed; mission gear picks by category. The gear browser hides anything newer
+  than the game clock's year (Show future gear lists it again) and filters by Caliber and restriction. Entries the
+  book leaves undated carry our own dates, and house items cover 1939–1949 where the book has nothing that early.
 - **Final totals** — vitality, wounds, stress/subdual thresholds, knowledge/request/gear checks, action dice, carrying capacity.
 
 Build problems are shown as warnings. Executable workflows also reject invalid actions, unavailable gear and insufficient resources. The [RAW review and residual implementation ledger](docs/archive/raw-character-review.md) distinguish verified mechanics from remaining manual rules. Personal gear classification, field acquisition, measured attacks and class resource controls are documented there; catalog presence alone does not establish complete automation.
+
+The [rules-completeness review](docs/rules-completeness-review.md) records the completed 9.9/10 assessment for both
+PC creation and combat play under its assisted-core-play rubric. It preserves earlier reviews, implemented fixes,
+regression and native Foundry evidence, and the exceptional cases that still require GC adjudication.
 
 Classes also provides ordinary GC action-die awards and once-per-mission XP settlement using the user-selected p.440 formula. Gear records Armor Use armor and reviewed higher-Caliber mission picks; Caliber V upgrades remain separate. Soldier 14 can declare One in a Million before an eligible roll. See the ledger for each workflow’s limits.
 
@@ -279,7 +295,7 @@ CI runs `lint`, `format:check`, the build, `npm test`, `npm run test:packs` and 
 runs the Playwright layout tests (`npm run test:layout`). `npm run check:schemas` needs a local Foundry installation and
 is not run in CI; it exits with an error when Foundry is not found, so a skipped check cannot pass for a clean one.
 
-[docs/architecture.md](docs/architecture.md) maps the layers and lists the places to touch when adding an ability.
+[docs/architecture.md](docs/architecture.md) maps the layers and lists the places to touch when adding an ability. [docs/backlog.md](docs/backlog.md) is the one list of work still to do.
 
 A release ships the JavaScript as one file: `npm run bundle` (esbuild, not minified, with a source map) writes
 `dist/spycraft2.mjs`, and the release workflow puts it at the manifest's entry path in place of `module/`. Development
@@ -293,7 +309,7 @@ NPC actors now offer opt-in graded creation, source-backed core tables, equipmen
 
 ## Game Control tools
 
-The GC Console (the first sidebar tab, marked with a spy icon) covers the mission record and XP, GC action dice, dramatic scenes, fluid initiative, standard NPC Damage saves, disposition, Dramatic Conflicts, campaign qualities and the security, hazard and possession tables. See [Game Control tools](docs/gc-tools.md) for what each does and what remains manual.
+The GC Console (Alt+G, or the sidebar tab after Combat, marked with a spy icon) covers the mission record and XP, GC action dice, dramatic scenes, fluid initiative, standard NPC Damage saves, disposition, Dramatic Conflicts, campaign qualities and the security, hazard and possession tables. See [Game Control tools](docs/gc-tools.md) for what each does and what remains manual.
 
 ## Character sheet views
 

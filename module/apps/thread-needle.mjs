@@ -25,7 +25,7 @@ export function threadNeedleSource(actor, input) {
     !target?.isOwner ||
     target === actor
   )
-    throw Error(loc`An owner of both actual Thread the Needle participants must review this hold.`);
+    throw Error(loc`An owner of both Thread the Needle participants must review this hold.`);
   const chain = [],
     seen = new Set();
   let current = attack;
@@ -143,8 +143,7 @@ async function createHold(src, r) {
 }
 export async function applyThreadNeedle(actor, input, options = {}) {
   const before = threadNeedleSource(actor, input);
-  if (options.confirmed !== true)
-    throw Error(loc`Confirm the actual Thread the Needle hit and source-specific Held outcome.`);
+  if (options.confirmed !== true) throw Error(loc`Confirm the Thread the Needle hit and source-specific Held outcome.`);
   return queueResources(
     [actor, before.target],
     async () => {
@@ -152,8 +151,7 @@ export async function applyThreadNeedle(actor, input, options = {}) {
       active.add(key);
       try {
         const src = threadNeedleSource(actor, input);
-        if (stable(src.proof) !== stable(before.proof))
-          throw Error(loc`The original hold hit or actual target changed.`);
+        if (stable(src.proof) !== stable(before.proof)) throw Error(loc`The original hold hit or target changed.`);
         const r = saved(src);
         if (r?.state === "ended") return r;
         if (r?.state === "active") {
@@ -222,9 +220,7 @@ function completedEscape(src, r, end) {
       e => e.flags?.spycraft2?.threadNeedleHold?.operationId === r.operationId && e.statuses?.has("held")
     )
   )
-    throw Error(
-      loc`Finish this target’s actual opposed grapple escape and its required move before closing this hold.`
-    );
+    throw Error(loc`Finish this target’s opposed grapple escape and its required move before closing this hold.`);
   return { ...end, escapeEvidence: rollEvidence(c) };
 }
 export async function endThreadNeedle(actor, input, options = {}) {
@@ -234,7 +230,7 @@ export async function endThreadNeedle(actor, input, options = {}) {
     async () => {
       const src = threadNeedleSource(actor, input),
         r = saved(src);
-      if (!r) throw Error(loc`Apply or review this actual recorded hold first.`);
+      if (!r) throw Error(loc`Apply or review this recorded hold first.`);
       if (r.state === "ended") return r;
       if (r.state !== "active") throw Error(loc`The interrupted hold needs owning-GC review first.`);
       let end = threadNeedleEndPlan(options);
@@ -263,8 +259,7 @@ export async function reviewThreadNeedle(actor, input, { confirmed = false, reso
       if (r.state === "ended") return r;
       const e = ownedEffects(src, r)[0];
       if (resolution === "alreadyEnded") {
-        if (e)
-          throw Error(loc`End or separately correct the actual source effect before recording it as already ended.`);
+        if (e) throw Error(loc`End or separately correct the source effect before recording it as already ended.`);
         return stamp(src, { ...r, state: "ended", gcReviewed: true, end: { reason: "gcAlreadyEnded" } });
       }
       if (r.state !== "prepared") throw Error(loc`A previously active hold cannot be refreshed after it ended.`);
@@ -292,7 +287,7 @@ export async function manageThreadNeedle(actor, input = {}) {
       window: { title: loc`Thread the Needle — hold outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Standard weapon damage is resolved normally. Apply only this hit’s Held source; release removes only that source and preserves independent holds or pins. The trick does not start a Grapple or make its user vulnerable. Actual geometry and action costs remain with the GC.`}</p><label>${loc`Actual hit or recorded hold`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Standard weapon damage is resolved normally. Apply only this hit’s Held source; release removes only that source and preserves independent holds or pins. The trick does not start a Grapple or make its user vulnerable. Geometry and action costs remain with the GC.`}</p><label>${loc`Hit or recorded hold`} <select name="sourceMessage">` +
         choices
           .map(
             ({ s, row }) =>
@@ -307,7 +302,7 @@ export async function manageThreadNeedle(actor, input = {}) {
         (game.user.isGM
           ? `<option value="reviewPending">${loc`GC: interrupted hold still needs application`}</option><option value="reviewEnded">${loc`GC: original hold already ended`}</option>`
           : "") +
-        `</select></label><label>${loc`Target’s escape result UUID (for completed escape)`} <input name="escapeMessage" /></label><label>${loc`Resulting separation (ft.; for holder movement beyond5ft)`} <input name="separationFeet" type="number" min="0" step="any" /></label><label><input name="holderMovedConfirmed" type="checkbox" /> ${loc`The holder actually completed the reviewed legal movement; this is resulting separation, not distance traveled`}</label><label><input name="confirmed" type="checkbox" /> ${loc`The GC confirms this original hit, actual participants and selected outcome; no client is still applying it`}</label><p>${loc`On the target’s Skills tab, use the usual opposed Athletics (STR) grapple escape, apply its earned Escape Hold benefit and confirm the required immediate Standard Move. Then record that completed escape here. This does not impose grapple restrictions on the staff user. A completed or ended original hold never grants another application.`}</p></div>`
+        `</select></label><label>${loc`Target’s escape result UUID (for completed escape)`} <input name="escapeMessage" /></label><label>${loc`Resulting separation (ft.; for holder movement beyond 5 ft)`} <input name="separationFeet" type="number" min="0" step="any" /></label><label><input data-sc2-agreed name="holderMovedConfirmed" type="checkbox" /> ${loc`The holder actually completed the reviewed legal movement; this is resulting separation, not distance traveled`}</label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this original hit, participants and selected outcome; no client is still applying it`}</label><p>${loc`On the target’s Skills tab, use the usual opposed Athletics (STR) grapple escape, apply its earned Escape Hold benefit and confirm the required immediate Standard Move. Then record that completed escape here. This does not impose grapple restrictions on the staff user. A completed or ended original hold never grants another application.`}</p></div>`
     });
     if (!input) return null;
   }

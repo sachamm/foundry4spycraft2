@@ -1,3 +1,4 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { combatStanceProof } from "./combat-stance.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { fencingDisarmPlan as readiedFencingPlan } from "./fencing-disarm.mjs";
@@ -57,7 +58,8 @@ export function feintCheckPlan(
     empty = { evidence: null, bonuses: [], blockedReason: "", notes: [] };
   if (!role) return empty;
   const reject = blockedReason => ({ ...empty, blockedReason });
-  if (method !== "roll") return reject(loc`Feint is an opposed combat action; taking10/20 is unavailable (pp.91,352).`);
+  if (method !== "roll")
+    return reject(loc`Feint is an opposed combat action; taking 10/20 is unavailable (pp.91,352).`);
   if (!validOwnCountClock(feintCombat) || (role === "attacker" && feintCombat.turn !== feintCombat.ownTurnIndex))
     return reject(
       loc`Use a started combat with this participant; take the ordinary Feint half action during your Initiative Count.`
@@ -82,13 +84,13 @@ export function feintCheckPlan(
         ready.blockedReason ||
         flailBasics.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands))
       )
-        throw Error(ready?.blockedReason || loc`Review the actual held flail and legal grip.`);
+        throw Error(ready?.blockedReason || loc`Review the held flail and legal grip.`);
     }
   } catch (error) {
     return reject(error.message);
   }
   if (typeof feintOpponentUuid !== "string" || feintOpponentUuid.length > 500)
-    return reject(loc`Choose an actual opposing character.`);
+    return reject(loc`Choose an opposing character.`);
   const evidence = {
     ...(feintOpponentUuid ? { opponentUuid: feintOpponentUuid, combatStance: combatStanceProof(system) } : {}),
     version: feintOpponentUuid ? 3 : 2,
@@ -116,7 +118,7 @@ export function feintCheckPlan(
             loc`Flail Basics: +2 gear with this Feint skill check while holding a reviewed readied flail; gear bonuses do not stack (p.178).`
           ]
         : []),
-      loc`Feint: opposed ${role === "attacker" ? (key === "impress" ? loc`Impress(CHA) through Fan Service, Vision; one half action, or a full action against every opponent in range, each resisting separately (p.203)` : loc`Sleight of Hand(DEX), Hands-On and Vision; one half action`) : loc`Notice(WIS), Vision; response to the incoming half action`}; base error1 plus action error+1 on both checks (pp.352,357).`,
+      loc`Feint: opposed ${role === "attacker" ? (key === "impress" ? loc`Impress(CHA) through Fan Service, Vision; one half action, or a full action against every opponent in range, each resisting separately (p.203)` : loc`Sleight of Hand(DEX), Hands-On and Vision; one half action`) : loc`Notice(WIS), Vision; response to the incoming half action`}; base error 1 plus action error+1 on both checks (pp.352,357).`,
       ...(fencingBasics
         ? [
             loc`Fencing Basics: +2 gear with this Feint skill check while holding a readied one-handed FIN sword; gear bonuses do not stack (p.178).`
@@ -163,9 +165,9 @@ export function validateFeintProof(
       attributeSubstitution?.source === "All According to Plan" &&
       attributeSubstitution.originalAbility === base &&
       attributeSubstitution.ability === "int" &&
-      (actor.system.classLevels?.schemer ?? 0) >= 4;
+      (classFeatureLevels(actor.system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The Feint key attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The Feint key attribute or substitution source changed before posting.`);
   const candidate = p.evidence ? structuredClone(p.evidence) : null;
   if (candidate && proof.version === 1) {
     candidate.version = 1;

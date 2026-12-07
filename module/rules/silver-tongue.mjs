@@ -84,7 +84,7 @@ export function silverVictoryPlan(
     !confirmedBy
   )
     throw new Error(
-      loc`Confirm an actual opposing character, a won seduction Conflict, and Silver Tongue active at that victory.`
+      loc`Confirm an opposing character, a won seduction Conflict, and Silver Tongue active at that victory.`
     );
   if (
     !records ||
@@ -104,7 +104,7 @@ export function silverVictoryPlan(
   if (!sourceSystem.activeFeatNames?.includes("Silver Tongue"))
     throw new Error(loc`The character must currently have a qualified Silver Tongue source.`);
   if ((targetSystem.usagePeriods?.mission ?? "initial") !== missionId)
-    throw new Error(loc`The source and target must share the actual current mission.`);
+    throw new Error(loc`The source and target must share the current mission.`);
   const damage = attributeDamagePlan(targetSystem, {
     id: `Silver Tongue:${sourceActorUuid}:${id}`,
     ability: "wis",

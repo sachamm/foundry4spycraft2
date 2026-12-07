@@ -111,7 +111,7 @@ export function validateBullseyeProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? [...(actor.items ?? [])].find(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.type !== "weapon" || item.uuid !== weaponUuid)
-    throw Error(loc`The actual Bullseye weapon changed.`);
+    throw Error(loc`The Bullseye weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -141,7 +141,7 @@ export function validateBullseyeProof(
   });
   if (preview.blocked || stable(preview.bullseye) !== stable(proof))
     throw Error(
-      loc`The Bullseye declaration, Dexterity, actual shot, recoil/grip, weapon or qualified source changed before posting.`
+      loc`The Bullseye declaration, Dexterity, shot, recoil/grip, weapon or qualified source changed before posting.`
     );
 }
 

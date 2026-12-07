@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Furious Stance at the end of each round, carried out by the GC's client (see module/rules/furious-stance.mjs).
  * When a started combat moves to a later round, each combatant in the stance gains one Count per melee attack it
@@ -24,7 +25,7 @@ export async function applyFuriousStanceRound(combat, round) {
         record: c.flags?.spycraft2?.furiousStance ?? null
       });
     } catch (error) {
-      ui.notifications.warn(loc`${actor.name}: ${error.message}`);
+      ui.notifications.warn(loc`${characterName(actor)}: ${error.message}`);
       continue;
     }
     if (!plan) continue;

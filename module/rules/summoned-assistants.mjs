@@ -1,4 +1,4 @@
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 /** City prerequisites p.28; native option groups pp.42,46,51. Class prose specifies Tier II. */
 export const ASSISTANT_SOURCES = {
   faculty: { classId: "scientist", name: "Faculty", template: "academic", page: 42, kitGrade: 1 },
@@ -151,7 +151,7 @@ export function assistantWithdrawalPlan(
   } else if (group.source === "friendsOnForce" && event === "woundLoss") {
     if (!Number.isSafeInteger(woundsLost) || woundsLost < 1)
       throw new Error(loc`An officer must lose at least one wound point.`);
-    reason = loc`An officer lost ${woundsLost} wound point(s).`;
+    reason = loc`An officer lost ${woundsLost} ${countNoun(woundsLost, loc`wound point`, loc`wound points`)}.`;
   } else throw new Error(loc`Choose a withdrawal condition stated by this class ability.`);
   return {
     ...group,

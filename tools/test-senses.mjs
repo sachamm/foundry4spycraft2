@@ -42,7 +42,7 @@ const rifle = {
   fireMode: "single",
   fireModes: ["single"]
 };
-test("every named skill option restricts hearing/scent bonuses to their actual use and declared circumstances", () => {
+test("every named skill option restricts hearing/scent bonuses to their use and declared circumstances", () => {
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const check of skill.checks)
       for (const deafened of [false, true]) {
@@ -63,7 +63,7 @@ test("every named skill option restricts hearing/scent bonuses to their actual u
   assert.equal(sensorySkillEffects(state(), "notice", c).hearing, false);
   assert.equal(sensorySkillEffects({ ...state(), originEffects: [] }, "notice", c, { surprise: true }).hearing, false);
 });
-test("conditional quality bonuses preserve actual check modifiers and independent class effects, without leaking into Knowledge", () => {
+test("conditional quality bonuses preserve check modifiers and independent class effects, without leaking into Knowledge", () => {
   const s = state();
   s.classLevels = { sleuth: 4 };
   s.classOptionSelections = [{ classId: "sleuth", name: "Alertness" }];
@@ -125,7 +125,7 @@ test("Night Training halves only low-light visual-range penalties and retains to
   s.classOptionSelections = [{ classId: "scout", name: "Low-Light Vision" }];
   assert.equal(ambientLightPlan(s, { ambientLight: "dim", visionCheck: true }).visualDelta, 0);
 });
-test("Night Training’s hearing exception requires a character within ten feet, an actual blindness source and no deafness", () => {
+test("Night Training’s hearing exception requires a character within ten feet, a blindness source and no deafness", () => {
   const s = { ...state(), activeFeatNames: ["Night Training"] };
   for (const distanceFeet of [0, 10, 10.01, null, "", NaN])
     for (const targetCharacter of [true, false])
@@ -172,7 +172,7 @@ test("unmodified base ranges use the proper fixed bases rather than adding repla
 const origins = JSON.parse(await readFile(new URL("../src/data/origins.json", import.meta.url), "utf8")),
   classes = JSON.parse(await readFile(new URL("../src/data/classes.json", import.meta.url), "utf8")),
   feats = JSON.parse(await readFile(new URL("../src/data/feats.json", import.meta.url), "utf8"));
-test("actual Test Subject selections and usable/expired Night Training drive derived Main ranges instead of arbitrary prose", () => {
+test("Test Subject selections and usable/expired Night Training drive derived Main ranges instead of arbitrary prose", () => {
   const scout = classes.find(c => c.key === "scout"),
     subject = origins.specialties.find(o => o.name === "Test Subject"),
     items = [
@@ -223,7 +223,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual skill entry rechecks recorded deafness and explicit circumstances, recording the applied quality with no resource cost", async () => {
+test("skill entry rechecks recorded deafness and explicit circumstances, recording the applied quality with no resource cost", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });
   const input = { check: "awareness", surprise: true, synergySkill: "none" },
@@ -239,7 +239,7 @@ test("actual skill entry rechecks recorded deafness and explicit circumstances, 
   );
   assert.equal(a.system.actionDice.value, 0);
 });
-test("actual attack entry honors recorded blindness and freezes its range adjustment and nearby-character exception", async () => {
+test("attack entry honors recorded blindness and freezes its range adjustment and nearby-character exception", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });
   const item = { name: "Rifle", uuid: "Actor.senses.Item.rifle", system: structuredClone(rifle) },
@@ -272,7 +272,7 @@ test("Keen Senses applies once from either earned class, after replacement bases
     assert.equal(baseSensoryRanges(s).scentRange, 48 + bonus);
   }
 });
-test("every Scout/Sleuth level uses the actual earned Keen Senses schedule and choice, with future choices excluded", () => {
+test("every Scout/Sleuth level uses the earned Keen Senses schedule and choice, with future choices excluded", () => {
   for (const classId of ["scout", "sleuth"]) {
     const d = classes.find(c => c.key === classId),
       menu = d.choiceLists.find(l => l.options.some(o => o.name === "Keen Senses")),
@@ -302,7 +302,7 @@ test("every Scout/Sleuth level uses the actual earned Keen Senses schedule and c
     }
   }
 });
-test("actual multiclass duplicate sources keep the one +20 bonus while preserving both earned choices for review", () => {
+test("multiclass duplicate sources keep the one +20 bonus while preserving both earned choices for review", () => {
   const ids = ["scout", "sleuth"],
     items = ids.map(classId => {
       const d = classes.find(c => c.key === classId),
@@ -413,7 +413,7 @@ test("weapon fog/smoke records target Defense separately without changing the at
   assert.equal(smoke.ambientLight.targetDefenseBonus, -2);
   assert.match(smoke.notes, /target Defense \+4/);
 });
-test("actual skill and attack entries freeze the selected fog/smoke and source-limited Firefighter adjustment", async () => {
+test("skill and attack entries freeze the selected fog/smoke and source-limited Firefighter adjustment", async () => {
   const a = new SpycraftActor();
   a.system.skillTotals.search = {
     name: "Search",
@@ -539,7 +539,7 @@ test("persistent deafness disables Improved hearing even for pure resolvers and 
   assert.equal(r.cap, 10);
   assert.equal(r.total, -2);
 });
-test("actual skill entry freezes sensory penalties/caps and blocks a declared impossible hearing check before rolling", async () => {
+test("skill entry freezes sensory penalties/caps and blocks a declared impossible hearing check before rolling", async () => {
   const a = new SpycraftActor();
   a.statuses.add("deaf");
   let rolls = 0;
@@ -592,7 +592,7 @@ test("persistent blindness/deafness governs range benefits and Night Training ev
     8
   );
 });
-test("actual unmeasured attack freezes the explicit blindness Defense modifier independently of ambient light and weapon range", async () => {
+test("unmeasured attack freezes the explicit blindness Defense modifier independently of ambient light and weapon range", async () => {
   const a = new SpycraftActor();
   a.statuses.add("blind");
   a.rollCheck = async (formula, data, options) => ({ data, options });

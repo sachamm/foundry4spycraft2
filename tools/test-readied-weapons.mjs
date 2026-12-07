@@ -17,7 +17,7 @@ const base = () => ({
     type: "weapon",
     system: { proficiency: "handgun", sizeHands: "D/1h", equipped: true, carried: true, quantity: 1, ...patch }
   });
-test("readied eligibility requires an actual available held ranged weapon, not merely an inventory entry or unresolved grip", () => {
+test("readied eligibility requires an available held ranged weapon, not merely an inventory entry or unresolved grip", () => {
   assert.equal(ready(base(), [gun()]).length, 1);
   for (const patch of [
     { equipped: false },
@@ -50,7 +50,7 @@ test("all canonical ranged proficiencies qualify, while unarmed/melee/placement 
   for (const name of ["Standard arrow", "Explosive arrow"])
     assert.equal(ready(base(), [{ ...gun("arrow", { proficiency: "hurled" }), name }]).length, 0);
 });
-test("Small and Medium actual grip restrictions govern holding; changing proficiency or loaded ammunition is not a prerequisite for this passive benefit", () => {
+test("Small and Medium grip restrictions govern holding; changing proficiency or loaded ammunition is not a prerequisite for this passive benefit", () => {
   const small = { ...base(), size: "Small" };
   assert.equal(ready(small, [gun()])[0].hands, 2);
   assert.equal(ready(small, [gun("test", { useHands: 1 })]).length, 0);
@@ -120,7 +120,7 @@ function calc({ sup = true, brawl = true, weapons = [gun()], conditionContext = 
     cfg
   );
 }
-test("the real engine applies CQB Supremacy initiative +5 once for one or multiple ready weapons, preserves base initiative and lists the actual bonus source", () => {
+test("the real engine applies CQB Supremacy initiative +5 once for one or multiple ready weapons, preserves base initiative and lists the bonus source", () => {
   for (const brawl of [false, true]) {
     const baseline = calc({ sup: false, brawl }),
       one = calc({ brawl }),
@@ -164,7 +164,7 @@ test("initiative modifiers stack with Brawling and the current Shaken penalty ra
   assert.equal(shaken.bonusSources.initiative.find(s => s.source === "Brawling Basics").value, 2);
   assert.equal(shaken.bonusSources.initiative.find(s => s.source === "Shaken II").value, -4);
 });
-test("every unavailable source is ignored by the actual engine even if its equipped flag remains set", () => {
+test("every unavailable source is ignored by the engine even if its equipped flag remains set", () => {
   for (const patch of [
     { carried: false },
     { reserve: true },

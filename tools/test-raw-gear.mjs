@@ -11,6 +11,7 @@ import {
   weaponDamage,
   equipmentCategory,
   possessionBudget,
+  gearSourceKind,
   cleanAndPolishedApplies,
   armorGrantPlan,
   armorGrantStatus
@@ -65,7 +66,7 @@ const armor = (id, patch = {}) => ({
 
 test("RAW pp.232–276: the original 394 weapons and 37 armor records retain their independent source statistics", () => {
   assert.equal(equipment.weapons.length, 458);
-  assert.equal(equipment.armor.length, 37);
+  assert.equal(equipment.armor.length, 44);
   for (const weapon of equipment.weapons.filter(w => !/^Table 4\.5[0-9]:/.test(w.sourceTable))) {
     const row = reference.weapons[weapon.legacyName ?? weapon.name];
     assert.ok(row, weapon.name);
@@ -83,7 +84,7 @@ test("RAW pp.232–276: the original 394 weapons and 37 armor records retain the
     assert.equal(weapon.weight, number(row.cells[8]), weapon.name);
     assert.equal(weapon.range, number(row.cells[5]), weapon.name);
   }
-  for (const item of equipment.armor) {
+  for (const item of equipment.armor.filter(item => Object.hasOwn(reference.armor, item.name))) {
     const row = reference.armor[item.name];
     assert.ok(row, item.name);
     assert.equal(item.dr, row.cells[2].replace("**", ""), item.name);
@@ -371,7 +372,7 @@ test("RAW p.48: Soldier Fortunes of War grants DR at exactly levels 2,11,19 and 
   }
 });
 
-test("RAW pp.218–219: actual gear categories survive blank legacy weapon and armor fields", () => {
+test("RAW pp.218–219: gear categories survive blank legacy weapon and armor fields", () => {
   assert.equal(equipmentCategory({ type: "weapon", system: { gearCategory: "", pick: "CHA" } }), "W");
   assert.equal(equipmentCategory({ type: "armor", system: { pick: "CHA" } }), "S");
   assert.equal(equipmentCategory({ type: "gear", system: { gearCategory: " e " } }), "E");
@@ -424,9 +425,9 @@ test("legacy typed gear cannot bypass Charisma restrictions or spend a mismatche
   );
 });
 
-test("visual PDF anchors retain wrapped rows, correct model matches and AP damage annotations across 52 corrected records", () => {
+test("visual PDF anchors retain wrapped rows, correct model matches and AP damage annotations across 68 corrected records", () => {
   const corrections = JSON.parse(readFileSync(new URL("./fixtures/raw/gear-pdf-corrections.json", import.meta.url)));
-  assert.equal(Object.keys(corrections.weapons).length, 52);
+  assert.equal(Object.keys(corrections.weapons).length, 68);
   for (const [name, patch] of Object.entries(corrections.weapons)) {
     const item = equipment.weapons.find(w => w.name === name);
     for (const [field, value] of Object.entries(patch)) assert.equal(item[field], value, `${name}: ${field}`);
@@ -444,6 +445,7 @@ test("visual PDF anchors retain wrapped rows, correct model matches and AP damag
     assert.equal((item.qualities.match(/\(/g) ?? []).length, (item.qualities.match(/\)/g) ?? []).length, item.name);
     assert.doesNotMatch(item.errorThreat, /AP|subsonic/, item.name);
     assert.doesNotMatch(item.ammo, /AP \d/, item.name);
+    assert.doesNotMatch(item.damage, /\b(?:NATO|Russian|ACP|BMG)\b|\dmm\b/i, item.name);
   }
 });
 
@@ -697,7 +699,7 @@ test("complete charge/mine/raw-explosive catalogs retain every printed unit weig
   );
   assert.equal(entries.find(w => w.name === "Mine, anti-tank").errorThreat, "1–3/19–20");
 });
-test("explosive picks use Intelligence and their actual untrained penalty, never add Strength damage, and charge one pick for the complete undepleted bundle", () => {
+test("explosive picks use Intelligence and their untrained penalty, never add Strength damage, and charge one pick for the complete undepleted bundle", () => {
   const system = {
     bab: 1,
     abilities: { str: { mod: 8 }, dex: { mod: 1 }, int: { mod: 3 } },
@@ -789,7 +791,7 @@ test("Lady Luck’s Smile propagates both highest faces to ordinary boost, Gener
       }
     }
 });
-test("Lady Luck’s Smile follows a fixed bonus pool’s actual die instead of the career die and does not change dice per payment", () => {
+test("Lady Luck’s Smile follows a fixed bonus pool’s die instead of the career die and does not change dice per payment", () => {
   for (const careerDie of [4, 6, 8, 10, 12])
     for (const bold of [false, true]) {
       const s = {
@@ -854,4 +856,46 @@ test("canonical Lady Luck’s Smile acquisition requires career nine and Fortune
   const one = compute([...chain, feat("Lady Luck's Smile", 9)], { progression }),
     two = compute([...chain, feat("Lady Luck's Smile", 9), feat("Lady Luck's Smile", 9, "copy")], { progression });
   assert.equal(one.actionDice.explodeAt, two.actionDice.explodeAt);
+});
+
+test("gear readiness separates unclassified equipment, pending GC approval and Charisma losses", () => {
+  const item = { id: "new-gear", name: "New gear", type: "gear", system: { caliber: 1, quantity: 1 } };
+  const missing = compute([item]);
+  assert.ok(missing.todo.some(row => row.field === "item:new-gear:system.possessionSource" && row.error));
+  const personal = { ...item, system: { ...item.system, possessionSource: "gcGrant", possessionApproved: false } };
+  const waiting = compute([personal]);
+  assert.ok(waiting.todo.some(row => row.field === "gearApproval" && !row.error));
+  personal.system.possessionApproved = true;
+  assert.equal(
+    compute([personal]).todo.some(row => row.field === "gearApproval"),
+    false
+  );
+  assert.equal(
+    compute([{ ...item, system: { ...item.system, pick: "W" } }]).todo.some(
+      row => row.field === "item:new-gear:system.possessionSource"
+    ),
+    false
+  );
+  const abilities = Object.fromEntries(
+    ["str", "dex", "con", "int", "wis", "cha"].map(key => [key, { base: key === "cha" ? 8 : 10, misc: 0 }])
+  );
+  assert.ok(compute([], { abilities }).todo.some(row => row.field === "charismaPicks" && row.tab === "gear"));
+  const unaffordable = compute([
+    { ...item, system: { ...item.system, caliber: 5, possessionSource: "wealth", possessionApproved: true } }
+  ]);
+  assert.ok(
+    unaffordable.todo.some(row => row.text.includes("Possessions cannot fund") && row.text.includes("Caliber"))
+  );
+});
+
+test("innate attacks, Common Items and managed gear sources do not ask for a second acquisition source", () => {
+  for (const system of [
+    { common: true },
+    { ammunitionOnly: true },
+    { reserveAcquisition: { attemptId: "purchase" } },
+    { classGearGrant: { id: "grant" } }
+  ])
+    assert.notEqual(gearSourceKind({ type: "gear", system }), "unclassified");
+  assert.equal(gearSourceKind({ type: "weapon", system: { proficiency: "unarmed", caliber: 0 } }), "innate");
+  assert.equal(gearSourceKind({ type: "weapon", system: { proficiency: "unarmed", caliber: 1 } }), "unclassified");
 });

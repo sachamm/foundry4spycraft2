@@ -80,6 +80,14 @@ test("incoming Defense adds only the per-attack cover bonus and preserves vulner
   assert.equal(vulnerable.dodgeLost, 2);
   assert.equal(incomingDefensePlan(system, { cover: { personalCover: 4 } }).total, 23);
 });
+
+test("attack-time flat-footed state survives both gaining and losing the live condition", () => {
+  const live = { ...system, conditionContext: { flatFooted: true } };
+  assert.equal(incomingDefensePlan(live, { flatFootedAtAttack: false }).total, 15);
+  assert.equal(incomingDefensePlan(system, { flatFootedAtAttack: true }).total, 10);
+  assert.equal(incomingDefensePlan(live).total, 10, "legacy cards use current conditions");
+  assert.equal(live.conditionContext.flatFooted, true);
+});
 let responses = [],
   dialogs = [],
   warnings = [],
@@ -146,7 +154,7 @@ const input = {
   coverDistance: "30",
   coverOpponent: true
 };
-test("the real incoming preview reads an actual attacker and weapon, presents exact Defense/Reflex context and performs no document mutation", async () => {
+test("the real incoming preview reads an attacker and weapon, presents exact Defense/Reflex context and performs no document mutation", async () => {
   setup(input);
   const before = structuredClone(target.system),
     p = await checkIncomingDefense(target);
@@ -160,6 +168,85 @@ test("the real incoming preview reads an actual attacker and weapon, presents ex
   setup(null);
   assert.equal(await checkIncomingDefense(target), null);
   assert.equal(dialogs.length, 1);
+});
+
+test("Defense results name the participants, announce hit or miss, and fold an exact calculation behind a disclosure", async () => {
+  target.name = "Protected agent";
+  target.uuid = "Actor.target";
+  for (const [attackTotal, outcome] of [
+    [10, "miss"],
+    [16, "hits the cover"],
+    [21, "hit"]
+  ]) {
+    setup({ personalCover: "2", sceneryCover: "1" });
+    const plan = await checkIncomingDefense(target, { attackTotal, attackerName: "Incoming guard" });
+    assert.equal(
+      plan.breakdown.reduce((sum, part) => sum + part.value, 0),
+      plan.total
+    );
+    const html = dialogs[1].content;
+    assert.match(html, /Incoming guard → Protected agent/);
+    assert.match(html, /name="actorUuid" value="Actor.target"/);
+    assert.match(dialogs[0].content, /name="actorUuid" value="Actor.target"/);
+    assert.match(html, new RegExp(`attack ${attackTotal}: ${outcome}`));
+    assert.match(html, /<details class="sc2-defense-breakdown"><summary>/);
+    assert.match(html, /aria-description="Sheet Defense \+15; Cover \+6"/);
+    assert.match(html, /Sheet Defense \+15; Cover \+6 = 21/);
+    assert.ok(html.indexOf(`attack ${attackTotal}:`) < html.indexOf("<details"));
+  }
+  setup({ personalCover: "4" });
+  await checkIncomingDefense(target, { attackTotal: 30 });
+  assert.match(dialogs[1].content, /total cover, so the shot hits the cover unless it gets through/);
+});
+
+test("the live Defense preview uses the final calculation and keeps measured cover folded", async () => {
+  setup(null);
+  await checkIncomingDefense(target, { ranged: true, sceneryCover: 2 });
+  assert.match(dialogs[0].content, /class="sc2-defense-cover"><summary>/);
+  const listeners = {},
+    line = {};
+  const controls = [
+    { name: "ranged", type: "checkbox", checked: true },
+    { name: "sceneryCover", value: "2" },
+    { name: "personalCover", value: "0" },
+    { name: "flatFooted", type: "checkbox", checked: false }
+  ];
+  const form = {
+    elements: controls,
+    addEventListener: (name, fn) => {
+      listeners[name] = fn;
+    }
+  };
+  const root = {
+    querySelectorAll: () => [],
+    querySelector: selector => (selector === "form" ? form : selector === "[data-defense-preview]" ? line : null)
+  };
+  dialogs[0].render({}, { element: root });
+  assert.equal(line.textContent, "Defense for this attack 19");
+  controls[1].value = "0";
+  listeners.change();
+  assert.equal(line.textContent, "Defense for this attack 15", "None removes the map cover immediately");
+  controls[3].checked = true;
+  listeners.input();
+  assert.equal(line.textContent, "Defense for this attack 10");
+});
+
+test("Defense breakdown keeps restored dodge and changed Dexterity distinct from the sheet figure", () => {
+  const plan = incomingDefensePlan({
+    ...system,
+    defense: { total: 10, dodgeBonuses: 2, dodgeLost: 2, dexterity: 0 }
+  });
+  assert.equal(plan.total, 15);
+  assert.deepEqual(
+    plan.breakdown.slice(0, 3).map(part => part.value),
+    [10, 2, 3]
+  );
+  const flat = incomingDefensePlan(system, { flatFooted: true });
+  assert.equal(flat.total, 10);
+  assert.equal(
+    flat.breakdown.reduce((sum, part) => sum + part.value, 0),
+    10
+  );
 });
 test("preview source deletion, weapon deletion, destruction and feat loss during the dialog cannot retain a stale CQB benefit", async () => {
   for (const change of [
@@ -266,7 +353,7 @@ test("Precision Takedown II replaces grade I and stacks with ranged CQB Supremac
         assert.equal(p.reflexBonus, base);
       }
 });
-test("actual preview selects a current Precision Takedown owner for melee or ranged attacks and automatically includes it for the selected CQB owner", async () => {
+test("preview selects a current Precision Takedown owner for melee or ranged attacks and automatically includes it for the selected CQB owner", async () => {
   for (const level of [2, 7])
     for (const ranged of [false, true]) {
       setup({ personalCover: "2", sceneryCover: "1", precisionAttacker: "shooter", coverOpponent: true, ranged });
@@ -303,7 +390,7 @@ test("precision owner deletion, level loss and mixing two attackers stop the pre
     items: []
   });
   assert.equal(await checkIncomingDefense(target), false);
-  assert.match(warnings[0], /same actual attacker/);
+  assert.match(warnings[0], /same attacker/);
 });
 
 test("cover selectors require ownership or Observer access and reject permission loss while the dialog is open", async () => {
@@ -326,7 +413,7 @@ test("cover selectors require ownership or Observer access and reject permission
   delete attacker.testUserPermission;
 });
 
-test("Safe Attack starts at Counter-Terrorist4 and halves only the actual shield component, rounding down for all amounts and retaining total-cover penetration", () => {
+test("Safe Attack starts at Counter-Terrorist4 and halves only the shield component, rounding down for all amounts and retaining total-cover penetration", () => {
   for (let level = 0; level <= 10; level++)
     for (let humanShieldDefense = 0; humanShieldDefense <= 8; humanShieldDefense++) {
       const p = coverPlan({
@@ -396,7 +483,7 @@ test("unconfirmed, malformed or impossible human-shield components cannot invent
     /remaining human-shield/
   );
 });
-test("actual preview uses the selected current Safe Attack source and records the GC component without changing the target", async () => {
+test("preview uses the selected current Safe Attack source and records the GC component without changing the target", async () => {
   const request = {
     personalCover: "2",
     sceneryCover: "1",
@@ -426,5 +513,30 @@ test("actual preview uses the selected current Safe Attack source and records th
     attacker.system.classLevels = { counterterrorist: 4 };
     assert.equal(await checkIncomingDefense(target), false);
     assert.equal(warnings.length, 1);
+  }
+});
+
+test("the player Defense question leads with mapped cover and hides unreadable attacker sources", async () => {
+  setup(null);
+  game.user.isGM = false;
+  attacker.uuid = "Actor.hidden";
+  attacker.isOwner = false;
+  attacker.testUserPermission = () => false;
+  try {
+    assert.equal(
+      await checkIncomingDefense(target, {
+        attackerUuid: attacker.uuid,
+        attackerName: "Unknown attacker",
+        ranged: true,
+        sceneryCover: 2
+      }),
+      null
+    );
+    assert.match(dialogs[0].content, /Defense for this attack 19 including cover from the map/);
+    assert.doesNotMatch(dialogs[0].content, /name="coverAttacker"|name="precisionAttacker"|name="coverDistance"/);
+  } finally {
+    delete attacker.uuid;
+    delete attacker.isOwner;
+    delete attacker.testUserPermission;
   }
 });

@@ -1,3 +1,4 @@
+import { loc } from "./i18n.mjs";
 /**
  * Sheet buttons, dialogs and chat-card buttons run async handlers whose refusals ("roll the save first", "the
  * ledger changed") are thrown as errors. Foundry does not catch a rejected action handler, so without this the
@@ -13,9 +14,11 @@ const SYSTEM_PATH = "/systems/spycraft2/";
  * @returns {false}
  */
 export function refuse(message) {
+  message = plainErrorMessage(message);
   refusals++;
   lastRefusal = message;
   globalThis.ui?.notifications?.warn(message);
+  tellRefusalListeners(message);
   return false;
 }
 
@@ -36,11 +39,33 @@ export function decline(message) {
   refusals++;
   lastRefusal = message;
   globalThis.ui?.notifications?.info(message);
+  tellRefusalListeners(message);
   return null;
 }
 
 let refusals = 0;
 let lastRefusal = "";
+const refusalListeners = new Set();
+
+/**
+ * Hear about every step this client refuses from now on, including a refusal thrown and caught only as an unhandled
+ * rejection. Returns the function that stops listening.
+ * @param {(message: string) => void} listener
+ */
+export function onRefusal(listener) {
+  refusalListeners.add(listener);
+  return () => refusalListeners.delete(listener);
+}
+
+function tellRefusalListeners(message) {
+  for (const listener of [...refusalListeners]) {
+    try {
+      listener(message);
+    } catch (error) {
+      console.warn("Field Agent's Handbook | A refusal listener failed.", error);
+    }
+  }
+}
 
 /**
  * How many steps this client has refused so far. A caller that cannot see a nested step's return value (a chat-card
@@ -62,11 +87,60 @@ export class Refusal extends Error {
   }
 }
 
+/**
+ * A rejection's text in words a GC can act on. The server's own messages name internal document ids ("The _id
+ * [sc2ResourceLock1] already exists…"), which say nothing to the person who pressed the button.
+ */
+export function plainErrorMessage(reason) {
+  const text = String(reason?.message ?? reason ?? "");
+  if (/_id \[[^\]]*\] already exists/.test(text))
+    return loc`Another client was changing the same character at that moment. Try again.`;
+  return text;
+}
+
+/**
+ * While `work` runs, Foundry's own red toast for a server message matching `pattern` is not shown. A request that
+ * expects the server may say no (two clients asking for the same lock id) catches that answer itself, but Foundry has
+ * already put the raw server text on screen by then. Its matching SocketError goes to debug, since the caller
+ * handles that expected rejection. Other errors and errors outside the operation retain their normal reporting.
+ */
+const mutedToasts = new Set();
+export async function withoutExpectedServerError(pattern, work) {
+  const notes = globalThis.ui?.notifications;
+  if (notes?.error && !notes.error.sc2Filtered) {
+    const original = notes.error;
+    const filtered = function (message, ...rest) {
+      const text = String(message?.message ?? message ?? "");
+      if ([...mutedToasts].some(muted => muted.test(text))) return null;
+      return original.call(this, message, ...rest);
+    };
+    filtered.sc2Filtered = true;
+    notes.error = filtered;
+  }
+  if (!console.error.sc2ExpectedServerFiltered) {
+    const original = console.error;
+    const filtered = function (error, ...rest) {
+      const SocketError = globalThis.foundry?.helpers?.SocketError;
+      if (SocketError && error instanceof SocketError && [...mutedToasts].some(pattern => pattern.test(error.message)))
+        return console.debug(error, ...rest);
+      return original.call(this, error, ...rest);
+    };
+    filtered.sc2ExpectedServerFiltered = true;
+    console.error = filtered;
+  }
+  mutedToasts.add(pattern);
+  try {
+    return await work();
+  } finally {
+    mutedToasts.delete(pattern);
+  }
+}
+
 /** The message to show for a rejection, or null when it did not come from this system's code. */
 export function systemErrorNotice(reason) {
   if (!(reason instanceof Error) || !reason.message) return null;
   if (!String(reason.stack ?? "").includes(SYSTEM_PATH)) return null;
-  return reason.message;
+  return plainErrorMessage(reason);
 }
 
 /**
@@ -82,6 +156,8 @@ export function registerErrorNotices(target = globalThis.window) {
     const message = systemErrorNotice(event.reason);
     if (!message || !globalThis.ui?.notifications) return;
     event.preventDefault();
+    // A step that threw, whether refused or broken, did not go ahead.
+    tellRefusalListeners(message);
     // A refusal is a warning on screen, not an error with a stack trace in the console.
     if (isRefusal(event.reason)) {
       ui.notifications.warn(message);

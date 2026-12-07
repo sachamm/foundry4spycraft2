@@ -191,7 +191,7 @@ function actor() {
   ];
   return a;
 }
-test("the actual declaration controller checks cancellation, stale Count, ownership, incapacities and Refresh before recording a free action", async () => {
+test("the declaration controller checks cancellation, stale Count, ownership, incapacities and Refresh before recording a free action", async () => {
   let a = actor();
   assert.equal(await activateCombatExpertise(a), null);
   assert.equal(a.system.combatExpertise, null);
@@ -236,7 +236,7 @@ test("one queued activation records one full-round tradeoff; committed writes an
   assert.equal(a.system.combatExpertise, null);
 });
 
-test("actual named skill uses and Knowledge apply the accepted penalty after Baffled/Incompetent transformations", async () => {
+test("named skill uses and Knowledge apply the accepted penalty after Baffled/Incompetent transformations", async () => {
   const { resolveKnowledgeCheck } = await import("../module/rules/knowledge.mjs"),
     { resolveSkillCheck } = await import("../module/rules/skills.mjs");
   for (const conditions of [{}, { baffled: true }, { incompetent: true }]) {

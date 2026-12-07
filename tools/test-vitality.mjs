@@ -113,8 +113,8 @@ function actor() {
   };
   return a;
 }
-const review = { value: 4, note: "GC checked the actual raw result", confirmed: true };
-test("actual Actor dispatch records one raw class die result before chat and preserves health, skills and dice", async () => {
+const review = { value: 4, note: "GC checked the raw result", confirmed: true };
+test("Actor dispatch records one raw class die result before chat and preserves health, skills and dice", async () => {
   const a = actor(),
     r = await SpycraftActor.prototype.rollVitality.call(a, 1);
   assert.equal(r.total, 4);
@@ -161,7 +161,7 @@ test("an already recorded legacy value is respected without a new roll or an inv
   assert.equal(a.flags.spycraft2, undefined);
   assert.equal(game.messages.length, 0);
 });
-test("a later first level in another class uses its actual die, rather than first-career maximum", async () => {
+test("a later first level in another class uses its die, rather than first-career maximum", async () => {
   const a = actor();
   a.items.push({ id: "other", name: "Other class", type: "class", system: { identifier: "other", vitalityDie: 6 } });
   a.system.progression[1].classId = "other";
@@ -284,22 +284,9 @@ test("review cancellation, invalid raw values and stale context do not alter leg
   await assert.rejects(reviewCareerVitality(a, 1), /source changed/);
   assert.equal(rng, 0);
 });
-test("removed/replaced career entries get a new identity and cannot reuse an older gain at the same index", async () => {
-  const a = actor();
-  await rollCareerVitality(a, 1);
-  const first = a.system.progression[1].vitalityRollId;
-  a.system.progression[1] = { classId: "soldier", vitality: 0, skills: {} };
-  raw = 7;
-  await rollCareerVitality(a, 1);
-  assert.notEqual(a.system.progression[1].vitalityRollId, first);
-  assert.equal(a.system.progression[1].vitality, 7);
-  assert.equal(rng, 2);
-  assert.equal(Object.keys(a.flags.spycraft2.vitalityRolls).length, 2);
-});
 test("conflicting or corrupt vitality evidence requires review and never triggers a replacement RNG result", async () => {
   let a = actor();
   await rollCareerVitality(a, 1);
-  const id = a.system.progression[1].vitalityRollId;
   a.system.progression[1].vitality = 0;
   await assert.rejects(rollCareerVitality(a, 1), /recorded history/);
   assert.equal(rng, 1);
@@ -319,8 +306,59 @@ test("normalizing a wrong roll result cannot fabricate a class gain", async () =
   const a = actor();
   for (const value of [0, 13, 1.5]) {
     raw = value;
-    await assert.rejects(rollCareerVitality(a, 1), /actual raw vitality/);
+    await assert.rejects(rollCareerVitality(a, 1), /raw vitality/);
     assert.equal(a.system.progression[1].vitality, 0);
   }
   assert.equal(game.messages.length, 0);
+});
+
+test("impossible saved vitality refuses RNG but can be corrected through the normal review workflow", async () => {
+  for (const value of [-2, 2.5, 99, "bad"]) {
+    const a = actor();
+    a.system.progression[1].vitality = value;
+    await assert.rejects(rollCareerVitality(a, 1), /Review vitality/);
+    assert.equal(rng, 0);
+    const result = await reviewCareerVitality(a, 1, {
+      value: 5,
+      note: "GC confirmed the external die",
+      confirmed: true
+    });
+    assert.equal(result.before, value);
+    assert.equal(a.system.progression[1].vitality, 5);
+    assert.equal(a.system.vitality.value, 4);
+    assert.equal(rng, 0);
+  }
+});
+
+test("Fragile returns its fixed die contribution without RNG, health changes or overwriting the stored original roll", async () => {
+  const a = actor();
+  a.system.progression[1].vitality = 9;
+  game.settings = { get: (_id, key) => (key === "campaign" ? { qualities: ["fragile"] } : {}) };
+  const result = await rollCareerVitality(a, 1);
+  assert.equal(result.fixed, true);
+  assert.equal(result.total, 4);
+  assert.equal(a.system.progression[1].vitality, 9);
+  assert.equal(a.system.vitality.value, 4);
+  assert.equal(rng, 0);
+  assert.equal(game.messages.length, 0);
+});
+test("a level removed and added again keeps its first vitality roll instead of rolling anew", async () => {
+  const a = actor();
+  await rollCareerVitality(a, 1);
+  assert.equal(rng, 1);
+  // The level is removed and the same class level added again: a fresh entry with no roll id.
+  a.system.progression[1] = { classId: "soldier", vitality: 0, skills: {} };
+  raw = 11;
+  const again = await rollCareerVitality(a, 1);
+  assert.equal(again.kept, true);
+  assert.equal(again.total, 4);
+  assert.equal(rng, 1, "no new die is rolled");
+  assert.equal(a.system.progression[1].vitality, 4);
+  // A different class at that level is a different roll.
+  a.items.push({ id: "other", name: "Other class", type: "class", system: { identifier: "other", vitalityDie: 6 } });
+  a.system.progression[1] = { classId: "other", vitality: 0, skills: {} };
+  raw = 3;
+  const other = await rollCareerVitality(a, 1);
+  assert.equal(other.total, 3);
+  assert.equal(rng, 2);
 });

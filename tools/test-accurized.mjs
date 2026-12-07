@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accurizedAttackPlan as plan, validateAccurizedProof as validate } from "../module/rules/accurized.mjs";
-test("ACC adds exactly one threat-range point only when the actual attack is both trained and aimed", () => {
+test("ACC adds exactly one threat-range point only when the attack is both trained and aimed", () => {
   for (const accurized of [false, true])
     for (const trained of [false, true])
       for (const aimed of [false, true]) {
@@ -27,7 +27,7 @@ test("all 26 catalog ACC weapons grant the same quality benefit without inferrin
     assert.equal(plan({ name: "Accurized rifle", qualities }, { trained: true, aimed: true }).threatIncrease, 0);
   assert.equal(plan({ qualities: "ACC, ACC" }, { trained: true, aimed: true }).threatIncrease, 1);
 });
-test("proficiency and valid Aim must be strict actual booleans and malformed or mutually exclusive quality data requires review", () => {
+test("proficiency and valid Aim must be strict booleans and malformed or mutually exclusive quality data requires review", () => {
   for (const patch of [
     { trained: "true" },
     { trained: 1 },
@@ -76,7 +76,7 @@ test("immutable proof binds quality gain/loss, current training and valid Aim, a
   assert.throws(() => validate(w, n, c), /changed/);
   validate(w, null, c);
 });
-test("ordinary and no-ACC zero proofs retain actual training/Aim facts so late gains or changes cannot silently alter a replacement", () => {
+test("ordinary and no-ACC zero proofs retain training/Aim facts so late gains or changes cannot silently alter a replacement", () => {
   const w = { qualities: "" },
     c = { checkKind: "attack", trained: false, aimed: false },
     p = plan(w, c);

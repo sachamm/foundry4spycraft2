@@ -4,7 +4,7 @@
  * throwing a grenade; Flamethrower Basics (p.181) lets the character Bounce a flamethrower attack.
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 const hurled = weapon => ["hurled", "exoticHurled"].includes(weapon?.proficiency);
 const grenade = weapon => /grenade/i.test(weapon?.name ?? "");
@@ -31,7 +31,7 @@ export function bouncePlan(system, weapon, { bounceSurfaces = 0 } = {}) {
     surfaces: n,
     attack,
     error: n,
-    note: loc`Bounce: off ${n} surface(s); attack ${attack}${reduction ? loc` (Grenade Basics takes 2 off)` : ""}, error range +${n} (p.355).`
+    note: loc`Bounce: off ${n} ${countNoun(n, loc`surface`, loc`surfaces`)}; attack ${attack}${reduction ? loc` (Grenade Basics takes 2 off)` : ""}, error range +${n} (p.355).`
   };
 }
 

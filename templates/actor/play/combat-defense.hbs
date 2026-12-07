@@ -1,22 +1,90 @@
 <details class="combat-tool-group" data-key="combat-defense">
   <summary><span>{{localize "SPYCRAFT.Template.ActorAgentMain.DefenseDamage"}}</span><small>{{localize "SPYCRAFT.Template.ActorAgentMain.IncomingAttacksSavesAndInjuries"}}</small></summary>
+  {{#if system.superiorCoverState.suspended}}
+    <p class="tool-hint">{{system.superiorCoverState.suspensionLabel}}</p>
+  {{/if}}
   <p class="tool-hint">{{localize "SPYCRAFT.Template.ActorAgentMain.ReviewAnIncomingAttackOrA"}}</p>
-  <p><button type="button" class="sc2-action" data-action="declareFightDefensively">{{localize "SPYCRAFT.Template.ActorAgentMain.FightDefensively"}}</button>{{#if system.fightDefensivelyState.active}} {{localize "SPYCRAFT.Template.ActorAgentMain.AttackSkillPenalty"}}{{system.fightDefensivelyState.penalty}}{{localize "SPYCRAFT.Template.ActorAgentMain.Dodge2"}}{{system.fightDefensivelyState.dodgeBonus}} {{localize "SPYCRAFT.Template.ActorAgentMain.UntilOwnCountInRound"}} {{system.fightDefensivelyState.dueRound}}{{/if}}{{#if system.notTheFaceDR}} · {{localize "SPYCRAFT.Template.ActorAgentMain.NotTheFaceDR"}}{{system.notTheFaceDR}}{{/if}}</p>
+  <p><button type="button" class="sc2-action" data-action="declareFightDefensively">{{localize "SPYCRAFT.Template.ActorAgentMain.FightDefensively"}}</button>{{#if system.fightDefensivelyState.active}} · {{localize "SPYCRAFT.Template.ActorAgentMain.AttackSkillPenalty"}}{{system.fightDefensivelyState.penalty}}{{localize "SPYCRAFT.Template.ActorAgentMain.Dodge2"}}{{system.fightDefensivelyState.dodgeBonus}} {{localize "SPYCRAFT.Template.ActorAgentMain.UntilOwnCountInRound"}} {{system.fightDefensivelyState.dueRound}}{{/if}}{{#if system.notTheFaceDR}} · {{localize "SPYCRAFT.Template.ActorAgentMain.NotTheFaceDR"}}{{system.notTheFaceDR}}{{/if}}</p>
   {{#if combatTools.expertise}}
-  <p><button type="button" class="sc2-action" data-action="activateCombatExpertise">{{localize "SPYCRAFT.Template.ActorAgentMain.CombatExpertise"}}</button>{{#if system.combatExpertiseState.active}} {{localize "SPYCRAFT.Template.ActorAgentMain.AttackSkillPenalty"}}{{system.combatExpertiseState.penalty}}{{localize "SPYCRAFT.Template.ActorAgentMain.Dodge2"}}{{system.combatExpertiseState.dodgeBonus}} {{localize "SPYCRAFT.Template.ActorAgentMain.UntilOwnCountInRound"}} {{system.combatExpertiseState.dueRound}}{{/if}}</p>
+  <p><button type="button" class="sc2-action" data-action="activateCombatExpertise">{{localize "SPYCRAFT.Template.ActorAgentMain.CombatExpertise"}}</button>{{#if system.combatExpertiseState.active}} · {{localize "SPYCRAFT.Template.ActorAgentMain.AttackSkillPenalty"}}{{system.combatExpertiseState.penalty}}{{localize "SPYCRAFT.Template.ActorAgentMain.Dodge2"}}{{system.combatExpertiseState.dodgeBonus}} {{localize "SPYCRAFT.Template.ActorAgentMain.UntilOwnCountInRound"}} {{system.combatExpertiseState.dueRound}}{{/if}}</p>
   {{/if}}
   {{#if combatTools.cover}}
-  <p><button type="button" class="sc2-action" data-action="declareSuperiorCover">{{localize "SPYCRAFT.Template.ActorAgentMain.SuperiorCover"}}</button>{{#if system.superiorCoverState.active}} {{localize "SPYCRAFT.Template.ActorAgentMain.AttackSkillPenalty2DR"}}{{system.superiorCoverState.dr}} {{localize "SPYCRAFT.Template.ActorAgentMain.UntilOwnCountInRound"}} {{system.superiorCoverState.dueRound}} <button type="button" class="sc2-action" data-action="reviewSuperiorCover">{{localize "SPYCRAFT.Template.ActorAgentMain.ConfirmChangedLostCover"}}</button>{{/if}}{{#if system.superiorCoverState.needsReview}} <span class="bad">{{system.superiorCoverState.reason}}</span>{{/if}}</p>
+  <p><button type="button" class="sc2-action" data-action="declareSuperiorCover">{{localize "SPYCRAFT.Template.ActorAgentMain.SuperiorCover"}}</button>{{#if system.superiorCoverState.active}} · {{localize "SPYCRAFT.Template.ActorAgentMain.AttackSkillPenalty2DR"}}{{system.superiorCoverState.dr}} {{localize "SPYCRAFT.Template.ActorAgentMain.UntilOwnCountInRound"}} {{system.superiorCoverState.dueRound}} <button type="button" class="sc2-action" data-action="reviewSuperiorCover">{{localize "SPYCRAFT.Template.ActorAgentMain.ConfirmChangedLostCover"}}</button>{{/if}}{{#if system.superiorCoverState.needsReview}} <span class="bad">{{system.superiorCoverState.reason}}</span>{{/if}}</p>
   {{/if}}
-  <p><button type="button" class="sc2-action" data-action="checkIncomingDefense">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckIncomingAttackDefense"}}</button> <button type="button" class="sc2-action" data-action="sufferInitiativeLoss">{{localize "SPYCRAFT.Template.ActorAgentMain.ApplyInitiativeCountLoss"}}</button>{{#if system.uncannyDodge.grade}} {{localize "SPYCRAFT.Template.ActorAgentMain.UncannyDodge"}} {{system.uncannyDodge.grade}}{{/if}}</p>
-  <p><button type="button" class="sc2-action" data-action="checkReflexDamage">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckDamageAfterARecordedReflex"}}</button>{{#if system.evasion.grade}} {{localize "SPYCRAFT.Template.ActorAgentMain.Evasion"}} {{system.evasion.grade}}{{/if}}</p>
+  <p><button type="button" class="sc2-action" data-action="checkIncomingDefense">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckIncomingAttackDefense"}}</button> <button type="button" class="sc2-action" data-action="sufferInitiativeLoss">{{localize "SPYCRAFT.Template.ActorAgentMain.ApplyInitiativeCountLoss"}}</button>{{#if system.uncannyDodge.grade}} · {{localize "SPYCRAFT.Template.ActorAgentMain.UncannyDodge"}} {{system.uncannyDodge.grade}}{{/if}}</p>
+  <p><button type="button" class="sc2-action" data-action="checkReflexDamage">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckDamageAfterARecordedReflex"}}</button>{{#if system.evasion.grade}} · {{localize "SPYCRAFT.Template.ActorAgentMain.Evasion"}} {{system.evasion.grade}}{{/if}}</p>
   <p><button type="button" class="sc2-action" data-action="rollCriticalInjury">{{localize "SPYCRAFT.Template.ActorAgentMain.RollCriticalInjuryTableOfOuch"}}</button></p>
+  {{#if criticalInjuries.length}}<ul class="item-list compact sc2-injuries">{{#each criticalInjuries}}
+    <li class="sc2-injury-row">
+      <div><b>{{name}}</b> <span class="muted">{{facts}}</span>{{#if healed}} <span class="sc2-chip">{{localize "SPYCRAFT.Template.ActorAgentMain.InjuryHealedState"}}</span>{{/if}}</div>
+      <p class="hint">{{effect}}{{#if surgery}} {{surgery}}{{/if}}</p>
+      <p class="hint">{{source}}</p>
+      <div class="tool-actions">{{#if canSurgery}}<button type="button" class="sc2-action" data-action="recordInjurySurgery" data-injury="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentMain.InjurySurgeryHint'}}">{{localize "SPYCRAFT.Template.ActorAgentMain.InjurySurgery"}}</button>{{/if}}{{#unless healed}}<button type="button" class="sc2-action" data-action="markInjuryHealed" data-injury="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentMain.InjuryHealedHint'}}">{{localize "SPYCRAFT.Template.ActorAgentMain.InjuryHealed"}}</button>{{/unless}}{{#if @root.isGM}}<button type="button" class="sc2-quiet-action" data-action="reviewCriticalInjury" data-injury="{{id}}">{{localize "SPYCRAFT.Template.ActorAgentMain.InjuryShowRoll"}}</button>{{/if}}</div>
+    </li>
+{{/each}}
+  </ul>
+{{/if}}
   {{#each criticalInjuryReviews}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.Injury"}} {{id}} — {{source}}: {{label}}. {{#if @root.isGM}}<button type="button" class="sc2-action" data-action="reviewCriticalInjury" data-injury="{{id}}">{{localize "SPYCRAFT.Template.ActorAgentMain.ReviewShowOriginalResult"}}</button>{{/if}}</p>{{/each}}
   {{#if system.adrenalineJunkieSource}}{{#if isGM}}<p><button type="button" class="sc2-action" data-action="recordAdrenalineWoundLoss">{{localize "SPYCRAFT.Template.ActorAgentMain.AdrenalineJunkieRecordFinalWoundLoss"}}</button></p>{{/if}}{{/if}}
-  {{#with fortunate}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.FortunateUses"}} <b class="sc2-uses{{#unless remaining}} spent{{/unless}}">{{remaining}}/{{limit}}</b> {{localize "SPYCRAFT.Template.ActorAgentMain.FortunateThisSession"}}{{#if @root.isGM}}{{#if counterReview}} <span class="bad">{{localize "SPYCRAFT.Template.ActorAgentMain.SavedCountNeedsGCReview"}}</span>{{else}}{{#if remaining}} <button type="button" class="sc2-action" data-action="grantFortunate">{{localize "SPYCRAFT.Template.ActorAgentMain.FortunateGrant"}}</button>{{/if}}{{/if}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="fortunate" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{else}} {{localize "SPYCRAFT.Template.ActorAgentMain.FortunateAskGC"}}{{/if}}</p>{{/with}}
-  {{#with blackCat}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.BlackCatUses"}} <b class="sc2-uses{{#unless remaining}} spent{{/unless}}">{{remaining}}/{{limit}}</b> {{localize "SPYCRAFT.Template.ActorAgentMain.BlackCatThisScene"}}{{#if @root.isGM}}{{#if counterReview}} <span class="bad">{{localize "SPYCRAFT.Template.ActorAgentMain.SavedCountNeedsGCReview"}}</span>{{else}}{{#if remaining}} <button type="button" class="sc2-action" data-action="applyBlackCat">{{localize "SPYCRAFT.Template.ActorAgentMain.BlackCatApply"}}</button>{{/if}}{{/if}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="blackCat" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{else}} {{localize "SPYCRAFT.Template.ActorAgentMain.BlackCatAskGC"}}{{/if}}</p>{{/with}}
-  {{#with gunslinger}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.GunslingerUses"}} <b class="sc2-uses{{#unless remaining}} spent{{/unless}}">{{remaining}}/{{limit}}</b> {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerThisSession"}}{{#if remaining}} <button type="button" class="sc2-action" data-action="useGunslingersEye">{{localize "SPYCRAFT.Template.ActorAgentMain.GunslingerSizeUp"}}</button>{{/if}}{{#if @root.isGM}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="gunslingersEye" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{/if}}</p>{{/with}}
-  {{#with berserker}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerUses"}} <b class="sc2-uses{{#unless remaining}} spent{{/unless}}">{{remaining}}/{{limit}}</b> {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerThisSession"}}{{#if @root.system.berserkerRageState.active}} · {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerRaging"}} {{@root.system.berserkerRageState.remaining}} <button type="button" class="sc2-action" data-action="endBerserkerRage">{{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerEnd"}}</button>{{else}}{{#if @root.system.berserkerRageState.record}} <button type="button" class="sc2-action" data-action="endBerserkerRage">{{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerOver"}}</button>{{else}}{{#if remaining}} <button type="button" class="sc2-action" data-action="enterBerserkerRage">{{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerEnter"}}</button>{{/if}}{{/if}}{{/if}}{{#if @root.isGM}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="berserkerRage" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{/if}}</p>{{/with}}
+  {{#with fortunate}}
+<p>
+{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs" qualifierKey="SPYCRAFT.Uses.FortunateRule"}}{{#if @root.isGM}}{{#if counterReview}} <span class="bad">
+{{localize "SPYCRAFT.Template.ActorAgentMain.SavedCountNeedsGCReview"}}
+</span>
+{{else}} <button {{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}} type="button" class="sc2-action" data-action="grantFortunate">
+{{localize "SPYCRAFT.Template.ActorAgentMain.FortunateGrant"}}
+</button>
+{{/if}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="fortunate" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{else}} {{localize "SPYCRAFT.Template.ActorAgentMain.FortunateAskGC"}}{{/if}}
+</p>
+{{/with}}
+  {{#with blackCat}}
+<p>
+{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs"}}{{#if @root.isGM}}{{#if counterReview}} <span class="bad">
+{{localize "SPYCRAFT.Template.ActorAgentMain.SavedCountNeedsGCReview"}}
+</span>
+{{else}} <button {{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}} type="button" class="sc2-action" data-action="applyBlackCat">
+{{localize "SPYCRAFT.Template.ActorAgentMain.BlackCatApply"}}
+</button>
+{{/if}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="blackCat" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{else}} {{localize "SPYCRAFT.Template.ActorAgentMain.BlackCatAskGC"}}{{/if}}
+</p>
+{{/with}}
+  {{#with gunslinger}}
+<p>
+{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs"}} <button {{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}} type="button" class="sc2-action" data-action="useGunslingersEye">
+{{localize "SPYCRAFT.Template.ActorAgentMain.GunslingerSizeUp"}}
+</button>
+{{#if @root.isGM}} {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="gunslingersEye" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}{{/if}}
+</p>
+{{/with}}
+  {{#with berserker}}
+    <p>
+      {{#unless ongoingOnly}}{{> "systems/spycraft2/templates/actor/parts/use-counter.hbs"}}{{/unless}}
+      {{#if @root.system.berserkerRageState.active}}
+        · {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerRaging"}} {{@root.system.berserkerRageState.remaining}}
+        {{#if @root.system.berserkerRageState.bonusSuspended}}
+          <span>{{@root.system.berserkerRageState.suspensionLabel}}</span>
+        {{/if}}
+        <button type="button" class="sc2-action" data-action="endBerserkerRage">
+          {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerEnd"}}
+        </button>
+      {{else}}
+        {{#if @root.system.berserkerRageState.record}}
+          <button type="button" class="sc2-action" data-action="endBerserkerRage">
+            {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerOver"}}
+          </button>
+        {{else}}
+          <button {{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}}
+            type="button" class="sc2-action" data-action="enterBerserkerRage">
+            {{localize "SPYCRAFT.Template.ActorAgentMain.BerserkerEnter"}}
+          </button>
+        {{/if}}
+      {{/if}}
+      {{#if @root.isGM}}
+        {{> "systems/spycraft2/templates/actor/play/gc-review.hbs" resource="berserkerRage" label="SPYCRAFT.Template.ActorAgentMain.FortunateReview"}}
+      {{/if}}
+    </p>
+  {{/with}}
   {{#each system.unrestrictedBonusPools}}<p>{{label}}: {{available}} d{{die}} {{localize "SPYCRAFT.Template.ActorAgentMain.BonusDiceAvailableUntil"}} {{expiryLabel}}{{#if reason}} · {{reason}}{{/if}}</p>{{/each}}
   {{#if system.actionDieDefense}}<p>{{localize "SPYCRAFT.Template.ActorAgentMain.ActionDie2DefenseThroughRound"}} {{system.actionDieDefense.lastRound}}.</p>{{/if}}
+  {{#if system.combatExpertiseState.suspended}}<p class="hint">{{system.combatExpertiseState.suspensionLabel}}</p>{{/if}}
 </details>

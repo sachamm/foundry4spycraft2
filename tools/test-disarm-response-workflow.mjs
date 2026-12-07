@@ -84,7 +84,7 @@ function actor(qualities = "SUR") {
   Object.defineProperty(a, "participatingCombat", { value: null });
   return a;
 }
-test("actual controller posts the targeted response, +3 gear and independent action error without accepting supplied bonuses or changing resources", async () => {
+test("controller posts the targeted response, +3 gear and independent action error without accepting supplied bonuses or changing resources", async () => {
   const a = actor();
   posts = [];
   hook = async () => {};
@@ -126,7 +126,7 @@ test("RNG quality gains/losses, unready/removal, grip/capacity, proficiency and 
   }
   hook = async () => {};
 });
-test("direct replacement checks rederive actual owned readiness before RNG and after RNG without controller closures", async () => {
+test("direct replacement checks rederive owned readiness before RNG and after RNG without controller closures", async () => {
   for (const phase of ["before", "after"]) {
     const a = actor(),
       proof = a.weaponAttack(a.items[0], {
@@ -166,7 +166,7 @@ test("response evidence freezes target identity, role and bonus while absent old
   assert.equal(rollEvidenceMatches(rollEvidence(old), old), true);
   assert.equal(rollEvidenceMatches(e, old), false);
 });
-test("actual response dialog limits selection to held weapons, escapes names, preserves target selection and cancellation posts nothing", async () => {
+test("response dialog limits selection to held weapons, escapes names, preserves target selection and cancellation posts nothing", async () => {
   const a = actor();
   a.items[0].name = "<script>Target</script>";
   a.system.disarmWeapons = readiedDisarmWeapons(a.system, a.items);
@@ -209,7 +209,7 @@ test("ownership, exact target and malformed incoming context never make a check"
   assert.equal(await rollDisarmResponse(a, input()), null);
 });
 
-test("only the actual original improvised error permits a provisional destroyed-source replacement; readiness checks never repair inventory", async () => {
+test("only the original improvised error permits a provisional destroyed-source replacement; readiness checks never repair inventory", async () => {
   const previous = globalThis.fromUuidSync;
   try {
     for (const legal of [true, false]) {

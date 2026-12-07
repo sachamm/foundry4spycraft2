@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Character (agent) ownership defaults.
  *
@@ -126,7 +127,7 @@ export async function reviewOwnership(proposals, { recheck = currentProposal } =
   const rows = proposals
     .map(
       proposal =>
-        `<label class="sc2-ownership-row"><input type="checkbox" name="apply-${esc(proposal.actor.id)}" checked /> <strong>${esc(proposal.actor.name)}</strong>: ${esc(describeProposal(proposal))}</label>`
+        `<label class="sc2-ownership-row"><input type="checkbox" name="apply-${esc(proposal.actor.id)}" checked /> <span><strong>${esc(proposal.actor.name)}</strong>: ${esc(describeProposal(proposal))}</span></label>`
     )
     .join("");
   const input = await systemDialog.input({
@@ -138,7 +139,7 @@ export async function reviewOwnership(proposals, { recheck = currentProposal } =
   });
   if (!input) return { applied: 0 };
   const dismissed = { ...(setting(DISMISSED_SETTING, {}) ?? {}) };
-  let applied = 0;
+  const applied = [];
   const changed = [];
   for (const proposal of proposals) {
     const now = recheck(proposal.actor);
@@ -149,13 +150,35 @@ export async function reviewOwnership(proposals, { recheck = currentProposal } =
     if (input[`apply-${proposal.actor.id}`]) {
       await (now.actor ?? proposal.actor).update({ ownership: proposal.changes });
       delete dismissed[proposal.actor.id];
-      applied++;
+      applied.push(now);
     } else dismissed[proposal.actor.id] = proposal.signature;
   }
   await game.settings.set(SYSTEM, DISMISSED_SETTING, dismissed);
-  if (applied) ui.notifications?.info(loc`Updated ownership on ${applied} character(s).`);
+  // Name each change when there are few; a first load that opens many sheets to the table gets one line.
+  if (applied.length > 3) ui.notifications?.info(loc`Updated ownership on ${applied.length} characters.`);
+  else for (const proposal of applied) ui.notifications?.info(appliedMessage(proposal));
   if (changed.length) queueOwnershipReview(changed);
-  return { applied, changed: changed.length };
+  return { applied: applied.length, changed: changed.length };
+}
+
+/** What the GC is told after a row is applied: who can now edit which character. */
+export function appliedMessage(proposal) {
+  const name = proposal.actor.name;
+  if (proposal.player) return loc`${proposal.player.name} now owns ${name} and can edit the sheet.`;
+  return loc`Every player can now see ${name}.`;
+}
+
+/**
+ * On a player's own client: say so when the GC has just made them the owner of an agent, so the change is visible
+ * where they are looking. Their open sheet re-renders by itself.
+ */
+export function announceNewOwnership(actor, changed, _options, userId) {
+  const user = globalThis.game?.user;
+  if (!user || user.isGM || actor?.type !== "agent" || userId === user.id) return false;
+  const level = changed?.ownership?.[user.id];
+  if (level === undefined || level < OWNERSHIP.OWNER) return false;
+  ui.notifications?.info(loc`The GC made you the owner of ${characterName(actor)}. You can now edit the sheet.`);
+  return true;
 }
 
 let queued = null;
@@ -215,6 +238,15 @@ export function installCharacterOwnership() {
   game.settings.register(SYSTEM, DISMISSED_SETTING, { scope: "world", config: false, type: Object, default: {} });
   Hooks.on("preCreateActor", applyDefaultOwnership);
   Hooks.on("createActor", actor => queueOwnershipReview([actor]));
+  // A player's first agent becomes their character, so the sheet keys and the token tools find it without a trip to
+  // User Configuration.
+  Hooks.on("createActor", (actor, _options, userId) => {
+    const user = game.user;
+    if (userId !== user?.id || user.isGM || user.character || actor.type !== "agent" || actor.pack) return;
+    if (!actor.isOwner) return;
+    user.update({ character: actor.id }).catch(error => console.debug(error));
+  });
+  Hooks.on("updateActor", announceNewOwnership);
   Hooks.on("updateActor", (actor, changed) => {
     // A GC lowering ownership by hand is not second-guessed; only a new name can identify a new player.
     if (Object.hasOwn(changed, "name")) queueOwnershipReview([actor]);
@@ -225,4 +257,65 @@ export function installCharacterOwnership() {
     if (actor) queueOwnershipReview([actor]);
   });
   Hooks.once("spycraft2.ready", () => queueOwnershipReview());
+  Hooks.on("renderActorDirectory", (_app, html) => actorDirectoryHelp(html));
+}
+
+/**
+ * One step for the GC: a new agent, owned by the chosen player and assigned as that player's character, opened on its
+ * sheet. Returns the actor, or null when cancelled.
+ */
+export async function newAgentForPlayer(input = null) {
+  if (!game.user?.isGM) return null;
+  const players = [...(game.users ?? [])].filter(user => !user.isGM);
+  if (!players.length) {
+    ui.notifications?.warn?.(loc`There are no player users yet. Add one under Configure Players first.`);
+    return null;
+  }
+  const esc = foundry.utils.escapeHTML;
+  input ??= await systemDialog.input({
+    window: { title: loc`New agent for a player` },
+    rejectClose: false,
+    ok: { label: loc`Create agent` },
+    content: `<div class="spycraft2-roll-options">
+      <label>${loc`Player`} <select name="userId">${players.map(user => `<option value="${esc(user.id)}">${esc(user.name)}</option>`).join("")}</select></label>
+      <label>${loc`Agent name`} <input name="name" placeholder="${esc(loc`Leave blank to name it after the player`)}" /></label>
+      <p class="hint">${loc`The player owns the agent and has it as their character; the sheet opens on character creation.`}</p></div>`
+  });
+  if (!input) return null;
+  const user = game.users.get(input.userId);
+  if (!user || user.isGM) return null;
+  const name = String(input.name ?? "").trim() || loc`${user.name}'s agent`;
+  const actor = await Actor.create({ name, type: "agent", ownership: { [user.id]: OWNERSHIP.OWNER } });
+  if (!actor) return null;
+  await user.update({ character: actor.id });
+  ui.notifications?.info?.(loc`${name} created for ${user.name}, who owns it and has it as their character.`);
+  actor.sheet?.render?.(true);
+  return actor;
+}
+
+/** The Actors tab: a "New agent for a player" button for the GC, and a line for a player who has nothing there yet. */
+export function actorDirectoryHelp(html, user = game.user, actors = game.actors) {
+  const root = html?.querySelector ? html : html?.[0];
+  if (!root) return;
+  // Drawn again on every directory render, so a line that no longer applies (a first agent now exists) goes away.
+  root.querySelector(".sc2-directory-help")?.remove();
+  const holder = document.createElement("div");
+  holder.className = "sc2-directory-help";
+  if (user?.isGM) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = loc`New agent for a player`;
+    button.addEventListener("click", () => newAgentForPlayer());
+    holder.append(button);
+  } else if (![...(actors ?? [])].some(actor => actor.isOwner && actor.type === "agent")) {
+    const note = document.createElement("p");
+    // A player who may create actors is told how, rather than to wait for the GC.
+    note.textContent = user?.can?.("ACTOR_CREATE")
+      ? loc`No agent of yours yet. Press Create Actor and choose Agent to start one.`
+      : loc`No agent of yours yet. Your GC creates one for you, or gives you permission to create actors.`;
+    holder.append(note);
+  } else return;
+  const header = root.querySelector(".directory-header") ?? root.querySelector("header");
+  if (header) header.after(holder);
+  else root.prepend(holder);
 }

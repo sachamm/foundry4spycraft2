@@ -6,7 +6,7 @@ export function cleaveAttackPlan(system, weapon, target) {
   const active = system.activeFeatNames?.includes("Cleave Mastery") === true && finesseMeleeWeapon(weapon);
   if (!active) return { active: false, threatIncrease: 0 };
   if (target && !validCharacterTarget(target))
-    throw new Error(loc`Review the actual character target before applying Cleave Mastery.`);
+    throw new Error(loc`Review the character target before applying Cleave Mastery.`);
   return { active: true, threatIncrease: target?.standard === true ? 1 : 0, target: target ?? null };
 }
 export function cleaveCriticalPlan(system, check, { legacyStandardTargetConfirmed = false } = {}) {

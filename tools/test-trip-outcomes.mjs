@@ -124,7 +124,7 @@ test("invalid roles, unresolved/superseded/malformed/foreign/name-only receipts 
     assert.throws(() => pplan(f), /reciprocal/);
   }
 });
-test("paired clocks and reciprocal Sizes must agree with original own Count and actual participants", () => {
+test("paired clocks and reciprocal Sizes must agree with original own Count and participants", () => {
   for (const change of [
     f => (f.am.flags.spycraft2.tripAttack.combat.turn = 1),
     f => f.dm.flags.spycraft2.tripDefense.combat.round++,
@@ -142,7 +142,6 @@ test("paired clocks and reciprocal Sizes must agree with original own Count and 
 });
 test("opposed ties use higher recorded skill bonus then explicit random tie-break confirmation", () => {
   const f = pair(),
-    x = f.am.flags.spycraft2,
     y = f.dm.flags.spycraft2;
   y.effectiveTotal = 20;
   y.rollData = { total: 1 };
@@ -162,7 +161,7 @@ test("all activated critical roles are explicitly held for their separate Trip s
       assert.throws(() => pplan(f), /critical Trip/);
     }
 });
-test("actual concurrent settlement applies one condition, stamps both cards and never refreshes after recovery", async () => {
+test("concurrent settlement applies one condition, stamps both cards and never refreshes after recovery", async () => {
   const { a, d, am, dm } = pair();
   const [x, y] = await Promise.all([settle(a, am, dm, opts), settle(a, am, dm, opts)]);
   assert.deepEqual(x, y);
@@ -185,7 +184,7 @@ test("defender win applies flat-footed to the attacker and preserves pre-existin
   await settle(a, am, dm, opts);
   assert.deepEqual(a.effects[0].toObject(), before);
 });
-test("ownership, visibility, blind access, actual message identity and explicit same-action confirmation are mandatory", async () => {
+test("ownership, visibility, blind access, message identity and explicit same-action confirmation are mandatory", async () => {
   for (const change of [
     f => (f.d.isOwner = false),
     f => (f.a.isOwner = false),
@@ -374,7 +373,7 @@ test("malformed saved condition, target, outcome and operation fields reject rec
     assert.equal(d.effects.length, 0);
   }
 });
-test("actual winning critical settlement records one version2 final opportunity and applies its sprawled condition once", async () => {
+test("winning critical settlement records one version2 final opportunity and applies its sprawled condition once", async () => {
   for (const kind of ["success", "failure", "both"]) {
     const { a, d, am, dm } = pair();
     if (kind !== "failure") am.flags.spycraft2.criticalSuccess = true;
@@ -388,7 +387,7 @@ test("actual winning critical settlement records one version2 final opportunity 
     assert.equal(d.effects.length, 1);
   }
 });
-test("actual critical defender win records one free counter and preserves the first attacker’s flat-footed loss", async () => {
+test("critical defender win records one free counter and preserves the first attacker’s flat-footed loss", async () => {
   for (const kind of ["success", "failure"]) {
     const { a, d, am, dm } = pair(false);
     if (kind === "success") dm.flags.spycraft2.criticalSuccess = true;

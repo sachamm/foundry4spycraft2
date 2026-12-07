@@ -12,6 +12,7 @@ import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
+import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rules/drained-timed-benefits.mjs";
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 });
 const basics = "Two-Weapon Basics",
   mastery = "Two-Weapon Mastery";
@@ -192,7 +193,7 @@ test("all weapons, named skill uses and Knowledge receive the penalty once after
       assert.equal(b.bab, a.bab);
     }
 });
-test("Both Guns Blazing waives only this penalty on actual handgun attacks and skills for an all-handgun declaration, retaining unrelated penalties; mixed scope remains held", () => {
+test("Both Guns Blazing waives only this penalty on handgun attacks and skills for an all-handgun declaration, retaining unrelated penalties; mixed scope remains held", () => {
   const s = {
       ...base(),
       bab: 9,
@@ -369,7 +370,7 @@ test("malformed declaration history never invents an unused choice and explicit 
   assert.equal(a.system.twoWeaponStyle, undefined);
   const audit = await reviewTwoWeapon(a, {
     confirmed: true,
-    resolution: "Verified actual remaining tradeoff and unknown saved history; no extra current-round use"
+    resolution: "Verified remaining tradeoff and unknown saved history; no extra current-round use"
   });
   assert.equal(audit.historyBefore.declarations, 7);
   assert.ok(audit.blockedRounds.includes("combat:2"));
@@ -509,4 +510,67 @@ test("final ranged attacks require measured distance and invalid prior setup is 
     assert.equal(a.system.resourceUses.twoWeaponFinalAttack.used, 0);
     assert.equal(game.messages.length, 0);
   }
+});
+
+test("Drained suspends two-weapon final attacks without resetting a partial allowance or its penalty", () => {
+  const a = finalActor(2);
+  a.system.resourceUses.twoWeaponFinalAttack.used = 1;
+  a.system.activeFeatNames = [];
+  const original = structuredClone({ record: a.system.twoWeaponStyle, uses: a.system.resourceUses });
+  assert.equal(drainedTimedBenefitRows(a)[0].key, "twoWeaponStyle:declaration");
+  assert.throws(() => drainedTimedBenefitsPlan(a, { levels: 1 }, {}), /Choose whether/);
+  a.system.drainedBenefitPolicy = drainedTimedBenefitsPlan(a, { levels: 1 }, { drainedBenefit0: "1" });
+  const status = () =>
+    resourceStatus(
+      limitedUseAbilities(a.system, [], cfg).find(s => s.id === "twoWeaponFinalAttack"),
+      a.system.resourceUses,
+      a.usagePeriods
+    );
+  assert.equal(state(a.system).active, true);
+  assert.equal(state(a.system).penalty, 4);
+  assert.equal(state(a.system).skillPenalty, 4);
+  assert.equal(state(a.system).allowedAttacks, 0);
+  assert.equal(status().remaining, 0);
+  assert.equal(status().used, 1);
+  assert.equal(drainedTimedBenefitRows(a).length, 1);
+  assert.throws(() => finalPlan(a.system, clock(), pair(), finalInput), /suspended while Drained/);
+  a.system.drainedBenefitPolicy.levels = 0;
+  assert.equal(status().remaining, 1);
+  a.system.twoWeaponCombatContext = { ...clock(), round: 3 };
+  assert.equal(state(a.system).active, false);
+  assert.deepEqual(drainedTimedBenefitRows(a), []);
+  assert.deepEqual({ record: a.system.twoWeaponStyle, uses: a.system.resourceUses }, original);
+});
+
+test("suspension cannot mask an unresolved mixed-weapon waiver, and loss of its class removes the waiver", () => {
+  const a = finalActor(2);
+  a.system.activeClassLevels = { triggerman: 10 };
+  a.system.drainedBenefitPolicy = {
+    levels: 1,
+    timedBenefitSuspensions: [{ kind: "twoWeaponStyle", id: "declaration", untilLosses: 1 }]
+  };
+  assert.equal(state(a.system).needsReview, true);
+  assert.throws(() => finalPlan(a.system, clock(), pair(), finalInput), /mixed handgun/);
+  a.system.twoWeaponStyle.weaponProficiencies = ["handgun", "handgun"];
+  assert.equal(state(a.system).skillPenalty, 0);
+  a.system.activeClassLevels.triggerman = 9;
+  assert.equal(state(a.system).skillPenalty, 4);
+  assert.equal(state(a.system).handgunSkillWaiver, false);
+  assert.equal(state(a.system).allowedAttacks, 0);
+});
+
+test("the public two-weapon API refuses suspended attacks and returns an unposted use if the decision changes", async () => {
+  const a = finalActor(2),
+    policy = { levels: 1, timedBenefitSuspensions: [{ kind: "twoWeaponStyle", id: "declaration", untilLosses: 1 }] };
+  a.system.drainedBenefitPolicy = policy;
+  await assert.rejects(takeTwoWeaponFinalAttack(a, finalInput), /suspended while Drained/);
+  assert.equal(a.system.resourceUses.twoWeaponFinalAttack.used, 0);
+  assert.equal(game.messages.length, 0);
+  a.system.drainedBenefitPolicy = null;
+  a.drawHook = () => {
+    a.system.drainedBenefitPolicy = policy;
+  };
+  await assert.rejects(takeTwoWeaponFinalAttack(a, finalInput), /suspended while Drained|changed/);
+  assert.equal(a.system.resourceUses.twoWeaponFinalAttack.used, 0);
+  assert.equal(game.messages.length, 0);
 });

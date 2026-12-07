@@ -10,7 +10,7 @@ import {
   reviewTakedownOutcome
 } from "../module/apps/takedown.mjs";
 import { rollEvidence } from "../module/rules/outcomes.mjs";
-test("TKD uses reviewed pre-DR damage plus ten only for actual wound loss; zero net damage cannot trigger it", () => {
+test("TKD uses reviewed pre-DR damage plus ten only for wound loss; zero net damage cannot trigger it", () => {
   const p = { preDRDamage: 20, netDamage: 1, woundsLost: false, confirmed: true, targetConfirmed: true };
   assert.equal(takedownDC(p), 20);
   assert.equal(takedownDC({ ...p, woundsLost: true }), 30);
@@ -27,7 +27,7 @@ test("TKD uses reviewed pre-DR damage plus ten only for actual wound loss; zero 
   ])
     assert.throws(() => takedownDC({ ...p, ...patch }));
 });
-test("actual Chop attack and damage establish one target/source and immutable reviewed application facts without applying health damage", async () => {
+test("Chop attack and damage establish one target/source and immutable reviewed application facts without applying health damage", async () => {
   const { target, input, attack, damage } = await fixture(),
     before = structuredClone(target.raw),
     p = takedownSource(target, input);
@@ -62,10 +62,10 @@ test("wrong source kind, actor, weapon, target, quality, unresolved/superseded/m
   ]) {
     const x = await fixture();
     change(x);
-    assert.throws(() => takedownSource(x.target, x.input), /actual|finished/);
+    assert.throws(() => takedownSource(x.target, x.input), /recorded takedown|finished/);
   }
 });
-test("actual Fortitude save is reserved before RNG, keeps fixed DC and ordinary modifiers, and never spends a second original save", async () => {
+test("Fortitude save is reserved before RNG, keeps fixed DC and ordinary modifiers, and never spends a second original save", async () => {
   const { target, input } = await fixture(),
     health = structuredClone(target.raw),
     base = target.system.saves.fort.total;
@@ -143,14 +143,14 @@ test("new-save proof requires a private live lease and cannot be redirected to a
   for (const patch of [{}, { checkKind: "attack" }, { checkId: "will" }, { checkMethod: "take10" }])
     assert.throws(() => validateTakedownSaveProof(target, p, { ...c, ...patch }), /Reserve|Fortitude/);
 });
-test("actual unresolved save replacements must be adopted and retain one original event and fixed DC", async () => {
+test("unresolved save replacements must be adopted and retain one original event and fixed DC", async () => {
   const { target, input } = await fixture(),
     m = await rollTakedown(target, input),
     c = m.flags.spycraft2;
   const r = await target.rollCheck(c.formula, c.rollData, { ...c, rerollOf: m.uuid });
   assert.equal(takedownRows(target).length, 1);
   Object.assign(r.flags.spycraft2, { resolved: true, successConfirmed: false });
-  await assert.rejects(settleTakedown(target, r), /actual adopted|replacement/);
+  await assert.rejects(settleTakedown(target, r), /adopted|replacement/);
   Object.assign(c, { resolved: true, superseded: r.uuid });
   await settleTakedown(target, r);
   assert.equal(takedownRows(target)[0].settlement.saveUuid, r.uuid);
@@ -170,7 +170,7 @@ test("forged and unrelated replacement references cannot bypass the original eve
       /reservation|original|finished|changed/
     );
 });
-test("known takedown purpose grants actual Still Standing once even if its optional dialog attempts to uncheck the purpose", async () => {
+test("known takedown purpose grants Still Standing once even if its optional dialog attempts to uncheck the purpose", async () => {
   const { target, input } = await fixture();
   await standing(target);
   const base = target.system.saves.fort.total,
@@ -277,7 +277,7 @@ test("changing applied damage facts cannot replace the original event or obtain 
   assert.equal(game.messages.length, count);
   assert.equal(takedownRows(target)[0].saveUuid, m.uuid);
 });
-test("GC may release only a confirmed missing receipt, retaining every actual posted original", async () => {
+test("GC may release only a confirmed missing receipt, retaining every posted original", async () => {
   const { target, input } = await fixture();
   controls.mode = "before";
   target.fault.before = async p => {
@@ -351,11 +351,11 @@ test("committed-but-rejected event writes and final chat stamps retain one origi
 test("only owners and the GC may use hidden sources or review interrupted records", async () => {
   const { target, input, attack } = await fixture();
   target.isOwner = false;
-  await assert.rejects(rollTakedown(target, input), /actual finished/);
+  await assert.rejects(rollTakedown(target, input), /finished/);
   target.isOwner = true;
   attack.blind = true;
   game.user.isGM = false;
-  await assert.rejects(rollTakedown(target, input), /actual finished/);
+  await assert.rejects(rollTakedown(target, input), /finished/);
   await assert.rejects(reviewTakedownSave(target, { eventId: "missing", confirmed: true }), /GC/);
   game.user.isGM = true;
 });
@@ -392,7 +392,7 @@ test("only adopted original attack and damage replacements establish their share
   prior.flags.spycraft2.superseded = null;
   assert.throws(() => takedownSource(target, input), /adopted/);
 });
-test("a GC-reviewed named character binds to this actual actor and a later cosmetic rename does not revoke its saved purpose", async () => {
+test("a GC-reviewed named character binds to this actor and a later cosmetic rename does not revoke its saved purpose", async () => {
   const { target, input } = await fixture({ manual: true }),
     m = await rollTakedown(target, input);
   assert.equal(m.flags.spycraft2.takedown.targetNameAtReview, "Target");
@@ -401,7 +401,7 @@ test("a GC-reviewed named character binds to this actual actor and a later cosme
   await settleTakedown(target, m);
   assert.equal(target.statuses.has("sprawled"), true);
 });
-test("NPC Fortitude uses its actual computed resilience and attribute modifier through the same save workflow", async () => {
+test("NPC Fortitude uses its computed resilience and attribute modifier through the same save workflow", async () => {
   const { target, input } = await fixture(),
     { defaultNpcProfile, computeNpcProfile } = await import("../module/rules/npcs.mjs"),
     oldDerive = target.derive;

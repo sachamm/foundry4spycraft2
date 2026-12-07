@@ -10,7 +10,7 @@ import {
 import { combatStanceDeclaration } from "../module/rules/combat-stance.mjs";
 import { strikingTriggerPlan } from "../module/rules/striking-stance.mjs";
 import { rollEvidence } from "../module/rules/outcomes.mjs";
-test("actual earned Striking reaction rolls one melee Standard Attack off own Count, with its real target and both round counters", async () => {
+test("earned Striking reaction rolls one melee Standard Attack off own Count, with its real target and both round counters", async () => {
   const a = actor(),
     m = await take(a, input()),
     c = m.flags.spycraft2,
@@ -77,7 +77,7 @@ test("one use persists through a miss, stance exit/re-entry and additional sourc
   assert.equal(a.system.resourceUses.finalAttackRound.used, 1);
 });
 
-test("Striking stance entry uses the shared5ft cap including earlier movement and does not require a held polearm; a different actual melee weapon can react", async () => {
+test("Striking stance entry uses the shared 5 ft cap including earlier movement and does not require a held polearm; a different melee weapon can react", async () => {
   const a = actor();
   const own = { ...a.mentalLeapCombatContext(), turn: 0 };
   assert.equal(
@@ -144,12 +144,12 @@ test("copied public final metadata, changed prepared data or target cannot creat
   );
   await assert.rejects(
     a.rollCheck(c.formula, c.rollData, { ...c, attackContext: { ...c.attackContext, targetActorUuid: "Actor.other" } }),
-    /actual weapon|opponent/
+    /weapon|opponent/
   );
   assert.equal(draws, 0);
   assert.equal(game.messages.length, n);
 });
-test("live stance, actual weapon, opponent identity, acting statistics, movement or active-participant changes reject unpublished rolls", async () => {
+test("live stance, weapon, opponent identity, acting statistics, movement or active-participant changes reject unpublished rolls", async () => {
   for (const change of [
     a => (a.system.combatStance = null),
     a => (a.system.combatStance.id = "reentered"),
@@ -169,7 +169,7 @@ test("live stance, actual weapon, opponent identity, acting statistics, movement
     assert.ok(strikingRows(a).every(r => r.state === "closed"));
   }
 });
-test("same active participant survives legitimate Count reordering, preserves original indices and can finish a declared Fend within the5ft cap", async () => {
+test("same active participant survives legitimate Count reordering, preserves original indices and can finish a declared Fend within the 5 ft cap", async () => {
   const a = actor();
   controls.draw = async () => {
     a.participatingCombat.turns.reverse();
@@ -200,7 +200,7 @@ test("same active participant survives legitimate Count reordering, preserves or
   assert.equal(a.system.resourceUses.finalAttackRound.used, 1);
   assert.equal(a.system.resourceUses.strikingStance.used, 1);
 });
-test("concurrent controls reserve only one actual reaction and cancellation or an unpublished error cannot publish another attack", async () => {
+test("concurrent controls reserve only one reaction and cancellation or an unpublished error cannot publish another attack", async () => {
   let a = actor(),
     results = await Promise.allSettled([take(a, input()), take(a, input())]);
   assert.equal(results.filter(r => r.status === "fulfilled" && r.value).length, 1);
@@ -214,7 +214,7 @@ test("concurrent controls reserve only one actual reaction and cancellation or a
   assert.equal(game.messages.length, 0);
   assert.ok(strikingRows(a).every(r => r.state === "closed"));
 });
-test("posted response loss keeps the actual attack and both spent counters; interrupted source stamping is attached by GC without another roll", async () => {
+test("posted response loss keeps the attack and both spent counters; interrupted source stamping is attached by GC without another roll", async () => {
   let a = actor();
   controls.mode = "after";
   const m = await take(a, input());
@@ -268,9 +268,9 @@ test("owned unresolved original replacements retain temporal source after stance
   assert.equal(a.system.resourceUses.strikingStance.used, 1);
 });
 test("missing-result GC closure preserves current resource history, authorizes no new attack and cannot be used as a source retry", async () => {
-  const a = actor(),
-    m = await take(a, input()),
-    row = strikingRows(a)[0];
+  const a = actor();
+  await take(a, input());
+  const row = strikingRows(a)[0];
   game.messages.splice(0, 1);
   row.state = "reserved";
   row.messageUuid = null;
@@ -331,7 +331,7 @@ test("owning-GC review cannot close an active in-flight source, and non-GC revie
   assert.equal(game.messages.length, 1);
   assert.equal(a.system.resourceUses.strikingStance.used, 1);
 });
-test("actual reaction dialog distinguishes read-only past reactions and can return one without requiring a new entry or another attack", async () => {
+test("reaction dialog distinguishes read-only past reactions and can return one without requiring a new entry or another attack", async () => {
   const a = actor(),
     m = await take(a, input()),
     id = m.flags.spycraft2.finalAttack.id,
@@ -352,7 +352,7 @@ test("actual reaction dialog distinguishes read-only past reactions and can retu
   }
 });
 
-test("actual stance entry rejects prior movement over5ft, preserves a legal prior5ft, and an earned reaction cannot refund itself when Fend exceeds that cap", async () => {
+test("stance entry rejects prior movement over 5 ft, preserves a legal prior 5 ft, and an earned reaction cannot refund itself when Fend exceeds that cap", async () => {
   const { declareCombatStance } = await import("../module/apps/combat-stance.mjs"),
     { recordFendMovement } = await import("../module/apps/fend.mjs");
   let a = actor();

@@ -1,3 +1,4 @@
+import { numberedName } from "./token-numbers.mjs";
 import { attackResolutionNote, opposedNote } from "./damage-application.mjs";
 import { dropFollowUpNote } from "./drop-follow-up.mjs";
 import { opportunistNote } from "./opportunist.mjs";
@@ -7,9 +8,10 @@ import { reminderNote } from "./feat-reminders.mjs";
 import { cooperativeNotes } from "./cooperative.mjs";
 import { resolveSkillResult } from "./checks.mjs";
 import { describeModifiers } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { campaignRules } from "./campaign-rules.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { formatRange, outcomeLabel } from "./outcome-labels.mjs";
-import { checkCandidates, errorDecisionPending, triumphCheck } from "./check-candidates.mjs";
+import { checkCandidates, errorDecisionPending, triumphAt, triumphCheck } from "./check-candidates.mjs";
 export { checkCandidates, errorDecisionPending };
 export function adjudicateCheck(check, succeeded) {
   if (check.manualAdjustment && !succeeded)
@@ -17,7 +19,7 @@ export function adjudicateCheck(check, succeeded) {
       loc`Manual Adjustment already reversed this failure. Review its recorded effect before changing the outcome.`
     );
   if (typeof succeeded !== "boolean") throw new Error(loc`Confirm whether the check succeeded or failed.`);
-  if (check.checkKind === "attack" && check.effectiveTotal >= 75 && !succeeded)
+  if (check.checkKind === "attack" && check.effectiveTotal >= triumphAt(check) && !succeeded)
     throw new Error(
       loc`An attack Triumph is a critical hit (pp.330–331). Correct the recorded result before marking it a miss.`
     );
@@ -28,7 +30,9 @@ export function adjudicateCheck(check, succeeded) {
     cap,
     threat: check.threat ?? 0,
     actionDieBonus: check.boostTotal ?? 0,
-    succeeded
+    succeeded,
+    triumphAt: triumphAt(check),
+    ceiling: check.resultCeiling ?? null
   });
   const candidates = checkCandidates({ ...check, effectiveTotal: result.total });
   return {
@@ -50,6 +54,22 @@ export function adjudicateCheck(check, succeeded) {
 export function viewerFlavor(check, viewerLanguage) {
   if (!check?.lang || !viewerLanguage || check.lang === viewerLanguage) return null;
   return checkFlavor(check);
+}
+
+/** The name of the character an attack card was declared or settled against, or "" when none is known. */
+export function attackTargetName(check) {
+  if (check?.checkKind !== "attack") return "";
+  if (check.attackResolution?.targetName) return check.attackResolution.targetName;
+  const uuid = check.attackContext?.targetActorUuid;
+  try {
+    const actor = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+    if (!actor?.name) return "";
+    // The name the target goes by on the map, so the heading matches the lines below it.
+    const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
+    return token ? numberedName(token.name || actor.name, token) : numberedName(actor.name, actor);
+  } catch {
+    return "";
+  }
 }
 
 export function checkFlavor(check) {
@@ -84,12 +104,62 @@ export function checkFlavor(check) {
   if (check.featReminders?.length) notes.push(esc(reminderNote(check.featReminders)) + ".");
   notes.push(...cooperativeNotes(check).map(esc));
   if (attackResolutionNote(check)) notes.push(esc(attackResolutionNote(check)));
+  if (check.coverAwaiting)
+    notes.push(
+      esc(
+        loc`Cover review: ${check.coverAwaiting.criticalName}. Critical activation precedes damage; a cover critical does not transfer through to the protected character.`
+      )
+    );
+  if (check.npcDefenseReroll)
+    notes.push(
+      esc(
+        check.npcDefenseReroll.resolution.defenseHidden
+          ? loc`Replacement attack: the original target and paid NPC Defense are retained.`
+          : loc`Replacement attack: recorded Defense ${check.npcDefenseReroll.resolution.defense}, including ${check.npcDefenseReroll.boost.total} from previously paid GC dice.`
+      )
+    );
+  if (check.declaredSkillDC)
+    notes.push(
+      esc(
+        loc`Declared DC ${check.declaredSkillDC.campaignDC} + ${check.declaredSkillDC.boost} = ${check.declaredSkillDC.dc}; ${check.declaredSkillDC.count} GC d12 recorded before this check.`
+      )
+    );
+  if (check.npcDefensePending && !check.resolved)
+    notes.push(
+      esc(loc`Waiting for the GC's post-hit NPC Defense decision; damage and on-hit effects are not settled yet.`)
+    );
   if (opposedNote(check)) notes.push(esc(opposedNote(check)));
   if ((check.checkMethod ?? "roll") === "roll" && (check.threat > 0 || check.error > 0))
     notes.push(
       loc`Error range ${formatRange("error", check.error)}; threat range ${formatRange("threat", check.threat)}.`
     );
-  if (known) notes.push(check.successConfirmed ? loc`Succeeded.` : loc`Failed.`);
+  if (check.attackContext?.flanking?.removed)
+    notes.push(loc`Flanking taken off: −${check.attackContext.flanking.removed.attackBonus} attack.`);
+  // An attack's line uses the stamp's own words, so the card does not say "Failed" beside "Miss".
+  if (known)
+    notes.push(
+      check.checkKind === "attack"
+        ? check.attackResolution?.hitsCover && !check.attackResolution.hit
+          ? loc`The cover took the shot.`
+          : check.successConfirmed
+            ? loc`Hit.`
+            : loc`Missed.`
+        : check.successConfirmed
+          ? loc`Succeeded.`
+          : loc`Failed.`
+    );
+  if (check.gcRuling?.outcome)
+    notes.push(
+      esc(
+        check.gcRuling.outcome === "success"
+          ? loc`GC ruling: this roll counts as a success.`
+          : loc`GC ruling: this roll counts as a failure.`
+      ) + (check.gcRuling.note ? ` ${esc(check.gcRuling.note)}` : "")
+    );
+  if (check.campaignDC)
+    notes.push(
+      loc`Campaign DC: ${Number(check.campaignDC.baseDC)} before campaign modifiers, ${Number(check.campaignDC.dc)} after them; final result ${Number(check.campaignDC.total)}.`
+    );
   if (check.cunningPlan)
     notes.push(
       loc`Cunning Plan: free action; error range ${check.cunningPlan.originalError} → ${check.cunningPlan.error}; one scene use spent.`
@@ -112,16 +182,29 @@ export function checkFlavor(check) {
         )}: automatic success at the lowest positive grade against DC/opposing result ${automatic.difficultyClass} (class level +20 = ${automatic.threshold}). The rolled result is retained.`
     );
   if (check.criticalFailure) notes.push(`<strong>${outcomeLabel(check, "criticalFailure")}.</strong>`);
-  else if (check.errorConfirmed) {
+  else if (check.errorConfirmed && !check.errorActivationDeclined) {
     notes.push(`<span class="spycraft2-error">${loc`Error.`}</span>`);
     if (check.criticalFailureCostIncrease)
-      notes.push(loc`Critical-failure activation costs +${check.criticalFailureCostIncrease} action dice.`);
-  } else if (!known && candidates.error)
+      notes.push(
+        loc`Critical-failure activation costs +${check.criticalFailureCostIncrease} ${countNoun(check.criticalFailureCostIncrease, loc`action die`, loc`action dice`)}.`
+      );
+  } else if (!known && candidates.error && !check.errorActivationDeclined)
     notes.push(`<span class="spycraft2-error">${`${outcomeLabel(check, "error")}.`}</span>`);
   if (check.criticalSuccess) notes.push(`<strong>${outcomeLabel(check, "criticalSuccess")}.</strong>`);
+  else if (check.criticalDeclined)
+    notes.push(loc`Threat. The attacker spent 1 action die, so it is not a critical hit (Bloodbath, p.406).`);
   else if (check.threatConfirmed) notes.push(`<span class="spycraft2-threat">${loc`Threat.`}</span>`);
   else if (!known && candidates.threat)
     notes.push(`<span class="spycraft2-threat">${`${outcomeLabel(check, "threat")}.`}</span>`);
+  // Catch Phrase (p.406): a threat on an attack or skill check is the moment for the character's line.
+  if (
+    (check.threatConfirmed || (!known && candidates.threat)) &&
+    ["attack", "skill"].includes(check.checkKind) &&
+    campaignRules().catchPhrase
+  )
+    notes.push(
+      loc`Catch Phrase: once per session a player or special character may say their line as a free action, for a morale bonus of twice their Charisma bonus (+1 at least) to Defense and Resist checks for half their career level in rounds, rounded up.`
+    );
   if (check.triumphed) {
     notes.push(`<strong>${loc`Triumph.`}</strong>`);
     if (check.checkKind === "attack")
@@ -210,7 +293,14 @@ export function checkFlavor(check) {
     );
   const contributed = [...(check.planModifiers ?? []), ...(check.pipelineModifiers ?? [])];
   if (contributed.length) notes.push(`${esc(describeModifiers(contributed))}.`);
-  return `${check.baseFlavor ?? loc`Check`}${notes.length ? `<br>${notes.join(" ")}` : ""}`;
+  // An attack's first line names its target, so the log reads as who attacked whom without opening the card.
+  // A ranged attack's flavor carries its range on a second line: the target goes on the first, before that break.
+  const target = attackTargetName(check),
+    base = check.baseFlavor ?? loc`Check`,
+    at = target ? ` · ${esc(loc`at ${target}`)}` : "",
+    cut = base.indexOf("<br"),
+    heading = cut >= 0 ? `${base.slice(0, cut)}${at}${base.slice(cut)}` : `${base}${at}`;
+  return `${heading}${notes.length ? `<br>${notes.join(" ")}` : ""}`;
 }
 
 /** Decisions made in a dialog must still refer to the same roll when the transaction begins. */
@@ -247,6 +337,16 @@ const rollEvidenceFields = check => [
 ];
 export function rollEvidence(check) {
   return JSON.stringify([
+    ...(check.countContext !== undefined ? [check.countContext] : []),
+    ...(check.sourceAttack?.claimId
+      ? [check.sourceAttack, check.damageProfile ?? null, check.damageApplicationStarted ?? null]
+      : []),
+    ...(check.grappleDamage
+      ? [check.grappleDamage, check.damageProfile ?? null, check.damageApplicationStarted ?? null]
+      : []),
+    ...(check.npcDefenseReroll ? [check.npcDefenseReroll] : []),
+    ...(check.declaredSkillDC ? [check.declaredSkillDC] : []),
+    ...(check.gcPostHitDefense ? [check.gcPostHitDefense] : []),
     ...(check.attackContext?.reach
       ? [
           {
@@ -257,7 +357,21 @@ export function rollEvidence(check) {
         ]
       : []),
     ...(check.attackContext?.flanking?.whirling ? [{ whirlingFlanking: check.attackContext.flanking.whirling }] : []),
+    ...(check.attackContext?.flanking?.removed ? [{ flankingRemoved: check.attackContext.flanking.removed }] : []),
     ...(check.tripAttack ? [check.tripAttack] : []),
+    ...(check.combatPersuasion
+      ? [
+          {
+            combatPersuasion: check.combatPersuasion,
+            campaignSkillDCPolicy: check.campaignSkillDCPolicy,
+            cooperative: check.cooperative
+          }
+        ]
+      : []),
+    ...(check.attackContext?.damageType ? [{ weaponDamageType: check.attackContext.damageType }] : []),
+    ...(check.attackContext?.campaignAttackPolicy
+      ? [{ campaignAttackPolicy: check.attackContext.campaignAttackPolicy }]
+      : []),
     ...(check.meleeArmorPiercing
       ? [{ meleeArmorPiercing: check.meleeArmorPiercing, weaponQualities: check.weaponQualities }]
       : []),
@@ -299,6 +413,9 @@ export function rollEvidence(check) {
     ...(check.hideMovement ? [check.hideMovement] : []),
     ...(check.attributeDamage ? [check.attributeDamage] : []),
     ...(check.targetSkillEffect ? [check.targetSkillEffect] : []),
+    ...(check.dispositionSkill ? [check.dispositionSkill] : []),
+    ...(check.skillTiming ? [check.skillTiming] : []),
+    ...(check.campaignSkillChecks ? [check.campaignSkillChecks] : []),
     ...(check.rankSynergyFeats ? [check.rankSynergyFeats] : []),
     ...(check.stoneCold ? [check.stoneCold] : []),
     ...(check.threaten ? [check.threaten] : []),
@@ -356,6 +473,9 @@ export function rollEvidence(check) {
       : []),
     ...(check.damageSave ? [check.damageSave] : []),
     ...(check.coverSave ? [check.coverSave] : []),
+    ...(check.coverAwaiting ? [check.coverAwaiting] : []),
+    ...(check.coverInterception?.record ? [check.coverInterception.record] : []),
+    ...(check.coverDamageFrozen ? [check.coverDamageFrozen] : []),
     ...(check.attackContext?.meleeFire ? [check.attackContext.meleeFire] : []),
     ...(check.cqbRange ? [check.cqbRange] : []),
     ...(check.attackContext?.cqbRange ? [check.attackContext.cqbRange] : []),
@@ -374,6 +494,13 @@ export function rollEvidence(check) {
 export function rollEvidenceMatches(evidence, check) {
   if (evidence === rollEvidence(check)) return true;
   if (
+    check.npcDefenseReroll ||
+    check.grappleDamage ||
+    check.coverAwaiting ||
+    check.coverInterception?.record ||
+    check.coverDamageFrozen ||
+    check.declaredSkillDC ||
+    check.gcPostHitDefense ||
     check.attackContext?.reach ||
     check.attackContext?.flanking?.whirling ||
     check.tripAttack ||
@@ -407,6 +534,9 @@ export function rollEvidenceMatches(evidence, check) {
     check.hideMovement ||
     check.attributeDamage ||
     check.targetSkillEffect ||
+    check.dispositionSkill ||
+    check.skillTiming ||
+    check.campaignSkillChecks ||
     check.rankSynergyFeats ||
     check.stoneCold ||
     check.trackingFeat ||

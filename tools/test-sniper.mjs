@@ -30,7 +30,7 @@ function gain(s = state()) {
   const plan = eagleEyeDiePlan(s);
   return eagleEyeRecord(s, plan, { total: 12, dice: [{ total: 10 }] }, { scene: "a" });
 }
-test("Eagle Eye requires the actual core and a valid default die; exploding die totals and insight bonuses are included once", () => {
+test("Eagle Eye requires the core and a valid default die; exploding die totals and insight bonuses are included once", () => {
   const s = state(),
     plan = eagleEyeDiePlan(s);
   assert.equal(plan.formula, "1d8x>=7 + 2");
@@ -142,7 +142,14 @@ globalThis.foundry = {
   utils: { escapeHTML: s => String(s), deepClone: structuredClone },
   applications: { api: { DialogV2: { input: async () => ({ chosen }) } } }
 };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  create: async data => {
+    if (failPost) throw Error("post failed");
+    posts.push(data);
+    return data;
+  }
+};
 globalThis.ui = {
   notifications: {
     warn: s => {
@@ -167,10 +174,9 @@ globalThis.Roll = class {
   async evaluate() {
     return this;
   }
-  async toMessage(data) {
-    if (failPost) throw Error("post failed");
-    posts.push(data);
-    return data;
+  async toMessage(data, options = {}) {
+    const prepared = { ...data, rolls: [this] };
+    return options.create === false ? prepared : ChatMessage.create(prepared);
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
@@ -185,7 +191,7 @@ function reset() {
   failRestore = false;
   warnings = [];
 }
-test("the actual ability spends one ordinary die and one scene use, records its roll, and refreshes only with a new scene", async () => {
+test("the ability spends one ordinary die and one scene use, records its roll, and refreshes only with a new scene", async () => {
   reset();
   const a = new SpycraftActor(),
     r = await a.useEagleEye();
@@ -228,7 +234,8 @@ test("a failed modifier restore retains the spent resources and warns for review
 });
 
 const { sniperAttackEffects, sniperMagicTouchBonus } = await import("../module/rules/sniper.mjs");
-const { computeAgent, prerequisiteContext } = await import("../module/rules/engine.mjs");
+const { prerequisiteContext } = await import("../module/rules/engine.mjs");
+const { isolatedClassAbilityCalculation: computeAgent } = await import("./lib/class-ability-fixture.mjs");
 const { checkPrerequisites } = await import("../module/rules/prerequisites.mjs");
 const { captureFeatAcquisition, featAcquisitionSignature } = await import("../module/rules/feat-acquisition.mjs");
 const { readFile } = await import("node:fs/promises");
@@ -312,7 +319,7 @@ test("Magic Touch raises BAB only for Ranged Combat prerequisites; it never chan
     }
   }
 });
-test("actual feat evaluation and acquisition snapshots receive the ranged-tree context without waiving failed historical checks or other trees", () => {
+test("feat evaluation uses ranged-tree context while current-level repairs preserve failed checks from earlier levels", () => {
   const feat = {
       id: "ranged",
       name: "QA Ranged BAB prerequisite",
@@ -335,7 +342,12 @@ test("actual feat evaluation and acquisition snapshots receive the ranged-tree c
       }
     }
   };
-  assert.equal(native(5, [failed]).featStatus.ranged.ok, false);
+  assert.equal(native(5, [failed]).featStatus.ranged.ok, true, "level 8 is still being built");
+  assert.equal(
+    native(6, [failed]).featStatus.ranged.ok,
+    false,
+    "a failed level-8 acquisition stays historical at level 9"
+  );
   const a = new SpycraftActor();
   a.system = native(5);
   a.items = sourceClasses();
@@ -346,7 +358,7 @@ test("actual feat evaluation and acquisition snapshots receive the ranged-tree c
   );
   assert.equal(captureFeatAcquisition(a, feat.system).ok, true);
 });
-test("the actual attack entry freezes target and Sniper sources without changing stored weapon data", async () => {
+test("the attack entry freezes target and Sniper sources without changing stored weapon data", async () => {
   reset();
   const a = new SpycraftActor();
   a.system.classLevels.sniper = 7;
@@ -511,7 +523,7 @@ test("attack lighting records the target Defense effect without silently changin
 });
 
 const { gameHunterAttack } = await import("../module/rules/class-checks.mjs");
-test("Game Hunter affects every weapon proficiency against actual animal declarations, preserves no-threat weapons, and never changes attack totals", () => {
+test("Game Hunter affects every weapon proficiency against animal declarations, preserves no-threat weapons, and never changes attack totals", () => {
   for (const proficiency of Object.keys(cfg.proficiencies))
     for (const targetAnimal of [true, false, undefined, "true"])
       for (const errorThreat of ["1/20", "1/2", "1/—"]) {
@@ -621,9 +633,9 @@ test("measured ranged flanking is limited to current CQB even for weapons with l
   const quick = weaponAttack(s, rifle, cfg, "agent", { targetFlanked: true });
   assert.equal(quick.blocked, false);
   assert.equal(quick.flanking.geometryConfirmed, true);
-  assert.match(quick.notes, /opposite-side\/adjacency/);
+  assert.match(quick.notes, /legal positioning, adjacency and ready-weapon/);
 });
-test("flanking and Wolfpack combine with independent Sniper and Game Hunter effects in the actual attack context", async () => {
+test("flanking and Wolfpack combine with independent Sniper and Game Hunter effects in the attack context", async () => {
   reset();
   const a = new SpycraftActor();
   a.system.classLevels.sniper = 7;

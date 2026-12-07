@@ -96,7 +96,7 @@ globalThis.game = {
 };
 globalThis.foundry = {
   utils: { randomID: () => String(++serial), escapeHTML: String },
-  applications: { api: { DialogV2: { input: async () => null } } }
+  applications: { api: { DialogV2: { input: async () => null, confirm: async () => true } } }
 };
 globalThis.ui = { notifications: { warn: message => ({ native: true, message }) } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
@@ -214,7 +214,7 @@ test("pressured creation requires a reviewed health ledger and an exclusive GC d
   assert.equal(m.flags.spycraft2.analysisTask.pressureUse.used, 1);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("ordinary pressure success clears only the current Challenge and carries its actual DC into the bound Analysis receipt", async () => {
+test("ordinary pressure success clears only the current Challenge and carries its DC into the bound Analysis receipt", async () => {
   const a = actor(),
     t = await create(a),
     m = await pressure(a, t);
@@ -272,7 +272,7 @@ test("source loss and deadline expiry during a pressure roll refund the unused a
     assert.equal(a.system.actionDice.value, 0);
   }
 });
-test("an actual activated critical success makes later Challenges pressure-immune without adding Challenge progress", async () => {
+test("an activated critical success makes later Challenges pressure-immune without adding Challenge progress", async () => {
   const a = actor(),
     t = await create(a);
   natural = 20;
@@ -297,7 +297,7 @@ test("an actual activated critical success makes later Challenges pressure-immun
   const next = await challenge(a, t);
   assert.equal(next.flags.spycraft2.analysisTask.pressureImmune, true);
 });
-test("declared Soldier14 natural20 and the pressure attempt reserve atomically through the actual class wrapper", async () => {
+test("declared Soldier14 natural20 and the pressure attempt reserve atomically through the class wrapper", async () => {
   const a = actor();
   a.system.classLevels = { soldier: 14 };
   await a.update({});
@@ -309,7 +309,7 @@ test("declared Soldier14 natural20 and the pressure attempt reserve atomically t
   assert.equal(a.system.resourceUses[m.flags.spycraft2.analysisTask.pressureUseId].used, 1);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("failed pressure locks and freezes one stress die, applies it once through the actual health ledger and advances no Challenge", async () => {
+test("failed pressure locks and freezes one stress die, applies it once through the health ledger and advances no Challenge", async () => {
   const a = actor(),
     t = await create(a),
     m = await pressure(a, t, { taskChallengeDC: 50 });
@@ -336,7 +336,7 @@ test("failed pressure locks and freezes one stress die, applies it once through 
   assert.equal(evaluations.stress, 1);
   assert.equal(a.system.actionDice.value, 0);
 });
-test("an actual pressure critical failure applies stress and increases only later Challenge error ranges by one", async () => {
+test("a pressure critical failure applies stress and increases only later Challenge error ranges by one", async () => {
   const a = actor(),
     t = await create(a);
   natural = 1;
@@ -437,7 +437,7 @@ test("an interrupted frozen-die save requires GC retention and cannot undo or re
     /already rolled/
   );
   m.update = update;
-  await a.reviewAnalysisTaskSettlement({ keep: true, reason: "Retain the actual frozen stress die", confirmed: true });
+  await a.reviewAnalysisTaskSettlement({ keep: true, reason: "Retain the frozen stress die", confirmed: true });
   stressDie = 6;
   const r = await prepare(a, t, m);
   assert.equal(r.flags.spycraft2.rawTotal, 4);

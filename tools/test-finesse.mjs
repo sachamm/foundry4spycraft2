@@ -159,7 +159,7 @@ function actor() {
   a.rollAttack = (w, o) => SpycraftActor.prototype.rollAttack.call(a, w, o);
   return a;
 }
-test("actual Actor attack records the melee threat source and rejects changed feat/classification/weapon during RNG without losing existing validators", async () => {
+test("Actor attack records the melee threat source and rejects changed feat/classification/weapon during RNG without losing existing validators", async () => {
   const a = actor();
   let calls = 0;
   const result = await a.rollAttack(a.items[0], { targetAnimal: false, validateAttackContext: () => calls++ });
@@ -227,7 +227,7 @@ test("granting the quality and choosing Dexterity damage are independent; traine
   assert.equal(weaponDamage({ ...s, activeFeatNames: [] }, { ...w, useFinesse: true }).bonus, 1);
   assert.equal(weaponAttack(s, { ...w, useFinesse: true }, cfg).total, weaponAttack(s, w, cfg).total);
 });
-test("Massive uses actual Strength14 versus15, preserves its attack penalty under Basics, and waives Initiative loss only for an intrinsically two-handed melee weapon", async () => {
+test("Massive uses Strength14 versus15, preserves its attack penalty under Basics, and waives Initiative loss only for an intrinsically two-handed melee weapon", async () => {
   const { massiveWeaponPlan } = await import("../module/rules/finesse.mjs");
   for (let strength = 1; strength <= 30; strength++) {
     const s = system(["Finesse Basics"]);
@@ -247,7 +247,7 @@ test("Massive uses actual Strength14 versus15, preserves its attack penalty unde
         assert.equal(without.initiativeLoss - withFeat.initiativeLoss, waived ? p.listedInitiativeLoss : 0);
       }
   }
-  assert.throws(() => massiveWeaponPlan({ abilities: { str: { mod: 2 } } }, { qualities: "MAS" }), /actual Strength/);
+  assert.throws(() => massiveWeaponPlan({ abilities: { str: { mod: 2 } } }, { qualities: "MAS" }), /Strength/);
 });
 test("Massive, untrained and grip Initiative losses remain separate; Basics never waives the other sources or a one-handed Massive weapon held in both hands", () => {
   const s = system(["Finesse Basics"]);
@@ -265,7 +265,7 @@ test("Massive, untrained and grip Initiative losses remain separate; Basics neve
   assert.equal(oneHand.massive.waived, true);
   assert.equal(oneHand.grip.attackPenalty, -4);
 });
-test("actual attack roots record effective FIN and Massive source evidence, and changed grant/Strength sources invalidate the rolled context", async () => {
+test("attack roots record effective FIN and Massive source evidence, and changed grant/Strength sources invalidate the rolled context", async () => {
   const a = actor();
   a.items[0].system = { ...weapon("edged"), qualities: "MAS", sizeHands: "M/2h" };
   const r = await a.rollAttack(a.items[0], { targetAnimal: false });
@@ -289,7 +289,7 @@ test("actual attack roots record effective FIN and Massive source evidence, and 
   assert.equal(granted.options.weaponQualities, "FIN");
   assert.equal(granted.options.attackContext.finesseBasic.granted, true);
 });
-test("actual damage roots retain trained finesse evidence and reject changed quality choice, source or Dexterity during RNG", async () => {
+test("damage roots retain trained finesse evidence and reject changed quality choice, source or Dexterity during RNG", async () => {
   function damageActor() {
     const a = actor();
     a.system.abilities.dex = { value: 20, mod: 5 };

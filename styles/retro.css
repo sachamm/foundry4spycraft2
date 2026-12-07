@@ -23,6 +23,8 @@
   border-bottom: 0;
 }
 .spycraft2.application .window-header button {
+  min-width: var(--sc2-control);
+  min-height: var(--sc2-control);
   color: var(--sc2-on-bar);
   background-color: transparent;
   border-color: transparent;
@@ -325,9 +327,6 @@
   margin-left: auto;
   font-size: 0.9em;
 }
-.spycraft2.sheet.agent .skills-table tr[hidden] {
-  display: none;
-}
 .spycraft2.sheet.agent .skills-table :is(th, td) {
   padding: 5px 4px;
 }
@@ -344,6 +343,14 @@
 }
 .spycraft2.sheet.agent .class-choices > label select {
   width: 100%;
+}
+.spycraft2.sheet.agent .class-choices select[aria-invalid="true"] {
+  outline: 2px solid var(--sc2-danger);
+  outline-offset: 1px;
+}
+.spycraft2.sheet.agent .class-choices .sc2-field-error {
+  color: var(--sc2-danger);
+  line-height: 1.4;
 }
 .spycraft2.sheet.agent .bio-description {
   display: flex;
@@ -385,30 +392,6 @@
   justify-content: center;
 }
 
-/* The next choice stays visible; the grouped checklist has its own bounded space. */
-.spycraft2.sheet.agent .setup-next {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  margin: 8px 0;
-  border-left: 4px solid var(--sc2-action);
-  background: color-mix(in srgb, var(--sc2-action) 5%, transparent);
-}
-.spycraft2.sheet.agent .setup-next > div {
-  min-width: 0;
-}
-.spycraft2.sheet.agent .setup-next p {
-  margin: 4px 0 0;
-  line-height: 1.4;
-}
-.spycraft2.sheet.agent .setup-next button {
-  flex: 0 0 auto;
-  width: auto;
-  height: auto;
-  margin: 0;
-}
 .spycraft2.sheet.agent .setup-steps {
   max-height: min(200px, 26vh);
   overflow-y: auto;
@@ -471,9 +454,6 @@
   gap: 6px;
   white-space: nowrap;
 }
-.spycraft2.sheet.agent .combat-toolbox [hidden] {
-  display: none !important;
-}
 .spycraft2.sheet.agent .combat-tool-groups {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -525,9 +505,6 @@
 @container (max-width:640px) {
   .spycraft2.sheet.agent .combat-tool-groups {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .spycraft2.sheet.agent .setup-next {
-    flex-wrap: wrap;
   }
 }
 
@@ -623,21 +600,27 @@
   margin: 8px 0 16px;
 }
 .spycraft2.sheet.agent .inventory-table {
-  min-width: 620px;
-}
-.spycraft2.sheet.agent .inventory-table[data-kind="gear"] {
-  min-width: 560px;
-}
-.spycraft2.sheet.agent .inventory-table[data-kind="vehicles"] {
-  min-width: 700px;
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
 }
 .spycraft2.sheet.agent .inventory-table :is(th, td) {
   padding: 7px 8px;
   vertical-align: top;
-}
-.spycraft2.sheet.agent .inventory-table td:first-child {
-  min-width: 160px;
   overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .inventory-table :is(th, td):first-child {
+  min-width: 0;
+  width: 25%;
+  overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .inventory-table td:first-child button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .inventory-table :is(th, td):last-child {
+  width: 16%;
 }
 .spycraft2.sheet.agent .inventory-table abbr {
   text-decoration: none;
@@ -732,4 +715,17 @@
 }
 .spycraft2.application.sc2-dialog .form-footer button:is([data-action="ok"], [data-action="yes"]):hover {
   background: var(--sc2-action-strong);
+}
+/* A guard dialog whose default is Cancel: Enter cancels, so the yes button is not drawn as the one Enter presses. */
+.spycraft2.application.sc2-dialog
+  .form-footer:has(button[autofocus]:not([data-action="ok"], [data-action="yes"]))
+  button:is([data-action="ok"], [data-action="yes"]) {
+  color: inherit;
+  background: transparent;
+  border-color: var(--sc2-rule);
+  font-weight: 600;
+}
+/* Foundry's table rule clips overflow, which keeps the sticky header from sticking: the tab itself scrolls. */
+.spycraft2.sheet.agent .skills-table {
+  overflow: visible;
 }

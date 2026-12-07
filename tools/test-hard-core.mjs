@@ -82,7 +82,7 @@ test("take 10/20 and Cross-Check multiply the single selected reduction, never c
       assert.equal(p.timeReduction, "hardCore");
       assert.equal(
         p.hardCore.requiredSeconds,
-        (influenceDuration === "quick" ? 6 : 60) * { roll: 1, take10: 2, take20: 20 }[method] * 3
+        (influenceDuration === "quick" ? 6 : 60) * { roll: 3, take10: 4, take20: 22 }[method]
       );
       assert.equal(p.crossCheckMultiplier, 3);
       assert.equal(p.timeReductionOptions.filter(c => c.id === "hardCore").length, 1);
@@ -97,7 +97,7 @@ test("take 10/20 and Cross-Check multiply the single selected reduction, never c
       assert.equal(other.hardCore.applied, false);
       assert.equal(
         other.hardCore.requiredSeconds,
-        (influenceDuration === "quick" ? 60 : 600) * { roll: 1, take10: 2, take20: 20 }[method] * 0.5
+        (influenceDuration === "quick" ? 60 : 600) * { roll: 0.5, take10: 1.5, take20: 19.5 }[method]
       );
     }
 });
@@ -140,7 +140,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
-test("actual Actor entry records timing, rejects absent facts before rolling, and pre/post source guard rejects feat loss", async () => {
+test("Actor entry records timing, rejects absent facts before rolling, and pre/post source guard rejects feat loss", async () => {
   const a = new SpycraftActor();
   let rolls = 0,
     captured;
@@ -161,7 +161,7 @@ test("actual Actor entry records timing, rejects absent facts before rolling, an
   a.system.activeFeatNames = [];
   assert.throws(() => captured.validateSkillContext(), /changed/);
 });
-test("actual Impress dialog renders the declaration before a named check is selected and closes without rolling", async () => {
+test("Impress dialog renders the declaration before a named check is selected and closes without rolling", async () => {
   const a = new SpycraftActor();
   a.rollCheck = () => {
     throw Error("must not roll");

@@ -1,10 +1,11 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Taunt in play: the skill dialog's section and the GC's outcome control on the Taunt card (p.361; Undermine p.205). */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
@@ -16,7 +17,7 @@ export function tauntContent(key, actor) {
       .filter(a => a.uuid !== actor?.uuid)
       .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
       .join("");
-  return `<details><summary>${acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`}</summary><p>${acting ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).` : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`}</p><label>${acting ? loc`Opponent` : loc`The taunting opponent`} <select name="tauntOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input name="tauntInRangeConfirmed" type="checkbox" /> ${loc`The GC confirms the opponent is within my CQB Range and can hear me`}</label>` : `<label><input name="tauntIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Taunt`}</label>`}</details>`;
+  return `<details><summary>${acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`}</summary><p>${acting ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).` : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`}</p><label>${acting ? loc`Opponent` : loc`The taunting opponent`} <select name="tauntOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input data-sc2-agreed name="tauntInRangeConfirmed" type="checkbox" /> ${loc`The GC confirms the opponent is within my CQB Range and can hear me`}</label>` : `<label><input data-sc2-agreed name="tauntIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Taunt`}</label>`}</details>`;
 }
 
 export function tauntInput(input = {}, actor = null) {
@@ -68,7 +69,7 @@ export async function settleTaunt(message) {
       raw(
         paired
           ? `<p>${loc`Paired with ${esc(target.name)}’s Resist Taunt: ${check.effectiveTotal} against ${paired.f.effectiveTotal}.`}</p><label>${loc`On a tie, the winner`} <select name="tieWinner"><option value="">—</option><option value="attacker">${esc(actor.name)}</option><option value="defender">${esc(target.name)}</option></select></label>`
-          : `<p>${loc`No resolved Resist Taunt from ${esc(target.name)} was found; enter the outcome.`}</p><label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(actor.name)} wins`}</option><option value="wonCritical">${loc`${esc(actor.name)} wins with a critical (or the opponent’s critical failure)`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical (or the taunter’s critical failure)`}</option></select></label>`
+          : `<p>${loc`No resolved Resist Taunt from ${esc(target.name)} was found; enter the outcome.`}</p><label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(characterName(actor))} wins`}</option><option value="wonCritical">${loc`${esc(characterName(actor))} wins with a critical (or the opponent’s critical failure)`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical (or the taunter’s critical failure)`}</option></select></label>`
       ),
       raw(
         venomous
@@ -98,7 +99,7 @@ export async function settleTaunt(message) {
     await target.update({ "system.tauntBonuses": rows });
     return say(
       target,
-      loc`Taunt fails: ${target.name} gains +${outcome.bonus} on their next attack check against ${actor.name}, until used or the combat ends (p.361).`
+      loc`Taunt fails: ${target.name} gains +${outcome.bonus} on their next attack check against ${characterName(actor)}, until used or the combat ends (p.361).`
     );
   }
   if (input.venomous === true && venomous)
@@ -111,7 +112,7 @@ export async function settleTaunt(message) {
   else {
     await say(
       actor,
-      loc`Taunt succeeds: ${target.name} must attack ${actor.name} with their next available action, unless physically unable (p.361).`
+      loc`Taunt succeeds: ${target.name} must attack ${characterName(actor)} with their next available action, unless physically unable (p.361).`
     );
     if (outcome.critical) {
       const roll = await new Roll("2d4").evaluate();
@@ -126,7 +127,7 @@ export async function settleTaunt(message) {
     await target.update({ "system.undermined": undermine });
     await say(
       actor,
-      loc`Undermine: ${target.name} cannot spend action dice and takes −${undermine.penalty} morale on Initiative and skill checks for ${undermine.rounds} round(s) (p.205).`
+      loc`Undermine: ${target.name} cannot spend action dice and takes −${undermine.penalty} morale on Initiative and skill checks for ${undermine.rounds} ${countNoun(undermine.rounds, loc`round`, loc`rounds`)} (p.205).`
     );
   }
   return outcome;

@@ -1,3 +1,4 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
@@ -91,7 +92,7 @@ export function conveyanceBullRushPlan(
   const profile = CONVEYANCE_BULL_RUSH_PROFILES[key];
   if (!profile) return reject(loc`Choose the appropriate Acrobatics, Drive, Survival or Tactics operator skill.`);
   if (method !== "roll")
-    return reject(loc`Bull Rush is an opposed combat action; taking10/20 is unavailable (pp.91,352).`);
+    return reject(loc`Bull Rush is an opposed combat action; taking 10/20 is unavailable (pp.91,352).`);
   if (
     !validOwnCountClock(conveyanceBullRushCombat) ||
     conveyanceBullRushCombat.turn !== conveyanceBullRushCombat.ownTurnIndex
@@ -116,7 +117,7 @@ export function conveyanceBullRushPlan(
     ].every(v => typeof v === "boolean")
   )
     return reject(
-      loc`The GC must confirm this actual conveyance/mount, appropriate controlling skill/focus, current Sizes/action allowance, direct legal route/contact and available full action.`
+      loc`The GC must confirm this conveyance/mount, appropriate controlling skill/focus, current Sizes/action allowance, direct legal route/contact and available full action.`
     );
   if (conveyanceBullRushOtherThreatAdjacency || conveyanceBullRushPassesOtherThreat)
     return reject(
@@ -125,14 +126,12 @@ export function conveyanceBullRushPlan(
   const ownIndex = DISARM_SIZES.indexOf(conveyanceBullRushSize),
     targetIndex = DISARM_SIZES.indexOf(conveyanceBullRushTargetSize);
   if (ownIndex < 0 || targetIndex < 0)
-    return reject(loc`Choose the actual rushing conveyance/mount and target Size categories.`);
+    return reject(loc`Choose the rushing conveyance/mount and target Size categories.`);
   const sizeDifference = ownIndex - targetIndex;
   if (sizeDifference < -1)
     return reject(loc`The target cannot be more than one Size category larger than the rushing conveyance/mount.`);
   if (typeof focus !== "string" || focus.trim().length > 200 || (profile.focusRequired && !focus.trim()))
-    return reject(
-      loc`Choose the appropriate Drive focus for this actual vehicle; normal unowned-focus rules still apply.`
-    );
+    return reject(loc`Choose the appropriate Drive focus for this vehicle; normal unowned-focus rules still apply.`);
   if (
     typeof conveyanceBullRushAllowanceFeet !== "number" ||
     !Number.isFinite(conveyanceBullRushAllowanceFeet) ||
@@ -227,9 +226,9 @@ export function validateConveyanceBullRushProof(
       attributeSubstitution?.source === "All According to Plan" &&
       attributeSubstitution.originalAbility === base &&
       attributeSubstitution.ability === "int" &&
-      (system.classLevels?.schemer ?? 0) >= 4;
+      (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The conveyance Bull Rush attribute or actual substitution source changed before posting.`);
+    throw Error(loc`The conveyance Bull Rush attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
     throw Error(
       loc`The conveyance Bull Rush declaration, operator condition or Initiative Count changed before posting.`

@@ -13,7 +13,7 @@ const sys = (level = 3, slot = 3) => ({
   }),
   context = { checkKind: "save", checkId: "fort" },
   input = { resistingTakedown: true, takedownAttackConfirmed: true };
-test("only an actual earned current Brawler Ploy selection supplies Still Standing, once, at every legal Ploy slot", () => {
+test("only an earned current Brawler Ploy selection supplies Still Standing, once, at every legal Ploy slot", () => {
   for (let level = 0; level <= 10; level++)
     for (const slot of [3, 5, 7, 9]) {
       const s = sys(level, slot);
@@ -40,7 +40,7 @@ test("only an actual earned current Brawler Ploy selection supplies Still Standi
   ])
     assert.equal(source(s), null);
 });
-test("both actual resistance types receive exactly four unnamed points, independent of Covert count and other bonuses", () => {
+test("both resistance types receive exactly four unnamed points, independent of Covert count and other bonuses", () => {
   for (const response of ["trip", "bull-rush"]) {
     assert.equal(resistance(sys(), response).bonus, 4);
     assert.equal(resistance(sys(3, 0), response).bonus, 0);
@@ -54,7 +54,7 @@ test("both actual resistance types receive exactly four unnamed points, independ
   }
   for (const response of ["", null, "balance", "attack", "Trip"]) assert.throws(() => resistance(sys(), response));
 });
-test("only a strictly confirmed actual takedown-attack Fortitude save receives eight, not generic damage or another save", () => {
+test("only a strictly confirmed takedown-attack Fortitude save receives eight, not generic damage or another save", () => {
   assert.equal(save(sys(), input).bonus, 8);
   assert.equal(save(sys(3, 0), input).bonus, 0);
   for (const patch of [
@@ -105,7 +105,7 @@ test("malformed class levels, selections and impossible/duplicate Ploy slots req
   ])
     assert.throws(() => source({ ...sys(), classOptionSelections }));
 });
-test("proof binds actual source/slot/level and save or response scope, supports native object order and leaves source data unchanged", () => {
+test("proof binds source/slot/level and save or response scope, supports native object order and leaves source data unchanged", () => {
   const s = sys(),
     before = structuredClone(s),
     r = resistance(s, "trip"),

@@ -267,6 +267,7 @@ test("flags merge, chat controls are collected and named checks are threaded thr
     flags: () => ({ shared: 1, one: true }),
     chatControls: () => [{ label: "One", run() {} }]
   });
+  pipeline.register({ id: "gcOnly", chatControls: () => [{ label: "GC step", gcStep: true, run() {} }] });
   pipeline.register({ id: "two", flags: () => ({ shared: 2 }), chatControls: () => null });
   pipeline.register({
     id: "adds",
@@ -275,8 +276,11 @@ test("flags merge, chat controls are collected and named checks are threaded thr
   });
   assert.deepEqual(pipeline.flags({}), { shared: 2, one: true });
   assert.deepEqual(
-    pipeline.chatControls({}).map(c => [c.id, c.label]),
-    [["one", "One"]]
+    pipeline.chatControls({}).map(c => [c.id, c.label, c.gcStep === true]),
+    [
+      ["one", "One", false],
+      ["gcOnly", "GC step", true]
+    ]
   );
   assert.deepEqual(pipeline.skillChecks({ checkKind: "skill", skillKey: "sneak" }, [{ id: "hide" }]), [
     { id: "hide" },
@@ -286,7 +290,15 @@ test("flags merge, chat controls are collected and named checks are threaded thr
     { id: "hide" }
   ]);
   pipeline.register({ id: "badFlags", flags: () => [] });
-  assert.throws(() => pipeline.flags({}), /flags must return an object/);
+  const warn = console.warn,
+    warned = [];
+  console.warn = message => warned.push(message);
+  try {
+    assert.equal(typeof pipeline.flags({}), "object");
+  } finally {
+    console.warn = warn;
+  }
+  assert.match(warned.join("\n"), /flags must return an object/);
   pipeline.register({ id: "badControl", chatControls: () => [{ label: "No handler" }] });
   assert.throws(() => pipeline.chatControls({}), /label and a run function/);
   pipeline.register({ id: "badChecks", kinds: ["skill"], skillChecks: () => null });
@@ -361,19 +373,23 @@ globalThis.Roll = class {
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 const { rollPipeline } = await import("../module/rolls/index.mjs");
+await import("../module/apps/directed-checks.mjs");
 
 // The order contributors run in, phase by phase. Validation order decides which failure a player is shown first.
 const EXPECTED_ORDER = [
+  "drainedBuildReview",
+  "npcWeaponTraining",
+  "limitedUseReceipts",
   "grappleContent:skill",
   "meleeFireContextContent:rangedAttack",
   "detectionObserverContent:skill",
   "diversionContent:skill",
   "feintContent:skill",
   "targetSkillEffectContent:skill",
+  "frenzySaveContent:save",
   "tauntContent:skill",
   "tripAttackContent:skill",
   "tripDefenseContent:skill",
-  "frenzySaveContent:save",
   "spiderContent:skill",
   "minglingContent:skill",
   "revolverIntimidateContent:skill",
@@ -402,6 +418,7 @@ const EXPECTED_ORDER = [
   "cqbDamageDistanceInput",
   "attackActionInput",
   "feintBonusLease",
+  "directedBenefitLease",
   "attackDamageLease",
   "reachGeometryInput",
   "allOutAttackInput",
@@ -431,6 +448,7 @@ const EXPECTED_ORDER = [
   "calledShotContent:attack",
   "bounceContent:rangedAttack",
   "underwaterAttackContent",
+  "indirectFireContent:rangedAttack",
   "recordFields",
   "sneakAttackTarget",
   "meleeArmorPiercing",
@@ -455,6 +473,7 @@ const EXPECTED_ORDER = [
   "analysisTaskRoll",
   "attributeDamage",
   "targetSkillEffect",
+  "dispositionSkill",
   "detectionObserver",
   "reachWeapon",
   "trainedOnlyWeapon",
@@ -521,6 +540,7 @@ const EXPECTED_ORDER = [
   "bullRushAttackChecks",
   "conveyanceBullRushChecks",
   "tripCounterCheck",
+  "drainedRecoveryCheck",
   "restraintEscapeControl",
   "meleeTradeoffAttackTerm",
   "gearAcquisitionControl",
@@ -534,6 +554,8 @@ const EXPECTED_ORDER = [
   "cqbRangeAttackTerm",
   "flankingAttackTerm",
   "cunningPlanControl",
+  "removeFlankingControl",
+  "restoreFlankingControl",
   "gameHunterAttackTerm",
   "manualAdjustmentControl",
   "sniperAttackTerm",
@@ -542,6 +564,7 @@ const EXPECTED_ORDER = [
   "criticalControl",
   "quickBoostControl",
   "gcNpcDiceControl",
+  "triumphWitnessControl",
   "fireActionAttackTerm",
   "boostControl",
   "damageConversionAttackTerm",
@@ -565,6 +588,7 @@ const EXPECTED_ORDER = [
   "bounceAttackTerm",
   "intenseStanceAttackTerm",
   "underwaterAttackTerm",
+  "indirectFireAttackTerm",
   "stalkingStanceSkillTerm",
   "feintSkillTerm",
   "meleeSkillFeatsSkillTerm",
@@ -575,10 +599,14 @@ const EXPECTED_ORDER = [
   "containmentSkillTerm",
   "skillTrickSkillTerm",
   "grappleSkillTerm",
+  "grappleRecord",
   "revolverIntimidateSkillTerm",
   "stoneColdIntimidateTerm",
   "conveyanceBullRushSkillTerm",
+  "directedSkillTerm",
   "bullRushAttackSkillTerm",
+  "directedTeachingControl",
+  "directedRollValidation",
   "bullRushDefenseSkillTerm",
   "tripAttackSkillTerm",
   "tripDefenseSkillTerm",
@@ -589,6 +617,7 @@ const EXPECTED_ORDER = [
   "bugConcealmentSkillTerm",
   "combatOptionSkillTerm",
   "documentationSkillTerm",
+  "dispositionSkillTerm",
   "polyglotSkillTerm",
   "gutsSkillTerm",
   "cardSharkSkillTerm",
@@ -605,10 +634,13 @@ const EXPECTED_ORDER = [
   "hazardSaveTerm",
   "unnervingControl",
   "strutControl",
+  "campaignSkillDC",
+  "campaignSkillDCControl",
   "hazardsRecord",
   "combatActionsRecord",
   "sourceAttackRecord",
   "styleOverCaliberRecord",
+  "grappleBenefitDamage",
   "actionDiceRecord",
   "actionDiePaymentsRecord",
   "ambushRecord",
@@ -632,24 +664,31 @@ const EXPECTED_ORDER = [
   "cooperativeCheck",
   "improvisedWeaponsRecord",
   "knowledgeRecord",
-  "medicalRecord",
+  "directedSkillDialog",
   "cooperativeContent:skill",
+  "medicalRecord",
   "polyglotRecord",
-  "pursuitFeatsRecord",
   "cooperativeControl",
+  "pursuitFeatsRecord",
   "tauntControl",
   "diversionControl",
   "qualityChecksRecord",
   "hazardSaveControl",
   "requestsRecord",
+  "fallingDamageControl",
   "restraintsRecord",
+  "dispositionRecord",
+  "npcSkillContextRecord",
   "sensesRecord",
   "fireActionContent:rangedAttack",
+  "fireActionContent:attack",
   "damageConversionContent:rangedAttack",
   "allOrNothingContent:rangedAttack",
   "allOrNothingContent:skill",
   "allOrNothingContent:knowledge",
+  "dispositionContent:skill",
   "skillConditionsRecord",
+  "campaignSkillChecksRecord",
   "skillFeatTermsRecord",
   "fireActionControl",
   "opportunistDamageControl",
@@ -667,21 +706,31 @@ const EXPECTED_ORDER = [
   "brawlingSupremacyControl",
   "noQuarterControl",
   "trickShotControl",
+  "untrainedCountControl",
   "handOfGodControl",
   "calledShotControl",
   "targetSkillEffectsRecord",
   "blastMapControl",
+  "electricalOutcome",
   "woundDropControl",
   "shatterWeaponControl",
+  "dispositionSkillsRecord",
+  "skillTimingRecord",
   "applyDamageControl",
   "medicalAidControl",
   "reportedSaveControl",
   "terrainRecord",
+  "damageSaveSettlement",
   "trackingRecord",
   "twoWeaponStateRecord",
   "unnervingRecord",
   "weaponWorkRecord",
-  "featReminders"
+  "initiativeReminder",
+  "featReminders",
+  "npcDefenseDeliveryControl",
+  "npcPostHitDefenseDeliveryControl",
+  "declaredSkillDC",
+  "temporaryShareControls"
 ];
 
 test("every contributor is registered once, in the documented order", () => {
@@ -695,11 +744,14 @@ const EXPECTED_CHAT_CONTROLS = [
   "restraintEscapeControl",
   "gearAcquisitionControl",
   "cunningPlanControl",
+  "removeFlankingControl",
+  "restoreFlankingControl",
   "manualAdjustmentControl",
   "requiredBonusControl",
   "criticalControl",
   "quickBoostControl",
   "gcNpcDiceControl",
+  "triumphWitnessControl",
   "boostControl",
   "generousControl",
   "opposedCheckControl",
@@ -707,12 +759,16 @@ const EXPECTED_CHAT_CONTROLS = [
   "attackResolutionControl",
   "confirmControl",
   "finishControl",
+  "directedTeachingControl",
   "unnervingControl",
   "strutControl",
+  "campaignSkillDCControl",
+  "grappleBenefitDamage",
   "cooperativeControl",
   "tauntControl",
   "diversionControl",
   "hazardSaveControl",
+  "fallingDamageControl",
   "fireActionControl",
   "opportunistDamageControl",
   "duelingControls",
@@ -725,14 +781,22 @@ const EXPECTED_CHAT_CONTROLS = [
   "brawlingSupremacyControl",
   "noQuarterControl",
   "trickShotControl",
+  "untrainedCountControl",
   "handOfGodControl",
   "calledShotControl",
   "blastMapControl",
+  "electricalOutcome",
   "woundDropControl",
   "shatterWeaponControl",
   "applyDamageControl",
   "medicalAidControl",
-  "reportedSaveControl"
+  "reportedSaveControl",
+  "damageSaveSettlement",
+  "initiativeReminder",
+  "npcDefenseDeliveryControl",
+  "npcPostHitDefenseDeliveryControl",
+  "declaredSkillDC",
+  "temporaryShareControls"
 ];
 
 test("chat-card controls keep their order", () => {
@@ -740,20 +804,23 @@ test("chat-card controls keep their order", () => {
   assert.throws(() => rollPipeline.idsFor("noSuchPhase"), /Unknown roll pipeline phase/);
 });
 
-test("every module that registers a contributor is loaded by the contributor index", async () => {
+test("every contributor is loaded by the roll or system entry point", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   const root = new URL("../module/", import.meta.url);
   const index = await readFile(new URL("rolls/index.mjs", root), "utf8");
   const loaded = new Set(
     [...index.matchAll(/import "([^"]+)";/g)].map(m => new URL(m[1], new URL("rolls/", root)).href)
   );
+  const entry = new URL("../spycraft2.mjs", root),
+    sourceEntry = await readFile(entry, "utf8");
+  for (const match of sourceEntry.matchAll(/import "([^"]+)";/g)) loaded.add(new URL(match[1], entry).href);
   const files = (await readdir(root, { recursive: true })).filter(
     f => f.endsWith(".mjs") && f !== "rules/roll-pipeline.mjs"
   );
   for (const file of files) {
     const source = await readFile(new URL(file, root), "utf8");
     if (source.includes("rollPipeline.register("))
-      assert.ok(loaded.has(new URL(file, root).href), `${file} is not imported by module/rolls/index.mjs`);
+      assert.ok(loaded.has(new URL(file, root).href), `${file} is not imported by a contributor entry point`);
   }
 });
 
@@ -809,6 +876,51 @@ test("roll options named by `record` are copied onto every posted check, null wh
   // Computed fields still come from the roll itself and are not overwritten by a same-named option.
   assert.equal(check.checkKind, "check");
   assert.equal(check.actorUuid, "Actor.pipeline");
+});
+
+test("the real skill workflow hands the reserved Drained identity to the final roll boundary", async () => {
+  const actor = new SpycraftActor(),
+    recovery = { attempt: "original", mission: "mission", levels: 1, dc: 20, mode: "Passive" };
+  actor.rollCheck = async (_formula, _data, options) => ({ flags: { spycraft2: options } });
+  const message = await actor.rollSkill("resolve", "wis", {
+    check: "drained-recovery",
+    askContext: false,
+    method: "roll",
+    gearStatus: "available",
+    synergySkill: "none",
+    drainedRecovery: recovery
+  });
+  assert.equal(message.flags.spycraft2.checkId, "drained-recovery");
+  assert.equal(message.flags.spycraft2.ability, "wis");
+  assert.deepEqual(message.flags.spycraft2.drainedRecovery, recovery);
+});
+
+test("the real skill workflow records grapple penalties and conversion on the posted check", async () => {
+  const actor = new SpycraftActor();
+  actor.rollCheck = async (formula, data, options) => ({ formula, data, flags: { spycraft2: options } });
+  const options = {
+      check: "grapple",
+      grappleProficient: true,
+      grappleContextConfirmed: true,
+      grappleSizeDifference: 0,
+      askContext: false,
+      method: "roll",
+      gearStatus: "available",
+      synergySkill: "none"
+    },
+    baseline = await actor.rollSkill("athletics", "str", options),
+    adjusted = await actor.rollSkill("athletics", "str", {
+      ...options,
+      grappleHoldingTwo: true,
+      grappleMuting: true,
+      grappleDamageConversion: true
+    });
+  assert.equal(adjusted.data.total, baseline.data.total - 10);
+  assert.equal(adjusted.flags.spycraft2.grappleFeats.second, true);
+  assert.equal(adjusted.flags.spycraft2.grappleFeats.muting, true);
+  assert.equal(adjusted.flags.spycraft2.grappleFeats.conversion.attackPenalty, -4);
+  actor.system.activeFeatNames = [...(actor.system.activeFeatNames ?? []), "Bludgeon"];
+  assert.throws(() => adjusted.flags.spycraft2.validateSkillContext(), /changed/);
 });
 
 test("named skill checks match the original fixed composition for every skill", () => {

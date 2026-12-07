@@ -1,14 +1,28 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { underminedSpendBlock } from "./taunt.mjs";
 import { shakenRules } from "./shaken.mjs";
-import { actionDiceGain, actionDieBoostPlan } from "./action-dice.mjs";
+import { actionDiceGain, actionDieBoostPlan, allowsAdditionalActionDice } from "./action-dice.mjs";
 import { validFortunatePool } from "./fortunate.mjs";
+import { campaignActionDice } from "./campaign-rules.mjs";
 import { loc } from "../i18n.mjs";
+import { favoredGearPoolStatus } from "./favored-gear-session.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+
+/**
+ * The die a bonus pool rolls when spent: Spirited (p.408) raises every player character action die one type, bonus
+ * pools included (d12 at most). Pools keep their book die on record, so their shape checks are unchanged.
+ */
+export function spentPoolDie(system, die) {
+  const step = system?.npcType || system?.companionOf?.ownerUuid ? 0 : campaignActionDice().step;
+  return step > 0 ? Math.min(12, die + 2 * step) : die;
+}
 const epoch = (periods, key) => String(periods?.[key] ?? "initial");
 /** Bonus pools that may pay any action-die cost, each with its own expiry. */
 export const UNRESTRICTED_POOL_SOURCES = Object.freeze(["masterPlan", "strut", "adrenalineJunkie", "fortunate"]);
 /** Stuntman 8, p.81: one compulsory d10, confined to its STR/DEX check, once per scene. */
 export function difficultSkillBonusPlan(system, result, { dc } = {}) {
-  if ((system.classLevels?.stuntman ?? 0) < 8) throw new Error(loc`This bonus requires Stuntman level 8.`);
+  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
+  if ((classFeatureLevels(system)?.stuntman ?? 0) < 8) throw new Error(loc`This bonus requires Stuntman level 8.`);
   if (result?.method !== "roll" || !["str", "dex"].includes(result.ability))
     throw new Error(loc`This bonus requires a rolled Strength- or Dexterity-based skill check.`);
   const target = Number(dc);
@@ -26,6 +40,7 @@ export function checkBonusPool(
   gain,
   { id, messageUuid, skillKey, ability, periods = system.usagePeriods } = {}
 ) {
+  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
   if (!/^[A-Za-z0-9_-]+$/.test(id) || !messageUuid || system.bonusActionDice?.[id])
     throw new Error(loc`A new bonus-pool identifier and its recorded check are required.`);
   return {
@@ -45,6 +60,15 @@ export function checkBonusPool(
   };
 }
 export function bonusPoolForCheck(system, id, message, { periods = system.usagePeriods } = {}) {
+  if (system.companionOf?.feat === "Personal Lieutenant")
+    return {
+      ...system.bonusActionDice?.[id],
+      id,
+      available: 0,
+      reason: loc`Personal Lieutenant cannot use additional action dice.`
+    };
+  if (system.bonusActionDice?.[id]?.source === "favoredGear")
+    return favoredGearPoolStatus({ ...system, usagePeriods: periods }, id, { check: message?.flags?.spycraft2 });
   if (UNRESTRICTED_POOL_SOURCES.includes(system.bonusActionDice?.[id]?.source))
     return unrestrictedBonusPoolForCheck(system, id, message, { periods });
   const pool = system.bonusActionDice?.[id],
@@ -75,6 +99,8 @@ export function bonusPoolForCheck(system, id, message, { periods = system.usageP
     reason = loc`This check has been resolved or replaced.`;
   else if (check.criticalFailure) reason = loc`An activated critical failure cannot be boosted.`;
   else if (!remaining) reason = loc`This bonus pool is already spent.`;
+  else if (drainedTimedBenefitSuppressed(system, "bonusPool", id))
+    reason = loc`These bonus dice are suspended while Drained.`;
   return { ...pool, remaining, available: reason ? 0 : remaining, reason };
 }
 export function checkBonusBoostPlan(
@@ -85,8 +111,9 @@ export function checkBonusBoostPlan(
   const pool = bonusPoolForCheck(system, bonusPoolId, message, { periods });
   if (!pool.available) return { blocked: true, reason: pool.reason };
   const ad = system.actionDice ?? {},
-    threshold = Math.max(2, pool.die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
-  const virtual = { ...system, actionDice: { ...ad, value: pool.available, die: pool.die, explodeAt: threshold } };
+    die = spentPoolDie(system, pool.die),
+    threshold = Math.max(2, die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
+  const virtual = { ...system, actionDice: { ...ad, value: pool.available, die, explodeAt: threshold } };
   // This class's compulsory die may boost its linked passive check; general dice stay prohibited.
   const plan = actionDieBoostPlan(
     virtual,
@@ -100,13 +127,27 @@ export function availableCheckBonusPools(system, message, periods = system.usage
     .map(id => bonusPoolForCheck(system, id, message, { periods }))
     .filter(pool => pool.available);
 }
+export function availableThreatBonusPools(system, message, periods = system.usagePeriods) {
+  return [
+    ...unrestrictedBonusPools(system, periods),
+    ...Object.keys(system.bonusActionDice ?? {})
+      .filter(id => system.bonusActionDice[id]?.source === "favoredGear")
+      .map(id =>
+        favoredGearPoolStatus({ ...system, usagePeriods: periods }, id, {
+          check: message?.flags?.spycraft2,
+          purpose: "threat"
+        })
+      )
+  ].filter(pool => pool.available);
+}
 
 /** Stuntman 8, p.81: one unrestricted session die per activated error, not per die spent. */
 export function hardKnocksGainPlan(system, check, { kind, careerDie = 4 } = {}) {
+  if (!allowsAdditionalActionDice(system)) return null;
   if (
     kind !== "failure" ||
     !check?.errorConfirmed ||
-    (system.classLevels?.stuntman ?? 0) < 8 ||
+    (classFeatureLevels(system)?.stuntman ?? 0) < 8 ||
     check.schoolOfHardKnocks ||
     check.criticalFailure ||
     check.resolved ||
@@ -130,12 +171,13 @@ export function transferableCheckBonusPool(system, message, periods = system.usa
     { uuid: message.uuid ?? message.id, flags: { spycraft2: { ...check, criticalFailure: false } } },
     { periods }
   );
-  return pending.available ? pending : null;
+  return pending.available && pending.source !== "favoredGear" ? pending : null;
 }
 
 /** Schemer 8, p.79: fixed d4 bonus dice, one mission use, lost at scene end. */
 export function masterPlanGainPlan(system) {
-  if ((system.classLevels?.schemer ?? 0) < 8) throw new Error(loc`Master Plan requires Schemer level 8.`);
+  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
+  if ((classFeatureLevels(system)?.schemer ?? 0) < 8) throw new Error(loc`Master Plan requires Schemer level 8.`);
   const modifier = system.abilities?.int?.mod;
   if (!Number.isSafeInteger(modifier) || modifier < 1)
     throw new Error(loc`Master Plan requires a positive current Intelligence modifier to grant bonus dice.`);
@@ -148,6 +190,7 @@ export function masterPlanGainPlan(system) {
   };
 }
 export function masterPlanPool(system, gain, { id, periods = system.usagePeriods } = {}) {
+  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
   if (
     typeof id !== "string" ||
     !/^[A-Za-z0-9_-]+$/.test(id) ||
@@ -178,6 +221,14 @@ export function masterPlanPool(system, gain, { id, periods = system.usagePeriods
   };
 }
 export function unrestrictedBonusPoolStatus(system, id, { periods = system.usagePeriods } = {}) {
+  if (system.companionOf?.feat === "Personal Lieutenant")
+    return {
+      ...system.bonusActionDice?.[id],
+      id,
+      available: 0,
+      needsReview: false,
+      reason: loc`Personal Lieutenant cannot use additional action dice.`
+    };
   const pool = system.bonusActionDice?.[id];
   let reason = "",
     needsReview = false;
@@ -245,6 +296,8 @@ export function unrestrictedBonusPoolStatus(system, id, { periods = system.usage
   )
     reason = loc`These bonus dice expired when their combat ended.`;
   else if (!pool.remaining) reason = loc`These bonus dice are already spent.`;
+  else if (drainedTimedBenefitSuppressed(system, "bonusPool", id))
+    reason = loc`These bonus dice are suspended while Drained.`;
   return {
     ...pool,
     id,
@@ -304,13 +357,26 @@ export function actionDicePoolFingerprint(pool) {
             "combatantId",
             "combatRound",
             "nextHalfActionConfirmed",
-            "woundEventKey"
+            "woundEventKey",
+            "actorUuid",
+            "itemUuid",
+            "itemCaliber",
+            "missionCaliber",
+            "receiptId"
           ].map(k => [k, pool[k]])
         )
       : null
   );
 }
-export function actionDiceFundingContext(system, { bonusPoolId = "", periods = system.usagePeriods } = {}) {
+export function actionDiceFundingContext(
+  system,
+  { bonusPoolId = "", periods = system.usagePeriods, message = null, purpose = "" } = {}
+) {
+  if (system.companionOf?.feat === "Personal Lieutenant" && (bonusPoolId || system.actionDice?.value > 1))
+    return {
+      blocked: true,
+      reason: loc`Personal Lieutenant: only the single starting die may be spent. The GC must review any extra saved dice.`
+    };
   if (system.actionDieAwardReview?.needsReview)
     return { blocked: true, reason: loc`The GC must review the interrupted award before spending more action dice.` };
   if (system.actionDiceSettlementReview?.needsReview)
@@ -334,9 +400,16 @@ export function actionDiceFundingContext(system, { bonusPoolId = "", periods = s
       system: { ...system, actionDice: { ...ad, value: balance, die } }
     };
   }
-  const pool = unrestrictedBonusPoolStatus(system, bonusPoolId, { periods });
+  const pool =
+    purpose === "threat" && message && system.bonusActionDice?.[bonusPoolId]?.source === "favoredGear"
+      ? favoredGearPoolStatus({ ...system, usagePeriods: periods }, bonusPoolId, {
+          check: message.flags?.spycraft2,
+          purpose: "threat"
+        })
+      : unrestrictedBonusPoolStatus(system, bonusPoolId, { periods });
   if (!pool.available) return { blocked: true, reason: pool.reason };
-  const threshold = Math.max(2, pool.die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
+  const die = spentPoolDie(system, pool.die),
+    threshold = Math.max(2, die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
   return {
     blocked: false,
     bonusPoolId,
@@ -344,9 +417,9 @@ export function actionDiceFundingContext(system, { bonusPoolId = "", periods = s
     label: pool.label,
     paymentPath: "system.bonusActionDice." + bonusPoolId + ".remaining",
     balance: pool.remaining,
-    die: pool.die,
+    die,
     poolFingerprint: actionDicePoolFingerprint(pool),
-    system: { ...system, actionDice: { ...ad, value: pool.remaining, die: pool.die, explodeAt: threshold } }
+    system: { ...system, actionDice: { ...ad, value: pool.remaining, die, explodeAt: threshold } }
   };
 }
 export function actionDicePaymentPlan(system, { count, bonusPoolId = "", periods = system.usagePeriods } = {}) {
@@ -410,6 +483,13 @@ export function possessedActionDice(system, { periods = system.usagePeriods } = 
         sources.push({ id, source: pool.source, label: status.label, die: pool.die, count: status.available });
       continue;
     }
+    if (pool?.source === "favoredGear") {
+      const status = favoredGearPoolStatus({ ...system, usagePeriods: periods }, id);
+      if (status.needsReview) throw new Error(status.reason);
+      if (status.available)
+        sources.push({ id, source: pool.source, label: pool.label, die: pool.die, count: status.available });
+      continue;
+    }
     if (pool?.source === "iKnowWhatDoing") {
       if (
         typeof pool.session !== "string" ||
@@ -427,8 +507,12 @@ export function possessedActionDice(system, { periods = system.usagePeriods } = 
       if (system.actorUuid && check.actorUuid !== system.actorUuid)
         throw new Error(loc`Review the owner of the compulsory bonus die.`);
       if (check.resolved || check.superseded || check.criticalFailure) continue;
-      const status = bonusPoolForCheck(system, id, message, { periods });
+      const suspended = drainedTimedBenefitSuppressed(system, "bonusPool", id);
+      const status = bonusPoolForCheck(suspended ? { ...system, drainedBenefitPolicy: null } : system, id, message, {
+        periods
+      });
       if (!status.available) throw new Error(status.reason);
+      if (suspended) continue;
       sources.push({ id, source: pool.source, label: pool.label, die: pool.die, count: status.available });
       continue;
     }

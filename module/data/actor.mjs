@@ -1,6 +1,10 @@
-import { crewDamageSaveBonus } from "../rules/driving-feats.mjs";
+import { loc } from "../i18n.mjs";
+import { crewDamageSaveBonus, mountUpPlan } from "../rules/driving-feats.mjs";
+
 import { npcQualityEffects } from "../rules/npc-qualities.mjs";
-import { npcFeatEffects } from "../rules/npc-feat-effects.mjs";
+import { npcFeatEffects, npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
+import { limitedUseAbilities, skillFeatRules } from "../rules/limited-uses.mjs";
+import { TABLES } from "../rules/tables.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { cheapShotPenalty, cheapShotRecords, cheapShotSpeedPenalty } from "../rules/cheap-shot-effects.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
@@ -11,6 +15,9 @@ import { conditionNpcProfile, npcSkillConditionContext } from "../rules/npc-cond
 import { getBaffledReview } from "../rules/baffled.mjs";
 import { isResourceLock } from "../services/transactions.mjs";
 import { pointmanLevel } from "../rules/action-dice.mjs";
+import { attributeCollapsePlan, conditionAbilityPenalty, conditionRollPenalties } from "../rules/attributes.mjs";
+import { sizeRow, sizeWounds } from "../rules/size.mjs";
+import { deathThreshold, activeDefenseBoost } from "../rules/health.mjs";
 import { defaultNpcProfile, computeNpcProfile, npcTableValue } from "../rules/npcs.mjs";
 const missionThreatLevelSetting = () => {
   try {
@@ -22,7 +29,27 @@ const missionThreatLevelSetting = () => {
     return null;
   }
 };
+/** The Caliber of the mission under way in the GC's record (p.398), or null when none is running. */
+const missionCaliberSetting = () => {
+  try {
+    const m = globalThis.game?.settings?.get("spycraft2", "mission");
+    return m?.active && !m.ended && Number.isSafeInteger(m.caliber) && m.caliber >= 1 && m.caliber <= 5
+      ? m.caliber
+      : null;
+  } catch {
+    return null;
+  }
+};
 import { computeAgent } from "../rules/engine.mjs";
+import { characterSurvivalStats } from "../rules/terrain.mjs";
+import { qualityResistanceReview } from "../rules/resistances.mjs";
+import { npcArmorPlan } from "../rules/npc-equipment.mjs";
+import { npcDrainedProjection, ownedNpcProfile } from "../rules/npc-drained.mjs";
+import { currentCampaignRules } from "../rules/gc/campaign.mjs";
+import { campaignCQBRange, campaignNpcHealthReview } from "../rules/campaign-combat.mjs";
+import { characterCampaignPolicy } from "../rules/creation-policy.mjs";
+import { startingAttributeReview } from "../rules/starting-attributes.mjs";
+
 import { vehicleStatFields } from "./vehicle-fields.mjs";
 import { record, recordList } from "./record-field.mjs";
 import {
@@ -43,12 +70,12 @@ import {
 } from "../rules/vehicle-play-rules.mjs";
 import { SKILLS } from "../rules/tables.mjs";
 import { underminedState } from "../rules/taunt.mjs";
-import { mountUpPlan } from "../rules/driving-feats.mjs";
+
 import {
   ANIMAL_PARTNER,
   PERSONAL_LIEUTENANT,
   animalPartnerReview,
-  lieutenantReview,
+  animalPartnerBenefits,
   partnerThreatLevel
 } from "../rules/companions.mjs";
 import {
@@ -58,6 +85,14 @@ import {
   vehicleHazards,
   vehicleSignatures
 } from "../rules/vehicle-environment.mjs";
+
+import { actorConditionContext } from "../rules/condition-context.mjs";
+import { npcBuiltInPlan } from "../rules/npc-weapons.mjs";
+import { npcDefensePlan } from "../rules/npc-defense.mjs";
+import { mentalLeapState } from "../rules/mental-leap.mjs";
+
+import { derivedMovementPlan } from "../rules/derived-movement.mjs";
+import { fatigueApplicationHistory, fatigueRestStatus } from "../rules/fatigue.mjs";
 
 const { ArrayField, BooleanField, HTMLField, NumberField, SchemaField, StringField } = foundry.data.fields;
 
@@ -99,6 +134,7 @@ class BaseActorData extends foundry.abstract.TypeDataModel {
       vitality: resource(0),
       wounds: resource(0),
       defense: new SchemaField({ bonus: int(0) }),
+      defenseBoost: record("defenseBoost", { nullable: true, initial: null }),
       initiative: new SchemaField({ bonus: int(0) }),
       bab: int(0),
       saves: new SchemaField({
@@ -114,7 +150,10 @@ class BaseActorData extends foundry.abstract.TypeDataModel {
       cheapShots: recordList("cheapShots"),
       /** Contagions at work and a fire burning the character (module/rules/hazards.mjs). */
       hazards: record("hazards", { nullable: true, initial: null }),
-      biography: new HTMLField()
+      biography: new HTMLField(),
+      resourceUses: record("resourceUses"),
+      manualUseDefinitions: recordList("manualUseDefinitions"),
+      manualUsePeriods: record("manualUsePeriods")
     };
   }
 
@@ -125,24 +164,65 @@ class BaseActorData extends foundry.abstract.TypeDataModel {
     const shaken = shakenRules(this);
     this.shakenRules = shaken;
     for (const ability of Object.values(this.abilities)) ability.mod = Math.floor((ability.value - 10) / 2);
+    // Conditions from the token's statuses, read the same way as an agent's (pp.340–342).
+    this.conditionContext ??= npcSkillConditionContext(this.parent);
+    // Size (Table 5.13, p.349): Defense, attack and Stealth/Hide modifiers and the death threshold.
+    const size = sizeRow(this.qualityEffects?.size);
+    this.size = size.size;
+    this.sizeModifier = size.modifier;
+    this.sizeHideModifier = size.hide;
+    this.deathThreshold = deathThreshold(size.size);
+    this.attributeCollapse = attributeCollapsePlan(this);
+    const conditions = conditionRollPenalties(this),
+      drunk = this.conditionContext.drunk === true ? -2 : 0;
+    this.conditionPenalties = conditions;
     for (const [key, save] of Object.entries(this.saves)) {
       const ability = CONFIG.SPYCRAFT.saves[key].ability;
       save.total =
-        save.base + this.abilities[ability].mod + (["ref", "will"].includes(key) ? shaken.reflexWillPenalty : 0);
+        save.base +
+        this.abilities[ability].mod +
+        conditions.save +
+        (["ref", "will"].includes(key) ? shaken.reflexWillPenalty + drunk : 0);
     }
-    this.defense.total = 10 + this.defense.bonus + this.abilities.dex.mod;
+    const boostCombat = this.defenseBoost?.combatId
+      ? globalThis.game?.combats?.get?.(this.defenseBoost.combatId)
+      : null;
+    this.combatContext = boostCombat
+      ? { id: boostCombat.id, started: boostCombat.started, round: boostCombat.round }
+      : null;
+    this.actionDieDefense = activeDefenseBoost(this);
+    this.defense.total =
+      10 + this.defense.bonus + this.abilities.dex.mod + this.sizeModifier + (this.actionDieDefense?.bonus ?? 0);
     this.underminedCombatContext = underminedCombatContext(this);
     this.underminedState = underminedState(this);
     this.initiative.total =
-      this.initiative.bonus + this.abilities.dex.mod + shaken.initiativePenalty - this.underminedState.penalty;
+      this.initiative.bonus + this.abilities.dex.mod + shaken.initiativePenalty + drunk - this.underminedState.penalty;
+    // conditionRollPenalties' attack figure already holds the Shaken attack penalty.
+    const melee = cheapShotPenalty(this, "str") + this.bab + this.abilities.str.mod + this.sizeModifier;
     this.attack = {
-      melee: cheapShotPenalty(this, "str") + this.bab + this.abilities.str.mod + shaken.attackPenalty,
-      unarmed: cheapShotPenalty(this, "str") + this.bab + this.abilities.str.mod + shaken.attackPenalty,
-      ranged: cheapShotPenalty(this, "dex") + this.bab + this.abilities.dex.mod + shaken.attackPenalty
+      melee: melee + conditions.attack + conditions.meleeAttack + (this.campaignEffects?.attackModifier ?? 0),
+      unarmed: melee + conditions.attack + conditions.meleeAttack + (this.campaignEffects?.attackModifier ?? 0),
+      ranged:
+        cheapShotPenalty(this, "dex") +
+        this.bab +
+        this.abilities.dex.mod +
+        this.sizeModifier +
+        conditions.attack +
+        conditionAbilityPenalty(this, "dex") +
+        (this.campaignEffects?.attackModifier ?? 0)
     };
     this.skillTotals = {};
     this.warnings = [];
   }
+}
+
+const hasNpcQuality = (profile, id) => (profile?.qualities ?? []).some(entry => entry?.id === id);
+
+/** A Commander's statistics: the members' build at a Threat Level 2 higher (p.447). */
+function commanderBlock(profile, type, threatLevel, abilities) {
+  const level = Math.min(20, (Number(threatLevel) || 1) + 2),
+    build = computeNpcProfile(profile, type, level, abilities);
+  return { threatLevel: level, effectiveLevel: build.effectiveLevel, stats: build.stats, health: build.health };
 }
 
 /** The combat an Undermine record is timed in, as the rule reads it. */
@@ -154,14 +234,31 @@ function underminedCombatContext(system) {
 
 export class NpcData extends BaseActorData {
   prepareDerivedData() {
+    if (this.parent?.flags?.spycraft2?.drained) this.drainedBenefitPolicy = this.parent.flags.spycraft2.drained;
+    else delete this.drainedBenefitPolicy;
+    this.npcProfile = structuredClone(ownedNpcProfile(this.parent) ?? this.npcProfile);
+    delete this.drainedState;
+    delete this.npcDrainedItemIds;
+    const policy = characterCampaignPolicy(
+      this,
+      currentCampaignRules().effects,
+      this.parent?.flags?.spycraft2?.creationPolicy
+    );
+    this.campaignEffects = policy.effects;
+    this.creationPolicyStatus = { recorded: policy.recorded, needsReview: policy.needsReview };
     this.worldTime = globalThis.game?.time?.worldTime;
+    this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.usagePeriods = globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {};
     this.conditionContext = npcSkillConditionContext(this.parent);
+    this.restraintReleaseReview = this.parent ? getRestraintReleaseReview(this.parent) : {};
+    this.pendingRestraintMoves = this.parent ? getPendingRestraintMoves(this.parent) : [];
     // The feats an NPC holds, by rule name, so the attack, damage and Defense rules that look for a feat by name
     // (Sharpshooter, Two-Weapon, Combat Expertise and the rest) treat an NPC's feat as they treat an agent's.
-    this.activeFeatNames = [
-      ...new Set([...(this.parent?.items ?? [])].filter(item => item.type === "feat").map(item => ruleName(item)))
-    ].filter(Boolean);
+    const featItems = [...(this.parent?.items ?? [])].filter(item => item.type === "feat");
+    this.activeFeatNames = [...new Set(featItems.map(item => ruleName(item)))].filter(Boolean);
+    // Each feat with its tree, as agents carry them, for the rules that count feats by tree (Gladiators, p.407).
+    this.activeFeatSelections = featItems.map(item => ({ name: ruleName(item), tree: item.system?.tree ?? "" }));
+    this.cqbRange = campaignCQBRange(this.activeFeatNames, this.campaignEffects);
     this.baffledApplicationReview = getBaffledReview(this.parent ?? {});
     // A mission's Threat Level scales every NPC that follows it (p.423); others keep their own number.
     const missionTL = this.followMission ? missionThreatLevelSetting() : null;
@@ -172,23 +269,100 @@ export class NpcData extends BaseActorData {
       this.companionOf?.feat === ANIMAL_PARTNER
         ? (globalThis.fromUuidSync?.(this.companionOf.ownerUuid) ?? null)
         : null;
-    this.animalPartner = !!partnerOwner;
-    if (partnerOwner) {
-      this.effectiveThreatLevel = partnerThreatLevel(partnerOwner.system?.level);
+    this.animalPartner = this.companionOf?.feat === ANIMAL_PARTNER;
+    this.companionOwnerResolved = !!partnerOwner;
+    const partnerWarnings =
+      this.animalPartner && !partnerOwner
+        ? [
+            loc`Animal Partner: the linked owner cannot be read. Review the saved Threat Level, health grade and XP allowance; special-character health is retained.`
+          ]
+        : [];
+    if (this.animalPartner) {
+      this.effectiveThreatLevel = partnerOwner ? partnerThreatLevel(partnerOwner.system?.level) : this.threatLevel;
       this.usesMissionThreatLevel = false;
     }
+    // Commander (p.447): the squad's leader is built as if the Threat Level were 2 higher.
+    const commanderQuality = !!this.npcProfile?.enabled && hasNpcQuality(this.npcProfile, "commander");
+    this.isCommander = commanderQuality && this.commander === true;
+    if (this.isCommander) this.effectiveThreatLevel = Math.min(20, this.effectiveThreatLevel + 2);
     // p.398: a promoted standard NPC is special until the mission ends.
     this.promoted = !!this.promotion && this.promotion.mission === String(this.usagePeriods?.mission ?? "initial");
+    this.undrainedThreatLevel = this.effectiveThreatLevel;
+    this.undrainedNpcProfile = structuredClone(this.npcProfile);
+    try {
+      const drained = npcDrainedProjection(
+        this,
+        [...(this.parent?.items ?? [])],
+        this.parent?.flags?.spycraft2?.drained
+      );
+      if (drained.state.levels) {
+        this.npcProfile = drained.profile;
+        this.effectiveThreatLevel = drained.state.effectiveLevel;
+        this.drainedState = drained.state;
+        this.npcDrainedItemIds = drained.items.map(i => i.id ?? i._id);
+        this.activeFeatNames = [...new Set(drained.items.filter(i => i.type === "feat").map(i => ruleName(i)))].filter(
+          Boolean
+        );
+      }
+    } catch (error) {
+      this.drainedState = { needsReview: true, problem: error.message };
+    }
+    this.mentalLeapState = mentalLeapState(this);
+    for (const [key, ability] of Object.entries(this.abilities)) {
+      const unconditioned = ability.value - (ability.temporaryBonus ?? 0);
+      ability.originalValue = this._source?.abilities?.[key]?.value ?? unconditioned;
+      ability.temporaryBonus = this.mentalLeapState.bonuses[key] ?? 0;
+      ability.value = unconditioned + ability.temporaryBonus;
+    }
+    this.attributeCollapse = attributeCollapsePlan(this);
+    this.conditionPenalties = conditionRollPenalties(this);
     // What the NPC's qualities do at the table (module/rules/npc-qualities.mjs).
     this.qualityEffects = npcQualityEffects(this.npcProfile?.enabled ? this.npcProfile : null, {
       type: this.npcType === "villain" ? "special" : this.npcType,
       threatLevel: this.effectiveThreatLevel,
       abilities: this.abilities
     });
+    this.companionBenefits = animalPartnerBenefits({
+      active: this.animalPartner,
+      size: this.npcProfile?.enabled ? this.qualityEffects.size : null
+    });
+    this.activeFeatNames = [...new Set([...this.activeFeatNames, ...this.companionBenefits.feats])];
+    if (this.companionBenefits.note && !this.companionBenefits.needsReview)
+      this.qualityEffects.notes.push({
+        id: "animal-partner-size",
+        name: ANIMAL_PARTNER,
+        text: this.companionBenefits.note,
+        page: 201
+      });
     if (!this.npcProfile?.enabled) {
       super.prepareDerivedData();
-      if (!["special", "villain"].includes(this.npcType) && !this.promoted) this.damageSave = this.manualDamageSave;
+      this.damageSave =
+        !["special", "villain"].includes(this.npcType) && !this.promoted && !this.animalPartner
+          ? this.manualDamageSave
+          : null;
       this.applyFeatEffects({ health: false });
+      this.warnings.push(
+        ...partnerWarnings,
+        ...this.resistanceReview,
+        ...this.armorWarnings,
+        ...this.npcBuiltIn.warnings,
+        ...(this.companionBenefits.needsReview ? [this.companionBenefits.note] : [])
+      );
+      this.warnings.push(
+        ...campaignNpcHealthReview({
+          special: ["special", "villain"].includes(this.npcType) || this.promoted || this.animalPartner,
+          effects: this.campaignEffects
+        })
+      );
+      if (partnerOwner)
+        this.warnings.push(
+          ...animalPartnerReview(partnerOwner.system, {
+            npcType: this.npcType,
+            npcProfile: this.npcProfile,
+            npcBuild: null
+          }).warnings
+        );
+      this.reviewCreationRules();
       return;
     }
     const result = conditionNpcProfile(
@@ -196,6 +370,19 @@ export class NpcData extends BaseActorData {
       this.conditionContext
     );
     this.npcBuild = result;
+    // The squad's Commander, worked out beside the members' block so the GC can see both (p.447).
+    this.commanderBuild =
+      commanderQuality && !this.isCommander
+        ? commanderBlock(this.npcProfile, this.npcType, this.effectiveThreatLevel, this.abilities)
+        : null;
+    const commanderNote = this.qualityEffects?.notes?.find(note => note.id === "commander");
+    if (commanderNote && this.isCommander)
+      commanderNote.text = loc`This token leads the squad, built at Threat Level ${this.effectiveThreatLevel}.`;
+    else if (commanderNote && this.commanderBuild) {
+      const { threatLevel, stats } = this.commanderBuild,
+        sign = value => (value >= 0 ? `+${value}` : `${value}`);
+      commanderNote.text = loc`One squad member leads, built at Threat Level ${threatLevel}: attack ${sign(stats.attack)}, Defense ${sign(stats.defense)}, Initiative ${sign(stats.initiative)}, saves ${sign(stats.resilience)} before attributes.`;
+    }
     // Table values are base bonuses. Attribute modifiers are applied once by the base model.
     this.bab = result.stats?.attack ?? 0;
     this.defense.bonus = result.stats?.defense ?? 0;
@@ -216,7 +403,7 @@ export class NpcData extends BaseActorData {
         this.damageSave = null;
       }
     }
-    if (partnerOwner) {
+    if (this.animalPartner) {
       const grade = Math.min(10, (this.npcProfile.grades?.health ?? 1) + 1),
         health = npcTableValue("health", grade, result.effectiveLevel);
       if (Array.isArray(health)) {
@@ -224,12 +411,72 @@ export class NpcData extends BaseActorData {
         this.damageSave = null;
       }
     }
+    // A special NPC's wounds follow its Size (Table 5.13, p.349); a standard NPC's Damage save does not.
+    if (this.wounds.max > 0) this.wounds.max = sizeWounds(this.wounds.max, this.size);
     this.applyFeatEffects({ health: true });
     this.competence = result.competence;
     this.warnings = [
       ...(result.warnings ?? []),
+      ...this.resistanceReview,
+      ...this.armorWarnings,
+      ...this.npcBuiltIn.warnings,
+      ...partnerWarnings,
+      ...(this.companionBenefits.needsReview ? [this.companionBenefits.note] : []),
+      ...campaignNpcHealthReview({
+        special: result.type === "special" || this.promoted || this.animalPartner,
+        profileEnabled: true,
+        effects: this.campaignEffects
+      }),
       ...(partnerOwner ? animalPartnerReview(partnerOwner.system, this).warnings : [])
     ];
+    this.reviewCreationRules();
+  }
+
+  reviewCreationRules() {
+    this.warnings.push(...this.mentalLeapState.warnings);
+    this.fatigueApplicationHistory = fatigueApplicationHistory(this);
+    this.fatigueRestState = fatigueRestStatus(this);
+    this.drunkSleepState = fatigueRestStatus({ ...this, fatigueRest: this.drunkSleep }, { restKind: "drunk" });
+    this.warnings.push(...this.fatigueApplicationHistory.warnings);
+    for (const state of [this.fatigueRestState, this.drunkSleepState])
+      if (state?.needsReview) this.warnings.push(state.warning);
+    if (this.conditionSpeedReview)
+      this.warnings.push(loc`Multiple conditions halve Speed: the combined multiplier requires the pending GC ruling.`);
+    if (this.drainedState?.needsReview) this.warnings.push(this.drainedState.problem);
+    if (this.drainedState?.manualStats)
+      this.warnings.push(loc`Drained: the GC manages this NPC's manual statistics and their eventual restoration.`);
+    if (this.featEffects?.damageSaveHealth?.needsReview)
+      this.warnings.push(
+        loc`Review the manual Damage save adjustment: choose whether it already includes vitality and wound bonuses.`
+      );
+    if (this.creationPolicyStatus.needsReview)
+      this.warnings.push(
+        loc`The GC must review which creation-only campaign qualities applied when this character was created.`
+      );
+    const cap = this.campaignEffects.startingAttributeCap;
+    if (!cap) {
+      delete this.startingAttributeReview;
+      return;
+    }
+    this.startingAttributeReview = startingAttributeReview(
+      {
+        ...this,
+        abilities: Object.fromEntries(
+          Object.entries(this.abilities).map(([key, ability]) => [key, { ...ability, value: ability.originalValue }])
+        )
+      },
+      [...(this.parent?.items ?? [])],
+      this.parent?.flags?.spycraft2?.creationAttributes,
+      cap
+    );
+    if (this.startingAttributeReview.needsReview)
+      this.warnings.push(
+        loc`Small Screen: the GC must review the original starting attribute scores; current scores may include later gains.`
+      );
+    for (const row of this.startingAttributeReview.violations)
+      this.warnings.push(
+        loc`Small Screen: ${row.ability.toUpperCase()} starts at ${row.score}; the limit including Origin benefits is ${row.cap}.`
+      );
   }
 
   /**
@@ -238,8 +485,12 @@ export class NpcData extends BaseActorData {
    * where the maximums are worked out from the NPC's grades rather than typed in.
    */
   applyFeatEffects({ health }) {
+    const items = [...(this.parent?.items ?? [])].filter(
+      i => !this.npcDrainedItemIds || this.npcDrainedItemIds.includes(i.id ?? i._id)
+    );
+    this.npcBuiltIn = npcBuiltInPlan(this.npcProfile, items);
     const effects = npcFeatEffects(
-      [...(this.parent?.items ?? [])].map(item => ({ type: item.type, name: item.name, system: item.system })),
+      items.map(item => ({ type: item.type, name: item.name, system: item.system })),
       {
         level: this.effectiveThreatLevel ?? this.threatLevel,
         base: Object.fromEntries(Object.entries(this.saves).map(([key, save]) => [key, save.base]))
@@ -249,24 +500,73 @@ export class NpcData extends BaseActorData {
     this.initiative.total += effects.initiative;
     if (this.qualityEffects && Number.isFinite(this.qualityEffects.speed)) this.qualityEffects.speed += effects.speed;
     effects.healthApplied = health && this.vitality.max > 0;
+    if (Number.isFinite(this.damageSave)) effects.damageSaveHealth = npcHealthSaveAdjustment(effects, this);
     if (effects.healthApplied) {
       this.vitality.max += effects.vitality;
       this.wounds.max += effects.wounds;
     }
     this.featEffects = effects;
+    const equipment = npcArmorPlan(this, items);
+    Object.assign(this, equipment.fields);
+    this.armorWarnings = equipment.warnings;
+    this.defense.total += equipment.defense;
+    this.defenseConditions = npcDefensePlan(this);
+    this.defense.total += this.defenseConditions.adjustment;
+    Object.assign(this.defense, {
+      dexterity: this.defenseConditions.dexterity,
+      dodgeBonuses: this.defenseConditions.dodgeBonuses,
+      dodgeLost: this.defenseConditions.dodgeLost,
+      vulnerable: this.defenseConditions.vulnerable,
+      helpless: this.defenseConditions.helpless
+    });
+    this.vulnerable = this.defenseConditions.vulnerable;
+    this.helpless = this.defenseConditions.helpless;
+    this.saves.ref.total += equipment.reflex;
+    if (Number.isFinite(this.qualityEffects?.speed))
+      this.qualityEffects.speed = Math.max(5, this.qualityEffects.speed + equipment.speed);
+    Object.assign(
+      this,
+      derivedMovementPlan(this, Math.max(0, (this.qualityEffects?.speed ?? 30) + this.cheapShotSpeedPenalty))
+    );
+    this.survivalStats = characterSurvivalStats(this);
+    this.resistanceReview = qualityResistanceReview(this);
+    const level = this.effectiveThreatLevel ?? this.threatLevel;
+    this.actionDice = { max: TABLES.levels[level]?.actionDice ?? 0, value: 0 };
+    const cfg = globalThis.CONFIG?.SPYCRAFT;
+    if (cfg) {
+      this.featStatus = Object.fromEntries(
+        items.filter(item => item.type === "feat").map(item => [item.id ?? item._id, { ok: true }])
+      );
+      this.skillFeatRules = skillFeatRules(this, items, cfg);
+      this.limitedUses = limitedUseAbilities(this, items, cfg);
+    }
   }
 
   static defineSchema() {
     return {
       ...super.defineSchema(),
       threatLevel: int(1, { min: 1 }),
-      followMission: new BooleanField(),
+      // A new NPC follows the mission's Threat Level (p.423); one saved before keeps its stored choice.
+      followMission: new BooleanField({ initial: true }),
       promotion: record("promotion", { nullable: true, initial: null }),
       manualDamageSave: int(0),
       damageSaveAdjust: int(0),
+      damageSaveHealthMode: str("review", { choices: ["review", "automatic", "manual"] }),
+      defenseExtras: new SchemaField({
+        misc: int(0, { min: -Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER }),
+        dodge: int(0, { min: -Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER })
+      }),
       damageTrack: record("damageTrack", { nullable: true, initial: null }),
+      fatigueRest: record("fatigueRest", { nullable: true, initial: null }),
+      drunkSleep: record("drunkSleep", { nullable: true, initial: null }),
+      fatigueApplications: recordList("fatigueApplications"),
+      mentalLeapFatigueEvents: recordList("mentalLeapFatigueEvents"),
+      mentalLeapRecovery: record("mentalLeapRecovery", { nullable: true, initial: null }),
+      mentalLeapSleep: record("mentalLeapSleep", { nullable: true, initial: null }),
       disposition: record("disposition", { initial: () => ({ base: "neutral", toward: {} }) }),
       manualRole: new StringField({ initial: "", blank: true, choices: ["", "minion", "henchman", "mastermind"] }),
+      // This token is the Commander of its Minion squad (p.447).
+      commander: new BooleanField({ initial: false }),
       npcType: new StringField({ initial: "standard", choices: ["standard", "special", "villain", "animal"] }),
       npcProfile: record("npcProfile", { initial: () => defaultNpcProfile() })
     };
@@ -281,7 +581,13 @@ export class AgentData extends foundry.abstract.TypeDataModel {
   static defineSchema() {
     const abilities = {};
     for (const key of ABILITY_KEYS)
-      abilities[key] = new SchemaField({ base: int(8, { min: 1, max: 30 }), misc: int(0) });
+      abilities[key] = new SchemaField({
+        base: int(8, { min: 1, max: 30 }),
+        misc: int(0),
+        // The Misc value the GC granted on a new agent, so it no longer holds the Attributes step. A grant is for that
+        // value: a changed Misc needs the GC again.
+        miscGrantedValue: new NumberField({ required: false, nullable: true, integer: true, initial: null })
+      });
 
     const skills = {};
     for (const s of SKILLS) {
@@ -326,8 +632,9 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     return {
       abilities: new SchemaField(abilities),
       pointBuyBudget: int(36, { min: 0 }),
-      /** Which attribute each level-based increase went to: { l4: "int", l8: "", … } */
-      abilityIncreases: new SchemaField(Object.fromEntries([4, 8, 12, 16, 20].map(l => [`l${l}`, str()]))),
+      originOnlyCreation: new BooleanField(),
+      /** Optional milestones cover campaign cadences too. Existing l4/l8/etc. choices retain their exact keys. */
+      abilityIncreases: new SchemaField(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`l${i + 1}`, str()]))),
 
       /** One entry per career level, in order. */
       progression: new ArrayField(
@@ -335,18 +642,23 @@ export class AgentData extends foundry.abstract.TypeDataModel {
           classId: str(),
           vitality: int(0, { min: 0 }),
           careerEntryId: str(),
+          /** The mission period the level was gained in, for the one-level-between-missions limit (p.27). */
+          mission: str(),
           vitalityRollId: str(),
           vitalityReviewId: str(),
+          vitalityHistoryId: str(),
           /** INT modifier when points were earned; null reconstructs legacy history. */
           intelligenceModifier: new NumberField({ nullable: true, initial: null, integer: true }),
           /** Expert-class entry qualification at the time the level was taken. */
           expertEntry: record("expertEntry", { nullable: true, initial: null }),
+          /** Campaign skill-cost rules at this level's purchase, preserved across seasons. */
+          skillPolicy: record("skillPurchasePolicy", { nullable: true, initial: null }),
           /** Skill points spent at this level: { skillKey: points } */
           skills: record("progressionSkills")
         })
       ),
 
-      xp: int(0, { min: 0 }),
+      xp: int(1000, { min: 0 }),
       codename: str(),
       details: new SchemaField({
         faction: str(),
@@ -402,6 +714,8 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       /** Contagions at work and a fire burning the character (module/rules/hazards.mjs). */
       hazards: record("hazards", { nullable: true, initial: null }),
       resourceUses: record("resourceUses"),
+      manualUseDefinitions: recordList("manualUseDefinitions"),
+      manualUsePeriods: record("manualUsePeriods"),
       resourcesInitialized: new BooleanField(),
       affiliationType: str("faction", { choices: ["faction", "freelance"] }),
       analysisTasks: record("analysisTasks", { initial: {} }),
@@ -409,6 +723,8 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       careerAgentRewards: record("careerAgentRewards", { initial: {} }),
       reputation: int(2),
       netWorth: int(0),
+      // Set while the standing the character pays in has gone below 0; cleared once it is above 0 again (p.440).
+      standingBurned: new BooleanField({ initial: false }),
 
       skills: new SchemaField(skills),
       proficiencies: new SchemaField(profs),
@@ -421,8 +737,17 @@ export class AgentData extends foundry.abstract.TypeDataModel {
         fortes: new ArrayField(new StringField())
       }),
       startingIntelligenceModifier: new NumberField({ nullable: true, initial: null, integer: true }),
+      cakewalkSkills: record("cakewalkSkills", { nullable: true, initial: null }),
       skillFortes: new ArrayField(new SchemaField({ skill: str(), focus: str(), forte: str() })),
       crossroadsTitle: str(),
+      // Feat Purchase and Modular (pp.406–407): feats bought with XP after missions, and feats traded for
+      // attribute points at creation (positive: feats bought at 2 points each; negative: feats given up for 2 each).
+      featTrades: new SchemaField({
+        purchased: int(0, { min: 0 }),
+        modular: int(0, { min: -20, max: 20 }),
+        // The mission period of the last Feat Purchase: one feat may be bought at the end of each mission (p.407).
+        purchaseMission: str()
+      }),
       relinquishedInterests: int(0, { min: 0 }),
       interests: str(),
       contacts: new ArrayField(
@@ -433,11 +758,30 @@ export class AgentData extends foundry.abstract.TypeDataModel {
           networkingMilestone: int(0, { min: 0 }),
           networkingFeat: str(),
           networkingTheme: str(),
-          networkingFeatConfirmed: new BooleanField()
+          networkingFeatConfirmed: new BooleanField(),
+          // Consultants and specialists this contact knows (pp.458–459); "summoned" holds the mission period used.
+          people: new ArrayField(
+            new SchemaField({
+              kind: str("consultant"),
+              grade: int(1, { min: 1, max: 4 }),
+              skill: str(),
+              ability: str(),
+              summoned: str()
+            })
+          )
         })
       ),
-      subplots: new ArrayField(new SchemaField({ name: str(), notes: str(), complete: new BooleanField() })),
+      subplots: new ArrayField(
+        new SchemaField({
+          name: str(),
+          notes: str(),
+          complete: new BooleanField(),
+          kind: str()
+        })
+      ),
       gearPickLosses: record("gearPickLosses"),
+      /** Mission gear picks a Gear Restriction takes (Table 7.8, p.437), by category, chosen at Intel. */
+      gearRestrictionLosses: record("gearRestrictionLosses"),
       missionReserves: record("missionReserves", { nullable: true, initial: null }),
       armorMissionGrant: record("armorMissionGrant", { nullable: true, initial: null }),
       bigStickMissionPick: record("bigStickMissionPick", { nullable: true, initial: null }),
@@ -470,6 +814,15 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     const participatingCombat = () =>
       foundCombat === undefined ? (foundCombat = this.parent.participatingCombat ?? null) : foundCombat;
     this.actorUuid = this.parent.uuid;
+    this.sessionDiceReset = this.parent.flags?.spycraft2?.sessionDiceReset ?? null;
+    this.crossroadsSessionReviews = this.parent.flags?.spycraft2?.crossroadsSessionReviews ?? {};
+    this.favoredGearSessions = this.parent.flags?.spycraft2?.favoredGearSessions ?? {};
+    this.favoredGearForfeits = this.parent.flags?.spycraft2?.favoredGearForfeits ?? {};
+    this.favoredGearPendingSession = this.parent.flags?.spycraft2?.sessionDiceReset?.favoredGearPending
+      ? this.parent.flags.spycraft2.sessionDiceReset.session
+      : null;
+    // Picks are checked against the running mission's Caliber even before the agent allocates reserves.
+    this.missionCaliber = missionCaliberSetting();
     this.shakenState = shakenStateFromActor(this.parent);
     this.restraintReleaseReview = getRestraintReleaseReview(this.parent);
     this.pendingRestraintMoves = getPendingRestraintMoves(this.parent);
@@ -477,7 +830,7 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.baffledApplicationReview = getBaffledReview(this.parent);
     const items = this.parent.items
       .filter(i => !isResourceLock(i))
-      .map(i => ({ id: i.id, name: i.name, type: i.type, system: i.system }));
+      .map(i => ({ id: i.id, uuid: i.uuid, name: i.name, type: i.type, system: i.system }));
     const combat = this.defenseBoost?.combatId
       ? globalThis.game?.combats?.get?.(this.defenseBoost.combatId)
       : globalThis.game?.combat;
@@ -683,37 +1036,8 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
     this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent);
     this.worldTime = globalThis.game?.time?.worldTime;
-    const statuses = this.parent.statuses ?? new Set();
-    this.conditionContext = Object.fromEntries(
-      Object.entries({
-        nauseated: ["nauseated"],
-        dazed: ["dazed"],
-        stunned: ["stunned", "stun"],
-        dead: ["dead"],
-        paralyzed: ["paralyzed", "paralysis"],
-        fatigued: ["fatigued"],
-        exhausted: ["exhausted"],
-        unconscious: ["unconscious"],
-        helpless: ["helpless"],
-        vulnerable: ["vulnerable"],
-        sickened: ["sickened"],
-        drunk: ["drunk"],
-        crouched: ["crouched", "crouching"],
-        mute: ["mute"],
-        baffled: ["baffled"],
-        incompetent: ["incompetent"],
-        entangled: ["entangled"],
-        bound: ["bound"],
-        blinded: ["blinded", "blind"],
-        deafened: ["deafened", "deaf"],
-        flatFooted: ["flat-footed", "flatFooted"],
-        sprawled: ["sprawled"],
-        prone: ["prone"],
-        held: ["held"],
-        pinned: ["pinned"],
-        sleeping: ["sleeping", "sleep", "asleep"]
-      }).map(([key, ids]) => [key, ids.some(id => statuses.has(id))])
-    );
+    this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
+    this.conditionContext = actorConditionContext(this.parent);
     this.bonusPoolChecks = {};
     for (const pool of Object.values(this.bonusActionDice ?? {})) {
       if (!pool?.messageUuid) continue;
@@ -745,7 +1069,16 @@ export class AgentData extends foundry.abstract.TypeDataModel {
         const actor = globalThis.game?.actors?.get?.(id);
         return { id, name: actor?.name ?? "Missing teammate", level: pointmanLevel(actor) };
       });
-    computeAgent(this, items, CONFIG.SPYCRAFT);
+    const campaign = currentCampaignRules();
+    computeAgent(this, items, CONFIG.SPYCRAFT, {
+      campaignEffects: campaign.effects,
+      campaignConflicts: campaign.conflicts,
+      featPurchases: this.parent?.flags?.spycraft2?.featPurchases,
+      creationAttributes: this.parent?.flags?.spycraft2?.creationAttributes,
+      creationPolicy: this.parent?.flags?.spycraft2?.creationPolicy,
+      modularTrade: this.parent?.flags?.spycraft2?.modularTrade,
+      drained: this.parent?.flags?.spycraft2?.drained
+    });
   }
 
   /** Data exposed to roll formulas (@level, @abilities.dex.mod, @skills.sneak.total …). */

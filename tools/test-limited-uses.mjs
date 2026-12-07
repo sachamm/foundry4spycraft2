@@ -165,8 +165,9 @@ test("RAW p.200: False Start and Mark of a Professional timing apply to covered 
     safeToTake: true,
     unopposed: true
   });
-  assert.equal(result.timeMultiplier, 10);
-  assert.equal(result.minimumTime, "1 round");
+  assert.equal(result.timeMultiplier, 15);
+  assert.equal(result.timeReduction, "falseStart");
+  assert.equal(result.minimumTime, null);
   assert.equal(result.practiceMakesPerfect, true);
   assert.equal(result.criticalFailureCostIncrease, 1);
   sys.skillFeatRules = [{ name: "False Start", skill: "analysis", focuses: ["Other"] }];
@@ -200,7 +201,10 @@ globalThis.Actor = class {
 };
 globalThis.game = { settings: { get: () => ({ scene: "a" }) }, i18n: { localize: s => s, format: s => s } };
 globalThis.CONFIG = { SPYCRAFT: cfg };
-globalThis.ChatMessage = { getSpeaker: () => ({}) };
+globalThis.ChatMessage = {
+  getSpeaker: () => ({}),
+  create: async data => ({ uuid: `ChatMessage.${++posts}`, data, options: {} })
+};
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = {
   utils: { escapeHTML: s => s },
@@ -217,6 +221,7 @@ globalThis.Roll = class {
     return this;
   }
   async toMessage(data, options) {
+    if (options?.create === false) return { ...data, rolls: [this] };
     posts++;
     return { uuid: `ChatMessage.${posts}`, data, options };
   }
@@ -282,6 +287,9 @@ test("Bright Idea preserves both alternatives and the chosen natural die; Practi
   assert.equal(result.data.flags.spycraft2.rolledTotal, 8);
   assert.equal(result.data.flags.spycraft2.rawTotal, 15);
   assert.equal(result.data.flags.spycraft2.alternatives.length, 2);
+  assert.equal(result.data.rolls.length, 2);
+  assert.equal(result.data.rolls[0].dice[0].total, 3, "the preferred raw roll stays primary");
+  assert.equal(result.data.rolls[1].dice[0].total, 19, "the unchosen dice remain attached");
   outcomes = [1];
   const error = await actor.rollCheck("1d20 + @total", { total: 5 }, { practiceMakesPerfect: true, error: 1 });
   assert.equal(error.data.flags.spycraft2.rawTotal, 6);
@@ -347,7 +355,7 @@ test("RAW p.101: Cross-Check triples time and changes secrecy only when the tag 
       { ...check, tags: "" },
       { gearStatus: "available", crossCheckActive: true, method: "take20", safeToTake: true }
     ).timeMultiplier,
-    60
+    22
   );
 });
 test("source-derived targeted effects reject invalid mastery chains and retain both Field of Expertise Profession focuses", () => {
@@ -561,7 +569,7 @@ test("Practice Makes Perfect preserves natural dice and errors for every d20 res
       }
     }
 });
-test("virtual focus restrictions exclude unrelated checks; changing the Practice source during RNG rejects the actual roll and altered evidence is rejected", async () => {
+test("virtual focus restrictions exclude unrelated checks; changing the Practice source during RNG rejects the roll and altered evidence is rejected", async () => {
   const { rollEvidence, rollEvidenceMatches } = await import("../module/rules/outcomes.mjs");
   const a = new SpycraftActor();
   a.items = new Map();

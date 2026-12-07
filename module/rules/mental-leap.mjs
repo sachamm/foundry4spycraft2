@@ -1,9 +1,11 @@
+import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 /** Schemer pp.78–79, round durations p.346, exhaustion/unconsciousness pp.341–342. */
 const time = n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER;
 export function mentalLeapSource(system) {
-  const level = system.classLevels?.schemer ?? 0;
+  const level = classFeatureLevels(system)?.schemer ?? 0;
   return Number.isSafeInteger(level) && level >= 1 && level <= 10
     ? { level, limit: 1 + (level >= 5 ? 1 : 0) + (level >= 9 ? 1 : 0) }
     : null;
@@ -122,6 +124,7 @@ export function mentalLeapState(system) {
         rounds = r.ended?.rounds ?? 10,
         exhaustEnd = end + 12 * rounds;
       const phase = elapsed < end ? "boost" : elapsed < exhaustEnd ? "exhausted" : "finished";
+      const suspended = phase === "boost" && drainedTimedBenefitSuppressed(system, "mentalLeap", r.id);
       const onset =
         r.ended?.at ??
         (r.detached && r.detached.elapsed < 60 ? r.detached.at + 60 - r.detached.elapsed : r.startedAt + 60);
@@ -129,6 +132,8 @@ export function mentalLeapState(system) {
         ...r,
         elapsed,
         phase,
+        suspended,
+        suspensionLabel: suspended ? loc`Mental Leap: suspended while Drained; ${end - elapsed} seconds remain.` : "",
         activeRounds: rounds,
         exhaustionRounds: 2 * rounds,
         remainingSeconds: phase === "boost" ? end - elapsed : phase === "exhausted" ? exhaustEnd - elapsed : 0,
@@ -136,7 +141,7 @@ export function mentalLeapState(system) {
         exhaustionEnd: onset + 12 * rounds
       };
       rows.push(row);
-      if (phase === "boost") bonuses[r.ability] += r.bonus;
+      if (phase === "boost" && !suspended) bonuses[r.ability] += r.bonus;
     } catch (error) {
       warnings.push(loc`Mental Leap (${r?.id ?? "unknown"}): ${error.message}`);
     }
@@ -385,7 +390,7 @@ export function unconsciousSleepPlan(
     typeof reviewLegacyNoNewCause !== "boolean" ||
     !keysValid(ignoredCauseKeys)
   )
-    throw new Error(loc`Confirm current unconsciousness causes and the start of actual sleep.`);
+    throw new Error(loc`Confirm current unconsciousness causes and the start of sleep.`);
   const previous = system.mentalLeapSleep,
     history = sleepHistory(previous, system.worldTime),
     causes = state.unconsciousCauses,
@@ -413,7 +418,7 @@ export function unconsciousSleepPlan(
   const missing = applicable.filter(c => !Object.hasOwn(rollHoursByCause, c.key));
   if (missing.length) return { needsRoll: missing, record: null };
   if (applicable.some(c => !hoursValid(rollHoursByCause[c.key])))
-    throw new Error(loc`Each applicable new cause requires an actual 2d4-hour result.`);
+    throw new Error(loc`Each applicable new cause requires a 2d4-hour result.`);
   let requirements = history.requirements,
     at = previous?.completedAt === null ? previous.at : system.worldTime,
     requiredHours = previous?.completedAt === null ? previous.requiredHours : null,
@@ -478,7 +483,7 @@ export function unconsciousSleepCompletionPlan(
     sleep = system.mentalLeapSleep,
     history = sleepHistory(sleep, system.worldTime);
   if (!state.recoveryAvailable || !sleep || sleep.completedAt !== null || fullSleepConfirmed !== true)
-    throw new Error(loc`Confirm every retained requirement’s full hours of actual sleep.`);
+    throw new Error(loc`Confirm every retained requirement’s full hours of sleep.`);
   const keys = state.unconsciousCauses.map(c => c.key).sort();
   if (history.legacy ? reviewLegacyNoNewCause !== true : !sameKeys(sleep.causeKeys, keys))
     throw new Error(loc`New or unreviewed unconsciousness causes require review before recovery.`);

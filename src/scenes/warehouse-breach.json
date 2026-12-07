@@ -20,7 +20,7 @@
   "environment": {
     "darknessLevel": 0.25,
     "globalLight": {
-      "enabled": false
+      "enabled": true
     }
   },
   "levels": [

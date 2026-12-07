@@ -179,7 +179,7 @@ test('"career level N only" requirements and base Defense are never shifted by a
   assert.equal(checkPrerequisites({ type: "level", eq: 1 }, own).ok, false);
   assert.equal(own.base.defense, s.base.defense);
 });
-test("actual feat evaluation: a possessed Mark qualifies matching-tree BAB and level prerequisites, never other trees, and never Main BAB", () => {
+test("feat evaluation: a possessed Mark qualifies matching-tree BAB and level prerequisites, never other trees, and never Main BAB", () => {
   const level = 2,
     plainBab = native(level).base.bab;
   for (const [tree, name] of Object.entries(TREES)) {

@@ -5,16 +5,17 @@ import { same } from "./equal.mjs";
 export function restraintState(system) {
   return system.conditionContext?.pinned === true ? "pinned" : system.conditionContext?.held === true ? "held" : "";
 }
-export function restraintActionBlock(system, { passive = false, free = false, escape = false } = {}) {
+export function restraintActionBlock(system, { passive = false, free = false, escape = false, grapple = false } = {}) {
   if (system.restraintReleaseReview?.needsReview)
     return loc`The GC must review the interrupted grapple release before further actions.`;
   if ((system.pendingRestraintMoves ?? []).length && passive !== true)
     return loc`Complete the immediate Standard Move required by Escape Hold first.`;
   const state = restraintState(system);
-  if (!state || passive === true || escape === true || (state === "held" && free === true)) return "";
+  if (!state || passive === true || escape === true || grapple === true || (state === "held" && free === true))
+    return "";
   return state === "pinned"
-    ? loc`Pinned: no actions except the full-action Athletics escape check (p.342).`
-    : loc`Held: only free actions or the full-action Athletics escape check are available (p.342).`;
+    ? loc`Pinned: no actions except Athletics escape, or the opposed Athletics check of a confirmed grapple participant (pp.342,357).`
+    : loc`Held: only free actions, Athletics escape, or the opposed Athletics check of a confirmed grapple participant are available (pp.342,357).`;
 }
 export function restraintSkillChecks(system, key, checks = []) {
   const state = restraintState(system);
@@ -40,8 +41,9 @@ export function restraintSkillContext(
   { grappleProficient = null, grappleSizeDifference = null, grappleContextConfirmed = false } = {}
 ) {
   const state = restraintState(system),
-    escape = !!state && key === "athletics" && check?.id === "restraint-escape";
-  if (!escape)
+    escape = !!state && key === "athletics" && check?.id === "restraint-escape",
+    grapple = key === "athletics" && check?.id === "grapple";
+  if (!escape && !grapple)
     return { state, escape: false, check, sizeBonus: 0, errorIncrease: 0, timeLocked: false, blockedReason: "" };
   const valid =
       typeof grappleProficient === "boolean" &&
@@ -51,7 +53,8 @@ export function restraintSkillContext(
     untrained = valid && grappleProficient === false;
   return {
     state,
-    escape: true,
+    escape,
+    ...(grapple ? { grapple: true } : {}),
     sizeDifference: valid ? grappleSizeDifference : null,
     sizeBonus: valid ? 4 * Math.max(0, grappleSizeDifference) : 0,
     proficient: valid ? grappleProficient : null,
@@ -60,7 +63,20 @@ export function restraintSkillContext(
     blockedReason: valid
       ? ""
       : loc`Confirm the opposed Grapple participants, applicable proficiency and Size difference with the GC.`,
-    check: { ...restraintSkillChecks(system, key).at(-1), time: untrained ? "2 Full Actions" : "1 Full Action" }
+    check: {
+      ...(escape ? restraintSkillChecks(system, key).at(-1) : check),
+      time: untrained ? "2 Full Actions" : "1 Full Action",
+      ...(grapple
+        ? {
+            grappleProficiency: {
+              proficient: valid ? grappleProficient : null,
+              sizeDifference: valid ? grappleSizeDifference : null,
+              fullActions: untrained ? 2 : 1,
+              errorIncrease: untrained ? 2 : 0
+            }
+          }
+        : {})
+    }
   };
 }
 

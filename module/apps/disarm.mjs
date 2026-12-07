@@ -17,26 +17,27 @@ export async function rollDisarm(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Disarm opposed attack check`,
-      intro: loc`This rolls your part of the opposed Standard Attack check. The GC confirms the opponent’s actual held weapon Size and compares both results. A ranged attempt must be within CQB Range; a melee/unarmed attempt within Reach. A ranged weapon gains no weapon-Size bonus. This action is not a final attack.`,
+      intro: loc`This rolls your part of the opposed Standard Attack check. The GC confirms the opponent’s held weapon Size and compares both results. A ranged attempt must be within CQB Range; a melee/unarmed attempt within Reach. A ranged weapon gains no weapon-Size bonus. This action is not a final attack.`,
       fields: [
         { select: "weaponId", label: loc`Your readied weapon (or Unarmed Gear entry)`, optionsHtml: raw(choices) },
-        { text: "opponentLabel", label: loc`Opponent / actual weapon`, maxlength: 160 },
+        { text: "opponentLabel", label: loc`Opponent / weapon`, maxlength: 160 },
         raw(standardAttackContextContent(actor, { includeCheapShot: false })),
         {
           select: "opponentWeaponSize",
           label: loc`Opponent weapon Size`,
-          options: [["", loc`Choose actual Size`]],
+          options: [["", loc`Choose Size`]],
           optionsHtml: raw(DISARM_SIZES.map(s => `<option value="${s}">${s}</option>`).join(""))
         },
         {
           check: "opponentArmedConfirmed",
           label: loc`The opponent holds the declared weapon; unarmed opponents cannot be disarmed`
         },
-        { check: "lineOfSightConfirmed", label: loc`I have line of sight to the opponent` },
+        { check: "lineOfSightConfirmed", required: true, label: loc`I have line of sight to the opponent` },
         { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` },
         {
           check: "confirmed",
-          label: loc`The GC confirms this actual weapon Size, legal Disarm and action/ammunition costs`
+          agreed: true,
+          label: loc`The GC confirms this weapon Size, legal Disarm and action/ammunition costs`
         }
       ]
     });
@@ -61,7 +62,7 @@ export async function rollDisarm(actor, options = {}) {
   const hasDistance = Number.isFinite(opts.distanceFeet);
   const item = actor.items.get(input.weaponId);
   if (item?.type !== "weapon" || item.system.equipped !== true || item.system.carried === false || item.system.reserve)
-    throw new Error(loc`Choose your actual owned readied weapon.`);
+    throw new Error(loc`Choose your owned readied weapon.`);
   const preview = actor.weaponAttack(item, opts);
   if (
     preview.ranged &&
@@ -70,7 +71,7 @@ export async function rollDisarm(actor, options = {}) {
       opts.distanceFeet < 0 ||
       opts.distanceFeet > (actor.system.cqbRange ?? 30))
   )
-    throw new Error(loc`Enter the actual nonnegative target distance within CQB Range.`);
+    throw new Error(loc`Enter the nonnegative target distance within CQB Range.`);
   if (preview.blocked || (preview.firearm && preview.fireMode !== "single"))
     throw new Error(preview.reason || loc`Disarm requires Single-Shot mode for this Standard Attack check.`);
   const snapshot = JSON.stringify(preview),

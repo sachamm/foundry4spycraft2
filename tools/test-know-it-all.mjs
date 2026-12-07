@@ -466,7 +466,7 @@ test("I Can Swim acquired first permits unspent Training points, while the rever
   assert.equal(created.length, 2);
   assert.equal(a.system.activeFeatNames.includes("I Can Swim"), true);
   assert.deepEqual(created[1].system.trainingSkills, {});
-  assert.ok(a.system.todo.some(t => t.text.includes("5 skill point(s) to allocate")));
+  assert.ok(a.system.todo.some(t => t.text.includes("5 skill points to allocate")));
   a = reset();
   await assert.rejects(
     a.useKnowItAll({ ...options(["Training", "I Can Swim"]), trainingSkills: [{}, {}] }),

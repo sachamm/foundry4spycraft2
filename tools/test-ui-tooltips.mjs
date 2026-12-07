@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tooltipText, compactTooltip, buttonIconKind } from "../module/apps/ui-tooltips.mjs";
+import {
+  tooltipText,
+  compactTooltip,
+  buttonIconKind,
+  dismissTooltipOnPress,
+  suppressedAfterPress
+} from "../module/apps/ui-tooltips.mjs";
 import { BUTTON_ICONS } from "../module/apps/ui-button-catalog.mjs";
 import { readFileSync } from "node:fs";
 
@@ -44,4 +50,74 @@ test("clock increments have distinct paired icons and data variants have dedicat
     buttonIconKind("entry", "", { change: "remove" }),
     buttonIconKind("entry", "", { change: "complete" })
   );
+});
+
+test("a pressed control raises no help again until the pointer or focus leaves it", () => {
+  const listeners = {};
+  const root = { addEventListener: (type, fn) => (listeners[type] = fn) };
+  const node = (parent = null) => {
+    const self = {
+      isConnected: true,
+      parent,
+      // As the DOM's closest() does for [data-tooltip]: the control itself, not the part pressed inside it.
+      closest: () => parent ?? self,
+      contains: other => {
+        for (let at = other; at; at = at.parent) if (at === self) return true;
+        return false;
+      }
+    };
+    return self;
+  };
+  const button = node(),
+    icon = node(button),
+    other = node();
+  dismissTooltipOnPress(root);
+  listeners.click({ target: icon });
+  assert.equal(suppressedAfterPress(button), true);
+  assert.equal(suppressedAfterPress(other), false);
+  listeners.pointerout({ target: button, relatedTarget: icon });
+  assert.equal(suppressedAfterPress(button), true);
+  listeners.pointerout({ target: button, relatedTarget: other });
+  assert.equal(suppressedAfterPress(button), false);
+  listeners.click({ target: button });
+  listeners.focusout({ target: button, relatedTarget: null });
+  assert.equal(suppressedAfterPress(button), false);
+});
+
+test("leaving a pressed control from one of its parts lifts the hold", () => {
+  const listeners = {};
+  const root = { addEventListener: (type, fn) => (listeners[type] = fn) };
+  const button = { isConnected: true, closest: () => button, contains: other => other === button || other === icon },
+    icon = { isConnected: true, closest: () => button, contains: other => other === icon },
+    outside = { contains: () => false };
+  dismissTooltipOnPress(root);
+  listeners.click({ target: icon });
+  assert.equal(suppressedAfterPress(button), true);
+  listeners.pointerout({ target: icon, relatedTarget: outside });
+  assert.equal(suppressedAfterPress(button), false);
+});
+
+test("pressed-tooltip suppression distinguishes identical controls on different rows", () => {
+  const handlers = {},
+    app = { id: "catalog" };
+  const make = id => {
+    const row = { dataset: { uuid: id } };
+    const control = {
+      isConnected: true,
+      dataset: { action: "add", tooltip: "Add" },
+      textContent: "+",
+      closest: selector => (selector.includes("data-uuid") ? row : app),
+      contains: other => other === control
+    };
+    return control;
+  };
+  const original = make("one"),
+    copy = make("one"),
+    other = make("two");
+  dismissTooltipOnPress({ addEventListener: (type, fn) => (handlers[type] = fn) });
+  handlers.click({ target: { closest: () => original } });
+  original.isConnected = false;
+  assert.equal(suppressedAfterPress(other), false, "another row does not inherit the hold");
+  assert.equal(suppressedAfterPress(copy), true, "the redrawn same row retains it");
+  handlers.pointerout({ target: copy, relatedTarget: null });
 });

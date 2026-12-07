@@ -29,7 +29,7 @@ export function sampleAgentState(spec, data) {
         skills: structuredClone(spec.skills)
       }
     ],
-    xp: 0,
+    xp: 1000,
     codename: spec.codename,
     details: structuredClone(spec.details),
     proficiencies: structuredClone(spec.proficiencies),
@@ -303,15 +303,20 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
     ].join("");
     const actor = {
       _id: id(PACK, "agent", spec.id),
-      name: `${spec.name} — ${cls.name} 1 (${spec.role})`,
+      // One person, one name: the sheet carries the person's name and the token (and so each card) the code name with it.
+      name: spec.name,
       type: "agent",
       img: spec.portrait,
       system: state,
       prototypeToken: {
-        name: spec.codename,
+        name: `${spec.codename} (${spec.name})`,
         actorLink: true,
         disposition: 1,
         sight: { enabled: true },
+        displayBars: 40,
+        displayName: 30,
+        bar1: { attribute: "vitality" },
+        bar2: { attribute: "wounds" },
         texture: { src: spec.token }
       },
       items: items.map(i => i._id),
@@ -412,6 +417,10 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         actorLink: true,
         disposition: 1,
         sight: { enabled: true },
+        displayBars: 40,
+        displayName: 30,
+        bar1: { attribute: "vitality" },
+        bar2: { attribute: "wounds" },
         texture: { src: spec.token }
       },
       items: companionItems.map(i => i._id),

@@ -108,7 +108,7 @@ function source(a, id = "source") {
   return s;
 }
 const attackOptions = () => ({ attackAction: "standard", targetActorUuid: "Actor.loser" });
-test("critical Feint bonus uses the actual opponent through the end of the following round and never stacks or refreshes after use", async () => {
+test("critical Feint bonus uses the opponent through the end of the following round and never stacks or refreshes after use", async () => {
   const a = actor(),
     s = source(a);
   await grantFeintCriticalBonus(a, s);
@@ -141,7 +141,7 @@ test("malformed source histories and conflicting replay facts require review ins
   assert.throws(() => grant({ feintBonuses: [r] }, { ...s, loserUuid: "other" }));
   assert.equal(grant({}, { ...s, criticalAttackBonus: 0 }), null);
 });
-test("real Actor adds2 once, binds actual source proof and leaves other-opponent attacks independent", async () => {
+test("real Actor adds2 once, binds source proof and leaves other-opponent attacks independent", async () => {
   const a = actor(),
     s = source(a);
   await grantFeintCriticalBonus(a, s);

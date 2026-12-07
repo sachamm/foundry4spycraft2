@@ -13,7 +13,7 @@ export function oldSchoolPlan(system, context, input = null) {
     );
   const { target, targetLevel, missionThreatLevel, sharedClassAbility = "", sharedFeats = [], confirmed } = input;
   if (confirmed !== true || typeof target !== "string" || !target.trim() || target.length > 200)
-    throw new Error(loc`Confirm one named character and the actual shared abilities or feats for Old School.`);
+    throw new Error(loc`Confirm one named character and the shared abilities or feats for Old School.`);
   if (
     ![targetLevel, missionThreatLevel].every(n => Number.isSafeInteger(n) && n >= 1) ||
     targetLevel > missionThreatLevel

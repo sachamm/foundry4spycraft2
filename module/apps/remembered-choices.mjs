@@ -4,20 +4,22 @@
  *  - `rememberChoices(key, input)` keeps a dialog's entered values for this session on this client.
  *  - `restoreChoices(key, root)` puts them back into the next dialog with the same key and says how many were
  *    carried over, with a button to clear them. Targets, distances and anything the GC confirms are never carried
- *    over, nor Aim and Brace, which take an action of their own each time: they belong to one roll.
+ *    over, nor Aim, Brace, a Called Shot, firing into or out of melee, a Cheap Shot or a charge, which describe one attack only.
  *  - `skipDialog(event)` is true for a Shift-click, or for a plain click when the player's setting swaps the two.
  *
  * Nothing here is stored on the actor: a remembered choice is a convenience for the person rolling.
  */
 import { readSetting } from "../settings.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
 import { measureAttack, mapAvailable } from "./map.mjs";
+import { cqbRangedWeapon } from "../rules/cqb.mjs";
+import { reachIncreaseFeet } from "../rules/reach.mjs";
 
 const memory = new Map();
 
 /** Fields that describe one particular roll and are never carried over to the next. */
 export const NEVER_REMEMBERED =
-  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier)$|^target|Confirmed$|Uuid$|Name$/;
+  /^(characterTarget|distanceFeet|reachAdjacency|reachAdjacent|aimed|braced|secret|modifier|situationalModifier|beyondReach|fireAction|fireCount|shotsRemaining|firingIntoMelee|firingOutOfMelee|declareCheapShot|cheapShotChoice|spearChargeDistanceFeet|spearChargeTowardFeet|spearChargeMovementCompleted)$|^target|^calledShot|Confirmed$|Uuid$|Name$/;
 
 /** The key a weapon's or skill's choices are kept under. */
 export const choiceKey = (kind, actor, id) => `${kind}:${actor?.uuid ?? ""}:${id ?? ""}`;
@@ -47,7 +49,8 @@ export function restoreChoices(key, root) {
   const changed = [];
   for (const [name, value] of Object.entries(saved)) {
     const field = form.querySelector(`[name="${CSS.escape(name)}"]`);
-    if (!field || field.disabled) continue;
+    // An agreement box is always ticked and never shown (table-agreements.mjs).
+    if (!field || field.disabled || field.hasAttribute?.("data-sc2-agreed")) continue;
     if (field.type === "checkbox") {
       if (field.checked === (value === true)) continue;
       changed.push([field, field.checked]);
@@ -64,7 +67,7 @@ export function restoreChoices(key, root) {
   const holder = form.querySelector(".spycraft2-roll-options") ?? form;
   const note = document.createElement("p");
   note.className = "hint sc2-remembered";
-  note.textContent = loc`${changed.length} choice(s) carried over from your last roll. `;
+  note.textContent = loc`${changed.length} ${countNoun(changed.length, loc`choice`, loc`choices`)} carried over from your last roll. `;
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "sc2-quiet-action";
@@ -123,11 +126,23 @@ export function quickAttackOptions(actor, item) {
     entered.targetActorUuid = targeted[0].actor.uuid;
   if (mapAvailable())
     try {
-      const measured = measureAttack(actor);
+      // A melee weapon flanks only from within its Reach (p.341).
+      const melee = item?.system && !cqbRangedWeapon(item.system);
+      const measured = measureAttack(actor, {
+        melee: !!melee,
+        reachFeet: 5 + (reachIncreaseFeet(item?.system?.qualities ?? "") || 0)
+      });
       if (measured) {
         entered.distanceFeet = measured.distanceFeet;
         entered.targetFlanked = measured.flanked;
         entered.reachAdjacency = measured.adjacent ? "adjacent" : "nonadjacent";
+        // The same posture and melee boxes the attack dialog ticks from the map (pp.328, 342), so a quick or mob
+        // attack takes the modifiers an opened dialog would.
+        entered.targetProneNonAdjacent = measured.targetProne === true && !measured.adjacent;
+        entered.targetCrouchedNonAdjacent = measured.targetCrouched === true && !measured.adjacent;
+        if (measured.targetOpponent === true) entered.targetOpponentConfirmed = true;
+        entered.firingOutOfMelee = measured.engaged === true;
+        entered.firingIntoMelee = measured.targetEngaged === true;
         if (measured.targetActorUuid) entered.targetActorUuid = measured.targetActorUuid;
       }
     } catch {

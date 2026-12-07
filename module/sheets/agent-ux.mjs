@@ -1,7 +1,11 @@
-import { loc } from "../i18n.mjs";
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+import { loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
+import { conditionStampSpec } from "../rules/condition-stamps.mjs";
+import { rulePages, withReference } from "../rules/references.mjs";
+import { updateAgentLayout } from "./agent-layout.mjs";
 
 /** Group repeated reminders without changing the engine's build validation. */
 export function groupBuildTasks(tasks = []) {
@@ -94,39 +98,98 @@ function trackStepOf(task) {
  * The creation steps with the reminders still open at each. A step without reminders is not claimed to be
  * finished; it simply has nothing waiting. The first step with something waiting is where to start.
  */
-export function buildCreationTrack(tasks = []) {
+export function buildCreationTrack(
+  tasks = [],
+  { firstClassMissing = null, warnings = 0, gcPending = 0, empty = {} } = {}
+) {
+  // A warning that waits on the GC alone (a Possession to approve) is not the player's to clear: it does not hold
+  // Ready back, and the tile says what is still waited for.
+  const own = Math.max(0, warnings - gcPending);
   const waiting = new Map();
   for (const task of groupBuildTasks(tasks).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
     const key = trackStepOf(task);
-    if (!waiting.has(key)) waiting.set(key, { count: 0, first: task });
-    waiting.get(key).count += task.weight ?? task.count;
-    if (task.error) waiting.get(key).error = true;
+    if (!waiting.has(key)) waiting.set(key, { count: 0, first: task, fixes: 0, over: 0 });
+    const open = waiting.get(key);
+    open.count += task.weight ?? task.count;
+    if (task.error) {
+      // An error is either an overspend (the engine says by how much) or something else to put right.
+      if (Number(task.over) > 0) open.over += Number(task.over);
+      else open.fixes += task.count;
+      open.firstError ??= task;
+    }
   }
   let started = false;
+  // The steps after Class have nothing to ask until a class is taken: they wait for it rather than look finished.
+  const classAt = TRACK_STEPS.findIndex(step => step.key === "class"),
+    // Only a missing first class holds the later steps; an open class task on a built agent (a vitality roll) does not.
+    classOpen = firstClassMissing ?? waiting.has("class");
   const steps = TRACK_STEPS.map((step, index) => {
     const open = waiting.get(step.key);
     const target = open?.first ?? step;
     const start = !!open && !started;
     if (start) started = true;
+    const error = !!open?.firstError;
+    // "Over budget" is said only of spending; any other problem says how many things need fixing.
+    const overLabel = open?.over
+      ? open.fixes
+        ? loc`over by ${open.over}, ${open.fixes} more to fix`
+        : loc`over by ${open.over}`
+      : "";
+    const fixLabel = error && !open.over ? loc`${open.fixes} to fix` : "";
+    const blocked = !open && classOpen && index > classAt;
+    const done = !open && !blocked;
+    // A step that asks for nothing (a Subplot, a description) and holds nothing yet is optional, not done.
+    const optional = done && !!empty[step.key];
     return {
       key: step.key,
       number: index + 1,
       label: `SPYCRAFT.Track.${step.key}`,
       automatic: !step.tab,
       count: open?.count ?? 0,
-      error: !!open?.error,
+      error,
+      overLabel,
+      fixLabel,
+      badgeLabel: open?.over
+        ? loc`Over ${open.over}`
+        : open?.fixes === 1
+          ? loc`1 fix`
+          : open?.fixes
+            ? loc`${open.fixes} fixes`
+            : "",
+      done: done && !optional,
+      optional,
+      doneKey: optional ? "SPYCRAFT.Track.Optional" : "SPYCRAFT.Track.Done",
+      blocked,
+      // Each step's tooltip names what it waits on, so hovering the track reads as a to-do list.
+      tip: blocked
+        ? loc`Best done after Class: the class sets much of what this step offers`
+        : optional
+          ? loc`Optional: nothing is needed here, and nothing is entered yet. Click to add it.`
+          : ((open?.firstError ?? open?.first)?.text ?? ""),
       start,
       tab: target.tab ?? step.tab,
       order: target.order ?? step.order,
+      // The exact control the task names (an attribute, a focus), as the rail and Next setup step use it.
+      field: target.field,
       skillLevel: target.skillLevel,
       browse: target.browse
     };
   });
-  return { steps, waiting: steps.reduce((sum, step) => sum + step.count, 0) };
+  const waitingCount = steps.reduce((sum, step) => sum + step.count, 0);
+  // An open build warning still needs a look, so Ready waits for it as well.
+  // With every step done and only warnings left, Ready becomes a press that opens them.
+  return {
+    steps,
+    waiting: waitingCount,
+    warnings,
+    ready: waitingCount === 0 && !own,
+    gcPending: Math.min(gcPending, warnings),
+    reviewWarnings: waitingCount === 0 && !!own
+  };
 }
 
 /** These flags choose shortcuts only. The action controllers still decide legality. */
-export function combatToolVisibility(system = {}, stances = {}, { showAll = false } = {}) {
+export function combatToolVisibility(system = {}, stances = {}, { showAll = false, earned = {} } = {}) {
   const feats = new Set(system.activeFeatNames ?? []);
   const stanceKey = system.combatStance?.key;
   const earnedStances = Object.values(stances).filter(stance => feats.has(stance.feat));
@@ -148,18 +211,40 @@ export function combatToolVisibility(system = {}, stances = {}, { showAll = fals
     threadNeedle: feats.has("Staff Basics"),
     stanceDamage: feats.has("Flail Basics") || feats.has("Axe Basics") || ["punishing", "menacing"].includes(stanceKey),
     drivingStance: feats.has("Hammer Basics") || stanceKey === "driving",
-    powerStance: feats.has("Great Sword Basics") || stanceKey === "power"
+    powerStance: feats.has("Great Sword Basics") || stanceKey === "power",
+    // Earned by a critical result, so shown only while one is waiting to be used.
+    counterTrip: !!earned.counterTrip,
+    tripFinalAttack: !!earned.tripFinalAttack,
+    fortuneTeammates: !!earned.fortuneTeammates
   };
   // The GC can reveal every shortcut, for example to settle a record left by a feat the character has lost.
   if (showAll) for (const key of Object.keys(tools)) tools[key] = true;
-  return { ...tools, styles: tools.stance || tools.movement || tools.darting || tools.twoWeapon };
+  return {
+    ...tools,
+    styles:
+      tools.stance ||
+      tools.movement ||
+      tools.darting ||
+      tools.twoWeapon ||
+      !!(system.intenseStanceState?.holding || system.intenseStanceState?.bonus || system.intenseStanceState?.suspended)
+  };
 }
 
 /** Reveal the actual build field, including any collapsed ancestors, after navigation. */
-export function focusSetupTask(element, { tab, order } = {}) {
+export function focusSetupTask(element, { tab, order, field: named, skillLevel } = {}) {
   // A pane is the part of a tab that one build step works in; a tab without panes is its own pane.
   const section = element.querySelector(`[data-pane="${tab}"]`) ?? element.querySelector(`section[data-tab="${tab}"]`);
   if (!section) return;
+  // A skill search left from before would hide the skill this step goes to: the list is shown whole again.
+  if (tab === "skills") {
+    const search = element.querySelector(".skill-search"),
+      trained = element.querySelector(".trained-filter");
+    if (search?.value || trained?.checked) {
+      if (search) search.value = "";
+      if (trained) trained.checked = false;
+      search?.dispatchEvent?.(new Event("input", { bubbles: true }));
+    }
+  }
   const selectors = {
     main: [4, 51].includes(Number(order))
       ? '[name^="originChoice."]'
@@ -180,18 +265,87 @@ export function focusSetupTask(element, { tab, order } = {}) {
         53: loc`[name^="contacts."][name$=".name"], [data-action="addRow"][data-list="contacts"]`,
         54: loc`[name^="subplots."][name$=".name"], [data-action="addRow"][data-list="subplots"]`
       }[Number(order)] ?? loc`input:not([disabled]), select:not([disabled]), textarea:not([disabled])`,
-    gear: Number(order) === 60 ? '[name^="system.wealthAllocation."]' : '[data-action="itemEdit"]'
+    gear:
+      Number(order) === 60
+        ? '[name^="system.wealthAllocation."]'
+        : Number(order) === 61
+          ? '[data-action="browse"][data-type="weapon"]'
+          : '[data-action="itemEdit"]'
   };
-  const candidates = [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
-    control => !control.disabled
-  );
-  const field = candidates.find(control => control.tagName === "SELECT" && !control.value) ?? candidates[0];
+  // A reminder about one field (DEX out of range) goes to that field, not the first of its kind.
+  const focusGroup = String(named ?? "").startsWith("focus:") ? String(named).slice(6) : null;
+  const exact = String(named ?? "").startsWith("removeFeat:")
+    ? section.querySelector(`[data-item-id="${CSS.escape(named.slice(11))}"] [data-action="itemDelete"]`)
+    : named === "charismaPicks"
+      ? ([...section.querySelectorAll('[name^="system.gearPickLosses."]:not([disabled])')].find(
+          control => Number(control.max) > Number(control.value || 0)
+        ) ?? section.querySelector('[name^="system.gearPickLosses."]:not([disabled])'))
+      : focusGroup
+        ? focusGroup === "profession"
+          ? section.querySelector('[name="professionText"]:not([disabled])')
+          : focusGroup === "generic"
+            ? (section.querySelector('[name="fortesText"]:not([disabled])') ??
+              section.querySelector('[name="professionText"]:not([disabled])'))
+            : section.querySelector(
+                `[data-action="toggleFocus"][data-skill="${CSS.escape(focusGroup)}"]:not(:checked):not([disabled])`
+              )
+        : String(named ?? "").startsWith("forte:")
+          ? section.querySelector('[data-action="addRow"][data-list="skillFortes"]')
+          : named
+            ? section.querySelector(`[name="${CSS.escape(named)}"]:not([disabled])`)
+            : null;
+  const candidates = exact
+    ? [exact]
+    : [...section.querySelectorAll(selectors[tab] ?? loc`input, select, textarea, button`)].filter(
+        control => !control.disabled
+      );
+  // An empty choice or an empty text field is where the step still needs an answer.
+  // Skill points go first where they still buy a rank: a class skill with room, then any skill with room.
+  const room = control => control.dataset?.full !== "true";
+  let skillField = null;
+  if (tab === "skills" && !exact) {
+    const eligible = candidates
+      .filter(room)
+      .sort(
+        (a, b) =>
+          Number(!!b.closest?.("tr")?.classList.contains("class-at-level")) -
+          Number(!!a.closest?.("tr")?.classList.contains("class-at-level"))
+      );
+    const level = String(skillLevel ?? element.dataset.sc2SkillLevel ?? "");
+    const previous =
+      element.dataset.sc2LastSkillLevel === level
+        ? eligible.findIndex(control => control.name === element.dataset.sc2NextSkill)
+        : -1;
+    skillField = eligible[(previous + 1) % eligible.length] ?? null;
+    if (skillField) {
+      element.dataset.sc2LastSkillLevel = level;
+      element.dataset.sc2NextSkill = skillField.name;
+    }
+  }
+  const wealthField =
+    tab === "gear" && Number(order) === 60
+      ? candidates.find(control => control.name === element.dataset.sc2LastWealth)
+      : null;
+  const field =
+    wealthField ??
+    skillField ??
+    candidates.find(control => control.tagName === "SELECT" && !control.value) ??
+    candidates.find(
+      control =>
+        (control.tagName === "TEXTAREA" ||
+          (control.tagName === "INPUT" && [undefined, "", "text"].includes(control.type))) &&
+        !control.value
+    ) ??
+    candidates.find(control => control.tagName !== "INPUT" || control.type !== "checkbox" || !control.checked) ??
+    candidates[0];
   if (!field) return;
   for (let parent = field.parentElement; parent && parent !== section; parent = parent.parentElement) {
     if (parent.tagName === "DETAILS") parent.open = true;
   }
-  field.scrollIntoView({ block: "nearest" });
+  scrollWithin(field);
   field.focus({ preventScroll: true });
+  // A number already in the field is selected, so typing replaces it (a 1 typed before a 0 is not 10).
+  if (field.tagName === "INPUT" && ["number", "text", ""].includes(field.type ?? "")) field.select?.();
 }
 
 /** Keep current conditions visible even when the condition tools are collapsed. */
@@ -213,6 +367,7 @@ export function activeConditionLabels(system = {}) {
 
 // What each condition changes, in our own words. Only effects this system applies itself are stated.
 const CONDITION_NOTES = {
+  reeling: () => loc`Lose your next 2 half actions. Being unable to act does not clear flat-footedness.`,
   "flat-footed": () => loc`Caught before acting: no Dexterity or dodge bonus to Defense until you act or are hit.`,
   vulnerable: () => loc`Defense loses its Dexterity and dodge bonuses while this lasts.`,
   helpless: () => loc`Cannot defend: Defense loses its Dexterity and dodge bonuses while this lasts.`,
@@ -220,6 +375,7 @@ const CONDITION_NOTES = {
   sickened: () => loc`A penalty on your rolls while this lasts; the roll's breakdown shows it.`
 };
 const CONDITION_KINDS = {
+  Reeling: "reeling",
   "Flat Footed": "flat-footed",
   Vulnerable: "vulnerable",
   Blinded: "vulnerable",
@@ -243,7 +399,20 @@ export function conditionStamps(system = {}) {
   return activeConditionLabels(system).map(raw => {
     const label = raw === "Flat Footed" ? "Flat-footed" : raw;
     const kind = raw.startsWith("Shaken") ? "shaken" : CONDITION_KINDS[raw];
-    return { label, tip: kind ? CONDITION_NOTES[kind]() : "" };
+    const spec = conditionStampSpec(label);
+    return {
+      label,
+      tip: withReference(
+        kind
+          ? CONDITION_NOTES[kind]()
+          : ["Fatigued", "Exhausted"].includes(label)
+            ? loc`Fatigue can reduce Strength and Dexterity; their breakdowns show which penalties apply.`
+            : loc`Review its duration and effects at the table; clear the condition when it ends.`,
+        rulePages("conditions", label)
+      ),
+      condition: spec?.id ?? null,
+      clearLabel: spec ? loc`Clear ${label}` : null
+    };
   });
 }
 
@@ -290,20 +459,183 @@ export function defenseBoostState(system = {}, combat = null, combatant = false)
   if (active) return { available: true, active: loc`Defense +${active.bonus} through round ${active.lastRound}` };
   if (!combat?.started || !combatant)
     return { available: false, reason: loc`Not now: a Defense boost is declared at the start of a combat round.` };
+  // Once the round's first turn has passed, or the first combatant has spent an action, the round's start is over
+  // (p.62).
+  const first = combat.turn === 0 ? combat.combatant : null,
+    // The same reading as the turn's action budget: a record from another round counts as nothing spent.
+    record = first?.flags?.spycraft2?.actions,
+    spent = !!record && record.round === combat.round && Number(record.used) > 0;
+  if (Number(combat.turn) > 0 || spent)
+    return {
+      available: false,
+      reason: loc`Not now: round ${combat.round} is under way. A Defense boost is declared at the start of a round.`
+    };
   if ((system.actionDice?.value ?? 0) < 1) return { available: false, reason: loc`Not now: no action dice left.` };
-  return { available: true };
+  return { available: true, roundStart: true };
+}
+
+/** Remaining setup budgets, read from the same derived state the sheet shows. */
+export function setupBudgets(context) {
+  const system = context.system ?? {},
+    budgets = {};
+  const add = (key, label, remaining) => {
+    if (Number.isFinite(remaining)) budgets[key] = { label, remaining };
+  };
+  for (const row of system.skillPoints ?? [])
+    add(`skills:${row.level}`, loc`Level ${row.level} skill points`, row.remaining);
+  add("contacts", loc`Contact choices`, system.contactPicks?.remaining);
+  add("proficiencies", loc`Weapon picks`, system.proficiencyPicks?.remaining);
+  for (const [key, row] of Object.entries(system.focusPicks ?? {}))
+    add(
+      `focus:${key}`,
+      {
+        language: loc`Language focuses`,
+        culture: loc`Culture focuses`,
+        profession: loc`Profession focuses`,
+        generic: loc`Flexible focuses`
+      }[key] ?? loc`Focus choices`,
+      row.remaining
+    );
+  if (system.feats?.any) {
+    const remaining =
+      system.feats.any.remaining +
+      Object.values(system.feats.trees ?? {}).reduce(
+        (sum, row) => sum + Math.max(0, row.slots - row.spent - (row.lent ?? 0)),
+        0
+      );
+    add("feats", loc`Feat slots`, remaining);
+  }
+  if (Number.isFinite(system.wealth?.total) && Number.isFinite(system.wealth?.allocated))
+    add("wealth", loc`Wealth points`, system.wealth.total - system.wealth.allocated);
+  return budgets;
+}
+
+export function changedSetupBudgets(previous, current) {
+  if (!previous) return [];
+  return Object.entries(current)
+    .filter(([key, row]) => previous[key] && previous[key].remaining !== row.remaining)
+    .map(([, { label, remaining }]) =>
+      remaining < 0
+        ? loc`${label}: over by ${-remaining}.`
+        : remaining === 0
+          ? loc`${label}: complete, 0 left.`
+          : loc`${label}: ${remaining} left.`
+    );
 }
 
 /** Apply view behavior after each complete or partial sheet render. */
 export function enhanceAgentSheet(element, context, state) {
   element.classList.toggle("play-mode", !context.editMode);
   element.classList.toggle("edit-mode", !!context.editMode);
+  updateAgentLayout(element, context, state);
+  element.dataset.sc2SkillLevel = String(context.skillLevel ?? "");
+  for (const field of element.querySelectorAll("[data-sc2-build-error]")) {
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-description");
+    delete field.dataset.sc2BuildError;
+  }
+  const errors = new Map();
+  const validationTasks = [
+    ...(context.system?.todo ?? []),
+    ...(context.system?.skillPurchaseIssues ?? [])
+      .filter(issue => issue.skill)
+      .map(issue => ({ error: true, skillLevel: issue.level, field: `skillpts.${issue.skill}`, text: issue.message }))
+  ];
+  for (const task of validationTasks) {
+    if (!task.error || (task.skillLevel && task.skillLevel !== context.skillLevel)) continue;
+    const fields = task.field
+      ? [...element.querySelectorAll(`[name="${CSS.escape(task.field)}"]`)]
+      : task.order === 9
+        ? [...element.querySelectorAll('[name^="system.abilities."][name$=".base"]')]
+        : [];
+    for (const field of fields) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-description", task.text);
+      field.dataset.sc2BuildError = "true";
+      errors.set(task.text, true);
+    }
+  }
+  const freshErrors = [...errors.keys()].filter(text => !state._validationMessages?.has(text));
+  state._validationMessages = new Set(errors.keys());
+  const budgets = setupBudgets(context),
+    changedBudgets = changedSetupBudgets(state._setupBudgets, budgets);
+  state._setupBudgets = budgets;
+  const completedSteps = (context.track?.steps ?? []).filter(
+    step => step.done && state._setupSteps?.[step.key] === false
+  );
+  state._setupSteps = Object.fromEntries((context.track?.steps ?? []).map(step => [step.key, step.done]));
+  const progress = changedBudgets.length
+    ? changedBudgets
+    : completedSteps.map(step => loc`${game.i18n.localize(step.label)} setup complete.`);
+  if (context.editMode && (freshErrors.length || progress.length))
+    announce((freshErrors.length ? freshErrors : progress).slice(0, 3).join(" "));
+  if (!element.dataset.sc2ColumnTab) {
+    element.dataset.sc2ColumnTab = "true";
+    element.addEventListener("keydown", event => {
+      if (
+        event.key !== "Tab" ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.defaultPrevented ||
+        !element.classList.contains("edit-mode")
+      )
+        return;
+      const table = event.target.closest?.("table.abilities, table.skills-table, table.profs");
+      if (!table) return;
+      const visible = control => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0;
+      const selector = "input, select, textarea, button, a[href], [tabindex]";
+      const fields = [...table.querySelectorAll(selector)].filter(
+        control => control.closest("table") === table && visible(control)
+      );
+      const column = control =>
+        /^(skillpts\.|system\.abilities\.[^.]+\.base$)/.test(control.name ?? "")
+          ? -1
+          : /\.misc$/.test(control.name ?? "") || control.dataset.action === "grantMisc"
+            ? 100
+            : (control.closest("td, th")?.cellIndex ?? 0);
+      fields.sort((a, b) => column(a) - column(b));
+      const at = fields.indexOf(event.target);
+      if (at < 0) return;
+      let next = fields[at + (event.shiftKey ? -1 : 1)];
+      if (!next) {
+        const outside = [...element.ownerDocument.querySelectorAll(selector)].filter(
+          control =>
+            !table.contains(control) &&
+            visible(control) &&
+            table.compareDocumentPosition(control) & (event.shiftKey ? 2 : 4)
+        );
+        next = event.shiftKey ? outside.at(-1) : outside[0];
+      }
+      if (next) {
+        event.preventDefault();
+        next.focus();
+        // As the browser's own Tab does, a text or number box arrives with its value selected, so typing replaces it.
+        if (next.matches?.('input[type="number"], input[type="text"], input:not([type])')) next.select?.();
+        next.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+  const next = element.querySelector(".sc2-next-setup button");
+  if (next)
+    (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+      if (next.isConnected && next.scrollHeight > next.clientHeight) next.dataset.tooltip = next.textContent.trim();
+    });
   state._open ??= {};
+  state._forced ??= {};
   for (const details of element.querySelectorAll("details[data-key]")) {
+    // A section that opens for something owed (a Charisma pick) opens once when it first falls due, whatever was
+    // remembered; after that the user's choice holds again.
+    const reason = details.dataset.forceOpen;
+    if (reason && !state._forced[details.dataset.key]) {
+      state._forced[details.dataset.key] = reason;
+      state._open[details.dataset.key] = true;
+    } else if (!reason) delete state._forced[details.dataset.key];
     if (Object.hasOwn(state._open, details.dataset.key)) details.open = state._open[details.dataset.key];
     if (!details.dataset.sc2Remembered) {
       details.dataset.sc2Remembered = "true";
       details.addEventListener("toggle", () => {
+        if (!details.isConnected) return;
         state._open[details.dataset.key] = details.open;
       });
     }
@@ -340,8 +672,14 @@ export function enhanceAgentSheet(element, context, state) {
       element.querySelector(".skill-count").textContent =
         loc`${rows.filter(row => !row.hidden).length} of ${rows.length} skills`;
     };
-    search.addEventListener("input", filter);
-    trained.addEventListener("change", filter);
+    // The count speaks only when the user narrows the list, not on every redraw of the sheet.
+    const count = element.querySelector(".skill-count");
+    const speak = () => {
+      count?.setAttribute("aria-live", "polite");
+      filter();
+    };
+    search.addEventListener("input", speak);
+    trained.addEventListener("change", speak);
     filter();
   }
 }
@@ -422,4 +760,20 @@ export function pinCombatTools(element, context = {}, state = {}) {
     },
     true
   );
+}
+
+/**
+ * Bring a field to the middle of the pane that scrolls around it, and move nothing else: scrollIntoView would also
+ * scroll the window's own content, hiding the sheet's header and step tiles.
+ */
+export function scrollWithin(field) {
+  const view = field?.ownerDocument?.defaultView;
+  for (let node = field?.parentElement; node && node !== field.ownerDocument.body; node = node.parentElement) {
+    const overflow = view?.getComputedStyle?.(node)?.overflowY ?? "";
+    if (!/(auto|scroll)/.test(overflow) || node.scrollHeight <= node.clientHeight) continue;
+    const box = field.getBoundingClientRect(),
+      outer = node.getBoundingClientRect();
+    node.scrollTop += box.top - outer.top - (outer.height - box.height) / 2;
+    return;
+  }
 }

@@ -1,3 +1,7 @@
+import { classFeatureLevels } from "./class-features.mjs";
+import { uncannyDodgePlan, reflexDamagePlan } from "./save-avoidance.mjs";
+export { uncannyDodgePlan, evasionPlan, evasionSaveContext, reflexDamagePlan } from "./save-avoidance.mjs";
+import { gladiatorsDefense } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { whirlingStancePlan } from "./whirling-stance.mjs";
 import { sharpshooterDefensePlan } from "./sharpshooter.mjs";
@@ -12,32 +16,7 @@ import { duelingChosenDodge } from "./dueling-basics.mjs";
 import { knownSneakAttackImmunity } from "./sneak-attack.mjs";
 import { attributeCollapsePlan, attributeDefensePlan } from "./attributes.mjs";
 import { loc } from "../i18n.mjs";
-/** pp.29,33,37–38,84: combine legacy grades, capped by the highest class offering. */
-export function uncannyDodgePlan(system) {
-  const sources = [];
-  for (const classId of ["explorer", "intruder", "triggerman"]) {
-    const level = system.classLevels?.[classId] ?? 0,
-      maxGrade = classId === "triggerman" ? 2 : 5;
-    if (Number.isSafeInteger(level) && level > 0)
-      sources.push({ classId, grade: Math.min(maxGrade, Math.floor(level / 4)), maxGrade });
-  }
-  for (const entry of system.inheritedClassChoices ?? [])
-    if (["Explorer: Uncanny dodge I", "Intruder: Uncanny dodge I"].includes(entry.name))
-      sources.push({ classId: entry.ownerClass ?? entry.ownerId, grade: 1, maxGrade: 1, borrowed: true });
-  const grade = Math.min(
-    Math.max(0, ...sources.map(s => s.maxGrade)),
-    sources.reduce((n, s) => n + s.grade, 0)
-  );
-  return {
-    grade,
-    sources,
-    retainDexterity: grade >= 1,
-    cannotBeFlanked: grade >= 2,
-    securityBonus: grade >= 3 ? 4 : 0,
-    halveIncomingInitiative: grade >= 4,
-    cannotBeFlatFooted: grade >= 5
-  };
-}
+import { specialistDefense, specialistDRIncrement } from "./weapon-specialist.mjs";
 export function initiativeLossPlan(system, { loss, selfInflicted = false } = {}) {
   if (!Number.isSafeInteger(loss) || loss < 0 || typeof selfInflicted !== "boolean")
     throw new Error(
@@ -85,16 +64,21 @@ export function incomingDefensePlan(system, options = {}) {
       !coupDeGraceExceptionSource.trim() ||
       coupDeGraceExceptionSource.length > 500)
   )
-    throw new Error(loc`Name the actual character option permitting Coup de Grace without helplessness.`);
+    throw new Error(loc`Name the character option permitting Coup de Grace without helplessness.`);
   if (!Number.isFinite(system.defense?.total) || !Number.isFinite(system.abilities?.dex?.mod))
     throw new Error(loc`Prepare the character Defense before checking an attack.`);
   const uncanny = uncannyDodgePlan(system),
     manual = system.conditionContext ?? {},
     collapse = system.attributeCollapse ?? attributeCollapsePlan(system);
+  const attackFlatFooted =
+    (typeof options.flatFootedAtAttack === "boolean" ? options.flatFootedAtAttack : manual.flatFooted) || flatFooted;
   const state = attributeDefensePlan({
     ...system,
     uncannyDodge: uncanny,
-    conditionContext: { ...manual, flatFooted: manual.flatFooted || flatFooted }
+    conditionContext: {
+      ...manual,
+      flatFooted: attackFlatFooted
+    }
   });
   const vulnerable = state.vulnerable || invisibleAttacker,
     dexterity = state.vulnerable
@@ -102,15 +86,18 @@ export function incomingDefensePlan(system, options = {}) {
       : invisibleAttacker && !uncanny.retainDexterity
         ? Math.min(0, system.abilities.dex.mod)
         : system.abilities.dex.mod;
-  const dodgeLost = vulnerable ? (system.defense.dodgeBonuses ?? 0) : 0;
+  const ignoreDodge = vulnerable || options.damageType === "laser" || options.laser === true;
+  const dodgeLost = ignoreDodge ? (system.defense.dodgeBonuses ?? 0) : 0;
   const securityBonus = securityDevice ? uncanny.securityBonus : 0;
-  const triggerman = system.classLevels?.triggerman ?? 0,
+  const triggerman = classFeatureLevels(system)?.triggerman ?? 0,
     eyeOfStorm = adjacent && triggerman >= 4 ? 3 : 0;
-  const extraDodge = vulnerable ? 0 : eyeOfStorm;
+  const foibles = specialistDefense(system, options.weaponProficiency);
+  const specialistDodge = ignoreDodge ? 0 : foibles.dodge;
+  const extraDodge = (ignoreDodge ? 0 : eyeOfStorm) + specialistDodge;
   const circling = circlingDefensePlan({
     ...options.circling,
     ranged,
-    dodgeBonus: vulnerable ? 0 : (system.defense.dodgeBonuses ?? 0) + extraDodge
+    dodgeBonus: ignoreDodge ? 0 : (system.defense.dodgeBonuses ?? 0) + extraDodge
   });
   const cover = coverPlan({ ...options.cover, defenderSystem: system, ranged });
   const sharpshooter = sharpshooterDefensePlan(system, { ...options.cover, ranged }),
@@ -119,27 +106,31 @@ export function incomingDefensePlan(system, options = {}) {
     wrestling = wrestlingDefense(system, { adjacent, ranged }),
     // Whatever's Handy (Brawler): the same bonus to Defense while an improvised weapon is readied.
     whateversHandy = system.readiedImprovised === true ? whateversHandyBonus(system) : 0,
-    dueling = vulnerable ? 0 : duelingChosenDodge(system, options.fromDuelingOpponent),
+    dueling = ignoreDodge ? 0 : duelingChosenDodge(system, options.fromDuelingOpponent),
     // Anticipate (p.354): the dodge bonus recorded against this attacker, checked by the caller.
     anticipate =
-      vulnerable || !Number.isSafeInteger(options.anticipateDodge) ? 0 : Math.max(0, options.anticipateDodge);
-  const total =
-    -circling.dodgeReduction -
-    sharpshooter.sizeReduction +
-    guard.bonus +
-    whateversHandy +
-    wrestling +
-    dueling +
-    anticipate +
-    greatSword.increment +
-    cover.defenseBonus +
-    system.defense.total +
-    (system.defense.dodgeLost ?? 0) -
-    (system.defense.dexterity ?? system.abilities.dex.mod) +
-    dexterity -
-    dodgeLost +
-    securityBonus +
-    extraDodge;
+      ignoreDodge || !Number.isSafeInteger(options.anticipateDodge) ? 0 : Math.max(0, options.anticipateDodge);
+  const gladiators = gladiatorsDefense(system, ranged);
+  const breakdown = [
+    { label: loc`Sheet Defense`, value: system.defense.total },
+    { label: loc`Restore sheet dodge before checking this attack`, value: system.defense.dodgeLost ?? 0 },
+    { label: loc`DEX adjustment`, value: dexterity - (system.defense.dexterity ?? system.abilities.dex.mod) },
+    { label: loc`Dodge removed for this attack`, value: -dodgeLost },
+    { label: loc`Cover`, value: cover.defenseBonus },
+    { label: loc`Gladiators`, value: gladiators },
+    { label: loc`Circling or Shifting Stance`, value: -circling.dodgeReduction },
+    { label: loc`Sharpshooter Basics`, value: -sharpshooter.sizeReduction },
+    { label: loc`Guard`, value: guard.bonus },
+    { label: loc`Whatever's Handy`, value: whateversHandy },
+    { label: loc`Wrestling Basics`, value: wrestling },
+    { label: loc`Dueling Basics`, value: dueling },
+    { label: loc`Anticipate`, value: anticipate },
+    { label: loc`Greatsword`, value: greatSword.increment },
+    { label: loc`Security device`, value: securityBonus },
+    { label: loc`Eye of the Storm`, value: ignoreDodge ? 0 : eyeOfStorm },
+    { label: loc`Foibles`, value: specialistDodge }
+  ].filter((part, index) => index === 0 || part.value !== 0);
+  const total = breakdown.reduce((sum, part) => sum + part.value, 0);
   const restrictedException =
     manual.held ||
     manual.pinned ||
@@ -156,6 +147,8 @@ export function incomingDefensePlan(system, options = {}) {
     proneAttackerPenalty = manual.prone === true && ranged && !adjacent ? -2 : 0;
   return {
     circling,
+    specialistDodge,
+    specialistDR: foibles.damageReduction,
     whirling,
     sharpshooter,
     guard,
@@ -166,9 +159,16 @@ export function incomingDefensePlan(system, options = {}) {
     anticipate,
     // Sticky Fingers (Rolling Supremacy, p.187): DR 5/— against adjacent opponents during Total Defense.
     stickyFingersDR: stickyFingers ? 5 : 0,
+    foibles,
+    gladiators,
     listedDR:
-      stickyFingers && system.armorDRByAttack
-        ? Object.fromEntries(Object.entries(system.armorDRByAttack).map(([k, v]) => [k, v + 5]))
+      (stickyFingers || foibles.damageReduction) && system.armorDRByAttack
+        ? Object.fromEntries(
+            Object.entries(system.armorDRByAttack).map(([k, v]) => [
+              k,
+              v + (stickyFingers ? 5 : 0) + specialistDRIncrement(system, k, options.weaponProficiency)
+            ])
+          )
         : (system.armorDRByAttack ?? null),
     coupDeGraceException,
     coupDeGraceExceptionSource: coupDeGraceException ? coupDeGraceExceptionSource.trim() : "",
@@ -176,13 +176,14 @@ export function incomingDefensePlan(system, options = {}) {
     proneAttackerPenalty,
     crouchedAttackerPenalty,
     total,
+    breakdown,
     dexterity,
     dodgeLost,
     securityBonus,
-    eyeOfStorm: extraDodge,
+    eyeOfStorm: ignoreDodge ? 0 : eyeOfStorm,
     vulnerable,
     helpless: state.helpless,
-    flatFooted: !!(manual.flatFooted || flatFooted) && !uncanny.cannotBeFlatFooted,
+    flatFooted: !!attackFlatFooted && !uncanny.cannotBeFlatFooted,
     flanked: whirling.flanked && !uncanny.cannotBeFlanked,
     blindedAttackerBonus: manual.blinded === true || manual.sleeping === true ? 2 : 0,
     helplessAttackerBonus: state.helpless && (withinMeleeRange || adjacent) ? 4 : 0,
@@ -199,9 +200,15 @@ export function incomingDefensePlan(system, options = {}) {
       (!system.armorFeatRules?.coupDeGraceRequiresHelpless || state.helpless),
     uncanny,
     notes: [
+      ...(options.damageType === "laser" ? [loc`Laser attacks ignore dodge bonuses to Defense (p.338).`] : []),
+      ...(foibles.damageReduction
+        ? [
+            loc`Foibles: +${specialistDodge} dodge and 1 class damage reduction against this weapon; natural quality damage reduction remains an alternative (p.49).`
+          ]
+        : []),
       ...(whirling.stance
         ? [
-            loc`Whirling Stance: career level ${whirling.defenderLevel}; ${whirling.declared ? loc`this attacker level ` + whirling.attackerLevel + (whirling.prevented ? loc` cannot flank you.` : loc` retains ordinary flanking eligibility.`) : loc`review the actual attacker’s career level if flanking is declared.`} No unconditional Defense bonus (p.179).`
+            loc`Whirling Stance: career level ${whirling.defenderLevel}; ${whirling.declared ? loc`this attacker level ` + whirling.attackerLevel + (whirling.prevented ? loc` cannot flank you.` : loc` retains ordinary flanking eligibility.`) : loc`review the attacker’s career level if flanking is declared.`} No unconditional Defense bonus (p.179).`
           ]
         : []),
       ...(wrestling ? [loc`Wrestling Basics: +1 to Defense against this adjacent opponent (p.189).`] : []),
@@ -228,7 +235,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(guard.bonus
         ? [
-            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with actual appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
+            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
           ]
         : []),
       ...(greatSword.source
@@ -236,90 +243,68 @@ export function incomingDefensePlan(system, options = {}) {
             loc`Great Sword Basics: +2 gear Defense against this melee attack; existing gear bonus +${greatSword.existingGearBonus}, additional Defense +${greatSword.increment} (pp.179,329). This is not a dodge bonus.`
           ]
         : []),
-      loc`Pinned grants adjacent unarmed/melee attackers +4; Held alone grants no such bonus (p.342).`,
-      loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their actual exceptions. This check does not resolve the attack.`,
+      // Standing notes print only for the case they are about.
+      ...(manual.pinned || manual.held
+        ? [loc`Pinned grants adjacent unarmed/melee attackers +4; Held alone grants no such bonus (p.342).`]
+        : []),
+      ...(state.helpless || coupDeGraceException
+        ? [
+            loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their exceptions. This check does not resolve the attack.`
+          ]
+        : []),
       ...(system.armorFeatRules?.coupDeGraceRequiresHelpless
         ? [
             loc`Armor Mastery prevents other character options from permitting Coup de Grace against a non-helpless wearer.`
           ]
         : []),
-      loc`Invisible-attacker blindness also affects vision checks and other attack effects; those are separate from this Defense calculation.`
+      ...(invisibleAttacker
+        ? [
+            loc`Invisible-attacker blindness also affects vision checks and other attack effects; those are separate from this Defense calculation.`
+          ]
+        : [])
     ]
   };
 }
 
-/** pp.29,37,83: Evasion's separate legacy progression. */
-export function evasionPlan(system) {
-  const sources = [],
-    intruder = system.classLevels?.intruder ?? 0,
-    transporter = system.classLevels?.transporter ?? 0;
-  if (Number.isSafeInteger(intruder) && intruder > 0)
-    sources.push({
-      classId: "intruder",
-      grade: intruder >= 19 ? 3 : intruder >= 11 ? 2 : intruder >= 2 ? 1 : 0,
-      maxGrade: 3
-    });
-  if (Number.isSafeInteger(transporter) && transporter > 0)
-    sources.push({ classId: "transporter", grade: transporter >= 6 ? 1 : 0, maxGrade: 1 });
-  for (const entry of system.inheritedClassChoices ?? [])
-    if (entry.name === "Intruder: Evasion I")
-      sources.push({ classId: entry.ownerClass ?? entry.ownerId, grade: 1, maxGrade: 1, borrowed: true });
-  const grade = Math.min(
-    Math.max(0, ...sources.map(s => s.maxGrade)),
-    sources.reduce((n, s) => n + s.grade, 0)
-  );
-  return { grade, sources, canTake10: grade >= 3 };
-}
-export function evasionSaveContext(system, { flatFooted = false, reflexReducesDamage = false } = {}) {
-  if (typeof flatFooted !== "boolean" || typeof reflexReducesDamage !== "boolean")
-    throw new Error(loc`Declare flat-footedness and whether this Reflex save can reduce damage.`);
-  return {
-    version: 1,
-    grade: evasionPlan(system).grade,
-    flatFooted:
-      !uncannyDodgePlan(system).cannotBeFlatFooted && (flatFooted || system.conditionContext?.flatFooted === true),
-    reflexReducesDamage
-  };
-}
-/** Evasion adjustment only: apply other damage reductions and health settlement separately. */
-export function reflexDamagePlan(
-  check,
-  { damage, normalSuccessDamage, succeeded = check.successConfirmed, confirmed = false } = {}
-) {
-  const context = check.evasionContext;
-  if (
-    check.checkKind !== "save" ||
-    check.checkId !== "ref" ||
-    check.superseded ||
-    !context ||
-    context.version !== 1 ||
-    !Number.isSafeInteger(context.grade) ||
-    context.grade < 0 ||
-    context.grade > 3 ||
-    typeof context.flatFooted !== "boolean" ||
-    typeof context.reflexReducesDamage !== "boolean"
-  )
-    throw new Error(loc`Choose an original Reflex save with its recorded Evasion context.`);
-  if (confirmed !== true || typeof succeeded !== "boolean")
+/** A recorded save's damage adjustment; the GC identifies sources that normally allow a save for half. */
+export function savingThrowDamagePlan(check, options = {}) {
+  const { damage, normalSuccessDamage, succeeded = check.successConfirmed, confirmed, successHalves = false } = options;
+  if (check.checkKind !== "save" || !["ref", "fort", "will"].includes(check.checkId) || check.superseded)
+    throw new Error(loc`Choose an original save.`);
+  if (confirmed !== true || typeof succeeded !== "boolean" || typeof successHalves !== "boolean")
     throw new Error(loc`The GC must confirm the source damage, ordinary successful-save damage and outcome.`);
   if (typeof check.successConfirmed === "boolean" && succeeded !== check.successConfirmed)
     throw new Error(loc`The save outcome changed; use its currently confirmed outcome.`);
   if (
-    !Number.isSafeInteger(damage) ||
+    ![damage, normalSuccessDamage].every(Number.isSafeInteger) ||
     damage < 0 ||
-    !Number.isSafeInteger(normalSuccessDamage) ||
     normalSuccessDamage < 0 ||
     normalSuccessDamage > damage
   )
     throw new Error(
       loc`Enter whole source damage and ordinary successful-save damage between zero and the source damage.`
     );
-  const ordinary = succeeded ? normalSuccessDamage : damage,
-    eligible = context.reflexReducesDamage && !context.flatFooted && context.grade >= 1;
-  const evaded = eligible && succeeded,
-    halved = eligible && !succeeded && context.grade >= 2;
-  const total = evaded ? 0 : halved ? Math.floor(damage / 2) : ordinary;
-  return { damage, normalSuccessDamage, succeeded, ordinary, total, evaded, halved, eligible, context: { ...context } };
+  if (successHalves && ![Math.floor(damage / 2), Math.ceil(damage / 2)].includes(normalSuccessDamage))
+    throw new Error(loc`A save for half must use the source rule's half-damage amount.`);
+  const recorded = check.campaignSaveContext;
+  if (recorded && (recorded.version !== 1 || typeof recorded.ignoreSuccessfulHalfSave !== "boolean"))
+    throw new Error(loc`Review the save's recorded campaign policy.`);
+  const ordinary = succeeded ? normalSuccessDamage : damage;
+  const evasion =
+    check.checkId === "ref" && check.evasionContext
+      ? reflexDamagePlan(check, { ...options, succeeded })
+      : {
+          damage,
+          normalSuccessDamage,
+          succeeded,
+          ordinary,
+          total: ordinary,
+          evaded: false,
+          halved: false,
+          context: null
+        };
+  const blockbuster = succeeded && successHalves && recorded?.ignoreSuccessfulHalfSave === true;
+  return { ...evasion, total: blockbuster ? 0 : evasion.total, blockbuster };
 }
 
 // Uncanny Dodge against a security device as part of a Reflex save plan.
@@ -340,4 +325,4 @@ rollPipeline.register({
 });
 
 // Recorded on the posted check as the roll was given them.
-rollPipeline.register({ id: "defenseRecord", order: 9655, record: ["evasionContext"] });
+rollPipeline.register({ id: "defenseRecord", order: 9655, record: ["evasionContext", "campaignSaveContext"] });
