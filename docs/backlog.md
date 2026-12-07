@@ -68,8 +68,4 @@ no identified failing case. Archived native checks cover their stated workflows.
 
 ## Remaining design follow-ups
 
-Existing behavior and remaining alternatives are recorded here.
-
-| Question | Positions | Suggested |
-| --- | --- | --- |
-| Placing an NPC and recording it for XP | One step, or two | Two decisions; offer "Record for XP" right after placing |
+None open. The three settled on 2026-12-07 are recorded on issues #250, #251 and #252.
