@@ -84,6 +84,14 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
 
 ## Architectural decisions
 
+- **Keep soft `RecordField` validation for dynamic workflow records rather than hard `SchemaField` rejection** (W10, `#246`).
+  Every Actor and Item data model already has zero untyped `ObjectField`s (enforced by `tools/test-record-shapes.mjs`
+  and verified against Foundry v14 by `npm run check:schemas`). Dynamic workflow records use `RecordField`
+  (`module/data/record-field.mjs`) backed by `RECORD_SHAPES` (`module/data/record-shapes.mjs`), which logs mismatches
+  once per session in production without invalidating historical actors on world load, and supports strict developer
+  validation via `CONFIG.debug.spycraft2Records = true`. Any future tightening of an individual record into a strict
+  `SchemaField` must be paired with `migrateData` and tested one record at a time against an isolated played-world
+  snapshot.
 - **Keep `renderOpenSheet` after a usage-period reset** (W16, `#247`).
   Advancing a scene, mission or round updates only the `spycraft2.usagePeriods` world setting; no `actor.update()` runs
   on actors. In Foundry VTT, `actor.reset()` re-runs `prepareData()` in memory without redrawing open sheets, so
