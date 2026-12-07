@@ -442,6 +442,8 @@ The NPC sheet is a stat block for play, not an agent-sized form.
 
 This holds for attributes, saves, skills, attacks, damage, initiative and knowledge.
 
+**Titles:** a dialog's title says what it does, in sentence case, starting with the verb ("Award Reputation or Net Worth", "Begin combat"). When the dialog is about one character, group or conflict, the name comes first and the action follows a colon ("Viper: delay", "Docks: opposed check"). Page and table references go in the purpose line, not the title; a title is never a question.
+
 **Anatomy, top to bottom:**
 
 1. One purpose line, if the title is not enough.

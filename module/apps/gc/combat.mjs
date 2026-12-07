@@ -1735,7 +1735,7 @@ export async function delayCombatant(combatant, counts = null) {
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
-      title: loc`Delay: ${combatantName(combatant)}`,
+      title: loc`${combatantName(combatant)}: delay`,
       ok: loc`Delay to this Count`,
       fields: [
         raw(
@@ -1806,7 +1806,7 @@ export async function readyCombatant(combatant) {
     return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
   // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
   const input = await formDialog({
-    title: loc`Ready an action: ${combatantName(combatant)}`,
+    title: loc`${combatantName(combatant)}: ready an action`,
     ok: loc`Ready the action`,
     fields: [
       raw(`<label>${loc`Trigger and half action`} <input type="text" name="trigger" required maxlength="200" placeholder="${esc(loc`e.g. fire at the first guard through the door`)}" /></label>

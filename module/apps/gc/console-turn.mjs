@@ -944,7 +944,7 @@ export async function mobAttackDialog(combat, key = null) {
   const rollLabel = count => (count === 1 ? loc`Roll 1 attack` : loc`Roll ${count} attacks`);
   const melee = weapon => weapon && !cqbRanged(weapon);
   const input = await formDialog({
-    title: loc`Mob attack — ${group.name} ×${attackers.length}`,
+    title: loc`${group.name}: mob attack (×${attackers.length})`,
     ok: rollLabel(firstPlan.filter(pair => !pair.blocked).length),
     fields: [
       raw(`<p>${loc`Each standing member on this Count makes one attack. Ticked targets are shared out in order, measured from each attacker on the map.`}</p>
