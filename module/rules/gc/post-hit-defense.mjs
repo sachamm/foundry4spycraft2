@@ -39,6 +39,22 @@ function validateReview(review) {
         review.original.defense < review.original.cover.bonus))
   )
     throw Error(loc`Review the saved NPC post-hit Defense decision.`);
+  if (
+    review.corrections !== undefined &&
+    (!Array.isArray(review.corrections) ||
+      review.corrections.some(
+        row =>
+          !Number.isSafeInteger(row?.defense) ||
+          row.defense < (review.original.cover?.bonus ?? 0) ||
+          !Number.isSafeInteger(row.from) ||
+          typeof row.by !== "string" ||
+          !row.by ||
+          typeof row.reason !== "string" ||
+          !row.reason.trim() ||
+          row.reason.length > 200
+      ))
+  )
+    throw Error(loc`Review the saved NPC Defense corrections.`);
   const ids = new Set();
   for (const boost of review.boosts) {
     if (
@@ -58,6 +74,9 @@ function validateReview(review) {
     ids.add(boost.id);
   }
 }
+
+/** The NPC's Defense before paid dice: the original value, or the GC's latest correction of it. */
+export const npcHitBaseDefense = review => review.corrections?.at(-1)?.defense ?? review.original.defense;
 
 export function beginNpcHitDefense(
   check,
@@ -104,7 +123,8 @@ export function npcHitDefenseOutcome(review, check) {
   )
     throw Error(loc`The attack changed during the NPC Defense decision. Review its original result before continuing.`);
   const boost = review.boosts.reduce((sum, row) => sum + row.total, 0),
-    defense = review.original.defense + boost;
+    base = npcHitBaseDefense(review),
+    defense = base + boost;
   if (!Number.isSafeInteger(defense)) throw Error(loc`The combined NPC Defense exceeds the supported range.`);
   let result = attackOutcome({
     total: check.effectiveTotal,
@@ -118,7 +138,7 @@ export function npcHitDefenseOutcome(review, check) {
     if (result.needsCoverReview.length)
       throw Error(loc`The raised Defense requires additional cover saves. Keep the original damage for GC review.`);
   }
-  const baseDefense = review.original.defense - (review.original.cover?.bonus ?? 0);
+  const baseDefense = base - (review.original.cover?.bonus ?? 0);
   return {
     ...structuredClone(review.original),
     defense,
@@ -129,7 +149,8 @@ export function npcHitDefenseOutcome(review, check) {
       reviewId: review.id,
       total: boost,
       feats: [...review.feats],
-      sources: review.boosts.map(row => ({ id: row.id, sourceUuid: row.sourceUuid }))
+      sources: review.boosts.map(row => ({ id: row.id, sourceUuid: row.sourceUuid })),
+      ...(review.corrections?.length ? { corrections: structuredClone(review.corrections) } : {})
     }
   };
 }
@@ -236,6 +257,29 @@ export function addNpcHitDefenseDie(review, check, boost) {
   if (review.state !== "pending" || !before.hit)
     throw Error(loc`Another Defense die is available only while this attack still hits the NPC.`);
   const next = { ...structuredClone(review), boosts: [...structuredClone(review.boosts), structuredClone(boost)] };
+  validateReview(next);
+  npcHitDefenseOutcome(next, check);
+  return next;
+}
+
+/**
+ * The GC corrects the NPC's Defense (a wrong value or cover read at the hit) without undoing paid dice: every die
+ * already rolled stays in the review with its source card, and the correction is kept beside them. Only a decision
+ * that is still pending can be corrected; a finalized one goes through Undo.
+ */
+export function correctNpcHitDefense(review, check, { defense, by, reason } = {}) {
+  npcHitDefenseOutcome(review, check);
+  if (review.state !== "pending")
+    throw Error(loc`Only a pending Defense decision can be corrected. Undo a finalized one.`);
+  const from = npcHitBaseDefense(review),
+    text = typeof reason === "string" ? reason.trim() : "";
+  if (!Number.isSafeInteger(defense) || defense < 0) throw Error(loc`Enter the corrected Defense as a whole number.`);
+  if (defense === from) throw Error(loc`The corrected Defense is the same as the current one.`);
+  if (!text) throw Error(loc`Say why the Defense is being corrected.`);
+  const next = {
+    ...structuredClone(review),
+    corrections: [...structuredClone(review.corrections ?? []), { from, defense, by, reason: text.slice(0, 200) }]
+  };
   validateReview(next);
   npcHitDefenseOutcome(next, check);
   return next;

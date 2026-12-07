@@ -5,7 +5,8 @@ import {
   npcHitDefenseOutcome,
   addNpcHitDefenseDie,
   npcDefenseRerollProof,
-  npcDefenseRerollOutcome
+  npcDefenseRerollOutcome,
+  correctNpcHitDefense
 } from "../module/rules/gc/post-hit-defense.mjs";
 import { attackOutcome } from "../module/rules/damage-application.mjs";
 import {
@@ -13,7 +14,8 @@ import {
   boostNpcHitDefense,
   reviewNpcHitDefense,
   recoverNpcHitDefense,
-  validateNpcDefenseReroll
+  validateNpcDefenseReroll,
+  fixNpcHitDefense
 } from "../module/apps/gc/post-hit-defense.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
@@ -614,4 +616,44 @@ test("replacement attacks ignore live Defense changes, keep the original payment
   assert.equal(appSettings.gcActionDice.value, 8);
   assert.equal(appRng, 2);
   assert.equal(npcDefenseRerollProof(second.flags.spycraft2, second.uuid).boost.total, 5);
+});
+
+test("a Defense correction keeps every paid die and records the old value, the new one and why", () => {
+  const c = check(),
+    paid = addNpcHitDefenseDie(start(c), c, boost("a", [2])),
+    fixed = correctNpcHitDefense(paid, c, { defense: 13, by: "gc", reason: " Cover misread " });
+  assert.deepEqual(fixed.boosts, paid.boosts);
+  assert.equal(fixed.original.defense, 15);
+  assert.deepEqual(fixed.corrections, [{ from: 15, defense: 13, by: "gc", reason: "Cover misread" }]);
+  const result = npcHitDefenseOutcome(fixed, c);
+  assert.equal(result.defense, 15);
+  assert.equal(result.hit, true);
+  assert.deepEqual(result.gcDefenseBoost.corrections, fixed.corrections);
+  assert.equal(correctNpcHitDefense(fixed, c, { defense: 20, by: "gc", reason: "x" }).corrections[1].from, 13);
+  assert.throws(() => correctNpcHitDefense(fixed, c, { defense: 13, by: "gc", reason: "x" }), /same/);
+  assert.throws(() => correctNpcHitDefense(fixed, c, { defense: 12, by: "gc", reason: " " }), /why/);
+  assert.throws(() => correctNpcHitDefense(fixed, c, { defense: -1, by: "gc", reason: "x" }), /whole number/);
+  assert.throws(
+    () => correctNpcHitDefense({ ...fixed, state: "finalizing" }, c, { defense: 12, by: "gc", reason: "x" }),
+    /Undo/
+  );
+  assert.throws(() => npcHitDefenseOutcome({ ...fixed, corrections: [{ defense: 3 }] }, c), /corrections/);
+});
+
+test("the GC corrects a pending NPC Defense after paying a die, and the final result keeps both", async () => {
+  const ctx = appContext();
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await boostNpcHitDefense(ctx.attack);
+  assert.equal(appSettings.gcActionDice.value, 9);
+  await fixNpcHitDefense(ctx.attack, { defense: 8, reason: "Wrong Defense on the sheet" });
+  assert.equal(appSettings.gcActionDice.value, 9);
+  assert.deepEqual(ctx.attack.flags.spycraft2.npcDefensePending.boosts[0].rolls, [3]);
+  const r = await finish(ctx);
+  assert.equal(r.defense, 11);
+  assert.equal(r.hit, true);
+  assert.equal(ctx.attack.flags.spycraft2.gcPostHitDefense.total, 3);
+  assert.deepEqual(
+    ctx.attack.flags.spycraft2.gcPostHitDefense.corrections.map(row => [row.from, row.defense, row.by]),
+    [[10, 8, "gc"]]
+  );
 });
