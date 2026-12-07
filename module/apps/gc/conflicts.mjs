@@ -165,7 +165,9 @@ export function conflictRows() {
     name: conflict.name,
     predator: sideName(conflict, "predator"),
     prey: sideName(conflict, "prey"),
-    strategiesChosen: ["predator", "prey"].filter(side => conflict[side].strategy).length
+    strategiesChosen: ["predator", "prey"].filter(side => conflict[side].strategy).length,
+    // An ended conflict whose crash was interrupted can still be stepped on to finish it.
+    canAdvance: !conflict.winner || !!conflict.pendingCrash
   }));
 }
 
@@ -339,6 +341,7 @@ export async function advanceConflict(id) {
       loc`${conflict.name} is chained behind ${getConflicts()[blocker].name}: take this step there first (front to back, p.365).`
     );
   try {
+    if (conflict.pendingCrash) return announceEnd(id, await runPendingCrash(id, conflict, true));
     if (conflict.step === "strategies") {
       const side = conflict.predator.strategy ? "prey" : "predator";
       const list = availableStrategies(conflict, side).map(entry => ({
@@ -475,18 +478,22 @@ export async function advanceConflict(id) {
         next.chase = { ...next.chase, smash: spent.smash };
         await say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(next, smashNow.side))} — ${esc(spent.note)}`);
       }
+      // A winning Bail Out! still owes its crash: record that with the victory, so a failure below can be resumed.
+      if (bailOutVictoryCrash(next))
+        next = {
+          ...next,
+          pendingCrash: {
+            side: "prey",
+            note: loc`${sideName(next, "prey")} gets away, but Bail Out! ends the escape in a crash.`
+          }
+        };
       await saveConflict(id, next);
       const last = next.history.at(-1);
       await say(
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(last.advantages.map(pick => list.find(advantage => advantage.id === pick).name).join(", "))}. Lead`} <b>${next.lead}</b>.${last.notes?.length ? `<br>${last.notes.map(esc).join("<br>")}` : ""}`
       );
       for (const effect of last.effects ?? []) if (effect.roll) await rollEffect(conflict, effect);
-      if (bailOutVictoryCrash(next)) {
-        await crashDamage(next, "prey");
-        next = { ...next, crashed: "prey" };
-        await saveConflict(id, next);
-        await say(esc(loc`${sideName(next, "prey")} gets away, but Bail Out! ends the escape in a crash.`));
-      }
+      if (next.pendingCrash) next = await runPendingCrash(id, next);
       if (next.winner) return announceEnd(id, next);
       if (rules.outsideActions) await say(`Outside actions: ${esc(rules.outsideActions)}`, true);
       return next;
@@ -546,13 +553,37 @@ async function rollEffect(conflict, effect) {
  * takes 1d4 lethal. The crashed participant is out, which ends this pair's Conflict.
  */
 async function crashSide(id, conflict, side, why = "") {
-  await crashDamage(conflict, side);
-  const next = crashOut(conflict, side);
+  const ended = {
+    ...crashOut(conflict, side),
+    pendingCrash: { side, note: loc`${sideName(conflict, side)} crashes and is out of the chase${why}.` }
+  };
+  await saveConflict(id, ended);
+  return announceEnd(id, await runPendingCrash(id, ended));
+}
+
+/**
+ * Finish a crash recorded as owed with the result that caused it. The crash is marked as started before its damage is
+ * rolled and cleared once the damage is done, so a retry never rolls it twice: when a start was recorded but not its
+ * finish, the GC is asked to check the chat for the roll instead.
+ */
+export async function runPendingCrash(id, conflict, resumed = false) {
+  const pending = conflict.pendingCrash;
+  if (pending.started && resumed)
+    await say(
+      esc(
+        loc`${sideName(conflict, pending.side)}'s crash was interrupted after its damage roll began. Check the chat for it, and roll it from the vehicle (or 1d4 lethal on foot) only if it is missing.`
+      ),
+      true
+    );
+  else {
+    await saveConflict(id, { ...conflict, pendingCrash: { ...pending, started: true } });
+    await crashDamage(conflict, pending.side);
+  }
+  const next = { ...structuredClone(conflict), crashed: pending.side };
+  delete next.pendingCrash;
   await saveConflict(id, next);
-  await say(
-    `<b>${esc(conflict.name)}</b>: ${esc(loc`${sideName(conflict, side)} crashes and is out of the chase${why}.`)}`
-  );
-  return announceEnd(id, next);
+  await say(`<b>${esc(conflict.name)}</b>: ${esc(pending.note)}`);
+  return next;
 }
 
 /** The crash's damage alone: collision damage for a vehicle, 1d4 lethal on foot, or a reminder when unlinked. */

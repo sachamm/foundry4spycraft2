@@ -309,10 +309,28 @@ test("chained chases resolve each step front to back", () => {
   assert.equal(chainBlocker(all, "b"), "a", "both at the check: the front pair goes first");
   all.a = crashOut(all.a, "prey");
   assert.equal(chainBlocker(all, "b"), null, "a finished pair no longer holds the chain");
+  assert.throws(() => chainBehind(all, "b", chase([], [], 5, fast)), /part-way through round 1/);
+  all.b = { ...all.b, step: "outside" };
   const third = chainBehind(all, "b", chase([], [], 5, fast));
   assert.equal(third.front, null);
   assert.equal(third.conflict.chain.order, 2);
+  assert.equal(third.conflict.round, 2, "a pair joining after a round's Advantages starts with the next round");
+  assert.throws(() => chainBehind(all, "a", chase([], [], 5, fast)), /over/);
   assert.throws(() => chainBehind(all, "a", startConflict("manhunt", { lead: 5 })), /Only chases/);
+});
+
+test("a pair joining a chain in a later round starts in that round, not round 1", () => {
+  const front = { ...chase([], [], 5, fast), round: 4 };
+  const joined = chainBehind({ a: front }, "a", chase([], [], 5, fast));
+  assert.equal(joined.conflict.round, 4);
+  assert.equal(joined.conflict.step, "strategies");
+  const all = { a: joined.front, b: joined.conflict };
+  assert.equal(chainBlocker(all, "b"), "a", "the front pair still takes round 4's Strategies first");
+  assert.equal(chainBlocker(all, "a"), null, "the new pair does not hold the front back to replay old rounds");
+  const picked = { a: chooseStrategy(all.a, "predator", "redline"), b: all.b };
+  assert.throws(() => chainBehind(picked, "a", chase([], [], 5, fast)), /part-way through round 4/);
+  const checking = { a: chooseStrategy(picked.a, "prey", "outfox") };
+  assert.throws(() => chainBehind(checking, "a", chase([], [], 5, fast)), /part-way/);
 });
 
 test("chase-only Advantage effects stay out of other conflicts, and a manhunt Pause keeps its publicity cost", () => {

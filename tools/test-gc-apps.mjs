@@ -1640,6 +1640,97 @@ test("chained chases go front to back, and a crash ends a pair", async () => {
   }
 });
 
+test("an interrupted crash resumes from Next step without rolling its damage twice", async () => {
+  answer(
+    { type: "chase", name: "Bridge", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  // The crash's damage step fails: the end is saved with the crash still owed and marked as started.
+  const create = ChatMessage.create;
+  ChatMessage.create = async data =>
+    /Roll Courier's crash/.test(data.content) ? Promise.reject(new Error("chat offline")) : create(data);
+  answer({ action: "crash-prey", lead: 5 });
+  await assert.rejects(conflicts.manageConflict(id), /chat offline/);
+  ChatMessage.create = create;
+  let saved = state.getConflicts()[id];
+  assert.deepEqual([saved.winner, saved.step, saved.pendingCrash?.started], ["predator", "ended", true]);
+  assert.equal(conflicts.conflictRows().find(row => row.id === id).canAdvance, true);
+  const before = crashRolls();
+  await conflicts.advanceConflict(id);
+  saved = state.getConflicts()[id];
+  assert.equal(saved.pendingCrash, undefined);
+  assert.equal(saved.crashed, "prey");
+  assert.equal(crashRolls(), before, "a started crash is not rolled again");
+  assert.ok(messages.some(message => /crash was interrupted after its damage roll began/.test(message.content)));
+  assert.match(lastMessage(), /Agents \(predator\) wins/);
+  assert.equal(conflicts.conflictRows().find(row => row.id === id).canAdvance, false);
+  // A crash owed but never started (the failure came before it) is rolled when resumed, once.
+  await state.saveConflict(id, {
+    ...saved,
+    winner: "prey",
+    pendingCrash: { side: "prey", note: "Courier gets away, but Bail Out! ends the escape in a crash." }
+  });
+  await conflicts.advanceConflict(id);
+  assert.equal(crashRolls(), before + 1);
+  assert.equal(state.getConflicts()[id].pendingCrash, undefined);
+  assert.equal(state.getConflicts()[id].winner, "prey", "the crash does not take the win away");
+  assert.ok(messages.some(message => /Bail Out! ends the escape in a crash/.test(message.content)));
+  await conflicts.advanceConflict(id);
+  assert.equal(crashRolls(), before + 1, "a finished crash is not repeated");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a winning Bail Out! keeps its victory and its owed crash through an interrupted Advantages step", async () => {
+  const rules = await import("../module/rules/gc/conflict.mjs");
+  const fast = { Acceleration: 10, Turning: 10 };
+  const atAdvantages = () => {
+    let c = rules.startConflict("chase", {
+      lead: 5,
+      predator: { name: "Hunters", ratings: fast, feats: [] },
+      prey: { name: "Runner", ratings: fast, feats: ["Bail Out!"] }
+    });
+    c = rules.chooseStrategy(c, "predator", "attack-run", { confirmOther: true });
+    c = rules.chooseStrategy(c, "prey", "long-gone", { confirmOther: true });
+    return { ...rules.resolveCheck(c, { predator: { result: 10 }, prey: { result: 12 } }), name: "Rooftops" };
+  };
+  const crashRolls = () => messages.filter(message => /Roll Runner's crash/.test(message.content)).length;
+  const create = ChatMessage.create;
+  const failOn = pattern => {
+    ChatMessage.create = async data =>
+      pattern.test(data.content) ? Promise.reject(new Error("chat offline")) : create(data);
+  };
+  for (const [label, pattern, started] of [
+    ["the Advantages announcement", /Victory\. Lead/, false],
+    ["the crash damage", /Roll Runner's crash/, true]
+  ]) {
+    const id = `bail-${label.replace(/\W+/g, "-")}`;
+    await state.saveConflict(id, atAdvantages());
+    failOn(pattern);
+    answer({ "pick-victory": 1, leadShift: "" });
+    // The tracker reports the failure to the GC (a plain error is shown as a refusal) instead of throwing.
+    assert.equal(await conflicts.advanceConflict(id), false, label);
+    ChatMessage.create = create;
+    const saved = state.getConflicts()[id];
+    assert.deepEqual(
+      [saved.winner, saved.step, saved.pendingCrash?.side, !!saved.pendingCrash?.started],
+      ["prey", "ended", "prey", started],
+      label
+    );
+    const before = crashRolls();
+    await conflicts.advanceConflict(id);
+    const done = state.getConflicts()[id];
+    assert.deepEqual([done.winner, done.crashed, done.pendingCrash], ["prey", "prey", undefined], label);
+    // Failing before the damage began rolls it on resume; failing during it asks the GC to check the chat instead.
+    assert.equal(crashRolls(), before + (started ? 0 : 1), label);
+    assert.match(lastMessage(), /Runner \(prey\) wins/, label);
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
 test("a chase Strategy can be chosen privately on the player's screen", async () => {
   answer(
     { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },

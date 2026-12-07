@@ -575,21 +575,38 @@ export function chainBlocker(conflicts, id) {
   return behind.find(([, entry]) => progress(entry) < progress(self))?.[0] ?? null;
 }
 
-/** Join a new pair to the back of the chain that `frontId` belongs to, starting one behind it if needed. */
+/**
+ * Join a new pair to the back of the chain that `frontId` belongs to. The new pair starts in the chain's current round,
+ * so it never replays rounds the chain has already resolved: at a round's start it chooses Strategies with the rest,
+ * and once a round's Advantages are done it starts with the next round. A pair cannot join part-way through a round.
+ */
 export function chainBehind(conflicts, frontId, conflict) {
   const front = conflicts[frontId];
   if (!front) throw new Error(loc`That chase no longer exists.`);
   if (front.type !== "chase" || conflict.type !== "chase") throw new Error(loc`Only chases can be chained.`);
+  if (front.winner) throw new Error(loc`That chase is over; start the new pair on its own.`);
   const group = front.chain?.group ?? frontId,
-    last = Math.max(
-      front.chain?.order ?? 0,
-      ...Object.values(conflicts)
-        .filter(entry => entry.chain?.group === group)
-        .map(entry => entry.chain.order)
+    members = [
+      front,
+      ...Object.entries(conflicts)
+        .filter(([key, entry]) => key !== frontId && entry.chain?.group === group)
+        .map(([, entry]) => entry)
+    ],
+    last = Math.max(front.chain?.order ?? 0, ...members.map(entry => entry.chain?.order ?? 0)),
+    running = members.filter(entry => !entry.winner),
+    // The pair furthest back in the chain sets where a newcomer can start.
+    rear = running.reduce((low, entry) => (progress(entry) < progress(low) ? entry : low));
+  const midRound =
+    running.some(entry => entry.step === "check" || entry.step === "advantages") ||
+    running.some(entry => entry.step === "strategies" && (entry.predator?.strategy || entry.prey?.strategy));
+  if (midRound)
+    throw new Error(
+      loc`The chain is part-way through round ${rear.round}. Add the new pair once that round's Advantages are done.`
     );
+  const round = rear.step === "outside" ? rear.round + 1 : rear.round;
   return {
     front: front.chain ? null : { ...structuredClone(front), chain: { group, order: 0 } },
-    conflict: { ...structuredClone(conflict), chain: { group, order: last + 1 } }
+    conflict: { ...structuredClone(conflict), round, step: "strategies", chain: { group, order: last + 1 } }
   };
 }
 
