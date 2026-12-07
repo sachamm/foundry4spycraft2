@@ -32,7 +32,7 @@
 }
 .spycraft2.sheet.agent .sheet-tabs a {
   flex: 1;
-  min-height: 32px;
+  min-height: var(--sc2-control);
   padding: 3px 8px;
   text-align: center;
 }

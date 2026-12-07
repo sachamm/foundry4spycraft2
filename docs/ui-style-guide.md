@@ -274,7 +274,7 @@ Dark `danger` on `raised` is just under target; nudge the dark `--sc2-danger` sl
 | `--sc2-radius`         | 2px               | Every box: tiles, buttons, chips, cards                                       |
 | `--sc2-control`        | 36px              | Minimum height of a standard button or input                                  |
 | (compact)              | 28px              | Minimum for in-row and chat-card buttons                                      |
-| (icon only)            | 44px              | Hit area of an icon-only button (`components.css:25-29`)                      |
+| (icon only)            | 44px              | Hit area of an icon-only button; a row verb is drawn 36px tall (ghost button) |
 | `--sc2-icon-size`      | 22px              | Pictogram size                                                                |
 | `--sc2-rail`           | 264px             | Agent sheet rail                                                              |
 

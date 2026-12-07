@@ -97,12 +97,24 @@ for (const theme of ["light", "dark"])
   test(`frequent icon targets are 44px and fit a compact rail in ${theme} mode`, async ({ page }) => {
     const css = systemCss();
     await page.setContent(
-      `<style>${css}</style><div class="theme-${theme}"><div class="spycraft2 application" style="width:240px"><div style="display:flex;flex-wrap:wrap;gap:4px">${Array.from({ length: 6 }, (_, i) => `<button class="sc2-icon-button" data-sc2-mode="icon" aria-label="Action ${i}">+</button>`).join("")}</div></div></div>`
+      `<style>${css}</style><div class="theme-${theme}"><div class="spycraft2 application" style="width:240px;padding:8px 0"><div style="display:flex;flex-wrap:wrap;gap:12px 4px">${Array.from({ length: 6 }, (_, i) => `<button class="sc2-icon-button" data-sc2-mode="icon" aria-label="Action ${i}">+</button>`).join("")}<button>Standard</button></div></div></div>`
     );
-    for (const button of await page.getByRole("button").all()) {
+    const standard = await page.getByRole("button", { name: "Standard" }).boundingBox();
+    for (const button of await page.getByRole("button", { name: /^Action/ }).all()) {
       const box = await button.boundingBox();
       expect(box.width).toBeGreaterThanOrEqual(44);
-      expect(box.height).toBeGreaterThanOrEqual(44);
+      // Drawn at the standard control height, so a mixed row stays one height (B-089)…
+      expect(box.height).toBe(standard.height);
+      // …while the hit area still reaches 44px: a point 4px above or below the box lands on the button.
+      const hits = await button.evaluate(
+        (el, edge) => {
+          const r = el.getBoundingClientRect(),
+            x = r.left + r.width / 2;
+          return [r.top - edge + 0.5, r.bottom + edge - 0.5].map(y => document.elementFromPoint(x, y) === el);
+        },
+        (44 - box.height) / 2
+      );
+      expect(hits).toEqual([true, true]);
     }
     expect(await page.locator(".application").evaluate(root => root.scrollWidth <= root.clientWidth)).toBe(true);
   });
