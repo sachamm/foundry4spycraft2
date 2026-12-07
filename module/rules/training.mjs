@@ -21,7 +21,8 @@ function paidPicks(system, cfg, bonus, available) {
     if (selected.forte === true && !(bonus(`forte.${key}`) > 0)) {
       const own = pickStamp(selected.forteAt),
         needs = selected.proficient === true && !(bonus(`prof.${key}`) > 0) ? pickStamp(selected.proficientAt) : 0;
-      picks.push({ key, field: "forte", at: own && needs ? Math.max(own, needs) : own, index, tie: 1 });
+      // Never before its own proficiency, even when the forte carries no stamp of its own.
+      picks.push({ key, field: "forte", at: Math.max(own, needs), index, tie: 1 });
     }
   });
   picks.sort((a, b) => a.at - b.at || a.index - b.index || a.tie - b.tie);

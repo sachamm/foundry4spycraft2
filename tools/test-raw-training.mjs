@@ -276,6 +276,15 @@ test("Earned proficiency picks pay the boxes in the order they were ticked, not 
   assert.equal(forte.totals[second].proficient, true);
   assert.equal(forte.totals[first].proficient, true);
   assert.equal(forte.totals[first].unpaidForte, true);
+  // An unstamped forte behind a re-ticked (stamped) proficiency still waits for it instead of being skipped.
+  const legacyForte = proficiencyTotals(
+    { proficiencies: { [first]: { proficient: true, proficientAt: 1, forte: true, forteAt: 0 } } },
+    cfg,
+    () => 0,
+    4
+  );
+  assert.equal(legacyForte.totals[first].proficient, true);
+  assert.equal(legacyForte.totals[first].forte, true);
 });
 
 test("Ticking a proficiency box stamps the next pick number; unticking clears it", () => {

@@ -226,20 +226,28 @@ export async function applyDirectedCheck(source, input = {}) {
     return event;
   };
   // The dice are paid once, together with the saved plan: a resumed penalty finds the plan and pays nothing again.
+  // A second submission that started before the first saved its plan finds that plan here and is refunded.
+  const alreadyPaid = Symbol("already paid");
   if (penalty && !prior)
-    await spendGCDice(
-      errorDice,
-      () =>
-        queueResources([tutor, ...targets], async () => {
-          gm();
-          await refreshMessage(source);
-          const current = source.flags.spycraft2;
-          if (rollEvidence(current) !== basis || !same(current.directedTeaching, declaration))
-            throw Error(loc`The teaching result changed. Review its original card.`);
-          if (!current.directedSettlement) await prepare(current);
-        }),
-      { purpose: loc`Directed check error penalty`, messageUuid: source.uuid }
-    );
+    try {
+      await spendGCDice(
+        errorDice,
+        () =>
+          queueResources([tutor, ...targets], async () => {
+            gm();
+            await refreshMessage(source);
+            const current = source.flags.spycraft2;
+            if (rollEvidence(current) !== basis || !same(current.directedTeaching, declaration))
+              throw Error(loc`The teaching result changed. Review its original card.`);
+            if (current.directedSettlement)
+              throw Object.assign(Error(loc`This penalty is already paid.`), { alreadyPaid });
+            await prepare(current);
+          }),
+        { purpose: loc`Directed check error penalty`, messageUuid: source.uuid }
+      );
+    } catch (error) {
+      if (error.alreadyPaid !== alreadyPaid) throw error;
+    }
   return queueResources([tutor, ...targets], async () => {
     gm();
     await refreshMessage(source);

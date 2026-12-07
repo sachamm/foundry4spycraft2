@@ -24,6 +24,7 @@ import {
   easedRoom,
   crashOut,
   bailOutCrash,
+  bailOutVictoryCrash,
   chainBlocker,
   chainBehind,
   conflictRoom,
@@ -480,6 +481,12 @@ export async function advanceConflict(id) {
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(last.advantages.map(pick => list.find(advantage => advantage.id === pick).name).join(", "))}. Lead`} <b>${next.lead}</b>.${last.notes?.length ? `<br>${last.notes.map(esc).join("<br>")}` : ""}`
       );
       for (const effect of last.effects ?? []) if (effect.roll) await rollEffect(conflict, effect);
+      if (bailOutVictoryCrash(next)) {
+        await crashDamage(next, "prey");
+        next = { ...next, crashed: "prey" };
+        await saveConflict(id, next);
+        await say(esc(loc`${sideName(next, "prey")} gets away, but Bail Out! ends the escape in a crash.`));
+      }
       if (next.winner) return announceEnd(id, next);
       if (rules.outsideActions) await say(`Outside actions: ${esc(rules.outsideActions)}`, true);
       return next;
@@ -539,6 +546,17 @@ async function rollEffect(conflict, effect) {
  * takes 1d4 lethal. The crashed participant is out, which ends this pair's Conflict.
  */
 async function crashSide(id, conflict, side, why = "") {
+  await crashDamage(conflict, side);
+  const next = crashOut(conflict, side);
+  await saveConflict(id, next);
+  await say(
+    `<b>${esc(conflict.name)}</b>: ${esc(loc`${sideName(conflict, side)} crashes and is out of the chase${why}.`)}`
+  );
+  return announceEnd(id, next);
+}
+
+/** The crash's damage alone: collision damage for a vehicle, 1d4 lethal on foot, or a reminder when unlinked. */
+async function crashDamage(conflict, side) {
   const state = chaseState(conflict),
     source = state?.[side];
   if (source?.kind === "vehicle") await crashVehicle(source.actor, { mph: state.scale.speedMph });
@@ -555,12 +573,6 @@ async function crashSide(id, conflict, side, why = "") {
       ),
       true
     );
-  const next = crashOut(conflict, side);
-  await saveConflict(id, next);
-  await say(
-    `<b>${esc(conflict.name)}</b>: ${esc(loc`${sideName(conflict, side)} crashes and is out of the chase${why}.`)}`
-  );
-  return announceEnd(id, next);
 }
 
 /** The active player who controls a side's participant (a vehicle's driver counts), if there is one. */

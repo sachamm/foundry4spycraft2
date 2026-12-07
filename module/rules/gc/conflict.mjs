@@ -310,6 +310,9 @@ export function chooseAdvantages(conflict, picks, { leadShift = null, room = nul
   if (swap && !victory) {
     // Predator and Prey trade places, then the Lead changes by the printed flat amount.
     [next.predator, next.prey] = [next.prey, next.predator];
+    // The chase's own record of who rides or runs as each role trades places with them.
+    if (next.chase && ("predator" in next.chase || "prey" in next.chase))
+      next.chase = { ...next.chase, predator: next.chase.prey, prey: next.chase.predator };
     next.lead += swap.absoluteLeadChange ?? 0;
     next.swapped = (next.swapped ?? 0) + 1;
   }
@@ -438,9 +441,11 @@ export function advantageEffects(conflict, counts, { winner, movers = {}, room =
   const loser = other(winner),
     won = roleName(conflict, winner),
     lost = roleName(conflict, loser),
-    effects = [];
+    effects = [],
+    // Attack, Defense, Crisis, Impact, Stress and Room are chase rules; other conflicts keep their own summaries.
+    chase = conflict.type === "chase";
   const n = id => counts[id] ?? 0;
-  if (n("attack")) {
+  if (chase && n("attack")) {
     const more = n("attack") - 1;
     effects.push({
       id: "attack",
@@ -451,7 +456,7 @@ export function advantageEffects(conflict, counts, { winner, movers = {}, room =
         : loc`${won} has +4 on attacks against anyone else in the chase for 1 full round.`
     });
   }
-  if (n("defense")) {
+  if (chase && n("defense")) {
     const more = n("defense") - 1;
     effects.push({
       id: "defense",
@@ -462,7 +467,7 @@ export function advantageEffects(conflict, counts, { winner, movers = {}, room =
         : loc`${won} has +4 Defense against attacks from anyone else in the chase for 1 full round.`
     });
   }
-  if (n("crisis")) {
+  if (chase && n("crisis")) {
     const dcs = crisisDCs(conflict, n("crisis"), { winner, movers, room });
     const line = side =>
       dcs[side].dc === null
@@ -474,7 +479,7 @@ export function advantageEffects(conflict, counts, { winner, movers = {}, room =
       text: loc`Every participant makes a Maneuver check: ${line(winner)}; ${line(loser)}. A failure crashes; a side that declines the check gives its opponent 3 Lead.`
     });
   }
-  if (n("impact")) {
+  if (chase && n("impact")) {
     const more = n("impact") - 1,
       foot = movers.predator?.kind === "foot" && movers.prey?.kind === "foot";
     effects.push({
@@ -488,18 +493,24 @@ export function advantageEffects(conflict, counts, { winner, movers = {}, room =
           : loc`${won} strikes ${lost}: both take damage equal to ${lost}'s check result (${conflict[loser]?.result ?? "?"}).`
     });
   }
-  if (n("stress"))
+  if (chase && n("stress"))
     effects.push({
       id: "stress",
       roll: { formula: `${n("stress")}d4`, type: "stress" },
       text: loc`${lost} takes ${n("stress")}d4 stress damage, which lasts until the chase is over.`
     });
-  if (n("pause"))
+  if (n("pause")) {
+    // A conflict's own Pause cost (a manhunt's publicity, say) is not applied for the GC, so it stays in the note.
+    const own = chase ? null : type(conflict.type).advantages.find(option => option.id === "pause"),
+      extra = own ? ` ${own.summary}${n("pause") > 1 && own.repeat ? ` ${own.repeat}` : ""}` : "";
     effects.push({
       id: "pause",
-      text: loc`The Conflict pauses for ${n("pause")} ${countNoun(n("pause"), loc`round`, loc`rounds`)}: the Lead stays put and Steps 1–3 are skipped; outside actions still happen.`
+      text:
+        loc`The Conflict pauses for ${n("pause")} ${countNoun(n("pause"), loc`round`, loc`rounds`)}: the Lead stays put and Steps 1–3 are skipped; outside actions still happen.` +
+        extra
     });
-  if (n("room"))
+  }
+  if (chase && n("room"))
     effects.push({
       id: "room",
       text: loc`The Maneuvering Room is now ${ROOM_NAMES()[room] ?? loc`the winner's choice`}.`
@@ -518,6 +529,15 @@ export function crashOut(conflict, side) {
   return { ...structuredClone(conflict), winner: other(side), step: "ended", crashed: side };
 }
 
+/** Bail Out! still crashes the Prey when Long Gone wins the chase outright; the victory stands. */
+export const bailOutVictoryCrash = conflict =>
+  conflict.type === "chase" &&
+  conflict.winner === "prey" &&
+  conflict.step === "ended" &&
+  !conflict.crashed &&
+  conflict.prey?.strategy === "long-gone" &&
+  has(conflict, "prey", "Bail Out!");
+
 /** Bail Out!: a Prey that took Long Gone through the feat crashes at the end of the round. */
 export const bailOutCrash = conflict =>
   conflict.type === "chase" &&
@@ -531,7 +551,8 @@ const progress = conflict => conflict.round * STEPS.length + Math.max(0, STEPS.i
 
 /**
  * Chained chases track a separate Lead per Predator/Prey pair and resolve each step pair by pair, front to back.
- * Returns the id of the pair ahead that must take this step first, or null.
+ * Returns the id of the pair that must move first (one ahead that has not yet taken this step, or one behind that
+ * has not yet taken the step before it), or null.
  */
 export function chainBlocker(conflicts, id) {
   const self = conflicts[id];
@@ -542,7 +563,16 @@ export function chainBlocker(conflicts, id) {
         key !== id && !entry.winner && entry.chain?.group === self.chain.group && entry.chain.order < self.chain.order
     )
     .sort(([, a], [, b]) => a.chain.order - b.chain.order);
-  return ahead.find(([, entry]) => progress(entry) <= progress(self))?.[0] ?? null;
+  const front = ahead.find(([, entry]) => progress(entry) <= progress(self))?.[0];
+  if (front) return front;
+  // Nor does a pair start its next step before every pair behind it has finished the step just taken.
+  const behind = Object.entries(conflicts)
+    .filter(
+      ([key, entry]) =>
+        key !== id && !entry.winner && entry.chain?.group === self.chain.group && entry.chain.order > self.chain.order
+    )
+    .sort(([, a], [, b]) => a.chain.order - b.chain.order);
+  return behind.find(([, entry]) => progress(entry) < progress(self))?.[0] ?? null;
 }
 
 /** Join a new pair to the back of the chain that `frontId` belongs to, starting one behind it if needed. */
