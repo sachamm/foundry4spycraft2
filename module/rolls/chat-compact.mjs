@@ -6,6 +6,7 @@
  */
 import { loc } from "../i18n.mjs";
 import { resolutionGuide } from "../apps/resolution-guide.mjs";
+import { spendProfile } from "../rules/gc/npc-state.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);
 
@@ -108,8 +109,23 @@ export function compactChatCard(message, html) {
     was.textContent = ` ${loc`(rolled ${rolledTotal})`}`;
     total.append(was);
   }
+  if (check.checkKind === "damage" && total && !total.dataset.sc2DamageBasis) {
+    total.dataset.sc2DamageBasis = "true";
+    const basis = total.ownerDocument.createElement("small");
+    basis.className = "sc2-rolled-total";
+    basis.textContent = ` ${loc`rolled before defenses`}`;
+    total.append(basis);
+  }
   if (!content || content.querySelector(":scope > .sc2-card-details")) return;
   const doc = content.ownerDocument;
+  const primary = [...html.querySelectorAll("button.sc2-primary-action")];
+  if (primary.length) {
+    const leading = doc.createElement("div");
+    leading.className = "spycraft2 roll-controls sc2-leading-controls";
+    leading.append(...primary);
+    content.append(leading);
+    for (const row of html.querySelectorAll(".roll-controls")) if (!row.children.length) row.remove();
+  }
   const details = doc.createElement("details");
   details.className = "spycraft2 sc2-card-details";
   const summary = doc.createElement("summary");
@@ -118,21 +134,61 @@ export function compactChatCard(message, html) {
   body.className = "sc2-card-notes";
   const flavor = html.querySelector(".message-header .flavor-text");
   const notes = flavor ? takeFlavorNotes(flavor, body) : 0;
-  // An error, threat or critical stays in sight on the header line, and a card with one opens its Details.
-  const marks = [...body.querySelectorAll(".spycraft2-error, .spycraft2-threat, strong")].filter(mark =>
-    /error|threat|critical/i.test(mark.textContent)
-  );
+  const actor = speakerActor(message);
+  let threatAllowed = check.actionDiceAllowed !== false;
+  if (actor?.type === "npc" && actor.isOwner) {
+    try {
+      const profile = spendProfile(actor);
+      threatAllowed &&=
+        profile.type === "special" || (check.checkKind === "attack" ? profile.treacherous : profile.prodigy);
+    } catch {
+      /* An incomplete NPC keeps its existing public notes. */
+    }
+  }
+  // Keep outcome words in sight; the full explanation remains in closed Details, including on an error.
+  const marks =
+    check.criticalFailure || check.criticalSuccess
+      ? []
+      : [
+          ...(body.querySelector(".spycraft2-error")
+            ? [
+                {
+                  label: loc`Error`,
+                  bad: true,
+                  tip:
+                    check.checkKind === "attack"
+                      ? loc`The die landed in the error range: if the attack misses, the other side may spend an action die to make it a critical miss.`
+                      : loc`The die landed in the error range: if the check fails, the other side may spend an action die to make it a critical failure.`
+                }
+              ]
+            : []),
+          ...(body.querySelector(".spycraft2-threat") && threatAllowed
+            ? [
+                {
+                  label: loc`Threat`,
+                  bad: false,
+                  tip:
+                    check.checkKind === "attack"
+                      ? check.attackResolution?.hit === false
+                        ? loc`The die landed in the threat range, but the attack missed: no critical hit.`
+                        : loc`The die landed in the threat range: if the attack hits, an action die makes it a critical hit.`
+                      : loc`The die landed in the threat range: if the check succeeds, an action die makes it a critical success.`
+                }
+              ]
+            : [])
+        ];
   if (flavor && marks.length && !flavor.querySelector(".sc2-card-mark")) {
-    for (const mark of marks.slice(0, 2)) {
-      const badge = doc.createElement("b"),
-        bad = mark.classList.contains("spycraft2-error") || /error|failure|miss/i.test(mark.textContent);
+    for (const { label, bad, tip } of marks) {
+      const badge = doc.createElement("b");
       badge.className = `sc2-card-mark ${bad ? "spycraft2-error" : "spycraft2-threat"}`;
-      badge.textContent = mark.textContent.replace(/\.$/, "");
+      badge.textContent = label;
+      if (tip) {
+        badge.dataset.tooltip = tip;
+        badge.tabIndex = 0;
+        badge.setAttribute("aria-label", `${label}. ${tip}`);
+      }
       flavor.append(doc.createTextNode(" "), badge);
     }
-    // The same test that makes the stamp red opens Details, so a critical miss is explained as well.
-    if (marks.some(mark => mark.classList.contains("spycraft2-error") || /error|failure|miss/i.test(mark.textContent)))
-      details.open = true;
   }
   details.append(summary, body);
   const guide = doc.createElement("div");

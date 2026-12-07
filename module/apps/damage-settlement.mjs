@@ -6,10 +6,11 @@ import { applyShakenLocked } from "./shaken-application.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { conditionDuration } from "../rules/timers.mjs";
 import { queueResources } from "../services/transactions.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 import { applyDrained } from "./drained.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
+import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 async function write(actor, patch, proof) {
   try {
     await actor.update(patch);
@@ -21,18 +22,26 @@ async function write(actor, patch, proof) {
 export async function settlePendingDamageSave(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
   const old = options.eventId && actor.flags?.spycraft2?.damageEvents?.[options.eventId];
-  if (old?.state === "settled") return old;
+  if (old?.state === "settled") {
+    if (old.request?.typedDamageType === "electrical" && !old.settlement.succeeded && !old.settlement.handledByGC) {
+      const source = [...(game.messages ?? [])].find(message => message.id === old.settlement.messageId);
+      if (source) await applyElectricalOutcome(actor, source);
+    }
+    return old;
+  }
   const record = pendingDamageSave(actor, options.eventId, { allowSettling: true });
   if (!record) return null;
   const message = currentDamageSaveMessage(actor, record, game.messages ?? []);
   if (!message) throw new Error(loc`Roll the pending save, confirm its outcome and finish it in chat first.`);
+  if (options.messageId && options.messageId !== message.id)
+    throw new Error(loc`Use the current save card to apply this result.`);
   if (message.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret result.`);
   const expected = damageLedgerSnapshot(actor);
   let input = options;
   if (input.confirmed !== true) {
     const esc = foundry.utils.escapeHTML;
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Apply the save's result` },
+      window: { title: loc`Apply save` },
       rejectClose: false,
       content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`} ${
         typeof message.flags?.spycraft2?.successConfirmed === "boolean"
@@ -86,7 +95,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
     }
     input = { ...input, drainedApplied: true };
   }
-  return queueResources(
+  const result = await queueResources(
     [actor],
     async () => {
       if (!actor.isOwner) throw new Error(loc`Ownership changed before damage settlement.`);
@@ -147,13 +156,21 @@ export async function settlePendingDamageSave(actor, options = {}) {
           same(actor.system.accumulatedDamage, next) &&
           same(actor.flags?.spycraft2?.damageEvents?.[record.id], completed)
       );
+      // Whoever could see the save sees what it did, and nobody else.
+      const audience = message.whisper?.length
+        ? { whisper: [...message.whisper] }
+        : message.blind
+          ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+          : {};
       if (plan.unconscious && globalThis.ChatMessage?.create) {
         const name = foundry.utils.escapeHTML(actor.name ?? "");
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
+          flags: { spycraft2: { saveApplied: record.id } },
+          ...audience,
           content: `<div class="spycraft2 chat-note"><p>${
             plan.knockout
-              ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${plan.knockout.unit}(s).`
+              ? loc`${name} fails the save and is unconscious for ${plan.knockout.count} ${countNoun(plan.knockout.count, plan.knockout.unit, plan.knockout.unit + "s")}.`
               : loc`${name} fails the save and is unconscious; the GC sets how long.`
           }</p></div>`
         });
@@ -164,12 +181,9 @@ export async function settlePendingDamageSave(actor, options = {}) {
           save = record.kind === "stress" ? loc`Will` : loc`Fortitude`;
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
-          // Whoever could see the save sees its line, and nobody else.
-          ...(message.whisper?.length
-            ? { whisper: [...message.whisper] }
-            : message.blind
-              ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
-              : {}),
+          // The system's own card for this step: the table-agreement record goes on it rather than in a second line.
+          flags: { spycraft2: { saveApplied: record.id } },
+          ...audience,
           content: `<div class="spycraft2 chat-note"><p>${
             plan.grade
               ? loc`${name} fails the ${save} save: the shaken condition is on the sheet.`
@@ -183,4 +197,27 @@ export async function settlePendingDamageSave(actor, options = {}) {
     },
     { messages: [message] }
   );
+  if (
+    result?.request?.typedDamageType === "electrical" &&
+    !result.settlement.succeeded &&
+    !result.settlement.handledByGC
+  )
+    await applyElectricalOutcome(actor, message);
+  return result;
 }
+
+globalThis.Hooks?.on?.("updateActor", (actor, changed) => {
+  if (
+    !changed?.system?.accumulatedDamage &&
+    !changed?.flags?.spycraft2?.damageEvents &&
+    !Object.keys(changed ?? {}).some(
+      key => key.startsWith("system.accumulatedDamage") || key.startsWith("flags.spycraft2.damageEvents")
+    )
+  )
+    return;
+  for (const message of game.messages ?? []) {
+    const check = message.flags?.spycraft2;
+    if (check?.actorUuid === actor.uuid && check.damageSave)
+      Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+  }
+});

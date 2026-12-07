@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
-import { classFeatSources, featAcquisition } from "../module/rules/feat-acquisition.mjs";
+import {
+  classFeatSources,
+  featAcquisition,
+  featAcquisitionSignature,
+  historicalFeatEligibility
+} from "../module/rules/feat-acquisition.mjs";
 import { checkPrerequisites } from "../module/rules/prerequisites.mjs";
 const classes = JSON.parse(readFileSync(new URL("../src/data/classes.json", import.meta.url))),
   feats = JSON.parse(readFileSync(new URL("../src/data/feats.json", import.meta.url)));
@@ -29,16 +34,80 @@ function feat(name, patch = {}) {
     system: { ...f, tree: f.tree[0].toLowerCase() + f.tree.slice(1).replaceAll(" ", ""), acquiredAtLevel: 1, ...patch }
   };
 }
-function compute(items, level) {
+function compute(items, level, skills = {}) {
   const system = {
     abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { base: 10 }])),
-    progression: Array.from({ length: level }, () => ({ classId: "scientist", skills: {}, vitality: 1 })),
+    progression: Array.from({ length: level }, (_, index) => ({
+      classId: "scientist",
+      skills: index === 0 ? skills : {},
+      vitality: 1
+    })),
     skills: {},
     focuses: {},
     misc: {}
   };
   return computeAgent(system, items, cfg);
 }
+
+test("a feat added before its ranks qualify at the same level refreshes immediately, with older failures kept historical", async () => {
+  const item = feat("Actor", { prerequisites: { type: "skill", key: "science", min: 1 } });
+  item.system.acquisitionCheck = {
+    ok: false,
+    unmet: ["Science 1"],
+    level: 1,
+    signature: featAcquisitionSignature(item.system)
+  };
+  const items = [scientist(), item];
+  const untrained = compute(items, 1);
+  assert.equal(untrained.featStatus[item.id].ok, false);
+  assert.equal(
+    untrained.todo.some(row => row.error && row.text?.startsWith("Actor: prerequisites")),
+    true
+  );
+  const trained = compute(items, 1, { science: 1 });
+  assert.equal(trained.skillTotals.science.ranks, 1);
+  assert.equal(trained.featStatus[item.id].ok, true);
+  assert.equal(
+    trained.todo.some(row => row.error && row.text?.startsWith("Actor: prerequisites")),
+    false
+  );
+  assert.equal(compute(items, 2, { science: 1 }).featStatus[item.id].ok, false);
+  const { ActorProgression } = await import("../module/documents/actor/progression.mjs");
+  const methods = ActorProgression(class {}).prototype;
+  let saved = 0;
+  item.update = async patch => {
+    item.system.acquisitionCheck = patch["system.acquisitionCheck"];
+    saved++;
+  };
+  const actor = {
+    system: trained,
+    items,
+    checkPrerequisites(_tree, options) {
+      assert.equal(options.excludeFeatId, item.id);
+      return { ok: true, unmet: [] };
+    }
+  };
+  assert.equal(await methods._refreshCurrentFeatAcquisitions.call(actor), 1);
+  assert.equal(saved, 1);
+  assert.equal(item.system.acquisitionCheck.ok, true);
+  assert.equal(compute(items, 2, { science: 1 }).featStatus[item.id].ok, true);
+  assert.equal(await methods._refreshCurrentFeatAcquisitions.call(actor), 0);
+});
+
+test("current-level repairs do not bypass changed acquisition criteria or an explicit history review", () => {
+  const item = feat("Actor");
+  item.system.acquisitionCheck = {
+    ok: false,
+    unmet: ["Review"],
+    needsReview: true,
+    level: 1,
+    signature: featAcquisitionSignature(item.system)
+  };
+  assert.equal(historicalFeatEligibility(item.system, { currentLevel: 1 }).ok, false);
+  item.system.acquisitionCheck.needsReview = false;
+  item.system.acquisitionSource = "changed";
+  assert.equal(historicalFeatEligibility(item.system, { currentLevel: 1 }).ok, false);
+});
 
 test("RAW p.42: all six Intense Study milestones produce unique, tree-specific sources at their career level", () => {
   const item = scientist(),

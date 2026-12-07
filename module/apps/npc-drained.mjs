@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   npcDrainedApplicationPlan,
   npcDrainedProjection,
@@ -12,6 +13,7 @@ import { formDialog } from "./dialog-kit.mjs";
 import { snapshot, undoEntry, postUndo } from "./undo.mjs";
 import { loc } from "../i18n.mjs";
 import { drainedRecoveryView } from "./drained.mjs";
+import { drainedBenefitProof, reviewedDrainedBenefits, drainedEffectFields } from "./drained-effects.mjs";
 
 const recordOf = actor => actor.flags?.spycraft2?.drained ?? null;
 const profileOf = actor => ownedNpcProfile(actor) ?? defaultNpcProfile();
@@ -23,6 +25,7 @@ function requireGC(actor) {
 }
 const proof = actor => ({
   record: structuredClone(recordOf(actor)),
+  benefits: drainedBenefitProof(actor),
   signature: stable({
     profile: profileOf(actor),
     role: npcIsSpecial(actor),
@@ -39,7 +42,7 @@ const proof = actor => ({
 });
 function unchanged(actor, expected) {
   if (!sameValues(proof(actor), expected))
-    throw Error(loc`The NPC's build, role, level or Drained history changed. Reopen the review.`);
+    throw Error(loc`The NPC's build, role, level, effects or Drained history changed. Reopen the review.`);
 }
 function picture(actor, qualities) {
   const value = snapshot(actor);
@@ -103,6 +106,8 @@ export async function applyNpcDrained(actor, options = {}) {
     original.qualities.some(q => ["classAbility", "talented", "specialty"].includes(q.id));
   let input = { ...options, levels: options.levels ?? 1 };
   if (input.confirmed !== true) {
+    const currentLevel = npcDrainedProjection(baseSystem(actor), items, expected.record).state.effectiveLevel;
+    const nextLossCount = values => state.levels + (special ? Math.min(Number(values.levels), currentLevel - 1) : 1);
     input = await formDialog({
       title: loc`GC: apply NPC Drained`,
       ok: loc`Apply Drained`,
@@ -156,13 +161,22 @@ export async function applyNpcDrained(actor, options = {}) {
               }
             ]
           : []),
+        ...drainedEffectFields(actor, special ? state.levels + Math.max(0, currentLevel - 1) : state.levels + 1),
         { text: "note", label: loc`Other affected benefits or history note`, maxlength: 1000 },
         {
           check: "confirmed",
           agreed: true,
           label: loc`The GC confirmed the Drained source and resolved any existing, awarded or timed benefits separately`
         }
-      ]
+      ],
+      validate: values => {
+        try {
+          reviewedDrainedBenefits(actor, { levels: nextLossCount(values) }, values);
+          return null;
+        } catch (error) {
+          return error.message;
+        }
+      }
     });
     if (!input) return null;
     const [kind, value] = String(input.forfeitChoice ?? "").split(":");
@@ -201,7 +215,12 @@ export async function applyNpcDrained(actor, options = {}) {
         ids
       );
     if (plan.duplicate) return plan.record;
-    return write(actor, plan.record, loc`NPC Drained: ${actor.name}`, plan.profile);
+    return write(
+      actor,
+      reviewedDrainedBenefits(actor, plan.record, input),
+      loc`NPC Drained: ${characterName(actor)}`,
+      plan.profile
+    );
   });
 }
 
@@ -239,6 +258,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
               }
             ]
           : []),
+        ...drainedEffectFields(actor, rows.length),
         { text: "reference", label: loc`Original result or table ruling reference`, maxlength: 1000 },
         { text: "note", label: loc`Verified current effects and correction reason`, maxlength: 1000 },
         {
@@ -246,7 +266,19 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
           agreed: true,
           label: loc`The GC verified the remaining losses, statistics and all original recovery dice; no replacement roll is authorized`
         }
-      ]
+      ],
+      validate: values => {
+        try {
+          reviewedDrainedBenefits(
+            actor,
+            { levels: rows.filter((row, index) => values[`keep${index}`]).length },
+            values
+          );
+          return null;
+        } catch (error) {
+          return error.message;
+        }
+      }
     });
     if (!input) return null;
     input = { ...input, retained: rows.flatMap((row, index) => (input[`keep${index}`] ? [row.id] : [])) };
@@ -290,7 +322,11 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
         reviews: [...(Array.isArray(old.reviews) ? old.reviews : []), review]
       };
     npcDrainedProjection(baseSystem(actor), itemsOf(actor), next);
-    return write(actor, next, loc`NPC Drained history review: ${actor.name}`);
+    return write(
+      actor,
+      reviewedDrainedBenefits(actor, next, input),
+      loc`NPC Drained history review: ${characterName(actor)}`
+    );
   });
 }
 

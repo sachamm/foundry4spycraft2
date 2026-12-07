@@ -195,3 +195,30 @@ test("the morale bonus reaches the item's damage, and Trademark doubles boost di
   assert.equal(actionDieBoostPlan(dice, { checkKind: "damage", weaponUuid: "Actor.a.Item.i1" }).rolls, 2);
   assert.equal(actionDieBoostPlan(dice, { checkKind: "damage", weaponUuid: "Actor.a.Item.x" }).rolls, 1);
 });
+
+test("invalid Charisma pick losses cannot finish setup, and unfunded Possessions name their Caliber", () => {
+  const raw = {
+    abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(key => [key, { base: 10 }])),
+    progression: [],
+    misc: {},
+    gearPickLosses: { W: 1 }
+  };
+  const result = computeAgent(raw, [], cfg);
+  assert.equal(result.gearPicks.W.classGranted, 0);
+  assert.ok(result.todo.some(task => task.error && task.field === "system.gearPickLosses.W"));
+  const weapon = item({ caliber: 5, pickCount: 1 });
+  const budget = computeAgent(
+    {
+      abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(key => [key, { base: 10 }])),
+      progression: [],
+      misc: {}
+    },
+    [weapon],
+    cfg
+  );
+  assert.ok(
+    budget.todo.some(
+      task => task.text.includes("Lucky pistol (Caliber V)") && task.field.endsWith("system.possessionSource")
+    )
+  );
+});

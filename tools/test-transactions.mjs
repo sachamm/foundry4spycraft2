@@ -14,7 +14,9 @@ import {
   abandonedBackgroundLock,
   BACKGROUND_LOCK_STALE_MS,
   recoverResourceTransaction,
-  periodResourceActors
+  periodResourceActors,
+  registerLockRecovery,
+  CLEAR_LOCK_QUERY
 } from "../module/services/transactions.mjs";
 const records = new Map(),
   warnings = [];
@@ -99,6 +101,37 @@ function reset() {
   delete game.actors;
   delete game.scenes;
 }
+test("network abandoned-lock cleanup requires the querying user's ownership", async () => {
+  reset();
+  const prior = { CONFIG: globalThis.CONFIG, fromUuid: globalThis.fromUuid, users: game.users };
+  try {
+    globalThis.CONFIG = { queries: {} };
+    game.users = { activeGM: game.user };
+    const actor = new NativeActor("cleanup-query");
+    actor.testUserPermission = user => user.id === "player";
+    globalThis.fromUuid = async uuid => (uuid === actor.uuid ? actor : null);
+    const item = lock("abandoned");
+    Object.assign(item.flags.spycraft2.resourceLock, {
+      background: true,
+      started: Date.now() - BACKGROUND_LOCK_STALE_MS - 1
+    });
+    records.get(actor.uuid).items.push(copy(item));
+    actor.updateSource(records.get(actor.uuid));
+    registerLockRecovery();
+    const handler = CONFIG.queries[CLEAR_LOCK_QUERY];
+    const payload = { actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID };
+    assert.equal(await handler(payload), false);
+    assert.equal(await handler(payload, { user: { id: "outsider" } }), false);
+    assert.equal(records.get(actor.uuid).items.length, 1);
+    assert.equal(await handler(payload, { user: { id: "player" } }), true);
+    assert.equal(records.get(actor.uuid).items.length, 0);
+  } finally {
+    globalThis.CONFIG = prior.CONFIG;
+    globalThis.fromUuid = prior.fromUuid;
+    game.users = prior.users;
+  }
+});
+
 test("two independent clients cannot both spend the same die; server-side embedded uniqueness admits one resource transaction", async () => {
   reset();
   const a = new NativeActor("a"),

@@ -195,7 +195,8 @@ test("rebuilt gear, vehicle and vehicle-upgrade packs hold every source row unde
       gear.security.length +
       gear.tradecraft.length +
       gear.housings.length +
-      Object.values(period.gear).flat().length,
+      Object.values(period.gear).flat().length +
+      310,
     vehicles: vehicles.vehicles.length + period.vehicles.length,
     "vehicle-upgrades":
       vehicles.upgrades.length +
@@ -218,12 +219,17 @@ test("rebuilt gear, vehicle and vehicle-upgrade packs hold every source row unde
       );
       assert.match(
         doc.system.source,
-        doc.flags?.spycraft2?.periodItem
-          ? /^House item, adapted from .+ \(Spycraft 2\.0 p\.\d+\)$/
-          : /^Spycraft 2\.0 p\.\d+$/,
+        doc.flags?.spycraft2?.commonItemId
+          ? /^Common Item — Spycraft 2\.0 p\.\d+$/
+          : doc.flags?.spycraft2?.periodItem
+            ? /^House item, adapted from .+ \(Spycraft 2\.0 p\.\d+\)$/
+            : /^Spycraft 2\.0 p\.\d+$/,
         doc.name
       );
-      assert.match(doc.system.sourceTable, /^Table 4\.\d+$/, doc.name);
+      if (doc.flags?.spycraft2?.commonItemId) {
+        assert.equal(doc.system.common, true, doc.name);
+        assert.equal(doc.system.caliber, 0, doc.name);
+      } else assert.match(doc.system.sourceTable, /^Table 4\.\d+$/, doc.name);
       assert.ok(doc.folder, doc.name);
     }
   }
@@ -238,7 +244,13 @@ test("rebuilt gear, vehicle and vehicle-upgrade packs hold every source row unde
     ["5d8 (AP 25)", "1–2/20", 20, 2000]
   );
   const gearDocs = await items("gear");
-  assert.deepEqual([...new Set(gearDocs.map(d => d.system.gearCategory))].sort(), ["E", "G", "R", "S", "T"]);
+  assert.deepEqual([...new Set(gearDocs.filter(d => !d.system.common).map(d => d.system.gearCategory))].sort(), [
+    "E",
+    "G",
+    "R",
+    "S",
+    "T"
+  ]);
   const bug = gearDocs.find(d => d.name === "Bug, audio (Caliber I)");
   assert.equal(bug.system.caliber, 1);
   assert.equal(bug.system.quantity, 4);

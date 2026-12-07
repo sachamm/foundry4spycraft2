@@ -1,3 +1,5 @@
+import { characterName } from "../rules/token-numbers.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { renderOpenSheet } from "./refresh.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
 import { getRestraintReleaseReview, getPendingRestraintMoves } from "../rules/restraints.mjs";
@@ -22,7 +24,7 @@ const snapshot = (actor, field) => {
 function flagPatch(actor, field, state) {
   if (!["sessionDiceReset", "startingDiceCreation"].includes(field))
     throw new Error(loc`Review the starting-dice record source.`);
-  if (!state.present) return { ["flags.spycraft2.-=" + field]: null };
+  if (!state.present) return { ...Object.fromEntries([deletionEntry("flags.spycraft2." + field)]) };
   const path = "flags.spycraft2." + field,
     patch = { [path]: clone(state.value) },
     current = actor.flags?.spycraft2?.[field];
@@ -33,7 +35,8 @@ function flagPatch(actor, field, state) {
     current &&
     typeof current === "object"
   )
-    for (const key of Object.keys(current)) if (!Object.hasOwn(state.value, key)) patch[path + ".-=" + key] = null;
+    for (const key of Object.keys(current))
+      if (!Object.hasOwn(state.value, key)) Object.assign(patch, Object.fromEntries([deletionEntry(path + "." + key)]));
   return patch;
 }
 const tracked = () => periodResourceActors();
@@ -61,11 +64,13 @@ export function sessionDicePlan(actors) {
       try {
         starting = nextSessionStartingDice(actor.system);
       } catch (error) {
-        throw new Error(loc`${actor.name}: review starting dice before starting a session. ${error.message}`);
+        throw new Error(loc`${characterName(actor)}: review starting dice before starting a session. ${error.message}`);
       }
       const before = actor.system.actionDice?.value;
       if (!Number.isSafeInteger(starting) || starting < 0 || !Number.isSafeInteger(before) || before < 0)
-        throw new Error(loc`${actor.name}: review the starting/current action-die count before starting a session.`);
+        throw new Error(
+          loc`${characterName(actor)}: review the starting/current action-die count before starting a session.`
+        );
       return {
         actor,
         before,
@@ -390,7 +395,7 @@ export async function reviewUsagePeriod(options = {}) {
               i +
               '" type="checkbox" ' +
               (entered ? "checked" : "") +
-              ` ${loc`/> This character has entered play with starting dice`}</label>`
+              ` ${"/> " + loc`This character has entered play with starting dice`}</label>`
             : "")
         );
       })

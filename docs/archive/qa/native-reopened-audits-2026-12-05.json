@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-05",
+  "foundry": "14.370",
+  "system": "0.9.0",
+  "environment": "Windows localhost, isolated disposable QA world",
+  "worldDuringProfile": {
+    "actors": 30,
+    "messages": 7,
+    "temporaryActorIncluded": true
+  },
+  "level10": {
+    "derive": {
+      "samples": 20,
+      "unit": "ms",
+      "minimum": 3.2,
+      "median": 3.4,
+      "maximum": 4.5
+    },
+    "sheetContext": {
+      "samples": 8,
+      "unit": "ms",
+      "minimum": 2.8,
+      "median": 3.5,
+      "maximum": 13.3
+    }
+  },
+  "chatSearch": {
+    "fixture": "10000 in-memory message-shaped records, core Collection.find, matching final row",
+    "samples": 100,
+    "unit": "ms",
+    "median": 0.1,
+    "maximum": 0.2
+  },
+  "actionDie": {
+    "milliseconds": 206.5,
+    "modifyDocumentOperations": 13,
+    "balanceBefore": 3,
+    "balanceAfter": 2
+  },
+  "zoomEquivalent": {
+    "viewport": {
+      "width": 800,
+      "height": 450
+    },
+    "physicalViewportAt200Percent": {
+      "width": 1600,
+      "height": 900
+    },
+    "console": {
+      "x": 264,
+      "y": 8,
+      "width": 480,
+      "height": 434
+    },
+    "withinViewport": true,
+    "headerOnTop": true,
+    "focusedInside": true
+  },
+  "setupNavigation": {
+    "skills": {
+      "tab": "skills",
+      "focused": "skillpts.athletics"
+    },
+    "feats": {
+      "tab": "abilities",
+      "searchFocused": true
+    },
+    "focusReturnedToSheet": true
+  },
+  "pageErrors": [],
+  "cleanup": "Disposable actors and QA messages deleted; original documents retained",
+  "scope": "Local timings and automated native UI checks; physical tablet and spoken/Braille acceptance are separate."
+}

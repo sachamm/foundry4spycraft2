@@ -33,7 +33,7 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
       total: basis.total,
       defense: basis.baseDefense,
       hits: basis.potentialHits,
-      cover: { grade: basis.grade, bonus: basis.grade * 2 },
+      cover: { grade: basis.grade, bonus: basis.coverBonus ?? basis.grade * 2 },
       ranged: check.attackContext?.ranged === true,
       fireAction: structuredClone(basis.fireAction),
       coverPending: { version: 1, id: pending.id, basis: structuredClone(basis) }

@@ -26,6 +26,14 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
   globalThis.Hooks = { on: (name, fn) => (hooks[name] ??= []).push(fn), once() {} };
   globalThis.foundry = { utils: { escapeHTML: String, randomID: () => "id" } };
   globalThis.ui = { notifications: { warn() {}, info() {} }, combat: null };
+  const notes = [],
+    creations = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      notes.push(data);
+      return data;
+    }
+  };
   const gm = { id: "gm", isGM: true };
   const settings = { fluidInitiative: false, startFlatFooted: true };
   globalThis.game = {
@@ -51,7 +59,8 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
     get statuses() {
       return new Set(this.effects.flatMap(e => [...e.statuses]));
     },
-    async createEmbeddedDocuments(_type, rows) {
+    async createEmbeddedDocuments(_type, rows, options) {
+      creations.push(options);
       const made = rows.map(row => ({
         ...row,
         id: `e${++n}`,
@@ -86,6 +95,8 @@ test("flat-footed ends as a combatant's turn begins, except in a surprise round 
   for (const fn of hooks.updateCombat) await fn(fight, { round: 1, turn: 0 }, { direction: 1 });
   assert.ok(!a.actor.statuses.has("flat-footed"), "A acts first and is no longer flat-footed");
   assert.ok(b.actor.statuses.has("flat-footed"), "B has not acted yet");
+  assert.equal(notes.filter(note => note.flags?.spycraft2?.combatStartNotice).length, 1);
+  assert.ok(creations.every(options => options.animate === false && options.spycraft2QuietStatus));
   fight.turn = 1;
   for (const fn of hooks.updateCombat) await fn(fight, { turn: 1 }, { direction: 1 });
   assert.ok(!b.actor.statuses.has("flat-footed"));
@@ -303,6 +314,14 @@ test("Begin combat names whoever has no Initiative and can roll for NPCs first",
   assert.match(asked.content, /Vector, Guard/);
   assert.equal(npc.initiative, 12);
   assert.deepEqual(whispers[0].whisper, ["u1"]);
+  assert.equal(asked.buttons[0].label, "Roll 1 NPC");
+  assert.equal(await confirmInitiativeBeforeStart(combat), false);
+  assert.equal(
+    asked.buttons.some(button => button.action === "roll"),
+    false,
+    "rolled NPCs are never offered another roll"
+  );
+  assert.equal(asked.buttons.find(button => button.default).action, "remind");
   pc.initiative = 15;
   assert.equal(await confirmInitiativeBeforeStart(combat), true, "nothing to ask once everyone has rolled");
 });
@@ -332,6 +351,48 @@ test("cover chosen at Resolve raises the Defense and a miss it alone caused hits
   });
   assert.match(note, /Defense 17 \(with One-half \(1\/2\) cover, \+4\)/);
   assert.match(note, /the cover takes the shot/);
+});
+
+test("the Initiative reminder rolls only its owned unrolled combatant and a repeated press cannot reroll it", async () => {
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  await import("../module/apps/gc/combat.mjs");
+  const before = globalThis.game;
+  const actor = { uuid: "Actor.reminder", isOwner: true, system: {} };
+  const entry = { id: "reminder-entry", actor, isOwner: true, initiative: null };
+  let rolls = 0;
+  const combat = {
+    uuid: "Combat.reminder",
+    combatants: [entry],
+    async rollInitiative(ids) {
+      assert.deepEqual(ids, [entry.id]);
+      rolls++;
+      entry.initiative = 18;
+    }
+  };
+  const check = {
+    actorUuid: actor.uuid,
+    checkKind: "note",
+    initiativeReminder: { combatUuid: combat.uuid, combatantId: entry.id }
+  };
+  const user = { id: "owner", isGM: false };
+  globalThis.game = { ...before, user, combats: [combat] };
+  const controls = () =>
+    rollPipeline.chatControls({ check, actor, message: { flags: { spycraft2: check } }, user, checkKind: "note" });
+  try {
+    const button = controls().find(button => button.label === "Roll Initiative");
+    assert.ok(button);
+    await Promise.all([button.run(), button.run()]);
+    assert.equal(rolls, 1);
+    assert.match(controls().find(button => /Initiative Count 18/.test(button.label)).disabled, /already rolled/);
+    entry.initiative = null;
+    entry.isOwner = false;
+    assert.equal(
+      controls().some(button => button.label === "Roll Initiative"),
+      false
+    );
+  } finally {
+    globalThis.game = before;
+  }
 });
 
 test("a sheet opens where this user last left one, fitted to the window", () => {

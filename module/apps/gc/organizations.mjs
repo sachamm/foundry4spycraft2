@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Organizations (pp.389–395): the GC records the Agency and its rivals; the console lists them and posts a summary. */
 import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
@@ -12,7 +13,7 @@ import {
   reviewOrganization
 } from "../../rules/gc/organization.mjs";
 import { getOrganizations, requireGC, saveOrganization } from "./state.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
 const checkbox = (name, label, checked, tooltip = "") =>
@@ -31,9 +32,9 @@ export function organizationRows() {
         total: review.total,
         pool: review.pool?.summary ?? "",
         status: review.problems.length
-          ? loc`${review.problems.length} problem(s)`
+          ? loc`${review.problems.length} ${countNoun(review.problems.length, loc`problem`, loc`problems`)}`
           : review.unspent.length
-            ? loc`${review.unspent.length} choice(s) left`
+            ? loc`${review.unspent.length} ${countNoun(review.unspent.length, loc`choice`, loc`choices`)} left`
             : loc`complete`,
         bad: review.problems.length > 0,
         // NPCs the GC linked by dropping them on the row: its known people, one click from their sheets.
@@ -94,7 +95,7 @@ function formContent(org) {
         `<label>${esc(facet.name)} <select name="image-${facet.id}">${levels
           .map(
             row =>
-              `<option value="${row.id}"${(org.image?.[facet.id] ?? ORG.image.default) === row.id ? " selected" : ""}>${esc(loc`${row.name} (${row.cost} point(s))`)}</option>`
+              `<option value="${row.id}"${(org.image?.[facet.id] ?? ORG.image.default) === row.id ? " selected" : ""}>${esc(loc`${row.name} (${row.cost} ${countNoun(row.cost, loc`point`, loc`points`)})`)}</option>`
           )
           .join("")}</select></label>`
     )
@@ -152,11 +153,11 @@ export async function linkOrganizationNpc(id, actor) {
   if (actor?.type !== "npc") return refuse(loc`Only an NPC can be linked to an organization.`);
   const npcs = org.npcs ?? [];
   if (npcs.some(entry => entry.uuid === actor.uuid)) {
-    ui.notifications.info(loc`${actor.name} is already linked to ${org.name}.`);
+    ui.notifications.info(loc`${characterName(actor)} is already linked to ${org.name}.`);
     return null;
   }
   await saveOrganization(id, { ...org, npcs: [...npcs, { uuid: actor.uuid, name: actor.name }] });
-  ui.notifications.info(loc`${actor.name} is linked to ${org.name}.`);
+  ui.notifications.info(loc`${characterName(actor)} is linked to ${org.name}.`);
   return actor.uuid;
 }
 
@@ -195,7 +196,9 @@ export async function organizationCard(id) {
       ? loc`${who}: cover identity +${b.coverIdentity}, legal immunity +${b.legalImmunity}`
       : "";
   const extras = [
-    goalDice ? loc`Once per session the leaders may give one member ${goalDice} action dice for its goals.` : "",
+    goalDice
+      ? loc`Once per session the leaders may give one member ${goalDice} ${countNoun(goalDice, loc`action die`, loc`action dice`)} for its goals.`
+      : "",
     cover(loc`Leaders`, benefits.leaders),
     cover(loc`Members`, benefits.members),
     review.pool ? loc`Total ${review.total}: ${review.pool.summary} (Table 6.22).` : loc`Total ${review.total}.`

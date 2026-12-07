@@ -1,4 +1,5 @@
 import { requestSkillCheck } from "./request-check.mjs";
+import { startDirectedCheck } from "../directed-checks.mjs";
 import { readSetting } from "../../settings.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
@@ -28,6 +29,8 @@ import { teamTriumph } from "./mission-defaults.mjs";
 import * as mission from "./mission.mjs";
 import * as spend from "./spend.mjs";
 import * as combat from "./combat.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
+import { clearWeaponError } from "../ammunition-use.mjs";
 import * as conflicts from "./conflicts.mjs";
 import * as organizations from "./organizations.mjs";
 import * as tables from "./tables.mjs";
@@ -37,6 +40,9 @@ import {
   VIEWS,
   VIEW_SECTIONS,
   applyConsoleButtonTips,
+  pinConsoleTurnBar,
+  explainUnavailableControls,
+  consoleWindowPosition,
   consoleView,
   consoleSections,
   effectLabel,
@@ -58,9 +64,13 @@ import {
   openGameClock,
   setClockDateDialog
 } from "../game-clock.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
+import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+
+let lastCardFeedback = null;
+const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { AbstractSidebarTab } = foundry.applications.sidebar;
@@ -131,7 +141,7 @@ const stepLabel = (kind, name) =>
  */
 function actingCombatant(target) {
   const wanted = target?.dataset?.combatant,
-    now = game.combat?.started ? game.combat.combatant : null;
+    now = combat.actingCombatantFor(game.combat);
   if (!now) {
     ui.notifications.warn(loc`No combatant is acting now; nothing was done.`);
     return false;
@@ -179,7 +189,12 @@ export function hotbarTool(button) {
   );
   // A button that reads a field beside it (the quick Add) has nothing to read from the hotbar.
   if (button?.closest?.(".gc-quick-add")) return false;
-  return !!button?.dataset?.action && data.every(key => /^sc2|^search/.test(key)) && !button.disabled;
+  return (
+    !!button?.dataset?.action &&
+    data.every(key => /^sc2|^search/.test(key)) &&
+    !button.disabled &&
+    button.getAttribute?.("aria-disabled") !== "true"
+  );
 }
 
 /**
@@ -267,11 +282,12 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       addAntagonist: guard(() => mission.addAntagonist()),
       addNpcToScene: guard(() => addNpcToScene()),
       requestCheck: guard(() => requestSkillCheck()),
+      directedCheck: guard(() => startDirectedCheck()),
       // The turn controls also live here, so running NPC turns does not mean flipping to the Combat tab.
       previousTurn: guard(() => combat.stepBackTurn(game.combat)),
       nextTurn: guard(() => {
         if (!game.combat?.started) return game.combat?.startCombat();
-        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn() : null;
+        return turn.nextTurnAllowed(game.combat) ? game.combat.nextTurn({ spycraft2Checked: true }) : null;
       }),
       consoleWindow: guard(() => openGCConsole({ window: true })),
       addComplication: guard(() => mission.addComplication()),
@@ -297,7 +313,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         if (!(await mission.beginSession())) return;
         const dice = gcDiceStatus();
         ui.notifications.info(
-          loc`Session begun: the GC has ${dice.value} action dice, and every agent's action dice and session abilities are reset.`
+          loc`Session begun: the GC has ${dice.value} ${countNoun(dice.value, loc`action die`, loc`action dice`)}, and every agent's action dice and session abilities are reset.`
         );
       }),
       nextScene: guard(async () => {
@@ -359,7 +375,6 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         );
         // The readied character acts now: the map, the Console and (for the GC's own characters) the sheet turn to it.
         if (result) {
-          await turn.openCombatant(game.combat, readied.id, { sheet: !readied.actor?.hasPlayerOwner });
           if (this) this._focusRow = readied.id;
         }
         return result;
@@ -371,6 +386,32 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       actingAttack: guard((event, target) => {
         const acting = actingCombatant(target);
         return acting && turn.attackWith(acting.actor, target.dataset.id, event, acting);
+      }),
+      // A weapon's jam or drop is cleared from the console: the recovery's action is spent from the turn first.
+      actingClearError: guard(async (event, target) => {
+        const acting = actingCombatant(target);
+        const item = acting?.actor?.items?.get?.(target.dataset.id);
+        const state = weaponErrorState(item?.system);
+        if (!item || !state?.recovery) return null;
+        // Checked before anything is spent, so a recovery the turn cannot pay for leaves the turn and weapon as they were.
+        const out = turn.recoveryUnaffordable(
+          state.cost,
+          combat.triggeredReadied(acting) ? 1 : combat.halfActionsLeft(acting),
+          state.recovery
+        );
+        if (out) return refuse(out);
+        if (!state.cost) return clearWeaponError(item);
+        // The action and the weapon change are one step, undone together.
+        return withUndo([acting.actor, item], loc`${state.recovery}: ${item.name}`, async () => {
+          // Another client may have changed the weapon while the action was spent: a different state is not cleared.
+          if (weaponErrorState(item.system)?.label !== state.label)
+            return refuse(loc`The weapon's state changed. Review its row and try again.`);
+          if (!(await combat.spendTurnAction(acting, state.cost))) return null;
+          if (weaponErrorState(item.system)?.label !== state.label)
+            return refuse(loc`The weapon's state changed. Review its row and try again.`);
+          await item.update({ "system.errorState": "", "system.errorStateByRoll": "" });
+          return state;
+        });
       }),
       actingSpend: guard(async (event, target) => {
         const acting = actingCombatant(target);
@@ -486,6 +527,8 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
   _onRender(context, options) {
     super._onRender(context, options);
     applyConsoleButtonTips(this.element);
+    pinConsoleTurnBar(this.element);
+    explainUnavailableControls(this.element);
     // A tooltip left up from before the redraw would sit over whatever is drawn in its place.
     globalThis.game?.tooltip?.deactivate?.();
     // A tool that needs nothing but its own press can be dragged to the hotbar, where it becomes a macro.
@@ -678,6 +721,8 @@ function withWeaponKeys(acting) {
   acting.weapons = acting.weapons.map((weapon, index) => {
     const key = acting.npc && index < 2 ? shortcutLabel(`actingWeapon${index + 1}`) : "",
       hint = game.i18n.localize("SPYCRAFT.Console.AttackHint");
+    // A jammed or dropped weapon keeps its own reason: the attack does not open until it is recovered.
+    if (weapon.errorLabel) return { ...weapon, key };
     return { ...weapon, key, tip: key ? `${hint} (${key})` : hint };
   });
   return acting;
@@ -888,6 +933,7 @@ export function consoleContext() {
       begun: !!dice.current,
       at: sessionAt
     },
+    cardFeedback: lastCardFeedback?.turn === feedbackTurn(combatNow) ? lastCardFeedback.text : "",
     // Each tooltip says what the button changes, then its key, so the shortcuts are learnt where they are used.
     tips: {
       nextTurn: withKey(loc`Ends this turn and moves to the next combatant`, "nextTurn"),
@@ -1055,7 +1101,7 @@ export function consoleContext() {
       expected: starting,
       formula:
         dice.current && Number.isSafeInteger(dice.playersPresent)
-          ? loc`${dice.playersPresent} players present + 2 × Caliber ${ROMAN[(Number(dice.caliber) || m.caliber) - 1] ?? m.caliber}`
+          ? loc`${dice.playersPresent} player characters present + 2 × Caliber ${ROMAN[(Number(dice.caliber) || m.caliber) - 1] ?? m.caliber}`
           : loc`${team.length} agents on the team + 2 × Caliber ${ROMAN[m.caliber - 1] ?? m.caliber}`,
       // Set up for another Caliber and untouched since: one line and the button that brings it in step.
       stale:
@@ -1210,8 +1256,22 @@ export function registerGCConsoleTab() {
     return speaker.token ? acting.tokenId === speaker.token : !!speaker.actor && acting.actorId === speaker.actor;
   };
   for (const hook of ["createChatMessage", "updateChatMessage", "deleteChatMessage"])
-    Hooks.on(hook, message => {
-      if (game.user?.isGM && game.combat?.started && aboutFight(message)) refreshSoon();
+    Hooks.on(hook, (message, changed) => {
+      if (!game.user?.isGM || !game.combat?.started || !aboutFight(message)) return;
+      if (
+        hook === "updateChatMessage" &&
+        [...Object.keys(changed ?? {}), ...Object.keys(changed?.flags?.spycraft2 ?? {})].some(key =>
+          key.includes("damageApplied")
+        )
+      ) {
+        const entry = appliedDamageEntries(message.flags?.spycraft2).at(-1);
+        if (entry)
+          lastCardFeedback = {
+            turn: feedbackTurn(game.combat),
+            text: loc`Applied ${entry.damage} damage to ${entry.name}.`
+          };
+      }
+      refreshSoon();
     });
   // The GC's own targets decide whom Apply damage names, so a change of target redraws during a fight.
   Hooks.on("targetToken", user => {
@@ -1248,6 +1308,13 @@ export function registerGCConsoleTab() {
   Sidebar.TABS = Object.fromEntries(tabs);
 }
 
+/** Opening the Console from another surface moves the keyboard into its tool search. */
+function focusOpenedConsole(app) {
+  const root = app?.element;
+  if (root?.contains?.(root.ownerDocument?.activeElement)) return;
+  root?.querySelector?.(".sc2-tool-search input")?.focus?.({ preventScroll: true });
+}
+
 /**
  * Open the console. By default it opens in its own window, so the chat log, where the cards are resolved, stays in
  * the sidebar beside it; the "GC Console in its own window" setting turns that off. The sidebar tab still works.
@@ -1261,14 +1328,23 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     const popout = (await instance.renderPopout()) ?? instance.popout;
     // A fresh window goes where this GC last left it.
     const kept = readSetting("gcConsolePosition", {});
-    if (opened && Number.isFinite(kept?.left) && Number.isFinite(kept?.top))
-      popout?.setPosition?.({ left: kept.left, top: kept.top, width: kept.width, height: kept.height });
+    const view = popout?.element?.ownerDocument?.defaultView ?? globalThis.window;
+    if (opened && view)
+      popout?.setPosition?.(
+        consoleWindowPosition(
+          { width: view.innerWidth, height: view.innerHeight },
+          kept,
+          view.document.querySelector("#sidebar")?.getBoundingClientRect?.().left
+        )
+      );
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();
+    focusOpenedConsole(popout ?? instance);
     return popout ?? instance;
   }
   await instance.render({ force: true });
   instance.activate();
+  focusOpenedConsole(instance);
   return instance;
 }

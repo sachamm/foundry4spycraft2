@@ -12,6 +12,22 @@ import {
 import { COMBAT_STANCES } from "../module/rules/combat-stance.mjs";
 import { systemDialog } from "../module/apps/dialog-theme.mjs";
 
+test("an ongoing Intense Stance keeps its status group after qualification is lost, then disappears on expiry", () => {
+  for (const state of [
+    { holding: true, bonus: 0 },
+    { holding: false, bonus: 2 },
+    { holding: false, bonus: 0, suspended: true }
+  ]) {
+    const tools = combatToolVisibility({ activeFeatNames: [], intenseStanceState: state });
+    assert.equal(tools.styles, true);
+    assert.equal(tools.intense, false);
+  }
+  assert.equal(
+    combatToolVisibility({ intenseStance: { version: 1 }, intenseStanceState: { holding: false, bonus: 0 } }).styles,
+    false
+  );
+});
+
 test("the dialog skin preserves caller options, callbacks, cancellation and rejected operations", async () => {
   const previous = globalThis.foundry,
     render = () => {},
@@ -174,7 +190,7 @@ test("the rail's stamps, flat-footed Defense and Defense boost state follow the 
     ["Flat-footed", "Dazed", "Shaken II"]
   );
   assert.match(stamps[0].tip, /Defense/);
-  assert.equal(stamps[1].tip, "");
+  assert.match(stamps[1].tip, /duration and effects/);
   assert.match(stamps[2].tip, /action dice/);
   // Positive Dexterity and dodge bonuses are lost; a penalty stays; Uncanny Dodge keeps what it protects.
   const defense = { total: 18, dexterity: 3, dodgeBonuses: 2, dodgeLost: 0 };
@@ -243,8 +259,8 @@ test("a creation step says over budget only for overspending, and names other pr
   assert.equal(step.fixLabel, "1 to fix");
   assert.equal(step.tip, "Contact 1: enter a name with 1–200 characters.");
   assert.equal(ready, false);
-  // Steps with nothing waiting read as done; the automatic step is never claimed as done.
+  // Derived values are automatic and complete once the earlier class step is available.
   assert.ok(steps.filter(s => s.key !== "interests" && !s.automatic).every(s => s.done));
-  assert.equal(steps.find(s => s.automatic).done, false);
+  assert.equal(steps.find(s => s.automatic).done, true);
   assert.equal(buildCreationTrack([]).ready, true);
 });

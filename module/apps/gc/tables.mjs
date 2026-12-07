@@ -13,7 +13,7 @@ import {
   npcKnowledge
 } from "../../rules/gc/npc-knowledge.mjs";
 import { RATINGS, RATING_LABELS } from "../../rules/gc/organization.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 
 const T = GC_DATA.tables;
@@ -54,7 +54,7 @@ export function deviceCard(device) {
     [loc`Repeats`, device.repeats ? loc`attacks each round until disabled` : null],
     ["XP", device.xp ?? device.xpPrinted]
   ].filter(([, value]) => value !== null && value !== undefined && value !== "");
-  return `<b>${esc(device.name)}</b> ${loc`— ${esc(device.kind)}, Power Rating ${device.powerRating} (p.${device.page})`}<br>${rows.map(([label, value]) => `${esc(label)}: ${esc(value)}`).join("<br>")}<br><i>${esc(device.summary)}</i>`;
+  return `<b>${esc(device.name)}</b> ${"— " + loc`${esc(device.kind)}, Power Rating ${device.powerRating} (p.${device.page})`}<br>${rows.map(([label, value]) => `${esc(label)}: ${esc(value)}`).join("<br>")}<br><i>${esc(device.summary)}</i>`;
 }
 
 /** Show a security device's numbers at a Power Rating and optionally roll its Awareness check or attack. */
@@ -179,7 +179,7 @@ export async function eventReferenceDialog() {
   if (!input) return null;
   const event = T.events.find(entry => entry.id === input.id);
   return say(
-    `<b>${esc(event.name)}</b> ${loc`(p.${event.page}) — ${event.costMin}–${event.costMax} GC action dice, 1 less with a trigger.`}<br>${esc(event.summary)}${event.triggers?.length ? `<br><b>${loc`Triggers:`}</b> ${event.triggers.map(esc).join("; ")}` : ""}${event.perDie?.length ? `<br><b>${loc`Each die buys:`}</b> ${event.perDie.map(esc).join("; ")}` : ""}${event.intensities?.length ? `<br>${event.intensities.map(step => `${step.cost}: ${esc(step.summary)}`).join("<br>")}` : ""}`
+    `<b>${esc(event.name)}</b> ${loc`(p.${event.page}) — ${event.costMin}–${event.costMax} ${countNoun(event.costMax, loc`GC action die`, loc`GC action dice`)}, 1 less with a trigger.`}<br>${esc(event.summary)}${event.triggers?.length ? `<br><b>${loc`Triggers:`}</b> ${event.triggers.map(esc).join("; ")}` : ""}${event.perDie?.length ? `<br><b>${loc`Each die buys:`}</b> ${event.perDie.map(esc).join("; ")}` : ""}${event.intensities?.length ? `<br>${event.intensities.map(step => `${step.cost}: ${esc(step.summary)}`).join("<br>")}` : ""}`
   );
 }
 
@@ -255,7 +255,7 @@ export async function npcKnowledgeDialog() {
     result.flawed ? loc`Grades I–III may be mistaken or a red herring, as the GC decides.` : "",
     cost === null
       ? loc`A mastermind always knows something of value.`
-      : loc`Instead, the GC may spend ${cost} GC action dice to rule that ${actor?.name ?? loc`the NPC`} knows nothing.`
+      : loc`Instead, the GC may spend ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)} to rule that ${actor?.name ?? loc`the NPC`} knows nothing.`
   ].filter(Boolean);
   const body = result.grade
     ? `<ul>${knowledgeLines(result, organization, chosen)

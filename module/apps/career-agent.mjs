@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   careerAgentRewardSource,
   careerAgentRewardPlan,
@@ -101,7 +102,10 @@ export async function useCareerAgentReward(actor, options = {}) {
       if (posted) return posted;
       if (!same(current(), record) || actor.system[field] !== after) return holdReview(actor, transaction, error);
       try {
-        await actor.update({ ["system." + field]: before, ["system.careerAgentRewards.-=" + key]: null });
+        await actor.update({
+          ["system." + field]: before,
+          ...Object.fromEntries([deletionEntry("system.careerAgentRewards." + key)])
+        });
       } catch (rollback) {
         if (actor.system[field] !== before || current() !== null)
           return holdReview(
@@ -165,7 +169,7 @@ export async function reviewCareerAgentReward(actor, options = {}) {
               reviewedAt: game.time?.worldTime ?? 0
             }
           }
-        : { ["system.careerAgentRewards.-=" + plan.key]: null })
+        : { ...Object.fromEntries([deletionEntry("system.careerAgentRewards." + plan.key)]) })
     };
     const committed = () =>
       actor.system.reputation === plan.reputation &&

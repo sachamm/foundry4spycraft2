@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Flawless Identity on the Main tab: recording identities and slipping in and out of them (p.209). */
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
@@ -45,7 +46,7 @@ export async function enterIdentity(actor, id) {
     return ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       content: esc(
-        loc`${actor.name} spends a minute and an action die getting into character as ${plan.identity.name} (Flawless Identity, p.209).`
+        loc`${characterName(actor)} spends a minute and an action die getting into character as ${plan.identity.name} (Flawless Identity, p.209).`
       )
     });
   });
@@ -57,7 +58,7 @@ export async function leaveIdentity(actor) {
   await actor.update({ "system.activeIdentity": "" });
   return ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
-    content: esc(loc`${actor.name} drops the act and is themself again.`)
+    content: esc(loc`${characterName(actor)} drops the act and is themself again.`)
   });
 }
 

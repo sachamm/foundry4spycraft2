@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Character (agent) ownership defaults.
  *
@@ -176,7 +177,7 @@ export function announceNewOwnership(actor, changed, _options, userId) {
   if (!user || user.isGM || actor?.type !== "agent" || userId === user.id) return false;
   const level = changed?.ownership?.[user.id];
   if (level === undefined || level < OWNERSHIP.OWNER) return false;
-  ui.notifications?.info(loc`The GC made you the owner of ${actor.name}. You can now edit the sheet.`);
+  ui.notifications?.info(loc`The GC made you the owner of ${characterName(actor)}. You can now edit the sheet.`);
   return true;
 }
 

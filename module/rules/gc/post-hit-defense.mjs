@@ -33,7 +33,9 @@ function validateReview(review) {
       (!Number.isSafeInteger(review.original.cover.grade) ||
         review.original.cover.grade < 1 ||
         review.original.cover.grade > 3 ||
-        review.original.cover.bonus !== review.original.cover.grade * 2 ||
+        !Number.isSafeInteger(review.original.cover.bonus) ||
+        review.original.cover.bonus < 0 ||
+        review.original.cover.bonus > review.original.cover.grade * 2 ||
         review.original.defense < review.original.cover.bonus))
   )
     throw Error(loc`Review the saved NPC post-hit Defense decision.`);
@@ -203,7 +205,9 @@ export function npcDefenseRerollOutcome(proof, check) {
       (!Number.isSafeInteger(saved.cover.grade) ||
         saved.cover.grade < 1 ||
         saved.cover.grade > 3 ||
-        saved.cover.bonus !== saved.cover.grade * 2 ||
+        !Number.isSafeInteger(saved.cover.bonus) ||
+        saved.cover.bonus < 0 ||
+        saved.cover.bonus > saved.cover.grade * 2 ||
         saved.defense < saved.cover.bonus))
   )
     throw Error(loc`Review the original target, Defense and paid dice before resolving this replacement attack.`);

@@ -66,7 +66,7 @@ const source = () => ({
   wounds: { value: 12 },
   actionDice: { value: 3 },
   proficiencies: { unarmed: { proficient: true, forte: false } },
-  focuses: { science: ["Physics"] },
+  focuses: { science: ["Engineering"] },
   skillFortes: [],
   interests: "Chess, Film",
   contacts: [{ name: "Ally", rank: 1 }],
@@ -85,6 +85,20 @@ const apply = (s, record = null, patch = {}) =>
     at: 1,
     ...patch
   });
+
+test("a changed Drained effect decision during a roll keeps the dice for GC review", () => {
+  for (const field of ["effectSuspensions", "timedBenefitSuspensions"]) {
+    const actor = {
+      type: "agent",
+      system: { drainedState: { levels: 1 } },
+      flags: { spycraft2: { drained: { [field]: [] } } }
+    };
+    const context = { actor, phase: "before" };
+    validateDrainedRoll(context);
+    actor.flags.spycraft2.drained[field].push({ id: "new", untilLosses: 1 });
+    assert.throws(() => validateDrainedRoll({ ...context, phase: "after" }), /Keep the dice/);
+  }
+});
 
 test("Drained projects the reduced career's numbers without deleting advancement or choices", () => {
   const s = source(),
@@ -146,7 +160,7 @@ test("GC retained choices cannot invent proficiencies, later feats or Wealth, an
   });
   computeAgent(s, items, cfg, { drained: record });
   assert.equal(s.proficiencyTotals.unarmed.proficient, true);
-  assert.ok(s.focusTotals.science.includes("Physics"));
+  assert.ok(s.focusTotals.science.includes("Engineering"));
   assert.equal(s.interests, "Chess, Film");
 });
 
@@ -218,6 +232,56 @@ test("mission-end recovery preserves one original attempt, restores only one lev
   const next = beginDrainedRecovery(s, items, reviewed, { mission: "m2", attempt: "second", confirmed: true, at: 20 });
   assert.equal(next.recoveries.m2.dc, 20);
   assert.equal(s.progression.length, 4);
+});
+
+test("a new Drained application after full recovery cannot revive views from an earlier owned build", () => {
+  const s = source();
+  const prior = { ...apply(s, null, { levels: 2 }), levels: 0 };
+  s.focuses.science.unshift("New focus");
+  const next = apply(s, prior, { id: "new-event" });
+  assert.deepEqual(Object.keys(next.builds), ["l3"]);
+  assert.equal(next.builds.l2, undefined);
+  assert.equal(next.applications.event.applied, 2);
+  assert.equal(next.applications["new-event"].applied, 1);
+});
+
+test("reviewing changed owned choices invalidates other retained-level views before partial recovery", () => {
+  const s = source();
+  const first = apply(s, null, { retained: ["focus:science:0"] });
+  const second = apply(s, first, { id: "second", retained: [] });
+  assert.deepEqual(Object.keys(second.builds).sort(), ["l2", "l3"]);
+  s.focuses.science.unshift("New focus");
+  const reviewed = reviewDrainedPlan(s, items, second, {
+    confirmed: true,
+    retained: [],
+    wealth: { lifestyle: 0, possessions: 0, spendingCash: 0 },
+    reviewer: "gc",
+    note: "Changed choices reviewed at the current retained level",
+    at: 2
+  });
+  assert.deepEqual(Object.keys(reviewed.builds), ["l2"]);
+  const staged = beginDrainedRecovery(s, items, reviewed, { mission: "m", attempt: "r", confirmed: true, at: 3 });
+  const message = {
+    flags: {
+      spycraft2: {
+        checkKind: "skill",
+        skillKey: "resolve",
+        ability: "wis",
+        checkId: "drained-recovery",
+        checkMethod: "roll",
+        resolved: true,
+        successConfirmed: true,
+        effectiveTotal: 30,
+        rawTotal: 30,
+        naturalDie: 20,
+        drainedRecovery: { mission: "m", attempt: "r", levels: 2, dc: 25, mode: "Active" }
+      }
+    }
+  };
+  const recovered = settleDrainedRecovery(s, items, staged, "m", message, 4);
+  assert.equal(recovered.levels, 1);
+  assert.equal(drainedState(s, items, recovered).needsReview, true);
+  assert.equal(recovered.builds.l3, undefined, "the old index must not retain the newly inserted focus");
 });
 
 test("recovery requires the finished original Wisdom/Resolve result; a failure consumes this mission's opportunity", () => {

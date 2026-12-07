@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
@@ -41,16 +42,17 @@ import {
   hazardResolution,
   reviewHazardResolution
 } from "./hazard-resolution-records.mjs";
-import { setCondition, woundConditions } from "./wound-conditions.mjs";
+import { setCondition, woundConditions, conditionDuration } from "./wound-conditions.mjs";
 import { lethalHitPlan, lethalHitLines } from "../rules/damage-application.mjs";
 import { currentInjuryEffects } from "../rules/gc/campaign.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { damageResistancePlan, damageResistanceSource } from "../rules/resistances.mjs";
 import { fireExposurePlan, legacyFireSourcePlan, readFireSource } from "../rules/fire-sources.mjs";
 import { rollFireSourceSave, markFireSourceScarring } from "./fire-sources.mjs";
 import { acidInjuryDue } from "../rules/acid-sources.mjs";
 import { withUndo } from "./undo.mjs";
+import { contagiousDisease, transmissionRecords } from "../rules/contagion-transmission.mjs";
 
 const now = () => game.time?.worldTime ?? 0;
 const owned = actor => actor?.isOwner === true;
@@ -76,12 +78,12 @@ export const post = (actor, lines, rolls = []) =>
 export function timeUntil(seconds) {
   if (seconds <= 0) return loc`now`;
   const units = [
-    [31536000, n => loc`${n} year(s)`],
-    [604800, n => loc`${n} week(s)`],
-    [86400, n => loc`${n} day(s)`],
-    [3600, n => loc`${n} hour(s)`],
-    [60, n => loc`${n} minute(s)`],
-    [6, n => loc`${n} round(s)`]
+    [31536000, n => loc`${n} ${countNoun(n, loc`year`, loc`years`)}`],
+    [604800, n => loc`${n} ${countNoun(n, loc`week`, loc`weeks`)}`],
+    [86400, n => loc`${n} ${countNoun(n, loc`day`, loc`days`)}`],
+    [3600, n => loc`${n} ${countNoun(n, loc`hour`, loc`hours`)}`],
+    [60, n => loc`${n} ${countNoun(n, loc`minute`, loc`minutes`)}`],
+    [6, n => loc`${n} ${countNoun(n, loc`round`, loc`rounds`)}`]
   ];
   for (const [size, label] of units) if (seconds >= size) return label(Math.ceil(seconds / size));
   return loc`1 round`;
@@ -90,8 +92,17 @@ export function timeUntil(seconds) {
 /** What a sheet shows for a character's hazards. */
 export function hazardsView(actor) {
   const state = hazardState(actor.system),
-    time = now();
+    time = now(),
+    pendingTransmissions =
+      owned(actor) && game.user?.isGM
+        ? Object.values(transmissionRecords(actor.uuid, game.messages)).filter(event => event.state !== "completed")
+        : [];
   return {
+    interruptedTransmissions: pendingTransmissions.map(event => ({
+      id: event.id,
+      label: event.contagion.name,
+      targetName: event.targetName
+    })),
     interrupted:
       owned(actor) && game.user?.isGM
         ? Object.entries(actor.flags?.spycraft2?.hazardResolutions ?? {})
@@ -106,6 +117,11 @@ export function hazardsView(actor) {
       const plan = contagionSavePlan(entry);
       return {
         id: entry.id,
+        canTransmit:
+          owned(actor) &&
+          game.user?.isGM &&
+          contagiousDisease(entry) &&
+          !pendingTransmissions.some(event => event.contagionId === entry.id),
         label: entry.label,
         doses: entry.doses,
         phase: entry.phase === "primary" ? loc`primary phase` : loc`secondary phase`,
@@ -166,7 +182,8 @@ export function hazardsView(actor) {
       !!state.fire ||
       !!state.acid ||
       !!state.exposure ||
-      Object.keys(state.fireSources ?? {}).length > 0
+      Object.keys(state.fireSources ?? {}).length > 0 ||
+      pendingTransmissions.length > 0
   };
 }
 
@@ -406,13 +423,13 @@ export async function exposeToContagion(actor, options = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  return withUndo([actor], loc`Contagion: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Contagion: ${characterName(actor)}`, async () => {
     await writeHazards(actor, plan.hazards);
     await post(
       actor,
       [
         plan.added
-          ? loc`Exposed to ${esc(plan.entry.label)}: Fortitude save DC ${plan.entry.primary.saveDC} in ${rolled.total} ${onset.unit}(s).`
+          ? loc`Exposed to ${esc(plan.entry.label)}: Fortitude save DC ${plan.entry.primary.saveDC} in ${rolled.total} ${countNoun(rolled.total, onset.unit, onset.unit + "s")}.`
           : loc`Another dose of ${esc(plan.entry.label)}: ${plan.entry.doses} doses, saves at ${dosePenalty(plan.entry.doses)}.`
       ],
       plan.added ? [rolled.roll] : []
@@ -451,7 +468,7 @@ export async function cureHazard(actor, id) {
   const state = hazardState(actor.system),
     entry = state.contagions[id];
   if (!entry) return null;
-  return withUndo([actor], loc`Contagion ended: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Contagion ended: ${characterName(actor)}`, async () => {
     await writeHazards(actor, cureContagion(state, id));
     await post(actor, [loc`${esc(entry.label)} ended (antidote or GC ruling).`]);
     return true;
@@ -501,14 +518,14 @@ async function resolveContagionSave(actor, message, save, succeeded) {
       const status = CONFIG.statusEffects?.find(s => s.id === effect.condition);
       if (status && actor.toggleStatusEffect) await actor.toggleStatusEffect(effect.condition, { active: true });
       lines.push(
-        loc`${esc(effect.condition)} for ${amount.total} ${effect.unit}(s); the GC ends it when the time is up.`
+        loc`${esc(effect.condition)} for ${amount.total} ${countNoun(amount.total, effect.unit, effect.unit + "s")}; the GC ends it when the time is up.`
       );
     }
   }
   // Attribute points lost to a contagion are matched by stress damage (p.335).
   lines.push(await sufferStress(actor, attributePoints, source));
   lines.push(
-    loc`Next Fortitude save: DC ${outcome.entry.secondary.saveDC} in ${rolled.total} ${onset.unit}(s) (${esc(outcome.entry.secondary.effect)} on a failure).`
+    loc`Next Fortitude save: DC ${outcome.entry.secondary.saveDC} in ${rolled.total} ${countNoun(rolled.total, onset.unit, onset.unit + "s")} (${esc(outcome.entry.secondary.effect)} on a failure).`
   );
   await post(actor, lines, rolls);
   return outcome;
@@ -685,7 +702,7 @@ export async function fightFire(actor, method) {
     next = reduceFire(state, rolled.total);
     line = loc`The fire is fought (${reduction.formula}): −${rolled.total}.`;
   }
-  return withUndo([actor], loc`Fire fought: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Fire fought: ${characterName(actor)}`, async () => {
     await writeHazards(actor, next);
     await post(
       actor,
@@ -726,7 +743,7 @@ export async function extinguish(actor) {
   if (!owned(actor)) return null;
   const state = hazardState(actor.system);
   if (!state.fire) return null;
-  return withUndo([actor], loc`Fire put out: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Fire put out: ${characterName(actor)}`, async () => {
     await writeHazards(actor, { ...state, fire: null });
     await post(actor, [loc`The fire is out.`]);
     return true;
@@ -771,48 +788,67 @@ export async function resolveHazardSave(actor, message) {
   save = check.hazardSave;
   succeeded = check.successConfirmed;
   // Undo restores effects while the original outcome stays consumed; retry never rolls secondary dice anew.
-  return withUndo([actor], loc`${save.label || loc`Save result`}: ${actor.name}`, async () => {
-    if (hazardSaveResolvers.has(save.kind))
-      await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);
-    else if (save.kind === "contagion") await resolveContagionSave(actor, message, save, succeeded);
-    else if (save.kind === "fire") {
-      if (succeeded) await post(actor, [loc`The save succeeds: the character does not catch fire.`]);
-      else {
-        if (save.fireSourceId) readFireSource(hazardState(actor.system), save.fireSourceId);
-        await writeHazards(
-          actor,
-          ignitePlan(hazardState(actor.system), {
-            damage: save.damage,
-            ap: save.ap,
-            worldTime: now(),
-            sourceId: save.fireSourceId
-          })
-        );
+  return withUndo(
+    [actor],
+    loc`${save.label || loc`Save result`}: ${characterName(actor)}`,
+    async () => {
+      if (hazardSaveResolvers.has(save.kind))
+        await hazardSaveResolvers.get(save.kind)(actor, message, save, succeeded, check);
+      else if (save.kind === "contagion") await resolveContagionSave(actor, message, save, succeeded);
+      else if (save.kind === "fire") {
+        if (succeeded) await post(actor, [loc`The save succeeds: the character does not catch fire.`]);
+        else {
+          if (save.fireSourceId) readFireSource(hazardState(actor.system), save.fireSourceId);
+          await writeHazards(
+            actor,
+            ignitePlan(hazardState(actor.system), {
+              damage: save.damage,
+              ap: save.ap,
+              worldTime: now(),
+              sourceId: save.fireSourceId
+            })
+          );
+          await post(actor, [
+            loc`The save fails: the character is on fire and takes ${save.damage} fire damage as each round begins.`
+          ]);
+        }
+      } else if (save.kind === "coverFire") {
+        const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
+        if (
+          outcome.failed &&
+          ![...(actor.effects ?? [])].some(effect => effect.flags?.spycraft2?.coverFire === message.uuid)
+        ) {
+          await actor.createEmbeddedDocuments("ActiveEffect", [
+            {
+              name: loc`Cover Fire: −4 attack and skill checks`,
+              img: "icons/svg/downgrade.svg",
+              statuses: [],
+              duration: { ...conditionDuration({ count: 1, unit: "round" }), expiry: "turnStart" },
+              flags: { spycraft2: { coverFire: message.uuid, timed: true } }
+            }
+          ]);
+        }
         await post(actor, [
-          loc`The save fails: the character is on fire and takes ${save.damage} fire damage as each round begins.`
+          !outcome.failed
+            ? loc`Cover Fire: the save succeeds; no penalty.`
+            : outcome.finalAttack
+              ? loc`Cover Fire: the save fails by 5 or more. –4 to attack and skill checks for a round, and ${esc(save.attackerName ?? loc`the attacker`)} may spend an action die on a final attack.`
+              : loc`Cover Fire: the save fails. –4 to attack and skill checks for a round.`
         ]);
+      } else if (save.kind === "scar") {
+        const state = hazardState(actor.system);
+        if (save.fireSourceId) await markFireSourceScarring(actor, save);
+        else if (state.fire) await writeHazards(actor, scarChecked(state));
+        if (succeeded) await post(actor, [loc`The save succeeds: no scarring.`]);
+        else {
+          const result = await sufferAttributeLoss(actor, { ability: "cha", permanent: "all" }, 1, loc`Fire scarring`);
+          await post(actor, [loc`The save fails: scarring.`, ...result.lines]);
+        }
       }
-    } else if (save.kind === "coverFire") {
-      const outcome = coverFireOutcome(save.dc, check.effectiveTotal);
-      await post(actor, [
-        !outcome.failed
-          ? loc`Cover Fire: the save succeeds; no penalty.`
-          : outcome.finalAttack
-            ? loc`Cover Fire: the save fails by 5 or more. –4 to attack and skill checks for a round, and ${esc(save.attackerName ?? loc`the attacker`)} may spend an action die on a final attack.`
-            : loc`Cover Fire: the save fails. –4 to attack and skill checks for a round.`
-      ]);
-    } else if (save.kind === "scar") {
-      const state = hazardState(actor.system);
-      if (save.fireSourceId) await markFireSourceScarring(actor, save);
-      else if (state.fire) await writeHazards(actor, scarChecked(state));
-      if (succeeded) await post(actor, [loc`The save succeeds: no scarring.`]);
-      else {
-        const result = await sufferAttributeLoss(actor, { ability: "cha", permanent: "all" }, 1, loc`Fire scarring`);
-        await post(actor, [loc`The save fails: scarring.`, ...result.lines]);
-      }
-    }
-    return finishHazardResolution(actor, message, lease);
-  });
+      return finishHazardResolution(actor, message, lease);
+    },
+    { resultCards: [{ messageId: message.id, actorUuid: actor.uuid }] }
+  );
 }
 
 rollPipeline.register({
@@ -827,6 +863,14 @@ rollPipeline.register({
         : null;
     // Only someone who can update the card applies it: the GC, or the player who rolled it.
     if (!game.user?.isGM && !message.isOwner) return null;
-    return [{ label: loc`Apply this save's result`, run: () => resolveHazardSave(actor, message) }];
+    return [
+      {
+        label: loc`Apply this save's result`,
+        run: async () => {
+          const result = await resolveHazardSave(actor, message);
+          return message.flags?.spycraft2?.hazardSave?.resolved ? { cardStatus: loc`Save result applied.` } : result;
+        }
+      }
+    ];
   }
 });

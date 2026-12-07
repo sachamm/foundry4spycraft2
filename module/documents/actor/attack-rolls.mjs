@@ -1,11 +1,24 @@
+import { characterName } from "../../rules/token-numbers.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
+import { actorUnableToAct, actorConditionContext } from "../../rules/condition-context.mjs";
+import { actingCombatantFor } from "../../rules/action-budget.mjs";
+import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { enhanceAttackDialog, holdUntilValid, keepOnScreen } from "../../apps/attack-dialog-ux.mjs";
-import { calledShotPlan } from "../../rules/called-shot.mjs";
+import {
+  enhanceAttackDialog,
+  holdUntilValid,
+  keepOnScreen,
+  linkFireActionChoice,
+  linkCalledShotArmor,
+  installAttackPreview
+} from "../../apps/attack-dialog-ux.mjs";
+import { calledShotPlan, calledShotTargetArmor } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { reachContextInput } from "../../apps/reach.mjs";
@@ -36,6 +49,7 @@ import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
+import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
 import { choiceKey, rememberChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
 import { measureInto, meleeReach } from "../../apps/map.mjs";
 import { esc } from "../../html.mjs";
@@ -52,7 +66,7 @@ import {
   weaponHasUnlimitedAmmunition,
   weaponShotsLeft
 } from "../../apps/ammunition-use.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { breakdownRows, weaponAttackBreakdown } from "../../rules/bonus-breakdown.mjs";
 import { numberedName } from "../../rules/token-numbers.mjs";
 
@@ -77,6 +91,16 @@ globalThis.Hooks?.on?.("createChatMessage", message => {
   if (!message.author || message.author.isGM) return;
   whisperTargetRole(role, check.threat ?? check.attackContext?.threat);
 });
+
+function calledShotArmorForTarget(uuid = "") {
+  const marked = [...(globalThis.game?.user?.targets ?? [])];
+  const selected = uuid
+    ? (globalThis.fromUuidSync?.(uuid) ?? marked.find(token => token.actor?.uuid === uuid))
+    : marked.length === 1
+      ? marked[0]
+      : null;
+  return calledShotTargetArmor((selected?.actor ?? selected)?.system);
+}
 
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
 function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
@@ -133,9 +157,48 @@ function halfActionFireUse(actor, fireAction) {
   return status && status.remaining > 0 && !status.counterReview ? "autofireBasics" : "";
 }
 
+/** A deliberate table exception before an off-turn attack can roll or spend ammunition. */
+export async function reviewAttackTurn(actor, options = {}) {
+  const combat = actor.participatingCombat;
+  if (globalThis.game?.user?.isGM || !combat?.started || options.freeFinalAttack) return options;
+  if (actingCombatantFor(combat)?.actor?.uuid === actor.uuid)
+    return options.offTurnReview ? { ...options, offTurnReview: null } : options;
+  const context = {
+    combatUuid: combat.uuid,
+    round: combat.round,
+    turn: combat.turn,
+    actingId: actingCombatantFor(combat)?.id
+  };
+  if (JSON.stringify(options.offTurnReview) === JSON.stringify(context)) return options;
+  const allowed = await systemDialog.confirm({
+    window: { title: loc`Attack outside your turn?` },
+    content: `<p>${loc`This is not ${esc(characterName(actor))}'s turn or a triggered readied action. Continue only with GC permission.`}</p><p>${loc`This attack rolls and spends ammunition. Its card will show that it was outside your turn.`}</p>`,
+    yes: { label: loc`GC allowed this attack` },
+    no: { label: loc`Cancel` },
+    defaultYes: false,
+    rejectClose: false
+  });
+  if (!allowed) return null;
+  if (actorUnableToAct(actor)) {
+    refuse(loc`${characterName(actor)} cannot attack while unable to act. Recover from the condition first.`);
+    return null;
+  }
+  return { ...options, offTurnReview: context };
+}
+
 export const ActorAttackRolls = Base =>
   class ActorAttackRolls extends Base {
     async rollAttack(item, options = {}) {
+      if (actorUnableToAct(this))
+        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
+      if (/\bTRO\b/.test(item?.system?.qualities ?? "")) {
+        const training = this.weaponAttack(item, options);
+        if (training?.trainedOnly?.trainedOnly && training.trained === false) return refuse(trainedOnlyAttackReason());
+      }
+      const errorState = weaponErrorState(item?.system);
+      if (errorState) return refuse(loc`${item.name}: ${errorState.reason}`);
+      options = await reviewAttackTurn(this, options);
+      if (!options) return null;
       // Not blocked: drawing a weapon is the table's call. The player is reminded that it is still stowed.
       if (this.type === "agent" && item?.type === "weapon" && item.system?.equipped === false)
         globalThis.ui?.notifications?.info?.(
@@ -192,6 +255,18 @@ export const ActorAttackRolls = Base =>
           options = { ...rest, askContext: true };
         }
       }
+      const storedAim = this.getFlag?.("spycraft2", "aim");
+      const aimCombat = this.participatingCombat ?? game.combat;
+      const mapTargets = [...(game.user?.targets ?? [])];
+      const aimTarget =
+        options.targetActorUuid ?? (mapTargets.length === 1 ? mapTargets[0].actor?.uuid : storedAim?.targetUuid);
+      const automaticAim =
+        options.aimed === undefined &&
+        cqbRangedWeapon(item.system) &&
+        !!aimTarget &&
+        aimTarget !== this.uuid &&
+        aimMarked(storedAim, aimCombat, aimTarget);
+      if (automaticAim) options = { ...options, targetActorUuid: aimTarget, aimed: true };
       const initialCQB = cqbRangePlan(this.system, item.system, options);
       if (
         options.askContext ||
@@ -212,7 +287,7 @@ export const ActorAttackRolls = Base =>
           targetsAtOpen = targetKey();
         const input = await systemDialog.input({
           // The dialog names the attack it rolls, in its title and on its main button.
-          window: { title: loc`${numberedName(this.name, this)}: ${item.name} attack` },
+          window: { title: loc`${numberedName(characterName(this), this)}: ${item.name} attack` },
           position: { width: 560 },
           rejectClose: false,
           ok: { label: loc`Roll ${item.name} attack` },
@@ -226,27 +301,24 @@ export const ActorAttackRolls = Base =>
             // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
             // so the choices made are not lost.
             const root = dialog?.element ?? event?.target;
-            // The main button names what it does: Cover and Suppressive Fire make no attack check.
-            const fireSelect = root?.querySelector?.('select[name="fireAction"]'),
-              okButton = root?.querySelector?.('button[data-action="ok"]');
-            const okText =
-              okButton?.querySelector?.(".sc2-button-content") ?? okButton?.querySelector?.("span") ?? okButton;
-            const relabel = () => {
-              if (!okText) return;
-              const action = fireSelect?.value;
-              const text =
-                action === "coverFire"
-                  ? loc`Lay Cover Fire with ${item.name}`
-                  : action === "suppressiveFire"
-                    ? loc`Lay Suppressive Fire with ${item.name}`
-                    : loc`Roll ${item.name} attack`;
-              okText.textContent = text;
-              // Its accessible name and hover help say the same.
-              for (const attribute of ["aria-label", "data-tooltip"])
-                if (okButton?.hasAttribute?.(attribute)) okButton.setAttribute(attribute, text);
-            };
-            fireSelect?.addEventListener?.("change", relabel);
-            relabel();
+            linkCalledShotArmor(root, calledShotArmorForTarget);
+            installAttackPreview(root, {
+              weaponName: item.name,
+              targetFirst: this.type === "npc",
+              preview: values => {
+                const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
+                const measured = measuredShotInput(this, item, needsCQB, values);
+                const plan = this.weaponAttack(item, { ...options, ...read, ...measured });
+                return {
+                  ...plan,
+                  distanceFeet: measured.distanceFeet ?? read.distanceFeet,
+                  total:
+                    plan.total +
+                    (Math.trunc(Number(read.situationalModifier)) || 0) -
+                    (options.finalAttack?.source === "trip" ? 4 : 0)
+                };
+              }
+            });
             // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
             // so its bonus never reaches a target it was not taken at (p.352).
             const aimBox = root?.querySelector?.('input[name="aimed"]'),
@@ -328,7 +400,8 @@ export const ActorAttackRolls = Base =>
                 calledShotAdjacent: on(values.calledShotAdjacent),
                 attackAction: values.attackAction ?? "standard",
                 ranged: cqbRangedWeapon(item.system),
-                aimed: on(values.aimed)
+                aimed: on(values.aimed),
+                targetArmor: calledShotArmorForTarget(values.targetActorUuid ?? "")
               });
               if (called?.blocked) return called.reason;
               try {
@@ -469,6 +542,8 @@ export const ActorAttackRolls = Base =>
           throw Error(loc`The explicitly selected attack target changed or is no longer an observed character.`);
       };
       validateDeclaredTarget();
+      const calledArmor = options.calledShot ? calledShotArmorForTarget(declaredTargetUuid ?? "") : null;
+      if (options.calledShot) options = { ...options, calledShotTargetArmor: calledArmor };
       let feintBonusProof = null,
         sideStanceProof = null;
       const feintContext = () => ({ ...options, feintBonusProof, sideStanceProof });
@@ -485,6 +560,42 @@ export const ActorAttackRolls = Base =>
         ? { ...atk.sideStance, attemptId: foundry.utils.randomID() }
         : atk.sideStance;
       if (atk.blocked) return refuse(atk.reason);
+      let limitedTrickUse = null;
+      if (["vitalize", "hurricaneKick"].includes(atk.unarmedTrick?.key)) {
+        if (atk.unarmedTrick.key === "vitalize" && options.vitalizeTeammateConfirmed !== true) {
+          const confirmation = await systemDialog.input({
+            window: { title: loc`Vitalize target` },
+            rejectClose: false,
+            content: `<div class="spycraft2-roll-options"><p>${loc`Vitalize is limited to one attempt per teammate per scene.`}</p><label><input name="confirmed" type="checkbox" required /> ${loc`The selected target is my teammate`}</label></div>`
+          });
+          if (!confirmation?.confirmed) return null;
+          options = { ...options, vitalizeTeammateConfirmed: true };
+        }
+        limitedTrickUse = limitedAttackUse(this.system, this.usagePeriods, {
+          ...options,
+          unarmedTrick: atk.unarmedTrick.key
+        });
+        if (limitedTrickUse.kind === "vitalize" && limitedTrickUse.targetActorUuid === this.uuid)
+          throw Error(loc`Vitalize targets a teammate rather than yourself.`);
+        if (limitedTrickUse.kind === "hurricaneKick") {
+          if (!this.participatingCombat?.started)
+            throw Error(loc`Start this character's combat before declaring Hurricane Kick.`);
+          if (
+            limitedTrickUse.first &&
+            !game.user?.isGM &&
+            Number.isFinite(options.turnHalfActionsLeft) &&
+            options.turnHalfActionsLeft < 2
+          )
+            return refuse(loc`The first Hurricane Kick attack requires the full action for all five Kicks.`);
+        }
+      }
+      const attackUseRequests = [
+        ...(limitedTrickUse?.uses ?? []),
+        ...(options.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []),
+        ...(options.millionDollarSkill && options.allOrNothing
+          ? [{ id: "allOrNothing", workflow: "allOrNothing" }]
+          : [])
+      ];
       // A melee attack only reaches an opponent within Reach (p.327). The map says when the target is further away:
       // a player is stopped, and the GC may go ahead after confirming.
       if (!atk.ranged && w.isMelee && !options.freeFinalAttack) {
@@ -510,7 +621,7 @@ export const ActorAttackRolls = Base =>
               window: { title: loc`Target beyond Reach` },
               rejectClose: false,
               // The attacker is named: a group attack asks once for each member.
-              content: `<p>${esc(loc`${this.name}:`)} ${esc(text)}</p><p>${loc`Make this melee attack anyway?`}</p>`,
+              content: `<p>${esc(loc`${characterName(this)}:`)} ${esc(text)}</p><p>${loc`Make this melee attack anyway?`}</p>`,
               yes: { label: loc`Attack anyway`, default: true },
               no: { label: loc`Cancel` }
             }));
@@ -520,7 +631,7 @@ export const ActorAttackRolls = Base =>
       const shotsFired = ammunition ? (atk.fireAction?.shots ?? 1) : 0;
       if (shotsFired > (ammunition?.loaded ?? 0))
         return refuse(
-          loc`${item.name} holds ${ammunition.loaded} shot(s) and this attack takes ${shotsFired}. Reload first.`
+          loc`${item.name} holds ${ammunition.loaded} ${countNoun(ammunition.loaded, loc`shot`, loc`shots`)} and this attack takes ${shotsFired}. Reload first.`
         );
       if (
         options.attackAction === "standard" &&
@@ -559,6 +670,21 @@ export const ActorAttackRolls = Base =>
       });
       const validateAttackContext = async () => {
         validateDeclaredTarget();
+        if (
+          automaticAim &&
+          options.aimed &&
+          !aimMarked(
+            this.getFlag?.("spycraft2", "aim"),
+            this.participatingCombat ?? game.combat,
+            options.targetActorUuid
+          )
+        )
+          throw Error(loc`Aim changed during this attack. Check the target and roll again.`);
+        if (
+          options.calledShot &&
+          JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)
+        )
+          throw Error(loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`);
         await validateCharacterTarget(options.characterTarget);
         await options.validateAttackContext?.();
         await validateCharacterTarget(options.characterTarget);
@@ -633,7 +759,7 @@ export const ActorAttackRolls = Base =>
             },
             {
               workflow: "millionDollarSkill",
-              additionalUses: options.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []
+              additionalUses: attackUseRequests
             }
           );
       }
@@ -646,6 +772,7 @@ export const ActorAttackRolls = Base =>
       const targetRole = declaredTargetUuid
         ? targetRoleCriticalRules(globalThis.fromUuidSync?.(declaredTargetUuid)?.system)
         : null;
+      const defenseTarget = declaredTargetUuid ? globalThis.fromUuidSync?.(declaredTargetUuid) : null;
       // On a player's own turn the time the declared attack takes is checked before the roll, once the firing mode
       // and training are known: a full action with less left is refused, and the GC can allow it from the Console.
       if (!game.user?.isGM) {
@@ -668,18 +795,22 @@ export const ActorAttackRolls = Base =>
           );
         }
       }
+      options = await reviewAttackTurn(this, options);
+      if (!options) return null;
       const message = await this.rollCheck(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
         {
           planModifiers: atk.planModifiers,
+          additionalUses: attackUseRequests,
+          limitedTrickUse,
           breakdown: breakdownRows([
             ...weaponAttackBreakdown(atk),
             { label: loc`Trip final attack`, value: -tripPenalty },
             { label: loc`Situational modifier`, value: situational }
           ]),
           featReminders: options.featReminders,
-          flavor: `${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}`,
+          flavor: `${options.offTurnReview ? loc`Off-turn attack (GC permission confirmed): ` : ""}${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}`,
           strikingLease: options.strikingLease,
           tripFinalLease: options.tripFinalLease,
           validateCQBRange,
@@ -741,6 +872,11 @@ export const ActorAttackRolls = Base =>
             feintBonus: feintBonusProof,
             combatStance: combatStanceProof(this.system, { ranged: atk.ranged }),
             targetActorUuid: declaredTargetUuid,
+            offTurnReview: options.offTurnReview ?? null,
+            targetDefense:
+              defenseTarget?.type === "agent" && Number.isFinite(defenseTarget.system?.abilities?.dex?.mod)
+                ? { flatFooted: actorConditionContext(defenseTarget).flatFooted }
+                : null,
             targetRole,
             // The threat number before any villain role, so Resolve can re-read the role of the actual target.
             baseThreat: atk.threat,
@@ -837,6 +973,10 @@ export const ActorAttackRolls = Base =>
 
     async rollRangedAttack(item, options = {}) {
       if (!this.isOwner) return null;
+      if (actorUnableToAct(this))
+        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
+      const unavailable = weaponErrorState(item?.system);
+      if (unavailable) return refuse(loc`${item.name}: ${unavailable.reason}`);
       let input = options;
       if (!Object.keys(input).length) {
         const preview = this.weaponAttack(item),
@@ -844,11 +984,28 @@ export const ActorAttackRolls = Base =>
         input = await systemDialog.input({
           window: { title: loc`Ranged attack: ${item.name}` },
           rejectClose: false,
-          render: measureInto(this),
+          render: (event, dialog) => {
+            measureInto(this)(event, dialog);
+            linkFireActionChoice(dialog?.element ?? event?.target);
+            installAttackPreview(dialog?.element ?? event?.target, {
+              weaponName: item.name,
+              targetFirst: this.type === "npc",
+              preview: values => {
+                const read = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, values);
+                return { ...this.weaponAttack(item, read), distanceFeet: read.distanceFeet };
+              }
+            });
+          },
           content: rollPipeline.dialog({ dialog: "rangedAttack", actor: this, esc, item, options, preview })
         });
         if (!input) return null;
       }
+      if (actorUnableToAct(this))
+        return refuse(loc`${characterName(this)} cannot attack while unable to act. Recover from the condition first.`);
+      input = await reviewAttackTurn(this, input);
+      if (!input) return null;
+      const currentError = weaponErrorState(item?.system);
+      if (currentError) return refuse(loc`${item.name}: ${currentError.reason}`);
       input = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, input);
       const ammunition = weaponAmmunition(item);
       if (ammunition) input = { ...input, shotsRemaining: ammunition.loaded };
@@ -897,7 +1054,9 @@ export const ActorAttackRolls = Base =>
             });
           } catch (error) {
             await message.update(
-              before === undefined ? { "flags.spycraft2.-=unnerving": null } : { "flags.spycraft2.unnerving": before }
+              before === undefined
+                ? { ...Object.fromEntries([deletionEntry("flags.spycraft2.unnerving")]) }
+                : { "flags.spycraft2.unnerving": before }
             );
             throw error;
           }
@@ -1019,12 +1178,13 @@ export const ActorAttackRolls = Base =>
       }
       const cqbPreview = cqbRangePlan(this.system, item.system, options, "damage");
       if (cqbPreview.active && cqbPreview.basics && !cqbPreview.known) {
-        // Damage rolled from the weapon row has no attack card behind it: the newest attack with this weapon offers
-        // its distance as the starting value, for the player to keep or change.
+        // Standalone damage starts with the current controlled token's distance. Without a map, a same-fight
+        // attack with this weapon offers its recorded distance for the player to keep or change.
         // Only an attack on the character targeted now counts: a range kept from another target would be wrong here.
         // With several targets, or none, nothing is assumed.
         const marked = [...(game.user?.targets ?? [])];
         const aimed = marked.length === 1 ? (marked[0]?.actor?.uuid ?? "") : "";
+        const measurement = aimed ? meleeReach(this, 5, aimed) : null;
         const newest = !aimed
           ? null
           : [...(game.messages ?? [])].reverse().find(m => {
@@ -1033,13 +1193,20 @@ export const ActorAttackRolls = Base =>
                 c?.checkKind === "attack" &&
                 c.actorUuid === this.uuid &&
                 c.weaponUuid === item.uuid &&
+                (c.rollCombat?.id ?? c.combatId ?? null) ===
+                  (this.participatingCombat?.started ? this.participatingCombat.id : null) &&
                 (c.attackResolution?.targetUuid || c.attackContext?.targetActorUuid) === aimed
               );
             });
         const input = await askFollowUp(systemDialog, "cqbDamageDistance", {
           actor: this,
           item,
-          options: { ...options, knownDistanceFeet: newest ? recordedAttackDistance(newest.flags.spycraft2) : null }
+          options: {
+            ...options,
+            knownDistanceFeet:
+              measurement?.distanceFeet ?? (newest ? recordedAttackDistance(newest.flags.spycraft2) : null),
+            knownDistanceFromMap: !!measurement
+          }
         });
         if (!input) return null;
         const n = input.distanceFeet;

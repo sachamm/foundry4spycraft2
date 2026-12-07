@@ -96,3 +96,28 @@ test("leaving a pressed control from one of its parts lifts the hold", () => {
   listeners.pointerout({ target: icon, relatedTarget: outside });
   assert.equal(suppressedAfterPress(button), false);
 });
+
+test("pressed-tooltip suppression distinguishes identical controls on different rows", () => {
+  const handlers = {},
+    app = { id: "catalog" };
+  const make = id => {
+    const row = { dataset: { uuid: id } };
+    const control = {
+      isConnected: true,
+      dataset: { action: "add", tooltip: "Add" },
+      textContent: "+",
+      closest: selector => (selector.includes("data-uuid") ? row : app),
+      contains: other => other === control
+    };
+    return control;
+  };
+  const original = make("one"),
+    copy = make("one"),
+    other = make("two");
+  dismissTooltipOnPress({ addEventListener: (type, fn) => (handlers[type] = fn) });
+  handlers.click({ target: { closest: () => original } });
+  original.isConnected = false;
+  assert.equal(suppressedAfterPress(other), false, "another row does not inherit the hold");
+  assert.equal(suppressedAfterPress(copy), true, "the redrawn same row retains it");
+  handlers.pointerout({ target: copy, relatedTarget: null });
+});

@@ -6,6 +6,41 @@ import { autofireMasteryUsed } from "../module/apps/autofire.mjs";
 
 const facts = (feats = [], fireMode = "single") => ({ firearm: true, fireMode, attackAction: "standard", feats });
 
+test("Called Shot validates selected armor coverage and helmets without treating natural DR as worn armor", async () => {
+  const {
+    calledShotTargetArmor: armor,
+    calledShotPlan: plan,
+    calledShotArmorConflict: conflict
+  } = await import("../module/rules/called-shot.mjs");
+  const target = { armor: { armorType: "F", adjustments: [{ slot: "body", type: "F", system: { sealed: true } }] } };
+  assert.deepEqual(armor(target), { armor: "full", helmet: true });
+  assert.deepEqual(armor({ armor: null, qualityNaturalDR: 10 }), { armor: "none", helmet: false });
+  assert.equal(armor({}), null);
+  assert.deepEqual(armor({ armor: { adjustments: [{ slot: "helmet" }] } }), { armor: "none", helmet: true });
+  const declaration = {
+    calledShot: "partial",
+    calledShotHelmet: false,
+    calledShotAdjacent: true,
+    ranged: false,
+    targetArmor: armor(target)
+  };
+  assert.equal(plan({}, declaration).blocked, true);
+  const verified = plan({}, { ...declaration, calledShot: "full", calledShotHelmet: true });
+  assert.equal(verified.blocked, false);
+  assert.equal(verified.attackPenalty, -10);
+  const historical = { attackContext: { targetActorUuid: "Actor.target", calledShot: verified } };
+  assert.equal(
+    conflict(historical, "Actor.target", { armor: null }),
+    "",
+    "later armor changes preserve a verified attack"
+  );
+  assert.match(conflict(historical, "Actor.other", { armor: null }), /different armor/);
+  assert.match(
+    conflict({ attackContext: { calledShot: { armor: "none", helmet: false } } }, "Actor.target", target),
+    /different armor/
+  );
+});
+
 test("Two-Shot Burst: Autofire Basics, Single-Shot or Burst mode, 2 shots, never a third hit", () => {
   const plan = fireActionPlan(facts(["Autofire Basics"]), { action: "twoShotBurst" });
   assert.deepEqual([plan.blocked, plan.shots, plan.error], [false, 2, 1]);

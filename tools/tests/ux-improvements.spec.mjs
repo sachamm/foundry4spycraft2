@@ -9,6 +9,13 @@ const feedback = data(read("module/sheets/save-feedback.mjs").replace('"../i18n.
 const attackUX = uiModuleUrl("module/apps/attack-dialog-ux.mjs");
 const browserSource = data(
   read("module/apps/browser.mjs")
+    .replace('"../rules/token-numbers.mjs"', JSON.stringify(uiModuleUrl("module/rules/token-numbers.mjs")))
+    .replace(
+      'import { campaignPickCaliber } from "../rules/campaign-gear.mjs";',
+      "const campaignPickCaliber = value => value;"
+    )
+    .replace('import { currentReserves } from "../rules/gear-acquisition.mjs";', "const currentReserves = () => null;")
+    .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/career-zero.mjs"', JSON.stringify(uiModuleUrl("module/rules/career-zero.mjs")))
     .replace('import { enrich } from "../sheets/enrich.mjs";', 'const enrich = async html => html ?? "";')
     .replace(
@@ -30,12 +37,20 @@ const browserSource = data(
     )
     .replace('"../i18n.mjs"', JSON.stringify(i18n))
 );
-const tooltips = data(
-  read("module/apps/ui-tooltips.mjs")
-    .replace('"../i18n.mjs"', JSON.stringify(i18n))
-    .replace('"./ui-button-catalog.mjs"', JSON.stringify(data(read("module/apps/ui-button-catalog.mjs"))))
-    .replace('"./ui-verb-icons.mjs"', JSON.stringify(data(read("module/apps/ui-verb-icons.mjs"))))
-);
+const tooltips = uiModuleUrl("module/apps/ui-tooltips.mjs");
+
+test("unchanged select and text defaults do not count as configured circumstances", async ({ page }) => {
+  await page.setContent(
+    `<form><select name="mode"><option value="other">Other</option><option value="standard" selected>Standard</option></select><input name="source" value="Existing source" /><input name="volley" type="number" value="1" /><input name="agreed" data-sc2-agreed type="checkbox" checked /></form>`
+  );
+  await page.evaluate(async url => {
+    const { configuredOptions } = await import(url);
+    window.countCircumstances = () => configuredOptions(document.querySelector("form"));
+  }, uiModuleUrl("module/apps/dialog-sections.mjs"));
+  expect(await page.evaluate(() => window.countCircumstances())).toBe(0);
+  await page.locator("select").selectOption("other");
+  expect(await page.evaluate(() => window.countCircumstances())).toBe(1);
+});
 
 test("sheet tabs and legacy NPC/catalog actions support keyboard use exactly once", async ({ page }) => {
   await page.setContent(`<main class="spycraft2 application" id="keyboard-test">
@@ -135,6 +150,33 @@ test("required Reach/range declarations stay visible and supplied action/modifie
   await expect(page.locator(".sc2-attack-quick")).toContainText("Range is required");
 });
 
+test("catalog arrow keys move through results and retain keyboard focus after redraw", async ({ page }) => {
+  await page.setContent(
+    '<main class="spycraft2 application"><input name="search"><ul class="browser-list"><li data-uuid="a"><button data-action="select">Alpha</button></li><li data-uuid="b"><button data-action="select">Beta</button></li></ul></main>'
+  );
+  await page.evaluate(async url => {
+    class Application {
+      element = document.querySelector("main");
+      _onRender() {}
+    }
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } },
+      utils: { debounce: fn => fn }
+    };
+    const { SpycraftBrowser } = await import(url);
+    const browser = new SpycraftBrowser();
+    browser.renderPreview = async () => {};
+    browser.selected = "a";
+    browser._onRender({}, {});
+  }, browserSource);
+  await page.locator("input").press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Alpha" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Beta" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("button", { name: "Alpha" })).toBeFocused();
+});
+
 test("autosave reports pending, newer unsaved edits, failures and successful retry truthfully", async ({ page }) => {
   await page.setContent(
     `<form class="spycraft2 application"><header class="window-header"><h1 class="window-title">Agent</h1></header><input name="system.codename" /></form>`
@@ -217,4 +259,108 @@ test("overlapping saves stay pending until both settle and never hide an unsaved
     await window.first;
   });
   await expect(page.locator(".sc2-save-status")).toHaveText("Not saved — edit again to retry");
+});
+
+test("catalog previews omit only a repeated introductory title and retain the description", async ({ page }) => {
+  const result = await page.evaluate(async url => {
+    class Application {}
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } }
+    };
+    const { descriptionBody } = await import(url);
+    return [
+      descriptionBody("<h3>Weapon Focus</h3><p>Choose a proficiency.</p>", "Weapon Focus"),
+      descriptionBody("<p><strong>Weapon Focus</strong>: Choose a proficiency.</p>", "Weapon Focus"),
+      descriptionBody("<h3>Other heading</h3><p>Keep this.</p>", "Weapon Focus")
+    ];
+  }, browserSource);
+  expect(result).toEqual([
+    "<p>Choose a proficiency.</p>",
+    "<p>Choose a proficiency.</p>",
+    "<h3>Other heading</h3><p>Keep this.</p>"
+  ]);
+});
+
+test("choosing a catalog row preserves the list and prepares its preview without another index lookup", async ({
+  page
+}) => {
+  await page.setContent(
+    '<main><ul class="browser-list"><li data-uuid="a"><button data-action="select">First</button></li><li data-uuid="b"><button data-action="select">Second</button></li></ul></main>'
+  );
+  const result = await page.evaluate(async url => {
+    class Application {
+      element = document.querySelector("main");
+      async render(options) {
+        this.partsRequested = options.parts;
+        return this._prepareContext(options);
+      }
+    }
+    window.foundry = {
+      applications: { api: { ApplicationV2: Application, HandlebarsApplicationMixin: Base => Base } }
+    };
+    window.game = {
+      packs: {
+        get() {
+          throw Error("A selection must not reload the index");
+        }
+      }
+    };
+    let reads = 0;
+    window.fromUuid = async uuid => {
+      reads++;
+      return { name: uuid, system: { description: "<p>Details for the chosen entry.</p>" } };
+    };
+    const { SpycraftBrowser } = await import(url);
+    const browser = new SpycraftBrowser();
+    browser._resultsContext = {
+      rows: [
+        { uuid: "a", name: "First" },
+        { uuid: "b", name: "Second" }
+      ]
+    };
+    const first = await browser._preparePreview(browser._resultsContext.rows);
+    const list = document.querySelector(".browser-list");
+    browser.selected = "b";
+    const next = await browser.renderPreview();
+    return {
+      first: first.name,
+      next: next.preview.name,
+      reads,
+      sameList: list === document.querySelector(".browser-list"),
+      parts: browser.partsRequested,
+      selected: list.querySelector('[aria-current="true"]').textContent
+    };
+  }, browserSource);
+  expect(result).toEqual({
+    first: "First",
+    next: "Second",
+    reads: 2,
+    sameList: true,
+    parts: ["preview"],
+    selected: "Second"
+  });
+});
+
+test("a redraw matching the saved document clears stale Unsaved changes", async ({ page }) => {
+  await page.setContent(
+    '<form><header class="window-header"><h1 class="window-title">Agent</h1></header><input name="system.wealthAllocation.possessions" value="0" /></form>'
+  );
+  await page.evaluate(async url => {
+    const { SaveFeedback } = await import(url);
+    window.feedbackSheet = new (SaveFeedback(
+      class {
+        element = document.querySelector("form");
+        isEditable = true;
+        _onRender() {}
+      }
+    ))();
+    window.feedbackSheet._onRender();
+  }, feedback);
+  await page.locator("input").fill("1");
+  await expect(page.locator(".sc2-save-status")).toHaveText("Unsaved changes");
+  await page.evaluate(() => {
+    document.querySelector("input").defaultValue = "1";
+    window.feedbackSheet._onRender();
+  });
+  await expect(page.locator(".sc2-save-status")).toHaveText("Saved");
 });

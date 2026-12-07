@@ -5,9 +5,6 @@ import { campaignEffects } from "../module/rules/gc/campaign.mjs";
 import {
   campaignActionDice,
   campaignAttackTerms,
-  campaignBlastIncrement,
-  campaignFallingDamage,
-  campaignRangeIncrement,
   campaignRuleLines,
   campaignSkillDC,
   campaignSkillPlan,
@@ -30,7 +27,6 @@ import { weaponRangeEffects } from "../module/rules/firearms.mjs";
 import { stressDefensePlan } from "../module/rules/stress-defense.mjs";
 import { actionDieTerm } from "../module/rules/action-die-formula.mjs";
 import { exposurePenalty } from "../module/rules/gc/mission.mjs";
-import { fallingOutcome, fallingPlan } from "../module/rules/damage-types.mjs";
 
 const effectsOf = (...ids) =>
   campaignEffects(ids.map(id => ({ ...GC_DATA.campaignQualities.find(q => q.id === id), scripted: true }))).effects;
@@ -49,8 +45,7 @@ function withQualities(ids, fn) {
 test("with no quality in force every number is the book's standard one", () => {
   assert.equal(triumphResult(), 75);
   assert.deepEqual(campaignAttackTerms(), { threat: 0, modifier: 0, rows: [], notes: [] });
-  assert.equal(campaignRangeIncrement(30), 30);
-  assert.equal(campaignBlastIncrement(10), 10);
+
   assert.deepEqual(criticalInjuryBand(), { min: 25, massive: 50, changed: false });
   assert.equal(criticalInjuryCostShift(), 0);
   assert.deepEqual(campaignStress(5), { amount: 5, multiplier: 1 });
@@ -135,7 +130,6 @@ test("Tense doubles stress and forbids taking 10; Mellow halves stress, minimum 
 });
 
 test("Gunmen doubles range increments with other multipliers adding; Blockbuster triples blast increments", () => {
-  assert.equal(campaignRangeIncrement(30, effectsOf("gunmen")), 60);
   withQualities(["gunmen"], () => {
     const plain = weaponRangeEffects({ activeFeatNames: [] }, { range: 40, proficiency: "rifle" }, { firearm: true });
     assert.equal(plain.increment, 80);
@@ -229,24 +223,6 @@ test("Virtuous doubles and Corrupt halves honor-code exposure penalties (p.408)"
   });
 });
 
-test("a fall: dice per 10 ft. up to 20d6, a made Falling check, armor piercing, stress and sprawl (pp.106, 336)", () => {
-  const plan = fallingPlan({ feet: 45 });
-  assert.deepEqual(plan, { feet: 45, counted: 45, dice: 4, formula: "4d6", kind: "lethal", armorPiercing: 4 });
-  assert.equal(fallingPlan({ feet: 500 }).dice, 20);
-  assert.equal(fallingPlan({ feet: 15, soft: true }).dice, 0);
-  assert.equal(fallingPlan({ feet: 40, surface: "fluid" }).kind, "subdual");
-  const failed = fallingOutcome(plan, { rolled: 14, dr: 5 });
-  assert.deepEqual([failed.damage, failed.reduction, failed.net, failed.sprawled, failed.stress], [14, 1, 13, true, 8]);
-  const landed = fallingOutcome(plan, { rolled: 14, checkResult: 24 });
-  assert.deepEqual([landed.damage, landed.sprawled], [8, false]);
-  // Never below 1 point per die.
-  assert.equal(fallingOutcome(plan, { rolled: 6, checkResult: 40 }).damage, 4);
-  assert.equal(fallingOutcome(plan, { rolled: 14, halve: true }).damage, 7);
-  assert.equal(fallingOutcome(fallingPlan({ feet: 20 }), { rolled: 7 }).stress, 0);
-  assert.equal(campaignFallingDamage(9, { special: true }, effectsOf("wire-fu")), 4);
-  assert.equal(campaignFallingDamage(9, { special: false }, effectsOf("wire-fu")), 9);
-});
-
 test("Spirited raises a bonus pool's die when it is spent, not the pool on record (p.408)", async () => {
   const { spentPoolDie } = await import("../module/rules/bonus-pools.mjs");
   assert.equal(spentPoolDie({}, 4), 4);
@@ -269,15 +245,12 @@ test("Bulletproof and Gritty move Medicine error ranges and DCs (pp.406–407)",
   });
 });
 
-test("Cakewalk and Comedy of Errors move the Falling and forward-observer DCs (p.406)", async () => {
+test("Cakewalk and Comedy of Errors move the forward-observer DCs (p.406)", async () => {
   const { indirectFirePlan } = await import("../module/rules/indirect-fire.mjs");
-  const plan = fallingPlan({ feet: 45 });
   withQualities(["cakewalk"], () => {
-    assert.equal(fallingOutcome(plan, { rolled: 14, checkResult: 17 }).landed, true);
     assert.equal(indirectFirePlan({}, { observerResult: 12 }).blocked, false);
   });
   withQualities(["comedy-of-errors"], () => {
-    assert.equal(fallingOutcome(plan, { rolled: 14, checkResult: 22 }).landed, false);
     const relay = indirectFirePlan({}, { observerResult: 17 });
     assert.equal(relay.blocked, true);
     assert.match(relay.reason, /DC 20/);
@@ -415,15 +388,4 @@ test("a saved injury keeps the table's Surgery DC, and the campaign shift is app
     assert.deepEqual(gritty, plain, "the stored result does not depend on the qualities in force");
     assert.equal(surgeryDCNow(gritty), campaignMedicineDC(plain.surgeryDC, effects));
   });
-});
-
-test("Spider Mastery and Fall Guy take each falling die lower, at least 1 a die (Codex)", async () => {
-  const { fallDieReduction, reducedFallTotal } = await import("../module/rules/damage-types.mjs");
-  assert.equal(fallDieReduction({ activeFeatNames: ["Spider Mastery"] }), 1);
-  assert.equal(fallDieReduction({ activeFeatNames: [], classLevels: { stuntman: 4 } }), 2);
-  assert.equal(reducedFallTotal({ total: 12, faces: [6, 6], dice: 2 }, 1), 10);
-  assert.equal(reducedFallTotal({ total: 12, faces: [6, 6], dice: 2 }, 2), 8);
-  assert.equal(reducedFallTotal({ total: 3, faces: [1, 2], dice: 2 }, 2), 2, "never below 1 a die");
-  assert.equal(reducedFallTotal({ total: 12, dice: 2 }, 1), 10);
-  assert.equal(reducedFallTotal({ total: 12, faces: [6, 6], dice: 2 }, 0), 12);
 });

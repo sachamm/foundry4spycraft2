@@ -1,6 +1,21 @@
 /* Shared components. Text carries data; pictograms carry verbs.
  * Loaded after the base and dossier styles, and built on styles/tokens.css. */
 
+/* Keep transient notices below the creation track and the Console's turn bar. */
+#notifications {
+  top: auto;
+  bottom: var(--sc2-space-4);
+}
+
+.sc2-movement-label {
+  color: var(--sc2-ink);
+  background: var(--sc2-surface);
+  border: 1px solid var(--sc2-rule);
+  border-radius: var(--sc2-radius);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
 /* One rule for the hidden attribute: a component's own display value never brings a hidden element back. */
 :is(.spycraft2, .spycraft2-roll-options, .sc2-card) [hidden],
 .spycraft2[hidden] {
@@ -498,6 +513,14 @@
 .spycraft2 .sc2-stamp.good {
   color: var(--sc2-good);
 }
+.spycraft2 button.sc2-stamp {
+  min-height: 24px;
+  height: auto;
+  width: auto;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
 
 /* Pips: things you hold and spend. */
 .spycraft2 .sc2-pips {
@@ -889,6 +912,12 @@
 .spycraft2 .sc2-next-setup button {
   white-space: normal;
   text-align: left;
+  height: calc(2 * var(--sc2-control));
+  min-height: calc(2 * var(--sc2-control));
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 .spycraft2 .sc2-next-setup button.sc2-over {
   border-color: var(--sc2-danger);
@@ -1134,4 +1163,32 @@
 }
 .spycraft2 .sc2-glossary dd {
   margin: 0;
+}
+
+.sc2-strategy-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sc2-space-1) var(--sc2-space-3);
+}
+.sc2-strategy-details dt {
+  color: var(--sc2-ink-muted);
+}
+.sc2-strategy-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sc2-conflict-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sc2-space-2);
+}
+.sc2-conflict-sides fieldset {
+  min-width: 0;
+}
+
+.sc2-dialog .sc2-transmission-limits:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sc2-space-3);
 }

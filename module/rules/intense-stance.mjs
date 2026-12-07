@@ -7,17 +7,27 @@ import { ownCountDurationActive, validOwnCountClock } from "./own-count-duration
 import { combatStanceState } from "./combat-stance.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 
 export const INTENSE_BONUS = 2;
+export const intenseBenefitId = record => `${record?.combatId}:${record?.combatantId}:${record?.startRound}`;
 
 export function intenseStanceState(system) {
   const r = system?.intenseStance,
     c = system?.intenseCombatContext;
   if (!r || r.version !== 1) return { holding: false, bonus: 0 };
+  const suspended = drainedTimedBenefitSuppressed(system, "intenseStance", intenseBenefitId(r));
+  const suspension = suspended
+    ? {
+        suspended: true,
+        suspensionLabel: loc`Intense Stance: bonus suspended while Drained. The declared holding round still applies.`
+      }
+    : {};
   const window = start => ({ ...r, startRound: start, dueRound: start + 1 });
-  if (ownCountDurationActive(window(r.startRound), c)) return { holding: true, bonus: 0, dueRound: r.startRound + 1 };
+  if (ownCountDurationActive(window(r.startRound), c))
+    return { holding: true, bonus: 0, dueRound: r.startRound + 1, ...suspension };
   if (ownCountDurationActive(window(r.startRound + 1), c))
-    return { holding: false, bonus: INTENSE_BONUS, dueRound: r.startRound + 2 };
+    return { holding: false, bonus: suspended ? 0 : INTENSE_BONUS, dueRound: r.startRound + 2, ...suspension };
   return { holding: false, bonus: 0 };
 }
 
@@ -27,7 +37,7 @@ export function intenseStancePlan(system, combat, { confirmed = false } = {}) {
     throw new Error(loc`Declare it during your own Initiative Count in a started combat.`);
   if (confirmed !== true) throw new Error(loc`Confirm you will make no attack checks for 1 full round.`);
   const s = intenseStanceState({ ...system, intenseCombatContext: combat });
-  if (s.holding || s.bonus) throw new Error(loc`Intense Stance is already building or paying off.`);
+  if (s.holding || s.bonus || s.suspended) throw new Error(loc`Intense Stance is already building or paying off.`);
   return { version: 1, combatId: combat.id, combatantId: combat.combatantId, startRound: combat.round };
 }
 

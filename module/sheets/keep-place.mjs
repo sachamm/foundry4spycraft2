@@ -6,6 +6,11 @@
 
 const TEXT_TYPES = new Set(["text", "search", "url", "tel", "password", "email", "number"]);
 const escape = value => globalThis.CSS?.escape?.(String(value)) ?? String(value).replace(/["\\]/g, "\\$&");
+const disclosureStates = root =>
+  [...(root?.querySelectorAll?.("details:not([data-key])") ?? [])].map(details => ({
+    title: details.querySelector("summary")?.textContent?.trim() ?? "",
+    open: details.open
+  }));
 
 /** A selector for a control that has no id or name: its action and the data that tells it from its neighbours. */
 function controlSelector(control) {
@@ -30,6 +35,8 @@ function controlSelector(control) {
 export function capturePlace(prior, committed = null) {
   const active = prior?.ownerDocument?.activeElement;
   if (!active || !prior.contains(active)) return null;
+  if (active.tagName === "SUMMARY")
+    return { selector: "details > summary", summary: active.textContent.trim(), focusOnly: true };
   const typing =
     active.tagName === "TEXTAREA" ||
     (active.tagName === "INPUT" && TEXT_TYPES.has(active.type)) ||
@@ -64,10 +71,14 @@ export function capturePlace(prior, committed = null) {
  * @param {HTMLElement} fresh
  * @param {object|null} place
  */
-export function restorePlace(fresh, place) {
+export function restorePlace(fresh, place, { focus = true } = {}) {
   if (!place || !fresh?.querySelectorAll) return;
   const matches = [...fresh.querySelectorAll(place.selector)];
-  const target = place.focusOnly ? (matches[place.index] ?? matches[0]) : matches[0];
+  const target = place.summary
+    ? matches.find(summary => summary.textContent.trim() === place.summary)
+    : place.focusOnly
+      ? (matches[place.index] ?? matches[0])
+      : matches[0];
   if (!target || target.disabled) return;
   if (!place.focusOnly) {
     target.value = place.value;
@@ -83,6 +94,7 @@ export function restorePlace(fresh, place) {
       },
       { once: true }
     );
+    if (!focus) return;
     target.focus({ preventScroll: true });
     if (place.caret?.[0] !== null && place.caret?.[0] !== undefined)
       try {
@@ -92,10 +104,21 @@ export function restorePlace(fresh, place) {
       }
     return;
   }
+  if (!focus) return;
   target.focus({ preventScroll: true });
   // A field reached by Tab just before the redraw has its value selected again, so typing replaces it rather than
   // adding digits to it.
-  if (target.tagName === "INPUT" && ["number", "text", ""].includes(target.type)) target.select?.();
+  if (target.tagName === "INPUT" && ["number", "text", ""].includes(target.type)) {
+    target.select?.();
+    // The window can still be settling (its own focus pass, a second redraw part): select again once it has, unless
+    // the user has typed or moved on meanwhile.
+    const value = target.value,
+      view = target.ownerDocument?.defaultView;
+    view?.requestAnimationFrame?.(() => {
+      if (target.isConnected && target.ownerDocument.activeElement === target && target.value === value)
+        target.select?.();
+    });
+  }
 }
 
 /** Sheets that keep the user's place across a redraw. Wrap the Handlebars mixin, which owns the part hooks. */
@@ -116,15 +139,49 @@ export const KeepPlace = Base =>
         true
       );
       root.addEventListener("input", () => (this._committedField = null), true);
+      root.addEventListener("focusin", event => {
+        if (event.target.name?.startsWith("system.wealthAllocation.")) root.dataset.sc2LastWealth = event.target.name;
+      });
     }
 
     _preSyncPartState(partId, newElement, priorElement, state) {
       super._preSyncPartState?.(partId, newElement, priorElement, state);
-      state.sc2Place = capturePlace(priorElement, this._committedField);
+      const captured = capturePlace(priorElement, this._committedField),
+        remembered = this._sc2Places?.get(partId),
+        field = remembered?.selector ? priorElement?.querySelector?.(remembered.selector) : null,
+        unsent =
+          remembered &&
+          !remembered.focusOnly &&
+          field?.value === remembered.value &&
+          field.value !== field.defaultValue &&
+          !(this._committedField?.name === field.name && this._committedField.value === field.value);
+      state.sc2Place = captured ?? (unsent ? remembered : null);
+      if (captured) (this._sc2Places ??= new Map()).set(partId, captured);
+      const active = priorElement?.ownerDocument?.activeElement;
+      state.sc2Focus = !active || active === priorElement.ownerDocument.body || priorElement.contains(active);
+      // Keep the scroll containers around a part as well as the part itself (Wealth lives inside Gear).
+      state.sc2Scroll = [];
+      for (let node = priorElement; node && node !== this.element?.parentElement; node = node.parentElement) {
+        if (node.scrollTop || node.scrollLeft)
+          state.sc2Scroll.push({ node, root: node === priorElement, top: node.scrollTop, left: node.scrollLeft });
+        if (node === this.element) break;
+      }
+      state.sc2Details = disclosureStates(priorElement);
     }
 
     _syncPartState(partId, newElement, priorElement, state) {
       super._syncPartState?.(partId, newElement, priorElement, state);
-      restorePlace(newElement, state.sc2Place);
+      const kept = [...(state.sc2Details ?? [])];
+      for (const details of newElement?.querySelectorAll?.("details:not([data-key])") ?? []) {
+        const title = details.querySelector("summary")?.textContent?.trim() ?? "";
+        const index = kept.findIndex(row => row.title === title);
+        if (index >= 0) details.open = kept.splice(index, 1)[0].open;
+      }
+      restorePlace(newElement, state.sc2Place, { focus: state.sc2Focus !== false });
+      for (const scroll of state.sc2Scroll ?? []) {
+        const node = scroll.root ? newElement : scroll.node;
+        node.scrollTop = scroll.top;
+        node.scrollLeft = scroll.left;
+      }
     }
   };

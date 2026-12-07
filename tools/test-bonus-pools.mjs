@@ -248,7 +248,9 @@ globalThis.foundry = {
     escapeHTML: s => String(s).replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
     randomID: () => `pool${++serial}`
   },
-  applications: { api: { DialogV2: { input: async options => (dialog ? dialog(options) : null) } } }
+  applications: {
+    api: { DialogV2: { input: async options => (dialog ? dialog(options) : null), confirm: async () => true } }
+  }
 };
 globalThis.ChatMessage = {
   getSpeaker: () => ({}),

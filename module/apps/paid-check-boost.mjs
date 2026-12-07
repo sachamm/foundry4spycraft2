@@ -1,8 +1,9 @@
 import { actionDieBoostResult } from "../rules/action-dice.mjs";
 import { rollEvidence, checkFlavor } from "../rules/outcomes.mjs";
 import { boostPaymentQuote, boostPaymentSignature } from "../rules/boost-payments.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { rememberDamageBoost, assertDamageNotStarted } from "../documents/actor/damage-hits.mjs";
+export { recheckBoostedAttack } from "./damage-application.mjs";
 /** Caller owns the actor/result transaction. Only plan.rolls dice contribute; surcharge dice are payment only. */
 export async function applyPaidCheckBoost(actor, message, { check, expected, input, plan, roll, quote }) {
   assertDamageNotStarted(actor, message);
@@ -95,7 +96,7 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
   try {
     await roll.toMessage({
       speaker: ChatMessage.getSpeaker({ actor }),
-      flavor: loc`Spent ${quote.cost} action dice: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
+      flavor: loc`Spent ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)}: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
     });
   } catch {
     ui.notifications.warn(

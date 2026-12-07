@@ -8,7 +8,7 @@
  *
  * Either leaves at the end of the scene if not used. Other numbers follow NPC Grade II, IV, VI or VIII.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 export const CONTACT_PEOPLE = Object.freeze({
   page: 458,
@@ -49,7 +49,7 @@ export function reviewContactPeople(contact) {
     problems = [];
   if (people.length > rank)
     problems.push(
-      loc`${contact?.name || loc`This contact`} knows ${rank} consultant(s) or specialist(s) at this grade, not ${people.length}.`
+      loc`${contact?.name || loc`This contact`} knows ${rank} ${countNoun(rank, loc`consultant`, loc`consultants`)} or ${countNoun(rank, loc`specialist`, loc`specialists`)} at this grade, not ${people.length}.`
     );
   people.forEach((person, i) => {
     const label = loc`${person.kind === "specialist" ? loc`Specialist` : loc`Consultant`} ${i + 1}`;

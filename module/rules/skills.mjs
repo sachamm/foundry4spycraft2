@@ -1,4 +1,5 @@
 import { campaignRules } from "./campaign-rules.mjs";
+import { focusName } from "./focus-names.mjs";
 import { classFeatureLevels } from "./class-features.mjs";
 import { checkFocus, sizeStealthCheck } from "./check-identity.mjs";
 import { campaignSkillDCPolicy } from "./campaign-skill-dc.mjs";
@@ -73,6 +74,7 @@ import { trackingSkillPlan, trackingFeatEvidence } from "./tracking.mjs";
 import { ambushCheckPlan } from "./ambush.mjs";
 import { fogSmokePlan, ambientLightPlan, sensorySkillEffects, sensorySkillConditionPlan } from "./senses.mjs";
 import { falseStartRestart, skillTimingPlan, requiredSkillSeconds } from "./timing.mjs";
+import "./directed-skill-terms.mjs";
 import {
   classCheckEffects,
   tenSecondSolutionEligible,
@@ -398,17 +400,21 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     String(value ?? "")
       .trim()
       .toLowerCase();
-  const applicableFocus = focus || checkFocus(key, check);
+  const applicableFocus = focusName(key, focus || checkFocus(key, check), weaponWorkConfig);
   const owned = system.focusTotals?.[key] ?? system.focuses?.[key] ?? [];
-  const missingFocus = skill.focus && !owned.some(value => norm(value) === norm(applicableFocus));
+  const missingFocus =
+    skill.focus && !owned.some(value => norm(focusName(key, value, weaponWorkConfig)) === norm(applicableFocus));
   const rankAdjustment = missingFocus ? -Math.ceil(skill.ranks / 2) : 0;
   const hasForte =
     !!forte &&
     (system.skillForteTotals ?? system.skillFortes ?? []).some(
-      row => row.skill === key && norm(row.focus) === norm(applicableFocus) && row.forte?.trim()
+      row =>
+        row.skill === key &&
+        norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus) &&
+        row.forte?.trim()
     );
   const conditional = (system.conditionalSkillBonuses ?? []).filter(
-    row => row.skill === key && norm(row.focus) === norm(applicableFocus)
+    row => row.skill === key && norm(focusName(key, row.focus, weaponWorkConfig)) === norm(applicableFocus)
   );
   const misc = conditional.filter(row => row.kind === "misc");
   const classEffects = classCheckEffects(system, key, check, { gearCategory, usingComputer, installingTrap, surprise });
@@ -769,6 +775,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       professional,
       classEffect: classEffects,
       timeEffects: [
+        ...terms.all("timeEffects"),
         ...(targetSkillEffect.timeMultiplier === 3 ? [{ id: "faceless", name: "Faceless", multiplier: 3 }] : []),
         ...(disposition.priority !== 1
           ? [
@@ -845,7 +852,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     checkBonusEntries = allCheckEntries.filter(e => !isMoralePenalty(e)),
     shakenPenalty = skillPenaltyValue(system, shakenSkillPenalty(conditionSystem, selected)),
     moralePenalty = moraleSkillPenalty([...allSkillEntries, ...allCheckEntries], shakenPenalty);
-  const normalSkillBonus =
+  const ownNormalSkillBonus =
       total +
       rankAdjustment +
       stacked(skillBonusEntries) -
@@ -856,6 +863,10 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         system.skills?.[key]?.misc ?? 0,
         ["cultures", "impress", "networking", "profession"].includes(key) ? (system.lifestyleAppearance ?? 0) : 0
       ),
+    normalSkillBonus =
+      terms.plans.directedBenefit?.kind === "replacement" && terms.plans.directedBenefit.useTutorBonus
+        ? terms.plans.directedBenefit.value
+        : ownNormalSkillBonus,
     skillBonus = skillBonusCondition(system, normalSkillBonus).total;
   const nonSynergy = checkBonusEntries.filter(e => e.type !== "synergy"),
     skillExtra = stacked([...skillBonusEntries, ...nonSynergy]) - stacked(skillBonusEntries),

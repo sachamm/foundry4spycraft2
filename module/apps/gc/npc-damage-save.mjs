@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { currentDamageTrack, resolveDamageSave, damageSaveDC } from "../../rules/gc/npc-damage.mjs";
 import { npcIsSpecial, spendProfile } from "../../rules/gc/npc-state.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../../rules/campaign-combat.mjs";
@@ -5,7 +6,7 @@ import { sceneEpoch } from "./state.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { numberedName } from "../token-labels.mjs";
 import { damageResistancePlan, subdualTypeSource } from "../../rules/resistances.mjs";
 const ask = (title, content, ok, dialog = {}) => formDialog({ title, ok, dialog, fields: [raw(content)] });
@@ -75,7 +76,7 @@ export function damageSaveState(actor) {
 export async function askNpcDamageSaveInput(actor) {
   const state = damageSaveState(actor);
   return await ask(
-    loc`${actor.name}: Damage save`,
+    loc`${characterName(actor)}: Damage save`,
     `
       <p>${loc`DC 10 + half of all damage suffered this scene (now ${state.track.accumulated}). Save bonus ${signed(state.bonus)}${state.tough ? loc`; tough ${state.tough} (ignored so far: ${state.track.ignored})` : ""}. Enter the damage left after Damage Reduction: this dialog does not subtract it, unlike Apply damage on a chat card, which does. Prepared stress and subdual resistance are applied here.`}</p>
       <label>${loc`Damage suffered`} <input type="number" name="damage" min="1" required /></label>
@@ -126,7 +127,7 @@ export async function npcDamageSave(actor, input = null) {
   const state = damageSaveState(actor);
   if (state.track.state !== "active")
     return refuse(
-      loc`${actor.name} is already ${state.track.state}. Reset the Damage save track to bring the NPC back.`
+      loc`${characterName(actor)} is already ${state.track.state}. Reset the Damage save track to bring the NPC back.`
     );
   if (!input) {
     input = await askNpcDamageSaveInput(actor);
@@ -170,7 +171,7 @@ export async function npcDamageSave(actor, input = null) {
     if (!input.damage) {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(actor.name)}: no ${input.kind} damage remains after campaign modifiers and resistance; no Damage save is needed.`}</p></div>`,
+        content: `<div class="spycraft2 chat-note"><p>${loc`${esc(characterName(actor))}: no ${input.kind} damage remains after campaign modifiers and resistance; no Damage save is needed.`}</p></div>`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,
@@ -218,15 +219,15 @@ export async function npcDamageSave(actor, input = null) {
       : result.state === "unconscious"
         ? loc`fails and falls unconscious`
         : result.failures
-          ? loc`fails ${result.failures} save(s), all ignored by tough`
+          ? loc`fails ${result.failures} ${countNoun(result.failures, loc`save`, loc`saves`)}, all ignored by tough`
           : loc`succeeds: no mechanical effect, the damage lingers`;
   // A critical hit's effect fails saves whatever the roll: the card says so, or a high total reads as a mistake.
   const forced = Number(input.criticalDice) || 0,
     critical =
       forced > 0 && result.total >= result.dc
-        ? ` ${loc`The critical hit made ${forced} save(s) fail automatically.`}`
+        ? ` ${loc`The critical hit made ${forced} ${countNoun(forced, loc`save`, loc`saves`)} fail automatically.`}`
         : "";
-  await roll.toMessage({
+  const saveCard = await roll.toMessage({
     speaker: ChatMessage.getSpeaker({ actor }),
     flags: {
       spycraft2: {
@@ -259,6 +260,7 @@ export async function npcDamageSave(actor, input = null) {
   }
   return {
     ...result,
+    ...(saveCard?.id ? { saveMessageId: saveCard.id } : {}),
     damage: Number(input.damage),
     ...(resistance ? { resistance } : {}),
     ...(typedResistance ? { typedResistance } : {})

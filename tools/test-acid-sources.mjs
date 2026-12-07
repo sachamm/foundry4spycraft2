@@ -14,7 +14,6 @@ import {
 import { hazardState } from "../module/rules/hazards.mjs";
 import { checkRecord } from "../module/rules/record-check.mjs";
 import { RECORD_SHAPES } from "../module/data/record-shapes.mjs";
-import { applyAcid, acidRoundPlan, halveAcid, acidInjuryChecked } from "../module/rules/damage-types.mjs";
 
 const protection = (extra = {}) => ({
   ap: 1,
@@ -32,8 +31,6 @@ test("separate acid attacks retain independent amounts, DR and injury thresholds
   let hazards = hit(hazardState({}), "first", 12);
   hazards = hit(hazards, "second", 14);
   assert.equal(hazards.acid.damage, 26, "the compatibility summary must not discard a smaller attack");
-  for (const oldHelper of [applyAcid, acidRoundPlan, halveAcid, acidInjuryChecked])
-    assert.throws(() => oldHelper(hazards, { damage: 1 }), /one acid attack/);
   assert.equal(acidInjuryDue(readAcidSource(hazards, "first")), false);
   assert.equal(
     acidInjuryDue(readAcidSource(hazards, "second")),

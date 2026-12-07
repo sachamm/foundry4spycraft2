@@ -9,7 +9,7 @@
 import { triumphAt } from "./check-candidates.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { resolveSkillResult } from "./checks.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { campaignSkillDC } from "./campaign-rules.mjs";
 
 export const HELPER_BASE_DC = 15;
@@ -122,7 +122,10 @@ export function cooperativeNotes(check) {
   if (coop.role === "helper")
     return [loc`Helping ${coop.leaderName || loc`the leader`} with a cooperative check: DC ${coop.dc} (p.91).`];
   if (coop.role !== "leader") return [];
-  const limit = coop.max === null || coop.max === undefined ? loc`no stated limit` : loc`up to ${coop.max} helper(s)`;
+  const limit =
+    coop.max === null || coop.max === undefined
+      ? loc`no stated limit`
+      : loc`up to ${coop.max} ${countNoun(coop.max, loc`helper`, loc`helpers`)}`;
   const notes = [
     coop.setDC
       ? loc`Cooperative check, leader: ${limit}; each helper rolls against DC ${helperBaseDC()} (p.91).`
@@ -136,7 +139,10 @@ export function cooperativeNotes(check) {
     notes.push(
       loc`Helpers: ${result.successes} of ${result.helpers} succeeded, synergy +${result.synergy} (${result.synergyGain} beyond the synergy already counted); ${result.criticals} critical success(es) +${result.unnamed}. Result raised by ${result.bonus}.`
     );
-  if (result?.ignored) notes.push(loc`${result.ignored} helper(s) beyond the limit were not counted.`);
+  if (result?.ignored)
+    notes.push(
+      loc`${result.ignored} ${countNoun(result.ignored, loc`helper`, loc`helpers`)} beyond the limit ${result.ignored === 1 ? loc`was` : loc`were`} not counted.`
+    );
   return notes;
 }
 

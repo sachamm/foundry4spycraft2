@@ -499,3 +499,37 @@ test("uncertain GC hint restoration holds the balance for review without posting
   await reviewGCDiceSettlement({ value: 5, confirmed: true, resolution: "No hint posted; confirmed credit removed" });
   assert.equal(settings.gcActionDice.value, 5);
 });
+
+test("GC setup explains attendance, retains the entered count and does not offer an initialized session again", async () => {
+  const { setUpGCDice, manageGCDice } = await import("../module/services/gc-dice.mjs");
+  settings = { usagePeriods: { session: "attendance" }, gcActionDice: {} };
+  const previous = { foundry: globalThis.foundry, ui: globalThis.ui };
+  const shown = [];
+  globalThis.foundry = {
+    applications: {
+      api: {
+        DialogV2: {
+          input: async options => {
+            shown.push(options);
+            return shown.length === 1 ? { playersPresent: 2, caliber: 3 } : null;
+          }
+        }
+      }
+    }
+  };
+  globalThis.ui = { notifications: { info() {} } };
+  try {
+    await setUpGCDice({ playersPresent: 4, caliber: 3 });
+    assert.match(shown[0].content, /data-tooltip="[^"]*Token ownership and duplicate tokens/);
+    assert.match(shown[0].content, /name="playersPresent"[^>]*value="4"/);
+    assert.equal(gcDiceStatus().playersPresent, 2);
+    assert.equal(gcDiceStatus().value, 8);
+    assert.equal(await setUpGCDice({ playersPresent: 9, caliber: 5 }), null);
+    assert.equal(shown.length, 1);
+    await manageGCDice({ playersPresent: 9, caliber: 5 });
+    assert.match(shown[1].content, /name="playersPresent"[^>]*value="2"/);
+    assert.equal(gcDiceStatus().value, 8);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

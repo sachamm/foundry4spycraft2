@@ -4,6 +4,7 @@
 .spycraft2-roll-options,
 .chat-message.sc2-card,
 .sc2-chat-dice,
+#notifications,
 [data-sc2-tooltip-scope] {
   /* Roles */
   --sc2-surface: #f2eee3;
@@ -38,7 +39,7 @@
   --sc2-step-3: #c2b21f;
   --sc2-step-4: #d08a1c;
   --sc2-step-5: #cf6220;
-  --sc2-step-6: #c03a2b;
+  --sc2-step-6: #1f7f86;
   --sc2-step-7: #2f4fa3;
   --sc2-step-8: #6a3a9b;
   --sc2-step-9: #a23a8f;
@@ -61,6 +62,7 @@
 
   --sc2-radius: 2px;
   --sc2-control: 36px;
+  --sc2-control-touch: 44px;
   /* In-row controls of a dense table (guide 5.5), and the hair spacing between them. */
   --sc2-control-compact: 28px;
   --sc2-space-hair: 2px;
@@ -76,6 +78,8 @@ body.theme-dark .spycraft2.application:not(.theme-light),
 .spycraft2.application.theme-dark,
 .theme-dark .chat-message.sc2-card:not(.theme-light .chat-message),
 .theme-light .theme-dark .chat-message.sc2-card,
+.theme-dark .sc2-movement-label:not(.theme-light .sc2-movement-label),
+.theme-light .theme-dark .sc2-movement-label,
 .theme-dark .sc2-chat-dice:not(.theme-light .sc2-chat-dice),
 .theme-light .theme-dark .sc2-chat-dice,
 .theme-dark .chat-message:not(.theme-light .chat-message) :is(.spycraft2, .spycraft2-roll-options),
@@ -110,7 +114,7 @@ body.theme-dark
   --sc2-rule: #3a4343;
   --sc2-rule-strong: #6e7876;
   /* The creation track's cool and red hues, lifted to 3:1 on the dark surfaces. */
-  --sc2-step-6: #d14333;
+  --sc2-step-6: #3aa6ad;
   --sc2-step-7: #4e70cc;
   --sc2-step-8: #905fc3;
   --sc2-step-9: #bc44a6;

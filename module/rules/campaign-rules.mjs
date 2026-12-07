@@ -5,7 +5,7 @@
  * (`setCampaignRulesSource`, from module/apps/gc/state.mjs) that returns the merged effects of the qualities in
  * force; with no source every function here gives the book's standard numbers. Tests pass effects directly.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 let source = () => ({});
 // A character's data is prepared in one synchronous pass that asks for the rules many times; the answer is kept
@@ -126,18 +126,6 @@ export function campaignAttackTerms(effects = campaignRules()) {
   };
 }
 
-/** Range increments after Gunmen (doubled, p.407). */
-export const campaignRangeIncrement = (increment, effects = campaignRules()) =>
-  Number.isFinite(increment)
-    ? increment * number(campaignEffectAliases(effects).rangeIncrementMultiplier, 1)
-    : increment;
-
-/** Blast increments after Blockbuster (tripled, p.406). */
-export const campaignBlastIncrement = (increment, effects = campaignRules()) =>
-  Number.isFinite(increment)
-    ? increment * number(campaignEffectAliases(effects).blastIncrementMultiplier, 1)
-    : increment;
-
 /**
  * Critical injury damage bands after Bulletproof or Gritty (p.406). Standard: 25–49 calls for the save, 50 or more
  * also drops wounds to −9 (p.331).
@@ -164,12 +152,6 @@ export function campaignStress(amount, effects = campaignRules()) {
   const scaled = multiplier < 1 ? Math.max(1, Math.floor(amount * multiplier)) : Math.floor(amount * multiplier);
   return { amount: scaled, multiplier };
 }
-
-/** Falling damage after Wire Fu (halved, rounded down) for player and special characters (p.408). */
-export const campaignFallingDamage = (amount, { special = true } = {}, effects = campaignRules()) => {
-  const multiplier = number(campaignEffectAliases(effects).fallingDamageMultiplier, 1);
-  return special && multiplier !== 1 && Number.isFinite(amount) ? Math.floor(amount * multiplier) : amount;
-};
 
 /** Tense: nobody may take 10 (p.408). Returns the refusal, or "" when taking 10 is allowed. */
 export const takeTenRefusal = (method, effects = campaignRules()) =>
@@ -328,7 +310,9 @@ export function campaignRuleLines(effects = campaignRules(), { money = amount =>
   if (campaignEffectAliases(effects).allChecksActive)
     lines.push(loc`Every check is active: none is rolled in secret or barred from action dice.`);
   if (campaignErrorActivationCap(effects))
-    lines.push(loc`A skill error costs at most ${campaignErrorActivationCap(effects)} action dice to activate.`);
+    lines.push(
+      loc`A skill error costs at most ${campaignErrorActivationCap(effects)} ${countNoun(campaignErrorActivationCap(effects), loc`action die`, loc`action dice`)} to activate.`
+    );
   if (campaignTake10Time(2, effects) > 2)
     lines.push(loc`Taking 10 takes ${campaignTake10Time(2, effects)} times as long.`);
   if (campaignTriumphXPPercent(10, effects) !== 10)
@@ -344,7 +328,9 @@ export function campaignRuleLines(effects = campaignRules(), { money = amount =>
   if (campaignEffectAliases(effects).noCrossroads) lines.push(loc`No Crossroads Subplots, so no Crossroads Titles.`);
   if (campaignDebtSubplot(effects)) lines.push(loc`Every agent starts with a Debt Subplot (p.55).`);
   if (campaignSubplotBonus(effects))
-    lines.push(loc`Each agent may have ${campaignSubplotBonus(effects)} more Subplot(s) in play.`);
+    lines.push(
+      loc`Each agent may have ${campaignSubplotBonus(effects)} ${countNoun(campaignSubplotBonus(effects), loc`more Subplot`, loc`more Subplots`)} in play.`
+    );
   if (campaignEffectAliases(effects).closedStandOffs) lines.push(loc`Nobody may interrupt or join a Stand Off.`);
   if (campaignEffectAliases(effects).catchPhrase)
     lines.push(
@@ -470,23 +456,6 @@ export function campaignLevelRow(row, effects = campaignRules()) {
   };
 }
 
-/** Interests known at a level: 2, and one more at Level 2 and every 4 levels after (every 3rd or 5th under the
- * Interests qualities). `printed` is Table 1.3's figure, kept when no such quality is in force. */
-export function campaignInterestBase(level, printed, effects = campaignRules()) {
-  const every = campaignGrowth(effects).interestInterval;
-  if (every === 4) return printed;
-  return 2 + (level >= 2 ? 1 + Math.floor((level - 2) / every) : 0);
-}
-
-/** Fragile (p.406): the fixed vitality a level after the first gives, by vitality die; null when not in force. */
-export function fragileVitality(die, effects = campaignRules()) {
-  if (!campaignEffectAliases(effects).fixedVitality) return null;
-  return { 8: 2, 10: 3, 12: 4 }[die] ?? null;
-}
-
-/** Jack-of-All-Trades (p.407): every skill is a class skill for every class. */
-export const allClassSkills = (effects = campaignRules()) => campaignEffectAliases(effects).allClassSkills === true;
-
 /** Extra starting Wealth (Big Budget +4, p.405). */
 export const campaignWealthBonus = (effects = campaignRules()) =>
   Math.trunc(number(campaignEffectAliases(effects).wealthBonus, 0));
@@ -553,25 +522,6 @@ export function gladiatorsDefense(system, ranged = true, effects = campaignRules
         .replace(/[^a-z]/g, "")
     )
   ).length;
-}
-
-/**
- * Feat Purchase and Modular (pp.406–407): extra feat choices and the attribute points they cost or give. Trades the
- * qualities in force do not allow are reported and left out.
- */
-export function campaignFeatTrades(trades = {}, effects = campaignRules()) {
-  const purchased = Math.max(0, Math.trunc(Number(trades?.purchased) || 0)),
-    modular = Math.trunc(Number(trades?.modular) || 0),
-    problems = [];
-  if (purchased && !campaignEffectAliases(effects).featPurchase)
-    problems.push(loc`${purchased} feat(s) bought with XP, but Feat Purchase is not in force.`);
-  if (modular && !campaignEffectAliases(effects).modularFeats)
-    problems.push(loc`Feats traded for attribute points, but Modular is not in force.`);
-  const feats =
-      (campaignEffectAliases(effects).featPurchase ? purchased : 0) +
-      (campaignEffectAliases(effects).modularFeats ? modular : 0),
-    points = campaignEffectAliases(effects).modularFeats ? -2 * modular : 0;
-  return { feats, points, purchased, modular, problems };
 }
 
 /** Whether the mission setting says a mission is under way (false before the settings are registered). */

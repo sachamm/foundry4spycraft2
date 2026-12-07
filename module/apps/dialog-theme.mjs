@@ -3,10 +3,12 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { readSetting } from "../settings.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
+import { watchDialogSpace } from "./dialog-space.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
+export { formValues } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
 function themedOptions(options = {}) {
@@ -62,6 +64,7 @@ export function themeSystemDialog(dialog) {
   )
     return;
   element.classList.add("spycraft2", "sc2-dialog");
+  globalThis.game?.tooltip?.deactivate?.();
   // A dialog opened with Foundry's stock 400px takes the style guide's 560px, as one opened through systemDialog does.
   if (dialog.position?.width === 400 && !dialog._sc2Widened) {
     dialog._sc2Widened = true;
@@ -81,6 +84,53 @@ export function themeSystemDialog(dialog) {
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
+  focusWithinDialog(element);
+  watchDialogSpace(element);
+}
+
+/** Start on the first missing requirement and keep keyboard navigation inside the active dialog. */
+export function focusWithinDialog(element) {
+  if (!element?.addEventListener || element.dataset.sc2FocusWithin) return;
+  element.dataset.sc2FocusWithin = "true";
+  const controls = () =>
+    [...element.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]')].filter(
+      control =>
+        !control.disabled &&
+        control.tabIndex >= 0 &&
+        !control.closest("[hidden], [inert]") &&
+        control.getClientRects().length
+    );
+  element.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+    const entries = controls(),
+      first = entries[0],
+      last = entries.at(-1);
+    if (!first) return;
+    const active = element.ownerDocument.activeElement;
+    if (event.shiftKey ? active === first || !entries.includes(active) : active === last || !entries.includes(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
+  const missing = [...element.querySelectorAll("[required]")].find(
+    control => !control.disabled && !control.closest("[hidden], [inert]") && control.validity?.valueMissing
+  );
+  const preferred =
+    controls().find(control => control.matches("[data-sc2-first]")) ??
+    missing ??
+    controls().find(control => control.matches("input, select, textarea")) ??
+    element.querySelector("[autofocus]");
+  if (!preferred) return;
+  for (const control of element.querySelectorAll("[autofocus]")) control.removeAttribute("autofocus");
+  preferred.setAttribute("autofocus", "");
+  if (missing)
+    for (let fold = missing.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
+  (globalThis.requestAnimationFrame ?? (run => run()))(() => {
+    if (!element.isConnected) return;
+    const activeDialog = element.ownerDocument.activeElement?.closest("dialog, .sc2-dialog");
+    if (activeDialog && activeDialog !== element) return;
+    preferred.focus({ preventScroll: true });
+  });
 }
 
 /** A footer button that already lets the person back out. */
@@ -130,14 +180,28 @@ export function addCancelButton(dialog) {
 export function enterFromSelect(element) {
   if (!element?.addEventListener || element.dataset.sc2EnterSelect) return;
   element.dataset.sc2EnterSelect = "true";
-  let changedAt = 0;
-  element.addEventListener("change", event => event.target?.tagName === "SELECT" && (changedAt = Date.now()), true);
+  let changes = 0,
+    answered = 0;
+  element.addEventListener(
+    "click",
+    event => {
+      const button = event.target?.closest?.("button");
+      if (button?.dataset?.action || button?.type === "submit") answered++;
+    },
+    true
+  );
+  element.addEventListener("change", event => event.target?.tagName === "SELECT" && changes++, true);
   element.addEventListener("keydown", event => {
     const select = event.target;
+    if (event.key === "Escape") {
+      answered++;
+      return;
+    }
     if (event.key !== "Enter" || select?.tagName !== "SELECT" || event.altKey || event.ctrlKey || event.metaKey) return;
-    const pressedAt = Date.now();
+    const changesAtPress = changes;
+    const answerAtPress = answered;
     setTimeout(() => {
-      if (changedAt >= pressedAt - 50) return;
+      if (element.isConnected === false || answered !== answerAtPress || changes !== changesAtPress) return;
       element.querySelector('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')?.click();
     }, 50);
   });
@@ -185,43 +249,19 @@ export function trustConfirmations(element, { asGC = false } = {}) {
     const note = document.createElement("p");
     note.className = "hint sc2-trusted-note";
     note.textContent = asGC
-      ? loc`You are the GC: ${boxes.length} confirmation(s) ticked for you. Untick any that do not hold.`
-      : loc`Trusting the table: ${boxes.length} confirmation(s) ticked for you. Untick any that do not hold.`;
+      ? loc`You are the GC: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`
+      : loc`Trusting the table: ${boxes.length} ${countNoun(boxes.length, loc`confirmation`, loc`confirmations`)} ticked for you. Untick any that do not hold.`;
     holder.prepend?.(note);
   }
   return boxes.length;
 }
 
-/** The control that had the keyboard before a dialog took it, so closing the dialog can hand it back. */
-let lastOutsideFocus = null;
-const inDialog = element => !!element?.closest?.("dialog, .application.dialog, .sc2-dialog");
-
-/** Remember which control opened a system dialog (the `renderDialogV2` hook, after theming). */
-export function rememberOpener(dialog) {
-  if (!dialog?.element?.classList?.contains("sc2-dialog") || dialog._sc2Opener !== undefined) return;
-  dialog._sc2Opener = lastOutsideFocus;
-}
-
-/**
- * When a system dialog closes, the keyboard goes back to the control that opened it if that control is still on the
- * page, and any hover help left up by the press is taken down (the `closeDialogV2` hook).
- */
-export function returnFocusToOpener(dialog) {
-  if (!dialog?.element?.classList?.contains("sc2-dialog")) return false;
-  globalThis.game?.tooltip?.deactivate?.();
-  const opener = dialog._sc2Opener;
-  if (!opener?.isConnected || opener.disabled) return false;
-  // After the close has finished moving focus, so the hand-back is the last word.
-  (globalThis.requestAnimationFrame ?? (run => run()))(() => {
-    if (opener.isConnected && !inDialog(globalThis.document?.activeElement)) opener.focus?.({ preventScroll: true });
-  });
-  return true;
-}
-
 export function installDialogThemeHooks() {
   Hooks.on("renderDialogV2", themeSystemDialog);
-  Hooks.on("renderDialogV2", rememberOpener);
-  Hooks.on("closeDialogV2", returnFocusToOpener);
+  // A tooltip left from the control that opened a window would cover the window's fields: it goes as a window opens.
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
+  });
   Hooks.on("closeDialogV2", recordAgreementsOnClose);
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   globalThis.document?.addEventListener?.(
@@ -234,13 +274,6 @@ export function installDialogThemeHooks() {
       app?.setPosition?.({ height: "auto" });
     },
     { capture: true }
-  );
-  globalThis.document?.addEventListener?.(
-    "focusin",
-    event => {
-      if (!inDialog(event.target)) lastOutsideFocus = event.target;
-    },
-    { capture: true, passive: true }
   );
 }
 

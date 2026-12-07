@@ -137,6 +137,62 @@ const token = (id, name, column, row, { disposition = 1, controlled = false, act
   actor: { uuid: actorUuid, statuses: new Set() }
 });
 
+test("Cover Fire excludes allies, down targets and melee, and remeasures the selected opponent's range", async () => {
+  const previous = { game: globalThis.game, canvas: globalThis.canvas, CONFIG: globalThis.CONFIG };
+  const shooter = token("shooter", "Shooter", 0, 0, { disposition: -1 }),
+    target = token("target", "Target", 5, 0),
+    ally = token("ally", "Ally", 3, 0, { disposition: -1 }),
+    far = token("far", "Far", 15, 0),
+    melee = token("melee", "Melee", 5, 1, { disposition: -1 });
+  shooter.actor.getActiveTokens = () => [shooter];
+  shooter.actor.weaponAttack = () => ({ maximumRange: 100 });
+  for (const t of [target, ally, far, melee]) t.actor.getActiveTokens = () => [t];
+  const tokens = [shooter, target, ally, far, melee];
+  globalThis.game = {
+    settings: { get: () => true },
+    combat: { turns: tokens.map(t => ({ actor: t.actor, token: { ...t.document, object: t } })) }
+  };
+  globalThis.canvas = { ready: true, scene: {}, grid, tokens: { placeables: tokens } };
+  globalThis.CONFIG = {};
+  const { coverFireTargetIssue } = await import("../module/apps/combat-actions.mjs");
+  try {
+    assert.match(coverFireTargetIssue(shooter.actor, {}, target.actor), /in melee/);
+    canvas.tokens.placeables = tokens.filter(t => t !== melee);
+    assert.equal(coverFireTargetIssue(shooter.actor, {}, target.actor), "");
+    assert.match(coverFireTargetIssue(shooter.actor, {}, ally.actor), /other side/);
+    assert.match(coverFireTargetIssue(shooter.actor, {}, far.actor, { distanceFeet: 5 }), /50 ft/);
+    target.actor.statuses.add("unconscious");
+    assert.match(coverFireTargetIssue(shooter.actor, {}, target.actor), /able to act/);
+    target.actor.statuses.clear();
+    canvas.ready = false;
+    assert.match(coverFireTargetIssue(shooter.actor, {}, target.actor, {}, { requireFacts: true }), /distance/);
+    assert.equal(
+      coverFireTargetIssue(
+        shooter.actor,
+        {},
+        target.actor,
+        { distanceFeet: 25, targetNotInMelee: true },
+        { requireFacts: true }
+      ),
+      ""
+    );
+    assert.match(
+      coverFireTargetIssue(
+        shooter.actor,
+        {},
+        target.actor,
+        { distanceFeet: 50.9, targetNotInMelee: true },
+        { requireFacts: true }
+      ),
+      /50 ft/
+    );
+  } finally {
+    globalThis.game = previous.game;
+    globalThis.canvas = previous.canvas;
+    globalThis.CONFIG = previous.CONFIG;
+  }
+});
+
 test("an attack is measured from the character's token to the single targeted token", async () => {
   const hero = token("h", "Hero", 4, 5, { controlled: true }),
     ally = token("a", "Ally", 6, 5),
@@ -221,6 +277,12 @@ test("an attack is measured from the character's token to the single targeted to
   fields.distanceFeet.value = "40";
   applyMeasurement(element, shot);
   assert.equal(fields.distanceFeet.value, "40", "what the player typed stays");
+  applyMeasurement(element, shot, { overwriteDistance: true });
+  assert.equal(
+    fields.distanceFeet.value,
+    String(shot.distanceFeet),
+    "a fresh target replaces the previous saved distance"
+  );
   assert.equal(applyMeasurement(null, melee), false);
   assert.equal(applyMeasurement(element, null), false);
 });
@@ -231,6 +293,28 @@ test("a blast has one ring for each halving that still does damage", async () =>
   assert.equal(blastRings(1), 1);
   assert.equal(blastRings(8), 4);
   assert.equal(blastRings(20), 5);
+});
+
+test("incoming Defense adjacency uses the attack card's token without changing selection", async () => {
+  const before = { game: globalThis.game, canvas: globalThis.canvas };
+  const distant = token("distant-attacker", "Distant", 8, 0),
+    near = token("near-attacker", "Near", 0, 0),
+    target = token("defender", "Defender", 1, 0);
+  const attacker = { getActiveTokens: () => [distant, near] },
+    defender = { getActiveTokens: () => [target] };
+  const selected = new Set([distant]);
+  globalThis.game = { settings: { get: () => true }, user: { targets: selected } };
+  globalThis.canvas = { ready: true, scene: {}, grid: { size: 100, distance: 5 } };
+  try {
+    const { adjacentBetween } = await import("../module/apps/map.mjs");
+    assert.equal(adjacentBetween(attacker, defender, { tokenId: near.id }), true);
+    assert.equal(adjacentBetween(attacker, defender, { tokenId: distant.id }), false);
+    assert.equal(game.user.targets, selected);
+    canvas.ready = false;
+    assert.equal(adjacentBetween(attacker, defender), null);
+  } finally {
+    Object.assign(globalThis, before);
+  }
 });
 
 test("characters between an attacker and a target stand in the line of fire", async () => {

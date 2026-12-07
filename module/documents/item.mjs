@@ -1,3 +1,4 @@
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { isCareerZeroCreation, featAcquisitionLevel } from "../rules/career-zero.mjs";
 import { captureCandidateBasis } from "../rules/candidate.mjs";
@@ -11,6 +12,7 @@ import {
 } from "../rules/feat-acquisition.mjs";
 import { loc } from "../i18n.mjs";
 import { equipsAsFirstWeapon } from "../rules/creation-defaults.mjs";
+import { approvalUpdate, creationApprovals } from "../approvals.mjs";
 /**
  * Identifies this browser session. The same user can be logged in from several clients at once, so comparing user ids
  * is not enough to make sure only the client that made a change follows it up.
@@ -28,7 +30,7 @@ function removeOldObjectKeys(patch, path, before, after) {
   )
     return;
   for (const key of Object.keys(before))
-    if (!Object.hasOwn(after, key)) patch[path + ".-=" + key] = null;
+    if (!Object.hasOwn(after, key)) Object.assign(patch, Object.fromEntries([deletionEntry(path + "." + key)]));
     else removeOldObjectKeys(patch, path + "." + key, before[key], after[key]);
 }
 
@@ -36,6 +38,8 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preCreate(data, options, user) {
     if ((await super._preCreate(data, options, user)) === false) return false;
+    const approvals = creationApprovals(this, data, user);
+    if (approvals.flags !== data.flags) this.updateSource({ flags: approvals.flags });
     options.spycraft2Client = CLIENT_ID;
     // An item moved from a token's own copy to its character (module/apps/token-links.mjs) is the same item, not a new
     // pick: it keeps its equipped state and the acquisition check saved when it was first taken.
@@ -97,6 +101,7 @@ export class SpycraftItem extends Item {
   /** @override */
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
+    approvalUpdate(this, changed, user);
     options.spycraft2Client = CLIENT_ID;
     // A feat copied from a token's own copy to its character (module/apps/token-links.mjs) brings its state as it was:
     // its GC approvals and acquisition check are kept, not reset as they would be for an edit.

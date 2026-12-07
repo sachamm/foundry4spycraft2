@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Healing that is not bought with action dice (pp.141–143, 333, 341): rest, First Aid, Stabilize and a dying
  * character's roll each round. The rules are in module/rules/damage-application.mjs and module/rules/health.mjs.
@@ -20,7 +21,7 @@ import { sceneEpoch } from "./gc/state.mjs";
 import { nonLethalTotals, targetChoices } from "./damage-application.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { campaignMedicineDC } from "../rules/campaign-rules.mjs";
 import { refuse } from "../error-notices.mjs";
 import { withUndo } from "./undo.mjs";
@@ -74,7 +75,7 @@ export async function restAndRecover(actor, options = {}) {
   let input = options;
   if (input.hours === undefined && input.days === undefined) {
     input = await systemDialog.input({
-      window: { title: loc`${actor.name}: rest` },
+      window: { title: loc`${characterName(actor)}: rest` },
       rejectClose: false,
       ok: { label: loc`Rest` },
       content: `<div class="spycraft2-roll-options"><label>${loc`Hours of rest (vitality)`} <input type="number" name="hours" min="0" step="1" value="8" /></label><label>${loc`Days of rest (wounds)`} <input type="number" name="days" min="0" step="1" value="0" /></label><label>${loc`Medicine/Treatment for these days`} <select name="treatment"><option value="none">${loc`None`}</option><option value="success">${loc`Success (×2)`}</option><option value="threat">${loc`Threat (×3)`}</option><option value="criticalSuccess">${loc`Activated critical success (×5)`}</option><option value="error">${loc`An error: no natural healing`}</option></select></label><label><input type="checkbox" name="poorForaging" /> ${loc`Failed Survival/Foraging (half rate)`}</label><label><input type="checkbox" name="interest" /> ${loc`An hour or more spent on Interests (stress wears off faster)`}</label><p class="hint">${loc`Rest means light activity and no combat. Stress and subdual damage wear off over the same time, at the rate their totals set.`}</p></div>`
@@ -104,11 +105,11 @@ export async function restAndRecover(actor, options = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  return withUndo([actor], loc`Rest: ${actor.name}`, async () => {
+  return withUndo([actor], loc`Rest: ${characterName(actor)}`, async () => {
     if (plan.vitalityGain || plan.woundGain)
       await actor.update({ "system.vitality.value": plan.vitality, "system.wounds.value": plan.wounds });
     const lines = [
-      loc`${esc(actor.name)} rests ${hours} hour(s) and ${days} day(s): vitality +${plan.vitalityGain} (now ${plan.vitality}), wounds +${plan.woundGain} (now ${plan.wounds}).`
+      loc`${esc(characterName(actor))} rests ${hours} ${countNoun(hours, loc`hour`, loc`hours`)} and ${days} ${countNoun(days, loc`day`, loc`days`)}: vitality +${plan.vitalityGain} (now ${plan.vitality}), wounds +${plan.woundGain} (now ${plan.wounds}).`
     ];
     lines.push(...(await wearOff(actor, rates, hours * 3600 + days * 86400)));
     // Fatigue from lost vitality or wounds lifts after 8 hours of rest (p.341).
@@ -169,7 +170,7 @@ export async function rollDying(actor) {
   const wounds = actor.system.wounds?.value ?? 0;
   const death = actor.system.deathThreshold;
   if (woundState(wounds, death) !== "dying")
-    return refuse(loc`${actor.name} is not dying (below 0 wounds, above the death threshold).`);
+    return refuse(loc`${characterName(actor)} is not dying (below 0 wounds, above the death threshold).`);
   const roll = await new Roll("1d100").evaluate();
   let plan;
   try {
@@ -177,15 +178,15 @@ export async function rollDying(actor) {
   } catch (error) {
     return refuse(error.message);
   }
-  return withUndo([actor], loc`Dying roll: ${actor.name}`, () => settleDying(actor, plan, roll));
+  return withUndo([actor], loc`Dying roll: ${characterName(actor)}`, () => settleDying(actor, plan, roll));
 }
 
 async function settleDying(actor, plan, roll) {
   await actor.update({ "system.wounds.value": plan.wounds });
   const lines = [
     plan.stabilized
-      ? loc`${esc(actor.name)} rolls ${roll.total} against Constitution ${actor.system.abilities?.con?.value}: stabilized at 0 wounds, still unconscious.`
-      : loc`${esc(actor.name)} rolls ${roll.total} against Constitution ${actor.system.abilities?.con?.value}: loses 1 wound, now ${plan.wounds}.`
+      ? loc`${esc(characterName(actor))} rolls ${roll.total} against Constitution ${actor.system.abilities?.con?.value}: stabilized at 0 wounds, still unconscious.`
+      : loc`${esc(characterName(actor))} rolls ${roll.total} against Constitution ${actor.system.abilities?.con?.value}: loses 1 wound, now ${plan.wounds}.`
   ];
   if (plan.stabilized) lines.push(await clear(actor, "dying", loc`Dying`));
   if (plan.state === "dead") {
@@ -221,7 +222,7 @@ async function choosePatient(title, hint) {
     content: `<div class="spycraft2-roll-options"><label>${loc`Patient`} <select name="patientUuid" required>${patients
       .map(
         actor =>
-          `<option value="${esc(actor.uuid)}"${actor.uuid === choices.selected ? " selected" : ""}>${esc(actor.isOwner ? actor.name : loc`${actor.name} (sent to the GC)`)}</option>`
+          `<option value="${esc(actor.uuid)}"${actor.uuid === choices.selected ? " selected" : ""}>${esc(actor.isOwner ? actor.name : loc`${characterName(actor)} (sent to the GC)`)}</option>`
       )
       .join("")}</select></label><p class="hint">${hint}</p></div>`
   });

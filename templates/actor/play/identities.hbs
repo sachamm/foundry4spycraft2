@@ -28,7 +28,7 @@
       {{/if}}
     </li>
   {{/each}}</ul>
-  {{#if companions.slots.animalPartner}}<p><button type="button" class="sc2-action" data-action="createCompanion" data-feat="Animal Partner">{{localize "SPYCRAFT.Template.ActorAgentMain.CreateAnimalPartner"}}</button> <span class="muted">{{localize "SPYCRAFT.Template.ActorAgentMain.XPCap"}} {{companions.partnerCap}}</span></p>{{/if}}
+  {{#if companions.slots.animalPartner}}<p><button type="button" class="sc2-action" data-action="createCompanion" data-feat="Animal Partner">{{localize "SPYCRAFT.Template.ActorAgentMain.CreateAnimalPartner"}}</button> <span class="muted">· {{localize "SPYCRAFT.Template.ActorAgentMain.XPCap"}} {{companions.partnerCap}}</span></p>{{/if}}
   {{#if companions.slots.personalLieutenant}}<p><button type="button" class="sc2-action" data-action="createCompanion" data-feat="Personal Lieutenant">{{localize "SPYCRAFT.Template.ActorAgentMain.CreateLieutenant"}}</button> <span class="muted">{{#if companions.lieutenantHistoryNeedsReview}}{{localize "SPYCRAFT.CompanionLoss.NeedsReview"}}{{else}}{{localize "SPYCRAFT.Lieutenant.CareerLevel"}} {{companions.lieutenantLevel}}{{/if}}</span></p>{{/if}}
 </section>
 {{/if}}

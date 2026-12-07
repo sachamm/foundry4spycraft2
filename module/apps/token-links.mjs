@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Agent tokens linked to their characters.
  *
@@ -18,7 +19,7 @@
  * linked as they are created when they hold nothing of their own, and an imported character keeps a linked prototype
  * token, so the review is left for tokens that were copied with their own changes or unlinked by hand.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { isLeadGM } from "../writers.mjs";
 import {
   companionRetargets,
@@ -63,9 +64,9 @@ export function pendingLinkProposals(scenes, { dismissed = {} } = {}) {
 
 /** One line of plain text describing what linking a token does. */
 export function describeLinkProposal({ token, scene, actor, changes }) {
-  const where = scene?.name ? loc`${token.name ?? actor.name} on ${scene.name}` : (token.name ?? actor.name);
-  if (!changes.count) return loc`${where}: link to ${actor.name}. The token has no changes of its own.`;
-  return loc`${where}: copy the ${changes.count} change(s) made through this token to ${actor.name}, then link it.`;
+  const where = scene?.name ? loc`${token.name ?? characterName(actor)} on ${scene.name}` : (token.name ?? actor.name);
+  if (!changes.count) return loc`${where}: link to ${characterName(actor)}. The token has no changes of its own.`;
+  return loc`${where}: copy the ${changes.count} ${countNoun(changes.count, loc`change`, loc`changes`)} made through this token to ${characterName(actor)}, then link it.`;
 }
 
 /**
@@ -234,7 +235,10 @@ export async function rescueTokenCharacters(world, options = { spycraft2TokenLin
     console.error("Field Agent's Handbook | Could not point companions at their rebuilt characters", error);
   }
   // A failure keeps the world's old version, so the rescue runs again next time; tokens already linked are skipped.
-  if (errors.length) throw new Error(loc`${errors.length} token(s) could not be linked to a character.`);
+  if (errors.length)
+    throw new Error(
+      loc`${errors.length} ${countNoun(errors.length, loc`token`, loc`tokens`)} could not be linked to a character.`
+    );
   return report;
 }
 
@@ -309,10 +313,11 @@ export async function reviewTokenLinks(proposals) {
     }
   }
   await game.settings.set(SYSTEM, DISMISSED_SETTING, dismissed);
-  if (linked) ui.notifications?.info(loc`Linked ${linked} token(s) to their characters.`);
+  if (linked)
+    ui.notifications?.info(loc`Linked ${linked} ${countNoun(linked, loc`token`, loc`tokens`)} to their characters.`);
   if (failed)
     ui.notifications?.error(
-      loc`${failed} token(s) could not be linked and still hold their own changes. Reload the world to try again; the console has the details.`
+      loc`${failed} ${countNoun(failed, loc`token`, loc`tokens`)} could not be linked and still hold their own changes. Reload the world to try again; the console has the details.`
     );
   return { linked, failed };
 }

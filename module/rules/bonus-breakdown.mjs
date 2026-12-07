@@ -54,7 +54,11 @@ export function saveBreakdown(system, key, ability = SAVE_ABILITIES[key]) {
   const save = system.saves?.[key] ?? {};
   return breakdownRows(
     [
-      classPart(save.base),
+      {
+        label: system.npcProfile?.enabled ? loc`Resilience` : system.npcType ? loc`Base save` : loc`Class`,
+        value: save.base,
+        keep: true
+      },
       attribute(system, ability),
       // Reflex takes the worse of the armor check penalty and the load carried (the engine's own rule).
       key === "ref"

@@ -1,14 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 
-const i18n = `data:text/javascript;base64,${readFileSync(new URL("../../module/i18n.mjs", import.meta.url)).toString("base64")}`;
-const catalogUrl = `data:text/javascript;base64,${readFileSync(new URL("../../module/apps/ui-button-catalog.mjs", import.meta.url)).toString("base64")}`;
-const verbsUrl = `data:text/javascript;base64,${readFileSync(new URL("../../module/apps/ui-verb-icons.mjs", import.meta.url)).toString("base64")}`;
-const source = readFileSync(new URL("../../module/apps/ui-tooltips.mjs", import.meta.url), "utf8")
-  .replace('"../i18n.mjs"', JSON.stringify(i18n))
-  .replace('"./ui-button-catalog.mjs"', JSON.stringify(catalogUrl))
-  .replace('"./ui-verb-icons.mjs"', JSON.stringify(verbsUrl));
-const url = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+const url = uiModuleUrl("module/apps/ui-tooltips.mjs");
 
 test.beforeEach(async ({ page }) => {
   await page.setContent(`<main class="spycraft2">
@@ -37,15 +31,18 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("system fields, actions, tabs, editors and compact table cells receive contextual help", async ({ page }) => {
-  await expect(page.locator('[name="attackAction"]')).toHaveAttribute("data-tooltip", "Attack action");
-  await expect(page.locator('[name="distanceFeet"]')).toHaveAttribute("aria-description", "Range (ft)");
+  await expect(page.locator('[name="attackAction"]')).not.toHaveAttribute("data-tooltip");
+  await expect(page.locator('[name="attackAction"]')).not.toHaveAttribute("aria-description");
+  await expect(page.locator('[name="attackAction"]')).toHaveAccessibleName("Attack action");
+  await expect(page.locator('[name="distanceFeet"]')).toHaveAttribute("aria-description", "Distance (ft)");
   await expect(page.locator(".form-group input")).toHaveAttribute("data-tooltip", "Mission budget (0–10)");
   await expect(page.locator('[data-action="itemDelete"]')).toHaveAttribute("data-tooltip", "Remove item");
   // A tab or link whose visible words are its whole help gets no tooltip repeating them.
   await expect(page.locator('[data-tab="gear"]')).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("#skills-tab")).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("prose-mirror")).toHaveAttribute("data-tooltip", "Biography");
-  await expect(page.locator("td input")).toHaveAttribute("data-tooltip", "Skill ranks");
+  await expect(page.locator("td input")).toHaveAccessibleName("Skill ranks");
+  await expect(page.locator("td input")).not.toHaveAttribute("aria-description");
   await expect(page.locator("summary")).not.toHaveAttribute("data-tooltip");
   await expect(page.locator("#portrait")).toHaveAttribute("data-tooltip", "Change image");
   await expect(page.locator("#icon-only")).toHaveAttribute("data-tooltip", "review Special Case");
@@ -53,7 +50,10 @@ test("system fields, actions, tabs, editors and compact table cells receive cont
 });
 
 test("button help is compact while user values and unrelated applications are preserved", async ({ page }) => {
-  await expect(page.locator('[data-action="rollAttack"]')).toHaveAttribute("data-tooltip", "Attack");
+  await expect(page.locator('[data-action="rollAttack"]')).toHaveAttribute(
+    "data-tooltip",
+    "Attack · Spycraft 2.0 p.354"
+  );
   await expect(page.locator('[data-action="rollAttack"]')).not.toHaveAttribute("title");
   await expect(page.locator("#outside")).not.toHaveAttribute("data-tooltip");
   await page.locator('[name="distanceFeet"]').fill("25");
@@ -102,7 +102,7 @@ test("button names survive icon conversion and compact tooltips", async ({ page 
     window.tooltips.enhanceTooltips(document.querySelector("main"));
   });
   await expect(attack).toHaveAccessibleName("Attack");
-  await expect(attack).toHaveAttribute("data-tooltip", "Attack");
+  await expect(attack).toHaveAttribute("data-tooltip", "Attack · Spycraft 2.0 p.354");
   await expect(page.locator("#outside")).not.toHaveAttribute("aria-label");
 });
 
@@ -220,7 +220,7 @@ test("every atlas image loads where a region asks for artwork", async ({ page })
 
 test("buttons expose one hover tooltip and one accessible name", async ({ page }) => {
   const attack = page.locator('[data-action="rollAttack"]');
-  await expect(attack).toHaveAttribute("data-tooltip", "Attack");
+  await expect(attack).toHaveAttribute("data-tooltip", "Attack · Spycraft 2.0 p.354");
   await expect(attack).not.toHaveAttribute("title");
   await expect(attack).toHaveAccessibleName("Attack");
   const button = page.locator('[data-action="itemDelete"]');

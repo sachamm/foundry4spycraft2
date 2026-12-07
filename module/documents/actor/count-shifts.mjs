@@ -13,7 +13,8 @@ export const COUNT_FLAGS = [
   "duelingMastery",
   "kickCount",
   "brushCount",
-  "aimCount"
+  "aimCount",
+  "electricalCount"
 ];
 export const countClaims = actor => actor.flags?.spycraft2?.countShifts ?? {};
 const flags = document => document?.flags?.spycraft2 ?? {};
@@ -146,6 +147,34 @@ export async function recordCountShift(message, actor, amount, flag, label) {
     },
     { messages: [message, originalCombat].filter(Boolean) }
   );
+}
+
+/** Preserve an undelivered older-round request as a GC review, without applying it in a later round. */
+export async function reserveCountReview(message, actor, amount, flag, label) {
+  if (!game.user?.isGM || !actor?.isOwner || !Number.isSafeInteger(amount) || !amount)
+    throw Error(loc`The GC reviews the original character's whole Count modifier.`);
+  const key = keyFor(message, flag),
+    context = flags(message).countContext;
+  if (flags(message).actorUuid !== actor.uuid) throw Error(loc`Use the original character's Count trigger.`);
+  return queueResources([actor], async () => {
+    if (countClaims(actor)[key]) return countClaims(actor)[key];
+    const row = {
+      version: 1,
+      id: foundry.utils.randomID(),
+      sourceUuid: message.uuid,
+      triggerId: context.triggerId,
+      actorUuid: actor.uuid,
+      flag,
+      amount,
+      label,
+      combatUuid: context.combatUuid,
+      combatantUuid: context.combatantUuid,
+      round: context.round,
+      state: "reviewRequired"
+    };
+    await updateClaim(actor, key, row);
+    return row;
+  });
 }
 
 export async function undoCountShift(actor, key) {

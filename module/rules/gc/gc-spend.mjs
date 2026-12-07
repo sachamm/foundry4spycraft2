@@ -3,7 +3,7 @@
  * The pool itself is managed by module/services/gc-dice.mjs.
  */
 import { GC_DATA } from "../gc-tables.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { campaignErrorActivationCap } from "../campaign-rules.mjs";
 
 const G = GC_DATA.core.gcDice;
@@ -74,7 +74,9 @@ export function planSpend(id, context = {}) {
       // Comedy of Errors (p.406): a skill error costs at most this many dice to activate.
       const cap = campaignErrorActivationCap();
       if (context.checkKind !== "attack" && cap !== null && cost > cap)
-        throw new Error(loc`Comedy of Errors: a skill error takes at most ${cap} action dice to activate (p.406).`);
+        throw new Error(
+          loc`Comedy of Errors: a skill error takes at most ${cap} ${countNoun(cap, loc`action die`, loc`action dice`)} to activate (p.406).`
+        );
       break;
     }
     case "promote":

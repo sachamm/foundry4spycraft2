@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   usesSceneDisposition,
   sceneDispositionState,
@@ -34,7 +35,7 @@ export async function manageSceneDisposition(actor, options = {}) {
   let input = options;
   if (input.confirmed !== true) {
     input = await systemDialog.input({
-      window: { title: loc`${actor.name}: scene disposition effects` },
+      window: { title: loc`${characterName(actor)}: scene disposition effects` },
       position: { width: 620 },
       rejectClose: false,
       ok: { label: loc`Apply` },
@@ -89,7 +90,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       name = candidates().find(a => a.uuid === changed.actingActorUuid)?.name ?? changed.actingActorUuid;
     await withUndo(
       [actor],
-      loc`${actor.name}: ${input.action === "end" ? loc`ended` : loc`recorded`} ${changed.source}; ${name} now has disposition degree ${result.degree}, check modifier ${result.modifier}, time ×${result.timeMultiplier}`,
+      loc`${characterName(actor)}: ${input.action === "end" ? loc`ended` : loc`recorded`} ${changed.source}; ${name} now has disposition degree ${result.degree}, check modifier ${result.modifier}, time ×${result.timeMultiplier}`,
       async () => {
         try {
           await actor.update(recordReplacementPatch("flags.spycraft2.sceneDisposition", record, before));

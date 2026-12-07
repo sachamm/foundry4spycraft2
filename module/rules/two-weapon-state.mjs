@@ -2,6 +2,7 @@ import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { ownCountDurationActive } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
 const empty = () => ({
   active: false,
   needsReview: false,
@@ -43,7 +44,8 @@ export function twoWeaponStyleState(system) {
     handguns = r.weaponProficiencies.filter(p => p === "handgun").length,
     mixedPending = capstone && handguns === 1;
   const handgunSkillWaiver = capstone && handguns === 2,
-    allowedAttacks = r.extraAttacks;
+    suspended = drainedTimedBenefitSuppressed(system, "twoWeaponStyle", r.id),
+    allowedAttacks = suspended ? 0 : r.extraAttacks;
   return {
     active: true,
     id: r.id,
@@ -54,7 +56,13 @@ export function twoWeaponStyleState(system) {
     handgunSkillWaiver,
     dueRound: r.dueRound,
     needsReview: mixedPending,
-    reason: mixedPending ? loc`Resolve Both Guns Blazing’s mixed handgun/melee two-weapon scope before checks.` : ""
+    reason: mixedPending ? loc`Resolve Both Guns Blazing’s mixed handgun/melee two-weapon scope before checks.` : "",
+    ...(suspended
+      ? {
+          suspended: true,
+          suspensionLabel: loc`Two-weapon final attacks suspended while Drained. The original penalty and expiry still apply.`
+        }
+      : {})
   };
 }
 /** Only the accepted two-weapon attack penalty is waived; unrelated conditions/recoil remain separate. */

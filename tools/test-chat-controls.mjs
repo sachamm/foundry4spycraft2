@@ -77,6 +77,111 @@ const labels = (msg, user = game.user) =>
     .chatControls({ message: msg, check: msg.flags.spycraft2, actor, user, checkKind: msg.flags.spycraft2.checkKind })
     .map(c => `${c.placement}:${c.label}`);
 
+test("cover interception never offers a second manual shot count, including a stale direct invocation", async () => {
+  const { countFireActionHits } = await import("../module/apps/combat-actions.mjs");
+  actor = makeActor();
+  const check = { checkKind: "attack", attackContext: { fireAction: { action: "burst" } } };
+  const offered = extra => labels(message({ ...check, ...extra })).some(label => label.includes("Count the shots"));
+  assert.equal(offered({}), true);
+  for (const extra of [
+    { coverAwaiting: { id: "cover-review" } },
+    { attackResolution: { hitsCover: true, hit: true } },
+    { attackResolution: { hit: false } }
+  ]) {
+    assert.equal(offered(extra), false);
+    assert.equal(await countFireActionHits(message({ ...check, ...extra })), null);
+  }
+});
+
+test("a critical request confirms the named actor's activation on its source card", async () => {
+  const { requestCriticalReview } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const previous = { foundry: globalThis.foundry, users: game.users };
+  globalThis.foundry = { utils: { randomID: () => "critical-request" } };
+  game.users = { activeGM: { query: async () => ({ value: true }) } };
+  const msg = message({ threatConfirmed: true, effectiveTotal: 25 });
+  msg.update = async patch => {
+    if (patch["flags.spycraft2.criticalRequest"])
+      msg.flags.spycraft2.criticalRequest = patch["flags.spycraft2.criticalRequest"];
+  };
+  try {
+    const result = await requestCriticalReview(msg, { name: "Paying agent", uuid: "Actor.a" });
+    assert.match(result.cardStatus, /GC activated Paying agent's critical/);
+    assert.equal(msg.flags.spycraft2.criticalRequest.id, "critical-request");
+  } finally {
+    globalThis.foundry = previous.foundry;
+    game.users = previous.users;
+  }
+});
+
+test("a thrown critical damage roll retains its activation and source control for review", async () => {
+  actor = makeActor({
+    rollDamage: async () => {
+      throw TypeError("Damage roll failed");
+    }
+  });
+  const msg = message({
+    checkKind: "attack",
+    weaponUuid: "Item.weapon",
+    effectiveTotal: 25,
+    successConfirmed: true,
+    criticalSuccess: true,
+    criticalActivation: { baseCost: 1, cost: 1 },
+    attackResolution: { targetUuid: "Actor.target", hit: true, hits: 1 }
+  });
+  const controls = () =>
+    rollPipeline.chatControls({
+      message: msg,
+      check: msg.flags.spycraft2,
+      actor,
+      user: game.user,
+      checkKind: "attack"
+    });
+  const control = controls().find(c => c.key === "rollDamage");
+  assert.ok(control);
+  await assert.rejects(control.run(), /Damage roll failed/);
+  assert.equal(msg.flags.spycraft2.criticalSuccess, true);
+  assert.ok(controls().find(c => c.key === "rollDamage"));
+});
+
+test("a player sees why an error awaits the GC, rather than a decline checkbox", () => {
+  actor = makeActor({ system: { actionDice: { value: 3, die: 4 }, activeFeatNames: [] } });
+  const msg = message({ errorConfirmed: true, naturalDie: 1, error: 1, effectiveTotal: 3 });
+  const controls = user => rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user });
+  const boost = controls({ isGM: false }).find(c => c.label === "Spend action dice…");
+  assert.match(boost.disabled, /GC must finish/);
+  assert.equal(
+    controls({ isGM: false }).some(c => c.label === "Generous teammate die"),
+    false
+  );
+  assert.equal(controls({ isGM: true }).find(c => c.label === "Spend action dice…").disabled, undefined);
+  msg.flags.spycraft2.errorActivationDeclined = true;
+  assert.equal(controls({ isGM: false }).find(c => c.label === "Spend action dice…")?.disabled, undefined);
+});
+
+test("startup next-step discovery finds a player's incoming Defense without ownership of the attack", async t => {
+  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const prior = globalThis.fromUuidSync;
+  t.after(() => {
+    globalThis.fromUuidSync = prior;
+  });
+  const source = makeActor({ isOwner: false, name: "Attacker" });
+  const target = makeActor({ uuid: "Actor.defender", name: "Defender" });
+  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : source);
+  const attack = message(
+    { checkKind: "attack", effectiveTotal: 18, attackContext: { targetActorUuid: target.uuid } },
+    { isAuthor: false }
+  );
+  assert.match(primaryCardStep(attack, game.user), /Check Defense for Defender/);
+  attack.flags.spycraft2.incomingDefense = { targetUuid: target.uuid, total: 20 };
+  assert.equal(primaryCardStep(attack, game.user), null, "a Defense already sent does not wait on its player");
+  delete attack.flags.spycraft2.incomingDefense;
+  attack.flags.spycraft2.secretFromPlayer = true;
+  assert.equal(primaryCardStep(attack, game.user), null);
+  delete attack.flags.spycraft2.secretFromPlayer;
+  attack.isContentVisible = false;
+  assert.equal(primaryCardStep(attack, game.user), null);
+});
+
 test("an automatic origin Resource with no check total offers only delivery and can finish an interrupted receipt", async () => {
   const { localizedLabel } = await import("../module/rolls/chat-controls.mjs");
   actor = makeActor();
@@ -144,6 +249,19 @@ test("an open check offers boosting and resolution, in one row under the card", 
   ]);
 });
 
+test("a Finish-only card has the same next step in rendered controls and startup discovery", async () => {
+  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  actor = makeActor();
+  const msg = message({ actionDiceAllowed: false, checkMethod: "take10" });
+  assert.equal(primaryCardStep(msg, game.user), "Finish");
+  const html = new Element("li");
+  renderCheckControls(msg, html);
+  assert.equal(html.children[0].children.length, 1);
+  assert.equal(html.children[0].children[0].className, "sc2-primary-action");
+  assert.equal(html.children[0].children[0].textContent, "Finish");
+  assert.equal(primaryCardStep(message({}), game.user), null, "multiple optional actions still need a choice");
+});
+
 test("a closed acquisition retains its completion control while delivery or the actor receipt is incomplete", () => {
   actor = makeActor({ system: { missionReserves: { epoch: "mission", attempts: { a: {} } } } });
   const receipt = { id: "receipt", epoch: "mission", attemptId: "a", stage: "rolling" };
@@ -160,7 +278,7 @@ test("confirmation, critical activation and a required bonus die appear in their
   const got = labels(message({ naturalDie: 20, threat: 20, threatConfirmed: true, requiredBonusPoolId: "pool" }));
   assert.deepEqual(got, [
     "card:Spend required class bonus die",
-    "card:Activate critical success…",
+    "card:Ask GC to activate critical success…",
     "card:Spend action dice…",
     "card:Generous teammate die",
     "card:Compare with an opposing check",
@@ -190,6 +308,26 @@ test("confirmation, critical activation and a required bonus die appear in their
   );
   assert.equal(labels(error, { isGM: true }).includes("card:Activate critical failure… (an opponent pays)"), true);
   assert.equal(after.includes("card:Spend required class bonus die"), false);
+});
+
+test("an empty pool disables a paid critical while a zero-cost laser effect remains available", () => {
+  actor = makeActor({ system: { actionDice: { value: 0 }, activeFeatNames: [] } });
+  const controls = patch =>
+    rollPipeline.chatControls({
+      actor,
+      user: { isGM: true },
+      message: message(patch),
+      check: message(patch).flags.spycraft2,
+      checkKind: "attack"
+    });
+  const patch = { checkKind: "attack", threatConfirmed: true };
+  const paid = controls(patch).find(control => control.label.includes("Activate critical"));
+  assert.match(paid.disabled, /No action dice remain/);
+  assert.equal(paid.emphasis, undefined);
+  const free = controls({ ...patch, attackContext: { damageType: "laser" } }).find(control =>
+    control.label.includes("Activate critical")
+  );
+  assert.equal(free.disabled, undefined);
 });
 
 test("a reroll is offered only for a rolled check with an eligible ability left", () => {
@@ -350,6 +488,17 @@ test("the GC spends the session pool from an NPC's card; the NPC's own threat is
     .chatControls({ message: threatCard, check: threatCard.flags.spycraft2, actor, user: gc, checkKind: "attack" })
     .find(c => c.label === "Activate threat (GC dice)");
   assert.match(activate.disabled, /treacherous/);
+  const declined = message({ checkKind: "attack", threatConfirmed: true, criticalDeclined: { cost: 1 } });
+  assert.equal(
+    labels(declined, gc).some(label => label.includes("Activate")),
+    false,
+    "a recorded decline cannot reopen Activate through the shortcut"
+  );
+  const miss = message({ checkKind: "attack", errorConfirmed: true });
+  const missStep = rollPipeline
+    .chatControls({ message: miss, check: miss.flags.spycraft2, actor, user: gc, checkKind: "attack" })
+    .find(control => control.label.includes("Activate critical miss"));
+  assert.equal(missStep.emphasis, "primary", "the Console's card step can reach an available critical-miss activation");
   assert.equal(
     threat.some(label => label.startsWith("card:Activate critical")),
     false
@@ -428,7 +577,7 @@ test("button text is translated by contributor id and falls back to the contribu
       .map(c => [c.id, c.label])
   );
   // A button whose text depends on the check (which critical, which dice) is written with loc in the source instead.
-  const varies = new Set(["criticalControl", "boostControl"]);
+  const varies = new Set(["criticalControl", "boostControl", "gcNpcDiceControl"]);
   for (const [id, label] of Object.entries(shown)) if (!varies.has(id)) assert.equal(strings[id], label, id);
 });
 
@@ -493,6 +642,283 @@ test("the console's next step presses only the acting combatant's newest card an
     assert.deepEqual(notes, ["Pressed “Roll damage” on Guard (Rook)’s card."]);
     assert.equal(pressActorCard({ name: "Driver", tokenId: "t5", actor: { id: "driver" } }, "button"), false);
     assert.equal(notes.at(-1), "No card of Driver is waiting for a next step.");
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("card shortcuts share a timeline, prioritize saves and Apply, and apply burst hits in order", async () => {
+  const { pressNextStep, pressNewestCard, pressActorCard, noteAnnouncedCard } =
+    await import("../module/apps/keybindings.mjs");
+  const previous = { document, game, ui: globalThis.ui, fromUuidSync: globalThis.fromUuidSync };
+  const pressed = [],
+    messages = new Map();
+  const gm = { id: "gc", isGM: true },
+    player = { id: "player", isGM: false, active: true };
+  const card = (id, timestamp, check = {}, author = gm, speaker = { actor: "guard" }, label = id) => {
+    messages.set(id, { id, uuid: `ChatMessage.${id}`, timestamp, author, speaker, flags: { spycraft2: check } });
+    const button = {
+      disabled: false,
+      dataset: {
+        ...(check.gcStep ? { gcStep: "true" } : {}),
+        ...(check.gcOptional ? { gcOptional: "true" } : {}),
+        ...(check.playerFirstActor ? { playerFirstActor: check.playerFirstActor } : {})
+      },
+      closest: () => element,
+      textContent: label,
+      classList: { contains: () => true },
+      click: () => pressed.push(id)
+    };
+    const element = {
+      dataset: { messageId: id },
+      querySelector: () => null,
+      // Only a card marked as holding a GC-only step answers the GC-step query.
+      querySelectorAll: selector =>
+        selector.includes("targetCheckDefense") || (selector.includes("data-gc-step") && !check.gcStep) ? [] : [button]
+    };
+    return element;
+  };
+  let sidebar = [],
+    popout = [];
+  const guard = { id: "guard-turn", name: "Guard", actor: { id: "guard", isOwner: true } };
+  globalThis.document = { querySelector: () => ({ querySelectorAll: () => sidebar }) };
+  globalThis.ui = { notifications: { info() {} }, chat: { popout: { element: { querySelectorAll: () => popout } } } };
+  globalThis.game = {
+    user: gm,
+    actors: [],
+    users: [],
+    messages,
+    combat: { id: "fight", round: 1, started: true, combatant: guard }
+  };
+  globalThis.fromUuidSync = () => ({ isOwner: true });
+  noteAnnouncedCard(null);
+  try {
+    const old = card("old", 1),
+      latest = card("latest", 8);
+    sidebar = [old, latest];
+    popout = [old];
+    assert.equal(pressNewestCard("button"), true);
+    assert.equal(pressed.pop(), "latest", "an older popout does not beat the newer sidebar card");
+    const save1 = card("save1", 3, { damageSave: {}, actorUuid: "Actor.a" });
+    const save2 = card("save2", 6, { pendingSave: {}, actorUuid: "Actor.a" });
+    sidebar = [old, save1, latest];
+    popout = [save2];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "save2", "the newest owed save precedes the acting NPC's newer card");
+    const request = card("request", 2, { relayAsk: true }, player);
+    sidebar = [old, request, latest];
+    popout = [];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "request", "a player's request during an NPC turn is reached in one press");
+    const review = card("review", 9, { gcStep: true }, player, { actor: "agent" });
+    sidebar = [old, review, latest];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "review", "a GC-only step on a player's card is the GC's first press");
+    const olderReview = card("older-review", 4, { gcStep: true }, player, { actor: "agent" });
+    const newerReview = card("newer-review", 10, { gcStep: true }, player, { actor: "agent" });
+    const priorRound = card("prior-review", 1, { gcStep: true, rollCombat: { id: "fight", round: 0 } });
+    sidebar = [priorRound, olderReview, newerReview];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "older-review", "oldest required GC step is reached in one press");
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "newer-review", "a canceled step is not revisited through fallback");
+    const firstMob = card("mob-first", 4, {}, gm, { actor: "guard" });
+    const secondMob = card("mob-second", 6, {}, gm, { actor: "another-guard" });
+    game.combat.flags = {
+      spycraft2: { mobAttack: { round: 1, members: [guard.id], cards: ["mob-first", "mob-second"] } }
+    };
+    sidebar = [firstMob, secondMob];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "mob-first", "mob cards are handled in attack order");
+    firstMob.querySelectorAll = () => [];
+    const firstDamage = card("mob-first-damage", 10, {
+      checkKind: "damage",
+      sourceAttack: { uuid: "ChatMessage.mob-first", hitIndex: 1 }
+    });
+    const secondDamage = card("mob-second-damage", 20, {
+      checkKind: "damage",
+      sourceAttack: { uuid: "ChatMessage.mob-second", hitIndex: 1 }
+    });
+    sidebar.push(firstDamage, secondDamage);
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "mob-first-damage", "the first member's damage precedes a newer member's damage");
+    messages.get("mob-first-damage").flags.spycraft2.resolved = true;
+    messages.get("mob-second-damage").flags.spycraft2.resolved = true;
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "mob-second", "the next member follows the finished first member");
+    delete game.combat.flags;
+    const defenseWait = card("defense-wait", 15, { playerFirstActor: "Actor.target" });
+    const unrelatedDamage = card("unrelated-damage", 11, { checkKind: "damage" });
+    const optional = card("old-optional", 12, { gcStep: true, gcOptional: true }, player, { actor: "agent" });
+    sidebar = [unrelatedDamage, optional, defenseWait];
+    game.users = [player];
+    globalThis.fromUuidSync = () => ({ isOwner: true, testUserPermission: user => user === player });
+    assert.equal(pressNextStep("button"), true);
+    assert.deepEqual(
+      pressed,
+      [],
+      "waiting for the acting attack's Defense leaves older damage and optional criticals alone"
+    );
+    game.users = [];
+    globalThis.fromUuidSync = () => ({ isOwner: true });
+    const hit1 = card("hit1", 4, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 1 } });
+    const hit2 = card("hit2", 5, { checkKind: "damage", sourceAttack: { uuid: "ChatMessage.attack", hitIndex: 2 } });
+    sidebar = [hit1, latest];
+    popout = [hit2];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "hit1", "Apply comes before a newer attack, with the first burst hit first");
+    assert.equal(pressActorCard(guard, "button"), true);
+    assert.equal(pressed.pop(), "latest");
+    sidebar = [hit1];
+    popout = [hit2];
+    assert.equal(pressActorCard(guard, "button"), true);
+    assert.equal(pressed.pop(), "hit1", "the Console uses the same burst order across both views");
+    const offturn = card("offturn", 9, {}, gm, { actor: "other" });
+    sidebar = [offturn];
+    popout = [];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "offturn", "the GC's off-turn card needs one press");
+    game.user = player;
+    noteAnnouncedCard("old");
+    sidebar = [old, save1];
+    popout = [save2];
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed.pop(), "save2", "an older announced card does not hide the newest pending save");
+  } finally {
+    noteAnnouncedCard(null);
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("an informational Defense outcome can remain open while the next card is pressed", async () => {
+  const { pressNextStep } = await import("../module/apps/keybindings.mjs");
+  const previous = { document, game, ui: globalThis.ui, foundry: globalThis.foundry };
+  let pressed = 0,
+    focused = 0;
+  class DialogV2 {
+    rendered = true;
+    element = { classList: { contains: cls => cls === "sc2-outcome-dialog" }, contains: () => false };
+    bringToFront() {
+      focused++;
+    }
+  }
+  const dialog = new DialogV2();
+  globalThis.foundry = { applications: { api: { DialogV2 }, instances: new Map([["outcome", dialog]]) } };
+  globalThis.document = {
+    querySelector: () => ({
+      querySelectorAll: () => [
+        {
+          dataset: { messageId: "next" },
+          querySelectorAll: selector =>
+            selector.includes("targetCheckDefense")
+              ? []
+              : [
+                  {
+                    textContent: "Next",
+                    click() {
+                      pressed++;
+                    }
+                  }
+                ]
+        }
+      ]
+    })
+  };
+  globalThis.game = { user: { isGM: false }, actors: [], messages: new Map() };
+  globalThis.ui = { notifications: { info() {} } };
+  try {
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed, 1);
+    dialog.element.classList.contains = () => false;
+    assert.equal(pressNextStep("button"), true);
+    assert.equal(pressed, 1, "an unanswered choice dialog still blocks a second action");
+    assert.equal(focused, 1);
+    dialog.element.contains = () => true;
+    assert.equal(
+      pressNextStep("button", { event: { target: {} } }),
+      false,
+      "Enter answering an open dialog is left to that dialog"
+    );
+    assert.equal(pressed, 1);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("GC shortcut presence is live and a player's damage roll is never taken by fallback", async () => {
+  const { newestCardButton } = await import("../module/apps/keybindings.mjs");
+  const previous = { game, fromUuidSync: globalThis.fromUuidSync };
+  const player = { id: "live-owner", isGM: false, active: true };
+  let message = { id: "live-card", author: player, flags: { spycraft2: {} } };
+  const card = { dataset: { messageId: message.id }, querySelectorAll: () => [button] };
+  const button = { dataset: { playerFirstActor: "Actor.defender" }, closest: () => card, textContent: "Resolve" };
+  globalThis.game = { user: { isGM: true }, users: [player], messages: { get: () => message } };
+  globalThis.fromUuidSync = () => ({ testUserPermission: user => user === player });
+  const root = { querySelectorAll: () => [card] };
+  try {
+    assert.equal(newestCardButton(root, "button"), null);
+    player.active = false;
+    assert.equal(newestCardButton(root, "button"), button, "disconnected defender no longer blocks Resolve");
+    player.active = true;
+    assert.equal(newestCardButton(root, "button"), null, "reconnected defender answers first");
+    button.dataset = { rollKey: "rollDamage" };
+    assert.equal(newestCardButton(root, "button"), null, "GC never rolls a player's damage");
+    message = { ...message, author: { isGM: true } };
+    assert.equal(newestCardButton(root, "button"), button);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("Open my sheet works from text, number and multiline fields while roll shortcuts remain outside typing", async () => {
+  const { registerKeybindings } = await import("../module/apps/keybindings.mjs");
+  const previous = { document: globalThis.document, game: globalThis.game, ui: globalThis.ui };
+  const listeners = new Map();
+  let opened = 0,
+    consumed = 0;
+  const mine = {
+    type: "agent",
+    isOwner: true,
+    sheet: {
+      render: async () => {
+        opened++;
+      }
+    }
+  };
+  globalThis.document = { addEventListener: (kind, run) => listeners.set(kind, run) };
+  globalThis.game = {
+    actors: [mine],
+    user: { isGM: false, character: mine },
+    keybindings: {
+      register() {},
+      get: (_scope, id) =>
+        id === "mySheet" ? [{ key: "KeyC", modifiers: ["Alt"] }] : [{ key: "Enter", modifiers: ["Alt"] }]
+    }
+  };
+  globalThis.ui = { notifications: { info() {}, warn() {} } };
+  try {
+    registerKeybindings({});
+    const press = (target, code = "KeyC") =>
+      listeners.get("keydown")({
+        target,
+        code,
+        altKey: true,
+        preventDefault: () => {
+          consumed++;
+        },
+        stopPropagation() {}
+      });
+    for (const target of [
+      { tagName: "INPUT", type: "text" },
+      { tagName: "INPUT", type: "number" },
+      { tagName: "TEXTAREA" }
+    ])
+      press(target);
+    assert.equal(opened, 3);
+    assert.equal(consumed, 3);
+    press({ tagName: "INPUT", type: "text" }, "Enter");
+    assert.equal(consumed, 3, "a card roll is not invoked under text entry");
+    await new Promise(resolve => setImmediate(resolve));
   } finally {
     Object.assign(globalThis, previous);
   }
@@ -564,6 +990,9 @@ test("the focus release leaves Foundry's own sidebar buttons alone", async () =>
 test("a damage card shows what applying it did, as text, one line per outcome", async () => {
   const { renderDamageResults } = await import("../module/rolls/chat-controls.mjs");
   const html = new Element("li");
+  html.querySelector(".message-content").prepend = function (...nodes) {
+    this.children.unshift(...nodes);
+  };
   renderDamageResults(
     {
       checkKind: "damage",
@@ -633,6 +1062,12 @@ test("Open my character sheet takes the assigned character, else the only agent 
   assert.equal(myCharacter({ isGM: true }, [vector]), null, "a GC owns every agent");
 });
 
+test("damage frozen for a cover save offers no stale boost, reroll or confirmation", () => {
+  actor = makeActor();
+  const shown = labels(message({ checkKind: "damage", coverDamageFrozen: "cover-review", effectiveTotal: 12 }));
+  assert.ok(!shown.some(label => /Spend action dice|Generous|Confirm result|Re-roll/.test(label)), shown.join("; "));
+});
+
 test("a miss settled against a hidden Defense ends the player's boosting, with the reason shown", () => {
   actor = makeActor();
   const resolution = { hit: false, defenseHidden: true, targetUuid: "Actor.npc", defense: 18 };
@@ -659,4 +1094,33 @@ test("a miss settled against a hidden Defense ends the player's boosting, with t
     checkKind: "attack"
   });
   assert.ok(open.some(c => c.label === "Spend action dice…" && !c.disabled));
+});
+
+test("canceling a request does not reopen an optional shortcut step", async () => {
+  const { shortcutProgress } = await import("../module/apps/keybindings.mjs");
+  for (const key of ["criticalRequest", "coverRequest"])
+    for (const state of ["cancelled", "failed", "complete"])
+      assert.equal(shortcutProgress({ flags: { spycraft2: { [key]: { state } } } }), false);
+  assert.equal(shortcutProgress({ flags: { spycraft2: { criticalRequest: { state: "waiting" } } } }), true);
+  assert.equal(shortcutProgress({ flags: { spycraft2: { coverInterception: { state: "reviewed" } } } }), true);
+});
+
+test("the player's next-step key explains that a checked Defense waits on the attacker", async () => {
+  const { pressNextStep, noteDefenseChecked } = await import("../module/apps/keybindings.mjs");
+  const previous = { document, game, ui: globalThis.ui },
+    notices = [];
+  globalThis.document = { querySelector: () => ({ querySelectorAll: () => [] }) };
+  globalThis.game = {
+    user: { id: "player", isGM: false },
+    actors: [],
+    messages: new Map([["checked-defense", { rolls: [], flags: { spycraft2: { checkKind: "attack" } } }]])
+  };
+  globalThis.ui = { notifications: { info: text => notices.push(text) } };
+  try {
+    noteDefenseChecked("checked-defense");
+    assert.equal(pressNextStep("button"), true);
+    assert.match(notices.at(-1), /Defense is checked/);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
 });

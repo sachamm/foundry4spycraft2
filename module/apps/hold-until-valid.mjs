@@ -1,6 +1,7 @@
-/* A dialog that keeps its choices while an entry would be refused. It imports only the required-field helper, so any
- * dialog helper can use it. */
+/* Keep choices while an entry would be refused, with validation and space helpers shared by every dialog. */
 import { limitReason } from "./required-fields.mjs";
+import { keepOnScreen } from "./dialog-space.mjs";
+export { keepOnScreen };
 
 /** The form's values by field name, as the dialog will hand them back (checkboxes as booleans). */
 export function formValues(form) {
@@ -129,14 +130,16 @@ export function holdUntilValid(root, validate = () => null) {
     if (!event.target?.matches?.('input:not([type="checkbox"]):not([type="radio"]), textarea')) return;
     if (showing() && !checking) check().catch(() => null);
   });
-  const isCancel = button => ["cancel", "close", "no"].includes(button?.dataset?.action);
+  const skipsValidation = button =>
+    button?.formNoValidate || ["cancel", "close", "no"].includes(button?.dataset?.action);
   // Foundry runs a dialog button's press from its click, without a submit event: the press is checked first too,
   // with the fields' own limits (required, min, max), before the dialog's handler sees it.
   root.addEventListener(
     "click",
     event => {
       const button = event.target?.closest?.("button[data-action]");
-      if (!button || !form.contains(button) || isCancel(button) || !button.closest(".form-footer, footer")) return;
+      if (!button || !form.contains(button) || skipsValidation(button) || !button.closest(".form-footer, footer"))
+        return;
       // The one replay a passed check allows goes through once; any later press is checked again.
       if (clicked === button && recentlyPassed()) {
         clicked = null;
@@ -174,7 +177,7 @@ export function holdUntilValid(root, validate = () => null) {
     "submit",
     event => {
       const submitter = event.submitter;
-      if (isCancel(submitter) || passed || recentlyPassed()) {
+      if (skipsValidation(submitter) || passed || recentlyPassed()) {
         passed = false;
         return;
       }
@@ -191,15 +194,4 @@ export function holdUntilValid(root, validate = () => null) {
     },
     { capture: true }
   );
-}
-
-/** A dialog that grew with a refusal (or a row it uncovered) is moved up so its buttons stay on the screen. */
-export function keepOnScreen(form) {
-  const app = form?.closest?.(".application"),
-    view = form?.ownerDocument?.defaultView;
-  if (!app || !view) return;
-  const box = app.getBoundingClientRect(),
-    room = view.innerHeight;
-  if (box.bottom <= room) return;
-  app.style.top = `${Math.max(0, room - box.height - 8)}px`;
 }

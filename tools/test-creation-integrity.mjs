@@ -23,6 +23,22 @@ test("creation flags an invalid earned attribute increase instead of considering
   assert.ok(s.todo.some(t => t.tab === "main" && /attribute increase/.test(t.text)));
   assert.equal(s.abilities.str.increase, 0);
 });
+
+test("the next feat reminder includes all open unrestricted and tree slots in one destination", () => {
+  const s = agent(1);
+  const withBonus = {
+    ...cls,
+    system: { ...cls.system, bonuses: [{ target: "featSlots.covert", value: "2", level: 1 }] }
+  };
+  computeAgent(s, [withBonus], cfg);
+  const tasks = s.todo.filter(task => task.tab === "feats" && task.browse?.type === "feat");
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].weight, 3);
+  assert.match(tasks[0].text, /3 feat slots open: 1 any tree; 2 Covert/);
+  assert.equal(tasks[0].browse.originType, "");
+  assert.equal(s.feats.any.remaining, 1);
+  assert.equal(s.feats.trees.covert.slots, 2);
+});
 test("invalid creation scores remain visible as setup errors even when their point cost is zero", () => {
   const s = agent(1);
   s.abilities.str.base = 19;
@@ -96,16 +112,20 @@ test("contact names must identify distinct choices and over-budget grades remain
   assert.ok(s.todo.some(t => t.error && /Contacts:.*over the limit/.test(t.text)));
 });
 test("blank and duplicate focus entries give no extra focus and remain visible for correction", () => {
-  const s = agent(1, { focuses: { cultures: [" ", "North America", " north america "] } });
+  const s = agent(1, {
+    focuses: { cultures: [" ", "Northern America (including Greenland)", " northern america (incl. Greenland) "] }
+  });
   computeAgent(s, [cls], cfg);
-  assert.deepEqual(s.focusTotals.cultures, ["North America"]);
+  assert.deepEqual(s.focusTotals.cultures, ["Northern America (including Greenland)"]);
   assert.equal(s.focuses.cultures.length, 3);
   assert.ok(s.todo.some(t => t.error && /name each focus/.test(t.text)));
   assert.ok(s.todo.some(t => t.error && /distinct focuses/.test(t.text)));
 });
 test("excess focus picks and duplicate or excess Interests keep Training unfinished", () => {
   for (const patch of [
-    { focuses: { cultures: ["A", "B", "C", "D"] } },
+    {
+      focuses: { cultures: ["Western Europe", "Northern Africa", "Oceania (including Australia)", "Southern America"] }
+    },
     { interests: "Chess, chess" },
     { interests: "A, B, C, D, E, F, G, H" }
   ]) {
@@ -152,7 +172,7 @@ test("legal named contacts, interests, focuses and proficiency choices acquire n
   const s = agent(1, {
     contacts: [{ name: "Ada", rank: 1 }],
     interests: "Chess",
-    focuses: { cultures: ["North America"] }
+    focuses: { cultures: ["Northern America (including Greenland)"] }
   });
   computeAgent(s, [cls], cfg);
   assert.ok(!s.todo.some(t => t.tab === "training" && t.error));

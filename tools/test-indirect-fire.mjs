@@ -58,7 +58,7 @@ test("the attack term carries the cap, the bonus and a hang time note", () => {
   });
   assert.deepEqual(terms.all("cap"), [20]);
   assert.ok(terms.merge("rows").some(([label, value]) => label === "Adjust fire" && value === 1));
-  assert.ok(terms.merge("notes").some(note => note.startsWith("Hang time: 2 round(s).")));
+  assert.ok(terms.merge("notes").some(note => note.startsWith("Hang time: 2 rounds.")));
   const failed = planTerms("attack", {
     system: attacker,
     weapon: { name: "Mortar", proficiency: "indirectFire" },

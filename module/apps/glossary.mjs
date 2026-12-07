@@ -43,6 +43,14 @@ export function glossary() {
     ],
     [loc`Damage save`, loc`A standard NPC's roll against DC 10 plus half the damage it has taken this scene.`],
     [loc`Defense`, loc`The number an attack's result must reach to hit.`],
+    [
+      loc`Flat-footed`,
+      loc`Caught unprepared: lose positive Dexterity and dodge bonuses to Defense unless an ability preserves them.`
+    ],
+    [
+      loc`Damage reduction (DR)`,
+      loc`Subtract this amount from each hit before applying damage; armor piercing and some damage types can change what applies.`
+    ],
     [loc`Initiative Count`, loc`A combatant's place in the round. Higher Counts act first.`],
     [
       loc`Fluid initiative`,

@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 import { combatPersuasionAttempt, combatPersuasionResult, persuasionKey } from "../../rules/gc/combat-persuasion.mjs";
 import { dispositionToward } from "../../rules/gc/disposition.mjs";
 import { rollEvidence } from "../../rules/outcomes.mjs";
@@ -48,7 +49,7 @@ export async function reserveCombatPersuasion(
       targetId,
       id: foundry.utils.randomID()
     });
-    await withUndo([npc], loc`Reserve ${actor.name}'s side's attempt to persuade ${npc.name}`, () =>
+    await withUndo([npc], loc`Reserve ${characterName(actor)}'s side's attempt to persuade ${npc.name}`, () =>
       write(npc, combat, next)
     );
     return next.attempts[persuasionKey(next.sides.find(row => row.actorUuid === actor.uuid).side)];

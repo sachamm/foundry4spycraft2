@@ -10,6 +10,9 @@ class StubSheet {
   _prepareSubmitData(_event, _form, formData) {
     return formData.object;
   }
+  _onChangeForm(_config, event) {
+    return event.target.checked;
+  }
   async _processSubmitData(_event, _form, submitData) {
     return { updated: submitData };
   }
@@ -32,10 +35,183 @@ const { SpycraftAgentSheet } = await import("../module/sheets/actor-sheet.mjs");
 const { SpycraftItemSheet } = await import("../module/sheets/item-sheet.mjs");
 const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
 
+test("a new proficiency tick cannot displace an earlier pick, including two unsaved ticks", () => {
+  const before = { CONFIG: globalThis.CONFIG, ui: globalThis.ui };
+  const warnings = [];
+  globalThis.ui = { notifications: { warn: text => warnings.push(text) } };
+  globalThis.CONFIG = { SPYCRAFT: { proficiencies: { handgun: { label: "Handgun" }, rifle: { label: "Rifle" } } } };
+  const actor = {
+    system: {
+      proficiencies: { rifle: { proficient: true } },
+      proficiencyTotals: {},
+      proficiencyPicks: { available: 1 }
+    }
+  };
+  const sheet = new SpycraftAgentSheet(actor);
+  const rifle = { name: "system.proficiencies.rifle.proficient", checked: true };
+  const handgun = { name: "system.proficiencies.handgun.proficient", checked: true };
+  const form = { elements: [handgun, rifle] };
+  handgun.form = rifle.form = form;
+  try {
+    assert.equal(sheet._onChangeForm({}, { target: handgun }), false);
+    assert.equal(rifle.checked, true);
+    assert.equal(actor.system.proficiencies.rifle.proficient, true);
+    assert.match(warnings.at(-1), /Handgun.*no weapon picks/);
+    rifle.checked = false;
+    handgun.checked = true;
+    assert.equal(sheet._onChangeForm({}, { target: handgun }), true, "unticking a pick frees room in the same draft");
+    actor.system.proficiencies = {};
+    rifle.checked = true;
+    assert.equal(sheet._onChangeForm({}, { target: rifle }), false, "the newest unsaved tick is rejected");
+    assert.equal(handgun.checked, true);
+    actor.system.proficiencyPicks.available = 0;
+    actor.system.proficiencyTotals = { handgun: { granted: true } };
+    assert.equal(sheet._onChangeForm({}, { target: handgun }), true, "a granted proficiency spends no pick");
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
+
+test("each weapon's Aim uses its own proficiency cost, infers a sole opponent, and a refunded Aim pip clears it", async () => {
+  const previous = { game: globalThis.game, canvas: globalThis.canvas, ui: globalThis.ui };
+  try {
+    globalThis.canvas = null;
+    globalThis.ui = { notifications: { info() {}, warn() {} } };
+    const opponent = { uuid: "Actor.opponent", name: "Sole opponent", type: "agent", visible: true, system: {} };
+    globalThis.game = {
+      user: { isGM: false, targets: new Set() },
+      actors: [opponent],
+      combats: [],
+      settings: { get() {} }
+    };
+    const weapons = ["trained", "untrained"].map(id => ({
+      id,
+      type: "weapon",
+      system: { equipped: true, proficiency: "rifle" }
+    }));
+    weapons.get = id => weapons.find(item => item.id === id);
+    weapons.contents = weapons;
+    const actor = {
+      uuid: "Actor.aimer",
+      name: "Aimer",
+      items: weapons,
+      flags: {},
+      weaponAttack: item => ({ trained: item.id === "trained" }),
+      getFlag: (_scope, key) => actor.flags[key],
+      setFlag: async (_scope, key, value) => {
+        actor.flags[key] = value;
+      }
+    };
+    const combatant = {
+      uuid: "Combat.test.Combatant.aimer",
+      actor,
+      isOwner: true,
+      flags: {},
+      async update(patch) {
+        this.flags.spycraft2 = { ...this.flags.spycraft2, actions: patch["flags.spycraft2.actions"] };
+      }
+    };
+    const combat = { id: "test", round: 1, started: true, combatant, combatants: [combatant] };
+    actor.participatingCombat = combat;
+    combatant.parent = combat;
+    const sheet = new SpycraftAgentSheet(actor);
+    sheet.isEditable = true;
+    sheet.render = async () => sheet;
+    for (const [id, cost] of [
+      ["trained", 1],
+      ["untrained", 2]
+    ]) {
+      actor.flags.aim = null;
+      combatant.flags = {};
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: id } });
+      assert.equal(combatant.flags.spycraft2.actions.used, cost);
+      assert.equal(actor.flags.aim.weaponId, id);
+      assert.equal(actor.flags.aim.targetUuid, opponent.uuid);
+      assert.equal(actor.flags.aim.actionOrigin.cost, cost);
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+      assert.equal(actor.flags.aim, null);
+    }
+    combatant.flags.spycraft2.actions = { round: 1, used: 1, sources: ["Other action"] };
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+    assert.equal(actor.flags.aim.actionOrigin.firstPip, 1);
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+    assert.equal(actor.flags.aim.actionOrigin.firstPip, 0);
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleHalfAction.call(sheet, null, { dataset: { index: "0" } });
+    assert.equal(actor.flags.aim, null);
+    await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+    const { spendTurnAction } = await import("../module/apps/gc/combat.mjs");
+    await spendTurnAction(combatant, "reset");
+    assert.equal(actor.flags.aim, null);
+    const other = { ...opponent, uuid: "Actor.other-aim-target", name: "Other target" };
+    game.actors.push(other);
+    const oldDialog = foundry.applications.api.DialogV2;
+    let asked;
+    foundry.applications.api.DialogV2 = {
+      input: async options => {
+        asked = options;
+        return { targetUuid: other.uuid };
+      }
+    };
+    try {
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.match(asked.content, /name="targetUuid"/);
+      assert.equal(actor.flags.aim.targetUuid, other.uuid);
+      assert.equal(game.user.targets.size, 0, "keyboard choice needs no token hover or target mutation");
+      await spendTurnAction(combatant, "reset");
+      foundry.applications.api.DialogV2.input = async () => null;
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.equal(actor.flags.aim, null, "cancellation does not arm Aim");
+      assert.equal(combatant.flags.spycraft2.actions.used, 0);
+      foundry.applications.api.DialogV2.input = async () => {
+        combat.round++;
+        return { targetUuid: other.uuid };
+      };
+      await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.takeAim.call(sheet, null, { dataset: { itemId: "trained" } });
+      assert.equal(actor.flags.aim, null, "a changed turn cannot inherit the old choice");
+    } finally {
+      foundry.applications.api.DialogV2 = oldDialog;
+    }
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
+test("End turn refreshes the sheet only after the combat advances", async () => {
+  const previous = { game: globalThis.game };
+  try {
+    globalThis.game = { user: { isGM: false }, messages: [] };
+    const actor = { uuid: "Actor.end-turn" };
+    const combat = {
+      id: "end-turn",
+      round: 1,
+      started: true,
+      combatant: { actor, flags: { spycraft2: { actions: { round: 1, used: 1 } } } },
+      async nextTurn() {
+        await Promise.resolve();
+        this.combatant = { actor: { uuid: "Actor.next" } };
+        return "advanced";
+      }
+    };
+    combat.combatant.parent = combat;
+    actor.participatingCombat = combat;
+    const sheet = new SpycraftAgentSheet(actor);
+    let refreshed = false;
+    sheet.render = async () => {
+      assert.equal(combat.combatant.actor.uuid, "Actor.next");
+      refreshed = true;
+    };
+    assert.equal(await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.endTurn.call(sheet), "advanced");
+    assert.equal(refreshed, true);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("continuing setup enters Edit at the requested skill level and focuses the purchase field", async () => {
   const sheet = new SpycraftAgentSheet({}),
     visits = [];
   const field = {
+    name: "skillpts.athletics",
     tagName: "INPUT",
     disabled: false,
     parentElement: null,
@@ -45,6 +221,7 @@ test("continuing setup enters Edit at the requested skill level and focuses the 
   sheet.isEditable = true;
   sheet.changeTab = (tab, group) => visits.push([tab, group]);
   sheet.element = {
+    dataset: {},
     querySelector: selector => {
       // The skill search and trained filter are checked so a leftover filter cannot hide the field.
       if ([".skill-search", ".trained-filter"].includes(selector)) return null;
@@ -66,7 +243,7 @@ test("continuing setup enters Edit at the requested skill level and focuses the 
   await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.setupTask.call(sheet, null, {
     dataset: { tab: "skills", skillLevel: "4", order: "30" }
   });
-  assert.deepEqual(visits, [["skills", "primary"], "render", "reveal", "focus"]);
+  assert.deepEqual(visits, [["skills", "primary"], "render", "focus"]);
   assert.equal(sheet._open.todo, false);
 });
 
@@ -363,4 +540,71 @@ test("historical Intelligence edits retain fresh class gains; invalid or unplann
     /whole number/
   );
   await assert.rejects(sheet._processSubmitData(null, null, { "system.progression": [] }, {}), /career form/);
+});
+
+test("Ready to play exits Edit and opens the Play tab", async () => {
+  const sheet = new SpycraftAgentSheet({});
+  sheet.isEditable = true;
+  sheet._editMode = true;
+  sheet.tabGroups = { primary: "gear" };
+  let renders = 0;
+  sheet.render = () => renders++;
+  SpycraftAgentSheet.DEFAULT_OPTIONS.actions.toggleEditMode.call(sheet);
+  assert.equal(sheet._editMode, false);
+  assert.equal(sheet.tabGroups.primary, "play");
+  assert.equal(renders, 1);
+});
+
+test("a gear setup correction opens the source editor without assigning Wealth or changing the weapon", async () => {
+  const renders = [];
+  const item = {
+    id: "high-caliber",
+    system: { caliber: 5, possessionSource: "" },
+    sheet: { render: async options => renders.push(options), bringToFront() {} }
+  };
+  const sheet = new SpycraftAgentSheet({ items: new Map([[item.id, item]]) });
+  sheet.isEditable = true;
+  sheet._open = {};
+  sheet.changeTab = () => {};
+  sheet.render = async () => {};
+  await SpycraftAgentSheet.DEFAULT_OPTIONS.actions.setupTask.call(sheet, null, {
+    dataset: { tab: "gear", order: "61", field: `item:${item.id}:system.possessionSource` }
+  });
+  assert.deepEqual(item.system, { caliber: 5, possessionSource: "" });
+  assert.deepEqual(renders, [{ force: true, focusField: "system.possessionSource" }]);
+});
+
+test("a triggered readied attack stays bright only during its unspent interrupted turn", async () => {
+  const { markOffTurn } = await import("../module/sheets/actor-sheet.mjs");
+  const before = globalThis.game;
+  const fired = { round: 3, turn: 1, used: false };
+  const actor = { uuid: "Actor.ready" };
+  const own = { actor, flags: { spycraft2: { readiedTriggered: fired } } };
+  actor.participatingCombat = {
+    started: true,
+    round: 3,
+    turn: 1,
+    combatant: { actor: { uuid: "Actor.interrupted" } },
+    combatants: [own]
+  };
+  globalThis.game = { user: { isGM: false } };
+  const draw = () => {
+    const classes = new Set();
+    const button = { dataset: {}, getAttribute() {}, setAttribute() {}, classList: { add: name => classes.add(name) } };
+    markOffTurn({ querySelectorAll: selector => (selector.includes("rollAttack") ? [button] : []) }, actor);
+    return classes.has("sc2-off-turn");
+  };
+  try {
+    assert.equal(draw(), false);
+    fired.used = true;
+    assert.equal(draw(), true);
+    fired.used = false;
+    fired.lapsed = true;
+    assert.equal(draw(), true);
+    fired.lapsed = false;
+    actor.participatingCombat.turn++;
+    assert.equal(draw(), true);
+  } finally {
+    globalThis.game = before;
+  }
 });

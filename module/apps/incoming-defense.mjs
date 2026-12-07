@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
 import { refuse } from "../error-notices.mjs";
 import {
@@ -17,8 +18,9 @@ import { incomingDefensePlan } from "../rules/defense.mjs";
 import { combatStanceState } from "../rules/combat-stance.mjs";
 import { hordeCoverFloor } from "../rules/team-feats.mjs";
 import { activeAnticipations } from "./combat-options.mjs";
-import { loc } from "../i18n.mjs";
-import { formDialog, raw } from "./dialog-kit.mjs";
+import { countNoun, loc } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
+import { formDialog, raw, formValues } from "./dialog-kit.mjs";
 
 /** What came of each result window's Defense delivery, kept until the window has drawn its line. */
 const deliveries = new Map();
@@ -61,6 +63,17 @@ const canReadSource = actor =>
 export async function checkIncomingDefense(actor, known = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
   known = { ...known, laserAttack: known.damageType === "laser" || known.laser === true };
+  const participants = known.attackerName
+    ? loc`${known.attackerName} → ${characterName(actor)}`
+    : loc`Target: ${characterName(actor)}`;
+  let opening = null;
+  try {
+    opening = incomingDefensePlan(actor.system, { ...known, cover: { sceneryCover: known.sceneryCover ?? 0 } });
+  } catch {
+    // Circumstances can still be reviewed; the final check reports any unprepared Defense.
+  }
+  const readableAttacker = candidate =>
+    canReadSource(candidate) && (known.attackerUuid ? candidate.uuid === known.attackerUuid : candidate !== actor);
   // One box for laser damage: the plan reads it both as the damage type and as the dodge rule.
   const fields = {
     laserAttack: loc`This attack deals laser damage (dodge bonuses do not count)`,
@@ -77,7 +90,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     sources = new Map(),
     precisionSources = new Map();
   for (const attacker of game.actors ?? [])
-    if (canReadSource(attacker))
+    if (readableAttacker(attacker))
       if (["CQB Supremacy", "Sharpshooter Basics"].some(name => attacker.system?.activeFeatNames?.includes(name)))
         for (const weapon of attacker.items ?? [])
           if (weapon.type === "weapon" && cqbRangedWeapon(weapon.system) && !weaponUnavailable(weapon.system))
@@ -87,90 +100,27 @@ export async function checkIncomingDefense(actor, known = {}) {
               facts: rangedSourceFacts({ attacker, weapon })
             });
   for (const attacker of game.actors ?? [])
-    if (canReadSource(attacker))
+    if (readableAttacker(attacker))
       if (precisionTakedownGrade(attacker.system)) precisionSources.set(attacker.id, attacker);
   const circlingSources = new Map();
   for (const attacker of game.actors ?? [])
     if (
       attacker !== actor &&
-      canReadSource(attacker) &&
+      readableAttacker(attacker) &&
       ["circling", "shifting"].includes(combatStanceState(attacker.system ?? {})?.key)
     )
       circlingSources.set(attacker.id, attacker);
   const circlingInput = circlingSources.size
     ? `<fieldset><legend>${loc`Circling or Shifting Stance attacker`}</legend><label>${loc`Attacker in Circling Stance (Knife Basics) or Shifting Stance (Kicking Basics; optional)`} <select name="circlingAttacker"><option value="">${loc`No such attacker`}</option>${[...circlingSources].map(([id, a]) => `<option value="${esc(id)}">${esc(a.name)}</option>`).join("")}</select></label><label><input name="circlingUnoccupiedAdjacent" type="checkbox" /> ${loc`The GC confirms at least 1 square adjacent to that attacker is unoccupied`}</label><label><input name="shiftingUnarmed" type="checkbox" /> ${loc`Shifting Stance: this is an unarmed attack`}</label></fieldset>`
     : "";
-  const coverInput = `<fieldset><legend>${loc`Cover from this attacker`}</legend><p>${loc`Choose the best personal source and best scenery source on the attacker's side of the cover. Enter grades after any other separately adjudicated grade adjustments. Do not preapply the automatically selected Precision Takedown, CQB Supremacy or Sharpshooter Basics reductions. Other options modifying the cover Defense bonus itself remain separate, except Safe Attack below.`}</p>${Number.isSafeInteger(known.sceneryCover) ? `<p class="hint">${known.sceneryCover ? loc`Measured from the map: ${esc(COVER_GRADES[known.sceneryCover] ?? "")} cover from walls. Change it if the map has it wrong.` : loc`Measured from the map: no cover from walls.`}</p>` : ""}${["personal", "scenery"].map(kind => `<label>${loc`${kind === "personal" ? "Personal" : "Scenery"} cover`} <select name="${kind}Cover">${COVER_GRADES.map((label, i) => `<option value="${i}"${kind === "scenery" && i === known.sceneryCover ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`).join("")}${terrainCoverContent(actor.system)}${[...(game.actors ?? [])].some(a => a.system?.activeFeatNames?.includes("Horde Basics")) ? `<label>${loc`Horde Basics: this side’s advantage (raises personal cover)`} <select name="hordeAdvantage"><option value="">${loc`None or no Horde Basics on this side`}</option><option value="2">${loc`2-to-1: at least 1/4 personal cover`}</option><option value="3">${loc`3-to-1 or more: at least 1/2 personal cover`}</option></select></label>` : ""}<label>${loc`Ranged attacker and weapon (CQB Supremacy / Sharpshooter Basics; optional)`} <select name="coverAttacker"><option value="">${loc`No automatic ranged-feat reduction`}</option>${[...sources].map(([id, { attacker, weapon }]) => `<option value="${esc(id)}">${esc(attacker.name)} — ${esc(weapon.name)}</option>`).join("")}</select></label><label>${loc`Counter-Terrorist attacker (optional; automatic for the CQB attacker selected above)`} <select name="precisionAttacker"><option value="">${loc`No additional attacker selection`}</option>${[...precisionSources].map(([id, a]) => `<option value="${esc(id)}">${loc`${esc(a.name)} — Precision Takedown ${precisionTakedownGrade(a.system) === 2 ? "II" : "I"}`}</option>`).join("")}</select></label><label>${loc`Target distance in feet for CQB Supremacy`} <input name="coverDistance" type="number" min="0" step="any"${Number.isFinite(known.distanceFeet) ? ` value="${known.distanceFeet}"` : ""} /></label><label><input name="coverOpponent" type="checkbox" /> ${loc`This character is an opponent of the selected attacker`}</label><label>${loc`Remaining human-shield Defense bonus after cover-grade reductions`} <input name="humanShieldDefense" type="number" value="0" min="0" max="8" step="1" /></label><label><input data-sc2-agreed name="humanShieldConfirmed" type="checkbox" /> ${loc`The GC confirmed this remaining component; it is supplied by a human shield`}</label><p>${loc`Use 0 without a human shield. The GC determines which component remains after grade reductions. A Counter-Terrorist level 4+ halves only this component with Safe Attack; other cover and penetration remain separate.`}</p></fieldset>`;
-  const input = await formDialog({
-    title: loc`Incoming attack — Defense`,
-    intro: Number.isFinite(actor.system.defense?.total)
-      ? loc`${actor.name}'s Defense is ${actor.system.defense.total} as the sheet stands, with current conditions and class benefits. Press the button to check it as it is; open Cover only when this attack is affected by it.`
-      : loc`Check Defense for one incoming attack. Current conditions and class benefits apply.`,
-    ok: loc`Check Defense`,
-    focusOk: true,
-    fields: [
-      raw(
-        actor.system.weaponSpecialist?.abilities?.includes("Foibles")
-          ? `<label>${loc`Incoming weapon proficiency`} <select name="weaponProficiency"><option value="">${loc`Unknown (no Foibles bonus)`}</option>${Object.entries(
-              CONFIG.SPYCRAFT.proficiencies
-            )
-              .map(
-                ([key, value]) =>
-                  `<option value="${key}"${key === known.weaponProficiency ? " selected" : ""}>${esc(value.label)}</option>`
-              )
-              .join("")}</select></label>`
-          : ""
-      ),
-      // Most attacks need none of this: it stays folded away unless the map already measured cover.
-      raw(
-        `<details class="sc2-defense-cover"${known.sceneryCover ? " open" : ""}><summary>${loc`Cover`}</summary>${coverInput}</details>`
-      ),
-      raw(circlingInput),
-      raw(ghostCoverContent(actor)),
-      raw(
-        actor.system.duelingBasics?.opponentUuid && actor.system.activeFeatNames?.includes("Dueling Basics")
-          ? `<label><input name="fromDuelingOpponent" type="checkbox" /> ${loc`Dueling Basics: this attack comes from ${esc(actor.system.duelingBasics.opponentName || "the chosen opponent")} (+2 dodge)`}</label>`
-          : ""
-      ),
-      raw(
-        activeAnticipations(actor)
-          .map(
-            (record, index) =>
-              `<label><input name="anticipate_${index}" type="checkbox" /> ${loc`Anticipate: this attack comes from ${esc(record.opponentName)} (+${record.dodge} dodge${record.threatReduction ? loc`; their threat range −${record.threatReduction}` : ""})`}</label>`
-          )
-          .join("")
-      ),
-      raw(whirlingDefenseContent(actor)),
-      // Weapon Specialist Foibles (p.50): the attacking weapon's proficiency, whatever the attacker's feats.
-      raw(
-        actor.system.weaponSpecialist?.abilities?.includes("Foibles") &&
-          actor.system.weaponSpecialist.proficiencies?.length
-          ? `<label>${loc`Foibles: the attacking weapon's proficiency`} <select name="attackerProficiency"><option value="">${loc`Another proficiency or unknown`}</option>${actor.system.weaponSpecialist.proficiencies.map(key => `<option value="${esc(key)}"${known.attackerProficiency === key ? " selected" : ""}>${esc(CONFIG.SPYCRAFT?.proficiencies?.[key]?.label ?? key)}</option>`).join("")}</select></label>`
-          : ""
-      ),
-      // The rarer circumstances stay folded unless the card already set one of them.
-      raw(
-        `<details class="sc2-defense-more"${Object.keys(fields).some(key => known[key] === true) ? " open" : ""}><summary>${loc`Other circumstances`}</summary>${Object.entries(
-          fields
-        )
-          .map(
-            ([key, label]) =>
-              `<label><input name="${key}" type="checkbox"${known[key] === true ? " checked" : ""} /> ${label}</label>`
-          )
-          .join(
-            ""
-          )}<label>${loc`Source of the Coup de Grace exception (if declared)`} <input type="text" name="coupDeGraceExceptionSource" /></label></details>`
-      )
-    ]
-  });
-  if (!input) return null;
-  let plan,
-    ghostCover,
-    whirling,
-    rangedSource = null,
-    targetSize = null,
-    circlingSource = null;
-  try {
+  const coverInput = `<fieldset><legend>${loc`Cover from this attacker`}</legend><p>${loc`Choose the best personal source and best scenery source on the attacker's side of the cover. Enter grades after any other separately adjudicated grade adjustments. Do not preapply the automatically selected Precision Takedown, CQB Supremacy or Sharpshooter Basics reductions. Other options modifying the cover Defense bonus itself remain separate, except Safe Attack below.`}</p>${Number.isSafeInteger(known.sceneryCover) ? `<p class="hint">${known.sceneryCover ? loc`Measured from the map: ${esc(COVER_GRADES[known.sceneryCover] ?? "")} cover from walls. Change it if the map has it wrong.` : loc`Measured from the map: no cover from walls.`}</p>` : ""}${["personal", "scenery"].map(kind => `<label>${loc`${kind === "personal" ? "Personal" : "Scenery"} cover`} <select name="${kind}Cover">${COVER_GRADES.map((label, i) => `<option value="${i}"${kind === "scenery" && i === known.sceneryCover ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`).join("")}${terrainCoverContent(actor.system)}${[...(game.actors ?? [])].some(a => a.system?.activeFeatNames?.includes("Horde Basics")) ? `<label>${loc`Horde Basics: this side’s advantage (raises personal cover)`} <select name="hordeAdvantage"><option value="">${loc`None or no Horde Basics on this side`}</option><option value="2">${loc`2-to-1: at least 1/4 personal cover`}</option><option value="3">${loc`3-to-1 or more: at least 1/2 personal cover`}</option></select></label>` : ""}${sources.size ? `<label>${loc`Ranged attacker and weapon (CQB Supremacy / Sharpshooter Basics; optional)`} <select name="coverAttacker"><option value="">${loc`No automatic ranged-feat reduction`}</option>${[...sources].map(([id, { attacker, weapon }]) => `<option value="${esc(id)}">${esc(attacker.name)} — ${esc(weapon.name)}</option>`).join("")}</select></label>` : ""}${precisionSources.size ? `<label>${loc`Counter-Terrorist attacker (optional; automatic for the CQB attacker selected above)`} <select name="precisionAttacker"><option value="">${loc`No additional attacker selection`}</option>${[...precisionSources].map(([id, a]) => `<option value="${esc(id)}">${loc`${esc(a.name)} — Precision Takedown ${precisionTakedownGrade(a.system) === 2 ? "II" : "I"}`}</option>`).join("")}</select></label>` : ""}${sources.size ? `<label>${loc`Target distance in feet for CQB Supremacy`} <input name="coverDistance" type="number" min="0" step="any"${Number.isFinite(known.distanceFeet) ? ` value="${known.distanceFeet}"` : ""} /></label>` : ""}${sources.size || precisionSources.size ? `<label><input name="coverOpponent" type="checkbox" /> ${loc`This character is an opponent of the selected attacker`}</label>` : ""}<label>${loc`Remaining human-shield Defense bonus after cover-grade reductions`} <input name="humanShieldDefense" type="number" value="0" min="0" max="8" step="1" /></label><label><input data-sc2-agreed name="humanShieldConfirmed" type="checkbox" /> ${loc`The GC confirmed this remaining component; it is supplied by a human shield`}</label><p>${loc`Use 0 without a human shield. The GC determines which component remains after grade reductions. A Counter-Terrorist level 4+ halves only this component with Safe Attack; other cover and penetration remain separate.`}</p></fieldset>`;
+  function readDefense(input) {
+    let plan,
+      ghostCover,
+      whirling,
+      rangedSource = null,
+      targetSize = null,
+      circlingSource = null;
     circlingSource = input.circlingAttacker ? circlingSources.get(input.circlingAttacker) : null;
     if (
       input.circlingAttacker &&
@@ -243,6 +193,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     if (circlingSource && [source?.attacker, precision].some(a => a && a !== circlingSource))
       throw new Error(loc`The Circling Stance and cover-reduction declarations must name the same attacker.`);
     plan = incomingDefensePlan(actor.system, {
+      flatFootedAtAttack: known.flatFootedAtAttack,
       damageType: input.laserAttack === true ? "laser" : "",
       weaponProficiency: input.weaponProficiency ?? "",
       fromDuelingOpponent: input.fromDuelingOpponent === true,
@@ -269,6 +220,97 @@ export async function checkIncomingDefense(actor, known = {}) {
       coupDeGraceExceptionSource: input.coupDeGraceExceptionSource ?? ""
     });
     if (ghostCover) plan.ghostCover = ghostCover;
+    return { plan, ghostCover, whirling, rangedSource, targetSize, circlingSource };
+  }
+  const input = await formDialog({
+    title: loc`Incoming attack — Defense`,
+    intro: loc`${participants}. Check Defense or adjust the circumstances below.`,
+    ok: loc`Check Defense`,
+    focusOk: true,
+    dialog: {
+      render: (event, app) => {
+        const root = app?.element ?? event?.target;
+        const form = root?.querySelector?.("form") ?? (root?.matches?.("form") ? root : null);
+        const line = root?.querySelector?.("[data-defense-preview]");
+        if (!form || !line) return;
+        const update = () => {
+          try {
+            line.textContent = loc`Defense for this attack ${readDefense(formValues(form)).plan.total}`;
+          } catch (error) {
+            line.textContent = error.message;
+          }
+        };
+        form.addEventListener("input", update);
+        form.addEventListener("change", update);
+        update();
+      }
+    },
+    fields: [
+      raw(
+        `<p role="status" data-defense-preview>${Number.isFinite(opening?.total) ? loc`Defense for this attack ${opening.total}${known.sceneryCover ? loc` including cover from the map` : ""}` : ""}</p>`
+      ),
+      raw(`<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" />`),
+      raw(
+        actor.system.weaponSpecialist?.abilities?.includes("Foibles")
+          ? `<label>${loc`Incoming weapon proficiency`} <select name="weaponProficiency"><option value="">${loc`Unknown (no Foibles bonus)`}</option>${Object.entries(
+              CONFIG.SPYCRAFT.proficiencies
+            )
+              .map(
+                ([key, value]) =>
+                  `<option value="${key}"${key === known.weaponProficiency ? " selected" : ""}>${esc(value.label)}</option>`
+              )
+              .join("")}</select></label>`
+          : ""
+      ),
+      // The measured value is in the preview; the full cover rules stay folded away.
+      raw(`<details class="sc2-defense-cover"><summary>${loc`Cover`}</summary>${coverInput}</details>`),
+      raw(circlingInput),
+      raw(ghostCoverContent(actor)),
+      raw(
+        actor.system.duelingBasics?.opponentUuid && actor.system.activeFeatNames?.includes("Dueling Basics")
+          ? `<label><input name="fromDuelingOpponent" type="checkbox" /> ${loc`Dueling Basics: this attack comes from ${esc(actor.system.duelingBasics.opponentName || "the chosen opponent")} (+2 dodge)`}</label>`
+          : ""
+      ),
+      raw(
+        activeAnticipations(actor)
+          .map(
+            (record, index) =>
+              `<label><input name="anticipate_${index}" type="checkbox" /> ${loc`Anticipate: this attack comes from ${esc(record.opponentName)} (+${record.dodge} dodge${record.threatReduction ? loc`; their threat range −${record.threatReduction}` : ""})`}</label>`
+          )
+          .join("")
+      ),
+      raw(whirlingDefenseContent(actor)),
+      // Weapon Specialist Foibles (p.50): the attacking weapon's proficiency, whatever the attacker's feats.
+      raw(
+        actor.system.weaponSpecialist?.abilities?.includes("Foibles") &&
+          actor.system.weaponSpecialist.proficiencies?.length
+          ? `<label>${loc`Foibles: the attacking weapon's proficiency`} <select name="attackerProficiency"><option value="">${loc`Another proficiency or unknown`}</option>${actor.system.weaponSpecialist.proficiencies.map(key => `<option value="${esc(key)}"${known.attackerProficiency === key ? " selected" : ""}>${esc(CONFIG.SPYCRAFT?.proficiencies?.[key]?.label ?? key)}</option>`).join("")}</select></label>`
+          : ""
+      ),
+      // The rarer circumstances stay folded unless the card already set one of them.
+      raw(
+        `<details class="sc2-defense-more"${Object.keys(fields).some(key => known[key] === true) ? " open" : ""}><summary>${loc`Other circumstances`}</summary>${Object.entries(
+          fields
+        )
+          .map(
+            ([key, label]) =>
+              `<label><input name="${key}" type="checkbox"${known[key] === true ? " checked" : ""} /> ${label}</label>`
+          )
+          .join(
+            ""
+          )}<label>${loc`Source of the Coup de Grace exception (if declared)`} <input type="text" name="coupDeGraceExceptionSource" /></label></details>`
+      )
+    ]
+  });
+  if (!input) return null;
+  let plan,
+    ghostCover,
+    whirling,
+    rangedSource = null,
+    targetSize = null,
+    circlingSource = null;
+  try {
+    ({ plan, ghostCover, whirling, rangedSource, targetSize, circlingSource } = readDefense(input));
   } catch (error) {
     return refuse(error.message);
   }
@@ -309,8 +351,10 @@ export async function checkIncomingDefense(actor, known = {}) {
   // line about it says Sending until the GC's client answers, then what happened (reportIncomingDefense).
   const deliveryId = known.reportsToCard ? foundry.utils.randomID(10) : "";
   if (deliveryId) plan.deliveryId = deliveryId;
+  const calculation = plan.breakdown.map(part => `${part.label} ${signed(part.value)}`).join("; ");
   const shown = foundry.applications.api.DialogV2.input({
-    window: { title: loc`Incoming attack — result` },
+    window: { title: loc`Incoming attack — ${characterName(actor)}` },
+    classes: ["sc2-outcome-dialog"],
     position: { width: 560 },
     ok: { label: loc`Close` },
     rejectClose: false,
@@ -319,7 +363,7 @@ export async function checkIncomingDefense(actor, known = {}) {
       if (deliveryId) paintDelivery(deliveryId, dialog?.element ?? globalThis.document);
     },
     close: () => deliveryId && deliveries.delete(deliveryId),
-    content: `<div class="spycraft2-roll-options"><p><b>${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0) ? loc`attack ${known.attackTotal}: miss` : plan.cover?.requiresPenetration ? loc`attack ${known.attackTotal}: total cover, so the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(actor.name)}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} grade(s).` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></div>`
+    content: `<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" /><div class="spycraft2-roll-options"><p>${esc(participants)}</p><p><b data-tooltip="${esc(calculation)}" aria-description="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0) ? loc`attack ${known.attackTotal}: miss` : plan.cover?.requiresPenetration ? loc`attack ${known.attackTotal}: total cover, so the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(characterName(actor))}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} ${countNoun(plan.cover.precisionReduction, loc`grade`, loc`grades`)}.` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></details></div>`
   });
   Promise.resolve(shown).catch(error => console.error(error));
   try {
@@ -351,5 +395,6 @@ export async function checkIncomingDefense(actor, known = {}) {
     if (deliveryId) showDelivery(deliveryId, loc`Not sent: ${error.message}`, true);
     return refuse(error.message);
   }
+  if (noGC && !known.reportsToCard) announce(loc`${characterName(actor)}: Defense ${plan.total}.`);
   return plan;
 }

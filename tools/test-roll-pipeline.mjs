@@ -267,6 +267,7 @@ test("flags merge, chat controls are collected and named checks are threaded thr
     flags: () => ({ shared: 1, one: true }),
     chatControls: () => [{ label: "One", run() {} }]
   });
+  pipeline.register({ id: "gcOnly", chatControls: () => [{ label: "GC step", gcStep: true, run() {} }] });
   pipeline.register({ id: "two", flags: () => ({ shared: 2 }), chatControls: () => null });
   pipeline.register({
     id: "adds",
@@ -275,8 +276,11 @@ test("flags merge, chat controls are collected and named checks are threaded thr
   });
   assert.deepEqual(pipeline.flags({}), { shared: 2, one: true });
   assert.deepEqual(
-    pipeline.chatControls({}).map(c => [c.id, c.label]),
-    [["one", "One"]]
+    pipeline.chatControls({}).map(c => [c.id, c.label, c.gcStep === true]),
+    [
+      ["one", "One", false],
+      ["gcOnly", "GC step", true]
+    ]
   );
   assert.deepEqual(pipeline.skillChecks({ checkKind: "skill", skillKey: "sneak" }, [{ id: "hide" }]), [
     { id: "hide" },
@@ -369,21 +373,23 @@ globalThis.Roll = class {
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 const { rollPipeline } = await import("../module/rolls/index.mjs");
+await import("../module/apps/directed-checks.mjs");
 
 // The order contributors run in, phase by phase. Validation order decides which failure a player is shown first.
 const EXPECTED_ORDER = [
   "drainedBuildReview",
   "npcWeaponTraining",
+  "limitedUseReceipts",
   "grappleContent:skill",
   "meleeFireContextContent:rangedAttack",
   "detectionObserverContent:skill",
   "diversionContent:skill",
   "feintContent:skill",
   "targetSkillEffectContent:skill",
+  "frenzySaveContent:save",
   "tauntContent:skill",
   "tripAttackContent:skill",
   "tripDefenseContent:skill",
-  "frenzySaveContent:save",
   "spiderContent:skill",
   "minglingContent:skill",
   "revolverIntimidateContent:skill",
@@ -412,6 +418,7 @@ const EXPECTED_ORDER = [
   "cqbDamageDistanceInput",
   "attackActionInput",
   "feintBonusLease",
+  "directedBenefitLease",
   "attackDamageLease",
   "reachGeometryInput",
   "allOutAttackInput",
@@ -596,7 +603,10 @@ const EXPECTED_ORDER = [
   "revolverIntimidateSkillTerm",
   "stoneColdIntimidateTerm",
   "conveyanceBullRushSkillTerm",
+  "directedSkillTerm",
   "bullRushAttackSkillTerm",
+  "directedTeachingControl",
+  "directedRollValidation",
   "bullRushDefenseSkillTerm",
   "tripAttackSkillTerm",
   "tripDefenseSkillTerm",
@@ -654,6 +664,7 @@ const EXPECTED_ORDER = [
   "cooperativeCheck",
   "improvisedWeaponsRecord",
   "knowledgeRecord",
+  "directedSkillDialog",
   "cooperativeContent:skill",
   "medicalRecord",
   "polyglotRecord",
@@ -700,6 +711,7 @@ const EXPECTED_ORDER = [
   "calledShotControl",
   "targetSkillEffectsRecord",
   "blastMapControl",
+  "electricalOutcome",
   "woundDropControl",
   "shatterWeaponControl",
   "dispositionSkillsRecord",
@@ -708,10 +720,12 @@ const EXPECTED_ORDER = [
   "medicalAidControl",
   "reportedSaveControl",
   "terrainRecord",
+  "damageSaveSettlement",
   "trackingRecord",
   "twoWeaponStateRecord",
   "unnervingRecord",
   "weaponWorkRecord",
+  "initiativeReminder",
   "featReminders",
   "npcDefenseDeliveryControl",
   "npcPostHitDefenseDeliveryControl",
@@ -745,6 +759,7 @@ const EXPECTED_CHAT_CONTROLS = [
   "attackResolutionControl",
   "confirmControl",
   "finishControl",
+  "directedTeachingControl",
   "unnervingControl",
   "strutControl",
   "campaignSkillDCControl",
@@ -770,11 +785,14 @@ const EXPECTED_CHAT_CONTROLS = [
   "handOfGodControl",
   "calledShotControl",
   "blastMapControl",
+  "electricalOutcome",
   "woundDropControl",
   "shatterWeaponControl",
   "applyDamageControl",
   "medicalAidControl",
   "reportedSaveControl",
+  "damageSaveSettlement",
+  "initiativeReminder",
   "npcDefenseDeliveryControl",
   "npcPostHitDefenseDeliveryControl",
   "declaredSkillDC",
@@ -786,20 +804,23 @@ test("chat-card controls keep their order", () => {
   assert.throws(() => rollPipeline.idsFor("noSuchPhase"), /Unknown roll pipeline phase/);
 });
 
-test("every module that registers a contributor is loaded by the contributor index", async () => {
+test("every contributor is loaded by the roll or system entry point", async () => {
   const { readdir, readFile } = await import("node:fs/promises");
   const root = new URL("../module/", import.meta.url);
   const index = await readFile(new URL("rolls/index.mjs", root), "utf8");
   const loaded = new Set(
     [...index.matchAll(/import "([^"]+)";/g)].map(m => new URL(m[1], new URL("rolls/", root)).href)
   );
+  const entry = new URL("../spycraft2.mjs", root),
+    sourceEntry = await readFile(entry, "utf8");
+  for (const match of sourceEntry.matchAll(/import "([^"]+)";/g)) loaded.add(new URL(match[1], entry).href);
   const files = (await readdir(root, { recursive: true })).filter(
     f => f.endsWith(".mjs") && f !== "rules/roll-pipeline.mjs"
   );
   for (const file of files) {
     const source = await readFile(new URL(file, root), "utf8");
     if (source.includes("rollPipeline.register("))
-      assert.ok(loaded.has(new URL(file, root).href), `${file} is not imported by module/rolls/index.mjs`);
+      assert.ok(loaded.has(new URL(file, root).href), `${file} is not imported by a contributor entry point`);
   }
 });
 

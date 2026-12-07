@@ -14,7 +14,7 @@
  */
 import { campaignRules } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { specialtyAttackAction, specialtyAttackBonus } from "./specialty-attacks.mjs";
 import { unlimitedAmmunition } from "./ammunition-use.mjs";
 import { validateAnimalGrapple, animalAttackActionRefusal } from "./animal-grapple.mjs";
@@ -31,14 +31,21 @@ export const ACTION_COSTS = Object.freeze({
   standOff: "free"
 });
 
-/** Aim taken from the Your turn strip still stands in this fight (it lasts until the target moves, p.352). */
+/** Aim remains against its target until that target moves or the Aim is withdrawn (p.356). */
 export const aimMarked = (flag, combat, targetUuid = "") =>
   !!flag &&
   !!combat?.started &&
   flag.combatId === combat.id &&
-  // Taken this round or the last, and on the same target once an aimed attack has named one.
-  Number(combat.round) - Number(flag.round ?? combat.round) <= 1 &&
   (!flag.targetUuid || !targetUuid || flag.targetUuid === targetUuid);
+
+/** Refunding an Aim pip withdraws its benefit; earlier refunds move the remaining pip positions along. */
+export function aimAfterActionRefund(flag, { combatId, round, combatantUuid, index = null }) {
+  const origin = flag?.actionOrigin;
+  if (!flag || flag.combatId !== combatId || flag.round !== round || origin?.combatantUuid !== combatantUuid)
+    return flag;
+  if (index === null || (index >= origin.firstPip && index < origin.firstPip + origin.cost)) return null;
+  return index < origin.firstPip ? { ...flag, actionOrigin: { ...origin, firstPip: origin.firstPip - 1 } } : flag;
+}
 
 /** Fire actions that take the whole turn (pp.355–361). */
 const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiveFire"]);
@@ -48,6 +55,9 @@ const FULL_ACTION_FIRE = new Set(["autofire", "strafe", "coverFire", "suppressiv
  * Fire, Pummel, an untrained Disarm and any untrained attack, otherwise a half action.
  */
 export function attackActionCost(result) {
+  const counted = result?.flags?.spycraft2?.limitedTrickUse;
+  if (counted?.kind === "hurricaneKick" && Number.isSafeInteger(counted.attack))
+    return counted.attack === 1 ? "full" : null;
   const context = result?.flags?.spycraft2?.attackContext ?? {};
   const fire = result?.fireAction ?? context.fireAction?.action ?? context.fireAction;
   // A feat's once-a-round use can make a full-action fire a half action (Autofire Basics' Cover Fire).
@@ -112,7 +122,10 @@ export function fireActionPlan(facts = {}, declared = {}) {
   return {
     ...plan,
     shots,
-    notes: [...plan.notes, loc`Flamethrower Basics: this uses ${shots} shot(s) instead of ${plan.shots} (p.181).`]
+    notes: [
+      ...plan.notes,
+      loc`Flamethrower Basics: this uses ${shots} ${countNoun(shots, loc`shot`, loc`shots`)} instead of ${plan.shots} (p.181).`
+    ]
   };
 }
 function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares = null, shotsRemaining = null } = {}) {
@@ -141,7 +154,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: burstError,
       shots: rule.shots,
       notes: [
-        loc`Two-Shot Burst: 2 shots${burstError ? loc`, error range +1` : ""}. One shot hits; two if the result beats Defense by 5; never a third (p.180).`
+        loc`Two-Shot Burst: 2 shots${burstError ? ", " + loc`error range +1` : ""}. One shot hits; two if the result beats Defense by 5; never a third (p.180).`
       ]
     };
   }
@@ -195,8 +208,8 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
   if (!Number.isSafeInteger(chosen) || chosen < 1 || chosen > limit)
     return stop(
       action === "autofire"
-        ? loc`Choose 1 to ${limit} volleys (${rule.shotsEach} shots each${rock ? "" : loc`, 10 at most`}).`
-        : loc`Choose 1 to ${limit} squares (${rule.shotsEach} shots each${rock ? "" : loc`, 10 at most`}).`
+        ? loc`Choose 1 to ${limit} volleys (${rule.shotsEach} shots each${rock ? "" : ", " + loc`10 at most`}).`
+        : loc`Choose 1 to ${limit} squares (${rule.shotsEach} shots each${rock ? "" : ", " + loc`10 at most`}).`
     );
   if (action === "autofire")
     return {
@@ -208,7 +221,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: rule.error,
       shots: chosen * rule.shotsEach,
       notes: [
-        loc`Autofire: ${chosen} volley(s), ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
+        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
       ]
     };
   // The check's recoil penalty counts twice.
@@ -222,7 +235,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
     error: rule.error,
     shots: chosen * rule.shotsEach,
     notes: [
-      loc`Strafe: ${chosen} adjacent square(s), ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
+      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
     ]
   };
 }
@@ -534,8 +547,8 @@ export function grappleOutcome({
       benefits: decisive ? 2 : 1,
       effects: [
         winner === "actor"
-          ? loc`You win the check and gain ${decisive ? 2 : 1} grapple benefit(s).`
-          : loc`The opponent wins the check and gains ${decisive ? 2 : 1} grapple benefit(s).`
+          ? loc`You win the check and gain ${decisive ? 2 : 1} ${countNoun(decisive ? 2 : 1, loc`grapple benefit`, loc`grapple benefits`)}.`
+          : loc`The opponent wins the check and gains ${decisive ? 2 : 1} ${countNoun(decisive ? 2 : 1, loc`grapple benefit`, loc`grapple benefits`)}.`
       ]
     };
   if (winner === "actor")

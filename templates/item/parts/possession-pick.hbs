@@ -3,7 +3,7 @@
     <select name="system.possessionSource">{{selectOptions vehiclePossessionSources selected=system.possessionSource}}</select>
   </label>
   {{#if system.possessionSource}}
-    <label><input type="checkbox" name="system.possessionApproved" {{checked system.possessionApproved}} {{#unless isGM}}disabled data-tooltip="{{localize "SPYCRAFT.CampaignGear.ApprovedGCOnly"}}"{{/unless}} />
+    <label><input type="checkbox" name="system.possessionApproved" {{checked system.possessionApproved}} {{#unless canApprove}}disabled data-tooltip="{{localize "SPYCRAFT.CampaignGear.ApprovedGCOnly"}}"{{/unless}} />
       {{localize "SPYCRAFT.CampaignGear.Approved"}}
     </label>
   {{/if}}

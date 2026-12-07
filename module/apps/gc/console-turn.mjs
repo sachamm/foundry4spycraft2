@@ -1,8 +1,15 @@
+import { characterName } from "../../rules/token-numbers.mjs";
+import { isLeadGM } from "../../writers.mjs";
 /**
  * Running a turn from the GC Console: what the Combat section shows about the acting combatant and each row, and the
  * actions behind them (open a combatant, attack with the acting character, act for a mob of identical NPCs).
  */
+import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { sortedWeapons } from "../../rules/item-order.mjs";
+import { weaponErrorState } from "../../rules/weapon-use.mjs";
+import { actorOutOfFight, actorUnableToAct } from "../../rules/condition-context.mjs";
+import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { pendingCoverFire } from "../combat-actions.mjs";
 import { combatantName } from "../token-labels.mjs";
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
@@ -11,17 +18,19 @@ import { formDialog, raw } from "../dialog-kit.mjs";
 import { quickAttackHasTarget, quickAttackOptions, skipDialog } from "../remembered-choices.mjs";
 import {
   coverOutcomeOf,
+  closedDamageTarget,
   damageCardsFor,
   damageCardTarget,
   resolveQuickAttack,
   targetedForDamage
 } from "../damage-application.mjs";
 import { damageHitCount } from "../../documents/actor/damage-hits.mjs";
-import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+import { appliedDamageEntries, applyDamageLabel } from "../../rules/damage-application.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import {
   combatantLabels,
   delayUnavailable,
+  flatFootedEndsOnTurn,
   halfActionsLeft,
   halfActionsSpent,
   jointCount,
@@ -30,9 +39,10 @@ import {
   spendTurnAction,
   trackerRowStates
 } from "./combat.mjs";
+import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
 import { cqbRangedWeapon as cqbRanged } from "../../rules/cqb.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
-import { meleeReach } from "../map.mjs";
+import { meleeReachBetween } from "../map.mjs";
 
 export { combatantLabels };
 import { attackActionCost } from "../../rules/combat-actions.mjs";
@@ -145,6 +155,7 @@ export function readiedRows(combat) {
       combatant =>
         liveReadied(combatant.flags?.spycraft2?.readied, combat, combatant) &&
         !combatant.isDefeated &&
+        !actorUnableToAct(combatant.actor) &&
         combatant.isOwner !== false
     )
     .map(combatant => {
@@ -152,6 +163,7 @@ export function readiedRows(combat) {
         trigger = combatant.flags.spycraft2.readied.trigger ?? "";
       return {
         id: combatant.id,
+        trigger,
         label: loc`Readied action triggered: ${name}`,
         hint: trigger
           ? loc`"${trigger}". ${name} acts now, dropping to the acting Count if that is lower. Leaves an Undo note.`
@@ -162,13 +174,16 @@ export function readiedRows(combat) {
 
 /** What the console shows for the combatant whose turn it is; null before the fight starts. */
 export function actingBlock(combat) {
-  const combatant = combat?.started ? combat.combatant : null,
+  const combatant = actingCombatantFor(combat),
     actor = combatant?.actor;
   if (!actor) return null;
-  const left = halfActionsLeft(combatant),
+  const ready = triggeredReadied(combatant, combat),
+    left = ready ? 1 : halfActionsLeft(combatant),
     // A combatant who is down has no actions to offer: the block names it and leaves Next turn.
-    defeated = !!combatant.isDefeated;
+    defeated = !!combatant.isDefeated || actorUnableToAct(actor);
+  const pending = defeated ? false : pendingAttackOf(combatant);
   return {
+    resetOut: ready ? loc`Finish the readied half action before correcting the ordinary turn.` : "",
     defeated,
     id: combatant.id,
     name: combatantLabels(combat).get(combatant.id) ?? combatant.name,
@@ -177,25 +192,39 @@ export function actingBlock(combat) {
     defense: actor.system?.defense?.total ?? null,
     health: healthLine(actor),
     conditions: conditionNames(actor).join(", "),
+    pendingCoverFire: pendingCoverFire(actor),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",
     // A full action needs two half actions left, as Ready does.
-    fullOut: !defeated && left === 1 ? loc`A full action takes two half actions; one is left this turn.` : "",
+    fullOut: ready
+      ? loc`A readied action supplies one half action.`
+      : !defeated && left === 1
+        ? loc`A full action takes two half actions; one is left this turn.`
+        : "",
     // Delay is off, with its reason, when no lower Count is left to reach this round.
-    delayOut: defeated ? "" : delayUnavailable(combatant),
+    delayOut: ready ? loc`Finish the triggered readied action first.` : defeated ? "" : delayUnavailable(combatant),
     // Readying takes a full action (p.355): with less left, the button is off and says so.
     readyOut:
       !defeated && left < 2 ? loc`Readying an action takes a full action; less than that is left this turn.` : "",
-    halfActions: defeated
-      ? loc`Defeated: pass the turn`
-      : left === 1
-        ? loc`1 half action left`
-        : loc`${left} half actions left`,
-    weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item)),
+    halfActions: ready
+      ? loc`Readied half action: act now`
+      : defeated
+        ? loc`Unable to act: pass the turn`
+        : left === 1
+          ? loc`1 half action left`
+          : loc`${left} half actions left`,
+    weapons: sortedWeapons(defeated ? [] : actor.items).map(item => weaponButton(actor, item, left)),
     // The newest card about this combatant is its damage, not yet applied: the next-step button says so.
     applyTarget: defeated ? "" : pendingDamageTarget(combatant),
     // The card's own first step, when the cover took the shot: the button says what it opens.
     applyLabel: defeated ? "" : applyStepLabel(combatant),
+    pendingStep: defeated
+      ? ""
+      : pending === "cover"
+        ? loc`Waiting for GC: review cover on the attack card.`
+        : pending === "resolve"
+          ? loc`Attack waiting for Resolve on its card.`
+          : "",
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
     next: nextUp(combat),
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
@@ -212,9 +241,21 @@ function nextUp(combat) {
     at = turns.findIndex(entry => entry.id === combat?.combatant?.id);
   if (at < 0) return "";
   const labels = combatantLabels(combat);
-  for (let step = 1; step < turns.length; step++) {
+  // An owed late turn comes before the order's own next, as Next turn will go.
+  const late = lateTurnRedirect({
+    round: combat.round,
+    turn: at,
+    nextTurn: (at + 1) % turns.length,
+    nextRound: at + 1 >= turns.length ? combat.round + 1 : combat.round,
+    order: turns.map(entry => entry.id),
+    late: combat.flags?.spycraft2?.late ?? null,
+    skip: skippedIds(combat)
+  });
+  const from =
+    late && Number.isInteger(late.turn) && turns[late.turn] ? (late.turn - at - 1 + turns.length) % turns.length : 0;
+  for (let step = 1 + from; step < turns.length + from; step++) {
     const entry = turns[(at + step) % turns.length];
-    if (entry.isDefeated) continue;
+    if (entry.isDefeated || actorOutOfFight(entry.actor)) continue;
     const name = labels.get(entry.id) ?? entry.name,
       // A Joint Action member acts on the shared Count, as the order is sorted.
       count = jointCount(entry, combat.round);
@@ -232,8 +273,11 @@ let skipArmed = null;
  * stays, a second press within twelve seconds moves on. Returns whether the turn may change.
  */
 export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = false } = {}) {
-  const acting = combat?.started ? combat.combatant : null;
-  let target = acting && !acting.isDefeated ? pendingDamageTarget(acting) : "";
+  const acting = combat?.started ? combat.combatant : null,
+    canAct = acting && !acting.isDefeated && !actorUnableToAct(acting.actor);
+  const ready = actingCombatantFor(combat),
+    pendingReady = !actorUnableToAct(ready?.actor) && triggeredReadied(ready, combat) ? ready : null;
+  let target = canAct ? pendingDamageTarget(acting) : "";
   // A player with no GC online cannot apply damage to someone else's character: asking twice over it gains nothing.
   // The turn ends, and the player is told the damage waits for the GC.
   // Damage the player can apply themselves (to a character they own) is still asked about.
@@ -252,16 +296,35 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
     attack = false;
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
-    attack = !target && acting && !acting.isDefeated && pendingAttackOf(acting);
-    idle = ownTurn && !target && !attack && acting && !acting.isDefeated && halfActionsLeft(acting) >= 2;
+    attack = !target && canAct && pendingAttackOf(acting);
+    idle = !target && !attack && canAct && halfActionsLeft(acting) >= 2;
   } catch {
     idle = false;
   }
-  if (!target && !idle && !attack) {
+  if (!target && !idle && !attack && !pendingReady) {
     skipArmed = null;
     return true;
   }
-  const key = `${combat.id}:${acting.id}:${combat.round}`;
+  // A new card or a changed pending step needs its own answer, even within the same turn.
+  const tokenId = acting?.tokenId ?? acting?.token?.id,
+    cards = [...(globalThis.game?.messages ?? [])].filter(
+      card =>
+        ["attack", "damage"].includes(card.flags?.spycraft2?.checkKind) &&
+        ((tokenId && card.speaker?.token === tokenId) ||
+          (!card.speaker?.token && card.speaker?.actor === acting?.actor?.id))
+    ),
+    waiting = JSON.stringify(cards.map(card => [card.uuid ?? card.id, card.flags.spycraft2]));
+  const key = JSON.stringify([
+    combat.id,
+    acting?.id,
+    combat.round,
+    combat.turn,
+    pendingReady?.id,
+    target,
+    attack,
+    halfActionsLeft(acting),
+    waiting
+  ]);
   if (skipArmed?.key === key && Date.now() - skipArmed.at < SKIP_CONFIRM_MS) {
     // The second press is the answer: its "press again" notice goes.
     dismissNotice(skipArmed.notice);
@@ -271,13 +334,15 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
   dismissNotice(skipArmed?.notice);
   skipArmed = { key, at: Date.now() };
   skipArmed.notice = ui.notifications.warn(
-    target
-      ? loc`Damage to ${target} is not applied yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
-      : attack === "damage"
-        ? loc`${acting.name}'s hit has no damage rolled yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
-        : attack
-          ? loc`${acting.name}'s attack is not resolved yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
-          : loc`${acting.name} has not acted this turn. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to end the turn anyway.`
+    pendingReady
+      ? loc`${combatantName(pendingReady)} has a triggered readied action left. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to drop it and move on.`
+      : target
+        ? loc`Damage to ${target} is not applied yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+        : attack === "damage"
+          ? loc`${acting.name}'s hit has no damage rolled yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+          : attack
+            ? loc`${acting.name}'s attack is not resolved yet. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to move on anyway.`
+            : loc`${acting.name} has not acted this turn. Press again within ${SKIP_CONFIRM_MS / 1000} seconds to end the turn anyway.`
   );
   return false;
 }
@@ -318,8 +383,11 @@ function applyStepLabel(combatant) {
     attack = null;
   }
   if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete")
-    return loc`Damage the cover first: ${pending.name}`;
-  return globalThis.game?.i18n?.format?.("SPYCRAFT.Console.ApplyDamageTo", { target: pending.name }) ?? pending.name;
+    return loc`Review cover: ${attack.coverAwaiting.criticalName || loc`Scenery`} (protecting ${pending.name})`;
+  const check = pending.card.flags.spycraft2;
+  const amount =
+    coverOutcomeOf(pending.card)?.amount ?? Math.max(0, Math.trunc(check.effectiveTotal ?? check.rawTotal ?? 0));
+  return applyDamageLabel(amount, pending.name);
 }
 
 /** Whether this viewer owns the character the waiting damage card would hurt, and so can apply it without the GC. */
@@ -342,19 +410,7 @@ function ownsPendingTarget(combatant) {
 
 /** This turn's damage card still waiting to be applied, with its target's name: the newest such card, not just the newest card. */
 export function pendingDamageCard(combatant) {
-  const tokenId = combatant?.tokenId ?? combatant?.token?.id,
-    actorId = combatant?.actor?.id;
-  const about = message =>
-    (tokenId && message.speaker?.token === tokenId) ||
-    (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
-  const newestFirst = [...(globalThis.game?.messages ?? [])].reverse(),
-    mine = newestFirst.filter(about);
-  // Every damage card of this turn counts, not just the newest card: a skill roll after the damage must not hide it.
-  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
-    since = started && started.id === combatant?.id ? started.at : null;
-  const cards = Number.isFinite(since)
-    ? mine.filter(message => (message.timestamp ?? 0) >= since)
-    : sinceOthersActed(newestFirst, about, combatant);
+  const cards = cardsForTurn(combatant);
   for (const card of cards) {
     const name = pendingOn(card);
     if (name) return { card, name };
@@ -364,23 +420,21 @@ export function pendingDamageCard(combatant) {
 
 /** True while one of this turn's attack cards still waits for its hit or miss (Resolve not pressed, not Finished). */
 export function pendingAttackOf(combatant) {
-  const tokenId = combatant?.tokenId ?? combatant?.token?.id,
-    actorId = combatant?.actor?.id;
-  const about = message =>
-    (tokenId && message.speaker?.token === tokenId) ||
-    (!message.speaker?.token && actorId && message.speaker?.actor === actorId);
-  const newestFirst = [...(globalThis.game?.messages ?? [])].reverse();
-  const started = turnStartedAt.get(combatant?.parent?.id ?? combatant?.combat?.id),
-    since = started && started.id === combatant?.id ? started.at : null;
-  const cards = Number.isFinite(since)
-    ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
-    : freshTurn(combatant)
-      ? []
-      : sinceOthersActed(newestFirst, about, combatant);
+  const cards = cardsForTurn(combatant, { untouchedLegacy: false });
   const live = card => {
     const check = card?.flags?.spycraft2;
-    return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure;
+    return check?.checkKind === "attack" && !check.superseded && !check.criticalFailure && !closedDamageTarget(check);
   };
+  if (
+    cards.some(
+      card =>
+        live(card) &&
+        !card.flags.spycraft2.resolved &&
+        !card.flags.spycraft2.attackResolution &&
+        ["queued", "waiting", "failed"].includes(card.flags.spycraft2.coverRequest?.state)
+    )
+  )
+    return "cover";
   if (
     cards.some(
       card =>
@@ -437,6 +491,40 @@ function freshTurn(combatant) {
   }
 }
 
+/** Prefer the roll's combat and round; timing heuristics remain only for older cards without that evidence. */
+function cardsForTurn(combatant, { untouchedLegacy = true } = {}) {
+  const fight = combatant?.parent ?? combatant?.combat,
+    tokenId = combatant?.tokenId ?? combatant?.token?.id;
+  const about = message =>
+    (tokenId && message.speaker?.token === tokenId) ||
+    (!message.speaker?.token && combatant?.actor?.id && message.speaker?.actor === combatant.actor.id);
+  const newestFirst = [...(globalThis.game?.messages?.values?.() ?? globalThis.game?.messages ?? [])].reverse();
+  const started = turnStartedAt.get(fight?.id),
+    since = started && started.id === combatant?.id ? started.at : null;
+  const legacy = Number.isFinite(since)
+    ? newestFirst.filter(about).filter(message => (message.timestamp ?? 0) >= since)
+    : !untouchedLegacy && freshTurn(combatant)
+      ? []
+      : sinceOthersActed(newestFirst, about, combatant);
+  const legacySet = new Set(legacy);
+  return newestFirst.filter(message => {
+    if (!about(message)) return false;
+    const check = message.flags?.spycraft2;
+    let source = null;
+    try {
+      source = check?.sourceAttack?.uuid ? globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2 : null;
+    } catch {
+      /* An unavailable original card leaves the damage card's own evidence. */
+    }
+    const evidence = source && Object.hasOwn(source, "rollCombat") ? source : check;
+    if (evidence && Object.hasOwn(evidence, "rollCombat")) {
+      const recorded = evidence.rollCombat;
+      return !!recorded && recorded.id === fight?.id && recorded.round === fight?.round;
+    }
+    return legacySet.has(message);
+  });
+}
+
 function sinceOthersActed(newestFirst, about, combatant) {
   const fight = combatant?.parent ?? combatant?.combat,
     others = [...(fight?.combatants ?? [])].filter(entry => entry.id !== combatant?.id),
@@ -457,7 +545,9 @@ function sinceOthersActed(newestFirst, about, combatant) {
 function pendingOn(card) {
   const check = card?.flags?.spycraft2;
   // A card its roller Finished is settled: nothing on it is waiting, whatever was applied.
-  if (check?.checkKind !== "damage" || check.superseded || check.resolved) return "";
+  if (check?.checkKind !== "damage" || check.superseded || check.resolved || closedDamageTarget(check)) return "";
+  // The GC declined its apply request: the card is no longer waiting on anyone.
+  if (Object.keys(check.gcDeclinedSteps ?? {}).length) return "";
   // A shot the cover stopped whole leaves nothing to apply.
   const cover = coverOutcomeOf(card);
   if (cover?.settled && cover.amount === 0) return "";
@@ -490,8 +580,22 @@ function pendingOn(card) {
   }
 }
 
+/** Why a weapon recovery cannot be paid from what is left of the turn, or "" when it can. */
+export function recoveryUnaffordable(cost, left, recovery = "") {
+  const need = cost === "full" ? 2 : cost === "half" ? 1 : 0;
+  if (left >= need) return "";
+  // Named like the sheet's refusal, so the same step reads the same in both places.
+  if (!recovery)
+    return left > 0
+      ? loc`This needs a full action, and one half action is left this turn.`
+      : loc`No actions are left this turn for this.`;
+  return need === 2
+    ? loc`${recovery} takes a full action, and less is left this turn.`
+    : loc`No half actions left this turn to ${recovery.toLocaleLowerCase()}.`;
+}
+
 /** One attack button's facts: the bonus and damage the GC would otherwise open the sheet to read. */
-function weaponButton(actor, item) {
+function weaponButton(actor, item, left = 2) {
   let total = null;
   try {
     total = actor.weaponAttack?.(item)?.total ?? null;
@@ -499,7 +603,24 @@ function weaponButton(actor, item) {
     total = null;
   }
   const facts = [Number.isFinite(total) ? signed(total) : "", item.system?.damage ?? ""].filter(Boolean).join(" · ");
-  return { id: item.id, name: item.name, facts };
+  // A jammed, dropped or broken weapon says so here, with its recovery beside it, so the GC need not open the sheet.
+  const error = weaponErrorState(item.system);
+  return {
+    id: item.id,
+    name: item.name,
+    facts,
+    ...(error
+      ? {
+          errorLabel: error.label,
+          tip: error.reason,
+          errorReason: error.reason,
+          recovery: error.recovery,
+          recoveryCost: error.cost ?? "",
+          // A recovery the turn cannot pay for is shown but not offered, with the reason.
+          recoveryOut: recoveryUnaffordable(error.cost, left, error.recovery)
+        }
+      : {})
+  };
 }
 
 /** The combat list, one row per combatant, with the words a GC reads at a glance. */
@@ -509,7 +630,7 @@ export function combatRows(combat) {
   return combat.turns.map(combatant => {
     const fluid = combatant.flags?.spycraft2?.fluid,
       pending = fluid?.round === combat.round ? fluid.modifiers.reduce((sum, entry) => sum + entry.amount, 0) : 0,
-      current = combat.started && combat.combatant?.id === combatant.id,
+      current = actingCombatantFor(combat)?.id === combatant.id,
       acting = jointCount(combatant, combat.round);
     // Short tags, coloured by what they mean: out of the fight, hurt, or a plain reminder.
     const tags = [];
@@ -616,6 +737,8 @@ export function hoverCombatant(combat, id, on) {
 
 /** Attack with one of the acting character's weapons: straight to hit or miss with one target, else the dialog. */
 export async function attackWith(actor, itemId, event = null, combatant = null) {
+  if (combatant?.isDefeated || actorUnableToAct(actor))
+    return refuse(loc`${characterName(actor)} cannot attack while down. Pass the turn or remove the condition first.`);
   const item = actor?.items?.get(itemId);
   if (!item) return refuse(loc`That weapon is no longer on the sheet.`);
   // Range and flanking are measured from the selected token: with several tokens of one actor, the acting one.
@@ -627,7 +750,10 @@ export async function attackWith(actor, itemId, event = null, combatant = null) 
   let message;
   const quick = skipDialog(event) && quickAttackHasTarget(actor);
   try {
-    message = await actor.rollAttack(item, quick ? quickAttackOptions(actor, item) : { askContext: true });
+    message = await actor.rollAttack(item, {
+      ...(quick ? quickAttackOptions(actor, item) : { askContext: true }),
+      ...(combatant ? { turnHalfActionsLeft: triggeredReadied(combatant) ? 1 : halfActionsLeft(combatant) } : {})
+    });
   } finally {
     if (switched) {
       canvas?.tokens?.releaseAll?.();
@@ -648,6 +774,41 @@ async function attackMade(actor, message, quick = true) {
 export function shareTargets(attackers, targets) {
   if (!targets.length) return [];
   return attackers.map((attacker, index) => [attacker, targets[index % targets.length]]);
+}
+
+/** The same explicit-token pairings drive the preview, validation and each actual attack. */
+export function mobAttackPlan(attackers, targets, weapon, { beyondReach = false } = {}) {
+  return shareTargets(
+    attackers.filter(member => weapon.items.has(member.id)),
+    targets
+  ).map(([attacker, target]) => {
+    const item = weapon.items.get(attacker.id);
+    let blocked = "",
+      reach = null;
+    if (!item || !attacker.actor || !target.actor || !attacker.token || !target.token)
+      blocked = loc`No longer on the map`;
+    else if (
+      attacker.isDefeated ||
+      target.isDefeated ||
+      actorUnableToAct(attacker.actor) ||
+      actorOutOfFight(target.actor)
+    )
+      blocked = loc`Out of the fight`;
+    else if (attacker.actor.statuses?.has?.("reeling")) blocked = loc`Reeling: the next 2 half actions are lost.`;
+    else if (!cqbRanged(item.system)) {
+      let extra = 0;
+      try {
+        extra = reachIncreaseFeet(item.system.qualities ?? "");
+      } catch {
+        /* review adds no Reach */
+      }
+      const tokenOf = member => member.token.object ?? { document: member.token, name: member.token.name };
+      reach = meleeReachBetween(tokenOf(attacker), tokenOf(target), 5 + extra);
+      if (reach && !reach.within && !beyondReach)
+        blocked = loc`Beyond Reach (${reach.distanceFeet} ft.; Reach ${reach.reachFeet} ft.)`;
+    }
+    return { attacker, target, item, reach, blocked };
+  });
 }
 
 /** The weapons a mob can attack with: one per item on the first member, with the members that carry it. */
@@ -686,6 +847,7 @@ export function mobFoes(combat, group) {
     combatant =>
       combatant.actor &&
       !combatant.isDefeated &&
+      !actorOutOfFight(combatant.actor) &&
       !group.members.includes(combatant) &&
       combatant.token &&
       (side === undefined || combatant.token.disposition !== side)
@@ -706,8 +868,35 @@ export function mobAttackBlocked(combat, group) {
  * Act for a mob: every standing member of one group on the acting Count makes one attack with the same weapon, the
  * targets shared out in order, and the turn then moves past those members.
  */
+export async function finishMobAction(combatant, message) {
+  const combat = combatant.parent ?? combatant.combat,
+    actor = combatant.actor;
+  if (combatant.id === combat.combatant?.id)
+    await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
+  else await spendTurnAction(combatant, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+  if (!actor?.statuses?.has?.("flat-footed") || actor.statuses.has("reeling")) return;
+  if (
+    !flatFootedEndsOnTurn(
+      { round: combat.round, surprise: combat.flags?.spycraft2?.surprise ?? null },
+      { playerSide: actor.hasPlayerOwner === true }
+    )
+  )
+    return;
+  try {
+    await setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] });
+  } catch (error) {
+    globalThis.ui?.notifications?.warn?.(
+      loc`${characterName(actor)} acted; flat-footed needs GC review: ${error.message}`
+    );
+  }
+}
+
 export async function mobAttackDialog(combat, key = null) {
   if (!combat?.started) return refuse(loc`Start the combat first.`);
+  const openedTurn = JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]);
+  const openedRound = combat.round;
+  const sameTurn = () =>
+    combat.started && JSON.stringify([combat.id, combat.round, combat.turn, combat.combatant?.id]) === openedTurn;
   const groups = mobGroups(combat);
   if (!groups.length) return refuse(loc`No group of two or more standard NPCs of one kind is in this fight.`);
   // A group that has since fallen below two members is not replaced by another one.
@@ -734,19 +923,29 @@ export async function mobAttackDialog(combat, key = null) {
     weapon.without.length
       ? loc`${weapon.name} (${weapon.items.size} of ${attackers.length}; not ${weapon.without.map(member => member.name).join(", ")})`
       : weapon.name;
-  const pairingText = (weaponId, targetIds) => {
+  const pairingPlan = (weaponId, targetIds, beyondReach = false) => {
     const weapon = weapons.find(entry => entry.id === weaponId) ?? weapons[0],
-      armed = attackers.filter(member => weapon.items.has(member.id)),
       picked = foes.filter(combatant => targetIds.includes(combatant.id));
-    if (!picked.length) return loc`Tick at least one target.`;
-    return shareTargets(armed, picked)
-      .map(([attacker, target]) => loc`${combatantName(attacker)} → ${combatantName(target)}`)
-      .join(", ");
+    return mobAttackPlan(attackers, picked, weapon, { beyondReach });
   };
+  const pairingText = plan =>
+    plan.length
+      ? plan
+          .map(
+            ({ attacker, target, blocked }) =>
+              loc`${combatantName(attacker)} → ${combatantName(target)}${blocked ? loc` — left out: ${blocked}` : ""}`
+          )
+          .join(", ")
+      : loc`Tick at least one target.`;
+  const firstPlan = pairingPlan(
+    weapons[0].id,
+    likely.map(c => c.id)
+  );
+  const rollLabel = count => (count === 1 ? loc`Roll 1 attack` : loc`Roll ${count} attacks`);
   const melee = weapon => weapon && !cqbRanged(weapon);
   const input = await formDialog({
     title: loc`Mob attack — ${group.name} ×${attackers.length}`,
-    ok: attackers.length === 1 ? loc`Roll 1 attack` : loc`Roll ${attackers.length} attacks`,
+    ok: rollLabel(firstPlan.filter(pair => !pair.blocked).length),
     fields: [
       raw(`<p>${loc`Each standing member on this Count makes one attack. Ticked targets are shared out in order, measured from each attacker on the map.`}</p>
       <label>${loc`Weapon`} <select name="weapon">${weapons.map(weapon => `<option value="${esc(weapon.id)}">${esc(weaponLabel(weapon))}</option>`).join("")}</select></label>
@@ -756,12 +955,7 @@ export async function mobAttackDialog(combat, key = null) {
             `<label><input type="checkbox" name="target-${combatant.id}"${likely.includes(combatant) ? " checked" : ""} /> ${esc(combatantName(combatant))}</label>`
         )
         .join("")}</fieldset>
-      <p class="gc-note" data-mob-pairing aria-live="polite">${esc(
-        pairingText(
-          weapons[0].id,
-          likely.map(c => c.id)
-        )
-      )}</p>
+      <p class="gc-note" data-mob-pairing aria-live="polite">${esc(pairingText(firstPlan))}</p>
       ${weapons.some(weapon => melee(weapon.items.values().next().value?.system)) ? `<label><input type="checkbox" name="beyondReach" /> ${loc`Members beyond Reach attack anyway (otherwise they are left out)`}</label>` : ""}
       <label><input type="checkbox" name="advance" checked /> ${loc`Then move the turn past the group`}</label>`)
     ],
@@ -773,6 +967,13 @@ export async function mobAttackDialog(combat, key = null) {
         armed = attackers.filter(member => weapon.items.has(member.id)).length;
       if (picked > armed)
         return loc`${picked} targets are ticked for ${armed} attackers with ${weapon.name}. Untick ${picked - armed}.`;
+      const plan = pairingPlan(
+        values.weapon,
+        foes.filter(c => values[`target-${c.id}`]).map(c => c.id),
+        values.beyondReach
+      );
+      if (!plan.some(pair => !pair.blocked))
+        return loc`No attacks can reach the ticked targets. Choose another weapon or target, or confirm the Reach override.`;
       return "";
     },
     dialog: {
@@ -782,51 +983,58 @@ export async function mobAttackDialog(combat, key = null) {
           line = root?.querySelector?.("[data-mob-pairing]");
         if (!form || !line) return;
         // The pairing is shown before the roll and follows the ticks.
-        form.addEventListener("change", () => {
+        const refresh = () => {
           const ids = foes.filter(combatant => form.elements?.[`target-${combatant.id}`]?.checked).map(c => c.id);
-          line.textContent = pairingText(form.elements?.weapon?.value, ids);
-        });
+          const plan = pairingPlan(form.elements?.weapon?.value, ids, form.elements?.beyondReach?.checked);
+          line.textContent = pairingText(plan);
+          const count = plan.filter(pair => !pair.blocked).length;
+          const button = root.querySelector('button[data-action="ok"]');
+          if (button) {
+            button.textContent = rollLabel(count);
+            button.disabled = count === 0;
+            button.title = count ? "" : loc`No attacks can reach the ticked targets.`;
+          }
+        };
+        form.addEventListener("change", refresh);
+        refresh();
       }
     }
   });
   if (!input) return null;
+  if (!sameTurn())
+    return refuse(loc`The turn changed while the mob attack was open. Open it again for the current turn.`);
   const targets = foes.filter(combatant => input[`target-${combatant.id}`]);
   if (!targets.length) return refuse(loc`Tick at least one target.`);
   const weapon = weapons.find(entry => entry.id === input.weapon) ?? weapons[0],
     armed = attackers.filter(member => weapon.items.has(member.id));
+  const plan = mobAttackPlan(armed, targets, weapon, input);
+  if (!plan.some(pair => !pair.blocked)) return refuse(loc`No attacks can reach the ticked targets.`);
   const before = [...(game.user?.targets ?? [])].map(token => token.id),
     selected = [...(canvas?.tokens?.controlled ?? [])].map(token => token.id);
   const attacked = [],
+    batchCards = [],
+    waiting = [],
     leftOut = weapon.without.map(member => loc`${member.name} (no ${weapon.name})`);
   try {
     // The GC's own target must not stand in for a ticked one whose token is not on this map.
     for (const token of [...(game.user?.targets ?? [])]) token.setTarget?.(false, { releaseOthers: false });
     for (const [attacker, target] of shareTargets(armed, targets)) {
+      if (!sameTurn()) {
+        leftOut.push(loc`Turn changed: remaining members did not attack`);
+        break;
+      }
       const actor = attacker.actor,
         item = weapon.items.get(attacker.id);
       // A member or target removed while the dialog was open is passed over and counts as not rolled.
-      if (!item || !target.token || !target.actor) {
-        leftOut.push(loc`${combatantName(attacker)} (gone)`);
+      const pairing = mobAttackPlan([attacker], [target], weapon, input)[0];
+      if (!pairing || pairing.blocked) {
+        leftOut.push(loc`${combatantName(attacker)} (${pairing?.blocked ?? loc`Gone`})`);
         continue;
       }
       // The quick attack reads the one targeted token and measures from the attacker's controlled token, so both
       // are set just before each roll: members that share one linked actor still measure from where they stand.
       attacker.token?.object?.control?.({ releaseOthers: true });
       target.token.object?.setTarget?.(true, { releaseOthers: true });
-      // The Reach question was asked once, in the dialog, for the whole group.
-      if (melee(item.system) && !input.beyondReach) {
-        let extra = 0;
-        try {
-          extra = reachIncreaseFeet(item.system.qualities ?? "");
-        } catch {
-          /* a Reach quality that needs review adds nothing */
-        }
-        const reach = meleeReach(actor, 5 + extra);
-        if (reach && !reach.within) {
-          leftOut.push(loc`${combatantName(attacker)} (beyond Reach of ${combatantName(target)})`);
-          continue;
-        }
-      }
       const options = quickAttackHasTarget(actor)
         ? quickAttackOptions(actor, item)
         : { targetActorUuid: target.actor.uuid };
@@ -836,10 +1044,23 @@ export async function mobAttackDialog(combat, key = null) {
         continue;
       }
       // Each member that attacked spends the time on its own turn record, the acting one as from the sheet.
-      if (attacker.id === combat.combatant?.id)
-        await markActionSpent(actor, attackActionCost(message), { label: loc`Mob attack` });
-      else await spendTurnAction(attacker, attackActionCost(message), { quiet: true, label: loc`Mob attack` });
+      batchCards.push(message.id);
+      await combat.update({
+        "flags.spycraft2.mobAttack": {
+          round: openedRound,
+          members: attackers.map(member => member.id),
+          cards: [...batchCards]
+        }
+      });
+      await finishMobAction(attacker, message);
       await resolveQuickAttack(message);
+      const check = message.flags?.spycraft2;
+      if (
+        !check?.attackResolution ||
+        check.npcDefensePending ||
+        (check.coverAwaiting && check.coverInterception?.state !== "complete")
+      )
+        waiting.push(message.id);
       attacked.push(loc`${combatantName(attacker)} → ${combatantName(target)}`);
     }
   } finally {
@@ -861,7 +1082,13 @@ export async function mobAttackDialog(combat, key = null) {
         .join(" ")
     );
   // A member whose attack was cancelled has not acted, so the turn stays for the GC to finish by hand.
-  if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
+  if (input.advance && (!sameTurn() || waiting.length)) {
+    // The advance is kept: once the cards are settled, Next turn passes over the members who already attacked.
+    if (attacked.length === attackers.length) await rememberGroupPass(combat, attackers);
+    ui.notifications.info(
+      loc`The turn stayed in place: settle the mob's waiting Defense and cover cards, then Next turn passes the group.`
+    );
+  } else if (input.advance && attacked.length === attackers.length) await passGroup(combat, attackers);
   else if (input.advance)
     ui.notifications.info(
       loc`${attacked.length} of ${attackers.length} attacks were rolled, so the turn has not been moved on.`
@@ -869,13 +1096,81 @@ export async function mobAttackDialog(combat, key = null) {
   return attacked.length;
 }
 
+/** Mob advancement is shared combat state, so reloads and a second GC retain the same members. */
+export async function rememberGroupPass(combat, members) {
+  const saved = combat.flags?.spycraft2?.groupPass,
+    ids = new Set(saved?.round === combat.round ? saved.ids : []);
+  for (const member of members) ids.add(member.id);
+  await combat.update({ "flags.spycraft2.groupPass": { round: combat.round, ids: [...ids] } });
+}
+const groupPassTimers = new Map(),
+  passingGroups = new WeakSet();
+function queueGroupPass(combat) {
+  if (groupPassTimers.has(combat.id)) return;
+  groupPassTimers.set(
+    combat.id,
+    setTimeout(() => {
+      groupPassTimers.delete(combat.id);
+      passWaitingGroup(combat)
+        .then(moved => {
+          if (moved) queueGroupPass(combat);
+        })
+        .catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+    }, 0)
+  );
+}
+
+/** Automatic advancement never acknowledges its own pending-card warning. */
+export async function passWaitingGroup(combat) {
+  const saved = combat.flags?.spycraft2?.groupPass,
+    acting = combat.combatant;
+  if (!saved || passingGroups.has(combat)) return false;
+  if (saved.round !== combat.round) {
+    await combat.update({ "flags.spycraft2.groupPass": null });
+    return false;
+  }
+  if (
+    !saved.ids.includes(acting?.id) ||
+    pendingDamageCard(acting) ||
+    pendingAttackOf(acting) ||
+    triggeredReadied(acting, combat)
+  )
+    return false;
+  passingGroups.add(combat);
+  try {
+    const round = combat.round,
+      id = acting.id;
+    await combat.nextTurn();
+    if (combat.round === round && combat.combatant?.id === id) return false;
+    const current = combat.flags?.spycraft2?.groupPass,
+      ids = (current?.round === round ? current.ids : []).filter(member => member !== id);
+    await combat.update({ "flags.spycraft2.groupPass": combat.round === round && ids.length ? { round, ids } : null });
+    return true;
+  } finally {
+    passingGroups.delete(combat);
+  }
+}
+globalThis.Hooks?.on?.("updateCombat", (combat, changed, options) => {
+  if (
+    isLeadGM() &&
+    Object.hasOwn(changed ?? {}, "turn") &&
+    options?.direction > 0 &&
+    combat.flags?.spycraft2?.groupPass
+  )
+    queueGroupPass(combat);
+});
+
 /** Move the turn on until it reaches someone outside the group, within the round. */
 export async function passGroup(combat, members) {
   const ids = new Set(members.map(member => member.id));
   let steps = 0;
-  while (ids.has(combat.combatant?.id) && steps++ < ids.size) {
-    const round = combat.round;
+  while (ids.has(combat.combatant?.id) && steps < ids.size) {
+    const round = combat.round,
+      turn = combat.turn,
+      acting = combat.combatant?.id;
     await combat.nextTurn();
+    if (combat.round === round && combat.turn === turn && combat.combatant?.id === acting) break;
+    steps++;
     if (combat.round !== round) break;
   }
   return steps;

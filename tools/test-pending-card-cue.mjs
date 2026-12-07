@@ -3,10 +3,52 @@ import assert from "node:assert/strict";
 
 globalThis.game = { keybindings: { get: () => [{ key: "Enter", modifiers: ["Alt"] }] } };
 const { pendingCardNotice, chatLogShown } = await import("../module/apps/pending-card-cue.mjs");
+const { startupPendingCardNotice } = await import("../module/apps/pending-card-cue.mjs");
 
 const card = (...buttons) => ({ querySelectorAll: () => buttons });
 const step = (label, disabled = false) => ({ textContent: ` ${label} `, disabled });
 const player = { id: "u1", isGM: false };
+
+test("joining catches up old waiting cards once, including another author's Defense request", () => {
+  const messages = [
+    { id: "join-old", timestamp: 10, author: { id: "other" }, step: "Check Defense" },
+    { id: "join-new", timestamp: 20, author: { id: "u1" }, step: "Roll damage…" },
+    { id: "join-done", timestamp: 30, step: null },
+    { id: "join-hidden", timestamp: 40, step: "Secret", visible: false }
+  ];
+  const read = { user: player, primaryStep: message => message.step };
+  const text = startupPendingCardNotice(messages, read);
+  assert.equal(
+    text,
+    "2 cards are waiting for you. Latest: Roll damage. Press Alt+Enter, or find them in the Chat tab."
+  );
+  assert.equal(startupPendingCardNotice(messages, read), null);
+  assert.equal(pendingCardNotice(messages[1], card(step("Roll damage…")), { user: player }), null);
+});
+
+test("a GC joining gets a waiting-card notice too", () => {
+  const text = startupPendingCardNotice([{ id: "gc-join", step: "Resolve attack" }], {
+    user: { id: "gc", isGM: true },
+    primaryStep: message => message.step
+  });
+  assert.match(text, /A card is waiting.*Resolve attack/);
+});
+
+test("startup scanning runs after preparation with the log hidden and needs no rendered cards", async t => {
+  const { installPendingCardCue } = await import("../module/apps/pending-card-cue.mjs");
+  const original = { game: globalThis.game, ui: globalThis.ui, Hooks: globalThis.Hooks };
+  t.after(() => Object.assign(globalThis, original));
+  const callbacks = {},
+    notices = [];
+  globalThis.Hooks = { on: (key, fn) => (callbacks[key] = fn), once: (key, fn) => (callbacks[key] = fn) };
+  globalThis.game = { user: player, messages: [{ id: "prepared-join", step: "Check Defense" }] };
+  globalThis.ui = { notifications: { info: text => notices.push(text) } };
+  installPendingCardCue({ primaryStep: message => message.step });
+  callbacks["spycraft2.ready"]();
+  callbacks.userConnected(player, true);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /Check Defense/);
+});
 
 test("a fresh card of the player's own that waits on a click is named once, with the key", () => {
   const message = { id: "m1", author: { id: "u1" } };

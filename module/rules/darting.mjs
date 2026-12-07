@@ -66,6 +66,7 @@ export function dartingFinalAttackPlan(system, combat, items, { weaponId, confir
     record = system.dartingStyle;
   if (!state.active || state.needsReview)
     throw new Error(state.reason || loc`No current Darting Weapon final attacks are granted.`);
+  if (state.suspended) throw new Error(state.suspensionLabel);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex || combat.round !== record.startRound)
     throw new Error(loc`Take this free final attack during the declaring Initiative Count.`);
   canAct(system, combat);

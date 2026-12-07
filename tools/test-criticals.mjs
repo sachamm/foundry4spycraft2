@@ -122,6 +122,20 @@ function message(patch = {}) {
     }
   };
 }
+test("a player's own GC-agreement claim cannot activate or pay for a critical", async () => {
+  const user = game.user;
+  const actor = new SpycraftActor(),
+    msg = message();
+  game.user = { id: "player", isGM: false };
+  try {
+    assert.equal(await actor.activateCritical(msg, success), false);
+    assert.equal(actor.system.actionDice.value, 4);
+    assert.equal(msg.flags.spycraft2.criticalSuccess, undefined);
+  } finally {
+    game.user = user;
+  }
+});
+
 test("document activation pays dice once, records the effect and prevents repeated activation", async () => {
   const actor = new SpycraftActor(),
     msg = message();
@@ -157,7 +171,9 @@ test("posted skill cards can resolve a campaign DC with frozen policy and preser
     warning = text;
   };
   globalThis.foundry = {
-    applications: { api: { DialogV2: { input: async () => ({ baseDC: "20", confirmed: true }) } } }
+    applications: {
+      api: { DialogV2: { input: async () => ({ baseDC: "20", confirmed: true }), confirm: async () => true } }
+    }
   };
   try {
     const actor = new SpycraftActor();
@@ -230,6 +246,7 @@ test("opponent payment charges only that actor, rejects missing ownership, and s
     b = new SpycraftActor();
   b.uuid = "Actor.opponent";
   const options = {
+    opponentPaymentConfirmed: true,
     kind: "failure",
     baseCost: 1,
     effect: "Failed check effect",
@@ -500,7 +517,7 @@ test("free mounted-weapon activation records an explicit previously-unrecorded p
   assert.equal(a.system.actionDice.value, 0);
   a.system.actionDice.value = 1;
   const unmounted = message({ attackContext: { vehicleMounted: false } });
-  await a.activateCritical(unmounted, { ...success, vehicleMountedConfirmed: true });
+  await a.activateCritical(unmounted, { ...success, vehicleMountedConfirmed: true, opponentPaymentConfirmed: true });
   assert.equal(unmounted.flags.spycraft2.criticalActivation.cost, 1);
   assert.equal(unmounted.flags.spycraft2.attackContext.vehicleMounted, false);
   assert.equal(unmounted.flags.spycraft2.attackContext.vehicleMountDeclaredAtActivation, undefined);

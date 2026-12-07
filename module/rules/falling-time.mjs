@@ -1,4 +1,4 @@
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 /** Physical descent, p.107; reductions to damage distance do not change duration. */
 export function fallingRounds(feet) {
@@ -73,7 +73,7 @@ export function fallingTimeStatus(record, { actorUuid, worldTime, combat = null 
       remaining === 0
         ? loc`Landing is due now.`
         : record.combat
-          ? loc`Landing: round ${record.combat.round + record.rounds}, Count ${record.combat.count}; ${remaining} full round(s) remain.`
+          ? loc`Landing: round ${record.combat.round + record.rounds}, Count ${record.combat.count}; ${remaining} ${countNoun(remaining, loc`full round`, loc`full rounds`)} ${remaining === 1 ? loc`remains` : loc`remain`}.`
           : loc`Landing in ${Math.max(0, record.rounds * 6 - (worldTime - record.worldTime))} game seconds.`
   };
 }

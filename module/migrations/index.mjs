@@ -1,4 +1,4 @@
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { FEAT_REMINDERS } from "../rules/tables.mjs";
 import { companionRetargets, deltaIsEmpty, isPersonalCharacter } from "../rules/token-delta.mjs";
 import { GEAR_YEARS, PERIOD_ITEMS } from "../data/gear-year-index.mjs";
@@ -374,7 +374,7 @@ export async function migrateWorld(world, { migrations = MIGRATIONS, to = SCHEMA
   if (!report.failed) await world.setVersion(to);
   else
     world.notify?.(
-      loc`${report.failed} document(s) could not be updated; see the console. The update will be retried.`
+      loc`${report.failed} ${countNoun(report.failed, loc`document`, loc`documents`)} could not be updated; see the console. The update will be retried.`
     );
   return report;
 }

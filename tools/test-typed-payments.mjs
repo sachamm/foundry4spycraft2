@@ -693,6 +693,7 @@ test("a new settlement review replaces old resolved metadata rather than inherit
 });
 
 const criticalOptions = {
+  opponentPaymentConfirmed: true,
   kind: "success",
   baseCost: 1,
   effect: "Confirmed critical effect",
@@ -700,6 +701,119 @@ const criticalOptions = {
   beforeDamage: true,
   bonusPoolId: "mp"
 };
+test("weapon error state and lost Aim are restored if the critical card cannot be written", async () => {
+  const a = actor(),
+    actualSync = a.syncRollErrorEffect,
+    b = new SpycraftActor();
+  b.uuid = "Actor.opponent";
+  const m = criticalMessage(a, { failure: true, fail: "before" });
+  a.syncRollErrorEffect = actualSync;
+  a.flags.spycraft2 = { aim: { weaponId: "rifle", targetUuid: b.uuid } };
+  const aim = clone(a.flags.spycraft2.aim);
+  const weapon = {
+    type: "weapon",
+    parent: a,
+    uuid: "Actor.typed.Item.rifle",
+    system: { errorState: "", errorStateByRoll: "" },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) this.system[path.slice(7)] = value;
+    }
+  };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = () => weapon;
+  m.flags.spycraft2.weaponUuid = "Actor.typed.Item.rifle";
+  m.flags.spycraft2.error = 1;
+  try {
+    await assert.rejects(
+      a.activateCritical(m, {
+        ...criticalOptions,
+        kind: "failure",
+        payer: b,
+        opponent: true,
+        lineOfSight: true,
+        preset: "miss.firearm.jam"
+      }),
+      /critical post failed/
+    );
+    assert.equal(weapon.system.errorState, "");
+    assert.deepEqual(a.flags.spycraft2.aim, aim);
+    assert.equal(b.system.bonusActionDice.mp.remaining, 4);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("declining another character's critical payment keeps its dice and the card unchanged", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  const dialog = foundry.applications.api.DialogV2,
+    oldConfirm = dialog.confirm;
+  let confirmations = 0;
+  dialog.confirm = async () => {
+    confirmations++;
+    return false;
+  };
+  try {
+    assert.equal(
+      await a.activateCritical(m, {
+        ...criticalOptions,
+        kind: "failure",
+        payer: b,
+        opponent: true,
+        lineOfSight: true,
+        opponentPaymentConfirmed: false
+      }),
+      null
+    );
+    assert.equal(confirmations, 1);
+    assert.equal(b.system.bonusActionDice.mp.remaining, 4);
+    assert.equal(m.flags.spycraft2.criticalFailure, undefined);
+  } finally {
+    dialog.confirm = oldConfirm;
+  }
+});
+
+test("opponent payment names its payer on the card and tells the participating owners", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  a.name = "Attacker";
+  b.name = "Paying agent";
+  b.uuid = "Actor.opponent";
+  b.testUserPermission = user => user.id === "payer-owner";
+  a.testUserPermission = user => user.id === "attacker-owner";
+  const users = game.users;
+  game.users = [{ id: "payer-owner" }, { id: "attacker-owner" }];
+  try {
+    await a.activateCritical(m, { ...criticalOptions, kind: "failure", payer: b, opponent: true, lineOfSight: true });
+    assert.equal(m.flags.spycraft2.criticalActivation.payerName, b.name);
+    assert.deepEqual(posts.at(-1).whisper, ["payer-owner", "attacker-owner"]);
+    assert.match(posts.at(-1).content, /Paying agent spent 1 action die on Attacker/);
+  } finally {
+    game.users = users;
+  }
+});
+
+test("a recorded dud has an undoable half-action recovery without reloading ammunition", async () => {
+  actor();
+  const { clearWeaponError } = await import("../module/apps/ammunition-use.mjs");
+  const weapon = {
+    uuid: "Actor.typed.Item.rifle",
+    name: "Rifle",
+    isOwner: true,
+    system: { errorState: "dud", errorStateByRoll: "ChatMessage.error", shotsLoaded: 3 },
+    async update(patch) {
+      for (const [key, value] of Object.entries(patch)) this.system[key.slice(7)] = value;
+    }
+  };
+  const result = await clearWeaponError(weapon);
+  assert.equal(result.cost, "half");
+  assert.equal(weapon.system.errorState, "");
+  assert.equal(weapon.system.shotsLoaded, 3);
+  assert.ok(posts.some(message => message.flags?.spycraft2?.undo?.entries.some(entry => entry.uuid === weapon.uuid)));
+});
 function criticalMessage(a, { failure = false, fail = null } = {}) {
   const m = {
     uuid: "ChatMessage.typedCritical",
@@ -724,6 +838,26 @@ function criticalMessage(a, { failure = false, fail = null } = {}) {
   a.syncRollErrorEffect = async () => null;
   return m;
 }
+
+test("a GC reviewing a player's critical sees that character named as payer", async () => {
+  const a = actor(),
+    m = criticalMessage(a),
+    dialog = foundry.applications.api.DialogV2,
+    old = dialog.input;
+  a.name = "Paying agent";
+  let content = "";
+  dialog.input = async options => {
+    content = options.content;
+    return null;
+  };
+  try {
+    assert.equal(await a.activateCritical(m), null);
+    assert.match(content, /Critical hit \(Paying agent pays\)/);
+    assert.doesNotMatch(content, /you pay/);
+  } finally {
+    dialog.input = old;
+  }
+});
 test("own critical activation spends only the selected unrestricted grant and records one typed receipt", async () => {
   const a = actor(),
     m = criticalMessage(a);
@@ -734,6 +868,75 @@ test("own critical activation spends only the selected unrestricted grant and re
   assert.ok(m.flags.spycraft2.criticalActivation.paymentReceiptId);
   await a.activateCritical(m, criticalOptions);
   assert.equal(a.system.bonusActionDice.mp.remaining, 3);
+});
+
+test("a direct critical activation asks before spending an absent agent's last ordinary die", async () => {
+  const a = actor(),
+    m = criticalMessage(a),
+    dialog = foundry.applications.api.DialogV2,
+    old = dialog.confirm;
+  a.name = "Absent agent";
+  a.system.actionDice.value = 1;
+  let confirmations = 0;
+  dialog.confirm = async options => {
+    confirmations++;
+    assert.match(options.content, /Absent agent/);
+    return false;
+  };
+  try {
+    assert.equal(
+      await a.activateCritical(m, { ...criticalOptions, bonusPoolId: "", opponentPaymentConfirmed: false }),
+      null
+    );
+    assert.equal(confirmations, 1);
+    assert.equal(a.system.actionDice.value, 1);
+    assert.equal(m.flags.spycraft2.criticalSuccess, undefined);
+  } finally {
+    dialog.confirm = old;
+  }
+});
+
+test("the critical effect dialog confirms payment once and defaults to the first legal miss effect", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  b.id = "opponent";
+  b.name = "Paying opponent";
+  m.flags.spycraft2.error = 1;
+  const dialog = foundry.applications.api.DialogV2,
+    oldInput = dialog.input,
+    oldConfirm = dialog.confirm;
+  const oldActors = game.actors;
+  const list = [a, b];
+  list.get = id => list.find(entry => entry.id === id);
+  game.actors = list;
+  let confirmations = 0;
+  dialog.input = async options => {
+    assert.equal(options.ok.label, "Pay and activate");
+    assert.match(options.content, /value="miss.firearm.dud" selected/);
+    return {
+      ...criticalOptions,
+      kind: "failure",
+      payerId: b.id,
+      opponent: true,
+      lineOfSight: true,
+      opponentPaymentConfirmed: false
+    };
+  };
+  dialog.confirm = async () => {
+    confirmations++;
+    return true;
+  };
+  try {
+    assert.ok(await a.activateCritical(m));
+    assert.equal(confirmations, 0, "the effect dialog's Pay button already authorized its named payer");
+    assert.equal(b.system.bonusActionDice.mp.remaining, 3);
+  } finally {
+    dialog.input = oldInput;
+    dialog.confirm = oldConfirm;
+    game.actors = oldActors;
+  }
 });
 test("opponent critical-failure funding charges its own grant, preserves both ordinary balances and avoids nested-queue deadlock", async () => {
   const a = actor(),
@@ -1313,6 +1516,49 @@ function boostMessage(a, { fail = null, kind = "skill" } = {}) {
   a.syncRollErrorEffect = async () => null;
   return m;
 }
+test("a paid attack boost rechecks the recorded Defense after its wallet lock is released", async () => {
+  const a = actor();
+  a.system.actionDice.value = 2;
+  const m = boostMessage(a, { kind: "attack" });
+  Object.assign(m.flags.spycraft2, {
+    successConfirmed: false,
+    errorActivationDeclined: true,
+    attackResolution: {
+      targetUuid: "Actor.target",
+      targetName: "Target",
+      defense: 14,
+      total: 12,
+      hit: false,
+      hits: 0,
+      margin: -2
+    }
+  });
+  m.update = async patch => {
+    for (const [path, value] of Object.entries(patch)) {
+      const keys = path.split(".");
+      let at = m;
+      for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+      at[keys.at(-1)] = clone(value);
+    }
+  };
+  const previous = { fromUuid: globalThis.fromUuid, fromUuidSync: globalThis.fromUuidSync };
+  const target = { uuid: "Actor.target", type: "agent", statuses: new Set() };
+  globalThis.fromUuidSync = uuid => (uuid === a.uuid ? a : uuid === target.uuid ? target : null);
+  globalThis.fromUuid = async uuid => fromUuidSync(uuid);
+  try {
+    await a.boostCheck(m, { count: 1 });
+    assert.equal(a.system.actionDice.value, 1);
+    assert.equal(m.flags.spycraft2.successConfirmed, true);
+    assert.equal(m.flags.spycraft2.attackResolution.hit, true);
+    assert.equal(m.flags.spycraft2.attackResolution.margin, 1);
+    assert.equal(m.flags.spycraft2.attackResolution.total, 15);
+    assert.equal(m.flags.spycraft2.errorActivationDeclined, true);
+    assert.doesNotMatch(m.flavor ?? "", /Miss|Error\./);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});
+
 test("ordinary and typed boosts keep exactly one payment when their target receipt commits before an error", async () => {
   for (const typed of [false, true]) {
     const a = actor();
@@ -2572,7 +2818,8 @@ test("paid manual core declarations spend their fee without rolling dice and rec
   assert.equal(a.system.resourceUses.raptorCore.used, 1);
   assert.equal(a.system.actionDice.value, 0);
   assert.equal(formulas.length, 0);
-  assert.equal(posts.length, 1);
+  assert.equal(posts.filter(post => post.flags?.spycraft2?.checkKind === "manualAbility").length, 1);
+  assert.equal(posts.filter(post => post.flags?.spycraft2?.undo).length, 1);
 });
 test("standalone action-die rolls pay a fee but roll only the chosen primary die and retain its type", async () => {
   const a = actor();
@@ -3371,4 +3618,115 @@ test("cancelled work whose wallet restoration fails remains held for GC review w
   assert.equal(a.system.resourceUses.meticulous.used, 1);
   assert.equal(a.flags.spycraft2.actionDiceSettlementReview.needsReview, true);
   assert.equal(a.flags.spycraft2.actionDiceSettlementReview.limitedUseSettlement[0].id, "meticulous");
+});
+
+function weaponErrorFixture() {
+  const a = actor(),
+    aim = { weaponId: "rifle", targetUuid: "Actor.target" };
+  a.flags.spycraft2 = { aim: clone(aim) };
+  const weapon = {
+    type: "weapon",
+    parent: a,
+    uuid: a.uuid + ".Item.rifle",
+    system: { errorState: "", errorStateByRoll: "" },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) this.system[path.slice(7)] = value;
+    }
+  };
+  const check = {
+    checkKind: "attack",
+    weaponUuid: weapon.uuid,
+    criticalFailure: true,
+    criticalActivation: { preset: "miss.firearm.jam" }
+  };
+  return { a, weapon, check, aim };
+}
+
+test("weapon errors require the original weapon and owner", async () => {
+  const { a, weapon, check } = weaponErrorFixture(),
+    previous = globalThis.fromUuidSync;
+  try {
+    globalThis.fromUuidSync = () => null;
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /original weapon/);
+    globalThis.fromUuidSync = () => weapon;
+    weapon.parent = { uuid: "Actor.other" };
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /original weapon/);
+    assert.equal(weapon.system.errorState, "");
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("weapon and Aim lost responses recognize committed writes and retain a conditional rollback", async () => {
+  const { a, weapon, check, aim } = weaponErrorFixture(),
+    previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = () => weapon;
+  const updateWeapon = weapon.update.bind(weapon),
+    updateActor = a.update.bind(a);
+  weapon.update = async patch => {
+    await updateWeapon(patch);
+    throw Error("weapon response lost");
+  };
+  a.update = async patch => {
+    await updateActor(patch);
+    if (patch["flags.spycraft2.aim"] === null) throw Error("Aim response lost");
+    return a;
+  };
+  try {
+    const restore = await a.syncRollErrorEffect(check, "ChatMessage.jam");
+    assert.equal(weapon.system.errorState, "jam");
+    assert.equal(a.flags.spycraft2.aim, null);
+    await restore();
+    assert.equal(weapon.system.errorState, "");
+    assert.deepEqual(a.flags.spycraft2.aim, aim);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("a rejected weapon write does not clear Aim or return a successful activation", async () => {
+  const { a, weapon, check, aim } = weaponErrorFixture(),
+    previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = () => weapon;
+  weapon.update = async () => {
+    throw Error("write refused");
+  };
+  try {
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /write refused/);
+    assert.equal(weapon.system.errorState, "");
+    assert.deepEqual(a.flags.spycraft2.aim, aim);
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("weapon rollback preserves newer errors, newer Aim and independent damage", async () => {
+  const previous = globalThis.fromUuidSync;
+  try {
+    for (const newer of ["error", "aim"]) {
+      const { a, weapon, check, aim } = weaponErrorFixture();
+      globalThis.fromUuidSync = () => weapon;
+      const restore = await a.syncRollErrorEffect(check, "ChatMessage.jam");
+      if (newer === "error")
+        Object.assign(weapon.system, { errorState: "broken", errorStateByRoll: "ChatMessage.new" });
+      else a.flags.spycraft2.aim = { ...aim, targetUuid: "Actor.new-target" };
+      weapon.system.destroyed = true;
+      await restore();
+      if (newer === "error") {
+        assert.equal(weapon.system.errorState, "broken");
+        assert.equal(a.flags.spycraft2.aim, null);
+      } else {
+        assert.equal(weapon.system.errorState, "");
+        assert.equal(a.flags.spycraft2.aim.targetUuid, "Actor.new-target");
+      }
+      assert.equal(weapon.system.destroyed, true);
+    }
+    const { a, weapon, check } = weaponErrorFixture();
+    globalThis.fromUuidSync = () => weapon;
+    weapon.system = { errorState: "broken", errorStateByRoll: "ChatMessage.other" };
+    await assert.rejects(a.syncRollErrorEffect(check, "ChatMessage.jam"), /another attack/);
+    assert.equal(weapon.system.errorState, "broken");
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
 });

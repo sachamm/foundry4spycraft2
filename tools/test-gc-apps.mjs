@@ -771,6 +771,73 @@ test("the GC boost API refuses passive and fixed-result NPC cards before payment
     assert.deepEqual([...settings], before);
   }
 });
+test("a GC boost refreshes an NPC miss against its recorded Defense and preserves a declined error", async () => {
+  const { gcBoostCard } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
+  const previous = {
+    confirm: guard.confirmCheckOutcome,
+    sync: guard.syncRollErrorEffect,
+    fromUuidSync: globalThis.fromUuidSync
+  };
+  globalThis.fromUuidSync = uuid => (uuid === guard.uuid ? guard : null);
+  const pool = settings.get("spycraft2.gcActionDice"),
+    queuedDice = [...diceQueue];
+  await initializeGCDice({ playersPresent: 2, caliber: 1, replaceExisting: true });
+  guard.confirmCheckOutcome = ActorOutcomes(class {}).prototype.confirmCheckOutcome;
+  guard.syncRollErrorEffect = async () => null;
+  const message = {
+    id: "gc-boost-miss",
+    uuid: "ChatMessage.gc-boost-miss",
+    flags: {
+      spycraft2: {
+        actorUuid: guard.uuid,
+        checkKind: "attack",
+        rawTotal: 12,
+        effectiveTotal: 12,
+        naturalDie: 1,
+        error: 1,
+        errorConfirmed: true,
+        errorActivationDeclined: true,
+        successConfirmed: false,
+        attackResolution: { targetUuid: "", defense: 14, total: 12, hit: false, hits: 0, margin: -2 }
+      }
+    },
+    async update(patch) {
+      for (const [path, value] of Object.entries(patch)) {
+        const keys = path.split(".");
+        let at = this;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        at[keys.at(-1)] = structuredClone(value);
+      }
+    }
+  };
+  const before = gcDiceStatus().value;
+  const { checkFlavor } = await import("../module/rules/outcomes.mjs");
+  assert.doesNotMatch(
+    checkFlavor(message.flags.spycraft2),
+    /spycraft2-error/,
+    "redrawing a still-failed result does not revive its declined error banner"
+  );
+  dice(3);
+  try {
+    await gcBoostCard(message, guard);
+    assert.equal(gcDiceStatus().value, before - 1);
+    assert.equal(message.flags.spycraft2.attackResolution.hit, true);
+    assert.equal(message.flags.spycraft2.attackResolution.margin, 1);
+    assert.equal(message.flags.spycraft2.attackResolution.total, 15);
+    assert.equal(message.flags.spycraft2.successConfirmed, true);
+    assert.equal(message.flags.spycraft2.errorActivationDeclined, true);
+    assert.doesNotMatch(message.flavor, /Miss|spycraft2-error/);
+  } finally {
+    guard.confirmCheckOutcome = previous.confirm;
+    guard.syncRollErrorEffect = previous.sync;
+    globalThis.fromUuidSync = previous.fromUuidSync;
+    if (pool === undefined) settings.delete("spycraft2.gcActionDice");
+    else settings.set("spycraft2.gcActionDice", pool);
+    diceQueue = queuedDice;
+  }
+});
+
 test("Comedy of Errors widens an NPC's error range on its lowest attribute (p.406)", async () => {
   const abilities = guard.system.abilities;
   guard.system.abilities = Object.fromEntries(
@@ -1088,6 +1155,95 @@ const makeCombat = list => {
   return fight;
 };
 
+test("Console placement opens beside the sidebar and repairs a position saved on a larger screen", async () => {
+  const { consoleWindowPosition } = await import("../module/apps/gc/console-view.mjs");
+  const viewport = { width: 1366, height: 768 };
+  const fresh = consoleWindowPosition(viewport, {}, 1066);
+  assert.equal(fresh.left + fresh.width, 1058);
+  assert.ok(fresh.top + fresh.height <= viewport.height);
+  const moved = consoleWindowPosition(viewport, { left: 2400, top: 1400, width: 640, height: 1000 }, 1066);
+  assert.ok(moved.left + moved.width <= viewport.width);
+  assert.ok(moved.top + moved.height <= viewport.height);
+  assert.deepEqual(consoleWindowPosition(viewport, { left: 40, top: 50, width: 480, height: 600 }, 1066), {
+    left: 40,
+    top: 50,
+    width: 480,
+    height: 600
+  });
+});
+
+test("triggered Ready becomes the Console's acting character, warns before loss and spends only the held half action", async () => {
+  const turn = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([
+    ["ready-owner", actors.get("a1"), 30, true],
+    ["interrupted", guard, 20, false]
+  ]);
+  const own = fight.combatants.get("ready-owner"),
+    interrupted = fight.combatants.get("interrupted");
+  fight.turn = 1;
+  own.flags.spycraft2 = { actions: { round: 1, used: 2 }, readied: { round: 1, trigger: "the door opens" } };
+  const messagesBefore = game.messages;
+  game.messages = [];
+  try {
+    assert.ok(await combat.triggerReadied(own));
+    assert.equal(fight.combatant.id, interrupted.id, "the interrupted turn remains in place");
+    assert.equal(turn.actingBlock(fight).id, own.id);
+    assert.match(turn.actingBlock(fight).halfActions, /Readied half action/);
+    assert.equal(turn.nextTurnAllowed(fight), false, "first Next warns before dropping a readied action");
+    assert.equal(turn.nextTurnAllowed(fight), true, "a deliberate repeat can skip it");
+    assert.equal(await combat.spendTurnAction(own, "full"), false);
+    assert.equal(own.flags.spycraft2.readiedTriggered.used, false);
+    await combat.spendTurnAction(own, "half");
+    assert.equal(own.flags.spycraft2.readiedTriggered.used, true);
+    assert.equal(own.flags.spycraft2.actions.used, 2, "Ready's original full action stays spent");
+    assert.equal(turn.actingBlock(fight).id, interrupted.id, "the Console returns to the interrupted character");
+  } finally {
+    game.messages = messagesBefore;
+  }
+});
+
+test("the GC must press twice to skip an untouched player's turn", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["idle-player", actors.get("a1"), 30, true]]),
+    previous = game.messages;
+  fight.id = "untouched-player";
+  game.messages = [];
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+  } finally {
+    game.messages = previous;
+  }
+});
+
+test("Next turn skips a second turn created by a triggered Ready without skipping the next round", async () => {
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        this.turn++;
+        if (this.turn >= this.turns.length) {
+          this.turn = 0;
+          this.round++;
+        }
+        return this;
+      }
+    }
+  );
+  const fight = makeCombat([
+    ["before", guard, 30, false],
+    ["ready-used", actors.get("a1"), 20, true],
+    ["after", boss, 10, false]
+  ]);
+  Object.setPrototypeOf(fight, Guarded.prototype);
+  fight.combatants.get("ready-used").flags.spycraft2 = { readiedTurnSpentRound: 1, actions: { round: 1, used: 2 } };
+  await fight.nextTurn();
+  assert.equal(fight.combatant.id, "after");
+  await fight.nextTurn();
+  await fight.nextTurn();
+  assert.equal(fight.round, 2);
+  assert.equal(fight.combatant.id, "ready-used", "the following round grants its normal turn");
+});
+
 test("fluid initiative: record events, immediate actions, end-of-round application", async () => {
   const fight = makeCombat([
     ["c-a1", actors.get("a1"), 22, true],
@@ -1115,6 +1271,55 @@ test("fluid initiative: record events, immediate actions, end-of-round applicati
   assert.match(lastMessage(), /reeling and flat-footed/);
   assert.deepEqual(hero.flags.spycraft2.fluid.modifiers, []);
   assert.equal((await combat.applyEndOfRound(fight, 1)).length, 0, "nothing is applied twice");
+});
+
+test("persistent fatigue queues once each round, respects recovery and GC corrections, and exhaustion uses the cap", async () => {
+  combat.registerAutomaticFluidSetting();
+  const actor = { ...actors.get("a1"), statuses: new Set(["fatigued"]) };
+  const fight = makeCombat([["fatigue", actor, 40, true]]),
+    entry = fight.combatants.get("fatigue");
+  await combat.queueRoundFatigue(fight);
+  await combat.queueRoundFatigue(fight);
+  assert.deepEqual(
+    entry.flags.spycraft2.fluid.modifiers.map(row => row.id),
+    ["fatigued"]
+  );
+  await combat.applyEndOfRound(fight, 1);
+  assert.equal(entry.initiative, 37);
+  await combat.applyEndOfRound(fight, 1);
+  assert.equal(entry.initiative, 37, "the same ended round is never applied twice");
+  fight.round = 2;
+  await combat.queueRoundFatigue(fight);
+  await combat.applyEndOfRound(fight, 2);
+  assert.equal(entry.initiative, 34, "remaining fatigued costs Count in the next round too");
+  fight.round = 3;
+  await combat.queueRoundFatigue(fight);
+  await combat.removeFluidEvent(entry, 0);
+  await combat.queueRoundFatigue(fight);
+  await combat.applyEndOfRound(fight, 3);
+  assert.equal(entry.initiative, 34, "a GC's removed penalty stays removed for that round");
+  actor.statuses.clear();
+  actor.statuses.add("exhausted");
+  fight.round = 4;
+  await combat.queueRoundFatigue(fight);
+  await combat.recordFluidEvent(entry, "finalAttack");
+  await combat.applyEndOfRound(fight, 4);
+  assert.equal(entry.initiative, 24, "exhaustion and another loss share the round's −10 limit");
+  actor.statuses.clear();
+  fight.round = 5;
+  await combat.queueRoundFatigue(fight);
+  await combat.applyEndOfRound(fight, 5);
+  assert.equal(entry.initiative, 24, "recovery stops the next round's penalty");
+  actor.statuses.add("fatigued");
+  fight.round = 6;
+  settings.set("spycraft2.autoFluidEvents", false);
+  try {
+    await combat.queueRoundFatigue(fight);
+    await combat.applyEndOfRound(fight, 6);
+    assert.equal(entry.initiative, 24, "the automatic-event setting is honored");
+  } finally {
+    settings.delete("spycraft2.autoFluidEvents");
+  }
 });
 
 test("fluid initiative: Delay uses up the round's limit, and a mistaken event can be taken back", async () => {
@@ -1286,12 +1491,85 @@ test("group initiative makes one roll per NPC type; tie-breaks are stored", asyn
   void twin;
 });
 
+test("core Next Turn uses the unresolved-attack guard without rechecking an approved Console press", async () => {
+  const { nextTurnAllowed, passGroup } = await import("../module/apps/gc/console-turn.mjs");
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        this.turn++;
+        return this;
+      }
+    },
+    { canAdvance: nextTurnAllowed }
+  );
+  const fight = makeCombat([
+    ["guard", guard, 15, false],
+    ["hero", actors.get("a1"), 10, true]
+  ]);
+  fight.id = "guarded-core";
+  Object.setPrototypeOf(fight, Guarded.prototype);
+  fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+  const before = game.messages;
+  game.messages = [{ speaker: { actor: guard.id }, flags: { spycraft2: { checkKind: "attack", rawTotal: 15 } } }];
+  try {
+    await fight.nextTurn();
+    assert.equal(fight.turn, 0, "the core button cannot silently skip Resolve");
+    await fight.nextTurn();
+    assert.equal(fight.turn, 1, "a second deliberate press can move on");
+    fight.turn = 0;
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+    await fight.nextTurn({ spycraft2Checked: true });
+    assert.equal(fight.turn, 1, "the Console's second press is not refused by a second guard");
+    fight.turn = 0;
+    assert.equal(
+      await passGroup(fight, [fight.combatant]),
+      0,
+      "automatic mob advancement never acknowledges its own warning"
+    );
+    assert.equal(fight.turn, 0);
+  } finally {
+    game.messages = before;
+  }
+});
+
 test("surprise round dialog flags the winners", async () => {
   const fight = makeCombat([["h", actors.get("a1"), 10, true]]);
   answer({ aware: "some", players: 14, opponents: 19, actingGroup: "opponents" });
   const result = await combat.surpriseRoundDialog(fight);
   assert.equal(result.occurs, true);
   assert.deepEqual(fight.flags.spycraft2.surprise.winners, ["opponents"]);
+});
+
+test("Back in conflict setup can return to participants and cancel without creating a conflict", async () => {
+  const before = conflicts.conflictRows();
+  const messageCount = messages.length;
+  answer(
+    { type: "chase", name: "Draft pursuit", predator: "Agents", prey: "Courier" },
+    { back: true, values: { lead: "", p0: "6", q0: "4" } },
+    null
+  );
+  assert.equal(await conflicts.startConflictDialog(), null);
+  assert.deepEqual(conflicts.conflictRows(), before);
+  assert.equal(messages.length, messageCount);
+});
+
+test("Back in conflict setup creates only the final revised conflict", async () => {
+  const before = conflicts.conflictRows().length;
+  answer(
+    { type: "chase", name: "Draft pursuit", predator: "Agents", prey: "Courier" },
+    { back: true, values: { lead: "2", p0: "6", q0: "4" } },
+    { type: "chase", name: "Revised pursuit", predator: "Scouts", prey: "Courier" },
+    { lead: 2, p0: 6, q0: 4 }
+  );
+  const id = await conflicts.startConflictDialog();
+  assert.equal(conflicts.conflictRows().length, before + 1);
+  const row = conflicts.conflictRows().find(row => row.id === id);
+  assert.equal(row.name, "Revised pursuit");
+  assert.equal(row.predator, "Scouts");
+  assert.equal(row.lead, 2);
+  answer({ action: "remove", lead: 2 });
+  await conflicts.manageConflict(id);
 });
 
 test("a Dramatic Conflict runs start to finish through the tracker", async () => {
@@ -1602,6 +1880,100 @@ test("the console picks Prep, Play or Wrap-up from the state and keeps the GC's 
   );
 });
 
+test("only an attacked agent's owner is offered the opponent critical-miss request", async () => {
+  const { opponentCriticalPayer } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const previous = globalThis.fromUuidSync;
+  const payer = { uuid: "Actor.player", type: "agent", testUserPermission: user => user.id === "owner" };
+  const attacker = { uuid: "Actor.npc", type: "npc", isOwner: false };
+  globalThis.fromUuidSync = uuid => (uuid === payer.uuid ? payer : uuid === attacker.uuid ? attacker : null);
+  const check = {
+    checkKind: "attack",
+    actorUuid: attacker.uuid,
+    errorConfirmed: true,
+    attackResolution: { targetUuid: payer.uuid }
+  };
+  try {
+    assert.equal(opponentCriticalPayer(check, { id: "owner" }), payer);
+    assert.equal(opponentCriticalPayer(check, { id: "bystander" }), null);
+    assert.equal(opponentCriticalPayer({ ...check, criticalFailure: true }, { id: "owner" }), null);
+    assert.equal(opponentCriticalPayer({ ...check, resolved: true }, { id: "owner" }), null);
+    const { targetResponseControls } = await import("../module/apps/target-response.mjs");
+    const controls = targetResponseControls({ message: { uuid: "ChatMessage.error" }, check, user: { id: "owner" } });
+    assert.equal(controls[0].key, "opponentCritical");
+  } finally {
+    globalThis.fromUuidSync = previous;
+  }
+});
+
+test("a paid error's Count loss catches up once from its card and stays in its recorded fight and round", async () => {
+  const { catchUpCriticalMiss } = await import("../module/apps/gc/combat.mjs");
+  const fight = makeCombat([["guard", guard, 15, false]]);
+  const before = { combat: game.combat, combats: game.combats };
+  game.combat = fight;
+  game.combats = [fight];
+  const message = {
+    uuid: "ChatMessage.error",
+    flags: {
+      spycraft2: {
+        actorUuid: guard.uuid,
+        criticalFailure: true,
+        criticalActivation: { kind: "failure", cost: 2, initiativeContext: { id: fight.id, round: fight.round } }
+      }
+    }
+  };
+  try {
+    await catchUpCriticalMiss(message);
+    await catchUpCriticalMiss(message);
+    const modifiers = fight.combatant.flags.spycraft2.fluid.modifiers;
+    assert.equal(modifiers.length, 1);
+    assert.equal(modifiers[0].amount, -4);
+    assert.equal(modifiers[0].sourceUuid, message.uuid);
+    fight.round++;
+    assert.equal(await catchUpCriticalMiss(message), false);
+    assert.equal(modifiers.length, 1);
+  } finally {
+    game.combat = before.combat;
+    game.combats = before.combats;
+  }
+});
+
+test("the Console passes the acting NPC's action budget so Autofire Basics can offer half-action Cover Fire", async () => {
+  const { attackWith } = await import("../module/apps/gc/console-turn.mjs");
+  let options;
+  const actor = makeActor("budget", "npc", npcSystem(), {
+    items: { get: () => ({ id: "rifle", type: "weapon" }) },
+    rollAttack: async (_item, input) => {
+      options = input;
+      return null;
+    }
+  });
+  const fight = makeCombat([["budget", actor, 15, false]]);
+  await attackWith(actor, "rifle", null, fight.combatant);
+  assert.equal(options.turnHalfActionsLeft, 2);
+});
+
+test("a down combatant has no console attacks or readied action, even without the defeated mark", async () => {
+  const { actingBlock, attackWith, readiedRows } = await import("../module/apps/gc/console-turn.mjs");
+  for (const state of ["unconscious", "dead", "dying", "sleeping"]) {
+    let rolls = 0;
+    const actor = makeActor("down", "npc", npcSystem(), {
+      statuses: new Set([state]),
+      rollAttack: async () => {
+        rolls++;
+      }
+    });
+    const fight = makeCombat([["down", actor, 15, false]]);
+    fight.combatant.isDefeated = false;
+    const block = actingBlock(fight);
+    assert.equal(block.defeated, true, state);
+    assert.deepEqual(block.weapons, []);
+    assert.match(block.halfActions, /Unable to act/);
+    assert.deepEqual(readiedRows(fight), []);
+    await attackWith(actor, "weapon", null, fight.combatant);
+    assert.equal(rolls, 0);
+  }
+});
+
 test("the Combat section names the acting combatant, words each row and finds the mobs", async () => {
   const turnTools = await import("../module/apps/gc/console-turn.mjs");
   const twin = makeActor("guard", "npc", npcSystem(), { name: "Guard" });
@@ -1713,6 +2085,43 @@ test("the Combat section names the acting combatant, words each row and finds th
   for (const id of ["h", "g1", "g2", "b"]) delete fight.combatants.get(id).token;
 });
 
+test("mob pairings measure each exact token before rolling, exclude distant members and respect the GC override", async () => {
+  const { mobAttackPlan } = await import("../module/apps/gc/console-turn.mjs");
+  const previous = globalThis.canvas;
+  try {
+    globalThis.canvas = { ready: true, scene: { grid: { distance: 5 } }, grid: { size: 100, distance: 5 } };
+    const actor = { statuses: new Set(), system: {}, getActiveTokens: () => [] };
+    const member = (id, x) => ({ id, actor, token: { id: `token-${id}`, x, y: 0, width: 1, height: 1, name: id } });
+    const near = member("near", 0),
+      far = member("far", 1000),
+      target = member("target", 100);
+    const knife = { system: { proficiency: "edged", qualities: "" } };
+    const weapon = {
+      items: new Map([
+        [near.id, knife],
+        [far.id, knife]
+      ])
+    };
+    const plan = mobAttackPlan([near, far], [target], weapon);
+    assert.equal(plan[0].blocked, "");
+    assert.match(plan[1].blocked, /Beyond Reach/);
+    assert.equal(plan.filter(pair => !pair.blocked).length, 1);
+    assert.ok(plan[0].reach.distanceFeet < plan[1].reach.distanceFeet);
+    assert.equal(
+      mobAttackPlan([near, far], [target], weapon, { beyondReach: true }).filter(pair => !pair.blocked).length,
+      2
+    );
+    near.token.x = 2000;
+    assert.equal(mobAttackPlan([near, far], [target], weapon).filter(pair => !pair.blocked).length, 0);
+    knife.system.proficiency = "handgun";
+    assert.equal(mobAttackPlan([near, far], [target], weapon).filter(pair => !pair.blocked).length, 2);
+    target.isDefeated = true;
+    assert.equal(mobAttackPlan([near, far], [target], weapon).filter(pair => !pair.blocked).length, 0);
+  } finally {
+    globalThis.canvas = previous;
+  }
+});
+
 test("a Count that changes off-turn leaves the turn with the character who was acting", async () => {
   const { keepActingTurn } = await import("../module/apps/gc/combat.mjs");
   const order = ["x", "b", "r"].map(id => ({ id }));
@@ -1813,10 +2222,21 @@ test("GC console registers a GM-only sidebar tab and opens the shared sidebar in
     assert.equal(game.spycraft2.gc.console, ui.gc);
     assert.deepEqual(calls, [["render", { force: true }], ["activate"]]);
     // By default it opens as a window, so the chat log stays in the sidebar.
-    const popout = { bringToFront: () => calls.push(["front"]) };
+    const popout = {
+      bringToFront: () => calls.push(["front"]),
+      element: { querySelector: () => ({ focus: () => calls.push(["focus"]) }) }
+    };
     ui.gc.renderPopout = async () => (calls.push(["popout"]), popout);
     assert.equal(await openGCConsole(), popout);
-    assert.deepEqual(calls.slice(2), [["popout"], ["front"]]);
+    assert.deepEqual(calls.slice(2), [["popout"], ["front"], ["focus"]]);
+    const reopenedAt = calls.length;
+    popout.element.contains = () => true;
+    await openGCConsole();
+    assert.deepEqual(
+      calls.slice(reopenedAt),
+      [["popout"], ["front"]],
+      "a control already focused in the Console keeps focus"
+    );
     assert.equal(await openGCConsole({ window: false }), ui.gc);
     calls.splice(2);
     delete ui.gc.renderPopout;
@@ -2303,6 +2723,56 @@ test("a GC ruling is written on the roll card with its reason and can be taken o
   assert.doesNotMatch(checkFlavor(check), /GC ruling/);
 });
 
+test("a Terminal Situation can use an agent's ordinary die without spending GC dice or rolling", async () => {
+  const { ActorActionDice } = await import("../module/documents/actor/action-dice.mjs");
+  const payer = Object.assign(new (ActorActionDice(class {}))(), agent("terminalPayer", 5));
+  payer.system.actionDice.die = 6;
+  actors.set(payer.id, payer);
+  const priorFromUuidSync = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => [...actors.values()].find(actor => actor.uuid === uuid) ?? null;
+  const before = gcDiceStatus().value;
+  try {
+    const line = spend.spendCostLine(
+      { id: "terminalSituation", payerId: payer.uuid },
+      { dramatic: false, status: { value: 0, current: false } }
+    );
+    assert.match(line, /pays 1 action die: 3 → 2/);
+    const result = await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid });
+    assert.equal(result.cost, 1);
+    assert.equal(result.die, null);
+    assert.equal(payer.system.actionDice.value, 2);
+    assert.equal(gcDiceStatus().value, before);
+    const receipt = messages.findLast(message => message.flags?.spycraft2?.terminalSituation);
+    assert.equal(receipt.flags.spycraft2.terminalSituation.payment.count, 1);
+    assert.match(receipt.content, /No die rolled/);
+    assert.deepEqual(receipt.whisper, ["gm"]);
+    assert.ok(messages.findLast(message => message.flags?.spycraft2?.undo)?.content.includes("Terminal Situation"));
+    assert.equal(
+      await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid, expectedTerminalCost: 99 }),
+      false
+    );
+    assert.equal(payer.system.actionDice.value, 2);
+    assert.match(warnings.at(-1), /cost changed/);
+    payer.system.conditionContext = { shakenGrade: 4 };
+    assert.equal(await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid }), false);
+    assert.equal(payer.system.actionDice.value, 2);
+    assert.match(warnings.at(-1), /Shaken IV/);
+    payer.system.conditionContext = {};
+    const oldCombat = game.combat;
+    game.combat = { started: true };
+    try {
+      assert.equal(await spend.spendGCDice({ id: "terminalSituation", payerId: payer.uuid }), false);
+      assert.equal(payer.system.actionDice.value, 2);
+      assert.match(warnings.at(-1), /outside combat/);
+    } finally {
+      game.combat = oldCombat;
+    }
+  } finally {
+    actors.delete(payer.id);
+    globalThis.fromUuidSync = priorFromUuidSync;
+  }
+});
+
 test("the spend dialog states the cost and the pool before and after (B-042)", () => {
   const context = { dramatic: false, status: { value: 5, current: true } };
   const line = spend.spendCostLine({ id: "boostDC", dcCheck: "vault door" }, context);
@@ -2581,5 +3051,321 @@ test("after a reload, End turn reads this combatant's cards back to another comb
   } finally {
     game.messages = previous;
     game.user.targets = keepTargets;
+  }
+});
+
+test("turn advance admits one in-flight call and releases the guard after rejection", async () => {
+  let release,
+    calls = 0;
+  const Guarded = combat.fluidCombatClass(
+    class {
+      async nextTurn() {
+        calls++;
+        await new Promise((resolve, reject) => {
+          release = calls === 1 ? reject : resolve;
+        });
+        return this;
+      }
+    }
+  );
+  const fight = new Guarded();
+  const first = fight.nextTurn({ spycraft2Checked: true });
+  await fight.nextTurn({ spycraft2Checked: true });
+  assert.equal(calls, 1);
+  release(new Error("advance failed"));
+  await assert.rejects(first, /advance failed/);
+  const next = fight.nextTurn({ spycraft2Checked: true });
+  assert.equal(calls, 2);
+  release();
+  assert.equal(await next, fight);
+});
+
+test("a new unresolved attack or a changed step needs a fresh skip warning", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["warning-owner", guard, 15, false]]),
+    before = game.messages;
+  fight.id = "changed-waiting-step";
+  fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+  const card = id => ({ id, speaker: { actor: guard.id }, flags: { spycraft2: { checkKind: "attack" } } });
+  game.messages = [card("a")];
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    game.messages.push(card("b"));
+    assert.equal(nextTurnAllowed(fight), false, "card B cannot inherit card A's warning");
+    assert.equal(nextTurnAllowed(fight), true);
+    assert.equal(nextTurnAllowed(fight), false);
+    game.messages.at(-1).flags.spycraft2.successConfirmed = false;
+    assert.equal(nextTurnAllowed(fight), false, "a changed card needs a fresh answer");
+    assert.equal(nextTurnAllowed(fight), true);
+  } finally {
+    game.messages = before;
+  }
+});
+
+test("incapacitated combatants cannot Ready, Delay or trigger a readied action", async () => {
+  const { actorUnableToAct, actorOutOfFight } = await import("../module/rules/condition-context.mjs");
+  const turn = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("unable", "npc", { defense: { total: 10 } });
+  const fight = makeCombat([["unable-entry", actor, 20, false]]),
+    entry = fight.combatant;
+  for (const status of ["dazed", "stunned", "stun", "unconscious", "sleeping", "dead"]) {
+    actor.statuses = new Set([status]);
+    entry.flags.spycraft2 = { actions: { round: 1, used: 0 }, readied: { round: 1, trigger: "door opens" } };
+    assert.equal(actorUnableToAct(actor), true, status);
+    if (["dazed", "stunned", "stun"].includes(status)) assert.equal(actorOutOfFight(actor), false);
+    assert.ok(combat.delayUnavailable(entry));
+    assert.equal(await combat.delayCombatant(entry, 1), false);
+    assert.equal(await combat.readyCombatant(entry), false);
+    assert.equal(await combat.triggerReadied(entry), false);
+    assert.ok(entry.flags.spycraft2.readied, "refusal preserves the held action");
+    assert.equal(turn.actingBlock(fight).defeated, true);
+    assert.deepEqual(turn.actingBlock(fight).weapons, []);
+    assert.equal(turn.nextTurnAllowed(fight, { ownTurn: true }), true, "no idle warning for someone unable to act");
+  }
+  actor.statuses.clear();
+  actor.system.conditionContext = { stunned: true };
+  assert.equal(actorUnableToAct(actor), true);
+});
+
+test("Delay explains a spent action without implying the remaining half action is gone", async () => {
+  const { actingBlock } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("half-left", "npc", { defense: { total: 10 } });
+  const fight = makeCombat([["half-left-entry", actor, 20, false]]),
+    entry = fight.combatant;
+  entry.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+  assert.match(combat.delayUnavailable(entry), /1 half action is still left/);
+  assert.equal(actingBlock(fight).halfActions, "1 half action left");
+  entry.flags.spycraft2.actions.used = 2;
+  assert.match(combat.delayUnavailable(entry), /no actions left/);
+  entry.flags.spycraft2.actions.used = 0;
+  entry.initiative = 4;
+  assert.match(combat.delayUnavailable(entry), /At Count 4.*minimum Count is 5/);
+});
+
+test("attack entry points refuse an incapacitated actor before opening a dialog", async () => {
+  const { ActorAttackRolls } = await import("../module/documents/actor/attack-rolls.mjs");
+  const actor = new (ActorAttackRolls(class {}))();
+  Object.assign(actor, { name: "Guard", isOwner: true, statuses: new Set(["dazed"]) });
+  assert.equal(await actor.rollAttack(null), false);
+  assert.equal(await actor.rollRangedAttack(null), false);
+});
+
+test("a Delay Undo is refused after the handed-on turn acts or moves", async () => {
+  const { delayUndoReason } = await import("../module/apps/undo.mjs");
+  const previous = game.combats,
+    fight = makeCombat([
+      ["next", guard, 15, false],
+      ["delayed", boss, 10, false]
+    ]);
+  fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 0 } };
+  game.combats = new Map([[fight.id, fight]]);
+  const record = {
+    combatTurn: {
+      combat: fight.id,
+      combatant: "delayed",
+      round: 1,
+      after: { round: 1, combatant: "next", actions: { round: 1, used: 0 } }
+    }
+  };
+  try {
+    assert.equal(delayUndoReason(record), "");
+    fight.combatant.flags.spycraft2.actions.used = 1;
+    assert.match(delayUndoReason(record), /fight has moved on/);
+    fight.turn = 1;
+    assert.ok(delayUndoReason(record));
+    fight.turn = 0;
+    fight.combatant.flags.spycraft2.actions.used = 0;
+    fight.round = 2;
+    assert.ok(delayUndoReason(record));
+    assert.ok(delayUndoReason({ combatTurn: { combat: fight.id } }), "older Undo needs GC review");
+  } finally {
+    game.combats = previous;
+  }
+});
+
+test("Reeling is visible and its lost actions preserve pre-action flat-footedness", async () => {
+  const { actorConditionContext } = await import("../module/rules/condition-context.mjs");
+  const { conditionContextFromStatuses } = await import("../module/rules/npc-conditions.mjs");
+  const { conditionStamps } = await import("../module/sheets/agent-ux.mjs");
+  const actor = makeActor("reeling-guard", "npc", npcSystem(), { statuses: new Set(["reeling", "flat-footed"]) });
+  const fight = makeCombat([["reeling-row", actor, 15, false]]),
+    entry = fight.combatant;
+  assert.equal(actorConditionContext(actor).reeling, true);
+  assert.equal(conditionContextFromStatuses(actor.statuses).reeling, true);
+  assert.ok(combat.trackerRowStates(actor).includes("reeling"));
+  assert.equal(
+    conditionStamps({ conditionContext: actorConditionContext(actor) }).find(stamp => stamp.label === "Reeling")
+      .condition,
+    "reeling"
+  );
+  actor.effects = [
+    {
+      id: "reel",
+      statuses: new Set(["reeling"]),
+      changes: [],
+      toObject: () => ({ _id: "reel", statuses: ["reeling"], changes: [] }),
+      async delete() {
+        actor.effects = [];
+        actor.statuses.delete("reeling");
+      }
+    }
+  ];
+  actor.deleteEmbeddedDocuments = async (_kind, ids) => {
+    for (const id of ids) await actor.effects.find(effect => effect.id === id)?.delete();
+  };
+  await combat.turnStart(fight, entry);
+  assert.equal(entry.flags.spycraft2.actions.used, 2);
+  assert.equal(actor.statuses.has("reeling"), false);
+  assert.equal(actor.statuses.has("flat-footed"), true);
+});
+
+test("mob advancement survives reload and is consumed only after the turn moves", async () => {
+  const { rememberGroupPass, passWaitingGroup } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([
+    ["mob-a", guard, 20, false],
+    ["mob-b", boss, 15, false],
+    ["other", actors.get("a1"), 10, true]
+  ]);
+  fight.flags = {};
+  await rememberGroupPass(fight, [fight.combatants.get("mob-a"), fight.combatants.get("mob-b")]);
+  assert.deepEqual(fight.flags.spycraft2.groupPass.ids, ["mob-a", "mob-b"]);
+  const reloaded = makeCombat([
+    ["mob-a", guard, 20, false],
+    ["mob-b", boss, 15, false],
+    ["other", actors.get("a1"), 10, true]
+  ]);
+  reloaded.flags = structuredClone(fight.flags);
+  reloaded.nextTurn = async () => {
+    reloaded.turn++;
+  };
+  const previous = game.messages;
+  game.messages = [];
+  try {
+    assert.equal(await passWaitingGroup(reloaded), true);
+    assert.equal(reloaded.combatant.id, "mob-b");
+    assert.deepEqual(reloaded.flags.spycraft2.groupPass.ids, ["mob-b"]);
+    reloaded.nextTurn = async () => {};
+    assert.equal(await passWaitingGroup(reloaded), false);
+    assert.deepEqual(reloaded.flags.spycraft2.groupPass.ids, ["mob-b"], "a refused advance retains its member");
+    reloaded.nextTurn = async () => {
+      reloaded.turn++;
+    };
+    assert.equal(await passWaitingGroup(reloaded), true);
+    assert.equal(reloaded.combatant.id, "other");
+    assert.equal(reloaded.flags.spycraft2.groupPass, null);
+  } finally {
+    game.messages = previous;
+  }
+});
+
+test("a mob member that attacks loses flat-footed immediately while reeling preserves it", async () => {
+  const { finishMobAction } = await import("../module/apps/gc/console-turn.mjs");
+  const first = makeActor("mob-first-action", "npc", npcSystem(), { statuses: new Set(["flat-footed"]) });
+  const second = makeActor("mob-second-action", "npc", npcSystem(), { statuses: new Set(["flat-footed"]) });
+  const fight = makeCombat([
+    ["mob-acted-first", first, 20, false],
+    ["mob-acted-second", second, 20, false]
+  ]);
+  first.participatingCombat = second.participatingCombat = fight;
+  second.effects = [
+    {
+      id: "flat-mob",
+      statuses: new Set(["flat-footed"]),
+      changes: [],
+      toObject: () => ({ _id: "flat-mob", statuses: ["flat-footed"], changes: [] })
+    }
+  ];
+  second.deleteEmbeddedDocuments = async () => {
+    second.effects = [];
+    second.statuses.delete("flat-footed");
+  };
+  const message = { flags: { spycraft2: { checkKind: "attack", attackContext: { trained: true } } } };
+  await finishMobAction(fight.combatants.get("mob-acted-second"), message);
+  assert.equal(second.statuses.has("flat-footed"), false);
+  assert.equal(first.statuses.has("flat-footed"), true, "a member that has not attacked keeps its state");
+  second.statuses.add("flat-footed");
+  second.statuses.add("reeling");
+  await finishMobAction(fight.combatants.get("mob-acted-second"), message);
+  assert.equal(second.statuses.has("flat-footed"), true);
+});
+
+test("current-round cover requests stay pending after reload even before an action pip is saved", async () => {
+  const { pendingAttackOf, actingBlock } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("queued-cover-actor", "npc", npcSystem());
+  const fight = makeCombat([["queued-cover-entry", actor, 20, false]]),
+    entry = fight.combatant;
+  const before = game.messages;
+  const message = {
+    speaker: { actor: actor.id },
+    flags: {
+      spycraft2: {
+        checkKind: "attack",
+        actorUuid: actor.uuid,
+        rawTotal: 14,
+        effectiveTotal: 14,
+        rollCombat: { id: fight.id, round: fight.round },
+        coverRequest: { state: "queued" }
+      }
+    }
+  };
+  game.messages = [message];
+  try {
+    assert.equal(pendingAttackOf(entry), "cover");
+    assert.match(actingBlock(fight).pendingStep, /Waiting for GC.*cover/);
+    message.flags.spycraft2.rollCombat.round--;
+    assert.equal(pendingAttackOf(entry), false, "an earlier round's request is not this turn's step");
+    message.flags.spycraft2.rollCombat = { id: "another-fight", round: fight.round };
+    assert.equal(pendingAttackOf(entry), false);
+  } finally {
+    game.messages = before;
+  }
+});
+
+test("the Console names pending damage as before defenses rather than claiming the target loses that amount", async () => {
+  const { actingBlock } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("damage-basis", "npc", npcSystem());
+  const fight = makeCombat([["damage-basis-entry", actor, 20, false]]);
+  const previous = { messages: game.messages, targets: game.user.targets };
+  try {
+    game.user.targets = new Set([
+      { actor: { uuid: "Actor.basis-target", name: "Protected target", type: "agent", isOwner: true } }
+    ]);
+    game.messages = [
+      {
+        speaker: { actor: actor.id },
+        flags: {
+          spycraft2: {
+            checkKind: "damage",
+            rawTotal: 12,
+            effectiveTotal: 12,
+            rollCombat: { id: fight.id, round: fight.round }
+          }
+        }
+      }
+    ];
+    assert.equal(actingBlock(fight).applyLabel, "Apply to Protected target (12 before defenses)");
+  } finally {
+    game.messages = previous.messages;
+    game.user.targets = previous.targets;
+  }
+});
+
+test("Next turn asks before skipping an untouched NPC or an owed turn", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const actor = makeActor("idle-npc", "npc", npcSystem()),
+    fight = makeCombat([["idle-npc", actor, 20, false]]);
+  const previous = game.messages;
+  game.messages = [];
+  fight.id = "npc-skip-warning";
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+    fight.flags = { spycraft2: { late: { round: 1, current: "idle-npc", ids: [] } } };
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+    fight.combatant.flags.spycraft2 = { actions: { round: 1, used: 1 } };
+    assert.equal(nextTurnAllowed(fight), true, "a spent half action is sufficient to avoid the idle warning");
+  } finally {
+    game.messages = previous;
   }
 });

@@ -1,10 +1,11 @@
 import { loc } from "../i18n.mjs";
 import { BUTTON_ICONS } from "./ui-button-catalog.mjs";
 import { verbIcon } from "./ui-verb-icons.mjs";
+import { controlPages, pageReference, withReference } from "../rules/references.mjs";
 
 const fields = () => ({
   attackAction: loc`Attack action`,
-  distanceFeet: loc`Range (ft)`,
+  distanceFeet: loc`Distance (ft)`,
   modifier: loc`Modifier`,
   bonus: loc`Bonus / penalty`,
   dc: loc`DC`,
@@ -195,7 +196,19 @@ export function tooltipText({ name = "", action = "", label = "", type = "", min
     max !== ""
   )
     text += ` (${min}–${max})`;
-  return text;
+  return withReference(text, controlPages({ action }));
+}
+
+/** Preserve authored mechanics and HTML breakdowns; add only a verified citation for this rule control. */
+export function referenceTooltip(control) {
+  const pages = controlPages(control.dataset ?? {}),
+    reference = pageReference(pages);
+  if (!reference) return;
+  let text = control.getAttribute("data-tooltip") ?? control.getAttribute("title") ?? labelFor(control);
+  if (/^SPYCRAFT\.[\w.]+$/.test(text)) text = globalThis.game?.i18n?.localize?.(text) ?? text;
+  if (text) control.setAttribute("data-tooltip", withReference(text, pages));
+  const html = control.getAttribute("data-tooltip-html");
+  if (html && !html.includes(reference)) control.setAttribute("data-tooltip-html", `${html}<br>${reference}`);
 }
 
 export function buttonIconKind(action = "", label = "", data = {}) {
@@ -413,7 +426,7 @@ export function enhanceTooltips(root) {
       control.matches('input:not([type="hidden"]), select, textarea, prose-mirror') &&
       !control.hasAttribute("aria-label") &&
       !control.hasAttribute("aria-labelledby") &&
-      ![...(control.labels ?? [])].some(label => textWithoutControls(label)) &&
+      (control.matches("select") || ![...(control.labels ?? [])].some(label => textWithoutControls(label))) &&
       label
     )
       control.setAttribute("aria-label", label);
@@ -452,6 +465,7 @@ export function enhanceTooltips(root) {
         if (control.hasAttribute(attr)) control.setAttribute(attr, compactTooltip(control.getAttribute(attr)));
       }
     }
+    referenceTooltip(control);
     // Foundry owns hover help; a native title would show a second tooltip.
     if (control.hasAttribute("title")) {
       if (!control.hasAttribute("data-tooltip") && !control.hasAttribute("data-tooltip-html"))
@@ -492,9 +506,11 @@ export function enhanceTooltips(root) {
     // together) says nothing new.
     if (control.matches("summary")) continue;
     // Nor does help that only repeats the words a button or tab already shows.
-    if (!control.matches("input, select, textarea") && repeatsVisibleLabel(control, text)) continue;
+    if (control.matches("input, select, textarea") ? bare(text) === bare(label) : repeatsVisibleLabel(control, text))
+      continue;
     control.setAttribute("data-tooltip", text);
     control.setAttribute(GENERATED, "");
+    referenceTooltip(control);
     // Field guidance remains available to assistive technology without a native hover popup.
     if (!control.hasAttribute("aria-description")) control.setAttribute("aria-description", text);
   }
@@ -528,6 +544,7 @@ export function dismissTooltipOnPress(root = globalThis.document) {
       // The pressed control raises no help again until the pointer has left it: the pointer resting there after the
       // press would otherwise bring the help back over whatever the press opened.
       pressedControl = control;
+      pressedKey = controlKey(control);
       globalThis.game?.tooltip?.deactivate?.();
     },
     { capture: true, passive: true }
@@ -537,6 +554,7 @@ export function dismissTooltipOnPress(root = globalThis.document) {
     if (!pressedControl || !pressedControl.contains?.(event.target)) return;
     if (event.relatedTarget && pressedControl.contains?.(event.relatedTarget)) return;
     pressedControl = null;
+    pressedKey = "";
   };
   root?.addEventListener?.("pointerout", left, { capture: true, passive: true });
   root?.addEventListener?.("focusout", left, { capture: true, passive: true });
@@ -544,6 +562,23 @@ export function dismissTooltipOnPress(root = globalThis.document) {
 
 /** The control last pressed, which holds no help until the pointer leaves it. */
 let pressedControl = null;
+/** What the pressed control is, so its copy in a redrawn window is known as the same control. */
+let pressedKey = "";
+
+/** A control's window, action and help text: the same in a redraw's copy of it. */
+function controlKey(control) {
+  const own = control?.closest?.(".application, .app")?.id ?? "";
+  const data = control?.dataset ?? {};
+  const row = control?.closest?.("[data-uuid], [data-item-id], [data-index]"),
+    identity = row?.dataset?.uuid ?? row?.dataset?.itemId ?? row?.dataset?.index ?? "";
+  return [
+    own,
+    identity,
+    data.action ?? "",
+    data.tooltip ?? data.tooltipHtml ?? "",
+    control?.textContent?.trim() ?? ""
+  ].join("|");
+}
 
 /**
  * Whether help raised for a control may stand: the pointer is over it or a keyboard user's focus is on it, and no other
@@ -554,9 +589,11 @@ let helpStands = () => true;
 /** Whether help raised for this control waits: it was just pressed and the pointer has not left it. */
 export function suppressedAfterPress(anchor) {
   if (!pressedControl || !anchor) return false;
+  // The press redrew the window (the pointer still resting where it was): the new copy of the control is still the
+  // pressed one, and raises no help until the pointer leaves it.
   if (pressedControl.isConnected === false) {
-    pressedControl = null;
-    return false;
+    if (!anchor.isConnected || controlKey(anchor) !== pressedKey) return false;
+    pressedControl = anchor;
   }
   return pressedControl === anchor || !!pressedControl.contains?.(anchor) || !!anchor.contains?.(pressedControl);
 }
@@ -610,10 +647,45 @@ export function dismissStaleTooltips(doc = globalThis.document) {
   });
   globalThis.window?.addEventListener?.("blur", () => tooltip()?.deactivate?.());
   // A window that opens takes the help away: it was about a control the new window may now cover.
-  globalThis.Hooks?.on?.("renderApplicationV2", (app, element, context, options) => {
-    if (options?.isFirstRender) tooltip()?.deactivate?.();
-  });
+  globalThis.Hooks?.on?.("renderApplicationV2", () => tooltip()?.deactivate?.());
+  // So does any drawing of a window of the older application class, and any window that closes: its controls are
+  // gone or redrawn.
+  globalThis.Hooks?.on?.("renderApplication", () => tooltip()?.deactivate?.());
+  // Only help on a control of the closing window, or on one no longer on the page, goes with it.
+  for (const hook of ["closeApplicationV2", "closeApplication"])
+    globalThis.Hooks?.on?.(hook, app => {
+      const anchor = tooltip()?.element;
+      if (!anchor) return;
+      const element = app?.element?.[0] ?? app?.element;
+      if (anchor.isConnected === false || element?.contains?.(anchor)) tooltip().deactivate?.();
+    });
+  // Changing a sheet's tab or section hides the control the help was about.
+  doc?.addEventListener?.(
+    "click",
+    event => {
+      if (event.target?.closest?.("[data-tab], [data-action='tab'], .sheet-tabs a, nav.tabs a"))
+        tooltip()?.deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
+  // A scroll moves the control out from under its help; help being read (the pointer on it) stays.
+  doc?.addEventListener?.(
+    "scroll",
+    event => {
+      const anchor = tooltip()?.element;
+      if (!anchor || !event.target?.contains?.(anchor)) return;
+      if (doc.querySelector?.("#tooltip:hover, .locked-tooltip:hover")) return;
+      tooltip().deactivate?.();
+    },
+    { capture: true, passive: true }
+  );
   helpStands = held;
+  if (globalThis.MutationObserver && doc?.body) {
+    const observer = new MutationObserver(() => {
+      if (tooltip()?.element?.isConnected === false) tooltip().deactivate?.();
+    });
+    observer.observe(doc.body, { childList: true, subtree: true });
+  }
   return setInterval(() => {
     const anchor = tooltip()?.element;
     if (!anchor) return;

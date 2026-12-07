@@ -3,12 +3,53 @@ import { installResolutionGuide } from "./resolution-guide.mjs";
 import { briefOption, configuredOptions, organizeOptions } from "./dialog-sections.mjs";
 export { holdUntilValid } from "./dialog-kit.mjs";
 export { keepOnScreen } from "./hold-until-valid.mjs";
+export { installAttackPreview } from "./attack-preview.mjs";
+
+/** A known target supplies Called Shot coverage; manual targets retain the table's declaration. */
+export function linkCalledShotArmor(element, readArmor) {
+  const choice = element?.querySelector?.('[name="calledShot"]');
+  const helmet = element?.querySelector?.('[name="calledShotHelmet"]');
+  const target = element?.querySelector?.('[name="targetActorUuid"]');
+  if (!choice || !helmet) return;
+  const note = choice.ownerDocument.createElement("p");
+  note.className = "hint";
+  note.dataset.calledShotArmor = "true";
+  note.textContent = loc`Armor and helmet follow the selected target’s worn gear.`;
+  choice.closest("label")?.after(note);
+  const sync = () => {
+    const armor = choice.value ? readArmor(target?.value ?? "") : null;
+    note.hidden = !armor;
+    if (armor) {
+      choice.value = armor.armor;
+      helmet.checked = armor.helmet;
+    }
+  };
+  for (const field of [choice, helmet, target]) field?.addEventListener("change", sync);
+  sync();
+}
+
+/** A named fire action determines its attack kind; retain the ordinary declaration for switching back. */
+export function linkFireActionChoice(element) {
+  const attack = element?.querySelector?.('[name="attackAction"]'),
+    fire = element?.querySelector?.('[name="fireAction"]');
+  if (!attack || !fire || fire.dataset.sc2AttackKind) return;
+  fire.dataset.sc2AttackKind = "true";
+  const update = () => {
+    const named = !!fire.value;
+    attack.disabled = named;
+    const label = attack.closest("label");
+    if (label) label.hidden = named;
+  };
+  fire.addEventListener("change", update);
+  update();
+}
 
 /** Reorganize the existing fields without changing their values or the roll readers. */
 export function enhanceAttackDialog(_event, dialog) {
   const root = dialog.element?.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.attackUx) return;
   root.dataset.attackUx = "true";
+  linkFireActionChoice(root);
   const doc = root.ownerDocument;
   const quick = doc.createElement("div");
   quick.className = "sc2-attack-quick";

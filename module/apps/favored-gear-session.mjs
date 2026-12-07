@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   favoredGearSessionItems,
   favoredGearSessionPlan,
@@ -6,7 +7,7 @@ import {
   favoredGearReviewItems,
   favoredPeriodKey
 } from "../rules/favored-gear-session.mjs";
-import { recordReplacementPatch } from "../rules/record-patch.mjs";
+import { deletionEntry, recordReplacementPatch } from "../rules/record-patch.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -76,17 +77,21 @@ export async function recordFavoredGearLevelChoices(actor, options = {}) {
     if (plan.duplicate) return plan.receipt;
     const changes = { [`flags.spycraft2.favoredGearSessions.${favoredPeriodKey(plan.receipt.session)}`]: plan.receipt };
     for (const pool of plan.retiredPools) changes[`system.bonusActionDice.${pool.id}.remaining`] = 0;
-    await withUndo([actor], loc`${actor.name}: record favored items for Career Level ${initial.level}`, async () => {
-      try {
-        await actor.update(changes);
-      } catch (error) {
-        if (
-          !sameValues(record(actor), plan.receipt) ||
-          plan.retiredPools.some(p => actor.system.bonusActionDice?.[p.id]?.remaining !== 0)
-        )
-          throw error;
+    await withUndo(
+      [actor],
+      loc`${characterName(actor)}: record favored items for Career Level ${initial.level}`,
+      async () => {
+        try {
+          await actor.update(changes);
+        } catch (error) {
+          if (
+            !sameValues(record(actor), plan.receipt) ||
+            plan.retiredPools.some(p => actor.system.bonusActionDice?.[p.id]?.remaining !== 0)
+          )
+            throw error;
+        }
       }
-    });
+    );
     return plan.receipt;
   });
 }
@@ -114,7 +119,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
   if (options.missionCaliber === undefined && !options.rows) {
     const saved = record(actor),
       context = await systemDialog.input({
-        window: { title: loc`${actor.name}: review session context` },
+        window: { title: loc`${characterName(actor)}: review session context` },
         rejectClose: false,
         ok: { label: loc`Review item balances` },
         content: `<div class="spycraft2-roll-options"><p>${loc`Use the mission Caliber and Career Level from the start of the session being reviewed.`}</p><label>${loc`Mission Caliber at session start`} <input name="missionCaliber" type="number" min="1" max="5" step="1" value="${saved?.missionCaliber ?? getMission().caliber}" required /></label><label>${loc`Career level at session start`} <input name="careerLevel" type="number" min="1" max="20" step="1" value="${saved?.sessionStartLevel ?? saved?.level ?? actor.flags?.spycraft2?.sessionDiceReset?.level ?? actor.system.level}" required /></label></div>`
@@ -144,7 +149,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
   let input = options;
   if (!input.rows) {
     input = await systemDialog.input({
-      window: { title: loc`${actor.name}: review favored item history` },
+      window: { title: loc`${characterName(actor)}: review favored item history` },
       rejectClose: false,
       ok: { label: loc`Record favored item balances` },
       content: `<div class="spycraft2-roll-options"><p>${loc`Record remaining dice after any earlier Favored Gear adjustments. Separate item-restricted dice from ordinary dice.`}</p><label>${loc`Career level at session start`} <input name="careerLevel" type="number" min="1" max="20" step="1" value="${options.careerLevel ?? actor.flags?.spycraft2?.sessionDiceReset?.level ?? actor.system.level}" required /></label><label>${loc`Ordinary dice remaining`} <input name="ordinaryBalance" type="number" min="0" step="1" value="${actor.system.actionDice.value}" required /></label>${items.map((item, i) => `<fieldset><legend>${esc(item.name)} — ${loc`Caliber ${item.caliber}`}</legend><label>${loc`Item access`} <select name="access_${i}" required><option value="">${loc`Choose history`}</option><option value="${item.difference < 0 && !item.levelChoice ? "pay" : "available"}">${item.difference < 0 && !item.levelChoice ? loc`The required ${-item.difference} dice were already discarded` : loc`Available this mission`}</option><option value="forfeit">${loc`Access lost for this mission`}</option></select></label>${item.difference > 0 && !item.levelChoice ? `<div data-when="access_${i}=available"><label>${loc`Item-restricted die`} <select name="die_${i}">${[4, 6, 8, 10, 12].map(d => `<option value="${d}">d${d}</option>`).join("")}</select></label><label>${loc`Item-restricted dice remaining`} <input name="remaining_${i}" type="number" min="0" step="1" required /></label></div>` : ""}</fieldset>`).join("")}<label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms these balances and each item's access history`}</label></div>`
@@ -205,9 +210,9 @@ export async function reviewFavoredGearSession(actor, options = {}) {
       const key = favoredPeriodKey(item.itemUuid);
       if (plan.forfeits[key]) changes[`flags.spycraft2.favoredGearForfeits.${key}`] = plan.forfeits[key];
       else if (actor.flags?.spycraft2?.favoredGearForfeits?.[key])
-        changes[`flags.spycraft2.favoredGearForfeits.-=${key}`] = null;
+        Object.assign(changes, Object.fromEntries([deletionEntry(`flags.spycraft2.favoredGearForfeits.${key}`)]));
     }
-    await withUndo([actor], loc`${actor.name}: review Favored Gear balances and access`, async () => {
+    await withUndo([actor], loc`${characterName(actor)}: review Favored Gear balances and access`, async () => {
       try {
         await actor.update(changes);
       } catch (error) {
@@ -295,7 +300,7 @@ export async function settleFavoredGearSession(actor, options = {}) {
   let input = options;
   if (options.fresh !== true || (rows.some(row => !row.unavailable && row.difference < 0) && !options.choices)) {
     input = await systemDialog.input({
-      window: { title: loc`${actor.name}: Favored Gear for this session` },
+      window: { title: loc`${characterName(actor)}: Favored Gear for this session` },
       rejectClose: false,
       ok: { label: loc`Settle favored items` },
       content: `<div class="spycraft2-roll-options"><p>${loc`Settle each item once for this session, using the mission's Caliber. Bonus dice stay with their specific item.`}</p><p>${loc`Ordinary action dice available: ${startingBalance}. Mission Caliber: ${missionCaliber}.`}</p>${rows.map((row, i) => `<fieldset><legend>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</legend>${row.unavailable ? `<p>${loc`Access was already lost for this mission.`}</p>` : row.difference > 0 ? `<p>${loc`Gain ${row.difference} item-restricted action dice before any die-type improvement.`}</p>` : row.difference === 0 ? `<p>${loc`No dice gained or discarded.`}</p>` : `<label>${loc`Keep access this mission`} <select name="choice_${i}"><option value="pay">${loc`Discard ${-row.difference} ordinary action dice`}</option><option value="forfeit">${loc`Lose access for this mission`}</option></select></label>`}</fieldset>`).join("")}${options.fresh === true ? "" : `<label><input data-sc2-agreed name="firstSettlementConfirmed" type="checkbox" /> ${loc`The GC confirms these Favored Gear adjustments have not already been handled this session`}</label><p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`}</div>`
@@ -335,21 +340,25 @@ export async function settleFavoredGearSession(actor, options = {}) {
     for (const [id, pool] of Object.entries(plan.pools)) changes[`system.bonusActionDice.${id}`] = pool;
     for (const [key, forfeit] of Object.entries(plan.forfeits))
       changes[`flags.spycraft2.favoredGearForfeits.${key}`] = forfeit;
-    await withUndo([actor], loc`${actor.name}: settle Favored Gear for session Caliber ${missionCaliber}`, async () => {
-      try {
-        await actor.update(changes);
-      } catch (error) {
-        if (
-          !sameValues(record(actor), receipt) ||
-          actor.system.actionDice.value !== plan.afterBalance ||
-          !Object.entries(plan.pools).every(([id, pool]) => sameValues(actor.system.bonusActionDice?.[id], pool)) ||
-          !Object.entries(plan.forfeits).every(([id, forfeit]) =>
-            sameValues(actor.flags?.spycraft2?.favoredGearForfeits?.[id], forfeit)
+    await withUndo(
+      [actor],
+      loc`${characterName(actor)}: settle Favored Gear for session Caliber ${missionCaliber}`,
+      async () => {
+        try {
+          await actor.update(changes);
+        } catch (error) {
+          if (
+            !sameValues(record(actor), receipt) ||
+            actor.system.actionDice.value !== plan.afterBalance ||
+            !Object.entries(plan.pools).every(([id, pool]) => sameValues(actor.system.bonusActionDice?.[id], pool)) ||
+            !Object.entries(plan.forfeits).every(([id, forfeit]) =>
+              sameValues(actor.flags?.spycraft2?.favoredGearForfeits?.[id], forfeit)
+            )
           )
-        )
-          throw error;
+            throw error;
+        }
       }
-    });
+    );
     return receipt;
   });
 }

@@ -1,7 +1,9 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
-import { recordReplacementPatch } from "../../rules/record-patch.mjs";
+import { deletionEntry, recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
+import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import {
   missionSettlementDefaults,
   reviewCrossroadsMissionXP,
@@ -59,7 +61,7 @@ import {
   noFearPlan
 } from "../../rules/health.mjs";
 import { actionDieAwardPlan, missionXPPlan } from "../../rules/action-dice.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { same } from "../../rules/equal.mjs";
 
 export const ActorActionDice = Base =>
@@ -78,6 +80,7 @@ export const ActorActionDice = Base =>
         ...this.system,
         ...this.attributeRuleContext,
         actorUuid: this.uuid,
+        drainedBenefitPolicy: this.flags?.spycraft2?.drained ?? null,
         favoredGearSessions: this.flags?.spycraft2?.favoredGearSessions ?? {},
         favoredGearForfeits: this.flags?.spycraft2?.favoredGearForfeits ?? {},
         favoredGearSources: [...(this.items ?? [])].filter(i => ["weapon", "armor", "gear"].includes(i.type)),
@@ -203,7 +206,7 @@ export const ActorActionDice = Base =>
               }
             }
           },
-          text = loc`${kind === "refresh" ? loc`Refresh completed. ` : ""}Spent ${payment.count} action dice${payment.surcharge ? loc` (${payment.surcharge} surcharge; ${fresh.cost} benefit dice)` : ""}; recovered ${result.healedVitality} vitality and ${result.healedWounds} wounds.`;
+          text = loc`${kind === "refresh" ? loc`Refresh completed. ` : ""}Spent ${payment.count} ${countNoun(payment.count, loc`action die`, loc`action dice`)}${payment.surcharge ? loc` (${payment.surcharge} surcharge; ${fresh.cost} benefit dice)` : ""}; recovered ${result.healedVitality} vitality and ${result.healedWounds} wounds.`;
         if (roll) await roll.toMessage({ ...message, flavor: text });
         else await ChatMessage.create({ ...message, content: text });
         return result;
@@ -515,25 +518,56 @@ export const ActorActionDice = Base =>
           return JSON.stringify(c ? { id: c.id, round: c.round } : null);
         },
         expectedRound = roundSignature();
+      const context = (values = input) => {
+        const c = this.participatingCombat;
+        return {
+          combat: c ? { id: c.id, round: c.round, started: c.started } : null,
+          options: { ...values, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
+        };
+      };
+      const validate = values => {
+        const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+          bonusPoolId: values.bonusPoolId ?? "",
+          periods: this.usagePeriods
+        });
+        if (funding.blocked) return funding.reason;
+        const now = context(values),
+          plan = defenseBoostPlan(funding.system, now.combat, now.options);
+        if (plan.blocked)
+          return {
+            reason: plan.reason,
+            field: !values.atStartOfRound
+              ? "atStartOfRound"
+              : !values.replaceExisting
+                ? "replaceExisting"
+                : "bonusPoolId"
+          };
+        try {
+          actionDieBenefitQuote(this, {
+            baseCost: 1,
+            bonusPoolId: values.bonusPoolId ?? "",
+            ...surchargeFundingInput(values),
+            purpose: "Defense boost",
+            benefit: "defenseBoost"
+          });
+        } catch (error) {
+          return error.message;
+        }
+        return null;
+      };
       if (!Object.keys(input).length) {
         input = await systemDialog.input({
           window: { title: loc`Boost Defense for rolled rounds` },
           rejectClose: false,
+          validate,
           content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Spend one benefit die for +2 Defense. The selected die's result determines duration in rounds.`}</p><label><input name="atStartOfRound" type="checkbox"${roundStart ? " checked" : ""} /> ${loc`This is the start of the combat round`}</label><label><input name="replaceExisting" type="checkbox" /> ${loc`Replace any existing action-die Defense boost`}</label>${this.system.coreClassIds?.includes("transporter") ? `<p>${loc`Watchful Initiative is resolved by the GC while its roll interpretation is pending.`}</p>` : ""}</div>`
         });
         if (!input) return null;
       }
-      const context = () => {
-          const c = this.participatingCombat;
-          return {
-            combat: c ? { id: c.id, round: c.round, started: c.started } : null,
-            options: { ...input, combatant: c?.combatants?.some(m => m.actor?.uuid === this.uuid) ?? false }
-          };
-        },
-        funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
-          bonusPoolId: input.bonusPoolId ?? "",
-          periods: this.usagePeriods
-        });
+      const funding = actionDiceFundingContext(this.actionDiceFundingSystem, {
+        bonusPoolId: input.bonusPoolId ?? "",
+        periods: this.usagePeriods
+      });
       if (funding.blocked) return refuse(funding.reason);
       const first = context(),
         plan = defenseBoostPlan(funding.system, first.combat, first.options);
@@ -948,7 +982,7 @@ export const ActorActionDice = Base =>
           if (!Number.isSafeInteger(value)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
           const beforeLedger = structuredClone(this.system.actionDieAwards?.[plan.key] ?? null),
             beforeBalance = this.system.actionDice.value,
-            next = { ...pool, value, lastReason: loc`Player action-die award: ${this.name}` },
+            next = { ...pool, value, lastReason: loc`Player action-die award: ${characterName(this)}` },
             transaction = {
               id,
               key: plan.key,
@@ -986,7 +1020,7 @@ export const ActorActionDice = Base =>
             try {
               await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: this }),
-                content: loc`${foundry.utils.escapeHTML(this.name)} receives ${plan.units} d${plan.die} action dice from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
+                content: loc`${foundry.utils.escapeHTML(characterName(this))} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
                 flags: {
                   spycraft2: {
                     actorUuid: this.uuid,
@@ -1196,7 +1230,7 @@ export const ActorActionDice = Base =>
           );
       }
       // Undo takes the XP and this mission's reward record back off, so a wrong settlement can be settled again.
-      return undoHook.run([this], loc`Mission XP settled: ${this.name}`, () =>
+      return undoHook.run([this], loc`Mission XP settled: ${characterName(this)}`, () =>
         this.#settleMissionXP(input, settlementContext, expectedContext)
       );
     }
@@ -1290,7 +1324,7 @@ export const ActorActionDice = Base =>
               "system.xp": restoredXP,
               ...(earlier
                 ? this.actorRecordRestorePatch("system.missionXPRewards." + plan.key, earlier)
-                : { [`system.missionXPRewards.-=${plan.key}`]: null })
+                : { ...Object.fromEntries([deletionEntry(`system.missionXPRewards.${plan.key}`)]) })
             });
           } catch (rollback) {
             if (this.system.xp !== restoredXP || !same(current(), earlier ?? null)) {

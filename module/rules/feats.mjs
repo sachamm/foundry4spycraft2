@@ -24,6 +24,14 @@ export function extraGearCategory(choice) {
   );
 }
 
+export function weaponFocusOptions(system, cfg) {
+  return Object.fromEntries(
+    Object.entries(cfg.proficiencies)
+      .filter(([key]) => key !== "unarmed" && (system?.proficiencyTotals ?? system?.proficiencies)?.[key]?.proficient)
+      .map(([key, value]) => [key, value.label])
+  );
+}
+
 /** Chosen feat benefits; one embedded item represents one feat selection. */
 export function resolveFeatChoices(feat, system, items, cfg, active) {
   const name = feat.name,

@@ -1,10 +1,11 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * An action die on Initiative (B-105). Initiative is a check, so an agent may spend action dice on it like any other
  * (p.61). Foundry posts the Initiative roll itself; this adds a "Spend 1 action die" button under it for whoever owns
  * the agent, while the combatant's Count is still the one that roll (and any earlier boost on it) produced. The die
  * raises the Count, and the combatant records the new Count so a second press builds on it.
  */
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { refuse } from "../error-notices.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { shakenActionDieCost } from "../rules/shaken.mjs";
@@ -68,7 +69,7 @@ async function boost(message) {
   if (plan.blocked) return refuse(plan.reason);
   let report = null;
   // The Undo note puts back the dice, the Count and the boost record together.
-  const after = await withUndo([actor], loc`Action die on Initiative: ${actor.name}`, () =>
+  const after = await withUndo([actor], loc`Action die on Initiative: ${characterName(actor)}`, () =>
     actor.spendActionDice(plan.cost, async () => {
       const roll = await new Roll(plan.formula).evaluate();
       const added = roll.total + plan.bonusEach * plan.rolls,
@@ -117,7 +118,7 @@ export function renderInitiativeBoost(message, html) {
   button.textContent =
     plan.cost === 1
       ? loc`Spend 1 action die (+${plan.rolls}d${plan.die})`
-      : loc`Spend ${plan.cost} action dice (+${plan.rolls}d${plan.die}, Shaken surcharge)`;
+      : loc`Spend ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} (+${plan.rolls}d${plan.die}, Shaken surcharge)`;
   button.title = loc`Raise this Initiative Count with an action die (p.61)`;
   button.addEventListener("click", async event => {
     event.preventDefault();

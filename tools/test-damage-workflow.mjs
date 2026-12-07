@@ -61,6 +61,7 @@ const {
   applyDamage,
   applyBlast,
   applyDamageToEach,
+  targetLabel,
   defenseOf,
   rollReportedSave,
   nonLethalTotals,
@@ -138,6 +139,109 @@ const reset = () => {
   posted.length = 0;
   warnings.length = 0;
 };
+
+test("Cover Fire leaves an online player's Will save to that player and reuses its posted result", async () => {
+  reset();
+  const { rollCoverFireSave, coverFireSaveOf, pendingCoverFire } = await import("../module/apps/combat-actions.mjs");
+  const shooter = character("CoverShooter", {}, { type: "npc" }),
+    target = character("CoverTarget", {});
+  const before = { user: game.user, users: game.users, messages: game.messages };
+  const player = { id: "cover-player", name: "Player", active: true, isGM: false };
+  target.testUserPermission = user => user.id === player.id;
+  const source = card("coverRequest", {
+    actorUuid: shooter.uuid,
+    checkKind: "coverFire",
+    coverFire: { targetUuid: target.uuid, targetName: target.name, dc: 18, weaponUuid: "Item.rifle" }
+  });
+  game.users = [player];
+  game.messages = [source];
+  game.user = { id: "gc", isGM: true };
+  let rolls = 0,
+    options;
+  target.rollSave = async (key, input) => {
+    rolls++;
+    options = input;
+    assert.equal(key, "will");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const result = card("coverSave", {
+      actorUuid: target.uuid,
+      checkKind: "save",
+      rawTotal: 10,
+      effectiveTotal: 10,
+      hazardSave: input.hazardSave
+    });
+    game.messages.push(result);
+    return result;
+  };
+  try {
+    assert.ok(!(await rollCoverFireSave(source)));
+    assert.equal(rolls, 0, "the GC cannot roll an online player's save");
+    game.user = player;
+    shooter.isOwner = false;
+    const { targetResponseControls } = await import("../module/apps/target-response.mjs");
+    assert.equal(
+      targetResponseControls({ message: source, check: source.flags.spycraft2, user: player })[0].key,
+      "coverFireSave"
+    );
+    const [first, second] = await Promise.all([rollCoverFireSave(source), rollCoverFireSave(source)]);
+    assert.equal(first, second);
+    assert.equal(rolls, 1);
+    assert.equal(options.hazardSave.coverFireUuid, source.uuid);
+    assert.equal(options.hazardSave.dc, 18);
+    assert.equal(coverFireSaveOf(source), first);
+    assert.equal(await rollCoverFireSave(source), first);
+    assert.equal(rolls, 1);
+    assert.match(pendingCoverFire(shooter), /Will save to apply/);
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    game.messages = before.messages;
+  }
+});
+
+test("a failed Cover Fire save applies a timed attack and skill penalty once, without penalizing saves or damage", async () => {
+  reset();
+  const { actorConditionContext } = await import("../module/rules/condition-context.mjs");
+  const { conditionRollPenalties } = await import("../module/rules/attributes.mjs");
+  const target = character("CoverPenalty", {});
+  target.createEmbeddedDocuments = async (_kind, rows) => {
+    const effects = rows.map((row, index) => ({ ...row, id: `cover${index}`, active: true }));
+    target.effects.push(...effects);
+    return effects;
+  };
+  const save = card("coverPenaltySave", {
+    actorUuid: target.uuid,
+    checkKind: "save",
+    effectiveTotal: 12,
+    successConfirmed: false,
+    resolved: true,
+    hazardSave: { kind: "coverFire", dc: 18, attackerName: "Shooter" }
+  });
+  save.isOwner = true;
+  const apply = rollPipeline
+    .chatControls({ message: save, check: save.flags.spycraft2, actor: target, user: game.user, checkKind: "save" })
+    .find(control => control.id === "hazardSaveControl");
+  assert.deepEqual(
+    await apply.run(),
+    { cardStatus: "Save result applied." },
+    "applying a failed save reports completion, rather than false/Not done"
+  );
+  assert.equal(save.flags.spycraft2.hazardSave.resolved, true);
+  assert.equal(target.effects.length, 1);
+  const context = actorConditionContext(target),
+    penalties = conditionRollPenalties({ conditionContext: context });
+  assert.equal(penalties.attack, -4);
+  assert.equal(penalties.skill, -4);
+  assert.equal(penalties.save, 0);
+  assert.equal(penalties.damage, 0);
+  assert.equal(target.effects[0].duration.value, 1);
+  assert.equal(target.effects[0].duration.expiry, "turnStart");
+  assert.equal(target.effects[0].flags.spycraft2.timed, true);
+  await resolveHazardSave(target, save);
+  assert.equal(target.effects.length, 1);
+  target.effects[0].duration.expired = true;
+  assert.equal(actorConditionContext(target).coverFire, undefined);
+});
 
 test("Blockbuster hazard saves snapshot PC protection and ignore secondary effects after policy ends", async () => {
   const { sufferTypedDamage } = await import("../module/apps/damage-types.mjs");
@@ -321,6 +425,76 @@ test("an attack is settled against the target's listed Defense and its outcome c
   assert.deepEqual(attacker.confirmed.at(-1), { succeeded: false, difficultyClass: 19 });
 });
 
+test("an offline player's hit resumes flat-footed removal once, while newer conditions, rounds and corrected hits need review", async () => {
+  const { flushFlatFootedEnds } = await import("../module/apps/flat-footed-delivery.mjs");
+  const previous = {
+    user: game.user,
+    users: game.users,
+    combat: game.combat,
+    combats: game.combats,
+    messages: game.messages
+  };
+  try {
+    for (const change of ["none", "condition", "round", "hit"]) {
+      reset();
+      const attacker = character(`OfflineHit${change}`, { activeFeatNames: [] });
+      const guard = character(
+        `OfflineTarget${change}`,
+        { defense: { total: 15 }, npcType: "special" },
+        {
+          type: "npc",
+          isOwner: false,
+          visible: true
+        }
+      );
+      guard.statuses.add("flat-footed");
+      guard.effects = [
+        {
+          id: "original",
+          statuses: new Set(["flat-footed"]),
+          active: true,
+          toObject: () => ({ _id: "original", statuses: ["flat-footed"] })
+        }
+      ];
+      let removals = 0;
+      guard.deleteEmbeddedDocuments = async () => {
+        removals++;
+        guard.effects = [];
+        guard.statuses.delete("flat-footed");
+      };
+      const attack = card(`offline-hit-${change}`, {
+        actorUuid: attacker.uuid,
+        checkKind: "attack",
+        rawTotal: 18,
+        effectiveTotal: 18
+      });
+      game.user = { id: "player", isGM: false, targets: [] };
+      game.users = { activeGM: null };
+      game.combat = { uuid: "Combat.offline", round: 1, started: true, combatants: [] };
+      game.combats = [game.combat];
+      game.messages = [attack];
+      assert.equal((await resolveAttack(attack, { targetUuid: guard.uuid })).hit, true);
+      assert.equal(guard.statuses.has("flat-footed"), true);
+      assert.equal(attack.flags.spycraft2.flatFootedEnd.state, "waiting");
+      attack.flags = JSON.parse(JSON.stringify(attack.flags));
+      if (change === "condition") guard.effects[0].id = "new-source";
+      if (change === "round") game.combat.round++;
+      if (change === "hit") attack.flags.spycraft2.attackResolution.hit = false;
+      game.user = { id: "gc", isGM: true, targets: [] };
+      game.users.activeGM = game.user;
+      await Promise.all([flushFlatFootedEnds(), flushFlatFootedEnds()]);
+      assert.equal(removals, change === "none" ? 1 : 0, JSON.stringify(attack.flags.spycraft2.flatFootedEnd));
+      assert.equal(attack.flags.spycraft2.flatFootedEnd.state, change === "none" ? "complete" : "review");
+      // A subsequent condition (including a restored one) cannot be removed by this completed delivery.
+      guard.statuses.add("flat-footed");
+      await flushFlatFootedEnds();
+      assert.equal(guard.statuses.has("flat-footed"), true);
+    }
+  } finally {
+    Object.assign(game, previous);
+  }
+});
+
 test("an attack that cannot be confirmed keeps no resolution, and a resolved one is left alone", async () => {
   reset();
   const attacker = character(
@@ -358,12 +532,14 @@ test("lethal damage comes off a special character's vitality and wounds and sets
   // A plain outcome is kept on the damage card, not posted as a card of its own.
   assert.equal(posted.length, 0);
   assert.match(onCard(damage), /takes 9 damage \(11 less damage reduction 2\)/);
+  assert.match(onCard(damage), /Damage reduction 2 before armor piercing/);
   const note = undoNotes.at(-1).flags.spycraft2.undo;
-  assert.equal(note.label, "11 lethal damage (9 after DR) applied to Kevin");
+  assert.equal(note.label, "9 lethal damage applied to Kevin (11 before defenses)");
+  assert.equal(appliedDamageEntries(damage.flags.spycraft2).at(-1).summary, note.label);
   assert.ok(note.entries[0].restore.some(([path]) => path.startsWith("system.vitality")));
   assert.equal(note.damageCard.targetUuid, note.entries[0].uuid);
   assert.deepEqual(
-    appliedDamageEntries(damage.flags.spycraft2).map(({ report, ...entry }) => entry),
+    appliedDamageEntries(damage.flags.spycraft2).map(({ report, summary, ...entry }) => entry),
     [{ targetUuid: kevin.uuid, name: "Kevin", damage: 11, kind: "lethal" }]
   );
   // A critical hit while vitality remains goes to wounds; armor-piercing lowers the DR.
@@ -426,6 +602,76 @@ test("a standard character's damage reduction counts double against subdual dama
   assert.equal(standardReduction("subdual", { ...hit, armorPiercingAll: true }).net, 9);
   assert.equal(standardReduction("stress", hit).net, 9);
   assert.equal(standardReduction("subdual", { ...hit, damage: 3 }).stopped, true);
+});
+
+test("DR-stopped criticals explain the bruising default, retain the paid activation and honor the GC override", async () => {
+  const originalConfirm = foundry.applications.api.DialogV2.confirm;
+  try {
+    for (const keep of [null, false, true]) {
+      reset();
+      const actor = character(
+        `Stopped-critical-${keep}`,
+        {
+          npcType: "standard",
+          damageSave: 30,
+          vitality: { value: 0, max: 0 },
+          dr: { other: 8 }
+        },
+        { type: "npc" }
+      );
+      const attack = card(`paid-critical-${keep}`, {
+        actorUuid: "Actor.Attacker",
+        checkKind: "attack",
+        criticalSuccess: true,
+        criticalActivation: { cost: 2, baseCost: 2, preset: "hit.saves2" }
+      });
+      const message = card(`stopped-critical-${keep}`, {
+        actorUuid: "Actor.Attacker",
+        checkKind: "damage",
+        effectiveTotal: 4,
+        sourceAttack: { uuid: attack.uuid, targetUuid: actor.uuid }
+      });
+      let question;
+      foundry.applications.api.DialogV2.confirm = async options => {
+        question = options;
+        return keep;
+      };
+      const result = await applyDamage(message, {
+        targetUuid: actor.uuid,
+        damage: 4,
+        kind: "lethal",
+        critical: true,
+        criticalDice: 2
+      });
+      assert.equal(question.no.default, true);
+      assert.match(question.content, /fully stopped hit loses its special effects/);
+      assert.match(question.content, /p\.332/);
+      assert.match(question.content, /paid activation stays on the attack card/);
+      assert.match(question.yes.label, /GC override/);
+      assert.equal(attack.flags.spycraft2.criticalSuccess, true);
+      assert.equal(attack.flags.spycraft2.criticalActivation.cost, 2);
+      const saves = posted.filter(m => m.flags?.spycraft2?.npcDamageSave);
+      if (keep === null) {
+        assert.equal(result, null);
+        assert.equal(message.flags.spycraft2.damageApplicationStarted, undefined);
+        assert.equal(actor.system.damageTrack, undefined);
+        assert.equal(saves.length, 0);
+        continue;
+      }
+      assert.equal(saves.length, 1);
+      assert.equal(saves[0].flags.spycraft2.npcDamageSave.kind, "subdual");
+      assert.equal(saves[0].flags.spycraft2.npcDamageSave.damage, 1);
+      assert.equal(actor.system.damageTrack.last.failures, keep ? 2 : 0);
+      assert.equal(actor.system.damageTrack.state, keep ? "unconscious" : "active");
+      assert.ok(
+        appliedDamageEntries(message.flags.spycraft2).some(entry =>
+          entry.report?.some(line => line.includes(keep ? "GC override:" : "Bruise only (p.332):"))
+        )
+      );
+    }
+  } finally {
+    foundry.applications.api.DialogV2.confirm = originalConfirm;
+  }
 });
 
 test("attacks spend counted shots and Reload draws on the reserve", async () => {
@@ -747,6 +993,108 @@ test("original cover damage cannot reach the protected target before its cover-s
   assert.equal(posted.length, 0);
 });
 
+test("first cover contact identifies the attacker and protected target before any write", async () => {
+  reset();
+  const { prepareCoverAttack } = await import("../module/apps/cover-interception.mjs");
+  const shooter = character("CoverDialogShooter", { activeFeatNames: [] });
+  const target = character("CoverDialogTarget", { defense: { total: 12 } });
+  const source = card("cover-dialog-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true }
+  });
+  const oldInput = foundry.applications.api.DialogV2.input;
+  let dialog;
+  try {
+    foundry.applications.api.DialogV2.input = async options => {
+      dialog = options;
+      return null;
+    };
+    assert.equal(
+      await prepareCoverAttack(source, shooter, {
+        targetUuid: target.uuid,
+        targetName: target.name,
+        total: 14,
+        defense: 18,
+        cover: { grade: 3, bonus: 6 },
+        hit: false,
+        hits: 0
+      }),
+      null
+    );
+    assert.match(dialog.content, /CoverDialogShooter → cover protecting CoverDialogTarget/);
+    assert.match(dialog.window.title, /CoverDialogTarget/);
+    assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
+  } finally {
+    foundry.applications.api.DialogV2.input = oldInput;
+  }
+});
+
+test("offline cover choices survive until a GC resumes them and the first confirmation succeeds", async () => {
+  reset();
+  const before = { user: game.user, users: game.users, input: foundry.applications.api.DialogV2.input };
+  const shooter = character(
+    "OfflineCoverShooter",
+    { activeFeatNames: [] },
+    {
+      async confirmCheckOutcome(message) {
+        await message.update({ "flags.spycraft2.successConfirmed": true });
+        return message.flags.spycraft2;
+      }
+    }
+  );
+  const target = character("OfflineCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
+  const source = card("offline-cover-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true, targetActorUuid: target.uuid },
+    gcDeclinedSteps: { attackResolutionControl: "No GC is connected." }
+  });
+  game.user = { id: "player", isGM: false };
+  game.users = [];
+  try {
+    const answer = await resolveAttack(source, { targetUuid: target.uuid, defense: 12, cover: 2 });
+    assert.match(answer.cardStatus, /saved for the GC/);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "queued");
+    assert.equal(source.flags.spycraft2.coverRequest.input.defense, 12);
+    assert.equal(source.flags.spycraft2.coverRequest.input.cover, 2);
+    assert.equal(source.flags.spycraft2.attackResolution, undefined);
+    game.user = { id: "gc", isGM: true };
+    foundry.applications.api.DialogV2.input = async () => ({ name: "Concrete wall", characterType: "object" });
+    const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+    const control = rollPipeline
+      .chatControls({
+        check: source.flags.spycraft2,
+        actor: shooter,
+        message: source,
+        user: game.user,
+        checkKind: "attack"
+      })
+      .find(button => button.key === "resolveQueuedCover");
+    assert.equal(control.gcStep, true);
+    await control.run();
+    assert.equal(source.flags.spycraft2.coverContactConfirmed, source.flags.spycraft2.coverAwaiting.id);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "complete");
+    assert.equal(source.flags.spycraft2.gcDeclinedSteps.attackResolutionControl, undefined);
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    foundry.applications.api.DialogV2.input = before.input;
+  }
+});
+
 test("the connected cover review freezes original burst damage, keeps direct shots and caps penetrating delivery", async () => {
   reset();
   const { prepareCoverAttack, reviewCoverSaves } = await import("../module/apps/cover-interception.mjs");
@@ -813,6 +1161,18 @@ test("the connected cover review freezes original burst damage, keeps direct sho
     damage.push(message);
   }
   shooter.flags.spycraft2 = { attackDamageHits: { [source.id]: ledger } };
+  const originalInput = foundry.applications.api.DialogV2.input;
+  foundry.applications.api.DialogV2.input = async options => {
+    assert.match(options.content, /Roll cover save/);
+    assert.match(options.content, /name="coverBonus3"/);
+    assert.match(options.content, /name="coverDC3"/);
+    return null;
+  };
+  try {
+    assert.equal(await reviewCoverSaves(source, shooter), null);
+  } finally {
+    foundry.applications.api.DialogV2.input = originalInput;
+  }
   await assert.rejects(
     () =>
       reviewCoverSaves(source, shooter, {
@@ -1106,6 +1466,68 @@ test("standard NPC hazard stress rolls its Damage save with campaign factors onc
   assert.equal(report.flags.spycraft2.npcDamageSave.campaignStressAdjusted, true);
   assert.equal(report.flags.spycraft2.npcDamageSave.damage, 12);
   assert.equal(actor.system.damageTrack.state, "unconscious");
+});
+
+test("a special NPC electrical report carries its type through the rolled save and applies nausea with the knockout", async () => {
+  reset();
+  const oldStatuses = CONFIG.statusEffects;
+  CONFIG.statusEffects = [...oldStatuses, { id: "nauseated", name: "Nauseated" }];
+  try {
+    const boss = character(
+      "Electrical-special-NPC",
+      {
+        npcType: "special",
+        abilities: { con: { value: 10 } },
+        vitality: { value: 20, max: 20 },
+        wounds: { value: 10, max: 10 },
+        subdualThreshold: 10,
+        stressThreshold: 10
+      },
+      { type: "npc" }
+    );
+    boss.createEmbeddedDocuments = async (_type, rows) => {
+      const effects = rows.map(row => ({
+        ...row,
+        id: row._id ?? foundry.utils.randomID(),
+        statuses: new Set(row.statuses),
+        toObject: () => structuredClone(row)
+      }));
+      boss.effects.push(...effects);
+      for (const effect of effects) for (const status of effect.statuses) boss.statuses.add(status);
+      return effects;
+    };
+    const damage = card("electrical-special-damage", {
+      actorUuid: "Actor.Kevin",
+      checkKind: "damage",
+      effectiveTotal: 14
+    });
+    await applyDamage(damage, { targetUuid: boss.uuid, damage: 14, kind: "lethal", type: "electrical" });
+    const report = posted.find(note => note.flags?.spycraft2?.pendingSave);
+    const pending = report.flags.spycraft2.pendingSave;
+    assert.equal(pending.typedDamageType, "electrical");
+    assert.equal(pending.electricalDamage, 14);
+    boss.rollSave = async (key, options) =>
+      card("electrical-special-save", {
+        actorUuid: boss.uuid,
+        checkKind: "save",
+        checkId: key,
+        hazardSave: options.hazardSave,
+        effectiveTotal: 5,
+        rawTotal: 5,
+        resolved: true,
+        successConfirmed: false
+      });
+    const save = await rollReportedSave(card("electrical-special-report", report.flags.spycraft2));
+    await resolveHazardSave(boss, save);
+    assert.equal(save.flags.spycraft2.hazardSave.resolved, true);
+    assert.equal(boss.statuses.has("unconscious"), true);
+    assert.equal(boss.statuses.has("nauseated"), true);
+    assert.equal(boss.effects.length, 2);
+    await resolveHazardSave(boss, save);
+    assert.equal(boss.effects.length, 2);
+  } finally {
+    CONFIG.statusEffects = oldStatuses;
+  }
 });
 
 test("standard NPC cold, heat and electrical hits use subdual Damage saves and their own armor piercing", async () => {
@@ -2624,7 +3046,7 @@ test("opening crowd overflow and unearned benefits refuse before any grapple con
   assert.equal(foe.statuses.size, 0);
   const result = await settleGrapple(grappler, { ...input, otherGrapplers: 1 });
   assert.equal(result.winner, "actor");
-  assert.match(posted.at(-1).content, /2 grappler\(s\).*limit of 2/);
+  assert.match(posted.at(-1).content, /2 grapplers.*limit of 2/);
 });
 
 test("Throw's benefit report adds at least one extra damage even when Strength is negative", async () => {
@@ -2736,12 +3158,12 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   game.messages.pop();
   delete attack.flags.spycraft2.weaponUuid;
   const apply = controls(damage).filter(c => c.id === "applyDamageControl");
-  assert.equal(apply[0].label, "Apply 7 to Guard (not on the scene)");
+  assert.equal(apply[0].label, "Apply to Guard (not on the scene) (7 before defenses)");
   assert.equal(apply[0].emphasis, "primary");
   await apply[0].run();
   assert.equal(guard.system.vitality.value, 13);
   assert.equal(
-    controls(damage).some(c => c.label.startsWith("Apply 7 to Guard")),
+    controls(damage).some(c => c.label.startsWith("Apply to Guard")),
     false,
     "not offered twice for one target"
   );
@@ -2750,18 +3172,19 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   const second = character("Guard2", { vitality: { value: 20, max: 20 }, wounds: { value: 12, max: 12 }, dr: {} });
   game.user.targets = [{ actor: guard }, { actor: second }];
   assert.equal(
-    controls(damage).find(c => c.label === "Apply 7 to 2 targets"),
+    controls(damage).find(c => c.label === "Apply to 2 targets (7 before defenses)"),
     undefined,
     "the resolved target stays"
   );
   const loose = card("q3", { actorUuid: attacker.uuid, checkKind: "damage", effectiveTotal: 7 });
-  const each = controls(loose).find(c => c.label === "Apply 7 to 2 targets");
+  const each = controls(loose).find(c => c.label === "Apply to 2 targets (7 before defenses)");
   assert.match(each.hint, /Guard \(not on the scene\), Guard2/, "the recipients are named");
   // Targets changed after the card was drawn do not join the batch.
   game.user.targets = [];
   await each.run();
   assert.deepEqual([guard.system.vitality.value, second.system.vitality.value], [6, 13]);
-  assert.match(posted.at(-1).content, /Damage applied to 2 targets: Guard/);
+  assert.match(posted.at(-1).content, /Applied to Guard .*Vitality –7, now 6/);
+  assert.match(posted.at(-1).content, /Applied to Guard2 .*Vitality –7, now 13/);
   await applyDamageToEach(loose, [guard, second]);
   assert.deepEqual(
     [guard.system.vitality.value, second.system.vitality.value],
@@ -2773,8 +3196,58 @@ test("a recorded target gives one-click Resolve and Apply buttons, and several t
   const crate = document({ uuid: "Actor.Crate", name: "Crate", type: "loot", isOwner: true, system: {}, flags: {} });
   registry.set(crate.uuid, crate);
   const done = await applyDamageToEach(loose, [second, crate]);
-  assert.deepEqual(done, []);
-  assert.match(posted.at(-1).content, /Not applied to:.*Crate/);
+  assert.deepEqual(done, [targetLabel(second)]);
+  assert.match(posted.at(-1).content, /Already applied to Guard2/);
+  assert.match(posted.at(-1).content, /Not applied to Crate/);
+});
+
+test("the real GC batch relay retains successful targets around an interrupted target", async t => {
+  reset();
+  const { handleRelay } = await import("../module/apps/gc-relay.mjs");
+  const before = { user: game.user, users: game.users, messages: game.messages };
+  t.after(() => Object.assign(game, before));
+  const player = { id: "batch-player", name: "Player", isGM: false };
+  game.user = { id: "gc", isGM: true, targets: [] };
+  game.users = Object.assign([player], { activeGM: game.user, get: id => (id === player.id ? player : null) });
+  const attacker = character("BatchAttacker", {});
+  const targets = ["BatchFirst", "BatchInterrupted", "BatchLast"].map(name =>
+    character(name, {
+      vitality: { value: 20, max: 20 },
+      wounds: { value: 12, max: 12 },
+      dr: {}
+    })
+  );
+  const update = targets[1].update;
+  targets[1].update = async function (patch) {
+    if (Object.hasOwn(patch, "system.vitality.value")) throw Error("Resource write failed");
+    return update.call(this, patch);
+  };
+  const damage = card("batch-relay", { actorUuid: attacker.uuid, checkKind: "damage", effectiveTotal: 5 });
+  damage.author = player;
+  game.messages = Object.assign([damage], { get: id => registry.get(`ChatMessage.${id}`) });
+  const response = await handleRelay(
+    {
+      action: "applyDamageMany",
+      userId: player.id,
+      data: {
+        messageId: damage.id,
+        inputs: targets.map(target => ({ targetUuid: target.uuid, damage: 5, kind: "lethal" }))
+      }
+    },
+    { user: player }
+  );
+  assert.equal(response.error, undefined);
+  assert.deepEqual(
+    targets.map(target => target.system.vitality.value),
+    [15, 20, 15]
+  );
+  assert.deepEqual(
+    response.value.outcomes.map(row => row.status),
+    ["applied", "review", "applied"]
+  );
+  assert.equal(response.value.done.length, 2);
+  assert.equal(response.value.missed.length, 1);
+  assert.match(response.value.outcomes[1].label, /BatchInterrupted/);
 });
 
 test("wound loss from applied damage records its end-of-round Initiative change", async () => {
@@ -2893,6 +3366,8 @@ test("the player whose agent is attacked gets Defense buttons on the attack card
     distanceFeet: 40
   });
   assert.equal(incomingFacts({ attackContext: { distanceFeet: null } }).distanceFeet, null);
+  assert.equal(incomingFacts({ attackContext: { targetDefense: { flatFooted: false } } }).flatFootedAtAttack, false);
+  assert.equal(incomingFacts({ attackContext: { targetDefense: { flatFooted: true } } }).flatFooted, true);
   // Once the attack is settled, the target's row stays, disabled, and says how it went.
   attack.flags.spycraft2.attackResolution = { hit: true, defense: 12, margin: 7, targetName: "Latch" };
   assert.deepEqual(ids(attack), ["targetResolved"]);
@@ -2917,7 +3392,7 @@ test("the player whose agent is attacked gets Defense buttons on the attack card
   });
   const [apply] = targetResponseControls({ message: damage, check: damage.flags.spycraft2, user: player });
   assert.equal(apply.id, "targetTakeDamage");
-  assert.match(apply.label, /^Apply 6 to Latch/);
+  assert.match(apply.label, /^Apply to Latch.*6 before defenses/);
   await apply.run();
   assert.equal(mine.system.vitality.value, 14);
   assert.deepEqual(ids(damage), [], "not offered twice");
@@ -2926,6 +3401,37 @@ test("the player whose agent is attacked gets Defense buttons on the attack card
     ouch: { targetUuid: mine.uuid, name: "Latch", damage: 6, kind: "lethal", ouch: true, net: 6 }
   };
   assert.deepEqual(ids(damage), ["ouchInjury"]);
+});
+
+test("a Defense report without a GC is spoken publicly by the defender", async () => {
+  reset();
+  const { reportIncomingDefense } = await import("../module/apps/target-response.mjs");
+  const before = { user: game.user, users: game.users };
+  game.user = { id: "player", isGM: false };
+  game.users = [];
+  try {
+    const defender = character("Defender", {});
+    const plan = await reportIncomingDefense(card("offline-defense", {}), defender, { total: 17 });
+    assert.match(plan.cardStatus, /Not sent/);
+    assert.equal(posted.at(-1).speaker.alias, "Defender");
+    assert.equal(posted.at(-1).flags.spycraft2.actorUuid, defender.uuid);
+    assert.match(posted.at(-1).content, /Defense 17/);
+  } finally {
+    Object.assign(game, before);
+  }
+});
+
+test("Resolve uses attack-time flat-footed state even when the defender has since acted", async () => {
+  reset();
+  const target = character("LaterDefender", {
+    defense: { total: 15, dexterity: 3, dodgeBonuses: 2 },
+    abilities: { dex: { mod: 3 } },
+    conditionContext: { flatFooted: false }
+  });
+  assert.equal(defenseOf(target, "", { flatFootedAtAttack: true }), 10);
+  target.system.conditionContext.flatFooted = true;
+  target.system.defense = { total: 10, dexterity: 0, dodgeBonuses: 2, dodgeLost: 2 };
+  assert.equal(defenseOf(target, "", { flatFootedAtAttack: false }), 15);
 });
 
 test("rest, a dying roll, Stabilize, a hazard save's result and a grapple each leave an Undo note (U1)", async () => {
@@ -3177,6 +3683,98 @@ test("the grapple's Undo note does not take in changes made while the benefit di
   assert.ok(!note || !JSON.stringify(note.entries).includes('"vitality"'), "the vitality loss is not on the note");
 });
 
+test("attack targets list living down opponents after standing opponents, retaining deliberate selections", async () => {
+  const { targetChoices } = await import("../module/apps/damage-application.mjs");
+  const { attackCharacterTargetChoices, observedAttackTargetChoices } =
+    await import("../module/apps/character-target.mjs");
+  const up = character("Standing", {}),
+    down = character("Down", {}),
+    defeated = character("Defeated", {});
+  down.statuses.add("unconscious");
+  const previous = { actors: game.actors, combat: game.combat, combats: game.combats, targets: game.user.targets };
+  game.actors = [up, down, defeated];
+  game.combat = { started: true, turns: [{ actor: up }, { actor: down }, { actor: defeated, isDefeated: true }] };
+  game.combats = [game.combat];
+  game.user.targets = [];
+  const uuids = rows => rows.map(a => a.uuid);
+  try {
+    assert.deepEqual(uuids(targetChoices().actors), [up.uuid]);
+    assert.deepEqual(uuids(attackCharacterTargetChoices()), [up.uuid, down.uuid]);
+    assert.deepEqual(uuids(observedAttackTargetChoices()), [up.uuid, down.uuid]);
+    assert.match(observedAttackTargetChoices().at(-1).name, /Down.*\(down\)/);
+    game.user.targets = [{ actor: down }];
+    assert.ok(uuids(targetChoices().actors).includes(down.uuid));
+    assert.ok(uuids(attackCharacterTargetChoices()).includes(down.uuid));
+    assert.ok(uuids(observedAttackTargetChoices()).includes(down.uuid));
+    game.user.targets = [];
+    assert.ok(
+      uuids(targetChoices({ include: [down.uuid] }).actors).includes(down.uuid),
+      "a recorded hit is preserved for deliberate review"
+    );
+  } finally {
+    game.user.targets = previous.targets;
+    delete previous.targets;
+    Object.assign(game, previous);
+  }
+});
+
+test("a hidden named target retains a one-press GC request and its damage report uses a private label", async () => {
+  reset();
+  const target = character("Secret adversary", {
+    vitality: { value: 20, max: 20 },
+    wounds: { value: 12, max: 12 },
+    dr: {}
+  });
+  const attacker = character("Attacker", {});
+  target.isOwner = false;
+  target.visible = false;
+  const damage = card("hidden-damage", {
+    actorUuid: attacker.uuid,
+    checkKind: "damage",
+    effectiveTotal: 5,
+    sourceAttack: { uuid: "ChatMessage.hidden-attack", targetUuid: target.uuid }
+  });
+  const previous = { user: game.user, users: game.users };
+  const queries = [];
+  game.user = { id: "player", isGM: false, targets: [] };
+  game.users = {
+    activeGM: {
+      query: async (_type, request) => {
+        queries.push(request);
+        return { value: true };
+      }
+    }
+  };
+  try {
+    const control = rollPipeline
+      .chatControls({
+        message: damage,
+        check: damage.flags.spycraft2,
+        actor: attacker,
+        user: game.user,
+        checkKind: "damage"
+      })
+      .find(c => c.id === "applyDamageControl" && c.emphasis === "primary");
+    assert.equal(control.label, "Ask GC: apply to the attack's target (5 before defenses)");
+    registry.delete(target.uuid);
+    await control.run();
+    assert.equal(queries.length, 1);
+    assert.equal(queries[0].data.input.targetUuid, target.uuid);
+    assert.equal(queries[0].data.input.hideTargetName, true);
+    game.user = previous.user;
+    registry.set(target.uuid, target);
+    target.isOwner = true;
+    await applyDamage(damage, queries[0].data.input);
+    assert.equal(target.system.vitality.value, 15);
+    const entry = appliedDamageEntries(damage.flags.spycraft2)[0];
+    assert.equal(entry.name, "the target");
+    assert.equal(JSON.stringify(entry.report).includes(target.name), false);
+  } finally {
+    Object.assign(game, previous);
+    registry.set(target.uuid, target);
+  }
+});
+
 test("an outcome on a whispered damage card keeps a card of its own", async () => {
   reset();
   const kevin = character("Kevin", { vitality: { value: 20, max: 20 }, wounds: { value: 12, max: 12 }, dr: {} });
@@ -3207,6 +3805,34 @@ test("a later attack on someone else does not hide an earlier miss on the chosen
   assert.equal(missConcern(damage, "Actor.c", log), null);
 });
 
+test("miss inference compares recorded roll combats and ignores whichever fight the client views now", async () => {
+  const { missConcern } = await import("../module/apps/damage-application.mjs");
+  const damage = {
+    id: "d",
+    flags: { spycraft2: { actorUuid: "Actor.me", checkKind: "damage", rollCombat: { id: "own" } } }
+  };
+  const attack = (id, fight, hit) => ({
+    id,
+    flags: {
+      spycraft2: {
+        actorUuid: "Actor.me",
+        checkKind: "attack",
+        rollCombat: { id: fight },
+        attackResolution: { targetUuid: "Actor.target", hit }
+      }
+    }
+  });
+  const log = [attack("same-hit", "own", true), damage, attack("other-miss", "elsewhere", false)];
+  assert.equal(missConcern(damage, "Actor.target", log), null);
+  log.push(attack("same-miss", "own", false));
+  assert.match(missConcern(damage, "Actor.target", log), /missed/);
+  damage.flags.spycraft2.rollCombat = null;
+  assert.equal(missConcern(damage, "Actor.target", log), null, "a roll outside combat does not inherit a fight's miss");
+  delete damage.flags.spycraft2.rollCombat;
+  damage.flags.spycraft2.combatId = "own";
+  assert.match(missConcern(damage, "Actor.target", log), /missed/, "legacy combat IDs remain usable");
+});
+
 test("a miss with another weapon says nothing about a damage card rolled with this one", async () => {
   const { missConcern } = await import("../module/apps/damage-application.mjs");
   const attack = (id, weaponUuid, hit) => ({
@@ -3227,4 +3853,226 @@ test("a miss with another weapon says nothing about a damage card rolled with th
   };
   assert.equal(missConcern(damage, "Actor.a", [damage, attack("a1", "Item.rifle", false)]), null);
   assert.match(missConcern(damage, "Actor.a", [damage, attack("a2", "Item.pistol", false)]), /missed/);
+});
+
+test("a target dying clears attack, damage and End-turn steps while retaining paid critical history", async () => {
+  const { closedDamageTarget, waitingHitDamage } = await import("../module/apps/damage-application.mjs");
+  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const { pendingAttackOf, pendingDamageTarget, nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const source = character("DeadTargetSource", { actionDice: { value: 2 } }, { id: "dead-source" });
+  const target = character("DeadTargetVictim", { vitality: { value: 5 }, wounds: { value: 4 } });
+  const weapon = { uuid: "Item.dead-weapon", type: "weapon", system: {} };
+  registry.set(weapon.uuid, weapon);
+  const row = {
+    id: "dead-row",
+    uuid: "Combat.dead.Combatant.row",
+    actor: source,
+    tokenId: "dead-token",
+    isOwner: true,
+    flags: { spycraft2: { actions: { round: 1, used: 2 } } }
+  };
+  const combat = {
+    id: "dead-fight",
+    uuid: "Combat.dead",
+    started: true,
+    round: 1,
+    turn: 0,
+    combatant: row,
+    combatants: [row]
+  };
+  row.parent = combat;
+  const attack = card("dead-attack", {
+    actorUuid: source.uuid,
+    weaponUuid: weapon.uuid,
+    checkKind: "attack",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    successConfirmed: true,
+    countContext: { combatUuid: combat.uuid },
+    attackContext: { targetActorUuid: target.uuid },
+    attackResolution: { targetUuid: target.uuid, targetName: target.name, hit: true, hits: 1 },
+    criticalActivation: { kind: "success", cost: 2 }
+  });
+  attack.speaker = { token: row.tokenId };
+  const damage = card("dead-damage", {
+    actorUuid: source.uuid,
+    checkKind: "damage",
+    rawTotal: 6,
+    effectiveTotal: 6,
+    sourceAttack: { uuid: attack.uuid, targetUuid: target.uuid }
+  });
+  damage.speaker = { token: row.tokenId };
+  const previous = { messages: game.messages, combats: game.combats, combat: game.combat };
+  try {
+    Object.assign(game, { messages: [attack], combats: [combat], combat });
+    assert.ok(waitingHitDamage(source, weapon));
+    assert.equal(pendingAttackOf(row), "damage");
+    game.messages.push(damage);
+    assert.equal(pendingDamageTarget(row), target.name);
+    target.statuses.add("dead");
+    assert.equal(waitingHitDamage(source, weapon), null);
+    assert.equal(pendingAttackOf(row), false);
+    assert.equal(pendingDamageTarget(row), "");
+    assert.equal(primaryCardStep(damage), null);
+    assert.equal(closedDamageTarget(damage.flags.spycraft2).paidCritical, true);
+    const before = warnings.length;
+    assert.equal(nextTurnAllowed(combat), true);
+    assert.equal(warnings.length, before);
+    assert.equal(
+      await applyDamage(damage, {
+        targetUuid: target.uuid,
+        damage: 6,
+        armorPiercing: 0,
+        critical: false,
+        criticalDice: 0
+      }),
+      false
+    );
+    assert.equal(target.system.vitality.value, 5);
+    assert.equal(attack.flags.spycraft2.criticalActivation.cost, 2);
+    assert.equal(source.system.actionDice.value, 2);
+    target.statuses.delete("dead");
+    target.statuses.add("unconscious");
+    assert.equal(closedDamageTarget(damage.flags.spycraft2), null);
+  } finally {
+    Object.assign(game, previous);
+  }
+});
+
+test("a stale GC Resolve refuses changed cover or outcome before writing target roles", async () => {
+  const dialog = foundry.applications.api.DialogV2,
+    original = dialog.input;
+  const before = { targets: game.user.targets, actors: game.actors, combats: game.combats };
+  try {
+    for (const change of ["coverRequest", "attackResolution", "incomingDefense"]) {
+      reset();
+      const attacker = character(
+        "StaleAttacker",
+        {},
+        {
+          confirmCheckOutcome: async () => {
+            throw Error("must not settle");
+          }
+        }
+      );
+      const target = character("StaleTarget", {
+        defense: { total: 12 },
+        npcType: "special",
+        qualities: [{ id: "villain", grade: 2 }]
+      });
+      const attack = card("stale-" + change, {
+        actorUuid: attacker.uuid,
+        checkKind: "attack",
+        rawTotal: 15,
+        effectiveTotal: 15,
+        threat: 20,
+        attackContext: { ranged: true }
+      });
+      game.user.targets = [];
+      game.actors = [attacker, target];
+      game.combats = [];
+      const updates = [],
+        update = attack.update.bind(attack);
+      attack.update = async patch => {
+        updates.push(patch);
+        return update(patch);
+      };
+      dialog.input = async () => {
+        attack.flags.spycraft2[change] =
+          change === "coverRequest"
+            ? { id: "new-cover", state: "waiting", expiresAt: Date.now() + 60000 }
+            : change === "attackResolution"
+              ? { hit: false, targetUuid: target.uuid }
+              : { total: 17 };
+        return { targetUuid: target.uuid, defense: "12", cover: "0" };
+      };
+      assert.equal(await resolveAttack(attack, { ask: true }), false, change);
+      assert.deepEqual(updates, [], "stale Resolve performs no writes");
+      assert.equal(attack.flags.spycraft2.threat, 20);
+      assert.equal(attack.flags.spycraft2.attackContext.targetRole, undefined);
+    }
+  } finally {
+    dialog.input = original;
+    game.user.targets = before.targets;
+    game.actors = before.actors;
+    game.combats = before.combats;
+  }
+});
+
+test("standard NPC electrical saves roll independent dice and preserve both damage additions", async () => {
+  reset();
+  const { damageSaveState } = await import("../module/apps/gc/npc-damage-save.mjs");
+  const actor = character(
+    "Electrical-independent",
+    { npcType: "standard", damageSave: 30, vitality: { value: 0, max: 0 }, dr: {} },
+    { type: "npc" }
+  );
+  actor.system.damageTrack = { ...damageSaveState(actor).track, accumulated: 5 };
+  const original = Roll.prototype.evaluate,
+    faces = [12, 18],
+    rolled = [];
+  Roll.prototype.evaluate = async function () {
+    if (!this.formula.startsWith("1d20")) return original.call(this);
+    const face = faces.shift();
+    assert.ok(face, "exactly two independent saves");
+    this.dice = [{ total: face }];
+    this.total = face + 30;
+    rolled.push(this);
+    return this;
+  };
+  try {
+    const damage = card("electrical-independent", {
+      actorUuid: "Actor.Kevin",
+      checkKind: "damage",
+      effectiveTotal: 14
+    });
+    await applyDamage(damage, { targetUuid: actor.uuid, damage: 14, kind: "lethal", type: "electrical" });
+    const reports = posted.filter(message => message.flags?.spycraft2?.npcDamageSave);
+    assert.equal(reports.length, 2);
+    assert.notEqual(rolled[0], rolled[1]);
+    assert.deepEqual(
+      rolled.map(roll => roll.dice[0].total),
+      [12, 18]
+    );
+    assert.equal(actor.system.damageTrack.accumulated, 22, "5 existing + 14 subdual + 3 stress");
+    assert.equal(actor.system.damageTrack.state, "active");
+  } finally {
+    Roll.prototype.evaluate = original;
+  }
+});
+
+test("a cover-review save uses its declared bonus and DC, posts the original shot identity, and refuses stale damage", async () => {
+  reset();
+  const { rollCoverSaveInReview } = await import("../module/apps/cover-interception.mjs");
+  const pending = { id: "inline-cover-review", basis: { directHits: 0 }, criticalName: "Stone wall" };
+  const source = card("inline-cover-source", { coverAwaiting: pending });
+  const damage = card("inline-cover-damage", { effectiveTotal: 12, coverDamageFrozen: pending.id });
+  const row = { index: 1, damageUuid: damage.uuid, originalDamage: 12 };
+  const NativeRoll = globalThis.Roll;
+  globalThis.Roll = class {
+    constructor(formula, data) {
+      this.formula = formula;
+      this.total = 7 + data.bonus;
+    }
+    async evaluate() {
+      return this;
+    }
+    async toMessage(data) {
+      return ChatMessage.create({ ...data, rolls: [this] });
+    }
+  };
+  try {
+    const before = structuredClone(damage.flags);
+    const summary = await rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 });
+    assert.match(summary, /Cover save 10 vs DC 16: failed/);
+    assert.equal(posted.at(-1).speaker.alias, "Stone wall");
+    assert.equal(posted.at(-1).flags.spycraft2.coverSaveFor.damageUuid, damage.uuid);
+    assert.deepEqual(damage.flags, before, "rolling the save does not apply damage or replace original dice");
+    await assert.rejects(rollCoverSaveInReview(source, pending, row, { bonus: NaN, dc: 16 }), /whole/);
+    damage.flags.spycraft2.effectiveTotal++;
+    await assert.rejects(rollCoverSaveInReview(source, pending, row, { bonus: 3, dc: 16 }), /changed/);
+    assert.equal(posted.length, 1);
+  } finally {
+    globalThis.Roll = NativeRoll;
+  }
 });

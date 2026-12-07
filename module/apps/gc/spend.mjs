@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Spending GC action dice (pp.397–399, 424, 452): pay from the session pool, roll the right die and apply what can be applied. */
 import { snapshot, undoEntry, postUndo, withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
@@ -21,11 +22,14 @@ import {
 import { spendProfile, npcIsSpecial, damageSaveState, resetDamageTrack } from "./npc-play.mjs";
 import { antagonistRowFor, markAntagonistPromoted } from "./mission.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, formValues, raw } from "../dialog-kit.mjs";
 import { boostNpcDefense } from "./npc-defense.mjs";
 import { spendPostHitDefenseForNPC } from "./post-hit-defense.mjs";
 import { declareSkillDC } from "./declared-skill-dc.mjs";
+import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
+import { queueResources } from "../../services/transactions.mjs";
+import { shakenRules } from "../../rules/shaken.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = {}) =>
   formDialog({ title, ok, validate, dialog, fields: [raw(content)] });
@@ -74,7 +78,8 @@ export function npcChoices(preferActor = null) {
   for (const token of canvas?.tokens?.controlled ?? [])
     add(token.actor, loc`${token.name ?? token.actor?.name} · selected`);
   const inFight = rows.size > 0;
-  for (const actor of game.actors ?? []) add(actor, inFight ? loc`${actor.name} (not in this fight)` : actor.name);
+  for (const actor of game.actors ?? [])
+    add(actor, inFight ? loc`${characterName(actor)} (not in this fight)` : actor.name);
   return [...rows.values()];
 }
 
@@ -104,24 +109,38 @@ function spendQuote(values, { dramatic, status }) {
       fromDeath: !values.fromCapture,
       inCombat: !!game.combat?.started
     });
+    if (values.id === "terminalSituation" && values.payerId) {
+      const payer = globalThis.fromUuidSync?.(values.payerId);
+      if (payer?.type !== "agent" || !payer.isOwner) return { refusal: loc`Choose the agent spending the die.` };
+      const payment = actionDieBenefitQuote(payer, {
+        baseCost: 1,
+        purpose: "Terminal Situation",
+        benefit: "terminalSituation"
+      });
+      return { plan, payer, payment };
+    }
+    if (!status.current) return { refusal: loc`Initialize the GC action dice for this session first.` };
     if (plan.cost > status.value)
-      return { refusal: loc`That costs ${plan.cost} action dice; the GC has ${status.value}.` };
+      return {
+        refusal: loc`That costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)}; the GC has ${status.value}.`
+      };
     return { plan };
   } catch (error) {
     return { refusal: error.message };
   }
 }
 
-/** Why a spend dialog's entry would be refused, or "" when it can go ahead. Read before the dialog closes. */
-const spendRefusal = (values, context) => spendQuote(values, context).refusal ?? "";
-
 /**
  * The line a spend dialog shows before its button is pressed: the cost, the pool before and after, the die rolled
  * and what the rules attach to the spend. Empty while the entry is incomplete, since the refusal says why.
  */
 export function spendCostLine(values, context) {
-  const { plan } = spendQuote(values, context);
+  const { plan, payer, payment } = spendQuote(values, context);
   if (!plan) return "";
+  if (payer) {
+    const before = payer.actionDiceFundingSystem.actionDice.value;
+    return loc`${characterName(payer)} pays ${payment.cost} ${countNoun(payment.cost, loc`action die`, loc`action dice`)}: ${before} → ${before - payment.cost}. No die is rolled.`;
+  }
   const left = context.status.value - plan.cost;
   const cost =
     plan.cost === 0
@@ -138,8 +157,8 @@ export function spendCostLine(values, context) {
  */
 export async function spendGCDice(input = {}) {
   requireGC();
+  if (input.id === "terminalSituation" && input.payerId) return spendTerminalPlayerDie(input);
   const status = gcDiceStatus();
-  if (!status.current) return refuse(loc`Initialize the GC action dice for this session first.`);
   const dramatic = isDramaticScene(),
     scene = getSceneState();
   if (!input.id) {
@@ -152,11 +171,15 @@ export async function spendGCDice(input = {}) {
       .filter(quality => quality.gcDice)
       .map(quality => [quality.id, `${quality.name} (${quality.gcDice})`]);
     const eventRows = GC_DATA.tables.events.map(event => [event.id, event.name]);
+    let shownTerminalCost = null,
+      updateCostLine;
     const picked = await ask(
-      loc`GC action dice — ${status.value} left${dramatic ? loc` · dramatic scene` : ""}`,
+      loc`Spend action dice`,
       `
-      <p>${loc`The GC's action dice raise NPC rolls, Defense and DCs, pay for NPC criticals and agents' errors, and buy events. Pick one use; its cost shows below before anything is spent.`}</p>
+      <p>${loc`Choose a use and review its cost before spending. The GC has ${status.value} action dice left.`}${dramatic ? ` ${loc`Dramatic scene.`}` : ""}</p>
       <label>${loc`Use`} <select name="id">${options(uses)}</select></label>
+      <label data-when="id=terminalSituation">${loc`Funding`} <select name="payerId">${options([["", loc`GC action dice`], ...[...game.actors].filter(actor => actor.type === "agent").map(actor => [actor.uuid, characterName(actor)])])}</select></label>
+      <p class="hint" data-when="id=terminalSituation">${loc`Outside combat only: the GC confirms no escape and line of sight. Set unconsciousness or −9 wounds as appropriate (p.350).`}</p>
       <label data-when="id=boostRoll|boostDefense|boostDefenseAfterHit|boostInitiative|activateThreat|healNpc|promote|saveNpc|knowsNothing">${loc`NPC`} <select name="actorId">${options([["", "—"], ...actors.map(([uuid, label]) => [uuid, label])], actors[0]?.[0] ?? "")}</select></label>
       <label data-when="id=activateThreat|activateError">${loc`Threat or error scored with`} <select name="checkKind">${options(
         [
@@ -184,7 +207,15 @@ export async function spendGCDice(input = {}) {
       <p class="hint" data-spend-cost role="status"></p>`,
       loc`Spend dice`,
       // A spend that would be refused keeps the dialog open with the reason, so nothing typed is lost.
-      values => spendRefusal(values, { dramatic, status }),
+      values => {
+        const result = spendQuote(values, { dramatic, status });
+        if (result.refusal) return result.refusal;
+        if (result.payer && result.payment.cost !== shownTerminalCost) {
+          updateCostLine?.();
+          return loc`The cost changed. Review the new cost and press Spend dice again.`;
+        }
+        return "";
+      },
       {
         // The cost is stated before the button is pressed, and follows each change to the entry.
         render: (event, app) => {
@@ -192,7 +223,13 @@ export async function spendGCDice(input = {}) {
             form = root?.querySelector?.("form"),
             line = root?.querySelector?.("[data-spend-cost]");
           if (!form || !line) return;
-          const show = () => (line.textContent = spendCostLine(formValues(form), { dramatic, status }));
+          const show = () => {
+            const values = formValues(form),
+              quote = spendQuote(values, { dramatic, status });
+            shownTerminalCost = quote.payer ? quote.payment.cost : null;
+            line.textContent = spendCostLine(values, { dramatic, status });
+          };
+          updateCostLine = show;
           form.addEventListener("input", show);
           form.addEventListener("change", show);
           show();
@@ -200,10 +237,16 @@ export async function spendGCDice(input = {}) {
       }
     );
     if (!picked) return null;
-    input = { ...picked, actor: picked.actorId ? await fromUuid(picked.actorId) : null };
+    input = {
+      ...picked,
+      expectedTerminalCost: shownTerminalCost,
+      actor: picked.actorId ? await fromUuid(picked.actorId) : null
+    };
   }
   const spend = GC_SPENDS.find(entry => entry.id === input.id);
   if (!spend) return refuse(loc`Choose a use for the action dice.`);
+  if (input.id === "terminalSituation" && input.payerId) return spendTerminalPlayerDie(input);
+  if (!status.current) return refuse(loc`Initialize the GC action dice for this session first.`);
   if (input.id === "boostDC") return declareSkillDC(input);
   const actor = spend.needsNpc ? input.actor : null;
   if (spend.needsNpc && actor?.type !== "npc") return refuse(loc`Choose the NPC this applies to.`);
@@ -239,7 +282,10 @@ export async function spendGCDice(input = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  if (plan.cost > status.value) return refuse(loc`That costs ${plan.cost} action dice; the GC has ${status.value}.`);
+  if (plan.cost > status.value)
+    return refuse(
+      loc`That costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)}; the GC has ${status.value}.`
+    );
 
   // What the spend changes on the NPC is pictured first; scene and mission changes have their own way back.
   // A spend made from a chat card changes that card's own result, which a note cannot take back: no note is left.
@@ -262,7 +308,7 @@ export async function spendGCDice(input = {}) {
     `<b>${esc(reason)}</b>`,
     plan.cost === 1
       ? loc`Cost: 1 GC action die (p.${plan.page}).`
-      : loc`Cost: ${plan.cost} GC action dice (p.${plan.page}).`
+      : loc`Cost: ${plan.cost} ${countNoun(plan.cost, loc`GC action die`, loc`GC action dice`)} (p.${plan.page}).`
   ];
   if (die)
     lines.push(
@@ -351,6 +397,60 @@ export async function spendGCDice(input = {}) {
   return { plan, die };
 }
 
+/** The GC declares the circumstances; the agent pays from ordinary dice, including any Shaken surcharge. */
+async function spendTerminalPlayerDie(input) {
+  const payer = await fromUuid(input.payerId);
+  if (payer?.type !== "agent" || !payer.isOwner) return refuse(loc`Choose the agent spending the die.`);
+  try {
+    const expectedCost =
+      input.expectedTerminalCost ??
+      actionDieBenefitQuote(payer, {
+        baseCost: 1,
+        purpose: "Terminal Situation",
+        benefit: "terminalSituation"
+      }).cost;
+    return await queueResources([payer], () =>
+      withUndo([payer], loc`Terminal Situation: ${characterName(payer)}`, async () => {
+        requireGC();
+        const plan = planSpend("terminalSituation", { inCombat: !!game.combat?.started });
+        const quote = actionDieBenefitQuote(payer, {
+          baseCost: 1,
+          purpose: "Terminal Situation",
+          benefit: "terminalSituation"
+        });
+        if (quote.cost !== expectedCost) throw Error(loc`The cost changed. Reopen the spend and review it again.`);
+        return payer.payActionDiceBenefitLocked(
+          1,
+          async payment => {
+            const shaken = shakenRules(payer.actionDiceFundingSystem);
+            if (shaken.needsReview || shaken.grade !== quote.grade)
+              throw Error(loc`The Shaken condition changed. Reopen the spend and review it again.`);
+            await ChatMessage.create({
+              speaker: { alias: loc`Game Control` },
+              content: `<b>${esc(loc`Terminal Situation: ${characterName(payer)}`)}</b><br>${esc(loc`Cost: ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)} from ${characterName(payer)}. No die rolled.`)}<br>${plan.notes.map(esc).join("<br>")}`,
+              flags: {
+                spycraft2: {
+                  actorUuid: payer.uuid,
+                  terminalSituation: {
+                    payerUuid: payer.uuid,
+                    cost: quote.cost,
+                    payment: payer.preRollPaymentReceipt(payment)
+                  }
+                }
+              },
+              ...(input.public ? {} : { whisper: gmWhisper(), blind: true })
+            });
+            return { plan, die: null, payerUuid: payer.uuid, cost: quote.cost };
+          },
+          { purpose: "Terminal Situation", benefit: "terminalSituation" }
+        );
+      })
+    );
+  } catch (error) {
+    return refuse(error.message);
+  }
+}
+
 /** Make the current scene dramatic without spending dice (scripted as a complication, p.435) or return it to standard. */
 export async function setDramaticScene(dramatic, { source = "scripted" } = {}) {
   requireGC();
@@ -417,7 +517,10 @@ export async function startDramaticScene(combat = game.combat, input = null) {
           label: loc`How it comes about`,
           options: [
             ["scripted", loc`Scripted in the mission (no cost)`],
-            ["spent", loc`Declared now for ${cost} GC action dice (${status.current ? status.value : 0} left)`]
+            [
+              "spent",
+              loc`Declared now for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)} (${status.current ? status.value : 0} left)`
+            ]
           ]
         },
         raw(
@@ -435,7 +538,7 @@ export async function startDramaticScene(combat = game.combat, input = null) {
       ],
       validate: values =>
         values.source === "spent" && !(status.current && status.value >= cost)
-          ? loc`The GC's pool has fewer than ${cost} action dice: begin a session, or choose the scripted scene.`
+          ? loc`The GC's pool has fewer than ${cost} ${countNoun(cost, loc`action die`, loc`action dice`)}: begin a session, or choose the scripted scene.`
           : ""
     });
     if (!input) return null;
@@ -447,7 +550,7 @@ export async function startDramaticScene(combat = game.combat, input = null) {
   const changed = combat ? await doubleOpponentInitiative(combat, { quiet: true, skip, silent: true }) : [];
   await ChatMessage.create({
     speaker: { alias: loc`Game Control` },
-    content: `<b>${esc(input.source === "spent" ? loc`Dramatic scene, declared for ${cost} GC action dice.` : loc`Dramatic scene, scripted (no dice spent).`)}</b><br>${esc(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}${
+    content: `<b>${esc(input.source === "spent" ? loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.` : loc`Dramatic scene, scripted (no dice spent).`)}</b><br>${esc(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}${
       changed.length ? `<br>${esc(loc`Doubled now:`)} ${changed.map(esc).join("; ")}` : ""
     }${
       skip.size

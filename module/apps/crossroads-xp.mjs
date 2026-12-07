@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import {
   crossroadsMissionKey,
   crossroadsMissionXPPolicy,
@@ -103,8 +104,8 @@ async function reviewCrossroads(actor, options, sessionMode) {
     await withUndo(
       [actor],
       sessionMode
-        ? loc`${actor.name}: review Crossroads dice eligibility for this session`
-        : loc`${actor.name}: review Crossroads XP eligibility for this mission`,
+        ? loc`${characterName(actor)}: review Crossroads dice eligibility for this session`
+        : loc`${characterName(actor)}: review Crossroads XP eligibility for this mission`,
       async () => {
         try {
           await actor.update(patch);
@@ -193,7 +194,7 @@ export async function completeCrossroads(actor, options = {}) {
         ),
         [`flags.spycraft2.crossroadsAwards.${id}`]: record
       };
-    await withUndo([actor], loc`${actor.name}: complete Crossroads and award ${plan.title}`, async () => {
+    await withUndo([actor], loc`${characterName(actor)}: complete Crossroads and award ${plan.title}`, async () => {
       try {
         await actor.update(patch);
       } catch (error) {

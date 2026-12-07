@@ -1,5 +1,6 @@
 import { editPortrait } from "../apps/portrait-picker.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
+import { weaponFocusOptions } from "../rules/feats.mjs";
 import { formatRange } from "../rules/outcome-labels.mjs";
 import { SaveFeedback } from "./save-feedback.mjs";
 import { KeepPlace } from "./keep-place.mjs";
@@ -36,6 +37,7 @@ import { batteryState, gadgetState, repairPlan } from "../rules/gear-play-rules.
 import { parseStandingCost } from "../rules/standing.mjs";
 import { qualityReference } from "../rules/vehicle-play-rules.mjs";
 import { loc } from "../i18n.mjs";
+import { canApprove, approvalHistory } from "../approvals.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -117,6 +119,25 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    if (!this.element.dataset.sc2EscapeClose) {
+      this.element.dataset.sc2EscapeClose = "true";
+      this.element.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.target.closest?.("dialog, [role='dialog']"))
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.close();
+      });
+    }
+    if (options.focusField) {
+      const field = this.element.querySelector(`[name="${CSS.escape(options.focusField)}"]`);
+      for (let parent = field?.parentElement; parent && parent !== this.element; parent = parent.parentElement)
+        if (parent.tagName === "DETAILS") parent.open = true;
+      this.bringToFront?.();
+      field?.scrollIntoView({ block: "center" });
+      field?.focus({ preventScroll: true });
+      field?.select?.();
+    }
     const zone = this.element.querySelector(".gadget-drop");
     if (!zone || !this.isEditable) return;
     zone.addEventListener("dragover", event => event.preventDefault());
@@ -170,6 +191,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
     Object.assign(context, {
       item,
       isGM: game.user?.isGM === true,
+      canApprove: canApprove(item),
+      approvalHistory: approvalHistory(item),
       // Prefix for element ids, so two open sheets never share one.
       appId: this.id,
       system: sys,
@@ -238,7 +261,7 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
 
     if (sys.ammunitionOnly) {
       context.calibers = { ...cfg.calibers, 0: loc`Ammunition stockpile (no Caliber pick)` };
-      context.pickOptions = { "": loc`— (upgrade/Common Item stockpile)` };
+      context.pickOptions = { "": "— " + loc`(upgrade/Common Item stockpile)` };
       if (sys.pick) context.pickOptions[sys.pick] = loc`${sys.pick} — review legacy ammunition pick`;
     }
     if (sys.fireMode && !Object.hasOwn(context.fireModeOptions, sys.fireMode))
@@ -335,11 +358,13 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
           V: loc`Vehicles`,
           W: loc`Weapons`
         },
-        "Weapon Focus": Object.fromEntries(
-          Object.entries(cfg.proficiencies)
-            .filter(([key]) => key !== "unarmed")
-            .map(([key, v]) => [key, v.label])
-        ),
+        "Weapon Focus": item.actor
+          ? weaponFocusOptions(item.actor.system, cfg)
+          : Object.fromEntries(
+              Object.entries(cfg.proficiencies)
+                .filter(([key]) => key !== "unarmed")
+                .map(([key, value]) => [key, value.label])
+            ),
         "Martial Arts": cfg.abilities,
         "Unlocked Potential": Object.fromEntries(Object.entries(cfg.skills).map(([key, v]) => [key, v.name]))
       };

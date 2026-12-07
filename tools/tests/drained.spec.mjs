@@ -1,8 +1,132 @@
 import { test, expect } from "@playwright/test";
 import { systemCss } from "../lib/system-css.mjs";
 import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { uiModuleUrl } from "../lib/ui-test-module.mjs";
+import { drainedEffectFields } from "../../module/apps/drained-effects.mjs";
+import { optionsMarkup } from "../../module/apps/dialog-kit.mjs";
+import { mentalLeapState } from "../../module/rules/mental-leap.mjs";
+import { combatToolVisibility } from "../../module/sheets/agent-ux.mjs";
 const css = systemCss(),
   environment = createEnvironment();
+
+test("Combat Expertise keeps its penalty explanation visible when its feat is suspended", async ({ page }) => {
+  const label =
+    "Combat Expertise: Defense bonus suspended while Drained. The original −3 attack/skill penalty remains.";
+  const system = {
+    combatExpertiseState: { active: true, suspended: true, penalty: 3, dodgeBonus: 0, suspensionLabel: label }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+});
+
+test("an ongoing rage remains endable after its feat is suspended, without offering another activation", async ({
+  page
+}) => {
+  const context = {
+    berserker: { ongoingOnly: true },
+    system: {
+      berserkerRageState: {
+        active: true,
+        record: { id: "original" },
+        remaining: 4,
+        bonusSuspended: true,
+        suspensionLabel: "The rage's attribute bonus is suspended while Drained."
+      }
+    }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/play/combat-defense.hbs", context);
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.locator('[data-action="endBerserkerRage"]')).toBeVisible();
+  await expect(page.locator('[data-action="enterBerserkerRage"]')).toHaveCount(0);
+  await expect(
+    page.getByText("The rage's attribute bonus is suspended while Drained.", { exact: false })
+  ).toBeVisible();
+});
+
+test("Intense Stance suspension stays visible after the initiating feat is lost", async ({ page }) => {
+  const label = "Intense Stance: bonus suspended while Drained. The declared holding round still applies.";
+  const system = { intenseStanceState: { holding: false, bonus: 0, suspended: true, suspensionLabel: label } };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="declareIntenseStance"]')).toHaveCount(0);
+});
+
+test("a suspended Mental Leap shows its remaining time and keeps the early-end action", async ({ page }) => {
+  const system = {
+    worldTime: 18,
+    mentalLeaps: [{ id: "original", ability: "int", bonus: 5, sourceLevel: 9, session: "s", startedAt: 0 }],
+    drainedBenefitPolicy: {
+      levels: 1,
+      timedBenefitSuspensions: [{ kind: "mentalLeap", id: "original", untilLosses: 1 }]
+    }
+  };
+  system.mentalLeapState = mentalLeapState(system);
+  const html = environment.render("systems/spycraft2/templates/actor/play/reference-abilities.hbs", {
+    system,
+    playLabels: {}
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  const line = page.getByText("Mental Leap: suspended while Drained; 42 seconds remain.", { exact: false });
+  await expect(line).toBeVisible();
+  await expect(page.locator('[data-action="endMentalLeap"]')).toHaveAttribute("data-record-id", "original");
+  expect(await page.locator('[data-action="endMentalLeap"]').locator("..").textContent()).not.toMatch(/\+5/);
+});
+
+for (const theme of ["light", "dark"])
+  test(`Drained effect choices identify the item and preserve corrections in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const actor = {
+      flags: {},
+      allApplicableEffects: () => [
+        { uuid: "Actor.test.ActiveEffect.first", name: "Heightened awareness", changes: [{}], toObject: () => ({}) },
+        {
+          uuid: "Actor.test.Item.kit.ActiveEffect.second",
+          name: "Enhanced protection",
+          parent: { documentName: "Item", name: "Field kit" },
+          changes: [{}],
+          toObject: () => ({})
+        }
+      ]
+    };
+    const content = optionsMarkup({ fields: drainedEffectFields(actor, 2) });
+    await page.setContent(
+      `<style>${css}.application{position:fixed;left:100px;top:40px;width:560px;display:flex;flex-direction:column}.window-content{padding:12px}.standard-form{display:flex;flex-direction:column}</style><dialog open class="application spycraft2 sc2-dialog theme-${theme}"><header class="window-header">Apply Drained</header><div class="window-content"><form class="standard-form"><div class="dialog-content">${content}</div><footer class="form-footer"><button type="button" data-action="ok">Apply Drained</button><button type="button" data-action="cancel">Cancel</button></footer></form></div></dialog>`
+    );
+    await page.evaluate(async url => {
+      const { holdUntilValid } = await import(url);
+      holdUntilValid(document.querySelector("dialog"), values =>
+        values.drainedEffect0 && values.drainedEffect1 ? null : "Choose a treatment for both effects."
+      );
+    }, uiModuleUrl("module/apps/hold-until-valid.mjs"));
+    const first = page.getByRole("combobox", { name: "Heightened awareness" }),
+      second = page.getByRole("combobox", { name: "Field kit: Enhanced protection" });
+    await first.selectOption("1");
+    await page.getByRole("button", { name: "Apply Drained", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("Choose a treatment for both effects.");
+    await expect(first).toHaveValue("1");
+    await second.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowDown");
+    await expect(second).toHaveValue("0");
+    await expect(page.getByRole("button", { name: "Apply Drained", exact: true })).toBeInViewport();
+    expect(await page.locator("dialog").evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+  });
 
 for (const theme of ["light", "dark"])
   test(`NPC condition tools and pinned health remain usable in a narrow ${theme} sheet`, async ({ page }) => {
@@ -169,3 +293,74 @@ for (const theme of ["light", "dark"])
       expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     });
   }
+
+test("Superior Cover explains its suspended DR after its feat is lost", async ({ page }) => {
+  const label = "Superior Cover: DR suspended while Drained. The original −2 attack/skill penalty remains.";
+  const system = {
+    superiorCover: { id: "original" },
+    superiorCoverState: { active: true, suspended: true, penalty: 2, dr: 0, dueRound: 6, suspensionLabel: label }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="reviewSuperiorCover"]')).toBeVisible();
+});
+
+test("suspended final attacks keep their penalty visible and hide the attack button", async ({ page }) => {
+  const label = "Final attacks suspended while Drained. The original −4 attack/skill penalty remains.";
+  const system = {
+    dartingStyle: { id: "original" },
+    dartingStyleState: {
+      active: true,
+      suspended: true,
+      penalty: 4,
+      extraAttacks: 2,
+      dueRound: 6,
+      suspensionLabel: label
+    }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system,
+    dartingFinalAttack: { remaining: 0 }
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="takeDartingFinalAttack"]')).toHaveCount(0);
+});
+
+test("two-weapon suspension keeps its explanation visible and hides the final attack", async ({ page }) => {
+  const label = "Two-weapon final attacks suspended while Drained. The original penalty and expiry still apply.";
+  const system = {
+    twoWeaponStyle: { id: "original" },
+    twoWeaponStyleState: {
+      active: true,
+      suspended: true,
+      penalty: 4,
+      skillPenalty: 4,
+      extraAttacks: 2,
+      dueRound: 6,
+      suspensionLabel: label
+    }
+  };
+  const html = environment.render("systems/spycraft2/templates/actor/agent-main.hbs", {
+    tab: { cssClass: "active" },
+    playLabels: {},
+    combatTools: combatToolVisibility(system),
+    system,
+    twoWeaponFinalAttack: { remaining: 0, used: 1, limit: 0 }
+  });
+  await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent" style="width:600px">${html}</div>`);
+  await page.locator("details").evaluateAll(elements => elements.forEach(e => (e.open = true)));
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="takeTwoWeaponFinalAttack"]')).toHaveCount(0);
+});

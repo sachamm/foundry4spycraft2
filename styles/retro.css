@@ -23,6 +23,8 @@
   border-bottom: 0;
 }
 .spycraft2.application .window-header button {
+  min-width: var(--sc2-control);
+  min-height: var(--sc2-control);
   color: var(--sc2-on-bar);
   background-color: transparent;
   border-color: transparent;
@@ -598,21 +600,27 @@
   margin: 8px 0 16px;
 }
 .spycraft2.sheet.agent .inventory-table {
-  min-width: 620px;
-}
-.spycraft2.sheet.agent .inventory-table[data-kind="gear"] {
-  min-width: 560px;
-}
-.spycraft2.sheet.agent .inventory-table[data-kind="vehicles"] {
-  min-width: 700px;
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
 }
 .spycraft2.sheet.agent .inventory-table :is(th, td) {
   padding: 7px 8px;
   vertical-align: top;
-}
-.spycraft2.sheet.agent .inventory-table td:first-child {
-  min-width: 160px;
   overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .inventory-table :is(th, td):first-child {
+  min-width: 0;
+  width: 25%;
+  overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .inventory-table td:first-child button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.spycraft2.sheet.agent .inventory-table :is(th, td):last-child {
+  width: 16%;
 }
 .spycraft2.sheet.agent .inventory-table abbr {
   text-decoration: none;

@@ -197,7 +197,7 @@ export function skillTimingPlan({
       (selected.multiplier === 0
         ? loc` Fixed duration: ${minimum} seconds after required time increases.`
         : crossCheck || timeEffects.length
-          ? loc` Time multipliers combine additively: ${multiplier}× listed time${minimum ? loc`, minimum ${minimum} seconds` : ""}.`
+          ? loc` Time multipliers combine additively: ${multiplier}× listed time${minimum ? ", " + loc`minimum ${minimum} seconds` : ""}.`
           : "") +
       (selected.rounding
         ? loc` Round ${selected.rounding} after combining time effects, respecting the minimum.`

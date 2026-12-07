@@ -544,7 +544,7 @@ test("an unresolved Grapple release or required Escape Hold move prevents changi
   }
 });
 
-test("a period change refreshes unlinked NPC tokens too, though only agent tokens are locked for it", async () => {
+test("a period change refreshes and locks unlinked NPC token counters", async () => {
   reset();
   const { periodResourceActors } = await import("../module/services/transactions.mjs");
   const minion = actor("minion", 0, 0, "npc");
@@ -554,5 +554,5 @@ test("a period change refreshes unlinked NPC tokens too, though only agent token
   for (const a of [...game.actors, minion]) a.reset = () => calls.push(a.id);
   refreshUsagePeriodActors();
   assert.ok(calls.includes("minion"));
-  assert.ok(!periodResourceActors().some(a => a.id === "minion"));
+  assert.ok(periodResourceActors().some(a => a.id === "minion"));
 });

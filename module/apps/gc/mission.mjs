@@ -1,3 +1,4 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Mission record dialogs (pp.423–440): Threat Level, Caliber, objectives, complications, antagonists, exposure and rewards. */
 import { honorExposureMultiplier } from "../../rules/campaign-rules.mjs";
 import { esc } from "../../html.mjs";
@@ -39,11 +40,11 @@ import {
   setCampaign,
   missionEpoch
 } from "./state.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { withUndo, postUndo } from "../undo.mjs";
 import { standingStatus, liquidationCheck } from "../../rules/standing.mjs";
 import { startUsagePeriod } from "../../services/periods.mjs";
-import { gcDiceStatus, initializeGCDice } from "../../services/gc-dice.mjs";
+import { gcDiceStatus, initializeGCDice, playerAttendanceHint } from "../../services/gc-dice.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
@@ -74,7 +75,7 @@ export async function editMission() {
   const team = agents
     .map(
       actor =>
-        `<label><input type="checkbox" name="team-${actor.id}" data-level="${Number(actor.system.level) || 0}" ${mission.team.includes(actor.id) || (!mission.team.length && actor.hasPlayerOwner) ? "checked" : ""} /> ${loc`${esc(actor.name)} (level ${actor.system.level ?? "?"})`}</label>`
+        `<label><input type="checkbox" name="team-${actor.id}" data-level="${Number(actor.system.level) || 0}" ${mission.team.includes(actor.id) || (!mission.team.length && actor.hasPlayerOwner) ? "checked" : ""} /> ${loc`${esc(characterName(actor))} (level ${actor.system.level ?? "?"})`}</label>`
     )
     .join("");
   // The Threat Level the record gives now, said in words: base from the team, the shift, and what applies (pp.422–423).
@@ -83,8 +84,8 @@ export async function editMission() {
     if (tl.override) return loc`Threat Level ${tl.value}: fixed by the mission.`;
     const shifted = tl.base + tl.adjust;
     return (
-      loc`Threat Level ${tl.value}: ${levels.length} agent(s), career levels ${levels.reduce((a, b) => a + b, 0)} ÷ 5 rounded up = ${tl.base}` +
-      (tl.adjust ? loc`, ${signed(tl.adjust)} adjustment` : "") +
+      loc`Threat Level ${tl.value}: ${levels.length} ${countNoun(levels.length, loc`agent`, loc`agents`)}, career levels ${levels.reduce((a, b) => a + b, 0)} ÷ 5 rounded up = ${tl.base}` +
+      (tl.adjust ? ", " + loc`${signed(tl.adjust)} adjustment` : "") +
       (shifted !== tl.value ? loc` (kept within 1 to 20)` : "") +
       "."
     );
@@ -166,7 +167,7 @@ export async function editMission() {
         window: { title: loc`Apply the new Threat Level?` },
         rejectClose: false,
         content: `<p>${esc(loc`The mission is running at Threat Level ${saved.threatLevel}. The record now works out to ${next.value}.`)}</p><p>${esc(
-          loc`Apply it now: the starting dice and the standing reward follow it${following.length ? loc`, and ${following.length} NPC(s) that follow the mission's Threat Level change their numbers` : ""}.`
+          loc`Apply it now: the starting dice and the standing reward follow it${following.length ? ", " + loc`and ${following.length} ${countNoun(following.length, loc`NPC`, loc`NPCs`)} that follow the mission's Threat Level change their numbers` : ""}.`
         )}</p>`,
         yes: { label: loc`Apply Threat Level ${next.value}` },
         no: { label: loc`Keep ${saved.threatLevel}` }
@@ -176,7 +177,7 @@ export async function editMission() {
           result = await fixThreatLevel();
         if (gcDiceStatus().current) await applySessionDiceAdjustments({ quiet: true });
         ui.notifications.info(
-          loc`Threat Level ${before} → ${result.value}.${following.length ? ` ${loc`NPCs following it: ${following.map(actor => actor.name).join(", ")}.`}` : ""}`
+          loc`Threat Level ${before} → ${result.value}.${following.length ? ` ${loc`NPCs following it: ${following.map(actor => characterName(actor)).join(", ")}.`}` : ""}`
         );
         return getMission();
       }
@@ -246,7 +247,7 @@ export async function beginSession() {
     ok: loc`Begin session`,
     fields: [
       raw(`<ol>${lines.map(line => `<li>${esc(line)}</li>`).join("")}</ol>
-    <label>${loc`Player characters present`} <input type="number" name="present" min="1" value="${Math.max(1, players)}" /></label>
+    <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="present" min="1" value="${Math.max(1, players)}" /></label>
     <p class="hint" data-gc-dice-total aria-live="polite">${esc(gcDiceTotal(players, caliber))}</p>`)
     ],
     validate: values => (!(Number(values.present) >= 1) ? loc`At least one player character must be present.` : ""),
@@ -358,7 +359,7 @@ export async function markAntagonistPromoted(actor) {
         : entry
     )
   }));
-  return loc`${actor.name} is special until the mission ends; its XP counts 300 for each scene it appears in. Add scenes on the console's Antagonists list.`;
+  return loc`${characterName(actor)} is special until the mission ends; its XP counts 300 for each scene it appears in. Add scenes on the console's Antagonists list.`;
 }
 
 export async function startMission() {
@@ -395,7 +396,7 @@ export async function startMission() {
         window: { title: loc`Exposure from the last run` },
         rejectClose: false,
         content: `<p>${esc(
-          loc`The last run recorded ${owed.length} exposure row(s): ${owed
+          loc`The last run recorded ${owed.length} ${countNoun(owed.length, loc`exposure row`, loc`exposure rows`)}: ${owed
             .map(entry => `${game.actors.get(entry.actor)?.name}, ${entry.name} (${entry.penalty})`)
             .join("; ")}.`
         )}</p><p>${loc`Give the agents back what those rows cost before the record is cleared?`}</p>`,
@@ -480,7 +481,7 @@ export async function rollLiquidations(team) {
             {
               key: foundry.utils.randomID(),
               id: "marked-for-death",
-              name: loc`Marked for Death: ${actor.name}`,
+              name: loc`Marked for Death: ${characterName(actor)}`,
               actor: actor.id,
               source: "liquidation"
             }
@@ -490,8 +491,8 @@ export async function rollLiquidations(team) {
         speaker: { alias: loc`Game Control` },
         content: esc(
           check.marked
-            ? loc`Liquidation check for ${actor.name}: ${roll.total} on 1d20, needing ${check.target} or less. Marked for Death: ${actor.name} is the target, and their former network the aggressors (pp.399, 440).`
-            : loc`Liquidation check for ${actor.name}: ${roll.total} on 1d20, needing ${check.target} or less. No Marked for Death event this mission (p.440).`
+            ? loc`Liquidation check for ${characterName(actor)}: ${roll.total} on 1d20, needing ${check.target} or less. Marked for Death: ${characterName(actor)} is the target, and their former network the aggressors (pp.399, 440).`
+            : loc`Liquidation check for ${characterName(actor)}: ${roll.total} on 1d20, needing ${check.target} or less. No Marked for Death event this mission (p.440).`
         ),
         rolls: [roll],
         whisper: gm()
@@ -528,7 +529,7 @@ export function missionRecordHtml(mission, { xp = null, team = [] } = {}) {
   const list = (title, rows) =>
     rows.length ? `<h2>${esc(title)}</h2><ul>${rows.map(row => `<li>${row}</li>`).join("")}</ul>` : "";
   return [
-    `<p>${esc(loc`Caliber ${mission.caliber}, Threat Level ${mission.threatLevel ?? "—"}, ${mission.scenesPlayed ?? 0} scene(s) played.`)}</p>`,
+    `<p>${esc(loc`Caliber ${mission.caliber}, Threat Level ${mission.threatLevel ?? "—"}, ${mission.scenesPlayed ?? 0} ${countNoun(mission.scenesPlayed ?? 0, loc`scene`, loc`scenes`)} played.`)}</p>`,
     xp === null ? "" : `<p>${esc(loc`Base XP earned: ${xp}.`)}</p>`,
     list(
       loc`Team`,
@@ -699,7 +700,11 @@ export async function endMission({ clear = false } = {}) {
   const lines = [
     loc`The mission stops being active: NPCs that follow the mission's Threat Level go back to their own.`,
     loc`The record is kept, so the XP report, each agent's XP settlement and the standing payout still work.`,
-    ...(open ? [loc`${open} objective(s) are not marked complete.`] : []),
+    ...(open
+      ? [
+          loc`${open} ${countNoun(open, loc`objective`, loc`objectives`)} ${open === 1 ? loc`is` : loc`are`} not marked complete.`
+        ]
+      : []),
     loc`Resume mission reopens it with nothing changed.`
   ];
   // Next scene counts the scene just finished, so the scene being played when the mission ends is still uncounted.
@@ -1320,7 +1325,7 @@ export async function recordInfraction() {
   // The loss and its row go on one Undo note, so a mistaken infraction can be taken back whole.
   await withUndo(
     [actor],
-    loc`Exposure: ${actor.name}, ${infraction.name}`,
+    loc`Exposure: ${characterName(actor)}, ${infraction.name}`,
     async () => {
       await actor.update({ [path]: before + penalty });
       await updateMission(m => ({ infractions: [...(m.infractions ?? []), row] }));
@@ -1364,7 +1369,7 @@ export async function removeInfraction(key) {
   );
   ui.notifications.info(
     actor
-      ? loc`Removed ${entry.name} and gave ${actor.name} back ${Math.abs(Number(entry.penalty) || 0)} ${entry.currency === "netWorth" ? loc`Net Worth` : loc`Reputation`}.`
+      ? loc`Removed ${entry.name} and gave ${characterName(actor)} back ${Math.abs(Number(entry.penalty) || 0)} ${entry.currency === "netWorth" ? loc`Net Worth` : loc`Reputation`}.`
       : loc`Removed ${entry.name}; its character is no longer in this world, so nothing was given back.`
   );
   return entry;
@@ -1412,7 +1417,7 @@ async function adjustTeamDice(team, { session, effects, bonus, delta, applied })
       change = target - starting,
       before = applied(actor);
     if (before && (before.change === null || before.change === change)) {
-      lines.push(loc`${esc(actor.name)}: already adjusted this session`);
+      lines.push(loc`${esc(characterName(actor))}: already adjusted this session`);
       continue;
     }
     const flag = actor.flags?.spycraft2?.sessionDiceAdjusted,
@@ -1432,7 +1437,7 @@ async function adjustTeamDice(team, { session, effects, bonus, delta, applied })
       });
       lines.push(`${esc(actor.name)}: ${signed(step)} → ${value}`);
     } catch (error) {
-      lines.push(loc`${esc(actor.name)}: not adjusted (${esc(error.message)}). Run the adjustment again.`);
+      lines.push(loc`${esc(characterName(actor))}: not adjusted (${esc(error.message)}). Run the adjustment again.`);
     }
   }
   return lines;
@@ -1475,7 +1480,7 @@ export async function missionReport({ planned = false, whisper = true } = {}) {
             : "";
         return `${esc(actor.name)}: (${xp.total} + ${result.awardXP}) × ${result.multiplier}${result.crossroadsXP ? ` + ${result.crossroadsXP}` : ""} = <b>${result.total}</b>${policy.needsReview ? loc` core XP; total pending eligibility review` : ""}${titleBonus ? `<br>${esc(titleBonus)}` : ""}`;
       } catch (error) {
-        return loc`${esc(actor.name)}: review this character before settlement (${esc(error.message)})`;
+        return loc`${esc(characterName(actor))}: review this character before settlement (${esc(error.message)})`;
       }
     })
     .join("<br>");
@@ -1505,8 +1510,8 @@ export async function awardStanding() {
   const rows = team
     .map(actor =>
       paid[actor.id]
-        ? `<li>${loc`${esc(actor.name)}: already paid ${label(paid[actor.id])}`}</li>`
-        : `<li>${loc`${esc(actor.name)}: not paid yet`}</li>`
+        ? `<li>${loc`${esc(characterName(actor))}: already paid ${label(paid[actor.id])}`}</li>`
+        : `<li>${loc`${esc(characterName(actor))}: not paid yet`}</li>`
     )
     .join("");
   const anyPaid = team.some(actor => paid[actor.id]),
@@ -1589,7 +1594,7 @@ export async function awardStanding() {
       loc`Mission standing awarded by affiliation: ${esc(
         done
           .map(actor => {
-            return `${actor.name}: ${label(plans.get(actor.id))}`;
+            return `${characterName(actor)}: ${label(plans.get(actor.id))}`;
           })
           .join(", ")
       )}.`,
@@ -1598,7 +1603,7 @@ export async function awardStanding() {
     return Object.fromEntries(plans);
   }
   await say(
-    loc`Mission standing awarded: ${esc(done.map(actor => `${actor.name} (${label(plans.get(actor.id))})`).join(", "))}.`,
+    loc`Mission standing awarded: ${esc(done.map(actor => `${characterName(actor)} (${label(plans.get(actor.id))})`).join(", "))}.`,
     false
   );
   return standing[input.currency];

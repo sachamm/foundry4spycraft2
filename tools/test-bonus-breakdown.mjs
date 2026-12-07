@@ -29,6 +29,24 @@ import { tipHtml, tipLines } from "../module/handlebars-helpers.mjs";
 import { breakdownTipRows } from "../module/rolls/chat-breakdown.mjs";
 
 const sum = rows => rows.reduce((total, row) => total + row.value, 0);
+
+test("NPC save tooltips distinguish graded Resilience from a manual base and retain the total", () => {
+  for (const enabled of [true, false]) {
+    const system = {
+      npcType: "standard",
+      npcProfile: { enabled },
+      abilities: { con: { mod: 2 } },
+      saves: { fort: { base: 4, total: 6 } }
+    };
+    const rows = saveTip(system, "fort", "con");
+    assert.equal(rows[0][0], enabled ? "Resilience" : "Base save");
+    assert.deepEqual(rows, [
+      [enabled ? "Resilience" : "Base save", 4],
+      ["CON", 2],
+      ["Total", 6, "total"]
+    ]);
+  }
+});
 const pack = buildPacks().packs["sample-agents"];
 const agents = pack.docs.flatMap(doc =>
   [1, 5, 10].map(level => {

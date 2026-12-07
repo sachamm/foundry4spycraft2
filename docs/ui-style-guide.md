@@ -153,6 +153,8 @@ Definitions are our own short summaries for the `?` tooltip. They say what the t
 
 Capitalisation: **Defense**, **Initiative**, **Threat Level**, **Caliber**, **Career Level** and save names are always capitalised. **vitality**, **wounds**, **flat-footed**, **action dice** are lower case in running text and capitalised only as a field label or heading.
 
+Character names in notices, dialogs and cards use `characterName`: the token's name and persistent number on the scene, otherwise the actor's name. Pickers may append “not on the scene” as context. Visibility checks still decide whether a name may be shown.
+
 ### 4.3 Words that never reach a player
 
 Internal mechanics vocabulary describes how the code works, not what happened at the table. Do not use these in user-facing strings: _receipt, actual, recorded, settlement, candidate, supported, adjudication, RAW, client, relay, lock, flags, record_ (as a noun for game state), _npm_. Write "this attack", "the damage already applied", "the roll on this card" instead. Developer errors (`Roll contributor … flags must return an object`) go to `console.warn`, never to `lang/en.json`.
@@ -344,6 +346,7 @@ One partial for every limited use, everywhere (`templates/actor/parts/use-counte
 `[2/3] Name · per session [Use]`
 
 - The count chip (`.sc2-uses`) comes first; it turns `spent` at 0.
+- The shared partial also accepts a condition or scope qualifier; a use whose scope is not chosen yet hides the speculative count, and non-replenishing counters say so.
 - The Use button is disabled at 0, with a tooltip saying when uses return.
 - On Play, all limited uses are listed once, under "Abilities in play", grouped Combat / Social / Gear / Other.
 - Activations are declared in item data and rendered generically; templates do not branch on item names. (The Play tab list exists; declaring activations in item data is still open, A12.)
@@ -451,7 +454,7 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 
 - Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `module/apps/skill-dialog-ux.mjs` shows it in `.sc2-check-detail`.
 - A box that would only say the GC agreed, or that the step is legal now, is not shown. Mark it `data-sc2-agreed` (`agreed: true` in a dialog-kit field): it stays in the form ticked, and when the action goes ahead its own chat card carries the agreement (flag `agreedAtTable`). A step shown on a card already in the chat (a Defense sent to an attack card, a critical activated on it) logs nothing more. Only an action with no card at all logs one line saying what was done, by whom and for which character (`module/apps/table-agreements.mjs`). The agreement wording is not shown on the card: the table settled it aloud. A box whose value changes the result stays a visible control.
-- What the action cannot go ahead without is marked as such. A tick box it needs (rapid communication and a minute for a Request, the half action a stance takes) is marked `data-sc2-required` (`required: true` in a dialog-kit field, or a rule such as `"kind=request"` when one option needs it): it opens ticked and says "(required)". A text box, number or list it needs carries `required`: it is outlined and its caption says "(required)" (`module/apps/required-fields.mjs`).
+- What the action cannot go ahead without is marked as such. A tick box it needs (rapid communication and a minute for a Request, the half action a stance takes) is marked `data-sc2-required` (`required: true` in a dialog-kit field, or a rule such as `"kind=request"` when one option needs it): it opens ticked and says "(required)". A text box, number or list it needs carries `required` (or `data-sc2-required-when="choice=on"` while an option needs it): it is outlined and its caption says "(required)" (`module/apps/required-fields.mjs`).
 - A dialog never closes on an entry it would refuse. A missing required entry, or a reason from the dialog's `validate`, holds it open with the reason above the buttons and the choices kept (`holdUntilValid` in `module/apps/hold-until-valid.mjs`).
 - Every dialog that asks for something has Cancel beside its main button, doing what the corner cross does. A dialog opened without one gets it from `addCancelButton` in `module/apps/dialog-theme.mjs`; a dialog that only tells keeps its single button.
 - When the GC opens a dialog, the remaining declaration boxes arrive ticked with a note saying how many (`trustConfirmations(element, { asGC })` in `module/apps/dialog-theme.mjs`). _Trust the table_ does the same for everyone.

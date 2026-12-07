@@ -1,3 +1,4 @@
+import { deletionEntry } from "./record-patch.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
 export const reserveValue = (actor, path) => path.split(".").reduce((o, key) => o?.[key], actor);
@@ -99,10 +100,11 @@ export function reserveRollbackPatch(actor, event) {
       patch[`system.resourceUses.${a.id}`] = a.before.value;
       if (a.before.value && typeof a.before.value === "object")
         for (const key of Object.keys(a.reserved))
-          if (!Object.hasOwn(a.before.value, key)) patch[`system.resourceUses.${a.id}.-=${key}`] = null;
-    } else patch[`system.resourceUses.-=${a.id}`] = null;
+          if (!Object.hasOwn(a.before.value, key))
+            Object.assign(patch, Object.fromEntries([deletionEntry(`system.resourceUses.${a.id}.${key}`)]));
+    } else Object.assign(patch, Object.fromEntries([deletionEntry(`system.resourceUses.${a.id}`)]));
   }
-  patch[`system.missionReserves.attempts.-=${event.id}`] = null;
+  Object.assign(patch, Object.fromEntries([deletionEntry(`system.missionReserves.attempts.${event.id}`)]));
   patch[`flags.spycraft2.reserveRollbacks.${event.id}`] = { id: event.id, epoch: event.epoch, restored: true };
   return patch;
 }

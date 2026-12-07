@@ -193,7 +193,7 @@ test("each browser part renders one root element, as Foundry's Handlebars parts 
     filters: {},
     futureReason: "Set a date on the game clock first."
   };
-  for (const part of ["browser-filters", "browser-results"]) {
+  for (const part of ["browser-filters", "browser-results", "browser-preview"]) {
     const source = readFileSync(new URL(`../templates/apps/${part}.hbs`, import.meta.url), "utf8");
     assert.equal(roots(hb.compile(source)(context)), 1, part);
   }

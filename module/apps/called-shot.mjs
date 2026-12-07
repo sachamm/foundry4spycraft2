@@ -1,9 +1,9 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** The Called Shot's Initiative Count cost on the attack card (see module/rules/called-shot.mjs). */
-import { shiftCount } from "./dueling.mjs";
+import { shiftCount, countRequestReason, countRequest } from "./dueling.mjs";
 import { countClaims } from "../documents/actor/count-shifts.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-import { gcAvailable } from "./gc-relay.mjs";
 import { distanceFeet } from "../rules/map.mjs";
 
 /** Attack cards whose Called Shot Count cost this client has already sent. */
@@ -16,24 +16,26 @@ rollPipeline.register({
   chatControls({ message, check, actor }) {
     const called = check.attackContext?.calledShot;
     if (!called || check.superseded || check.calledShotCount || !actor?.isOwner) return null;
-    // A player's Count change is recorded by the GC: with none connected, the button says so rather than do nothing.
-    const away = !gcAvailable();
+    const reason = countRequestReason(message, actor, "calledShotCount");
+    if (reason) return [{ label: reason, disabled: reason, run: () => null }];
     // Once sent (by the attack card itself or a press), a second press would ask the GC twice.
     const key = `${check.countContext?.triggerId}-calledShotCount`;
     // A claim only reserved has not reached the Count yet (a write failed part way): the button stays to finish it.
     const claim = countClaims(actor)[key];
-    if (sentCalledShots.has(message.id) || (claim && claim.state !== "reserved"))
+    if (
+      (sentCalledShots.has(message.id) && !countRequest(message, actor, "calledShotCount")) ||
+      (claim && claim.state !== "reserved")
+    )
       return [
         {
           label: loc`Called Shot: Initiative Count −${called.countCost}`,
-          disabled: loc`Already sent to the GC.`,
+          disabled: loc`Already queued for this round.`,
           run: () => null
         }
       ];
     return [
       {
         label: loc`Called Shot: Initiative Count −${called.countCost}`,
-        ...(away ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` } : {}),
         run: () => {
           sentCalledShots.add(message.id);
           // A review cancelled, or nothing sent, leaves the button to press again.
@@ -58,7 +60,7 @@ rollPipeline.register({
 });
 
 // The Count cost is part of the Called Shot: it is recorded once the attack card is posted, not left to a later press.
-// A player's goes to the GC to record, as the button's would. The button stays for a card where this did not run.
+// The owner records this cost directly. The button stays for a card where this did not run.
 globalThis.Hooks?.on?.("createChatMessage", async message => {
   const check = message?.flags?.spycraft2,
     called = check?.attackContext?.calledShot;
@@ -66,13 +68,6 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   if (message.author && message.author.id !== globalThis.game?.user?.id) return;
   const actor = globalThis.fromUuidSync?.(check.actorUuid ?? "");
   if (!actor?.isOwner) return;
-  // With no GC to record it, the player hears so at once; the card's button records it once the GC joins.
-  if (!gcAvailable()) {
-    globalThis.ui?.notifications?.info?.(
-      loc`No GC is connected, so the Called Shot’s Count −${called.countCost} has not been set yet. Press its button on the card once the GC joins.`
-    );
-    return;
-  }
   sentCalledShots.add(message.id);
   globalThis.ui?.chat?.updateMessage?.(message);
   try {
@@ -105,17 +100,19 @@ rollPipeline.register({
   order: 9768,
   chatControls({ message, check, actor }) {
     if (!untrainedDue(check, actor)) return null;
+    const reason = countRequestReason(message, actor, "untrainedCount");
+    if (reason) return [{ label: reason, disabled: reason, run: () => null }];
     const key = `${check.countContext?.triggerId}-untrainedCount`;
     const claim = countClaims(actor)[key];
     const label = loc`Untrained: Initiative Count −${UNTRAINED_COUNT}`;
-    if (sentUntrained.has(message.id) || (claim && claim.state !== "reserved"))
+    if (
+      (sentUntrained.has(message.id) && !countRequest(message, actor, "untrainedCount")) ||
+      (claim && claim.state !== "reserved")
+    )
       return [{ label, disabled: loc`Already sent to the GC.`, run: () => null }];
     return [
       {
         label,
-        ...(gcAvailable()
-          ? {}
-          : { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` }),
         run: () => {
           sentUntrained.add(message.id);
           const reopen = () => {
@@ -144,12 +141,6 @@ globalThis.Hooks?.on?.("createChatMessage", async message => {
   if (message.author && message.author.id !== globalThis.game?.user?.id) return;
   const actor = globalThis.fromUuidSync?.(check.actorUuid ?? "");
   if (!untrainedDue(check, actor)) return;
-  if (!gcAvailable()) {
-    globalThis.ui?.notifications?.info?.(
-      loc`No GC is connected, so the untrained attack’s Count −${UNTRAINED_COUNT} has not been set yet. Press its button on the card once the GC joins.`
-    );
-    return;
-  }
   sentUntrained.add(message.id);
   globalThis.ui?.chat?.updateMessage?.(message);
   try {
@@ -228,7 +219,7 @@ globalThis.Hooks?.on?.("updateToken", (token, changed) => {
     if (distance <= 5) continue;
     actor.unsetFlag("spycraft2", "aim").catch(() => null);
     globalThis.ui?.notifications?.info?.(
-      loc`${actor.name}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
+      loc`${characterName(actor)}'s Aim at ${token.name} has ended: the target moved more than 5 ft. (p.356).`
     );
   }
 });

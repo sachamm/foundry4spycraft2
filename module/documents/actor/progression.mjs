@@ -1,10 +1,11 @@
+import { characterName } from "../../rules/token-numbers.mjs";
 /** Career levels, vitality, granted feats and prerequisite checks. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { rollCareerVitality, reviewCareerVitality } from "../../apps/vitality.mjs";
 import { deferredSkillDeadline } from "../../rules/deferred-skills.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
-import { featAcquisition, captureFeatAcquisition } from "../../rules/feat-acquisition.mjs";
+import { featAcquisition, captureFeatAcquisition, historicalFeatEligibility } from "../../rules/feat-acquisition.mjs";
 import { isCareerZeroCreation, featAcquisitionLevel } from "../../rules/career-zero.mjs";
 import { checkPrerequisites, prerequisitesUseSkills } from "../../rules/prerequisites.mjs";
 import { prerequisiteContext, computeAgent } from "../../rules/engine.mjs";
@@ -21,6 +22,7 @@ import { modularCreationPlan } from "../../rules/modular-creation.mjs";
 import { advancementPlan } from "../../rules/advancement.mjs";
 import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { retainedVitality, removedVitalityKey, removedVitalityRecord } from "../../rules/retained-vitality.mjs";
+import { drainedBuildSignature, drainedState } from "../../rules/drained.mjs";
 import {
   CREATION_ABILITIES,
   startingAttributeSignature,
@@ -34,6 +36,19 @@ import {
   creationRole,
   characterCampaignPolicy
 } from "../../rules/creation-policy.mjs";
+
+/** Advancement uses the complete saved career; the actor's active Drained projection stays in place. */
+function ownedAdvancementSystem(actor) {
+  const system = actor.system.toObject?.() ?? foundry.utils.deepClone(actor.system);
+  Object.assign(system, actor.attributeRuleContext);
+  return computeAgent(system, [...actor.items], CONFIG.SPYCRAFT, {
+    campaignEffects: currentCampaignRules().effects,
+    featPurchases: actor.flags?.spycraft2?.featPurchases,
+    creationAttributes: actor.flags?.spycraft2?.creationAttributes,
+    creationPolicy: actor.flags?.spycraft2?.creationPolicy,
+    modularTrade: actor.flags?.spycraft2?.modularTrade
+  });
+}
 
 export const ActorProgression = Base =>
   class ActorProgression extends Base {
@@ -447,12 +462,36 @@ export const ActorProgression = Base =>
      * Add a career level in a class. Creates the class item on the actor if needed.
      * @param {Item|object} classData  a class Item (world/compendium/embedded) or its data
      */
-    async addClassLevel(classData, { promptVitality = true } = {}) {
+    async addClassLevel(classData, { promptVitality = true, drainedAdvancementConfirmed = false } = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
+      let drainedApproval = null;
+      if (this.flags?.spycraft2?.drained?.levels) {
+        if (!game.user?.isGM) return refuseStep(loc`The GC must review advancement while Drained.`);
+        const record = this.flags.spycraft2.drained;
+        if (drainedState(this.system, [...this.items], record).needsReview)
+          return refuseStep(loc`Review the current Drained build before adding a career level.`);
+        if (Object.values(record.recoveries ?? {}).some(recovery => recovery.state !== "completed"))
+          return refuseStep(loc`Finish the original Drained recovery before adding a career level.`);
+        drainedApproval = {
+          record: structuredClone(record),
+          signature: drainedBuildSignature(this.system, [...this.items])
+        };
+        if (
+          drainedAdvancementConfirmed !== true &&
+          !(await systemDialog.confirm({
+            window: { title: loc`Add Career Level ${this.system.progression.length + 1} while Drained` },
+            content: `<p>${loc`Keep ${record.levels} lost levels. Add the class to the permanent career, then review retained benefits before checks and abilities.`}</p>`,
+            yes: { label: loc`Add career level` },
+            no: { label: loc`Cancel`, default: true },
+            rejectClose: false
+          }))
+        )
+          return null;
+      }
       let level;
       const cls = await queueResources([this], async () => {
         const before = this.system.progression.length,
-          result = await this._addClassLevel(classData);
+          result = await this._addClassLevel(classData, { drainedApproval });
         if (this.system.progression.length > before) level = this.system.progression.length;
         return result;
       });
@@ -477,13 +516,54 @@ export const ActorProgression = Base =>
       return cls;
     }
 
-    async _addClassLevel(classData) {
-      if (this.flags?.spycraft2?.drained?.levels)
-        return refuseStep(
-          loc`The GC must review advancement while Drained. Restore the owned build before changing its career history.`
-        );
+    refreshCurrentFeatAcquisitions() {
+      if (this.type !== "agent" || !this.isOwner) return Promise.resolve(0);
+      if (
+        !this.items.some(
+          item =>
+            item.type === "feat" &&
+            (!item.system.granted || item.system.featKind === "temporary") &&
+            item.system.acquisitionCheck?.ok === false &&
+            this.system.featStatus?.[item.id]?.ok === true &&
+            featAcquisitionLevel(item.system) === this.system.level
+        )
+      )
+        return Promise.resolve(0);
+      return queueResources([this], () => this._refreshCurrentFeatAcquisitions(), { background: true });
+    }
+
+    async _refreshCurrentFeatAcquisitions() {
+      let repaired = 0;
+      for (const feat of this.items.filter(
+        item => item.type === "feat" && (!item.system.granted || item.system.featKind === "temporary")
+      )) {
+        if (
+          feat.system.acquisitionCheck?.ok !== false ||
+          this.system.featStatus?.[feat.id]?.ok !== true ||
+          !historicalFeatEligibility(feat.system, { currentLevel: this.system.level }).current
+        )
+          continue;
+        const snapshot = captureFeatAcquisition(this, feat.system, feat.id);
+        if (!snapshot.ok) continue;
+        await feat.update({ "system.acquisitionCheck": snapshot });
+        repaired++;
+      }
+      return repaired;
+    }
+
+    async _addClassLevel(classData, { drainedApproval = null } = {}) {
+      const drained = this.flags?.spycraft2?.drained?.levels;
+      if (
+        drained &&
+        (!game.user?.isGM ||
+          !drainedApproval ||
+          !same(drainedApproval.record, this.flags.spycraft2.drained) ||
+          drainedApproval.signature !== drainedBuildSignature(this.system, [...this.items]))
+      )
+        return refuseStep(loc`The career or Drained history changed. Ask the GC to review advancement again.`);
+      if (drainedApproval && !drained) return refuseStep(loc`Drained changed. Review advancement again.`);
       if (this.type !== "agent") return;
-      const sys = this.system;
+      const sys = drained ? ownedAdvancementSystem(this) : this.system;
       if (sys.skillPurchaseIssues?.length)
         return refuseStep(
           loc`Repair invalid skill-purchase history before gaining a level: ${sys.skillPurchaseIssues.map(issue => issue.message).join("; ")}`
@@ -511,7 +591,7 @@ export const ActorProgression = Base =>
       if ((sys.classLevels?.[ident] ?? 0) >= classMax)
         return refuseStep(loc`${classData.name} has only ${classMax} levels; choose another class.`);
       const firstExpertLevel = definition.expert && !sys.classLevels?.[ident];
-      if (firstExpertLevel && sys.level < 4)
+      if (firstExpertLevel && (drained ? this.system.level : sys.level) < 4)
         return refuseStep(game.i18n.format("SPYCRAFT.Class.ExpertTooEarly", { name: classData.name }));
       const expertEntry =
         firstExpertLevel && definition.requirements
@@ -524,7 +604,7 @@ export const ActorProgression = Base =>
       if (sys.progression.length >= 1 && Number.isFinite(sys.xpNext) && (Number(sys.xp) || 0) < sys.xpNext) {
         const early = await systemDialog.confirm({
           window: { title: loc`Add Career Level ${sys.progression.length + 1}?` },
-          content: `<p>${loc`Career Level ${sys.progression.length + 1} needs ${sys.xpNext} XP; ${esc(this.name)} has ${Number(sys.xp) || 0}. Add the level anyway only if the GC grants it.`}</p>`,
+          content: `<p>${loc`Career Level ${sys.progression.length + 1} needs ${sys.xpNext} XP; ${esc(characterName(this))} has ${Number(sys.xp) || 0}. Add the level anyway only if the GC grants it.`}</p>`,
           yes: { label: loc`Add the level` },
           no: { label: loc`Cancel`, default: true }
         });
@@ -601,9 +681,15 @@ export const ActorProgression = Base =>
             10) /
             2
         );
-      const freshAdvancement = advancementPlan(this.system, CONFIG.SPYCRAFT, advancementContext());
+      const freshAdvancement = advancementPlan(
+        drained ? ownedAdvancementSystem(this) : this.system,
+        CONFIG.SPYCRAFT,
+        advancementContext()
+      );
       if (!same(advancement, freshAdvancement))
         return refuseStep(loc`The mission, XP or advancement permission changed. Review the level again.`);
+      // Seal repairs to this level's selections before it becomes historical.
+      await this._refreshCurrentFeatAcquisitions();
       await this.update({ "system.progression": progression });
       await this.syncGrantedFeats();
       for (const feat of this.items.filter(

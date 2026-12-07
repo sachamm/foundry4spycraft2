@@ -126,7 +126,7 @@ export function pendingFeatAcquisition(
     needsReview: true
   };
 }
-export function historicalFeatEligibility(system) {
+export function historicalFeatEligibility(system, { currentLevel = null } = {}) {
   const snapshot = system.acquisitionCheck;
   if (!snapshot) return { ok: true, unknown: true };
   if (
@@ -145,6 +145,8 @@ export function historicalFeatEligibility(system) {
           ? snapshot.unmet.join("; ")
           : loc`Review recorded feat acquisition eligibility.`
     };
+  // A level still being built may meet a prerequisite after the feat was added. Earlier levels stay historical.
+  if (currentLevel !== null && featAcquisitionLevel(system) === currentLevel) return { ok: true, current: true };
   return snapshot.ok
     ? { ok: true }
     : { ok: false, reason: loc`Prerequisites were not met at acquisition: ${(snapshot.unmet ?? []).join("; ")}` };

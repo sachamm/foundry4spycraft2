@@ -17,7 +17,7 @@
         <button type="button" data-action="actingSpendDice" data-combatant="{{combat.acting.id}}" data-tooltip="{{tips.spendDice}}"{{#if shortcuts.spendDice}}
           aria-keyshortcuts="{{shortcuts.spendDice}}"{{/if}}>{{localize "SPYCRAFT.Console.SpendDiceActing" dice=dice.value}}</button>{{/if}}
     </div>
-    {{#if combat.surprise}}<p>{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound"}} {{combat.surprise.winners}} {{localize "SPYCRAFT.Template.AppsGcConsole.Act"}}</p>{{/if}}
+    {{#if combat.surprise}}<p>· {{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound"}} {{combat.surprise.winners}} {{localize "SPYCRAFT.Template.AppsGcConsole.Act"}}</p>{{/if}}
     {{#with combat.acting}}
     <section class="gc-acting" aria-label="{{localize 'SPYCRAFT.Console.Acting'}}">
       <h3>
@@ -30,10 +30,14 @@
         <div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Health"}}</dt><dd>{{health}}</dd></div>
         {{#if conditions}}<div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Conditions"}}</dt><dd>{{conditions}}</dd></div>{{/if}}
       </dl>
+      {{#if pendingCoverFire}}<p class="gc-note" role="status">{{pendingCoverFire}}</p>{{/if}}
+      {{#if pendingStep}}<p class="gc-note" role="status">{{pendingStep}}</p>{{/if}}
       {{#if weapons.length}}<p class="controls gc-weapons">{{#each weapons}}
-        <button type="button" data-action="actingAttack" data-id="{{id}}" data-combatant="{{../id}}"{{#if ../spentOut}} disabled data-tooltip="{{../spentOut}}"{{else}} data-tooltip="{{tip}}"{{/if}}{{#if key}}
+        <button type="button" data-action="actingAttack" data-id="{{id}}" data-combatant="{{../id}}"{{#if ../spentOut}} disabled data-tooltip="{{../spentOut}}"{{else}} data-tooltip="{{tip}}"{{/if}}{{#if errorLabel}} aria-disabled="true"{{/if}}{{#if key}}
           aria-keyshortcuts="{{key}}"{{/if}}>{{localize "SPYCRAFT.Console.AttackWith" weapon=name}}{{#if facts}} <span
-          class="gc-note">{{facts}}</span>{{/if}}</button>{{/each}}
+          class="gc-note">{{facts}}</span>{{/if}}{{#if errorLabel}} <span class="sc2-stamp">{{errorLabel}}</span>{{/if}}</button>{{#if
+          recovery}}<button type="button" data-action="actingClearError" data-id="{{id}}" data-combatant="{{../id}}"
+          {{#if recoveryOut}}aria-disabled="true" data-tooltip="{{recoveryOut}}"{{else}}data-tooltip="{{errorReason}}"{{/if}}>{{recovery}}</button>{{/if}}{{/each}}
         </p>{{/if}}
       {{!-- Damage waiting puts the card button first, in the DOM too, so Tab order matches what the GC sees. --}}
       <p class="controls">{{#if applyTarget}}<button type="button" class="gc-apply-first" data-action="cardNextStep"
@@ -46,12 +50,13 @@
           aria-keyshortcuts="{{@root.shortcuts.cardPrimary}}"{{/if}}>{{localize "SPYCRAFT.Console.CardNextStep"}}</button>{{/unless}}{{#unless defeated}}
         <button type="button" data-action="actingDelay" data-combatant="{{id}}" {{#if delayOut}}disabled data-tooltip="{{delayOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.DelayHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.Delay"}}</button>
         <button type="button" data-action="actingReady" data-combatant="{{id}}" {{#if readyOut}}disabled data-tooltip="{{readyOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.ReadyHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.Ready"}}</button>{{/unless}}</p>
+      {{#if @root.cardFeedback}}<p class="gc-note" role="status">{{@root.cardFeedback}}</p>{{/if}}
       {{#unless defeated}}<details class="gc-more">
         <summary>{{localize "SPYCRAFT.Console.TurnActions"}}</summary>
         <p class="controls"><button type="button" data-action="actingSpend" data-kind="half" data-combatant="{{id}}"
           {{#if spentOut}}disabled data-tooltip="{{spentOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.SpendHalfHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.SpendHalf"}}</button>
           <button type="button" data-action="actingSpend" data-kind="full" data-combatant="{{id}}" {{#if spentOut}}disabled data-tooltip="{{spentOut}}"{{else if fullOut}}disabled data-tooltip="{{fullOut}}"{{else}}data-tooltip="{{localize 'SPYCRAFT.Console.SpendFullHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.SpendFull"}}</button>
-          <button type="button" data-action="actingSpend" data-kind="reset" data-combatant="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Console.GiveBackHint'}}">{{localize "SPYCRAFT.Console.GiveBack"}}</button>{{#if standard}}
+          <button type="button" data-action="actingSpend" data-kind="reset" data-combatant="{{id}}"{{#if resetOut}} aria-disabled="true" aria-description="{{resetOut}}" data-tooltip="{{resetOut}}"{{else}} data-tooltip="{{localize 'SPYCRAFT.Console.GiveBackHint'}}"{{/if}}>{{localize "SPYCRAFT.Console.GiveBack"}}</button>{{#if standard}}
           <button type="button" data-action="actingDamageSave" data-combatant="{{id}}" data-tooltip="{{localize 'SPYCRAFT.Console.DamageSaveHint'}}">{{localize "SPYCRAFT.Console.DamageSave"}}</button>{{/if}}</p>
       </details>
       <details class="gc-more">
@@ -80,7 +85,7 @@
           class="tag gc-tag-{{tone}}"{{#if tip}} data-tooltip="{{tip}}"{{/if}}>{{text}}</span>{{/each}}</span>{{/if}} <span
           class="gc-row-count"><span aria-hidden="true">{{countValue}}</span><span class="sc2-visually-hidden">{{count}}</span></span></button></li>{{/each}}
     </ul>
-    {{#if combat.readied.length}}<p class="controls gc-readied">{{#each combat.readied}}<button type="button" data-action="triggerReadied" data-id="{{id}}" data-tooltip="{{hint}}">{{label}}</button>{{/each}}</p>{{/if}}
+    {{#if combat.readied.length}}<div class="gc-readied">{{#each combat.readied}}<p class="controls"><button type="button" data-action="triggerReadied" data-id="{{id}}" data-tooltip="{{hint}}">{{label}}</button></p>{{#if trigger}}<p class="gc-note">{{trigger}}</p>{{/if}}{{/each}}</div>{{/if}}
     {{#if combat.started}}
     <details class="gc-more">
       <summary>{{localize "SPYCRAFT.Console.InitiativeTools"}}</summary>

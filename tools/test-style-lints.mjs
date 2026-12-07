@@ -41,9 +41,10 @@ const lineHits = (list, pattern, skip = () => false) =>
   );
 
 const HARD = {
+  "a parenthesized plural placeholder": /\b\w+\(s\)/,
   "banned terms (4.2)":
     /\b(GM|HP|VP|WP|AD)\b|Game Master|Game Controller|game moderator|Threat level|GC pool|session pool|[Ss]aving throw|[Ff]lat ?[Ff]ooted|defence|Tyre/,
-  "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use)\d|[a-z]{3,}\d+[a-z]/,
+  "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use|or)\d|[a-z]{3,}\d+[a-z]/,
   "a hyphen in a number range; use the en dash (4.4)": /\d+-\d+/,
   "developer words (4.3)": /\bRAW\b|\bnpm\b|flags must|\b[Aa]ctual\b/
 };
@@ -55,12 +56,12 @@ for (const [name, pattern] of Object.entries(HARD))
 
 // Old text still to be reworded (backlog B-155 to B-158). Lower a cap whenever its count falls.
 const RATCHET = {
-  "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 159],
+  "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
   'the internal word "receipt"': [/receipt/i, 132],
   'the internal word "recorded"': [/\brecorded\b/i, 454],
-  "the first person": [/^I |I am/, 90],
-  "more than 160 characters": [/^.{161,}$/s, 400],
-  "more than 300 characters": [/^.{301,}$/s, 50]
+  "the first person": [/^I |I am/, 88],
+  "more than 160 characters": [/^.{161,}$/s, 395],
+  "more than 300 characters": [/^.{301,}$/s, 49]
 };
 for (const [name, [pattern, cap]] of Object.entries(RATCHET))
   test(`strings with ${name} do not grow past ${cap}`, () => {

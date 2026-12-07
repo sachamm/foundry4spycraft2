@@ -35,7 +35,7 @@ import { readiedGuardWeapons } from "./guard.mjs";
 import { polearmDefensePlan } from "./polearm-defense.mjs";
 import { knifeBasicsPlan } from "./knife-basics.mjs";
 import { swordBasicsPlan } from "./sword-basics.mjs";
-import { berserkerRageState } from "./berserker.mjs";
+import { preparedBerserkerRageState } from "./berserker.mjs";
 import { favoredGearState, featPossessionWarnings } from "./favored-gear.mjs";
 import { favoredGearAccess } from "./favored-gear-session.mjs";
 import { duelingAllDodge } from "./dueling-basics.mjs";
@@ -123,13 +123,14 @@ import {
   armorTotals,
   loadTotals,
   possessionBudget,
+  gearSourceKind,
   armorGrantStatus,
   bigStickStatus,
   bigStickMatches
 } from "./gear.mjs";
 import { proficiencyTotals, focusTotals, contactChoices } from "./training.mjs";
 import { purchasedSkillRanks, availableSkillPoints } from "./checks.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
 const GEAR = ["R", "T", "V", "S", "G", "W", "E"];
@@ -207,6 +208,8 @@ const LEVEL_ZERO_VITALITY = 6;
  * @param {object} cfg     CONFIG.SPYCRAFT
  */
 export function computeAgent(sys, givenItems, cfg, options = {}) {
+  if (options.drained) sys.drainedBenefitPolicy = options.drained;
+  else delete sys.drainedBenefitPolicy;
   if (options.drained?.levels && !options.drainedProjection)
     return computeDrainedAgent(sys, givenItems, cfg, options, computeAgent);
   if (!options.drainedProjection) delete sys.drainedState;
@@ -321,7 +324,7 @@ function startPass(state) {
       (temporary && (selfTemporary ? (!repeatable || distinctFeatChoice(feat)) && selectionCount > 0 : count > 0))
     ) {
       warnings.push(
-        `${feat.name}: ${temporary && selectionCount > 0 ? loc`duplicate temporary selection` : loc`exceeds the maximum of ${maximum} selection(s)`}.`
+        `${feat.name}: ${temporary && selectionCount > 0 ? loc`duplicate temporary selection` : loc`exceeds the maximum of ${maximum} ${countNoun(maximum, loc`selection`, loc`selections`)}`}.`
       );
       continue;
     }
@@ -599,7 +602,12 @@ function collectBonusSources(state) {
       const selected = resolveFeatChoices(i, sys, items, cfg, activeFeatIds);
       warnings.push(...selected.warnings);
       if (selected.pending.length)
-        todo.push({ order: 42, tab: "feats", text: `${i.name}: ${selected.pending.join("; ")}.` });
+        todo.push({
+          order: 42,
+          tab: "feats",
+          field: `item:${i.id}:system.choice`,
+          text: `${i.name}: ${selected.pending.join("; ")}.`
+        });
       featChoiceBonuses.set(i.id, selected.bonuses);
       linkedSkillPairs.push(
         ...selected.linkedSkills.map(skills => ({ skills, level: featAcquisitionLevel(i.system) }))
@@ -717,7 +725,9 @@ function collectBonusSources(state) {
           const maximum = list.kind === "option" ? 1 : list.kind === "crossClass" ? (opt.maxSelections ?? 1) : Infinity;
           selectedOptions.set(key, taken + 1);
           if (taken >= maximum) {
-            warnings.push(loc`${i.name}: ${opt.name} may be selected only ${maximum} time(s).`);
+            warnings.push(
+              loc`${i.name}: ${opt.name} may be selected only ${maximum} ${countNoun(maximum, loc`time`, loc`times`)}.`
+            );
             return;
           }
           if (list.kind === "crossClass" && (classLevels[opt.classId] ?? 0) >= opt.assumedClassLevel) {
@@ -903,8 +913,9 @@ function deriveAttributes(state) {
       }
     }
   // Berserker rage, pp.183–184: Strength and Constitution rise while it runs.
-  sys.berserkerRageState = berserkerRageState(sys.berserkerRage, sys.bonusPoolCombats?.[sys.berserkerRage?.combatId]);
-  const rageBonus = sys.berserkerRageState.active ? sys.berserkerRage.bonus : 0;
+  sys.berserkerRageState = preparedBerserkerRageState(sys);
+  const rageBonus =
+    sys.berserkerRageState.active && !sys.berserkerRageState.bonusSuspended ? sys.berserkerRage.bonus : 0;
   if (sys.berserkerRageState.record && !sys.berserkerRageState.active)
     warnings.push(loc`The berserker rage has run out: end it to apply what follows.`);
   const increases = sys.abilityIncreases ?? {};
@@ -940,7 +951,7 @@ function deriveAttributes(state) {
     }
     // The box allows −20 to +20; a value past that is a slip at any level (a Tab into Misc while typing scores).
     if (Math.abs(Number(a.misc) || 0) > 20) {
-      const text = loc`${k.toUpperCase()} Misc ${a.misc} is outside −20 to +20. Correct it.`;
+      const text = loc`${k.toUpperCase()} Misc ${a.misc} must be between −20 and +20.`;
       warnings.push(text);
       todo.push({ order: 9, always: true, error: true, tab: "main", field: `system.abilities.${k}.misc`, text });
     }
@@ -1262,7 +1273,7 @@ function deriveSkillRanks(state) {
       spent += pts;
       const classSkill = isClassSkillAt(sd.key, idx);
       if (classSkill && !ruleClassSkillAt(sd.key, idx)) {
-        const message = loc`Level ${idx + 1}: ${sd.name} is bought as a class skill only because its manual class-skill box is ticked; no class, talent, specialty or feat makes it one. Untick it unless the GC allowed it.`;
+        const message = loc`Level ${idx + 1}: untick ${sd.name}'s manual class-skill box unless the GC allowed it, as no class, origin or feat grants it.`;
         warnings.push(message);
         purchaseIssue("manual-class-skill", idx + 1, message, { skill: sd.key });
       }
@@ -1331,7 +1342,7 @@ function deriveSkillRanks(state) {
         todo.push({
           order: 32,
           tab: "feats",
-          text: loc`${feat.name}: ${5 - used} skill point(s) to allocate on its item sheet.`
+          text: loc`${feat.name}: ${5 - used} ${countNoun(5 - used, loc`skill point`, loc`skill points`)} to allocate on its item sheet.`
         });
     }
     for (const lock of unlocked.filter(lock => lock.career <= idx + 1))
@@ -1548,8 +1559,15 @@ function deriveOtherBonuses(state) {
   sys.proficiencyTotals = proficiency.totals;
   sys.proficiencyPicks = proficiency.picks;
   warnings.push(...proficiency.warnings);
-  for (const text of proficiency.warnings)
-    state.todo.push({ order: 50, tab: "training", error: true, always: true, text });
+  for (const text of proficiency.warnings) {
+    const unpaid = Object.entries(proficiency.totals).find(
+      ([key, value]) => value.unpaid && text.includes(cfg.proficiencies[key].label)
+    );
+    const field = unpaid
+      ? `system.proficiencies.${unpaid[0]}.${unpaid[1].unpaidProficiency ? "proficient" : "forte"}`
+      : undefined;
+    state.todo.push({ order: 50, tab: "training", error: true, always: true, field, text });
+  }
   sys.weaponSpecialist = weaponSpecialist(sys, items, cfg);
 
   const small = sys.aging.small;
@@ -2190,7 +2208,10 @@ function deriveSkillTotals(state) {
     sp.remaining = sp.available - sp.spent;
     sp.className = ci?.name ?? "?";
     if (sp.remaining < 0) {
-      const message = loc`Level ${idx + 1}: ${-sp.remaining} skill point(s) overspent.`;
+      const paidSkills = Object.entries(progression[idx].skills ?? {})
+        .filter(([key, points]) => cfg.skills[key] && Number(points) > 0)
+        .sort((a, b) => Number(b[1]) - Number(a[1]));
+      const message = loc`Level ${idx + 1}: ${-sp.remaining} ${countNoun(-sp.remaining, loc`skill point`, loc`skill points`)} overspent.`;
       warnings.push(message);
       purchaseIssue("career-budget", idx + 1, message);
       todo.push({
@@ -2200,7 +2221,8 @@ function deriveSkillTotals(state) {
         over: -sp.remaining,
         tab: "skills",
         skillLevel: idx + 1,
-        text: loc`Level ${idx + 1} skill points overspent by ${-sp.remaining}: lower a skill.`
+        ...(paidSkills.length ? { field: `skillpts.${paidSkills[0][0]}` } : {}),
+        text: loc`Level ${idx + 1} skill points overspent by ${-sp.remaining}: reduce ${paidSkills.map(([key]) => cfg.skills[key].name).join(", ") || loc`the allocation`}.`
       });
     }
     sp.issues = skillPurchaseIssues.filter(issue => issue.level === idx + 1);
@@ -2278,31 +2300,42 @@ function deriveFeatSlots(state) {
   sys.feats = { any: { slots: slots.any, spent: overflow, remaining: slots.any - overflow }, trees, replacementGrants };
   if (campaignAllocation.replacements.length) sys.feats.campaignReplacements = campaignAllocation.replacements;
   if (overflow > slots.any) {
-    const text = loc`${overflow - slots.any} more feat(s) taken than available.`;
+    const text = loc`${overflow - slots.any} ${countNoun(overflow - slots.any, loc`more feat`, loc`more feats`)} taken than available.`;
     warnings.push(text);
     // An overspend is a step to put right: it keeps the feats step open.
-    todo.push({ order: 40, tab: "feats", error: true, over: overflow - slots.any, always: true, text });
+    const newest = [...featItems]
+      .reverse()
+      .find(item => !item.system.granted && !["temporary", "virtual"].includes(item.system.featKind));
+    todo.push({
+      order: 40,
+      tab: "feats",
+      error: true,
+      over: overflow - slots.any,
+      always: true,
+      field: newest ? `removeFeat:${newest.id}` : undefined,
+      text
+    });
   }
   const unusedTree = Object.entries(trees)
     .filter(([, v]) => v.slots > v.spent + (v.lent ?? 0))
     .map(([t, v]) => `${v.slots - v.spent - (v.lent ?? 0)} ${cfg.featTrees[t]}`);
   sys.feats.unusedTreeSlots = unusedTree;
-  if (sys.feats.any.remaining > 0)
+  const openAny = Math.max(0, sys.feats.any.remaining),
+    openTree = Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent - (v.lent ?? 0)), 0),
+    openTotal = openAny + openTree;
+  if (openTotal > 0)
     todo.push({
       order: 40,
       tab: "feats",
-      weight: sys.feats.any.remaining,
+      weight: openTotal,
       // As the talent and class steps do: the step opens the browser, so letters typed next reach its search.
-      browse: { type: "feat", originType: "" },
-      text: loc`${plural(sys.feats.any.remaining, "feat slot")} open (any tree).`
-    });
-  if (unusedTree.length)
-    todo.push({
-      order: 41,
-      tab: "feats",
-      weight: Object.values(trees).reduce((sum, v) => sum + Math.max(0, v.slots - v.spent), 0),
-      browse: { type: "feat", originType: "" },
-      text: loc`Bonus feat slots open: ${unusedTree.join(", ")}.`
+      browse: {
+        type: "feat",
+        originType: openAny
+          ? ""
+          : (Object.entries(trees).find(([, value]) => value.slots > value.spent + (value.lent ?? 0))?.[0] ?? "")
+      },
+      text: loc`${plural(openTotal, "feat slot")} open: ${[...(openAny ? [loc`${openAny} any tree`] : []), ...unusedTree].join("; ")}.`
     });
 }
 
@@ -2346,6 +2379,7 @@ function deriveProficiencies(state) {
     activeFeatIds
   });
   sys.focusTotals = focuses.totals;
+  sys.focusReview = focuses.review;
   // Flawless Identity (p.209): the identity in use adds its Profession focus.
   sys.activeIdentityState = activeIdentity(sys);
   if (sys.activeIdentityState && sys.focusTotals?.profession)
@@ -2359,7 +2393,7 @@ function deriveProficiencies(state) {
   for (const text of focuses.warnings) todo.push({ order: 51, tab: "training", error: true, always: true, text });
   for (const entry of focuses.pending) {
     const pending = typeof entry === "string" ? { tab: "training", text: entry } : entry;
-    todo.push({ order: 51, tab: pending.tab, text: pending.text });
+    todo.push({ order: 51, ...pending });
   }
   const focusLeft = Object.entries(sys.focusPicks)
     .filter(([, value]) => value.remaining > 0)
@@ -2443,7 +2477,7 @@ function deriveProficiencies(state) {
   }
   sys.contactPicks = { available: contactsAvail, used: contactsUsed, remaining: contactsAvail - contactsUsed };
   if (contactsUsed > contactsAvail) {
-    const text = loc`Contacts: ${contactsUsed - contactsAvail} choice(s) over the limit.`;
+    const text = loc`Contacts: ${contactsUsed - contactsAvail} ${countNoun(contactsUsed - contactsAvail, loc`choice`, loc`choices`)} over the limit.`;
     warnings.push(text);
     todo.push({ order: 53, tab: "training", error: true, over: contactsUsed - contactsAvail, always: true, text });
   }
@@ -2493,7 +2527,7 @@ function deriveProficiencies(state) {
     });
   if (sys.subplotPicks.used > sys.subplotPicks.available) {
     const over = sys.subplotPicks.used - sys.subplotPicks.available;
-    const text = loc`Subplots: ${over} unfinished Subplot(s) over the limit.`;
+    const text = loc`Subplots: ${over} ${countNoun(over, loc`unfinished Subplot`, loc`unfinished Subplots`)} over the limit.`;
     warnings.push(text);
     todo.push({ order: 54, tab: "training", error: true, over, always: true, text });
   }
@@ -2557,7 +2591,38 @@ function deriveWealthAndGear(state) {
       error: true,
       over: unfundedPossessions,
       tab: "gear",
-      text: loc`${plural(unfundedPossessions, "Possessions pick")} over the Wealth allowance: raise Possessions or drop an item.`
+      field: `item:${sys.wealth.possessions.budget.assignments.find(row => row.unfunded)?.id}:system.possessionSource`,
+      text: loc`Possessions cannot fund ${sys.wealth.possessions.budget.assignments
+        .filter(row => row.unfunded)
+        .map(row => `${row.name} (Caliber ${["I", "II", "III", "IV", "V"][row.caliber - 1]})`)
+        .join(", ")}; review each item’s Caliber and source, or remove it.`
+    });
+  const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
+  for (const item of unclassified) {
+    const text = loc`${item.name}: choose its Possession, mission pick or purchase source before play.`;
+    warnings.push(text);
+    todo.push({
+      order: 61,
+      always: true,
+      error: true,
+      tab: "gear",
+      field: `item:${item.id}:system.possessionSource`,
+      text
+    });
+  }
+  const approvalPending = items.filter(
+    item => gearSourceKind(item) === "possession" && !item.system.possessionApproved
+  );
+  if (approvalPending.length)
+    todo.push({
+      order: 62,
+      always: true,
+      tab: "gear",
+      field: "gearApproval",
+      text:
+        approvalPending.length === 1
+          ? loc`1 Possession awaits GC approval.`
+          : loc`${approvalPending.length} Possessions await GC approval.`
     });
   if (allocated > wealthTotal) {
     warnings.push(loc`Wealth overspent by ${allocated - wealthTotal}.`);
@@ -2577,6 +2642,7 @@ function deriveWealthAndGear(state) {
   const picks = {};
   for (const g of GEAR)
     picks[g] = {
+      classGranted: Math.max(0, gearBase[g] ?? 0),
       available:
         sys.companionOf?.feat === PERSONAL_LIEUTENANT ? 0 : gearBase[g] + B.get(`gear.${g}`) + (misc[`gear${g}`] ?? 0),
       spent: 0
@@ -2607,7 +2673,7 @@ function deriveWealthAndGear(state) {
   for (const [g, v] of Object.entries(picks)) {
     v.remaining = v.available - v.spent;
     if (v.remaining < 0) {
-      const text = loc`Mission gear: ${-v.remaining} ${g} pick(s) over the limit.`;
+      const text = loc`Mission gear: ${-v.remaining} ${g} ${countNoun(-v.remaining, loc`pick`, loc`picks`)} over the limit.`;
       warnings.push(text);
       todo.push({ order: 61, tab: "gear", error: true, over: -v.remaining, always: true, text });
     }
@@ -2635,16 +2701,22 @@ function deriveWealthAndGear(state) {
   const penalty = Math.min(Math.max(0, -abil.cha.mod), classPicks);
   sys.chaPicksOwed = penalty;
   const lost = sys.gearPickLosses ?? {};
-  const lostTotal = GEAR.reduce((n, key) => n + (lost[key] ?? 0), 0);
-  if (lostTotal !== penalty)
-    warnings.push(
-      loc`Charisma ${abil.cha.mod} costs ${penalty} mission gear pick(s); ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`
-    );
+  const lossFor = key =>
+    Number.isSafeInteger(lost[key] ?? 0) ? Math.min(Math.max(0, lost[key] ?? 0), picks[key].classGranted) : 0;
+  const lostTotal = GEAR.reduce((n, key) => n + lossFor(key), 0);
+  if (lostTotal !== penalty) {
+    const text = loc`Charisma ${abil.cha.mod} costs ${penalty} ${countNoun(penalty, loc`mission gear pick`, loc`mission gear picks`)}; ${lostTotal} chosen so far. Choose which on the Gear tab, in the Charisma penalty list (it opens until they are chosen).`;
+    warnings.push(text);
+    todo.push({ order: 61, always: true, error: true, tab: "gear", field: "charismaPicks", text });
+  }
   for (const key of GEAR) {
-    const value = lost[key] ?? 0,
+    const value = lossFor(key),
       name = gearName(key);
-    if (value > gearBase[key])
-      warnings.push(loc`Charisma loss: only class-granted ${name} picks can be given up. Choose another category.`);
+    if (!Number.isSafeInteger(lost[key] ?? 0) || (lost[key] ?? 0) < 0 || (lost[key] ?? 0) > picks[key].classGranted) {
+      const text = loc`Charisma loss: choose 0 to ${picks[key].classGranted} class-granted ${name} picks.`;
+      warnings.push(text);
+      todo.push({ order: 61, always: true, error: true, tab: "gear", field: `system.gearPickLosses.${key}`, text });
+    }
     picks[key].available = Math.max(0, picks[key].available - value);
     picks[key].remaining = picks[key].available - picks[key].spent;
     if (picks[key].remaining < 0)
@@ -2668,7 +2740,10 @@ function deriveWealthAndGear(state) {
         ? loc`Targeted for liquidation (p.440): no mission gear, Requests or Gear checks, only personal Possessions.`
         : loc`Burned (p.440): no mission gear, Requests or Gear checks, only personal Possessions, until standing is back above 0.`
     );
-    if (held) warnings.push(loc`Burned: ${held} mission gear pick(s) are still on this sheet (p.440).`);
+    if (held)
+      warnings.push(
+        loc`Burned: ${held} ${countNoun(held, loc`mission gear pick`, loc`mission gear picks`)} ${held === 1 ? loc`is` : loc`are`} still on this sheet (p.440).`
+      );
   }
   // Gear Restrictions (Table 7.8, p.437): the mission's lost picks, in the categories chosen at Intel, and any list of
   // allowed weapons or Mechanisms the GC keeps with the mission.
@@ -2687,7 +2762,13 @@ function deriveWealthAndGear(state) {
     const configuration = ammunitionConfiguration(item.system);
     if (item.id) sys.ammunitionConfigurations[item.id] = configuration;
     if (configuration.applicable && (configuration.requiresChoice || configuration.needsReview))
-      todo.push({ order: 43, always: true, tab: "gear", text: `${item.name}: ${configuration.reason}` });
+      todo.push({
+        order: 43,
+        always: true,
+        tab: "gear",
+        field: `item:${item.id}:system.ammoCodeChoice`,
+        text: `${item.name}: ${configuration.reason}`
+      });
   }
   sys.reserveCapacity = Math.max(0, abil.wis.mod) + (hasProcure(sys) && currentReserves(sys)?.procureAtIntel ? 2 : 0);
   const reserveEntries = items.filter(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.reserve);
@@ -2799,6 +2880,15 @@ function deriveWealthAndGear(state) {
       warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its recorded location.`);
   }
   sys.commonItems = { count: sys.abilities.wis.value, perMission: Math.max(1, Math.ceil(sys.abilities.wis.value / 3)) };
+  // Common Items use their own allowance; quantity includes printed multi-item bundles (pp.213, 217).
+  sys.commonItems.used = items
+    .filter(i => i.type === "gear" && i.system.common && !i.system.reserve && !i.system.reserveAcquisition)
+    .reduce(
+      (n, i) =>
+        n + Math.ceil(Math.max(0, Number(i.system.quantity ?? 1)) / Math.max(1, Number(i.system.bundleSize ?? 1))),
+      0
+    );
+  sys.commonItems.remaining = sys.commonItems.count - sys.commonItems.used;
 }
 
 /** Step 13: experience. */
@@ -2887,7 +2977,7 @@ function settlePrerequisites(state) {
     for (const other of [...usable, ...sys.virtualFeats.map(other => ({ system: other }))])
       trees[other.system.tree] = (trees[other.system.tree] ?? 0) + 1;
     const acquisition = featAcquisition(f, sys.featAcquisitionSources, items, { campaignEffects: sys.campaignEffects }),
-      historical = historicalFeatEligibility(f.system),
+      historical = historicalFeatEligibility(f.system, { currentLevel: level }),
       exempt = f.system.granted && f.system.featKind !== "temporary";
     const context = {
       ...prerequisiteContext(

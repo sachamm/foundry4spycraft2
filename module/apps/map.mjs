@@ -4,6 +4,7 @@
  * token for the character or no single target, the dialogs open as they always did.
  */
 import { readSetting } from "../settings.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { refuse } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -21,7 +22,7 @@ import {
 } from "../rules/map.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { readiedRangedWeapons } from "../rules/readied-weapons.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
@@ -101,21 +102,54 @@ function wallBetween(from, to, type) {
 }
 const sightBlocked = (from, to) => wallBetween(from, to, "sight");
 const boxCentre = box => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+const tokenUnable = token => actorOutOfFight(token.actor) || token.document?.combatant?.isDefeated === true;
 
-/**
- * The cover from walls between an attacker's token and a target's token on this scene (p.345), as a grade 0–4, or null
- * when the map cannot say. The attacker's token is the card's speaker token when it is on the scene.
- */
-export function coverBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+/** Whether this character's token stands next to an opponent still able to fight, on the scene shown. */
+export function besideOpponent(actor) {
+  try {
+    const own = actorToken(actor);
+    if (!own) return false;
+    const box = boxOf(own);
+    return (globalThis.canvas?.tokens?.placeables ?? []).some(
+      token =>
+        token !== own &&
+        !token.document.hidden &&
+        token.document.disposition * own.document.disposition < 0 &&
+        !tokenUnable(token) &&
+        adjacent(box, boxOf(token)) &&
+        // A wall between the two stops the threat, as it stops the move.
+        !wallBetween(boxCentre(box), boxCentre(boxOf(token)), "move")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Select the two tokens without changing targets; honor the attack card's speaker token. */
+function tokensBetween(attackerActor, targetActor, tokenId) {
   if (!mapAvailable() || !attackerActor || !targetActor) return null;
   const tokens = attackerActor.getActiveTokens?.(true) ?? [];
   const attacker = tokens.find(token => token.id === tokenId) ?? actorToken(attackerActor),
     targets = targetActor.getActiveTokens?.(true) ?? [],
     target = targets.find(token => game.user?.targets?.has?.(token)) ?? targets[0];
   if (!attacker || !target || attacker === target) return null;
+  return { attacker, target };
+}
+
+/** Wall cover as a grade 0–4, or null when this scene cannot provide a measurement (p.345). */
+export function coverBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+  const pair = tokensBetween(attackerActor, targetActor, tokenId);
+  if (!pair) return null;
+  const { attacker, target } = pair;
   const a = boxOf(attacker),
     centre = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
   return coverGrade(coverPoints(boxOf(target)).filter(point => sightBlocked(centre, point)).length);
+}
+
+/** Adjacency to this attacker's speaker token, without changing the player's targets. */
+export function adjacentBetween(attackerActor, targetActor, { tokenId = null } = {}) {
+  const pair = tokensBetween(attackerActor, targetActor, tokenId);
+  return pair ? adjacent(boxOf(pair.attacker), boxOf(pair.target)) : null;
 }
 
 /**
@@ -137,7 +171,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
   const partners = canvas.tokens.placeables.filter(token => {
     if (token === attacker || token === target || token.document.hidden) return false;
     if (token.document.disposition !== attacker.document.disposition) return false;
-    if (token.actor?.statuses?.has?.("dead")) return false;
+    if (tokenUnable(token)) return false;
     const box = boxOf(token);
     // Each partner flanks from its own CQB Range, not the attacker's (p.341).
     const partnerCqb = token.actor?.system?.cqbRange ?? 30;
@@ -163,6 +197,11 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
     targetName: numberedName(target.name, target.document),
     targetActorUuid: target.actor?.uuid ?? "",
     distanceFeet: distance,
+    melee,
+    // CQB Basics waives the penalty for shooting out of melee, CQB Mastery the one for shooting into it (pp.180–181).
+    cqbBasics: actor?.system?.activeFeatNames?.includes?.("CQB Basics") === true,
+    cqbMastery: actor?.system?.activeFeatNames?.includes?.("CQB Mastery") === true,
+    ...(melee ? { reachFeet, withinReach: withinReach(a, t, reachFeet) } : {}),
     adjacent: isAdjacent,
     // The target's posture, from its token's conditions: it changes a ranged attack from beyond adjacency (p.340).
     // A token on another side is an opponent; next to one, the attacker is in melee.
@@ -174,7 +213,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         !token.document.hidden &&
         // A friendly and a hostile token are opponents; a neutral one is not.
         token.document.disposition * attacker.document.disposition < 0 &&
-        !token.actor?.statuses?.has?.("dead") &&
+        !tokenUnable(token) &&
         adjacent(a, boxOf(token))
     ),
     // The target is in melee when an opponent of its own stands next to it, the attacker included (p.328).
@@ -183,7 +222,7 @@ export function measureAttack(actor, { melee = false, reachFeet = 5 } = {}, chos
         token !== target &&
         !token.document.hidden &&
         token.document.disposition * target.document.disposition < 0 &&
-        !token.actor?.statuses?.has?.("dead") &&
+        !tokenUnable(token) &&
         adjacent(boxOf(token), t)
     ),
     targetProne: ["prone"].some(id => target.actor?.statuses?.has?.(id)),
@@ -239,7 +278,16 @@ export function meleeReach(actor, reachFeet = 5, targetActorUuid = "") {
         : (globalThis.canvas?.tokens?.placeables ?? []).find(token => token.actor?.uuid === targetActorUuid)
       : null,
     target = targetActorUuid ? named : mapTarget;
-  if (!attacker || !target || attacker === target) return null;
+  return meleeReachBetween(attacker, target, reachFeet);
+}
+
+/** Measure two explicit tokens without changing the user's selection or targets. */
+export function meleeReachBetween(attacker, target, reachFeet = 5) {
+  if (!mapAvailable() || !attacker || !target || attacker === target) return null;
+  if (
+    [attacker, target].some(token => ["x", "y", "width", "height"].some(key => !Number.isFinite(token.document?.[key])))
+  )
+    return null;
   const a = boxOf(attacker),
     t = boxOf(target);
   return {
@@ -258,6 +306,23 @@ const COVER_LABEL = {
   total: () => loc`total cover from walls (+8 Defense, and the attack must get through it)`
 };
 
+/** The shooting-around-melee parts of the map line, with the penalty the roll will apply. */
+function meleeShotNotes(m) {
+  if (m.melee) return [];
+  const penalty = count =>
+    count
+      ? loc`−${4 * count} attack, +${2 * count} error range on a ranged attack`
+      : loc`no penalty with your CQB feats`;
+  const out = m.engaged && !m.cqbBasics ? 1 : 0,
+    into = m.targetEngaged && !m.cqbMastery ? 1 : 0;
+  if (m.engaged && m.targetEngaged && m.adjacent && m.targetOpponent !== false)
+    return [loc`you and ${m.targetName} are in melee with each other (${penalty(out + into)})`];
+  return [
+    ...(m.engaged ? [loc`you are in melee (${penalty(out)})`] : []),
+    ...(m.targetEngaged ? [loc`${m.targetName} is in melee (${penalty(into)})`] : [])
+  ];
+}
+
 /** One line saying what was measured. */
 export function measurementLine(m) {
   return [
@@ -265,16 +330,11 @@ export function measurementLine(m) {
     m.adjacent ? loc`adjacent` : loc`not adjacent`,
     m.flanked ? loc`flanking with ${m.flankers.join(", ")}` : loc`not flanking`,
     COVER_LABEL[m.coverId](),
+    ...(m.melee ? [m.withinReach ? loc`within Reach ${m.reachFeet} ft.` : loc`beyond Reach ${m.reachFeet} ft.`] : []),
     // Shooting in or into melee costs −4 attack and +2 error range each (p.328): said here, not only in a fold.
-    // Shooting the opponent one is in melee with takes both (p.328): the line gives the total the roll will show.
-    ...(m.engaged && m.targetEngaged && m.adjacent
-      ? [loc`you and ${m.targetName} are in melee with each other (−8 attack, +4 error range on a ranged attack)`]
-      : m.engaged
-        ? [loc`you are in melee (−4 attack, +2 error range on a ranged attack)`]
-        : []),
-    ...(m.targetEngaged && !m.adjacent
-      ? [loc`${m.targetName} is in melee (−4 attack, +2 error range on a ranged attack)`]
-      : []),
+    // Shooting the opponent one is in melee with takes both (p.328). The figures are the ones the roll will apply,
+    // with the CQB feats' waivers taken off.
+    ...meleeShotNotes(m),
     ...(m.inLine?.length
       ? [loc`in the line of fire: ${m.inLine.join(", ")} (the GC rules on cover from characters)`]
       : [])
@@ -285,20 +345,19 @@ export function measurementLine(m) {
  * Put what was measured into an open roll dialog: the distance, the flanking and adjacency boxes and the target.
  * Fields the dialog does not have are skipped; fields already filled in are left alone.
  */
-export function applyMeasurement(element, m) {
+export function applyMeasurement(element, m, { overwriteDistance = false } = {}) {
   if (!element || !m) return false;
   const form = element.querySelector?.("form") ?? element;
   const field = name => form.querySelector?.(`[name="${name}"]`);
   const distance = field("distanceFeet");
-  // A distance the map filled in follows the target; one typed by hand stays.
-  if (distance && (distance.value === "" || distance.dataset?.sc2Measured === distance.value)) {
+  // A fresh target uses its current map distance. Later manual corrections stay until another target is chosen.
+  if (distance && (overwriteDistance || distance.value === "" || distance.dataset?.sc2Measured === distance.value)) {
     distance.value = String(m.distanceFeet);
     if (distance.dataset) distance.dataset.sc2Measured = distance.value;
   }
-  const flanked = field("targetFlanked");
-  if (flanked) flanked.checked = m.flanked;
   // A posture box the map ticked follows the target; one ticked by hand stays.
   for (const [name, on] of [
+    ["targetFlanked", m.flanked === true],
     ["targetProneNonAdjacent", m.targetProne === true && !m.adjacent],
     ["targetCrouchedNonAdjacent", m.targetCrouched === true && !m.adjacent],
     ["targetOpponentConfirmed", m.targetOpponent === true],
@@ -307,8 +366,11 @@ export function applyMeasurement(element, m) {
   ]) {
     const box = field(name);
     if (!box || (box.checked && box.dataset?.sc2Measured !== "true")) continue;
+    const changed = box.checked !== on;
     box.checked = on;
     if (box.dataset) box.dataset.sc2Measured = on ? "true" : "";
+    // Counts and summaries listening on the form update as they would for a tick made by hand.
+    if (changed) box.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
   const reach = field("reachAdjacency");
   // Like the distance, an adjacency the map filled in follows the target; one chosen by hand stays.
@@ -324,7 +386,7 @@ export function applyMeasurement(element, m) {
     form.querySelector?.(".spycraft2-map-measure")?.remove();
     const note = document.createElement("p");
     note.className = "spycraft2-map-measure hint";
-    note.textContent = `${measurementLine(m)}. ${loc`Change anything the map has wrong.`}`;
+    note.textContent = `${measurementLine(m).replace(/\.$/, "")}. ${loc`Change anything the map has wrong.`}`;
     holder.prepend(note);
   }
   return true;
@@ -342,6 +404,8 @@ export function clearMeasurement(element) {
       if (measured === "true") control.checked = false;
     } else if (control.value === measured) control.value = "";
     control.dataset.sc2Measured = "";
+    // Counts and summaries listening on the form update as they would for a change made by hand.
+    control.dispatchEvent?.(new Event("change", { bubbles: true }));
   }
   return true;
 }
@@ -386,21 +450,36 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
 export function measureInto(actor, reach = {}) {
   return (event, dialog) => {
     const element = dialog?.element ?? event?.target;
+    const select = element?.querySelector?.('[name="targetActorUuid"]');
+    const showUnknown = () => {
+      if (!reach.melee || !element?.querySelector || element.querySelector(".spycraft2-map-measure")) return;
+      const doc = element.ownerDocument ?? globalThis.document;
+      if (!doc) return;
+      const note = doc.createElement("p");
+      note.className = "spycraft2-map-measure hint";
+      note.textContent = loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
+      (element.querySelector(".spycraft2-roll-options") ?? element).prepend(note);
+    };
     try {
-      const measurement = measureAttack(actor, reach);
-      if (measurement) applyMeasurement(element, measurement);
+      const picked = select?.value ? globalThis.fromUuidSync?.(select.value) : null;
+      const token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
+      const measurement = measureAttack(actor, reach, token);
+      if (measurement) applyMeasurement(element, measurement, { overwriteDistance: true });
+      else showUnknown();
     } catch (error) {
       console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
     }
     // A target picked from the list is measured too, not only one targeted on the map.
-    const select = element?.querySelector?.('[name="targetActorUuid"]');
     select?.addEventListener?.("change", () => {
       try {
         const picked = select.value ? globalThis.fromUuidSync?.(select.value) : null,
           token = picked?.token?.object ?? picked?.getActiveTokens?.()?.[0] ?? null;
         const measurement = token ? measureAttack(actor, reach, token) : null;
-        if (measurement) applyMeasurement(element, measurement);
-        else clearMeasurement(element);
+        if (measurement) applyMeasurement(element, measurement, { overwriteDistance: true });
+        else {
+          clearMeasurement(element);
+          showUnknown();
+        }
       } catch (error) {
         console.warn("Field Agent's Handbook | The map could not be measured for this roll.", error);
       }
@@ -420,7 +499,7 @@ export function measureInto(actor, reach = {}) {
             note
           );
         }
-        note.textContent = `${loc`Target suggested: the only opponent this can be.`} ${note.textContent}`.trim();
+        note.textContent = `${loc`Target suggested from the map.`} ${note.textContent}`.trim();
       }
     } catch (error) {
       console.warn("Field Agent's Handbook | No target could be suggested for this roll.", error);
@@ -508,7 +587,7 @@ export async function blastOnMap(message) {
       `<ul>${caught
         .map(
           row =>
-            `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} increment(s) out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
+            `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
         )
         .join("")}</ul>`,
       loc`The map marks intervening walls. Confirm the shape, straight paths and all character or scenery cover when applying damage. A path through cover needs that cover's failed Damage save (p.343).`

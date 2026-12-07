@@ -1,1 +1,19 @@
-<b class="sc2-uses{{#unless remaining}} spent{{/unless}}">{{remaining}}/{{limit}}</b> {{name}} <small class="muted">· {{localize "SPYCRAFT.Uses.Per" period=period}}</small>
+<span class="sc2-use-counter"{{#if id}} data-resource="{{id}}"{{/if}}>
+  {{#unless hideCount}}
+<b class="sc2-uses{{#unless remaining}} spent{{/unless}}"
+    aria-label="{{localize 'SPYCRAFT.Uses.Count' remaining=remaining limit=limit}}">
+{{remaining}}/{{limit}}
+</b>
+{{/unless}}
+  {{#if nameKey}}{{localize nameKey}}{{else}}{{name}}{{/if}}
+  <small class="muted">· {{#if periodText}}{{periodText}}{{else}}{{localize "SPYCRAFT.Uses.Per" period=period}}{{/if}}
+</small>
+  {{#if cost}}
+<small>· {{#if (sc2eq cost 1)}}{{localize "SPYCRAFT.Uses.OneActionDie"}}{{else}}{{localize "SPYCRAFT.Uses.ActionDice" count=cost}}{{/if}}
+</small>
+{{/if}}
+  {{#if qualifierKey}}
+<small class="muted">· {{localize qualifierKey}}
+</small>
+{{/if}}
+</span>

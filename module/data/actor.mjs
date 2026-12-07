@@ -3,6 +3,8 @@ import { crewDamageSaveBonus, mountUpPlan } from "../rules/driving-feats.mjs";
 
 import { npcQualityEffects } from "../rules/npc-qualities.mjs";
 import { npcFeatEffects, npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
+import { limitedUseAbilities, skillFeatRules } from "../rules/limited-uses.mjs";
+import { TABLES } from "../rules/tables.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { cheapShotPenalty, cheapShotRecords, cheapShotSpeedPenalty } from "../rules/cheap-shot-effects.mjs";
 import { getActionDieSettlementReview } from "../rules/action-die-payments.mjs";
@@ -148,7 +150,10 @@ class BaseActorData extends foundry.abstract.TypeDataModel {
       cheapShots: recordList("cheapShots"),
       /** Contagions at work and a fire burning the character (module/rules/hazards.mjs). */
       hazards: record("hazards", { nullable: true, initial: null }),
-      biography: new HTMLField()
+      biography: new HTMLField(),
+      resourceUses: record("resourceUses"),
+      manualUseDefinitions: recordList("manualUseDefinitions"),
+      manualUsePeriods: record("manualUsePeriods")
     };
   }
 
@@ -229,6 +234,8 @@ function underminedCombatContext(system) {
 
 export class NpcData extends BaseActorData {
   prepareDerivedData() {
+    if (this.parent?.flags?.spycraft2?.drained) this.drainedBenefitPolicy = this.parent.flags.spycraft2.drained;
+    else delete this.drainedBenefitPolicy;
     this.npcProfile = structuredClone(ownedNpcProfile(this.parent) ?? this.npcProfile);
     delete this.drainedState;
     delete this.npcDrainedItemIds;
@@ -240,6 +247,7 @@ export class NpcData extends BaseActorData {
     this.campaignEffects = policy.effects;
     this.creationPolicyStatus = { recorded: policy.recorded, needsReview: policy.needsReview };
     this.worldTime = globalThis.game?.time?.worldTime;
+    this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.usagePeriods = globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {};
     this.conditionContext = npcSkillConditionContext(this.parent);
     this.restraintReleaseReview = this.parent ? getRestraintReleaseReview(this.parent) : {};
@@ -522,6 +530,16 @@ export class NpcData extends BaseActorData {
     );
     this.survivalStats = characterSurvivalStats(this);
     this.resistanceReview = qualityResistanceReview(this);
+    const level = this.effectiveThreatLevel ?? this.threatLevel;
+    this.actionDice = { max: TABLES.levels[level]?.actionDice ?? 0, value: 0 };
+    const cfg = globalThis.CONFIG?.SPYCRAFT;
+    if (cfg) {
+      this.featStatus = Object.fromEntries(
+        items.filter(item => item.type === "feat").map(item => [item.id ?? item._id, { ok: true }])
+      );
+      this.skillFeatRules = skillFeatRules(this, items, cfg);
+      this.limitedUses = limitedUseAbilities(this, items, cfg);
+    }
   }
 
   static defineSchema() {
@@ -696,6 +714,8 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       /** Contagions at work and a fire burning the character (module/rules/hazards.mjs). */
       hazards: record("hazards", { nullable: true, initial: null }),
       resourceUses: record("resourceUses"),
+      manualUseDefinitions: recordList("manualUseDefinitions"),
+      manualUsePeriods: record("manualUsePeriods"),
       resourcesInitialized: new BooleanField(),
       affiliationType: str("faction", { choices: ["faction", "freelance"] }),
       analysisTasks: record("analysisTasks", { initial: {} }),
@@ -1016,6 +1036,7 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
     this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent);
     this.worldTime = globalThis.game?.time?.worldTime;
+    this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.conditionContext = actorConditionContext(this.parent);
     this.bonusPoolChecks = {};
     for (const pool of Object.values(this.bonusActionDice ?? {})) {

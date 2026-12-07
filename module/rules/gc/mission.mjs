@@ -3,7 +3,7 @@
  * Pure functions; the Foundry state lives in module/apps/gc/state.mjs.
  */
 import { GC_DATA } from "../gc-tables.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 import { crossroadsMissionXPBonus } from "../crossroads-xp.mjs";
 import { periodMoney } from "../period-money.mjs";
 
@@ -177,7 +177,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   else if (critical > M.criticalObjectives.free)
     add(
       "Complications",
-      `${critical - M.criticalObjectives.free} extra critical objective(s)`,
+      `${critical - M.criticalObjectives.free} ${countNoun(critical - M.criticalObjectives.free, loc`extra critical objective`, loc`extra critical objectives`)}`,
       (critical - M.criticalObjectives.free) * M.criticalObjectives.extraXP
     );
 
@@ -186,7 +186,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   else if (dramatic > M.dramaticScenes.free)
     add(
       "Complications",
-      `${dramatic - M.dramaticScenes.free} extra scripted dramatic scene(s)`,
+      `${dramatic - M.dramaticScenes.free} ${countNoun(dramatic - M.dramaticScenes.free, loc`extra scripted dramatic scene`, loc`extra scripted dramatic scenes`)}`,
       (dramatic - M.dramaticScenes.free) * M.dramaticScenes.extraXP
     );
 
@@ -243,7 +243,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   if (count(mission.bundleCommonItems))
     add(
       "Mission bundle",
-      `${mission.bundleCommonItems} Common Item(s)`,
+      `${mission.bundleCommonItems} ${countNoun(mission.bundleCommonItems, loc`Common Item`, loc`Common Items`)}`,
       mission.bundleCommonItems * M.bundle.commonItemXP
     );
 
@@ -324,7 +324,7 @@ export function exposurePenalty(infraction, { preventing = false, halve = false,
 export function antagonistPreview({ xp, special = false, full = false, scenes = 1 } = {}) {
   if (full) {
     const n = Math.max(1, Math.trunc(Number(scenes) || 1));
-    return loc`Adds ${M.fullSpecialXPPerScene * n} XP: ${M.fullSpecialXPPerScene} for each of ${n} scene(s).`;
+    return loc`Adds ${M.fullSpecialXPPerScene * n} XP: ${M.fullSpecialXPPerScene} for each of ${n} ${countNoun(n, loc`scene`, loc`scenes`)}.`;
   }
   if (!Number.isFinite(Number(xp)) || Number(xp) < 0) return loc`Enter the NPC's XP reward.`;
   return special

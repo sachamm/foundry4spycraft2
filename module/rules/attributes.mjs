@@ -187,7 +187,8 @@ export function conditionRollPenalties(system) {
   const sickened = system.conditionContext?.sickened === true,
     bound = system.conditionContext?.bound === true,
     entangled = bound || system.conditionContext?.entangled === true,
-    value = sickened ? -2 : 0;
+    value = sickened ? -2 : 0,
+    coverFire = system.conditionContext?.coverFire ? -4 : 0;
   // Prone Stance (Submission Basics, p.188): anything that would leave the character sprawled leaves them prone.
   const proneStance = system.combatStance?.key === "prone" && system.activeFeatNames?.includes("Submission Basics"),
     sprawledRaw =
@@ -207,7 +208,8 @@ export function conditionRollPenalties(system) {
     bound,
     entangled,
     attack:
-      value -
+      value +
+      coverFire -
       twoWeaponStyleState(system).penalty -
       combatExpertiseState(system).penalty -
       superiorCoverState(system).penalty -
@@ -216,7 +218,7 @@ export function conditionRollPenalties(system) {
       shaken.attackPenalty +
       (entangled ? -2 : 0) +
       (sprawled ? -2 : 0),
-    skill: value,
+    skill: value + coverFire,
     save: value,
     damage: value,
     dexSkill: entangled ? -4 : 0

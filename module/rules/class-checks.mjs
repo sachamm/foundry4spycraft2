@@ -417,7 +417,7 @@ export function flankingAttackEffects(
     reason: blocked ? loc`A ranged flanking opponent must be within CQB range (p.341).` : "",
     geometryConfirmed: true,
     notes: [
-      loc`Flanking: +${baseBonus + wolfpackBonus} attack (${ranged ? loc`ranged +1` : loc`unarmed/melee +2`}${wolfpackBonus ? loc`, Wolfpack Basics +2` : ""}). Confirm legal positioning, adjacency and ready-weapon conditions (pp.176,341).`,
+      loc`Flanking: +${baseBonus + wolfpackBonus} attack (${ranged ? loc`ranged +1` : loc`unarmed/melee +2`}${wolfpackBonus ? ", " + loc`Wolfpack Basics +2` : ""}). Confirm legal positioning, adjacency and ready-weapon conditions (pp.176,341).`,
       ...(has("Wolfpack Mastery")
         ? [loc`Wolfpack Mastery: any configuration qualifies when you and a teammate are adjacent to the opponent.`]
         : []),

@@ -19,6 +19,25 @@ test("unlabelled numeric table fields get row and column context without overrid
   await expect(page.getByRole("textbox", { name: "codename", exact: true })).toBeVisible();
 });
 
+test("system window headers retain their height with 36px touch targets", async ({ page }) => {
+  await page.setContent(
+    `<style>*{box-sizing:border-box}.window-header{display:flex;height:36px;align-items:center}.window-header button{width:24px;height:24px;padding:0}</style>
+    <style>${css}</style><section class="spycraft2 application" style="width:560px"><header class="window-header">
+    <button aria-label="Toggle Controls">⋮</button><button aria-label="Copy Document UUID">↗</button><button aria-label="Close Window">×</button>
+    </header></section>`
+  );
+  const header = await page.locator(".window-header").boundingBox();
+  expect(header.height).toBe(36);
+  for (const name of ["Toggle Controls", "Copy Document UUID", "Close Window"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    const rect = await button.boundingBox();
+    expect(rect.width).toBeGreaterThanOrEqual(36);
+    expect(rect.height).toBeGreaterThanOrEqual(36);
+    expect(rect.y).toBeGreaterThanOrEqual(header.y);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(header.y + header.height);
+  }
+});
+
 test("automation guides are keyboard operable, preserve data and explain confirmation and GC ownership", async ({
   page
 }) => {
@@ -111,3 +130,32 @@ for (const theme of ["light", "dark"])
       await page.getByRole("button", { name: "Long talent name" }).evaluate(e => getComputedStyle(e).outlineWidth)
     ).toBe("3px");
   });
+
+test("canceling a critical dialog removes Working and re-enables its card control", async ({ page }) => {
+  await page.setContent(
+    '<article data-message-id="critical"><button data-roll-key="critical">Activate critical miss</button></article>'
+  );
+  await page.evaluate(async url => {
+    const { runChatAction } = await import(url);
+    const button = document.querySelector("button");
+    await runChatAction(button, async () => null);
+  }, uiModuleUrl("module/apps/chat-action-feedback.mjs"));
+  await expect(page.getByRole("button")).toBeEnabled();
+  await expect(page.locator(".sc2-action-feedback")).toHaveCount(0);
+});
+
+test("Enter submits a closed select immediately after an arrow-key choice", async ({ page }) => {
+  await page.setContent(
+    '<dialog open><select aria-label="Target"><option>One</option><option>Two</option></select><footer class="form-footer"><button data-action="ok">Roll</button></footer></dialog>'
+  );
+  await page.evaluate(async url => {
+    const { enterFromSelect } = await import(url);
+    window.submissions = 0;
+    document.querySelector("button").onclick = () => window.submissions++;
+    enterFromSelect(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  await page.getByRole("combobox").focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.submissions)).toBe(1);
+});

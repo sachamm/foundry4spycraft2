@@ -1,4 +1,7 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
+import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { currentDamageSaveMessage } from "../rules/damage-saves.mjs";
 /**
  * Other damage types and survival saves in play (pp.333–340, 349). The rules are in module/rules/damage-types.mjs;
  * saves go through the hazard save hook (module/apps/hazards.mjs), stress and subdual through the damage ledger.
@@ -54,7 +57,7 @@ import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 import { evasionSaveContext, reflexDamagePlan } from "../rules/save-avoidance.mjs";
 import { damageResistanceSource, damageResistancePlan, subdualTypeSource } from "../rules/resistances.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { recordFallingLanding } from "./falling-dispatch.mjs";
 export const sufferFall = (actor, input = {}) =>
   recordFallingLanding(actor, { ...input, distanceFeet: input.distanceFeet ?? input.feet });
@@ -120,7 +123,9 @@ const options = rows => rows.map(([value, label]) => `<option value="${esc(value
 async function condition(actor, id, rounds, label) {
   try {
     await setConditionStatus(actor, id, true, { label });
-    return rounds ? loc`${label} for ${rounds} round(s); end it when the time is up.` : loc`${label}.`;
+    return rounds
+      ? loc`${label} for ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}; end it when the time is up.`
+      : loc`${label}.`;
   } catch (error) {
     return loc`${label} could not be applied (${esc(error.message)}); apply it by hand.`;
   }
@@ -345,7 +350,7 @@ export async function sufferTypedDamage(actor, preset = {}) {
   const label = DAMAGE_TYPE_LABELS[type];
   // A damage card that routes its hit here keeps its own Undo (`undo: false`); otherwise this step leaves one.
   const take = () => takeTypedDamage(actor, { input, type, amount, reduction, source, label, preset });
-  return preset.undo === false ? take() : withUndo([actor], loc`${label}: ${actor.name}`, take);
+  return preset.undo === false ? take() : withUndo([actor], loc`${label}: ${characterName(actor)}`, take);
 }
 
 async function takeTypedDamage(actor, { input, type, amount, reduction, source, label, preset }) {
@@ -671,7 +676,7 @@ async function sufferSurroundings(actor, type, { amount, source, temperature, me
     interval = exposureInterval(type, Number(temperature), medium ?? "air");
     lines.push(
       interval
-        ? loc`At this temperature it strikes again every ${interval >= 3600 ? loc`${interval / 3600} hour(s)` : interval >= 60 ? loc`${interval / 60} minute(s)` : loc`round`}. While not fatigued, a Survival (Wis) check (DC 20) doubles the time once per increment.`
+        ? loc`At this temperature it strikes again every ${interval >= 3600 ? loc`${interval / 3600} ${countNoun(interval / 3600, loc`hour`, loc`hours`)}` : interval >= 60 ? loc`${interval / 60} ${countNoun(interval / 60, loc`minute`, loc`minutes`)}` : loc`round`}. While not fatigued, a Survival (Wis) check (DC 20) doubles the time once per increment.`
         : loc`This temperature deals no ${DAMAGE_TYPE_LABELS[type]} damage.`
     );
   }
@@ -703,13 +708,19 @@ async function sufferElectrical(actor, { amount, source, hitContext }) {
     "electrical"
   );
   if (!applied.net) return post(actor, [applied.line]);
-  const lines = [
-    applied.line,
-    loc`If that Fortitude save fails, use "Failed save" on the sheet: nauseated for 1d6 rounds and Initiative Count −${Math.floor(applied.net / 2)}.`
-  ];
+  const lines = [applied.line];
+  if (actor.type !== "npc" || npcIsSpecial(actor))
+    lines.push(
+      loc`A failed Fortitude save applies nausea and queues its electrical Initiative Count loss from the save's result.`
+    );
   if (actor.type === "npc" && !npcIsSpecial(actor)) {
     const stress = typedStress("electrical", applied.net);
-    if (stress.points) lines.push(await sufferStress(actor, stress.points, DAMAGE_TYPE_LABELS.electrical));
+    if (stress.points) {
+      lines.push(
+        loc`Electrical damage adds ${stress.points} stress before stress resistance: ¼ of ${applied.net}, rounded down (p.335).`
+      );
+      lines.push(await sufferStress(actor, stress.points, DAMAGE_TYPE_LABELS.electrical));
+    }
   }
   // Electrical injuries count a single attack, so each attack is its own source.
   const tracked = addExposure(hazardState(actor.system), {
@@ -918,7 +929,7 @@ function acidStepSnapshot(actor, id, attempt = "") {
 /** Cold, heat or electrical: the Fortitude save against its subdual damage failed. */
 export const exposureFailedSave = actor =>
   owned(actor)
-    ? withUndo([actor], loc`Failed exposure save: ${actor.name}`, () => exposureFailedSaveWork(actor))
+    ? withUndo([actor], loc`Failed exposure save: ${characterName(actor)}`, () => exposureFailedSaveWork(actor))
     : null;
 async function exposureFailedSaveWork(actor) {
   if (!owned(actor)) return null;
@@ -935,7 +946,7 @@ async function exposureFailedSaveWork(actor) {
     if (failure.unconsciousMinutes !== null) {
       lines.push(await condition(actor, "unconscious", 0, loc`Unconscious`));
       lines.push(
-        loc`Instead of reeling, the character is unconscious for ${failure.unconsciousMinutes} minute(s) (p.335).`
+        loc`Instead of reeling, the character is unconscious for ${failure.unconsciousMinutes} ${countNoun(failure.unconsciousMinutes, loc`minute`, loc`minutes`)} (p.335).`
       );
     } else if (failure.countLoss) {
       lines.push(loc`Initiative Count −${failure.countLoss}; record it as a fluid initiative event (Electrical).`);
@@ -958,7 +969,9 @@ async function exposureFailedSaveWork(actor) {
 
 /** The character leaves the source of cold, heat, vacuum or the shock. */
 export const endTypedExposure = actor =>
-  owned(actor) ? withUndo([actor], loc`Clear of the source: ${actor.name}`, () => endTypedExposureWork(actor)) : null;
+  owned(actor)
+    ? withUndo([actor], loc`Clear of the source: ${characterName(actor)}`, () => endTypedExposureWork(actor))
+    : null;
 async function endTypedExposureWork(actor) {
   if (!owned(actor)) return null;
   await writeHazards(actor, endExposure(hazardState(actor.system)));
@@ -1000,7 +1013,9 @@ export async function survivalSave(actor, preset = {}) {
 
 /** The survival hazard has ended: the next save starts at its base DC. */
 export const endSurvivalHazard = (actor, kind) =>
-  owned(actor) ? withUndo([actor], loc`Hazard over: ${actor.name}`, () => endSurvivalHazardWork(actor, kind)) : null;
+  owned(actor)
+    ? withUndo([actor], loc`Hazard over: ${characterName(actor)}`, () => endSurvivalHazardWork(actor, kind))
+    : null;
 async function endSurvivalHazardWork(actor, kind) {
   if (!owned(actor)) return null;
   await writeHazards(actor, survivalReset(hazardState(actor.system), kind));
@@ -1234,7 +1249,7 @@ const resolvers = {
       if (entry.duration) {
         const time = await rollTotal(entry.duration);
         rolls.push(time.roll);
-        lines.push(loc`For ${time.total} ${entry.unit}(s).`);
+        lines.push(loc`For ${time.total} ${countNoun(time.total, entry.unit, entry.unit + "s")}.`);
       }
     }
     lines.push(...failure.notes);
@@ -1242,3 +1257,31 @@ const resolvers = {
   }
 };
 for (const [kind, resolve] of Object.entries(resolvers)) hazardSaveResolvers.set(kind, resolve);
+
+rollPipeline.register({
+  id: "damageSaveSettlement",
+  kinds: ["save"],
+  order: 9776,
+  chatControls({ actor, message, check, user }) {
+    if (!actor?.isOwner || !check.damageSave || !check.resolved || check.superseded || (message.blind && !user?.isGM))
+      return null;
+    const record = actor.flags?.spycraft2?.damageEvents?.[check.damageSave.eventId];
+    if (!record || !["pending", "settling"].includes(record.state)) return null;
+    try {
+      if (currentDamageSaveMessage(actor, record, game.messages ?? [])?.id !== message.id) return null;
+    } catch {
+      return null;
+    }
+    return [
+      {
+        label: loc`Apply save`,
+        emphasis: "primary",
+        placement: "card",
+        run: async () => {
+          const { settlePendingDamageSave } = await import("./damage-settlement.mjs");
+          return settlePendingDamageSave(actor, { eventId: record.id, messageId: message.id });
+        }
+      }
+    ];
+  }
+});

@@ -1,7 +1,12 @@
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
-import { numberedName } from "./token-labels.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
+import { opponentsFirst } from "./target-order.mjs";
+import { meleeReach } from "./map.mjs";
+import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
+import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
+import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 /**
  * The join between an attack, its target and the target's health.
  *
@@ -18,6 +23,8 @@ import { numberedName } from "./token-labels.mjs";
  * target's own player.
  */
 import { snapshot, undoEntry, postUndo, withUndo } from "./undo.mjs";
+import { settleDamageBatch, damageBatchLines } from "./damage-batch.mjs";
+import { calledShotArmorConflict } from "../rules/called-shot.mjs";
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -25,12 +32,15 @@ import { npcDefenseRerollOutcome } from "../rules/gc/post-hit-defense.mjs";
 import { enhanceDamageDialog } from "./dialog-sections.mjs";
 import {
   attackKindOf,
+  checkedDefenseInput,
   appliedDamageEntries,
+  applyDamageLabel,
   reportText,
   attackOutcome,
   criticalDamageDefaults,
   damageProfile,
   drForAttack,
+  damageReductionBreakdown,
   drWithoutWornArmor,
   knockoutDuration,
   lethalHitLines,
@@ -39,12 +49,18 @@ import {
   woundState
 } from "../rules/damage-application.mjs";
 import { specialistDefense } from "../rules/weapon-specialist.mjs";
+import { incomingDefensePlan } from "../rules/defense.mjs";
 import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
 import { interceptedBasis, prepareCoverAttack, confirmPreparedCover, reviewCoverSaves } from "./cover-interception.mjs";
-import { coveredAttackOutcome, validateCoverAttack, coverDamageDelivery } from "../rules/cover-interception.mjs";
+import {
+  coveredAttackOutcome,
+  validateCoverAttack,
+  coverDamageDelivery,
+  coverRequestPending
+} from "../rules/cover-interception.mjs";
 import { validateGrappleDamageDelivery } from "../documents/actor/grapple-damage.mjs";
 import { blastTargetRows, blastGeometryFields, measuredBlastActors } from "./blast-dialog.mjs";
 import { DAMAGE_TYPES, DAMAGE_TYPE_LABELS } from "../rules/damage-types.mjs";
@@ -65,8 +81,9 @@ import { rollObjectDamageSave } from "./vehicle-play.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { gunplayCountGain, juggernautConversion } from "../rules/class-combat.mjs";
 import { shiftCount } from "./dueling.mjs";
-import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
-import { loc, locKey } from "../i18n.mjs";
+import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
+import { countNoun, loc, locKey } from "../i18n.mjs";
+import { announce } from "../announcements.mjs";
 import { refuse } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
 
@@ -103,15 +120,22 @@ export const tokenInView = actor => {
 const canSee = actor =>
   actor?.isOwner === true || game.user?.isGM === true || actor?.visible === true || tokenInView(actor);
 /** Post a report. `pendingSave` makes it a card with a button that rolls the save it calls for. */
-export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [] } = {}) =>
+export const postDamageReport = (actor, lines, { pendingSave = null, rolls = [], hideTargetName = false } = {}) =>
   ChatMessage.create({
-    speaker: ChatMessage.getSpeaker({ actor }),
+    speaker: hideTargetName ? { alias: loc`Damage result` } : ChatMessage.getSpeaker({ actor }),
     content: `<div class="spycraft2 chat-note">${lines
       .filter(Boolean)
       .map(line => `<p>${line}</p>`)
       .join("")}</div>`,
     ...(rolls.length ? { rolls } : {}),
-    ...(pendingSave ? { flags: { spycraft2: { actorUuid: actor.uuid, checkKind: "note", pendingSave } } } : {})
+    flags: {
+      spycraft2: {
+        actorUuid: actor.uuid,
+        checkKind: "note",
+        damageReport: reportText(lines),
+        ...(pendingSave ? { pendingSave } : {})
+      }
+    }
   });
 
 const post = postDamageReport;
@@ -125,8 +149,16 @@ const post = postDamageReport;
  */
 export function targetChoices({ exclude = "", offScene = "always", include = [] } = {}) {
   const actors = new Map();
-  const allowed = actor => TARGET_TYPES.includes(actor?.type) && actor.uuid !== exclude;
-  const targeted = values(game.user?.targets).filter(token => allowed(token.actor));
+  const defeated = new Set(
+    [game.combat, ...values(game.combats)]
+      .filter(c => c?.started)
+      .flatMap(c => (c.turns ?? []).filter(t => t.isDefeated).map(t => t.actor?.uuid))
+  );
+  const allowed = (actor, explicit = false) =>
+    TARGET_TYPES.includes(actor?.type) &&
+    actor.uuid !== exclude &&
+    (explicit || (!actorOutOfFight(actor) && !defeated.has(actor.uuid)));
+  const targeted = values(game.user?.targets).filter(token => allowed(token.actor, true));
   for (const token of targeted) actors.set(token.actor.uuid, token.actor);
   // The target an attack card already names stays choosable, seen or not: the attack was made against it.
   for (const uuid of include.filter(Boolean)) {
@@ -136,7 +168,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
     } catch {
       actor = null;
     }
-    if (allowed(actor) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
+    if (allowed(actor, true) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
   }
   const add = (actor, shown = false) => {
     if (allowed(actor) && (shown || canSee(actor)) && !actors.has(actor.uuid)) actors.set(actor.uuid, actor);
@@ -157,12 +189,17 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
   );
   if (offScene === "always" || !actors.size)
     for (const actor of values(game.actors)) if (!copied.has(actor.id)) add(actor);
-  return { actors: [...actors.values()], selected: targeted.length === 1 ? targeted[0].actor.uuid : "" };
+  return {
+    actors: opponentsFirst([...actors.values()], exclude ? globalThis.fromUuidSync?.(exclude) : null),
+    selected: targeted.length === 1 ? targeted[0].actor.uuid : ""
+  };
 }
 
 /** The Defense a target's sheet shows now, or null when it has none. */
-export function defenseOf(target, weaponProficiency = "", { laser = false } = {}) {
+export function defenseOf(target, weaponProficiency = "", { laser = false, flatFootedAtAttack } = {}) {
   const system = target?.system ?? {};
+  if (target?.type === "agent" && typeof flatFootedAtAttack === "boolean")
+    return incomingDefensePlan(system, { weaponProficiency, laser, flatFootedAtAttack }).total;
   const value = target?.type === "vehicle" ? (system.defenseNow?.total ?? system.defense) : system.defense?.total;
   const dodge =
     target?.type !== "vehicle" && !system.defense?.vulnerable && !laser
@@ -181,7 +218,13 @@ export function defenseOf(target, weaponProficiency = "", { laser = false } = {}
  */
 export function declaredTarget(check) {
   const uuid = check.attackContext?.targetActorUuid;
-  return readableTarget(uuid && uuid !== check.actorUuid ? fromUuidSync(uuid) : null);
+  const target = readableTarget(uuid && uuid !== check.actorUuid ? fromUuidSync(uuid) : null);
+  if (target)
+    target.defense = defenseOf(target.actor, check.weaponProficiency, {
+      laser: check.attackContext?.damageType === "laser",
+      flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted
+    });
+  return target;
 }
 
 /** { actor, defense } for a target whose Defense this viewer may read from its sheet, otherwise null. */
@@ -199,9 +242,8 @@ export function defenseVisibleToPlayers() {
 
 /** A target's label in a picker: its token's name when it differs, and a mark for an actor not on the scene. */
 export function targetLabel(actor) {
-  const token = actor.token ?? actor.getActiveTokens?.()?.[0]?.document ?? null;
   // A name shared on the scene carries the token's own number, the same in every picker, card and the tracker.
-  const name = token ? numberedName(token.name || actor.name, token) : actor.name;
+  const name = characterName(actor);
   // The scene's token records count too: a card drawn before the canvas is ready (a reload) has no live tokens yet.
   const onScene =
     !!actor.token ||
@@ -232,12 +274,7 @@ function appliedLabel(entry) {
 }
 
 /** The name a target goes by on the map: its token's name, or the actor's when it has no token here. */
-export const tokenName = actor => {
-  const token = actor?.token ?? actor?.getActiveTokens?.()?.[0]?.document ?? null;
-  const name = token?.name || actor?.name || "";
-  // Same-named tokens carry their number here too, as in every list and card.
-  return token ? numberedName(name, token) : name;
-};
+export const tokenName = characterName;
 
 /** Number repeated labels ("Thug 1", "Thug 2") so identical tokens can be told apart in a picker. */
 export function distinctLabels(labels) {
@@ -273,7 +310,35 @@ const targetOptions = (actors, selected, label, disabled = () => false) => {
  *                               With neither, an attack that recorded no target is settled straight away against
  *                               the one token the user has targeted, and the dialog opens only when there is none.
  */
-export async function resolveAttack(message, options = {}) {
+const resolvingAttacks = new Map();
+export function resolveAttack(message, options = {}) {
+  const key = message.uuid ?? message.id;
+  if (resolvingAttacks.has(key)) return resolvingAttacks.get(key);
+  if (!game.user?.isGM && coverRequestPending(message.flags?.spycraft2))
+    return Promise.resolve(refuse(loc`The GC is already ruling on the cover for this shot.`));
+  const request = message.flags?.spycraft2?.coverRequest;
+  const work = Promise.resolve()
+    .then(async () => {
+      let state = "failed";
+      try {
+        const result = await resolveAttackOnce(message, options);
+        state = result ? "complete" : "cancelled";
+        return result;
+      } finally {
+        if (
+          game.user?.isGM &&
+          ["waiting", "queued", "failed"].includes(request?.state) &&
+          message.flags?.spycraft2?.coverRequest?.id === request.id
+        )
+          await message.update({ "flags.spycraft2.coverRequest.state": state });
+      }
+    })
+    .finally(() => resolvingAttacks.delete(key));
+  resolvingAttacks.set(key, work);
+  return work;
+}
+
+async function resolveAttackOnce(message, options = {}) {
   const check = message.flags?.spycraft2,
     attacker = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!attacker?.isOwner || check.checkKind !== "attack" || !Number.isFinite(check.effectiveTotal)) return null;
@@ -289,6 +354,17 @@ export async function resolveAttack(message, options = {}) {
   assertDamageNotStarted(attacker, message);
   // What the card held when this began: a resolution someone else puts on it while the dialog is open is not overwritten.
   const openedOn = JSON.stringify(check.attackResolution ?? null);
+  const openedDefense = JSON.stringify(check.incomingDefense ?? null);
+  const workflow = () =>
+    JSON.stringify([
+      message.flags?.spycraft2?.coverRequest,
+      message.flags?.spycraft2?.coverAwaiting,
+      message.flags?.spycraft2?.npcDefensePending,
+      message.flags?.spycraft2?.gcPostHitDefense,
+      message.flags?.spycraft2?.resolved,
+      message.flags?.spycraft2?.superseded
+    ]);
+  const openedWorkflow = workflow();
   if (check.gcPostHitDefense) return refuse(loc`This attack already has a finalized GC Defense decision.`);
   if (check.resolved || check.superseded) return refuse(loc`This attack has already been resolved or replaced.`);
   if (check.npcDefenseReroll) {
@@ -307,6 +383,15 @@ export async function resolveAttack(message, options = {}) {
   // Whether the values came from this user's own dialog, not from a Defense check its target reported.
   let typedHere = false;
   const declared = check.attackContext?.targetActorUuid || "";
+  if (
+    options.ask !== true &&
+    !check.attackResolution &&
+    (input.defense === undefined || input.defense === "") &&
+    input.cover === undefined
+  ) {
+    const reported = checkedDefenseInput(check, input.targetUuid || declared);
+    if (reported) input = { ...input, ...reported };
+  }
   if (input.defense === undefined && input.targetUuid === undefined) {
     // The attacker is never its own target, and people who are not on the scene are listed only as a fallback.
     const targeted = targetChoices({ exclude: attacker.uuid, offScene: "fallback" }).selected;
@@ -319,6 +404,15 @@ export async function resolveAttack(message, options = {}) {
   if (input.defense === undefined && input.targetUuid === undefined) {
     const choices = targetChoices({ exclude: attacker.uuid, offScene: "fallback", include: [declared] }),
       selected = (declared !== attacker.uuid && declared) || choices.selected;
+    const reachLine = uuid => {
+      if (check.attackContext?.ranged !== false) return "";
+      const feet =
+        5 + (check.attackContext?.reach?.extraReachFeet ?? 0) + (check.attackContext?.duelingReach === true ? 5 : 0);
+      const measured = meleeReach(attacker, feet, uuid);
+      return measured
+        ? loc`${measured.targetName}: ${measured.distanceFeet} ft. away; ${measured.within ? loc`within` : loc`beyond`} Reach ${feet} ft.`
+        : loc`Reach ${feet} ft.; map measurement unavailable. The GC checks the distance.`;
+    };
     let mapCover = null;
     try {
       const chosen = selected ? fromUuidSync(selected) : null;
@@ -337,14 +431,19 @@ export async function resolveAttack(message, options = {}) {
         const pick = form?.elements?.targetUuid,
           grade = form?.elements?.cover,
           live = form?.elements?.coverLive,
+          edited = form?.elements?.coverEdited,
+          mapValue = form?.elements?.coverMap,
           note = form?.querySelector?.(".sc2-cover-note");
         if (!pick || !grade || !live) return;
         live.value = "1";
         // A grade picked by hand says so, in place of the map's note; a new target is measured afresh.
         grade.addEventListener("change", () => {
+          if (edited) edited.value = "1";
           if (note) note.textContent = loc`(set by hand)`;
         });
         pick.addEventListener("change", () => {
+          const reach = form.querySelector(".sc2-resolve-reach");
+          if (reach) reach.textContent = reachLine(pick.value);
           let seen = null;
           try {
             const chosen = pick.value ? fromUuidSync(pick.value) : null;
@@ -353,6 +452,8 @@ export async function resolveAttack(message, options = {}) {
             seen = null;
           }
           grade.value = String(Math.min(4, seen ?? 0));
+          if (mapValue) mapValue.value = Number.isSafeInteger(seen) ? String(Math.min(4, seen)) : "";
+          if (edited) edited.value = "";
           if (note)
             note.textContent = Number.isSafeInteger(seen)
               ? seen >= 4
@@ -361,11 +462,19 @@ export async function resolveAttack(message, options = {}) {
               : "";
         });
       },
-      content: `<div class="spycraft2-roll-options"><input type="hidden" name="coverLive" value="" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
+      content: `<div class="spycraft2-roll-options">${check.attackContext?.ranged === false ? `<p class="hint sc2-resolve-reach" aria-live="polite">${esc(reachLine(selected))}</p>` : ""}<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="${Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""}" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
         choices.actors,
         selected,
         actor => {
-          const defense = actor.isOwner || game.user?.isGM || defenseVisibleToPlayers() ? defenseOf(actor) : null;
+          const defense =
+            actor.isOwner || game.user?.isGM || defenseVisibleToPlayers()
+              ? defenseOf(actor, check.weaponProficiency, {
+                  laser: check.attackContext?.damageType === "laser",
+                  ...(actor.uuid === check.attackContext?.targetActorUuid
+                    ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
+                    : {})
+                })
+              : null;
           return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
         }
       )}</select></label><label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
@@ -373,7 +482,7 @@ export async function resolveAttack(message, options = {}) {
           `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
       ).join(
         ""
-      )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p></div>`
+      )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p><p class="hint">${loc`Resolving a miss against hidden Defense ends attack boosting.`}</p></div>`
     });
     if (!input) return null;
     typedHere = true;
@@ -388,11 +497,29 @@ export async function resolveAttack(message, options = {}) {
       input = { ...input, cover: undefined };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
+  if (workflow() !== openedWorkflow)
+    return refuse(
+      loc`This attack's cover review or outcome changed while Resolve was open. Review the current card and try again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.incomingDefense ?? null) !== openedDefense)
+    return refuse(
+      loc`The target sent a different Defense while Resolve was open. Review the updated card and resolve again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.attackResolution ?? null) !== openedOn)
+    return refuse(loc`This attack was resolved while the dialog was open. Review the current card before changing it.`);
+
   if (target && target.uuid === attacker.uuid)
-    return refuse(loc`${attacker.name} cannot be the target of its own attack. Choose another target.`);
+    return refuse(loc`${characterName(attacker)} cannot be the target of its own attack. Choose another target.`);
   const entered = input.defense === "" || input.defense === null || input.defense === undefined;
   const laser = check.attackContext?.damageType === "laser";
-  const baseDefense = entered ? defenseOf(target, check.weaponProficiency, { laser }) : Number(input.defense);
+  const baseDefense = entered
+    ? defenseOf(target, check.weaponProficiency, {
+        laser,
+        ...(target?.uuid === check.attackContext?.targetActorUuid
+          ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
+          : {})
+      })
+    : Number(input.defense);
   if (!Number.isSafeInteger(baseDefense) || baseDefense < 0)
     return refuse(loc`Choose a target with a Defense, or enter the Defense.`);
   // With no cover chosen, the walls the map shows between the two tokens count (p.345); the card says so.
@@ -408,6 +535,8 @@ export async function resolveAttack(message, options = {}) {
   // A Defense check reported to the card may count less than the grade's bonus (a human shield's Safe Attack).
   if (cover && Number.isSafeInteger(input.coverBonus)) cover.bonus = Math.min(cover.bonus, input.coverBonus);
   if (cover && !target) return refuse(loc`Choose the protected target so its original cover damage can be tracked.`);
+  const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
+  if (calledArmorProblem) return refuse(calledArmorProblem);
   const defense = baseDefense + (cover?.bonus ?? 0);
   let outcome;
   try {
@@ -420,28 +549,30 @@ export async function resolveAttack(message, options = {}) {
   } catch (error) {
     return refuse(error.message);
   }
-  // A villain role belongs to the target actually hit, not the one declared (pp.447–448): its threat range and
-  // critical cost are read again for the target chosen here.
-  if (target && !cover) {
-    const roleChange = resolvedTargetRole(check, target.system);
-    if (roleChange) {
-      await message.update({
-        "flags.spycraft2.threat": roleChange.threat,
-        "flags.spycraft2.attackContext.targetRole": roleChange.role
-      });
-      check.threat = roleChange.threat;
-      check.attackContext = { ...check.attackContext, targetRole: roleChange.role };
-    }
-  }
   // Worked out on the player's own client; a request the GC's client settles (a shot into cover) brings it along.
   const byHand = typedHere
-    ? byHandNote({ attacker, target, message, typedDefense: !entered, cover: input.cover })
+    ? byHandNote({
+        attacker,
+        target,
+        message,
+        typedDefense: !entered,
+        defenseValue: baseDefense,
+        cover: input.cover,
+        edited: input.coverEdited,
+        mapValue: input.coverMap
+      })
     : game.user?.isGM && input.byHand && typeof input.byHand === "object"
       ? {
           byHand: {
             defense: input.byHand.defense === true,
             cover: input.byHand.cover === true,
-            userName: String(input.byHand.userName ?? "").slice(0, 80)
+            userName: String(input.byHand.userName ?? "").slice(0, 80),
+            ...(Number.isSafeInteger(input.byHand.defenseValue) ? { defenseValue: input.byHand.defenseValue } : {}),
+            ...Object.fromEntries(
+              ["coverLabel", "mapCoverLabel"]
+                .filter(key => typeof input.byHand[key] === "string")
+                .map(key => [key, input.byHand[key].slice(0, 80)])
+            )
           }
         }
       : {};
@@ -470,28 +601,120 @@ export async function resolveAttack(message, options = {}) {
     // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
     if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
     coverAsked.add(message.id);
+    const request = {
+      id: foundry.utils.randomID(),
+      state: gcAvailable() ? "waiting" : "queued",
+      userId: game.user.id,
+      input: {
+        targetUuid: target?.uuid ?? "",
+        defense: baseDefense,
+        cover: cover.grade,
+        coverBonus: cover.bonus,
+        ...byHand
+      },
+      expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
+    };
     // With no GC connected the request itself says so: no promise of a ruling then.
     if (game.users?.activeGM)
       ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
     try {
-      return await askGC("resolveCoverAttack", {
+      await message.update({ "flags.spycraft2.coverRequest": request });
+      if (request.state === "queued")
+        return {
+          cardStatus: loc`Cover review saved for the GC. The target, Defense and cover choices will be here when a GC joins.`
+        };
+      const result = await askGC("resolveCoverAttack", {
         messageId: message.id,
-        input: { targetUuid: target?.uuid ?? "", defense: baseDefense, cover: cover.grade, ...byHand }
+        input: request.input
       });
+      if (
+        message.flags?.spycraft2?.coverRequest?.id === request.id &&
+        message.flags.spycraft2.coverRequest.state === "waiting"
+      )
+        await message.update({ "flags.spycraft2.coverRequest.state": result ? "complete" : "cancelled" });
+      return result;
+    } catch (error) {
+      if (
+        message.flags?.spycraft2?.coverRequest?.id === request.id &&
+        message.flags.spycraft2.coverRequest.state === "waiting"
+      )
+        await message.update({ "flags.spycraft2.coverRequest.state": "failed" });
+      throw error;
     } finally {
       coverAsked.delete(message.id);
     }
   }
   const now = message.flags?.spycraft2?.attackResolution ?? null;
+  if (JSON.stringify(message.flags?.spycraft2?.incomingDefense ?? null) !== openedDefense)
+    return refuse(
+      loc`The target sent a different Defense while Resolve was open. Review the updated card and resolve again.`
+    );
   if (JSON.stringify(now) !== openedOn)
     return refuse(
       now?.hit
         ? loc`This attack was resolved while the dialog was open: it stands as a hit. Resolve again to change it.`
         : loc`This attack was resolved while the dialog was open: it stands as a miss. Resolve again to change it.`
     );
+  if (workflow() !== openedWorkflow)
+    return refuse(
+      loc`This attack's cover review or outcome changed while Resolve was open. Review the current card and try again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.incomingDefense ?? null) !== openedDefense)
+    return refuse(
+      loc`The target sent a different Defense while Resolve was open. Review the updated card and resolve again.`
+    );
+  if (JSON.stringify(message.flags?.spycraft2?.attackResolution ?? null) !== openedOn)
+    return refuse(loc`This attack was resolved while the dialog was open. Review the current card before changing it.`);
+  // A villain role belongs to the target actually hit, not the one declared (pp.447–448): its threat range and
+  // critical cost are read again for the target chosen here.
+  if (target && !cover) {
+    const roleChange = resolvedTargetRole(check, target.system);
+    if (roleChange) {
+      await message.update({
+        "flags.spycraft2.threat": roleChange.threat,
+        "flags.spycraft2.attackContext.targetRole": roleChange.role
+      });
+      check.threat = roleChange.threat;
+      check.attackContext = { ...check.attackContext, targetRole: roleChange.role };
+    }
+  }
   const review = await beginNpcDefenseReview(message, attacker, target, resolution);
   if (review) return review;
   return settleAttackResolution(message, attacker, target, resolution);
+}
+
+/** A paid boost keeps the checked Defense and target, and runs the usual hit effects after the payment releases its locks. */
+export async function recheckBoostedAttack(message) {
+  const check = message.flags?.spycraft2,
+    prior = check?.attackResolution;
+  if (
+    check?.checkKind !== "attack" ||
+    !prior ||
+    prior.total === check.effectiveTotal ||
+    check.resolved ||
+    check.superseded ||
+    check.coverAwaiting ||
+    check.npcDefensePending
+  )
+    return null;
+  const attacker = fromUuidSync(check.actorUuid);
+  if (!attacker?.isOwner || !Number.isSafeInteger(prior.defense)) return null;
+  const outcome = attackOutcome({
+    total: check.effectiveTotal,
+    defense: prior.defense,
+    fireAction: check.attackContext?.fireAction,
+    feats: attacker.system?.activeFeatNames ?? []
+  });
+  if (prior.cover?.grade === 4) Object.assign(outcome, { hit: false, hits: 0 });
+  const resolution = {
+    ...prior,
+    ...outcome,
+    total: check.effectiveTotal,
+    hitsCover: !!prior.cover && !outcome.hit && check.effectiveTotal >= prior.defense - prior.cover.bonus
+  };
+  const target = prior.targetUuid ? await fromUuid(prior.targetUuid) : null;
+  const review = await beginNpcDefenseReview(message, attacker, target, resolution);
+  return review ?? settleAttackResolution(message, attacker, target, resolution);
 }
 
 /** Attack cards whose cover question this client has sent to the GC and not yet heard back on. */
@@ -510,6 +733,8 @@ export async function settleAttackResolution(
     defense = resolution.defense,
     before = check.attackResolution ?? null,
     beforeBoost = check.gcPostHitDefense;
+  const calledArmorProblem = target && calledShotArmorConflict(check, target.uuid, target.system);
+  if (calledArmorProblem) return refuse(calledArmorProblem);
   const completingCover =
     !!coverReviewId &&
     game.user?.isGM &&
@@ -557,11 +782,13 @@ export async function settleAttackResolution(
         });
     } catch (error) {
       await message.update({
-        ...(before ? { "flags.spycraft2.attackResolution": before } : { "flags.spycraft2.-=attackResolution": null }),
+        ...(before
+          ? { "flags.spycraft2.attackResolution": before }
+          : { ...Object.fromEntries([deletionEntry("flags.spycraft2.attackResolution")]) }),
         ...(npcDefenseReviewId
           ? beforeBoost
             ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
-            : { "flags.spycraft2.-=gcPostHitDefense": null }
+            : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
           : {})
       });
       return refuse(error.message);
@@ -578,15 +805,19 @@ export async function settleAttackResolution(
     }
   // A successful attack ends its target's flat-footedness (p.342).
   // A target the player does not own has it cleared by the GC's client, which checks the card's recorded hit.
-  if (outcome.hit && target?.statuses?.has("flat-footed"))
+  if (outcome.hit && (target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted")))
     try {
       if (target.isOwner)
         await withUndo([target], loc`Hit ends ${tokenName(target)}'s flat-footedness`, () =>
           setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
         );
-      else if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
-    } catch {
-      /* supplied by another source, or no GC to carry it: left for the GC */
+      else if (await queueFlatFootedEnd(message, target)) {
+        if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
+        else
+          globalThis.ui?.notifications?.info?.(loc`Flat-footed removal queued for the GC. It will survive a reload.`);
+      }
+    } catch (error) {
+      globalThis.ui?.notifications?.warn?.(loc`The GC must review flat-footed removal: ${error.message}`);
     }
   if (npcDefenseReviewId)
     await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]));
@@ -621,22 +852,27 @@ async function resolveCoverAttack(message, attacker, options = {}) {
 // A hit ends its target's flat-footedness (p.342): the GC's client clears it when the card records that hit.
 registerRelay("endFlatFooted", {
   async run({ messageUuid }) {
-    const message = messageUuid ? await fromUuid(messageUuid) : null,
-      resolution = message?.flags?.spycraft2?.attackResolution;
-    if (!resolution?.hit || !resolution.targetUuid) throw new Error(loc`That attack card shows no hit.`);
-    const target = await fromUuid(resolution.targetUuid);
-    const actor = target?.actor ?? target;
-    if (!actor?.statuses?.has?.("flat-footed")) return false;
-    // Left with an Undo card, so a hit the GC later corrects puts the condition back as it was.
-    await withUndo([actor], loc`Hit ends ${actor.name}'s flat-footedness`, () =>
-      setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
-    );
-    return true;
+    const message = messageUuid ? await fromUuid(messageUuid) : null;
+    return deliverFlatFootedEnd(message);
   }
 });
 
 registerRelay("resolveCoverAttack", {
-  question: ({ messageId }, user) => loc`${user.name} asks the GC to resolve cover on attack ${messageId}.`,
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Review cover`;
+  },
+  resultLabel: value =>
+    value
+      ? loc`Cover review updated. Continue from the attack card.`
+      : loc`Cover review closed. Continue from the attack card.`,
+  async describe({ messageId, input }, user) {
+    const check = game.messages.get(messageId)?.flags?.spycraft2;
+    const attacker = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+    const targetUuid = input?.targetUuid ?? check?.attackContext?.targetActorUuid;
+    const target = targetUuid ? await fromUuid(targetUuid) : null;
+    return loc`${esc(user.name)} asks to review cover on ${esc(attacker ? tokenName(attacker) : loc`the attacker`)}'s attack against ${esc(target ? tokenName(target) : loc`the target`)}.`;
+  },
   async run({ messageId, input }) {
     const message = game.messages.get(messageId);
     if (!message) throw Error(loc`The original attack is unavailable.`);
@@ -698,7 +934,29 @@ export async function resolveQuickAttack(message) {
     if (!game.user?.isGM || game.settings.get("spycraft2", "quickNpcResolve") === false) return message;
     if (check.attackContext?.fireAction?.action === "strafe") return message;
     const known = declaredTarget(check);
-    if (known) await resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" });
+    if (known) {
+      const reported = checkedDefenseInput(check, known.actor.uuid);
+      const players = typeof game.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
+      const playerAnswers =
+        known.actor.type === "agent" &&
+        players.some(user => user.active && !user.isGM && known.actor.testUserPermission?.(user, "OWNER"));
+      if (playerAnswers && !reported) {
+        await message.update({
+          "flags.spycraft2.defenseResponsePending": { targetUuid: known.actor.uuid, state: "waiting" }
+        });
+        return message;
+      }
+      let cover = reported?.cover ?? 0;
+      if (!reported)
+        try {
+          cover = coverBetween(fromUuidSync(check.actorUuid), known.actor, { tokenId: message.speaker?.token }) ?? 0;
+        } catch {
+          /* Settle unavailable geometry from the card. */
+        }
+      // A quick or mob roll posts its next step rather than blocking later members on an interactive cover question.
+      if (cover > 0) return message;
+      await resolveAttack(message, reported ?? { targetUuid: known.actor.uuid, defense: "" });
+    }
   } catch (error) {
     console.warn("Field Agent's Handbook | The quick attack was left for its card.", error);
   }
@@ -729,7 +987,53 @@ rollPipeline.register({
   kinds: ["attack"],
   order: 9165,
   chatControls({ message, check, actor, user }) {
-    if (!Number.isFinite(check.rawTotal) || check.superseded || !(message.isAuthor || user.isGM)) return null;
+    if (
+      !Number.isFinite(check.rawTotal) ||
+      check.superseded ||
+      closedDamageTarget(check) ||
+      !(message.isAuthor || user.isGM)
+    )
+      return null;
+    if (!user.isGM && coverRequestPending(check))
+      return [
+        {
+          label: loc`Check cover request`,
+          placement: "card",
+          hint: loc`Waiting for the GC's cover ruling. This request survives a reload.`,
+          run: () => resolveAttack(message)
+        }
+      ];
+    if (
+      !check.resolved &&
+      !check.attackResolution &&
+      !check.coverAwaiting &&
+      ["queued", "failed"].includes(check.coverRequest?.state)
+    ) {
+      const requestId = check.coverRequest.id;
+      return [
+        {
+          label: user.isGM ? loc`GC: review the waiting cover contact` : loc`Cover review saved for the GC`,
+          key: "resolveQueuedCover",
+          placement: "card",
+          gcStep: user.isGM,
+          ...(user.isGM
+            ? { emphasis: "primary" }
+            : !gcAvailable()
+              ? { disabled: loc`Waiting for a GC to connect.` }
+              : { emphasis: "primary" }),
+          run: async () => {
+            const current = message.flags?.spycraft2?.coverRequest;
+            if (!current || current.id !== requestId || !["queued", "failed"].includes(current.state))
+              return refuse(loc`This cover request changed. Review the current card.`);
+            if (message.flags?.spycraft2?.gcDeclinedSteps?.attackResolutionControl)
+              await message.update(
+                Object.fromEntries([deletionEntry("flags.spycraft2.gcDeclinedSteps.attackResolutionControl")])
+              );
+            return resolveAttack(message, current.input ?? { ask: true });
+          }
+        }
+      ];
+    }
     if (check.npcDefensePending)
       return user?.isGM
         ? [
@@ -755,14 +1059,18 @@ rollPipeline.register({
           controls.push({
             label: loc`GC: review the cover damage rolled`,
             placement: "card",
+            gcStep: true,
             run: () => reviewDamageHitDialog(actor, message)
           });
         controls.push({
-          label:
+          label: loc`Review cover`,
+          hint:
             check.successConfirmed !== true
-              ? loc`GC: confirm cover contact`
-              : loc`GC: finish cover saves and target hits`,
+              ? loc`Confirm what the attack struck first.`
+              : loc`Settle the cover's saves and the hits reaching the target.`,
           placement: "card",
+          // Finishing the saves needs the original damage first: until it is rolled this is no step for the GC's key.
+          ...(check.successConfirmed !== true || rolled >= pending.basis.potentialHits ? { gcStep: true } : {}),
           ...(rolled >= pending.basis.potentialHits || check.successConfirmed !== true ? { emphasis: "primary" } : {}),
           run: () => resolveAttack(message)
         });
@@ -771,7 +1079,12 @@ rollPipeline.register({
       if (!complete && check.successConfirmed === true && weapon && rolled < pending.basis.potentialHits) {
         const threatOpen = threatStillOpen(check, actor, rolled);
         controls.push({
-          label: loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`,
+          label:
+            pending.basis.potentialHits > 1
+              ? loc`Roll original damage (shot ${rolled + 1} of ${pending.basis.potentialHits})`
+              : loc`Roll original damage`,
+          // The card's damage step, as the key and a declined lead find it.
+          key: "rollDamage",
           placement: "card",
           ...(threatOpen ? {} : { emphasis: "primary" }),
           run: async () => {
@@ -841,6 +1154,12 @@ rollPipeline.register({
         } catch {
           grade = 0;
         }
+        // An agent whose player is here answers with their own Defense check first: the GC's key waits for it.
+        const players = typeof game.users?.[Symbol.iterator] === "function" ? [...game.users] : [];
+        const playerFirst =
+          !!game.user?.isGM &&
+          known.actor.type === "agent" &&
+          players.some(user => user.active && !user.isGM && known.actor.testUserPermission?.(user, "OWNER"));
         const bonus = grade > 0 ? (coverOnResolution(grade)?.bonus ?? 0) : 0,
           against = known.defense + bonus,
           label =
@@ -852,6 +1171,9 @@ rollPipeline.register({
         controls.push({
           // The viewer can already read this Defense, so the button says how the roll stands against it.
           label,
+          ...(check.defenseResponsePending?.state === "waiting"
+            ? { disabled: loc`The target's player must send this attack's checked Defense first.` }
+            : {}),
           hint:
             grade >= 4
               ? loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}: total cover`
@@ -860,6 +1182,8 @@ rollPipeline.register({
                 : loc`Resolve this attack against ${tokenName(known.actor)}, Defense ${known.defense}${standingAgainst(check, against, actor)}`,
           placement: "card",
           emphasis: "primary",
+          ...(playerFirst ? { playerFirst: true } : {}),
+          playerFirstActor: known.actor.type === "agent" ? known.actor.uuid : null,
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
       }
@@ -910,7 +1234,7 @@ rollPipeline.register({
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
             : known
               ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-              : {}),
+              : { hint: loc`Resolving a miss against hidden Defense ends attack boosting.` }),
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
           ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),
@@ -937,6 +1261,7 @@ rollPipeline.register({
       controls.push({
         label: resolution.hits > 1 ? loc`Roll damage (hit ${rolled + 1} of ${resolution.hits})` : loc`Roll damage`,
         placement: "card",
+        key: "rollDamage",
         ...(rolled < Math.max(1, resolution.hits || 1) && !threatOpen ? { emphasis: "primary" } : {}),
         run: async () => {
           if (threatOpen && !(await confirmGiveUpThreat())) return null;
@@ -977,8 +1302,8 @@ async function confirmGiveUpThreat() {
   return !!(await systemDialog.confirm({
     window: { title: loc`Roll damage` },
     content: `<p>${loc`This attack threatened a critical hit. Rolling damage now gives the critical up. Roll damage anyway?`}</p>`,
-    yes: { label: loc`Roll damage` },
-    no: { label: loc`Back to the card`, default: true },
+    yes: { label: loc`Roll damage`, default: true },
+    no: { label: loc`Back to the card` },
     rejectClose: false
   }));
 }
@@ -998,6 +1323,7 @@ export function waitingHitDamage(actor, weapon, messages = globalThis.game?.mess
       resolution = check?.attackResolution;
     if (
       check?.checkKind !== "attack" ||
+      closedDamageTarget(check) ||
       check.actorUuid !== actor.uuid ||
       check.weaponUuid !== weapon.uuid ||
       check.countContext?.combatUuid !== fight.combatUuid ||
@@ -1195,17 +1521,34 @@ export async function lethalOnSpecial(target, hit, source) {
  * What a player set by hand when settling an attack against a character that is not theirs: a typed Defense, or a
  * cover grade other than the map's. The card then says so, since the GC did not make that call.
  */
-function byHandNote({ attacker, target, message, typedDefense, cover }) {
-  if (game.user?.isGM || !target || target.isOwner) return {};
-  let seen = null;
-  try {
-    seen = coverBetween(attacker, target, { tokenId: message.speaker?.token });
-  } catch {
-    seen = null;
-  }
-  const coverSet = cover !== undefined && cover !== "" && Number(cover) !== Math.min(4, seen ?? 0);
+function byHandNote({ attacker, target, message, typedDefense, defenseValue, cover, edited, mapValue }) {
+  if (!target) return {};
+  let seen = mapValue === "" ? null : Number(mapValue);
+  if (mapValue === undefined)
+    try {
+      seen = coverBetween(attacker, target, { tokenId: message.speaker?.token });
+    } catch {
+      seen = null;
+    }
+  const coverSet =
+    edited !== undefined
+      ? edited === "1" && (seen === null || Number(cover) !== seen)
+      : cover !== undefined && cover !== "" && Number(cover) !== Math.min(4, seen ?? 0);
   if (!typedDefense && !coverSet) return {};
-  return { byHand: { defense: typedDefense, cover: coverSet, userName: game.user?.name ?? "" } };
+  return {
+    byHand: {
+      defense: typedDefense,
+      cover: coverSet,
+      userName: game.user?.name ?? loc`GC`,
+      ...(typedDefense ? { defenseValue } : {}),
+      ...(coverSet
+        ? {
+            coverLabel: COVER_GRADES[Number(cover)],
+            mapCoverLabel: Number.isSafeInteger(seen) ? COVER_GRADES[Math.min(4, seen)] : loc`Not measured`
+          }
+        : {})
+    }
+  };
 }
 
 /* -------------------------------------------- */
@@ -1250,9 +1593,9 @@ rollPipeline.register({
 hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded) => {
   if (succeeded)
     return postDamageReport(actor, [
-      loc`${esc(actor.name)} makes the save against massive damage: no critical injury.`
+      loc`${esc(characterName(actor))} makes the save against massive damage: no critical injury.`
     ]);
-  const lines = [loc`${esc(actor.name)} fails the save against massive damage.`],
+  const lines = [loc`${esc(characterName(actor))} fails the save against massive damage.`],
     rolls = [];
   const reference = `massive-${message?.id ?? foundry.utils.randomID(8)}`,
     source = loc`Massive damage: ${save.damage} in one hit`;
@@ -1283,7 +1626,7 @@ hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded)
 
 /** A stress or subdual threshold on a character without a ledger (pp.339–340). */
 hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded, check) => {
-  if (succeeded) return post(actor, [loc`${esc(actor.name)} makes the save: no further effect.`]);
+  if (succeeded) return post(actor, [loc`${esc(characterName(actor))} makes the save: no further effect.`]);
   if (save.damageKind === "stress") {
     const legacyGrade = { "Shaken I": 1, "Shaken II": 2, "Shaken III": 3, "Shaken IV": 4 }[save.failureOutcome];
     const grade = save.stressGrade ?? legacyGrade;
@@ -1307,24 +1650,28 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
       });
       if (!application)
         throw new Error(loc`Shaken was not recorded. Review ownership and the stress event before retrying.`);
-      return post(actor, [loc`${esc(actor.name)} fails the stress save: Shaken grade ${grade} recorded.`]);
+      return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} recorded.`]);
     }
     if (actor.type === "npc" && (save.stressTier === 5 || save.failureOutcome === "Drained")) {
       await applyNpcStressDrained(actor, message, save);
-      return post(actor, [loc`${esc(actor.name)} fails the stress save: the reviewed Drained loss is recorded.`]);
+      return post(actor, [
+        loc`${esc(characterName(actor))} fails the stress save: the reviewed Drained loss is recorded.`
+      ]);
     }
     return post(actor, [
       save.failureOutcome
-        ? loc`${esc(actor.name)} fails the save: ${esc(save.failureOutcome)}. The GC resolves this effect.`
-        : loc`${esc(actor.name)} fails the save from a critical hit below every threshold: the GC decides the effect.`
+        ? loc`${esc(characterName(actor))} fails the save: ${esc(save.failureOutcome)}. The GC resolves this effect.`
+        : loc`${esc(characterName(actor))} fails the save from a critical hit below every threshold: the GC decides the effect.`
     ]);
   }
   const time = knockoutDuration(save.knockoutBase, save.dc, Number(check?.effectiveTotal));
+  const unconscious = await condition(actor, "unconscious", loc`Unconscious`, conditionDuration(time));
+  if (save.typedDamageType === "electrical") await applyElectricalOutcome(actor, message, { undo: false });
   return postDamageReport(actor, [
     time
-      ? loc`${esc(actor.name)} fails the save and is unconscious for ${time.count} ${time.unit}(s). The game clock ends it.`
-      : loc`${esc(actor.name)} fails the save and is unconscious; the GC sets how long.`,
-    await condition(actor, "unconscious", loc`Unconscious`, conditionDuration(time))
+      ? loc`${esc(characterName(actor))} fails the save and is unconscious for ${time.count} ${countNoun(time.count, time.unit, time.unit + "s")}. The game clock ends it.`
+      : loc`${esc(characterName(actor))} fails the save and is unconscious; the GC sets how long.`,
+    unconscious
   ]);
 });
 
@@ -1508,6 +1855,18 @@ export async function applyDamage(message, options = {}) {
         if (damage) damage.addEventListener("input", retitle);
         select?.addEventListener?.("change", () => queueMicrotask(retitle));
         retitle();
+        // A player's damage to someone else's character goes to the GC: the button says so.
+        const okButton = root?.querySelector?.('.form-footer button[data-action="ok"]'),
+          sends = new Set(
+            game.user?.isGM ? [] : ordered.filter(actor => !actor.isOwner && gcHere).map(actor => actor.uuid)
+          );
+        const relabel = () => {
+          if (!okButton) return;
+          const label = okButton.querySelector?.("span") ?? okButton;
+          label.textContent = sends.has(select?.value) ? loc`Send to the GC` : loc`Apply`;
+        };
+        select?.addEventListener?.("change", relabel);
+        relabel();
         // The cover limits only the target it protected: another target chosen here (whoever took the shot as
         // cover) starts from the rolled damage, and the protected one from what got through.
         if (!coverProtected) return;
@@ -1557,6 +1916,14 @@ export async function applyDamage(message, options = {}) {
     input = { ...input, reviewType: true };
   }
   const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
+  if (target && actorDamageFinished(target))
+    return refuse(
+      loc`${targetLabel(target)} is already dead or destroyed. No further damage is applied; any paid critical stays in its history for GC review.`
+    );
+  if (!target && !game.user?.isGM && input.targetUuid === recordedDamageTargetUuid(check) && gcAvailable()) {
+    const { reviewType: _review, ...fields } = input;
+    return askGC("applyDamage", { messageId: message.id, input: { ...fields, hideTargetName: true } });
+  }
   if (!target || !TARGET_TYPES.includes(target.type)) return refuse(loc`Choose a target.`);
   try {
     const grapple = await validateGrappleDamageDelivery(message, target.uuid);
@@ -1632,6 +1999,10 @@ export async function applyDamage(message, options = {}) {
   // The settled target counts: one corrected at Resolve is the one the shot was called against.
   const calledAt = attack?.attackResolution?.targetUuid || attack?.attackContext?.targetActorUuid || "";
   const calledShot = !!attack?.attackContext?.calledShot && (!calledAt || calledAt === target.uuid);
+  if (calledShot) {
+    const problem = calledShotArmorConflict(attack, target.uuid, target.system);
+    if (problem) return refuse(problem);
+  }
   let baseDR = drForAttack(target.system, attackKind, weaponProficiency);
   const armorDR = baseDR;
   if (calledShot)
@@ -1648,9 +2019,9 @@ export async function applyDamage(message, options = {}) {
     armorPiercingAll,
     critical
   };
-  // A critical hit that a standard NPC's damage reduction stops leaves one bruising point: whether that bruise still
-  // carries the critical is the GC's call, asked here before anything is written so a refusal leaves nothing behind.
-  let bruiseCritical = false;
+  // DR cancels accompanying effects when it stops a hit, including a critical (p.332). The GC may override that
+  // default for the bruise; ask before writing anything and retain the original paid activation either way.
+  let bruiseCritical = null;
   if (
     critical &&
     target.type !== "vehicle" &&
@@ -1665,8 +2036,8 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`} ${loc`Keeping the critical adds ${criticalDice} automatic failed save(s) on top of the ordinary Damage save.`}</p>`,
-      yes: { label: loc`Keep the critical` },
+      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`}</p><p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} ${countNoun(criticalDice, loc`automatic failed save`, loc`automatic failed saves`)} on top of the ordinary Damage save.`}</p><p>${loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.`}</p>`,
+      yes: { label: loc`Keep critical (GC override)` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false
     });
@@ -1794,6 +2165,12 @@ export async function applyDamage(message, options = {}) {
           lines.push(
             loc`${esc(tokenName(target))}: DR stops the original hit; one subdual bruising point is resolved with resistance.`
           );
+          if (bruiseCritical !== null)
+            lines.push(
+              bruiseCritical
+                ? loc`GC override: the paid critical's automatic failed saves were kept despite DR.`
+                : loc`Bruise only (p.332): DR cancels the critical's automatic failed saves. Its paid activation remains on the attack card.`
+            );
           landed = 1;
         } else if (reduced.net < 1) {
           lines.push(loc`${esc(tokenName(target))} takes no damage.`);
@@ -1884,34 +2261,29 @@ export async function applyDamage(message, options = {}) {
           : loc`Table of Ouch critical on ${esc(tokenName(target))} (${injury.total}): ${esc(injury.name)}.`
       );
     }
+    if (baseDR && kind !== "stress" && target.type !== "vehicle") {
+      const breakdown = damageReductionBreakdown(target.system, attackKind, weaponProficiency);
+      if (baseDR !== breakdown.total)
+        breakdown.parts.push({ label: loc`Called Shot armor bypass`, value: baseDR - breakdown.total });
+      lines.push(
+        loc`Damage reduction ${baseDR} before armor piercing: ${breakdown.parts.map(part => loc`${part.label}: ${part.value}`).join("; ")}.`
+      );
+      if (kind === "subdual")
+        lines.push(loc`Subdual damage counts the remaining damage reduction twice, after armor piercing.`);
+    }
     if (specialistDR && kind !== "stress" && target.type !== "vehicle")
       lines.push(
         loc`Foibles supplies 1 class damage reduction against this weapon; natural quality defenses, armor piercing and damage-type rules still apply (p.49).`
       );
-    const report = reportText(lines),
-      inline =
-        !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
-    let reportCard = null;
-    if (!inline && lines.filter(Boolean).length)
-      reportCard = await postDamageReport(target, lines, { pendingSave, rolls });
-    if (failed) return null;
-    const entryId = foundry.utils.randomID();
-    const marked = await markCard(
-      message,
-      "damageAppliedEntry",
-      {
-        targetUuid: target.uuid,
-        name: target.name,
-        damage,
-        kind,
-        ...(ouch ? { ouch: true, net: result.net } : {}),
-        ...(inline ? { report } : {})
-      },
-      { quiet: true, entryId }
-    );
-    if (inline && !marked) reportCard = await postDamageReport(target, lines, { pendingSave, rolls });
-    const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
-    // The Undo card names what got through as well as what was rolled, when damage reduction took some of it.
+    if (input.hideTargetName) {
+      const names = [...new Set([tokenName(target), target.name].filter(Boolean))].sort((a, b) => b.length - a.length);
+      for (let i = 0; i < lines.length; i++)
+        for (const name of names)
+          lines[i] = String(lines[i] ?? "")
+            .split(esc(name))
+            .join(loc`the target`);
+    }
+    // The card and Undo note name what got through as well as what was rolled, when damage reduction took some of it.
     const through = Number.isFinite(result?.net) ? result.net : landed,
       net = Number.isFinite(through) && through !== damage ? through : null,
       // DR that stopped the hit leaves only a subdual bruise, which is not lethal damage after DR.
@@ -1934,20 +2306,51 @@ export async function applyDamage(message, options = {}) {
           : 1,
       appliedLabel = bruised
         ? bruise > 0
-          ? loc`${damage} ${kind} damage stopped by DR (${bruise} subdual bruise) applied to ${tokenName(target)}`
+          ? loc`${bruise} subdual bruising damage applied to ${tokenName(target)} (${damage} ${kind} damage stopped by DR)`
           : loc`${damage} ${kind} damage stopped by DR, and no subdual got through, for ${tokenName(target)}`
         : net === null
           ? loc`${damage} ${kind} damage applied to ${tokenName(target)}`
-          : loc`${damage} ${kind} damage (${net} after DR) applied to ${tokenName(target)}`;
+          : loc`${net} ${kind} damage applied to ${tokenName(target)} (${damage} before defenses)`;
+    const report = reportText(lines),
+      inline =
+        !failed && !pendingSave && !rolls.length && report.length > 0 && !message.blind && !message.whisper?.length;
+    let reportCard = null;
+    if (!inline && lines.filter(Boolean).length)
+      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
+    if (failed) return null;
+    const entryId = foundry.utils.randomID();
+    const marked = await markCard(
+      message,
+      "damageAppliedEntry",
+      {
+        targetUuid: target.uuid,
+        name: input.hideTargetName ? loc`the target` : tokenName(target),
+        damage,
+        kind,
+        summary: reportText([
+          input.hideTargetName ? appliedLabel.split(tokenName(target)).join(loc`the target`) : appliedLabel
+        ])[0],
+        ...(ouch ? { ouch: true, net: result.net } : {}),
+        ...(inline ? { report } : {})
+      },
+      { quiet: true, entryId }
+    );
+    if (inline && !marked)
+      reportCard = await postDamageReport(target, lines, { pendingSave, rolls, hideTargetName: input.hideTargetName });
+    const entry = failed ? null : undoEntry(target, beforeDamage, snapshot(target));
     if (!failed) {
       await finishDamageApplication(application, true, {
         undoEntry: entry,
-        label: appliedLabel
+        label: appliedLabel,
+        ...(result?.saveMessageId ? { resultCards: [{ messageId: result.saveMessageId, actorUuid: target.uuid }] } : {})
       });
       completed = true;
       if (entry)
         await postUndo(appliedLabel, [entry], {
           damageCard: { messageId: message.id, targetUuid: target.uuid, entryId },
+          ...(result?.saveMessageId
+            ? { resultCards: [{ messageId: result.saveMessageId, actorUuid: target.uuid }] }
+            : {}),
           ...(pendingSave && reportCard?.id ? { closeSaves: [reportCard.id] } : {}),
           damageApplicationUndo: damageApplicationUndo(application)
         });
@@ -2022,14 +2425,15 @@ export function missConcern(message, targetUuid, messages = game.messages) {
       // this card.
       // Another weapon's attack, or another fight's, says nothing about this card's damage.
       if (c.weaponUuid && check.weaponUuid && c.weaponUuid !== check.weaponUuid) return false;
-      if (c.combatId && check.combatId && c.combatId !== check.combatId) return false;
+      if ((c.rollCombat?.id ?? c.combatId ?? null) !== (check.rollCombat?.id ?? check.combatId ?? null)) return false;
       if (aimedAt(c)) return aimedAt(c) === targetUuid;
       return at < 0 || index < at;
     })?.m;
   const c = attack?.flags?.spycraft2,
     r = c?.attackResolution;
   if (!c) return null;
-  if (c.coverAwaiting || r?.hitsCover)
+  // Once the GC has recorded the cover review, its result stands and the damage is the part that got through.
+  if ((c.coverAwaiting || r?.hitsCover) && c.coverInterception?.state !== "reviewed")
     return loc`The newest attack by this character on this target hit its cover; the cover review settles what gets through.`;
   if (r?.hit === false) return loc`The newest attack by this character on this target missed.`;
   if (!r && !c.resolved) return loc`The newest attack by this character is not resolved yet.`;
@@ -2077,10 +2481,14 @@ registerRelay("applyDamageMany", {
       throw new Error(loc`The damage card or its targets are no longer there.`);
     const rows = [];
     for (const input of inputs) {
-      const target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
-      if (!target) throw new Error(loc`A target of this damage is no longer there.`);
+      let target = null;
+      try {
+        target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
+      } catch {
+        /* Unavailable targets stay in the review. */
+      }
       rows.push(
-        `${esc(tokenName(target))}: ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")}${input.critical === true ? loc` (a critical hit)` : ""}`
+        `${target ? esc(tokenName(target)) : esc(loc`Unavailable target`)}: ${esc(Number(input?.damage) || 0)} ${esc(input?.kind ?? "lethal")}${input?.critical === true ? loc` (a critical hit)` : ""}`
       );
     }
     return `${loc`${esc(user.name)} applies damage to ${inputs.length} targets. Allow it?`}<br>${rows.join("<br>")}`;
@@ -2088,14 +2496,7 @@ registerRelay("applyDamageMany", {
   async run({ messageId, inputs = [] }) {
     const message = game.messages.get(messageId);
     if (!message) throw new Error(loc`The damage card is no longer there.`);
-    const done = [],
-      missed = [];
-    for (const input of inputs) {
-      const target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
-      const result = target ? await applyDamage(message, { ...input, targetUuid: input.targetUuid }) : false;
-      (result ? done : missed).push(target ? targetLabel(target) : loc`a missing target`);
-    }
-    return { done, missed };
+    return applyDamageInputs(message, inputs);
   }
 });
 
@@ -2170,7 +2571,9 @@ export async function applyBlast(message, options = {}) {
       input = { ...input, containedBonus: kept.bonus };
     else {
       const bonus = await new Roll(`${cutOff * 2}d6`).evaluate();
-      await bonus.toMessage({ flavor: loc`Contained blast: ${cutOff} increment(s) cut off (p.343)` });
+      await bonus.toMessage({
+        flavor: loc`Contained blast: ${cutOff} ${countNoun(cutOff, loc`increment`, loc`increments`)} cut off (p.343)`
+      });
       if (!(await markCard(message, "containedBlast", { increments: cutOff, bonus: bonus.total }, { quiet: true })))
         return refuse(loc`The contained blast's extra damage could not be kept on the card. Try again.`);
       input = { ...input, containedBonus: bonus.total };
@@ -2203,8 +2606,9 @@ export async function applyBlast(message, options = {}) {
       armorPiercingAll: input.armorPiercingAll === true,
       blast: true
     }));
-  const { done, missed } = await applyDamageBatch(message, inputs);
+  const { done, missed, outcomes } = await applyDamageBatch(message, inputs);
   await postBatchSummary(message, done, missed, {
+    outcomes,
     blocked: review.targets.filter(row => row.route === "blocked").map(row => names.get(row.uuid))
   });
   return done;
@@ -2215,51 +2619,93 @@ export async function applyBlast(message, options = {}) {
  * the GC as ONE request, so the GC answers a single Allow card instead of one per target and the player waits once.
  * @returns {Promise<{done: string[], missed: string[]}>} target labels the damage reached, and did not
  */
+function applyDamageInputs(message, inputs) {
+  return settleDamageBatch(inputs, {
+    resolveTarget: uuid => fromUuid(uuid),
+    applyTarget: input => applyDamage(message, input),
+    labelTarget: targetLabel,
+    receiptFor: target =>
+      Object.values(damageApplications(target)).find(row => row?.messageId === message.id && row.state !== "undone"),
+    reportFor: target =>
+      appliedDamageEntries(message.flags?.spycraft2 ?? {}).findLast(entry => entry.targetUuid === target.uuid)
+        ?.report ?? []
+  });
+}
 export async function applyDamageBatch(message, inputs) {
   const done = [],
     missed = [],
+    outcomes = [],
+    local = [],
     relayed = [];
   for (const input of inputs) {
-    const target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
-    if (target && !target.isOwner && !game.user?.isGM && gcAvailable()) {
-      relayed.push(input);
-      continue;
-    }
+    let target = null;
     try {
-      const result = await applyDamage(message, input);
-      (result ? done : missed).push(target ? targetLabel(target) : input.targetUuid);
-    } catch (error) {
-      missed.push(target ? targetLabel(target) : input.targetUuid);
-      ui.notifications.warn(error.message);
+      target = input?.targetUuid ? await fromUuid(input.targetUuid) : null;
+    } catch {
+      /* The settlement records this target's lookup failure independently. */
     }
+    if ((!target || !target.isOwner) && !game.user?.isGM && gcAvailable()) relayed.push(input);
+    else local.push(input);
   }
+  const settled = await applyDamageInputs(message, local);
+  done.push(...settled.done);
+  missed.push(...settled.missed);
+  outcomes.push(...settled.outcomes);
   if (relayed.length) {
     try {
-      if (gcAvailable()) ui.notifications.info(loc`Sent to the GC: damage to ${relayed.length} target(s).`);
+      if (gcAvailable())
+        ui.notifications.info(
+          loc`Sent to the GC: damage to ${relayed.length} ${countNoun(relayed.length, loc`target`, loc`targets`)}.`
+        );
       const answer = await askGC("applyDamageMany", { messageId: message.id, inputs: relayed });
       done.push(...(answer?.done ?? []));
       missed.push(...(answer?.missed ?? []));
+      outcomes.push(...(answer?.outcomes ?? []));
     } catch (error) {
-      refuse(error.message);
+      const reason = relayed.some(input => input?.hideTargetName)
+        ? loc`The GC did not confirm the batch’s final damage results. Review each target’s damage record before retrying.`
+        : error.message;
+      refuse(reason);
       for (const input of relayed) {
-        const target = fromUuidSync(input.targetUuid);
-        missed.push(target ? targetLabel(target) : input.targetUuid);
+        let target = null;
+        try {
+          target = fromUuidSync(input?.targetUuid);
+        } catch {
+          /* A missing target still gets an outcome. */
+        }
+        const label = input?.hideTargetName
+          ? loc`the target`
+          : target
+            ? targetLabel(target)
+            : loc`an unavailable target`;
+        missed.push(label);
+        outcomes.push({
+          targetUuid: input?.targetUuid ?? null,
+          label,
+          status: "review",
+          reason,
+          report: []
+        });
       }
     }
   }
-  return { done, missed };
+  return { done, missed, outcomes };
 }
 
 /** One line per outcome after a multi-target apply; a target the damage did not reach is always named. */
-async function postBatchSummary(message, done, missed, { blocked = [] } = {}) {
+async function postBatchSummary(message, done, missed, { blocked = [], outcomes = [] } = {}) {
   if (done.length + missed.length < 2 && !missed.length && !blocked.length) return;
   const lines = [
-    ...(done.length > 1
-      ? [loc`Damage applied to ${done.length} targets: ${done.join(", ")}.`]
-      : done.length
-        ? [loc`Damage applied to ${done[0]}.`]
-        : []),
-    ...(missed.length ? [loc`Not applied to: ${missed.join(", ")}. Check the warnings and apply those by hand.`] : []),
+    ...(outcomes.length
+      ? damageBatchLines({ outcomes })
+      : done.length > 1
+        ? [loc`Damage applied to ${done.length} targets: ${done.join(", ")}.`]
+        : done.length
+          ? [loc`Damage applied to ${done[0]}.`]
+          : []),
+    ...(!outcomes.length && missed.length
+      ? [loc`Not applied to: ${missed.join(", ")}. Check the warnings and apply those by hand.`]
+      : []),
     ...(blocked.length ? [loc`Cover stopped the blast for: ${blocked.join(", ")}.`] : [])
   ];
   await ChatMessage.create({
@@ -2315,6 +2761,28 @@ export function damageCardTarget(check) {
   return actor && TARGET_TYPES.includes(actor.type) && canSee(actor) ? actor : null;
 }
 
+/** A visible, recorded target that no longer needs this card's damage, retaining any paid critical history. */
+export function closedDamageTarget(check) {
+  if (!["attack", "damage"].includes(check?.checkKind)) return null;
+  let source = check;
+  try {
+    if (check.checkKind === "damage" && check.sourceAttack?.uuid)
+      source = globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2 ?? check;
+    if (source.coverAwaiting && source.coverInterception?.state !== "complete") return null;
+    const uuid =
+      check.checkKind === "attack"
+        ? check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid
+        : recordedDamageTargetUuid(check);
+    if (check.checkKind === "damage" && appliedDamageEntries(check).some(entry => entry.targetUuid === uuid))
+      return null;
+    const target = uuid ? globalThis.fromUuidSync?.(uuid) : null;
+    if (!target || !canSee(target) || !actorDamageFinished(target)) return null;
+    return { uuid, name: targetLabel(target), paidCritical: Number(source.criticalActivation?.cost) > 0 };
+  } catch {
+    return null;
+  }
+}
+
 /** Characters targeted on the canvas that damage can be applied to (this user's own, or any through the GC). */
 export const targetedForDamage = () =>
   values(game.user?.targets)
@@ -2327,12 +2795,12 @@ export const targetedForDamage = () =>
  * @param {Actor[]} targets
  */
 export async function applyDamageToEach(message, targets) {
-  const { done, missed } = await applyDamageBatch(
+  const { done, missed, outcomes } = await applyDamageBatch(
     message,
     targets.map(target => quickApplyInput(message, target.uuid))
   );
   // The summary names any target the damage did not reach, so a refusal is never reported as applied.
-  await postBatchSummary(message, done, missed);
+  await postBatchSummary(message, done, missed, { outcomes });
   return done;
 }
 
@@ -2367,7 +2835,7 @@ rollPipeline.register({
   kinds: ["damage"],
   order: 9772,
   chatControls({ message, check }) {
-    if (check.superseded) return null;
+    if (check.superseded || closedDamageTarget(check)) return null;
     const applied = appliedDamageEntries(check);
     const rolled = Number.isFinite(check.effectiveTotal) ? check.effectiveTotal : message.rolls?.[0]?.total;
     let amount = Math.max(0, Math.trunc(Number(rolled) || 0));
@@ -2397,8 +2865,9 @@ rollPipeline.register({
     if (attack?.coverAwaiting && attack.coverInterception?.state !== "complete") {
       if (game.user?.isGM)
         controls.push({
-          label: loc`Damage the cover first`,
-          hint: loc`The shot struck cover before the target: settle the cover's save, then apply what gets through`,
+          label: loc`Review cover`,
+          gcStep: true,
+          hint: loc`Cover: ${attack.coverAwaiting.criticalName || loc`unrecorded cover`}. Protecting ${attack.attackResolution?.targetName || loc`the target`}: settle the cover's save, then apply what gets through.`,
           emphasis: "primary",
           run: () => resolveAttack(attackMessage)
         });
@@ -2462,7 +2931,8 @@ rollPipeline.register({
       // The recipients are fixed when the card is drawn and named on it: a target changed since does not join.
       const recipients = [...targeted];
       controls.push({
-        label: loc`Apply ${amount} to ${recipients.length} targets`,
+        label: applyDamageLabel(amount, loc`${recipients.length} targets`),
+        key: "applyEach",
         hint: `${loc`Apply ${amount} damage to each of: ${recipients.map(targetLabel).join(", ")}.`} ${assumes}`,
         emphasis: "primary",
         run: () => applyDamageToEach(message, recipients)
@@ -2477,10 +2947,23 @@ rollPipeline.register({
       (named.isOwner || gcAvailable())
     )
       controls.push({
-        label: loc`Apply ${amount} to ${targetLabel(named)}`,
+        label: applyDamageLabel(amount, targetLabel(named), { request: !named.isOwner }),
         hint: assumes,
         emphasis: "primary",
+        // Its own key, so a decline of this one-press step leaves the full dialog offered.
+        key: "applyNamed",
         run: () => applyDamage(message, quickApplyInput(message, named.uuid))
+      });
+    if (recordedHidden && gcAvailable() && !applied.length && attack?.attackResolution?.hit !== false)
+      controls.push({
+        label: applyDamageLabel(amount, loc`the attack's target`, { request: true }),
+        hint: assumes,
+        emphasis: "primary",
+        run: () =>
+          applyDamage(message, {
+            ...quickApplyInput(message, recordedDamageTargetUuid(check)),
+            hideTargetName: true
+          })
       });
     // The hit's target is someone else's and no GC is online to apply it: the card says it waits, and choosing
     // another target is not offered as the next step, so the damage is never steered onto the player's own agent.
@@ -2565,6 +3048,7 @@ export async function reviewTargetDamageDialog(message) {
   if (input.decision === "keep" && row.undoEntry)
     return postUndo(row.label ?? loc`Reviewed damage application`, [row.undoEntry], {
       damageCard: { messageId: message.id, targetUuid: actor.uuid },
+      resultCards: row.resultCards,
       damageApplicationUndo: { actorUuid: actor.uuid, key, attempt: row.attempt }
     });
   return true;
@@ -2575,11 +3059,27 @@ export async function reviewTargetDamageDialog(message) {
  * label left it out. Once the canvas is ready, the unresolved attack cards are drawn again with the cover counted.
  */
 export function installCoverLabelRefresh() {
+  Hooks.on("userConnected", () => {
+    for (const message of game.messages ?? [])
+      if (["queued", "failed"].includes(message.flags?.spycraft2?.coverRequest?.state))
+        ui.chat?.updateMessage?.(message);
+  });
   // An attack's cover review changes what its damage cards offer ("Damage the cover first", then what gets
   // through): those cards are drawn again whenever the attack card's cover state changes.
   Hooks.on("updateChatMessage", (message, changed) => {
     const flags = changed?.flags?.spycraft2;
-    if (!flags || !("coverInterception" in flags || "coverAwaiting" in flags || "-=coverAwaiting" in flags)) return;
+    if (
+      !flags ||
+      ![
+        "coverInterception",
+        "coverAwaiting",
+        "-=coverAwaiting",
+        "criticalSuccess",
+        "criticalActivation",
+        "criticalShotApplied"
+      ].some(key => key in flags)
+    )
+      return;
     for (const other of [...(game.messages ?? [])].slice(-50)) {
       if (other.flags?.spycraft2?.sourceAttack?.uuid !== message.uuid) continue;
       try {
@@ -2639,4 +3139,64 @@ globalThis.Hooks?.on?.("createChatMessage", message => {
   const id = String(source).split(".").pop();
   const attack = globalThis.game?.messages?.get?.(id);
   if (attack) globalThis.ui?.chat?.updateMessage?.(attack);
+});
+
+rollPipeline.register({
+  id: "electricalOutcome",
+  kinds: ["save"],
+  order: 9770,
+  chatControls({ actor, message, check }) {
+    if (!actor?.isOwner || !check.electricalOutcome || check.electricalOutcome.state === "complete" || check.superseded)
+      return null;
+    return [
+      {
+        label: loc`Finish applying electrical effects`,
+        emphasis: "primary",
+        hint: check.electricalOutcome.reason || loc`Apply nausea and the electrical Count loss from this failed save.`,
+        run: () => applyElectricalOutcome(actor, message)
+      }
+    ];
+  }
+});
+
+const queuedTargetRefresh = new Set();
+function refreshTargetDamageCards(actor) {
+  if (!actor?.uuid || queuedTargetRefresh.has(actor.uuid)) return;
+  queuedTargetRefresh.add(actor.uuid);
+  queueMicrotask(() => {
+    queuedTargetRefresh.delete(actor.uuid);
+    for (const message of [...(globalThis.game?.messages ?? [])].slice(-100)) {
+      const check = message.flags?.spycraft2;
+      const target =
+        check?.checkKind === "attack"
+          ? check.attackResolution?.targetUuid || check.attackContext?.targetActorUuid
+          : check?.checkKind === "damage"
+            ? recordedDamageTargetUuid(check)
+            : "";
+      if (target === actor.uuid) Promise.resolve(globalThis.ui?.chat?.updateMessage?.(message)).catch(() => {});
+    }
+  });
+}
+globalThis.Hooks?.on?.("updateActor", refreshTargetDamageCards);
+for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"])
+  globalThis.Hooks?.on?.(hook, effect => refreshTargetDamageCards(effect.parent));
+
+// A player whose agent the GC damages hears it on their own screen: the sheet's numbers change silently otherwise.
+globalThis.Hooks?.on?.("preUpdateActor", (actor, changed, options) => {
+  const vitality = foundry.utils.getProperty(changed, "system.vitality.value");
+  const wounds = foundry.utils.getProperty(changed, "system.wounds.value");
+  if (vitality === undefined && wounds === undefined) return;
+  options.spycraft2Health = { vitality: actor.system?.vitality?.value, wounds: actor.system?.wounds?.value };
+});
+globalThis.Hooks?.on?.("updateActor", (actor, _changed, options, userId) => {
+  const before = options?.spycraft2Health;
+  if (!before || userId === globalThis.game?.user?.id || globalThis.game?.user?.isGM || !actor.isOwner) return;
+  const vitality = Number(actor.system?.vitality?.value) || 0,
+    wounds = Number(actor.system?.wounds?.value) || 0;
+  const lost =
+    Math.max(0, (Number(before.vitality) || 0) - vitality) + Math.max(0, (Number(before.wounds) || 0) - wounds);
+  if (lost <= 0) return;
+  const text = loc`${characterName(actor)} took ${lost} damage: ${vitality} vitality and ${wounds} wounds left.`;
+  globalThis.ui?.notifications?.info?.(text);
+  announce(text);
 });

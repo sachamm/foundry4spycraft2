@@ -255,6 +255,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+const { limitedUseAbilities } = await import("../module/rules/limited-uses.mjs");
 test("Actor dispatch offers both distinct action checks, parses numeric form values and revalidates sources before posting", async () => {
   for (const [key, id] of [
     ["intimidate", "threaten"],
@@ -373,4 +374,40 @@ test("Glint Threaten dispatch succeeds against a confirmed healthy opponent with
   r.options.validateSkillContext();
   a.system.activeFeatNames = [];
   assert.throws(() => r.options.validateSkillContext(), /injured|lost|changed/i);
+});
+
+test("One Warning dispatch automatically records each opponent once per combat and consumes no second use on refusal", async () => {
+  const a = new SpycraftActor();
+  a.flags = {};
+  a.system.activeFeatNames = ["Spirit Moves"];
+  a.system.resourceUses = {};
+  a.system.actionDice = { value: 0, max: 3 };
+  a.system.limitedUses = limitedUseAbilities(a.system, a.items, cfg);
+  a.mentalLeapCombatContext = clock;
+  a.rollCheck = async (formula, data, options) => ({ data, options });
+  a.update = async patch => {
+    for (const [path, value] of Object.entries(patch)) {
+      const keys = path.split(".");
+      let target = a;
+      for (const key of keys.slice(0, -1)) target = target[key] ??= {};
+      const key = keys.at(-1);
+      if (key.startsWith("-=")) delete target[key.slice(2)];
+      else target[key] = value;
+    }
+  };
+  game.combat = { id: "combat", started: true, round: 1, combatants: [{ actor: a }] };
+  const options = {
+    ...rollInput(),
+    check: "threaten",
+    threatenOneWarning: true,
+    threatenVitalityLoss: 0,
+    threatenInjuryFromYourAttacksConfirmed: false,
+    threatenWeaponId: ""
+  };
+  assert.ok(await a.rollSkill("intimidate", null, options));
+  assert.equal(Object.values(a.system.resourceUses)[0].used, 1);
+  assert.ok(!(await a.rollSkill("intimidate", null, options)));
+  assert.ok(await a.rollSkill("intimidate", null, { ...options, threatenOpponentName: "Other guard" }));
+  assert.equal(Object.keys(a.system.resourceUses).length, 2);
+  game.combat = null;
 });

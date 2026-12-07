@@ -6,12 +6,18 @@ import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { campaignFallingDamageDivisor } from "../rules/campaign-combat.mjs";
 import { trackFall } from "./falling-time.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { besideOpponent } from "./map.mjs";
+import { halfActionsLeft } from "./gc/combat.mjs";
 export async function checkCombatMovement(actor, input = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const wireFu = campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2;
   const wireFields = wireFu
     ? `<p>${loc`Wire Fu is active: this character can move through the air or along vertical surfaces.`}</p><label>${loc`Route direction`} <select name="routeDirection"><option value="ground">${loc`Ground`}</option><option value="air">${loc`Through the air`}</option><option value="vertical">${loc`Along a vertical surface`}</option></select></label><label><input name="endsOnStableSurface" type="checkbox" checked /> ${loc`The movement ends on a stable surface`}</label>`
     : "";
+  // Withdraw leads beside an opponent only when the turn still has the full action it costs.
+  const fight = actor.participatingCombat,
+    ownTurn = fight?.started && fight.combatant?.actor?.uuid === actor.uuid,
+    withdrawFirst = besideOpponent(actor) && (!ownTurn || halfActionsLeft(fight.combatant) >= 2);
   const rules = combatMovementRules(actor.system),
     stance = stanceMovementSummary(actor);
   // One reading of the entries for both the dialog's own check and the result, so a refused route keeps its entries.
@@ -22,7 +28,21 @@ export async function checkCombatMovement(actor, input = {}) {
         : entered.distanceFeet;
     const text = String(entered.turnDegrees ?? "").trim(),
       turnDegrees = text ? text.split(",").map(x => (x.trim() ? Number(x) : NaN)) : [];
-    return combatMovementPlan(stanceMovementSystem(actor), {
+    // On the character's own turn, a full-action move with only a half action left does not fit, whatever the feet.
+    const combat = actor.participatingCombat;
+    const fullAction = ["run", "totalDefense", "withdraw"].includes(entered.action);
+    let short = "";
+    if (fullAction && combat?.started && combat.combatant?.actor?.uuid === actor.uuid) {
+      const left = halfActionsLeft(combat.combatant);
+      if (left < 2)
+        short =
+          left === 1
+            ? loc`This move needs a full action, and one half action is left this turn. Ask the GC, or move next turn.`
+            : loc`This move needs a full action, and no actions are left this turn.`;
+    }
+    // A player is refused; the GC is only warned, in the result.
+    if (short && !globalThis.game?.user?.isGM) throw new Error(short);
+    const plan = combatMovementPlan(stanceMovementSystem(actor), {
       stanceCombat: actor.mentalLeapCombatContext?.() ?? null,
       stanceDistanceFeet:
         typeof entered.stanceDistanceFeet === "string" && entered.stanceDistanceFeet.trim()
@@ -32,6 +52,8 @@ export async function checkCombatMovement(actor, input = {}) {
       distanceFeet,
       turnDegrees,
       adjacentThreateningOpponent: entered.adjacentThreateningOpponent === true,
+      withdrawClearsFirstSquare: entered.withdrawClearsFirstSquare === true,
+      withdrawBetweenOpponents: entered.withdrawBetweenOpponents === true,
       passesThreateningAdjacency: entered.passesThreateningAdjacency === true,
       // A player's check is arithmetic only: the GC agrees the route at the table, so the player ticks nothing for
       // the GC and the result says it still needs that agreement.
@@ -40,6 +62,8 @@ export async function checkCombatMovement(actor, input = {}) {
       routeDirection: entered.routeDirection ?? "ground",
       endsOnStableSurface: wireFu ? entered.endsOnStableSurface !== false : true
     });
+    if (short) plan.notes = [short, ...(plan.notes ?? [])];
+    return plan;
   };
   if (!Object.hasOwn(input, "action"))
     input = await systemDialog.input({
@@ -55,7 +79,7 @@ export async function checkCombatMovement(actor, input = {}) {
           return error.message;
         }
       },
-      content: `<div class="spycraft2-roll-options">${wireFields}<p>${loc`Check a declared route against current Speed and movement feats. This does not move a token or take the action.`}</p><label>${loc`Action`} <select name="action"><option value="standardMove">${loc`Standard Move`}</option><option value="run">${loc`Run`}</option><option value="totalDefense">${loc`Total Defense`}</option></select></label><label>${loc`Counted distance, including diagonal/terrain costs (ft.)`} <input name="distanceFeet" type="number" min="0" step="any" value="0" /></label>${stance.cappedActive ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>` : ""}<label>${loc`Run turns in degrees, comma separated`} <input name="turnDegrees" placeholder="90, 45" /></label><label><input name="adjacentThreateningOpponent" type="checkbox" /> ${loc`Starting adjacent to a threatening opponent`}</label><label><input name="passesThreateningAdjacency" type="checkbox" /> ${loc`The route continues after entering adjacency with a threatening opponent`}</label>${globalThis.game?.user?.isGM ? `<label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents`}</label>` : ""}<p>${loc`Current Standard Move ${rules.standardMoveFeet ?? "unresolved"} ft.; Total Defense movement ${rules.totalDefenseMoveFeet ?? "unresolved"} ft.; Run ${rules.runFeet ?? "unresolved"} ft. Run turns: ${rules.maximumRunTurns}, at most ${rules.maximumRunTurnDegrees}° each.`}</p></div>`
+      content: `<div class="spycraft2-roll-options">${wireFields}<p>${loc`Check a declared route against current Speed and movement feats. This does not move a token or take the action.`}</p><label>${loc`Action`} <select name="action"><option value="standardMove">${loc`Standard Move`}</option><option value="run">${loc`Run`}</option><option value="totalDefense">${loc`Total Defense`}</option><option value="withdraw"${withdrawFirst ? " selected" : ""}>${loc`Withdraw`}</option></select></label><label>${loc`Counted distance, including diagonal/terrain costs (ft.)`} <input name="distanceFeet" type="number" min="0" step="any" value="0" /></label>${stance.cappedActive ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>` : ""}<label>${loc`Run turns in degrees, comma separated`} <input name="turnDegrees" placeholder="90, 45" /></label><label><input name="adjacentThreateningOpponent" type="checkbox"${besideOpponent(actor) ? " checked" : ""} /> ${loc`Starting adjacent to a threatening opponent`}</label><label data-when="action=withdraw"><input name="withdrawBetweenOpponents" type="checkbox" /> ${loc`Withdraw starts between two opponents (clear them within 10 ft.)`}</label><label data-when="action=withdraw"><input name="withdrawClearsFirstSquare" type="checkbox" /> ${loc`Withdraw leaves no opponent adjacent within the first 5 ft. (10 ft. between two opponents)`}</label><label><input name="passesThreateningAdjacency" type="checkbox" /> ${loc`The route continues after entering adjacency with a threatening opponent`}</label>${globalThis.game?.user?.isGM ? `<label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents`}</label>` : ""}<p>${loc`Current Standard Move ${rules.standardMoveFeet ?? "unresolved"} ft.; Total Defense movement ${rules.totalDefenseMoveFeet ?? "unresolved"} ft.; Run ${rules.runFeet ?? "unresolved"} ft.; Withdraw ${rules.withdrawFeet ?? "unresolved"} ft. Run turns: ${rules.maximumRunTurns}, at most ${rules.maximumRunTurnDegrees}° each.`}</p></div>`
     });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
@@ -72,7 +96,7 @@ export async function checkCombatMovement(actor, input = {}) {
     window: { title: loc`Combat movement — result` },
     rejectClose: false,
     ok: { label: loc`Close` },
-    content: `<div class="spycraft2-roll-options"><p>${loc`${esc({ standardMove: "Standard Move", run: "Run", totalDefense: "Total Defense" }[plan.action])}: ${plan.distanceFeet} / ${plan.maximumFeet} counted ft.; ${plan.actionCost}; error range increase +${plan.errorIncrease}.`}</p>${plan.action === "run" ? `<p>${loc`Becomes flat-footed from this Run: ${plan.becomesFlatFooted ? "yes" : "no"}.`}</p>` : ""}${plan.dodgeBonus ? `<p>${loc`Dodge bonus from this action: +${plan.dodgeBonus}.`}</p>` : ""}${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}${globalThis.game?.user?.isGM ? "" : `<p class="hint">${loc`The numbers fit. The GC still agrees the route, terrain and threatening opponents at the table.`}</p>`}${plan.startsFall ? `<label><input name="trackFallAfterMovement" type="checkbox" /> ${loc`The movement is finished; record the fall now`}</label>` : ""}</div>`
+    content: `<div class="spycraft2-roll-options"><p>${loc`${esc({ standardMove: loc`Standard Move`, run: loc`Run`, totalDefense: loc`Total Defense`, withdraw: loc`Withdraw` }[plan.action])}: ${plan.distanceFeet} / ${plan.maximumFeet} counted ft.; ${plan.actionCost}; error range increase +${plan.errorIncrease}.`}</p>${plan.action === "run" ? `<p>${loc`Becomes flat-footed from this Run: ${plan.becomesFlatFooted ? "yes" : "no"}.`}</p>` : ""}${plan.dodgeBonus ? `<p>${loc`Dodge bonus from this action: +${plan.dodgeBonus}.`}</p>` : ""}${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}${globalThis.game?.user?.isGM ? "" : `<p class="hint">${loc`The numbers fit. The GC still agrees the route, terrain and threatening opponents at the table.`}</p>`}${plan.startsFall ? `<label><input name="trackFallAfterMovement" type="checkbox" /> ${loc`The movement is finished; record the fall now`}</label>` : ""}</div>`
   });
   if (plan.startsFall && completed?.trackFallAfterMovement === true) await trackFall(actor);
   return plan;

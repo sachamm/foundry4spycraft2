@@ -6,7 +6,7 @@
  */
 import { leadAdvantageShift } from "../campaign-rules.mjs";
 import { GC_DATA } from "../gc-tables.mjs";
-import { loc } from "../../i18n.mjs";
+import { countNoun, loc } from "../../i18n.mjs";
 
 const C = GC_DATA.conflicts;
 export const CONFLICT_TYPES = C.types;
@@ -282,7 +282,7 @@ export function chooseAdvantages(conflict, picks, { leadShift = null } = {}) {
   const options = advantageOptions(conflict),
     { winner, advantages: allowed } = conflict.pending;
   if (!Array.isArray(picks) || picks.length < 1 || picks.length > allowed)
-    throw new Error(loc`Choose 1 to ${allowed} Advantage(s).`);
+    throw new Error(loc`Choose 1 to ${allowed} ${countNoun(allowed, loc`Advantage`, loc`Advantages`)}.`);
   const chosen = picks.map(id => {
     const found = options.find(option => option.id === id);
     if (!found) throw new Error(loc`That Advantage is not listed with the winning Strategy.`);

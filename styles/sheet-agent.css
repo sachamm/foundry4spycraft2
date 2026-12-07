@@ -43,6 +43,29 @@
   flex-direction: column;
   gap: var(--sc2-space-3);
 }
+.spycraft2.sheet.agent.play-mode .sheet-rail {
+  gap: var(--sc2-space-1);
+}
+.spycraft2.sheet.agent.play-mode .rail-id .agent-name {
+  grid-column: 2;
+  grid-row: 1;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .agent-codename {
+  grid-column: 2;
+  grid-row: 2;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .mode-toggle {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: start;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .portrait {
+  grid-row: 1 / span 3;
+}
+.spycraft2.sheet.agent.play-mode .rail-id .origin > button {
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+}
 .spycraft2.sheet.agent .rail-id {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
@@ -93,12 +116,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px;
+  padding: var(--sc2-space-1);
   background: var(--sc2-danger-tint);
 }
 .spycraft2.sheet.agent .rail-block.resources {
   display: grid;
-  gap: var(--sc2-space-2);
+  gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .rail-block .sc2-meter {
   grid-template-columns: 1fr auto auto;
@@ -114,10 +137,10 @@
 .spycraft2.sheet.agent .rail-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: var(--sc2-space-1);
 }
 .spycraft2.sheet.agent .rail-fields .sc2-field {
-  min-height: 52px;
+  min-height: calc(var(--sc2-control) + var(--sc2-space-2));
   padding: 4px 6px;
 }
 .spycraft2.sheet.agent .rail-fields .rail-defense-note {
@@ -148,7 +171,7 @@
   gap: 2px;
 }
 .spycraft2.sheet.agent .res-actions .rail-more {
-  flex: 1 1 100%;
+  flex: 0 1 auto;
 }
 .spycraft2.sheet.agent .res-actions .rail-more[open] {
   display: flex;
@@ -213,6 +236,11 @@
 }
 .spycraft2.sheet .sc2-weapon .name {
   font-weight: 700;
+}
+/* A jammed or broken weapon's stamp and recovery button widen the attack cell: the name then takes its own line rather
+   than being squeezed to a sliver beside them. */
+.spycraft2.sheet .sc2-weapon:has(.sc2-weapon-attack :is(.sc2-stamp, .sc2-untrained)) .name {
+  grid-column: 1 / -1;
 }
 .spycraft2.sheet .sc2-weapon .sc2-primary-action {
   min-width: 7.5em;
@@ -280,11 +308,61 @@
 }
 
 /* ---------- Skills ---------- */
+.spycraft2.sheet.agent .skills-table-wrap {
+  max-width: 100%;
+  overflow: auto;
+  max-height: max(240px, calc(100dvh - 300px));
+}
+.spycraft2.sheet.agent .skills-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.spycraft2.sheet.agent.edit-mode .skills-table {
+  min-width: 720px;
+}
+.spycraft2.sheet.agent.edit-mode .skill-name-col {
+  width: 32%;
+}
+.spycraft2.sheet.agent .skill-override-col,
+.spycraft2.sheet.agent .skill-bonus-col {
+  width: 6%;
+}
+.spycraft2.sheet.agent .skill-points-col {
+  width: 10%;
+}
+.spycraft2.sheet.agent.edit-mode .skill-ranks-col {
+  width: 9%;
+}
+.spycraft2.sheet.agent .skill-misc-col,
+.spycraft2.sheet.agent.edit-mode .skill-threat-col,
+.spycraft2.sheet.agent.edit-mode .skill-cap-col {
+  width: 8%;
+}
+.spycraft2.sheet.agent.edit-mode .skill-total-col {
+  width: 13%;
+}
+.spycraft2.sheet.agent.play-mode .skill-name-col {
+  width: 44%;
+}
+.spycraft2.sheet.agent.play-mode .skill-ranks-col {
+  width: 14%;
+}
+.spycraft2.sheet.agent.play-mode .skill-total-col {
+  width: 18%;
+}
+.spycraft2.sheet.agent.play-mode .skill-threat-col,
+.spycraft2.sheet.agent.play-mode .skill-cap-col {
+  width: 12%;
+}
+.spycraft2.sheet.agent .skills-table td.skill-totals {
+  white-space: normal;
+}
 .spycraft2.sheet.agent .skills-table :is(th, td) {
   padding: 2px 4px;
 }
 .spycraft2.sheet.agent .skills-table tbody th {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .spycraft2.sheet.agent .skills-table tbody th .muted {
   font-size: var(--sc2-text-s);
@@ -350,6 +428,9 @@
 }
 .spycraft2.sheet.agent .inventory-table .controls {
   min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-1);
 }
 
 /* Play mode reads top to bottom: figures first, reference text last. */
@@ -418,6 +499,41 @@
   }
 }
 
+/* Compact Play keeps the turn pane beside an independently scrolling health rail. */
+@container (min-width: 560px) and (max-width: 720px) {
+  .spycraft2.sheet.agent.play-mode .window-content {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+    overflow-y: auto;
+  }
+  .spycraft2.sheet.agent.play-mode .window-content > .tab {
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spycraft2.sheet.agent.play-mode .play-dashboard .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .spycraft2.sheet.agent.play-mode .sc2-nonlethal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .spycraft2.sheet.agent.play-mode .rail-id .portrait {
+    width: 56px;
+    height: 56px;
+  }
+}
+.spycraft2.sheet.agent .sc2-weapon .name {
+  grid-column: 1 / -1;
+}
+
 /* Attribute names are long; they stay on one line in their narrow tiles. */
 .spycraft2.sheet.agent .ability-strip .stat > span:first-child {
   letter-spacing: 0;
@@ -456,14 +572,13 @@
 }
 .spycraft2.sheet.agent .track-step .track-button {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
+  display: grid;
+  grid-template-rows: 16px minmax(2.7em, auto) var(--sc2-space-6);
+  align-items: start;
   gap: 1px;
   width: 100%;
   height: 100%;
-  min-height: 46px;
+  min-height: 88px;
   margin: 0;
   padding: 4px 5px;
   font: inherit;
@@ -484,10 +599,12 @@
   border-color: var(--sc2-step);
 }
 .spycraft2.sheet.agent .track-number {
+  grid-row: 1;
   font: 700 13px/1.2 var(--sc2-num);
   color: var(--sc2-ink-muted);
 }
 .spycraft2.sheet.agent .track-label {
+  grid-row: 2;
   max-width: 100%;
   font: 600 13px/1.35 var(--font-primary, sans-serif);
   letter-spacing: 0;
@@ -503,9 +620,6 @@
   min-width: 0;
   padding: 0 5px;
 }
-.spycraft2.sheet.agent .track-step.waiting .track-label {
-  padding-right: 14px;
-}
 .spycraft2.sheet.agent .track-step.start .track-button {
   background: var(--sc2-action-tint);
   border-color: var(--sc2-step);
@@ -520,10 +634,11 @@
   color: var(--sc2-on-action);
 }
 /*
- * The problem badge carries words, so it sits in the tile's flow, on one line: it never makes the stepper taller and
- * moves nothing under the pointer. Text that does not fit is cut short; the button's name carries all of it.
+ * Every tile reserves a status row, even when it has no badge. Changing a reminder cannot move the tabs below.
+ * Text that does not fit is cut short; the button's name carries all of it.
  */
 .spycraft2.sheet.agent .track-step.over .sc2-uses.track-over {
+  grid-row: 3;
   position: static;
   display: block;
   width: auto;
@@ -559,9 +674,17 @@
   color: var(--sc2-good);
 }
 .spycraft2.sheet.agent .track-start {
+  grid-row: 3;
   font: 600 var(--sc2-text-s)/1.35 var(--font-primary, sans-serif);
   letter-spacing: 0;
   color: var(--sc2-action);
+}
+/* A step that asks for nothing says so in words, not only in its tooltip. */
+.spycraft2.sheet.agent .track-optional {
+  grid-row: 3;
+  font: var(--sc2-text-s)/1.35 var(--font-primary, sans-serif);
+  font-style: italic;
+  color: var(--sc2-ink-muted);
 }
 
 /* ---------- Round tracker and pinned tools ---------- */
@@ -695,6 +818,9 @@
   text-decoration: underline;
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter .sc2-caption {
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .sc2-meter-value {
   white-space: nowrap;
 }
 .spycraft2.sheet.agent .sc2-nonlethal-meter.pending b {

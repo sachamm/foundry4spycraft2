@@ -22,6 +22,7 @@ import { esc, markup, markupFragment, raw, RawHTML } from "../html.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
 import { formValues, holdUntilValid } from "./hold-until-valid.mjs";
+import { markRequiredFields } from "./required-fields.mjs";
 
 export { formValues, holdUntilValid };
 
@@ -123,6 +124,7 @@ export function wireConditionalFields(root) {
       field.hidden = !whenMatches(field.dataset.when, valueOf);
       relaxHiddenRules(field);
     }
+    markRequiredFields(root);
   };
   form.addEventListener("change", apply);
   apply();

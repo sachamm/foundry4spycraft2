@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Dueling Mastery and Supremacy on attack cards (p.178).
  *
@@ -12,17 +13,179 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import {
   recordCountShift,
+  reserveCountReview,
   countContextFor,
   countClaims,
   undoCountShift,
   reviewCountShift,
   COUNT_FLAGS
 } from "../documents/actor/count-shifts.mjs";
-import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
+import { handleRelay, registerRelay } from "./gc-relay.mjs";
+import { queueResources } from "../services/transactions.mjs";
+import { isLeadGM } from "../writers.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { esc } from "../html.mjs";
 
 const MELEE = ["blunt", "exoticBlunt", "edged", "exoticEdged"];
+const pendingKey = (message, flag) => `${message?.flags?.spycraft2?.countContext?.triggerId}-${flag}`;
+const queuedRequests = actor => actor?.flags?.spycraft2?.pendingCountShifts ?? {};
+const delivering = new Map();
+export function expiredCountTrigger(message) {
+  const context = message?.flags?.spycraft2?.countContext;
+  if (!context?.triggerId) return "";
+  const combat = [...(globalThis.game?.combats ?? [])].find(row => row.uuid === context.combatUuid);
+  if (!combat?.started)
+    return loc`The original combat has ended. Review this Count change with its original round and later actions.`;
+  if (combat.round !== context.round)
+    return loc`Count change from round ${context.round}: review its original round and later actions.`;
+  const own = [...combat.combatants].find(row => row.uuid === context.combatantUuid);
+  if (
+    own?.flags?.spycraft2?.fluidSettlement?.round === context.round &&
+    own.flags.spycraft2.fluidSettlement.state === "complete"
+  )
+    return loc`Round ${context.round} has already settled. Review this Count change with its later actions.`;
+  return "";
+}
+export function countRequestReason(message, actor, flag) {
+  const expired = expiredCountTrigger(message);
+  if (expired) return expired;
+  const pending = queuedRequests(actor)[pendingKey(message, flag)];
+  if (pending?.state === "waiting")
+    return globalThis.game?.users?.activeGM
+      ? loc`Waiting on the GC's review. The request is kept on the character, so a reload does not lose it.`
+      : loc`Queued for the GC. This request survives a reload and will be reviewed when a GC is connected.`;
+  return pending?.state === "expired" ? pending.reason : "";
+}
+export const countRequest = (message, actor, flag) => queuedRequests(actor)[pendingKey(message, flag)];
+/** A player's request lives on their character, independently of their browser or GC connection. */
+async function queueCountRequest(message, actor, amount, flag, label) {
+  if (
+    !actor?.isOwner ||
+    message.flags?.spycraft2?.actorUuid !== actor.uuid ||
+    !COUNT_FLAGS.includes(flag) ||
+    flag === "duelingMastery" ||
+    !Number.isSafeInteger(amount) ||
+    !amount ||
+    !message.flags?.spycraft2?.countContext?.triggerId
+  )
+    throw Error(loc`Use the original owned character’s Count-changing card.`);
+  const expired = expiredCountTrigger(message);
+  if (expired) throw Error(expired);
+  const key = pendingKey(message, flag);
+  const result = await queueResources([actor], async () => {
+    const existing = queuedRequests(actor)[key];
+    if (existing?.state === "waiting") return existing;
+    const request = {
+      state: "waiting",
+      userId: game.user.id,
+      context: { ...message.flags.spycraft2.countContext },
+      data: { messageId: message.id, actorUuid: actor.uuid, amount, flag, label }
+    };
+    await actor.update({ [`flags.spycraft2.pendingCountShifts.${key}`]: request });
+    return request;
+  });
+  if (result)
+    globalThis.ui?.notifications?.info?.(
+      globalThis.game?.users?.activeGM
+        ? loc`Count change sent to the GC for review.`
+        : loc`Count change queued for the GC; it will be reviewed when a GC is connected.`
+    );
+  return result;
+}
+/** Reconnect delivery never moves a trigger into a different combat or round. */
+export function flushPendingCountShifts(actor) {
+  if (!isLeadGM()) return Promise.resolve([]);
+  const work = Object.entries(queuedRequests(actor))
+    .filter(([, request]) => request.state === "waiting")
+    .map(([key, request]) => {
+      const id = `${actor.uuid}:${key}`;
+      if (delivering.has(id)) return delivering.get(id);
+      const promise = (async () => {
+        const source = game.messages?.get?.(request.data?.messageId);
+        let reason =
+          !source ||
+          request.data?.actorUuid !== actor.uuid ||
+          source.flags?.spycraft2?.actorUuid !== actor.uuid ||
+          ["triggerId", "combatUuid", "combatantUuid", "round"].some(
+            field => source.flags?.spycraft2?.countContext?.[field] !== request.context?.[field]
+          )
+            ? loc`The original Count trigger changed or is unavailable. Ask the GC to review it.`
+            : expiredCountTrigger(source);
+        let state = "expired";
+        if (
+          source &&
+          reason &&
+          reason === expiredCountTrigger(source) &&
+          request.data?.actorUuid === actor.uuid &&
+          source.flags?.spycraft2?.actorUuid === actor.uuid &&
+          ["triggerId", "combatUuid", "combatantUuid", "round"].every(
+            field => source.flags.spycraft2.countContext?.[field] === request.context?.[field]
+          )
+        ) {
+          await reserveCountReview(source, actor, request.data.amount, request.data.flag, request.data.label);
+          state = "review";
+          reason = loc`Undelivered Count change from round ${request.context.round}. Use Review Count modifier on the original card to review history or correct the current Count.`;
+        }
+        if (!reason) {
+          // This is the lead GC replaying a stored request, not a network query. The handler still checks the
+          // requester's ownership of this original character/card before offering review or applying its Aim.
+          const answer = await handleRelay(
+            { action: "recordCountShift", data: request.data, userId: request.userId },
+            { user: game.users.get(request.userId) }
+          );
+          reason = answer.error ?? "";
+          state = reason ? "declined" : "recorded";
+        }
+        await queueResources(
+          [actor],
+          async () => {
+            const current = queuedRequests(actor)[key];
+            if (current?.state === "waiting")
+              await actor.update({ [`flags.spycraft2.pendingCountShifts.${key}`]: { ...current, state, reason } });
+          },
+          { background: true }
+        );
+        if (source) globalThis.ui?.chat?.updateMessage?.(source);
+        if (reason)
+          await ChatMessage.create({
+            whisper: [...new Set([request.userId, game.user.id])],
+            speaker: { alias: loc`Count request` },
+            content: `<p role="status">${esc(request.data.label)}: ${esc(reason)}</p>`,
+            flags: { spycraft2: { countRequestStatus: { messageId: request.data.messageId, state, reason } } }
+          });
+        return { state, reason };
+      })().finally(() => delivering.delete(id));
+      delivering.set(id, promise);
+      return promise;
+    });
+  return Promise.all(work);
+}
+function deliverCountRequests(actor) {
+  flushPendingCountShifts(actor).catch(error => globalThis.ui?.notifications?.warn?.(error.message));
+}
+const resumeCountRequests = () => {
+  if (!isLeadGM()) return;
+  const actors = new Map(
+    [...(game.actors ?? []), ...[...(globalThis.canvas?.scene?.tokens ?? [])].map(token => token.actor)]
+      .filter(Boolean)
+      .map(actor => [actor.uuid, actor])
+  );
+  for (const actor of actors.values()) deliverCountRequests(actor);
+};
+for (const hook of ["ready", "userConnected", "canvasReady"]) globalThis.Hooks?.on?.(hook, resumeCountRequests);
+globalThis.Hooks?.on?.("updateCombat", combat => {
+  for (const message of game.messages ?? [])
+    if (message.flags?.spycraft2?.countContext?.combatUuid === combat.uuid)
+      globalThis.ui?.chat?.updateMessage?.(message);
+  resumeCountRequests();
+});
+globalThis.Hooks?.on?.("updateActor", actor => {
+  deliverCountRequests(actor);
+  for (const request of Object.values(queuedRequests(actor))) {
+    const source = game.messages?.get?.(request.data?.messageId);
+    if (source) globalThis.ui?.chat?.updateMessage?.(source);
+  }
+});
 const countStateLabel = state =>
   ({
     reserved: loc`delivery needs review`,
@@ -30,6 +193,7 @@ const countStateLabel = state =>
     settled: loc`applied at round end`,
     undone: loc`withdrawn; trigger consumed`,
     reviewPending: loc`GC correction pending`,
+    reviewRequired: loc`undelivered; GC history review needed`,
     reviewed: loc`GC review complete`
   })[state] ?? loc`history needs review`;
 const meleeWeaponHit = check =>
@@ -41,8 +205,18 @@ const meleeWeaponHit = check =>
   !check.superseded;
 
 export async function shiftCount(message, actor, amount, flag, label) {
-  if (!game.user?.isGM)
-    return askGC("recordCountShift", { messageId: message.id, actorUuid: actor.uuid, amount, flag, label });
+  const check = message.flags?.spycraft2;
+  const ownCost =
+    actor?.isOwner &&
+    check?.actorUuid === actor.uuid &&
+    check.countContext?.triggerId &&
+    (message.isAuthor === true || message.author?.id === game.user?.id) &&
+    ((flag === "calledShotCount" &&
+      Number.isSafeInteger(check.attackContext?.calledShot?.countCost) &&
+      check.attackContext.calledShot.countCost > 0 &&
+      amount === -check.attackContext.calledShot.countCost) ||
+      (flag === "untrainedCount" && check.attackContext?.trained === false && amount === -4));
+  if (!game.user?.isGM && !ownCost) return queueCountRequest(message, actor, amount, flag, label);
   if (!message.flags?.spycraft2?.countContext?.triggerId) {
     const context = countContextFor(actor);
     if (
@@ -64,15 +238,20 @@ export async function shiftCount(message, actor, amount, flag, label) {
     return message.update({
       content: foundry.utils.escapeHTML(
         message.flags.spycraft2.aimTargetName
-          ? loc`${actor.name} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
-          : loc`${actor.name} aims: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+          ? loc`${characterName(actor)} aims at ${message.flags.spycraft2.aimTargetName}: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
+          : loc`${characterName(actor)} aims: Initiative Count +1 (p.356), queued for the end of round ${row.round}.`
       ),
       "flags.spycraft2.aimCountPending": false
     });
   return ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
+    ...(message.whisper?.length
+      ? { whisper: [...message.whisper] }
+      : message.blind
+        ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) }
+        : {}),
     content: foundry.utils.escapeHTML(
-      loc`${label}: ${actor.name}’s Count modifier ${amount > 0 ? "+" : ""}${amount} is ${countStateLabel(row.state)}. Queued modifiers apply at the end of round ${row.round}, with the shared ±10 limit.`
+      loc`${label}: ${characterName(actor)}’s Count modifier ${amount > 0 ? "+" : ""}${amount} is ${countStateLabel(row.state)}. Queued modifiers apply at the end of round ${row.round}, with the shared ±10 limit.`
     ),
     flags: { spycraft2: { countShiftReceipt: { actorUuid: actor.uuid, key, id: row.id } } }
   });
@@ -129,6 +308,7 @@ rollPipeline.register({
   order: 9760,
   chatControls({ message, check, actor, user }) {
     const controls = [];
+    const expired = expiredCountTrigger(message);
     // An Aim card whose +1 went through as recorded needs no review; one that went wrong keeps the control.
     // An Aim card whose +1 went through keeps the control quiet: the GC can still withdraw it before round end.
     const quietAim = check.aimReceipt && countRowsFor(message).every(({ row }) => row.state === "recorded");
@@ -147,10 +327,10 @@ rollPipeline.register({
       actor?.isOwner &&
       (!countClaims(actor)[aimKey] || countClaims(actor)[aimKey].state === "reserved")
     ) {
-      const away = !user?.isGM && !gcAvailable();
+      const reason = countRequestReason(message, actor, "aimCount");
       controls.push({
-        label: loc`Aim: Initiative Count +1`,
-        ...(away ? { disabled: loc`No GC is connected to set the Count change. Press this once the GC joins.` } : {}),
+        label: reason || loc`Aim: Initiative Count +1`,
+        disabled: reason,
         run: () => shiftCount(message, actor, 1, "aimCount", loc`Aim`)
       });
     }
@@ -163,7 +343,8 @@ rollPipeline.register({
       actor?.system?.activeFeatNames?.includes("Dueling Supremacy")
     )
       controls.push({
-        label: loc`Dueling Supremacy: Count +1`,
+        label: expired || loc`Dueling Supremacy: Count +1`,
+        disabled: countRequestReason(message, actor, "duelingSupremacy"),
         hint: loc`Dueling Supremacy: Initiative Count +1`,
         run: () => shiftCount(message, actor, 1, "duelingSupremacy", "Dueling Supremacy")
       });
@@ -175,7 +356,8 @@ rollPipeline.register({
       actor.system.activeFeatNames?.includes("Rolling Basics")
     )
       controls.push({
-        label: loc`Forward Stance: Initiative Count +1`,
+        label: expired || loc`Forward Stance: Initiative Count +1`,
+        disabled: countRequestReason(message, actor, "forwardStance"),
         run: () => shiftCount(message, actor, 1, "forwardStance", "Forward Stance")
       });
     const target = check.attackContext?.targetActorUuid ? fromUuidSync(check.attackContext.targetActorUuid) : null;
@@ -187,7 +369,8 @@ rollPipeline.register({
       target?.system?.activeFeatNames?.includes("Dueling Mastery")
     )
       controls.push({
-        label: loc`Dueling Mastery: Count −2`,
+        label: expired || loc`Dueling Mastery: Count −2`,
+        disabled: countRequestReason(message, actor, "duelingMastery"),
         hint: loc`Dueling Mastery: adjacent attacker’s Initiative Count −2`,
         run: () => shiftCount(message, actor, -2, "duelingMastery", "Dueling Mastery")
       });
@@ -220,15 +403,16 @@ export async function reviewCountDialog(message) {
   if (!game.user?.isGM) throw Error(loc`The GC reviews Count history.`);
   const rows = countRowsFor(message);
   if (!rows.length) throw Error(loc`This source has no recorded Count modifier to review.`);
+  const reviewOnly = rows.every(({ row }) => row.state === "reviewRequired");
   const input = await systemDialog.input({
     window: { title: loc`Review Count modifier` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`}</p><label>${loc`Recorded modifier`} <select name="event">${rows.map(({ actor, row }, i) => `<option value="${i}">${esc(actor.name)}: ${esc(row.label)} ${row.amount}, ${loc`round ${row.round}`}, ${esc(countStateLabel(row.state))}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="withdraw">${loc`Withdraw this pending modifier`}</option><option value="review">${loc`Review history and consume the trigger`}</option><option value="finish">${loc`Finish the already recorded GC correction`}</option></select></label><label><input type="checkbox" name="correct" /> ${loc`Set the GC-reviewed current Count`}</label><label>${loc`Reviewed current Count`} <input name="currentCount" type="number" step="1" /></label><label>${loc`History and later actions`} <textarea name="note"></textarea></label>${rows
+    content: `<div class="spycraft2-roll-options"><p>${loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`}</p><label>${loc`Recorded modifier`} <select name="event">${rows.map(({ actor, row }, i) => `<option value="${i}">${esc(actor.name)}: ${esc(row.label)} ${row.amount}, ${loc`round ${row.round}`}, ${esc(countStateLabel(row.state))}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision">${reviewOnly ? "" : `<option value="withdraw">${loc`Withdraw this pending modifier`}</option>`}<option value="review">${loc`Review history and consume the trigger`}</option><option value="finish">${loc`Finish the already recorded GC correction`}</option></select></label><label><input type="checkbox" name="correct" /> ${loc`Set the GC-reviewed current Count`}</label><label>${loc`Reviewed current Count`} <input name="currentCount" type="number" step="1" /></label><label>${loc`History and later actions`} <textarea name="note"></textarea></label>${rows
       .filter(({ row }) => row.state === "reviewPending" && row.reviewIntent)
       .map(
         ({ actor, row }) =>
-          `<p>${loc`Saved correction for ${esc(actor.name)}: ${esc(row.reviewIntent.decision.note)}. Reviewed Count: ${row.reviewIntent.decision.currentCount ?? loc`unchanged`}.`}</p>`
+          `<p>${loc`Saved correction for ${esc(characterName(actor))}: ${esc(row.reviewIntent.decision.note)}. Reviewed Count: ${row.reviewIntent.decision.currentCount ?? loc`unchanged`}.`}</p>`
       )
       .join("")}</div>`,
     ok: { label: loc`Record Count review` }

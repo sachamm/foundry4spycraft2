@@ -1,6 +1,72 @@
 import { test, expect } from "@playwright/test";
 import { uiModuleUrl } from "../lib/ui-test-module.mjs";
 
+test("attack previews start from the selected mode, name range and update after every choice", async ({ page }) => {
+  await page.setContent(`<dialog open><form><label>Target <select name="targetActorUuid"><option value="target">Target</option></select></label>
+    <label>Distance <input name="distanceFeet" type="number" value="60" required /></label>
+    <label>Mode <select name="fireMode"><option value="auto" selected>Full Auto</option><option value="burst">Burst</option></select></label>
+    <label>Action <select name="fireAction"><option value="">Ordinary attack</option><option value="coverFire">Cover Fire</option></select></label>
+    <footer><button type="button" data-action="ok">Roll +0</button></footer></form></dialog>`);
+  await page.evaluate(async url => {
+    const { installAttackPreview } = await import(url);
+    installAttackPreview(document.querySelector("dialog"), {
+      weaponName: "Carbine",
+      targetFirst: true,
+      preview: values => ({
+        total: values.fireMode === "auto" ? 6 : 8,
+        rangeKnown: true,
+        rangePenalty: -2,
+        distanceFeet: Number(values.distanceFeet)
+      })
+    });
+  }, uiModuleUrl("module/apps/attack-preview.mjs"));
+  await expect(page.getByRole("button")).toHaveText("Roll Carbine attack (+6)");
+  await expect(page.getByRole("status")).toHaveText("Attack modifier +6. Range penalty -2 at 60 ft.");
+  await page.getByLabel("Mode").selectOption("burst");
+  await expect(page.getByRole("button")).toHaveText("Roll Carbine attack (+8)");
+  await page.locator('[name="fireAction"]').selectOption("coverFire");
+  await expect(page.getByRole("button")).toHaveText("Lay Cover Fire with Carbine");
+  await expect(page.getByRole("status")).toBeEmpty();
+  await page.locator('[name="fireAction"]').selectOption("");
+  await expect(page.getByRole("button")).toHaveText("Roll Carbine attack (+8)");
+});
+
+test("an NPC target picker takes focus before a missing range", async ({ page }) => {
+  await page.setContent(`<dialog open><form><label>Target <select name="targetActorUuid" data-sc2-first><option value="">Choose target</option></select></label>
+    <label>Distance <input name="distanceFeet" required /></label></form></dialog>`);
+  await page.evaluate(async url => {
+    const { focusWithinDialog } = await import(url);
+    focusWithinDialog(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  await expect(page.getByLabel("Target")).toBeFocused();
+});
+
+test("a named fire action replaces the ordinary attack declaration and switching back restores it", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
+    <label>Attack action <select name="attackAction"><option value="standard">Standard Attack (Single-Shot for firearms)</option><option value="other" selected>Other attack</option></select></label>
+    <label>Fire action <select name="fireAction"><option value="">One attack</option><option value="burst">Burst</option><option value="autofire">Autofire</option><option value="strafe">Strafe</option><option value="coverFire">Cover Fire</option></select></label>
+    </div></form></dialog>`);
+  await page.evaluate(async url => {
+    const { linkFireActionChoice } = await import(url);
+    linkFireActionChoice(document.querySelector("dialog"));
+  }, uiModuleUrl("module/apps/attack-dialog-ux.mjs"));
+  const attack = page.locator('[name="attackAction"]');
+  for (const action of ["burst", "autofire", "strafe", "coverFire"]) {
+    await page.locator('[name="fireAction"]').selectOption(action);
+    await expect(attack).toBeHidden();
+    await expect(attack).toBeDisabled();
+    expect(await page.locator("form").evaluate(form => Object.fromEntries(new FormData(form)))).toEqual({
+      fireAction: action
+    });
+  }
+  await page.locator('[name="fireAction"]').selectOption("");
+  await expect(attack).toBeVisible();
+  await expect(attack).toBeEnabled();
+  await expect(attack).toHaveValue("other");
+});
+
 test("attack groups are searchable without losing collapsed or filtered declarations", async ({ page }) => {
   await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>

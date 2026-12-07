@@ -224,7 +224,7 @@ test("the review row says where the token is and what linking it copies", () => 
   const { token } = world({ delta: { ...emptyDelta(), system: { vitality: { value: 12 } } } });
   assert.equal(
     describeLinkProposal(linkProposal(token)),
-    "Inez on Warehouse: copy the 1 change(s) made through this token to Inez Duarte, then link it."
+    "Inez on Warehouse: copy the 1 change made through this token to Inez Duarte, then link it."
   );
   assert.equal(
     describeLinkProposal(linkProposal(world().token)),

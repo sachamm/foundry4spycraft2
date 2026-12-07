@@ -1,6 +1,7 @@
 /**
  * Registers every roll contributor by importing the modules that own them. The Actor document imports this once.
  * A rule joins the pipeline by registering from its own module and being listed here.
+ * New application contributors load from the system entry point to keep UI imports out of this layer.
  */
 import "../apps/attack-damage-benefits.mjs";
 import "../apps/autofire.mjs";
@@ -13,6 +14,7 @@ import "../apps/counter-trip.mjs";
 import "../apps/damage-target.mjs";
 import "../apps/damage-types.mjs";
 import "./drained.mjs";
+import "./limited-uses.mjs";
 import "../rules/npc-skill-checks.mjs";
 import "../rules/npc-weapons.mjs";
 import "../apps/detection-observer.mjs";
@@ -24,6 +26,7 @@ import "../apps/feint-bonus.mjs";
 import "../apps/feint.mjs";
 import "../apps/gc/npc-card-dice.mjs";
 import "../apps/hand-of-god.mjs";
+import "./initiative-reminder.mjs";
 import "../apps/kick.mjs";
 import "../apps/old-school.mjs";
 import "../apps/opportunist.mjs";
@@ -41,6 +44,7 @@ import "../apps/trip.mjs";
 import "../apps/whirling-stance.mjs";
 import "../rules/accurized-weapon.mjs";
 import "../rules/action-dice.mjs";
+import "../rules/directed-skill-terms.mjs";
 import "../rules/action-die-payments.mjs";
 import "../rules/all-or-nothing.mjs";
 import "../rules/ambush.mjs";

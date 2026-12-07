@@ -7,7 +7,7 @@
   {{#if skillLevel}}
   <div class="skill-levels edit-only">
     <span>{{localize "SPYCRAFT.Skill.SpendAtLevel"}}:</span>
-    {{#each skillLevels}}<button type="button" class="lvl {{#if active}}active{{/if}} sc2-action" data-action="skillLevel" data-level="{{level}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{level}}</button>{{/each}}
+    {{#each skillLevels}}<button type="button" class="lvl {{#if active}}active{{/if}} sc2-action" data-action="skillLevel" data-level="{{level}}" aria-label="{{label}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{level}}</button>{{/each}}
     <span class="points {{#if (sc2lt skillLevelInfo.remaining 0)}}bad{{/if}}">{{skillLevelInfo.className}}: {{skillLevelInfo.spent}} / {{skillLevelInfo.available}} {{localize "SPYCRAFT.SkillPoints"}}</span>
     {{#if skillLevelInfo.classGrantPoints}}<span class="muted">{{localize "SPYCRAFT.Template.ActorAgentSkills.Includes"}} {{skillLevelInfo.classGrantName}} +{{skillLevelInfo.classGrantPoints}} {{localize "SPYCRAFT.Template.ActorAgentSkills.Points"}}</span>{{/if}}
     <span class="muted">{{localize "SPYCRAFT.Skill.MaxRanks"}} {{skillLevelInfo.maxRanks}} · {{localize "SPYCRAFT.Skill.ClassPicks"}} {{system.classSkillPicks.used}}/{{system.classSkillPicks.available}}</span>
@@ -18,7 +18,14 @@
   <p class="play-only hint">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseASkillNameOrBonus"}}</p>
   {{#if skillLevel}}<p class="hint edit-only skill-legend">{{localize "SPYCRAFT.Skill.CostLegend"}}</p>
   <p class="hint edit-only">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseVersatilitySkillsOnClassesThe"}}</p>{{/if}}
-  <table class="skills-table">
+  <div class="skills-table-wrap" tabindex="0" role="region" aria-label="{{localize 'SPYCRAFT.Skill.Label'}}"><table class="skills-table">
+    <colgroup>
+      <col class="skill-name-col" />
+      {{#if editMode}}<col class="skill-override-col" /><col class="skill-points-col" />{{/if}}
+      <col class="skill-ranks-col" />
+      {{#if editMode}}<col class="skill-bonus-col" /><col class="skill-misc-col" />{{/if}}
+      <col class="skill-total-col" /><col class="skill-threat-col" /><col class="skill-cap-col" />
+    </colgroup>
     <thead><tr>
       <th>{{localize "SPYCRAFT.Skill.Label"}}</th><th class="edit-only" data-tooltip="{{localize 'SPYCRAFT.Skill.ClassOverrideHint'}}">{{localize "SPYCRAFT.Template.ActorAgentSkills.GCOverride"}}</th>
       <th class="edit-only">{{localize "SPYCRAFT.Skill.Points"}}</th><th>{{localize "SPYCRAFT.Skill.Ranks"}}</th><th class="edit-only">{{localize "SPYCRAFT.Skill.Bonus"}}</th>
@@ -47,6 +54,6 @@
       </tr>
     {{/each}}
     </tbody>
-  </table>
+  </table></div>
   <p class="muted hint edit-only">{{localize "SPYCRAFT.Skill.Hint"}}</p>
 </section>

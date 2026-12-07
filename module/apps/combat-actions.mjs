@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
@@ -15,6 +16,7 @@ import {
   blastProfile,
   burstHits,
   coverFireDC,
+  coverFireOutcome,
   grappleBenefitChanges,
   grappleBenefitEligibility,
   grappleBenefitText,
@@ -36,9 +38,16 @@ import {
 import { recentResults, recentResultsHint } from "./opposed-checks.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { grappleCardFacts } from "../rules/grapple-check.mjs";
 import { withUndo } from "./undo.mjs";
+import { measureAttack, measureInto } from "./map.mjs";
+import { actorOutOfFight } from "../rules/condition-context.mjs";
+import { resolveHazardSave } from "./hazards.mjs";
+import { isLeadGM } from "../writers.mjs";
+import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
+import { triggerClaimUsed } from "../rules/triggered-attacks.mjs";
+import { spendGCDice } from "../services/gc-dice.mjs";
 
 const post = (actor, lines, flags = null) =>
   ChatMessage.create({
@@ -154,13 +163,44 @@ export function coverFireTargetLabel(target) {
   return scene ? loc`${target.name} (token on ${scene})` : loc`${target.name} (token)`;
 }
 
+/** Use the chosen opponent's token, rather than the first target in the attack dialog. */
+export function coverFireTargetIssue(actor, item, target, input = {}, { requireFacts = false } = {}) {
+  const turns = game.combat?.turns ?? [];
+  const own = turns.find(row => row.actor?.uuid === actor.uuid),
+    other = turns.find(row => row.actor?.uuid === target?.uuid);
+  if (target && (actorOutOfFight(target) || other?.isDefeated))
+    return loc`Choose an opponent who is still able to act.`;
+  const ownToken = own?.token ?? actor.token ?? actor.getActiveTokens?.()?.[0]?.document;
+  const targetToken = other?.token ?? target?.token ?? target?.getActiveTokens?.()?.[0]?.document;
+  if (target?.uuid === actor.uuid || ownToken?.disposition * targetToken?.disposition > 0)
+    return loc`Cover Fire targets an opponent. Choose someone on the other side.`;
+  let measured = null;
+  try {
+    const token = other?.token?.object ?? target?.getActiveTokens?.()?.[0] ?? target?.token?.object;
+    if (token) measured = measureAttack(actor, {}, token);
+  } catch {
+    /* Without a map the dialog asks for the missing facts. */
+  }
+  if (measured?.targetEngaged)
+    return loc`Cover Fire cannot target an opponent in melee (p.356). Choose another opponent.`;
+  const distance =
+      measured?.distanceFeet ??
+      (input.distanceFeet === "" || input.distanceFeet == null ? null : Number(input.distanceFeet)),
+    maximum = actor.weaponAttack(item, input).maximumRange;
+  if (maximum && Number.isFinite(distance) && distance > Math.floor(maximum / 2))
+    return loc`Cover Fire reaches half the weapon's maximum range: ${Math.floor(maximum / 2)} ft.`;
+  if (requireFacts && !measured) {
+    if (!Number.isFinite(distance) || distance < 0)
+      return loc`Enter the distance to the chosen opponent; the map cannot measure it.`;
+    if (input.targetNotInMelee !== true)
+      return loc`Confirm that the chosen opponent is not in melee; the map cannot determine it.`;
+  }
+  return "";
+}
+
 /** Cover Fire: no attack check; the chosen opponent makes a Will save. */
 export async function coverFire(actor, item, input = {}) {
-  const preview = actor.weaponAttack(item, input),
-    dc = coverFireDC(actor.system.attack?.ranged ?? 0),
-    distance = Number(input.distanceFeet);
-  if (preview.maximumRange && Number.isFinite(distance) && distance > Math.floor(preview.maximumRange / 2))
-    return refuse(loc`Cover Fire reaches half the weapon's maximum range: ${Math.floor(preview.maximumRange / 2)} ft.`);
+  const dc = coverFireDC(actor.system.attack?.ranged ?? 0);
   const shots = weaponHasUnlimitedAmmunition(item) ? null : whole(input.shotsRemaining);
   if (shots !== null && shots < COVER_FIRE.shots) return refuse(loc`Cover Fire takes 5 shots.`);
   // In a fight the list holds the fight's characters and the map's targets, not every sheet in the world.
@@ -175,9 +215,10 @@ export async function coverFire(actor, item, input = {}) {
   // The fight's opponents are listed even when the player cannot open their sheets, by the names the fight shows;
   // a hidden combatant stays off the list for a player, as in the other target pickers.
   const everyone = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid),
-    targets = fighting.size
+    candidates = fighting.size
       ? observedAttackTargetChoices(actor).filter(row => fighting.has(row.uuid))
       : everyone.map(a => ({ uuid: a.uuid, name: coverFireTargetLabel(a) })),
+    targets = candidates.filter(row => !coverFireTargetIssue(actor, item, globalThis.fromUuidSync?.(row.uuid))),
     targeted = [...(game.user?.targets ?? [])],
     // The attack dialog's own target comes first, then a single map target.
     selected =
@@ -186,23 +227,337 @@ export async function coverFire(actor, item, input = {}) {
   const chosen = await systemDialog.input({
     window: { title: loc`Cover Fire` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label></div>`
+    render: measureInto(actor),
+    validate: async values => {
+      const target = values.targetActorUuid ? await fromUuid(values.targetActorUuid) : null;
+      if (values.targetActorUuid && !targets.some(row => row.uuid === target?.uuid))
+        return {
+          reason: loc`Choose a listed opponent or let the GC name an unlisted target.`,
+          field: "targetActorUuid"
+        };
+      const reason = coverFireTargetIssue(actor, item, target, values, { requireFacts: true });
+      return reason ? { reason, field: "distanceFeet" } : true;
+    },
+    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Distance to this opponent (ft.)`} <input name="distanceFeet" type="number" min="0" value="${selected === input.targetActorUuid && Number.isFinite(Number(input.distanceFeet)) ? esc(input.distanceFeet) : ""}" required /></label><label><input type="checkbox" name="targetNotInMelee" data-sc2-choice /> ${loc`Opponent is not in melee (when no map measurement is available)`}</label></div>`
   });
   if (!chosen) return null;
-  const target = chosen.targetUuid ? await fromUuid(chosen.targetUuid) : null;
-  await post(actor, [
-    loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
-  ]);
+  const target = chosen.targetActorUuid ? await fromUuid(chosen.targetActorUuid) : null;
+  const issue = coverFireTargetIssue(actor, item, target, chosen, { requireFacts: true });
+  if (issue) return refuse(issue);
+  const message = await post(
+    actor,
+    [
+      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
+    ],
+    {
+      actorUuid: actor.uuid,
+      checkKind: "coverFire",
+      coverFire: {
+        targetUuid: target?.uuid ?? "",
+        targetName: target?.name ?? "",
+        weaponUuid: item.uuid,
+        dc,
+        context: actor.participatingCombat?.started
+          ? {
+              id: actor.participatingCombat.id,
+              round: actor.participatingCombat.round,
+              turn: actor.participatingCombat.turn
+            }
+          : null
+      }
+    }
+  );
   await spendWeaponShots(item, COVER_FIRE.shots);
-  // The result names the fire action, so the sheet records a full action for it.
-  const save = target?.isOwner
-    ? await target.rollSave("will", {
-        askContext: true,
-        hazardSave: { kind: "coverFire", label: loc`Cover Fire`, dc, attackerName: actor.name }
-      })
-    : null;
-  return { fireAction: "coverFire", save };
+  // The target's owner rolls from this durable request; a GC never rolls an online player's save on their behalf.
+  return { fireAction: "coverFire", save: null, message };
 }
+
+export function coverFireSaveOf(message) {
+  const fire = message?.flags?.spycraft2?.coverFire;
+  if (!fire) return null;
+  return (
+    [...(game.messages ?? [])].find(candidate => {
+      const check = candidate.flags?.spycraft2;
+      return (
+        !check?.superseded &&
+        check?.actorUuid === fire.targetUuid &&
+        check.hazardSave?.kind === "coverFire" &&
+        check.hazardSave.coverFireUuid === message.uuid &&
+        check.hazardSave.dc === fire.dc
+      );
+    }) ?? null
+  );
+}
+
+const coverFirePlayer = target =>
+  [...(game.users ?? [])]
+    .filter(user => user.active && !user.isGM && target?.testUserPermission?.(user, "OWNER"))
+    .sort((a, b) => a.id.localeCompare(b.id))[0];
+const coverFireRolls = new Map();
+export async function rollCoverFireSave(message) {
+  const fire = message?.flags?.spycraft2?.coverFire,
+    target = fire?.targetUuid ? await fromUuid(fire.targetUuid) : null;
+  if (!target) return refuse(loc`The GC must choose the unlisted Cover Fire target and roll its Will save.`);
+  const existing = coverFireSaveOf(message);
+  if (existing) return existing;
+  const player = coverFirePlayer(target);
+  if (game.user?.isGM && player)
+    return refuse(loc`${player.name} rolls ${target.name}'s Will save from the Cover Fire card.`);
+  if (!target.isOwner) return askGC("coverFireSave", { messageUuid: message.uuid });
+  if (!game.user?.isGM && player && player.id !== game.user.id)
+    return refuse(loc`${player.name} is already responsible for this save.`);
+  const key = message.uuid ?? message.id;
+  if (coverFireRolls.has(key)) return coverFireRolls.get(key);
+  const work = (async () => {
+    try {
+      return await target.rollSave("will", {
+        askContext: true,
+        hazardSave: {
+          kind: "coverFire",
+          label: loc`Cover Fire`,
+          dc: fire.dc,
+          coverFireUuid: message.uuid,
+          attackerUuid: message.flags.spycraft2.actorUuid,
+          attackerName: message.speaker?.alias ?? "",
+          weaponUuid: fire.weaponUuid
+        }
+      });
+    } catch (error) {
+      const posted = coverFireSaveOf(message);
+      if (posted) return posted;
+      throw error;
+    }
+  })();
+  coverFireRolls.set(key, work);
+  try {
+    return await work;
+  } finally {
+    coverFireRolls.delete(key);
+  }
+}
+
+registerRelay("coverFireSave", {
+  describe: () => loc`Roll the target's Will save against this Cover Fire?`,
+  async run({ messageUuid, apply = false }, user) {
+    const message = await fromUuid(messageUuid),
+      fire = message?.flags?.spycraft2?.coverFire;
+    const attacker = message?.flags?.spycraft2?.actorUuid ? await fromUuid(message.flags.spycraft2.actorUuid) : null;
+    const target = fire?.targetUuid ? await fromUuid(fire.targetUuid) : null;
+    if (
+      !fire ||
+      !attacker ||
+      !target ||
+      !(attacker.testUserPermission?.(user, "OWNER") || target.testUserPermission?.(user, "OWNER"))
+    )
+      throw new Error(loc`Only a participant's owner can request this Cover Fire save.`);
+    const save = coverFireSaveOf(message);
+    if (apply && save && !coverFirePlayer(target)) return resolveHazardSave(target, save);
+    return rollCoverFireSave(message);
+  }
+});
+
+export function coverFireResponseControls({ message, check, user = game.user }) {
+  const fire = check?.coverFire;
+  if (!fire?.targetUuid) return [];
+  const target = globalThis.fromUuidSync?.(fire.targetUuid),
+    save = coverFireSaveOf(message),
+    player = coverFirePlayer(target);
+  if (!target?.isOwner && !user?.isGM && !globalThis.fromUuidSync?.(check.actorUuid)?.isOwner) return [];
+  if (!target) return [];
+  if (save?.flags?.spycraft2?.hazardSave?.resolved) {
+    const attacker = globalThis.fromUuidSync?.(check.actorUuid);
+    if (
+      !attacker?.isOwner ||
+      !coverFireOutcome(fire.dc, save.flags.spycraft2.effectiveTotal).finalAttack ||
+      triggerClaimUsed(attacker.flags?.spycraft2?.triggeredAttacks, "coverFire", save.uuid, null, attacker.uuid)
+    )
+      return [];
+    const expired =
+      fire.context &&
+      (!attacker.participatingCombat?.started ||
+        attacker.participatingCombat.id !== fire.context.id ||
+        attacker.participatingCombat.round !== fire.context.round ||
+        attacker.participatingCombat.turn !== fire.context.turn);
+    return [
+      {
+        id: "coverFireFinal",
+        key: "coverFireFinal",
+        emphasis: "primary",
+        placement: "card",
+        label: loc`Final attack: ${fire.targetName} (1 action die)`,
+        ...(expired
+          ? { disabled: loc`This Cover Fire opportunity was on an earlier turn. Ask the GC to review it.` }
+          : {}),
+        run: () => takeCoverFireFinalAttack(message)
+      }
+    ];
+  }
+  const canRoll = target.isOwner && (!player || player.id === user?.id);
+  const waiting = player && player.id !== user?.id;
+  return [
+    {
+      id: "coverFireSave",
+      key: "coverFireSave",
+      emphasis: "primary",
+      placement: "card",
+      label: save
+        ? loc`Apply Will save: ${fire.targetName}`
+        : waiting
+          ? loc`Waiting for ${player.name}'s Will save`
+          : loc`Roll Will save: ${fire.targetName}`,
+      ...(waiting ? { disabled: loc`The target's connected player rolls this save.` } : {}),
+      ...(!target.isOwner && !gcAvailable()
+        ? { disabled: loc`No GC is connected. This save remains on the card until the GC returns.` }
+        : {}),
+      run: () =>
+        save
+          ? canRoll
+            ? resolveHazardSave(target, save)
+            : askGC("coverFireSave", { messageUuid: message.uuid, apply: true })
+          : rollCoverFireSave(message)
+    }
+  ];
+}
+
+export async function takeCoverFireFinalAttack(message, input = {}) {
+  const fire = message?.flags?.spycraft2?.coverFire,
+    save = coverFireSaveOf(message);
+  const attacker = message?.flags?.spycraft2?.actorUuid ? await fromUuid(message.flags.spycraft2.actorUuid) : null;
+  const target = fire?.targetUuid ? await fromUuid(fire.targetUuid) : null;
+  const weapon = fire?.weaponUuid ? await fromUuid(fire.weaponUuid) : null;
+  if (!attacker?.isOwner || !target || !weapon)
+    throw new Error(loc`Use the original attacker's readied weapon and Cover Fire card.`);
+  const evidence = JSON.stringify([
+    save?.uuid,
+    save?.flags?.spycraft2?.effectiveTotal,
+    fire.dc,
+    fire.targetUuid,
+    fire.weaponUuid,
+    fire.context
+  ]);
+  const validate = () => {
+    const current = coverFireSaveOf(message),
+      context = message.flags.spycraft2.coverFire;
+    if (
+      !current?.flags?.spycraft2?.hazardSave?.resolved ||
+      !coverFireOutcome(context.dc, current.flags.spycraft2.effectiveTotal).finalAttack ||
+      JSON.stringify([
+        current.uuid,
+        current.flags.spycraft2.effectiveTotal,
+        context.dc,
+        context.targetUuid,
+        context.weaponUuid,
+        context.context
+      ]) !== evidence
+    )
+      throw new Error(
+        loc`The original Will save must fail by at least 5 and have its result applied before this final attack.`
+      );
+    if (
+      context.context &&
+      (!attacker.participatingCombat?.started ||
+        attacker.participatingCombat.id !== context.context.id ||
+        attacker.participatingCombat.round !== context.context.round ||
+        attacker.participatingCombat.turn !== context.context.turn)
+    )
+      throw new Error(loc`This Cover Fire opportunity is from an earlier turn. Ask the GC to review it.`);
+    if (!attacker.participatingCombat?.started)
+      throw new Error(loc`Start the attacker's combat before taking this final attack.`);
+    if (
+      !finalWeaponReady(weapon) ||
+      attacker.items.get(weapon.id)?.uuid !== weapon.uuid ||
+      actorOutOfFight(attacker) ||
+      actorOutOfFight(target)
+    )
+      throw new Error(loc`The original weapon must be readied and both characters must still be able to act.`);
+  };
+  validate();
+  if (triggerClaimUsed(attacker.flags?.spycraft2?.triggeredAttacks, "coverFire", save.uuid, null, attacker.uuid))
+    throw new Error(loc`This Cover Fire save has already supplied a final attack or needs GC review.`);
+  if (input.aimed) throw new Error(loc`A Cover Fire final attack cannot use Aim (p.356).`);
+  const options = {
+    ...finalAttackOptions({ ...input, targetActorUuid: target.uuid, aimed: false }),
+    targetActorUuid: target.uuid,
+    aimed: false,
+    askContext: input.askContext !== false
+  };
+  const receipt = {
+    id: foundry.utils.randomID(),
+    source: "coverFire",
+    name: loc`Cover Fire final attack`,
+    triggerMessageUuid: save.uuid,
+    coverFireUuid: message.uuid,
+    opponentUuid: target.uuid,
+    weaponId: weapon.id,
+    weaponUuid: weapon.uuid,
+    combatId: fire.context?.id ?? null,
+    round: fire.context?.round ?? null
+  };
+  const postAttack = () => postFinalAttack(attacker, weapon.id, options, receipt, validate);
+  return attacker.useLimitedAbility(
+    "finalAttackRound",
+    () =>
+      attacker.type === "npc"
+        ? spendGCDice(1, postAttack, { purpose: loc`Cover Fire final attack`, messageUuid: message.uuid })
+        : postAttack(),
+    {
+      workflow: "finalAttackRound",
+      additionalCost: attacker.type === "npc" ? 0 : 1,
+      additionalBenefitCount: attacker.type === "npc" ? 0 : 1,
+      messages: [message, save]
+    }
+  );
+}
+
+export function validateCoverFireFinalOptions(options) {
+  if (options?.finalAttack?.source !== "coverFire") return;
+  const context = options.attackContext ?? options;
+  if (context.aimed) throw new Error(loc`A Cover Fire final attack cannot use Aim (p.356).`);
+  if (context.targetActorUuid !== options.finalAttack.opponentUuid)
+    throw new Error(loc`The Cover Fire final attack must target the opponent who failed the Will save.`);
+}
+
+export function pendingCoverFire(actor) {
+  for (const message of game.messages ?? []) {
+    const check = message.flags?.spycraft2,
+      fire = check?.coverFire;
+    if (
+      !fire?.targetUuid ||
+      check.actorUuid !== actor?.uuid ||
+      (fire.context?.id && fire.context.id !== actor.participatingCombat?.id)
+    )
+      continue;
+    const save = coverFireSaveOf(message);
+    if (!save?.flags?.spycraft2?.hazardSave?.resolved)
+      return save ? loc`Will save to apply: ${fire.targetName}` : loc`Will save pending: ${fire.targetName}`;
+  }
+  return "";
+}
+
+async function syncCoverFireRequest(save) {
+  if (!isLeadGM()) return;
+  const check = save?.flags?.spycraft2,
+    sourceUuid = check?.hazardSave?.coverFireUuid;
+  if (!sourceUuid) return;
+  const source = await fromUuid(sourceUuid),
+    fire = source?.flags?.spycraft2?.coverFire;
+  if (!fire || coverFireSaveOf(source)?.uuid !== save.uuid) return;
+  const resolved = check.hazardSave.resolved === true;
+  if (fire.saveUuid === save.uuid && fire.saveResolved === resolved) return;
+  await source.update({
+    "flags.spycraft2.coverFire": {
+      ...fire,
+      saveUuid: save.uuid,
+      saveResolved: resolved,
+      ...(resolved ? { outcome: coverFireOutcome(fire.dc, check.effectiveTotal) } : {})
+    }
+  });
+}
+globalThis.Hooks?.on?.("createChatMessage", save => syncCoverFireRequest(save).catch(() => null));
+globalThis.Hooks?.on?.("updateChatMessage", save => syncCoverFireRequest(save).catch(() => null));
+globalThis.Hooks?.on?.("ready", () => {
+  if (isLeadGM()) for (const save of game.messages ?? []) syncCoverFireRequest(save).catch(() => null);
+});
 
 /** Suppressive Fire: no attack check now; final attacks follow as opponents cross the square. */
 export async function suppressiveFire(actor, item, input = {}) {
@@ -224,7 +579,8 @@ export async function suppressiveFire(actor, item, input = {}) {
 export async function countFireActionHits(message) {
   const check = message.flags?.spycraft2,
     action = check?.attackContext?.fireAction;
-  if (!action) return null;
+  if (!action || check.coverAwaiting || check.attackResolution?.hitsCover || check.attackResolution?.hit === false)
+    return null;
   const total = check.effectiveTotal,
     feats = fromUuidSync(check.actorUuid)?.system?.activeFeatNames ?? [],
     supreme = feats.includes("Autofire Supremacy");
@@ -273,22 +629,27 @@ export async function countFireActionHits(message) {
         : autofireHits(total, defense, action.volleys, { perPoints: supreme ? 3 : 4 });
   return post(fromUuidSync(check.actorUuid), [
     hits
-      ? loc`${action.action === "autofire" ? loc`Autofire` : loc`Burst`}: result ${total} against Defense ${defense} — ${hits} shot(s) hit. Roll damage once for each; a critical hit sends only the first to wounds.`
+      ? loc`${action.action === "autofire" ? loc`Autofire` : loc`Burst`}: result ${total} against Defense ${defense} — ${hits} ${countNoun(hits, loc`shot`, loc`shots`)} hit. Roll damage once for each; a critical hit sends only the first to wounds.`
       : loc`${action.action === "autofire" ? loc`Autofire` : loc`Burst`}: result ${total} against Defense ${defense} — a miss.`
   ]);
 }
 
 rollPipeline.register({
   id: "fireActionControl",
-  kinds: ["attack"],
+  kinds: ["attack", "coverFire"],
   order: 9750,
+  validate: ({ options }) => validateCoverFireFinalOptions(options),
   chatControls({ message, check, actor }) {
+    if (check.coverFire) return coverFireResponseControls({ message, check });
     const controls = [];
     const action = check.attackContext?.fireAction;
     if (
       action &&
       ["burst", "twoShotBurst", "autofire", "strafe"].includes(action.action) &&
       !check.superseded &&
+      // Cover has its own saved per-shot review; counting again would invent a second target result.
+      !check.coverAwaiting &&
+      !check.attackResolution?.hitsCover &&
       // A settled miss has no shots to count.
       check.attackResolution?.hit !== false
     )
@@ -398,7 +759,7 @@ async function grappleConditions(actor, input, outcome) {
     return [
       await set(opponent, "held", loc`Held`),
       await set(actor, "vulnerable", loc`Vulnerable`),
-      loc`Clear Vulnerable from ${esc(actor.name)} when the grapple ends.`
+      loc`Clear Vulnerable from ${esc(characterName(actor))} when the grapple ends.`
     ];
   const decisive = input.opponentCritical === true || input.criticalFailure === true;
   return [decisive ? await set(actor, "sprawled", loc`Sprawled`) : await set(actor, "flat-footed", loc`Flat-footed`)];
@@ -438,7 +799,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
     const picked = await systemDialog.input({
       position: { width: 520, height: 600 },
       window: {
-        title: loc`${winner?.name ?? loc`The opponent`}: ${outcome.benefits} grapple benefit(s)`
+        title: loc`${winner?.name ?? loc`The opponent`}: ${outcome.benefits} ${countNoun(outcome.benefits, loc`grapple benefit`, loc`grapple benefits`)}`
       },
       rejectClose: false,
       ok: { label: loc`Take` },
@@ -488,7 +849,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
   });
   await withUndo(
     [...new Set([winner, loser, ...recipients])].filter(who => who?.isOwner),
-    loc`Grapple: ${actor.name}`,
+    loc`Grapple: ${characterName(actor)}`,
     async () => {
       for (const [index, id] of chosen.entries()) {
         const recipient = recipients[index];
@@ -663,7 +1024,7 @@ export async function settleGrapple(actor, options = {}) {
         : loc`Opening Size difference: ${openingContext.difference}; the GC confirmed unrecorded Sizes and adjacency.`
       : "",
     openingContext
-      ? loc`This target has ${openingContext.grapplers} grappler(s), including this character, against a Size-based limit of ${openingContext.limit}.`
+      ? loc`This target has ${openingContext.grapplers} ${countNoun(openingContext.grapplers, loc`grappler`, loc`grapplers`)}, including this character, against a Size-based limit of ${openingContext.limit}.`
       : "",
     openingContext?.secondOpponent
       ? loc`Second-opponent benefit: the current opponent was held, not pinned, and the opposed Athletics result includes the −4 penalty.`
@@ -673,7 +1034,7 @@ export async function settleGrapple(actor, options = {}) {
     ...benefits,
     ...(await withUndo(
       [actor, input.opponentUuid ? await fromUuid(input.opponentUuid) : null].filter(who => who?.isOwner),
-      loc`Grapple: ${actor.name}`,
+      loc`Grapple: ${characterName(actor)}`,
       () => grappleConditions(actor, input, outcome)
     ))
   ]);

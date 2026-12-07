@@ -11,6 +11,7 @@ import {
   weaponDamage,
   equipmentCategory,
   possessionBudget,
+  gearSourceKind,
   cleanAndPolishedApplies,
   armorGrantPlan,
   armorGrantStatus
@@ -855,4 +856,46 @@ test("canonical Lady Luck’s Smile acquisition requires career nine and Fortune
   const one = compute([...chain, feat("Lady Luck's Smile", 9)], { progression }),
     two = compute([...chain, feat("Lady Luck's Smile", 9), feat("Lady Luck's Smile", 9, "copy")], { progression });
   assert.equal(one.actionDice.explodeAt, two.actionDice.explodeAt);
+});
+
+test("gear readiness separates unclassified equipment, pending GC approval and Charisma losses", () => {
+  const item = { id: "new-gear", name: "New gear", type: "gear", system: { caliber: 1, quantity: 1 } };
+  const missing = compute([item]);
+  assert.ok(missing.todo.some(row => row.field === "item:new-gear:system.possessionSource" && row.error));
+  const personal = { ...item, system: { ...item.system, possessionSource: "gcGrant", possessionApproved: false } };
+  const waiting = compute([personal]);
+  assert.ok(waiting.todo.some(row => row.field === "gearApproval" && !row.error));
+  personal.system.possessionApproved = true;
+  assert.equal(
+    compute([personal]).todo.some(row => row.field === "gearApproval"),
+    false
+  );
+  assert.equal(
+    compute([{ ...item, system: { ...item.system, pick: "W" } }]).todo.some(
+      row => row.field === "item:new-gear:system.possessionSource"
+    ),
+    false
+  );
+  const abilities = Object.fromEntries(
+    ["str", "dex", "con", "int", "wis", "cha"].map(key => [key, { base: key === "cha" ? 8 : 10, misc: 0 }])
+  );
+  assert.ok(compute([], { abilities }).todo.some(row => row.field === "charismaPicks" && row.tab === "gear"));
+  const unaffordable = compute([
+    { ...item, system: { ...item.system, caliber: 5, possessionSource: "wealth", possessionApproved: true } }
+  ]);
+  assert.ok(
+    unaffordable.todo.some(row => row.text.includes("Possessions cannot fund") && row.text.includes("Caliber"))
+  );
+});
+
+test("innate attacks, Common Items and managed gear sources do not ask for a second acquisition source", () => {
+  for (const system of [
+    { common: true },
+    { ammunitionOnly: true },
+    { reserveAcquisition: { attemptId: "purchase" } },
+    { classGearGrant: { id: "grant" } }
+  ])
+    assert.notEqual(gearSourceKind({ type: "gear", system }), "unclassified");
+  assert.equal(gearSourceKind({ type: "weapon", system: { proficiency: "unarmed", caliber: 0 } }), "innate");
+  assert.equal(gearSourceKind({ type: "weapon", system: { proficiency: "unarmed", caliber: 1 } }), "unclassified");
 });

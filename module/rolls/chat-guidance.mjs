@@ -1,18 +1,63 @@
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { appliedDamageEntries, byHandText } from "../rules/damage-application.mjs";
 import { outcomeLabel } from "../rules/outcome-labels.mjs";
+import { coverRequestPending, coveredAttackOutcome } from "../rules/cover-interception.mjs";
 
 /** Only recorded outcomes count: a high die alone never implies a hit or success. */
-export function checkGuidance(check) {
+export function checkGuidance(check, { afterCover, closedTarget } = {}) {
+  if (closedTarget) {
+    const explanation = closedTarget.paidCritical
+      ? loc`No damage step remains. The paid critical stays on its attack card; the GC can review its Undo note. No dice have been returned.`
+      : loc`No further damage is waiting for this target.`;
+    return {
+      title: loc`${closedTarget.name} is already dead or destroyed`,
+      tone: "neutral",
+      note: explanation,
+      byHand: explanation
+    };
+  }
+  if (check?.coverFire)
+    return {
+      title: check.coverFire.saveResolved
+        ? loc`Will save applied`
+        : check.coverFire.saveUuid
+          ? loc`Will save to apply`
+          : loc`Will save pending`,
+      tone: "neutral",
+      note: loc`The target's owner rolls and applies the Will save. Any earned final attack follows on this card.`
+    };
   if (!["attack", "skill", "ability", "save", "knowledge", "damage"].includes(check.checkKind)) return null;
   if (check.superseded)
     return { title: loc`Replaced result`, note: loc`Use the newer roll to continue.`, tone: "neutral" };
   if (!Number.isFinite(check.rawTotal)) return null;
+  if (
+    !check.criticalSuccess &&
+    !check.criticalFailure &&
+    check.criticalRequest?.state === "waiting" &&
+    check.criticalRequest.expiresAt > Date.now()
+  )
+    return {
+      tone: "pending",
+      title: loc`Critical with the GC`,
+      note: loc`The GC chooses and approves the effect before any action dice are spent.`
+    };
+  if (coverRequestPending(check))
+    return {
+      tone: "pending",
+      title: loc`Waiting for the GC`,
+      note: loc`The GC is ruling on this shot's cover. The request survives a reload; wait for the card to update.`
+    };
   if (check.npcDefensePending)
     return {
       tone: "pending",
       title: loc`GC Defense decision`,
       note: loc`The NPC was hit. The GC may raise its Defense before final settlement. Damage and on-hit effects wait; this attack result is fixed.`
+    };
+  if (!check.attackResolution && check.defenseResponsePending?.state === "waiting")
+    return {
+      tone: "pending",
+      title: loc`Waiting for checked Defense`,
+      note: loc`The target's player checks Defense from this attack card before cover or damage is settled.`
     };
   if (check.npcDefenseReroll && !check.attackResolution)
     return {
@@ -22,6 +67,15 @@ export function checkGuidance(check) {
     };
   if (check.checkKind === "damage") {
     const applied = appliedDamageEntries(check).length;
+    if (!applied && Number.isFinite(afterCover))
+      return {
+        tone: afterCover === 0 ? "neutral" : "pending",
+        title: afterCover === 0 ? loc`Cover held` : loc`${afterCover} damage after cover`,
+        note:
+          afterCover === 0
+            ? loc`The cover stopped this shot. No damage reaches the protected target.`
+            : loc`Apply only the damage remaining after the cover's save.`
+      };
     return applied
       ? {
           tone: "neutral",
@@ -78,14 +132,60 @@ export function checkGuidance(check) {
   // A cap is named, so the change it made is not taken for an action die's (p.88).
   const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : check.cap,
     capped = check.capped && Number.isFinite(cap) ? loc`Result capped at ${cap} (p.88).` : "";
-  return { title, note, tone, change, capped };
+  const conditionFollowUp =
+    check.flatFootedEnd?.state === "waiting"
+      ? loc`Flat-footed removal queued for the GC.`
+      : check.flatFootedEnd?.state === "review"
+        ? loc`Flat-footed removal needs GC review: ${check.flatFootedEnd.reason}`
+        : "";
+  return { title, note, tone, change, capped, conditionFollowUp, byHand };
 }
 
 const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-half", neutral: "fa-flag-checkered" };
 
-export function renderCheckGuidance(message, check, html, user) {
-  if (message.isContentVisible === false || (message.blind && !user.isGM) || !(message.isAuthor || user.isGM)) return;
-  const guidance = checkGuidance(check);
+export function renderCheckGuidance(message, check, html, user, { closedTarget } = {}) {
+  if (message.isContentVisible === false || (message.blind && !user.isGM)) return;
+  const manages = message.isAuthor || user.isGM;
+  if (
+    !manages &&
+    !check.criticalActivation &&
+    !check.attackResolution &&
+    typeof check.successConfirmed !== "boolean" &&
+    check.checkKind !== "damage"
+  )
+    return;
+  let afterCover;
+  if (check.checkKind === "damage" && check.sourceAttack?.uuid)
+    try {
+      const attack = globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2;
+      if (attack?.coverInterception?.state === "complete")
+        afterCover =
+          coveredAttackOutcome(attack.coverInterception.record, {
+            defense: attack.attackResolution.defense
+          }).damage.find(row => row.damageUuid === message.uuid)?.amount ?? 0;
+    } catch {
+      /* An incomplete review keeps its existing waiting guidance. */
+    }
+  // Onlookers see the chosen public effect, without the roller's private comparisons or modifiers.
+  const recorded = checkGuidance(check, { afterCover, closedTarget });
+  const guidance = manages
+    ? recorded
+    : recorded
+      ? {
+          title: recorded.title,
+          tone: recorded.tone,
+          byHand: recorded.byHand,
+          note: check.criticalActivation
+            ? loc`The activated effect and its payer are shown below.`
+            : loc`The final outcome is shown on this card.`
+        }
+      : check.criticalActivation
+        ? {
+            title: outcomeLabel(check, check.criticalFailure ? "criticalFailure" : "criticalSuccess"),
+            tone: check.criticalFailure ? "bad" : "good",
+            note: loc`The activated effect and its payer are shown below.`
+          }
+        : null;
   const content = html.querySelector(".message-content");
   if (!guidance || !content?.prepend || content.querySelector(".sc2-result-guide")) return;
   const box = document.createElement("section");
@@ -119,6 +219,50 @@ export function renderCheckGuidance(message, check, html, user) {
   hint.dataset.tooltip = guidance.note;
   title.append(" ", hint);
   box.append(title);
+  if (check.checkKind === "attack") {
+    const natural = check.rawNaturalDie ?? check.naturalDie;
+    const modifier = Number.isFinite(natural) && Number.isFinite(check.rawTotal) ? check.rawTotal - natural : null;
+    const comparison = document.createElement("p");
+    comparison.className = "hint sc2-attack-comparison";
+    const parts = [
+      Number.isFinite(modifier) ? loc`Attack modifier ${modifier >= 0 ? "+" : ""}${modifier}` : "",
+      Number.isFinite(check.attackResolution?.defense) && !check.attackResolution.defenseHidden
+        ? loc`Defense ${check.attackResolution.defense}`
+        : ""
+    ].filter(Boolean);
+    if (parts.length) {
+      comparison.textContent = parts.join(" · ");
+      box.append(comparison);
+    }
+  }
+  if (guidance.byHand) {
+    const hand = document.createElement("p");
+    hand.className = "hint sc2-by-hand-note";
+    hand.textContent = guidance.byHand;
+    box.append(hand);
+  }
+  if (guidance.conditionFollowUp) {
+    const followUp = document.createElement("p");
+    followUp.className = "hint sc2-condition-follow-up";
+    followUp.setAttribute("role", "status");
+    followUp.textContent = guidance.conditionFollowUp;
+    box.append(followUp);
+  }
+  if (check.criticalActivation?.effect) {
+    const effect = document.createElement("p");
+    effect.className = "sc2-critical-effect";
+    effect.textContent = check.criticalActivation.effect;
+    box.append(effect);
+    if (check.criticalActivation.payerName) {
+      const payment = document.createElement("p");
+      payment.className = "hint";
+      payment.textContent =
+        check.criticalActivation.cost === 1
+          ? loc`${check.criticalActivation.payerName} paid 1 action die.`
+          : loc`${check.criticalActivation.payerName} paid ${check.criticalActivation.cost} ${countNoun(check.criticalActivation.cost, loc`action die`, loc`action dice`)}.`;
+      box.append(payment);
+    }
+  }
   if (guidance.capped) {
     const cap = document.createElement("p");
     cap.className = "hint sc2-guide-cap";

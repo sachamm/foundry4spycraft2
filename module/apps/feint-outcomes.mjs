@@ -1,3 +1,4 @@
+import { characterName } from "../rules/token-numbers.mjs";
 import { grantSideStanceFeint } from "./side-stance.mjs";
 import { grantFeintCriticalBonus } from "./feint-bonus.mjs";
 import { feintOutcomePlan, feintHistoryPlan } from "../rules/feint-outcomes.mjs";
@@ -15,7 +16,7 @@ export function settleFeintOutcome(actor, actingMessage, defendingMessage, input
   );
   return withUndo(
     actors,
-    loc`Feint: ${actor.name}`,
+    loc`Feint: ${characterName(actor)}`,
     () => settleFeintOutcomeWork(actor, actingMessage, defendingMessage, input),
     { cardMarks: [actingMessage, defendingMessage].map(m => ({ messageId: m?.id, key: "feintSettlement" })) }
   );
@@ -155,7 +156,7 @@ registerRelay("settleFeint", {
     if (!actor.testUserPermission(user, "OWNER"))
       throw new Error(loc`That player does not own the feinting character.`);
     const esc = foundry.utils.escapeHTML;
-    return loc`${esc(user.name)} asks to settle ${esc(actor.name)}'s Feint against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
+    return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Feint against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
   async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed, tieResolvedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;

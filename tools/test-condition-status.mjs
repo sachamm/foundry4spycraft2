@@ -44,7 +44,8 @@ function makeActor(data = []) {
   };
   a.effects = data.map(effect);
   Object.defineProperty(a, "appliedEffects", { get: () => [...a.effects, ...a.foreign].filter(e => e.active) });
-  a.createEmbeddedDocuments = async (type, rows) => {
+  a.createEmbeddedDocuments = async (type, rows, options) => {
+    a.lastCreateOptions = options;
     a.calls.push(["create", type, structuredClone(rows)]);
     if (a.fail === "createBefore") throw Error("create failed");
     const made = rows.map(d => effect({ ...d, _id: d._id ?? "new" + ++sequence }));
@@ -101,6 +102,65 @@ const combined = {
     flags: { other: { preserve: "source" } },
     duration: { seconds: 600 }
   };
+
+test("overlapping turn callbacks delete a condition source once after its native response arrives", async () => {
+  const actor = makeActor([single]),
+    original = actor.deleteEmbeddedDocuments;
+  let attempts = 0;
+  actor.deleteEmbeddedDocuments = async (...args) => {
+    attempts++;
+    await new Promise(resolve => setImmediate(resolve));
+    for (const id of args[1])
+      if (!actor.effects.some(e => e.id === id)) throw Error(`ActiveEffect "${id}" does not exist!`);
+    return original(...args);
+  };
+  const results = await Promise.all([
+    setConditionStatus(actor, "sickened", false),
+    setConditionStatus(actor, "sickened", false)
+  ]);
+  assert.equal(attempts, 1);
+  assert.deepEqual(
+    results.map(result => result.changed),
+    [true, false]
+  );
+  assert.equal(actor.statuses.has("sickened"), false);
+});
+
+test("opposing condition requests keep their order through delayed creation and deletion", async () => {
+  const actor = makeActor(),
+    create = actor.createEmbeddedDocuments;
+  actor.createEmbeddedDocuments = async (...args) => {
+    await new Promise(resolve => setImmediate(resolve));
+    return create(...args);
+  };
+  await Promise.all([setConditionStatus(actor, "sickened", true), setConditionStatus(actor, "sickened", false)]);
+  assert.equal(actor.statuses.has("sickened"), false);
+  assert.deepEqual(
+    actor.calls.map(call => call[0]),
+    ["create", "delete"]
+  );
+});
+
+test("concurrent removals from one combined effect preserve each other's latest status changes", async () => {
+  const actor = makeActor([combined]),
+    update = actor.updateEmbeddedDocuments;
+  actor.updateEmbeddedDocuments = async (...args) => {
+    await new Promise(resolve => setImmediate(resolve));
+    return update(...args);
+  };
+  await Promise.all([setConditionStatus(actor, "sickened", false), setConditionStatus(actor, "bound", false)]);
+  assert.deepEqual([...actor.statuses], []);
+  assert.deepEqual(actor.effects, []);
+});
+
+test("a failed condition write does not prevent a later request from retrying", async () => {
+  const actor = makeActor([single]);
+  actor.fail = "deleteBefore";
+  await assert.rejects(setConditionStatus(actor, "sickened", false), /delete failed/);
+  actor.fail = null;
+  await setConditionStatus(actor, "sickened", false);
+  assert.equal(actor.statuses.has("sickened"), false);
+});
 test("clearing one condition from a combined effect preserves every other status, duration and unrelated field", async () => {
   const a = makeActor([combined]),
     p = await setConditionStatus(a, "sickened", false);
@@ -392,4 +452,69 @@ test("an earlier successful Awareness cannot clear newly applied Sleep, and waki
   assert.equal(a.statuses.has("sleep"), true);
   assert.equal(a.system.actionDice.value, 3);
   assert.equal(a.system.vitality.value, 7);
+});
+
+test("clearing a sheet condition stamp preserves independent statuses and leaves an Undo note", async () => {
+  const { clearConditionStamp } = await import("../module/apps/condition-stamps.mjs");
+  const a = makeActor([combined]),
+    notes = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      notes.push(data);
+      return data;
+    }
+  };
+  const result = await clearConditionStamp(a, "sickened");
+  assert.equal(result.changed, true);
+  assert.equal(a.statuses.has("sickened"), false);
+  assert.equal(a.statuses.has("bound"), true);
+  assert.equal(a.effects[0].flags.other.preserve, 7);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].flags.spycraft2.undo.label, "Cleared Sickened");
+  assert.equal(notes[0].flags.spycraft2.undo.entries[0].uuid, a.uuid);
+  await assert.rejects(clearConditionStamp(a, "sickened"), /no editable status/);
+  assert.equal(notes.length, 1);
+});
+
+test("condition stamps clear sleep aliases and Shaken grades, with deleted effects in Undo", async () => {
+  const { clearConditionStamp } = await import("../module/apps/condition-stamps.mjs");
+  const notes = [];
+  globalThis.ChatMessage = {
+    create: async data => {
+      notes.push(data);
+      return data;
+    }
+  };
+  const a = makeActor([
+    { _id: "sleep", name: "Sleep", statuses: ["sleep"] },
+    { _id: "shaken", name: "Shaken IV", statuses: ["shaken-4"] }
+  ]);
+  await clearConditionStamp(a, "sleeping");
+  assert.equal(a.statuses.has("sleep"), false);
+  assert.equal(a.statuses.has("shaken-4"), true);
+  await clearConditionStamp(a, "shaken");
+  assert.equal(a.effects.length, 0);
+  assert.equal(notes.length, 2);
+  assert.match(JSON.stringify(notes[0].flags.spycraft2.undo), /sleep/);
+  assert.match(JSON.stringify(notes[1].flags.spycraft2.undo), /shaken-4/);
+});
+
+test("batch condition creation suppresses floating text and individual status announcements", async () => {
+  const a = makeActor();
+  await setConditionStatus(a, "sickened", true, { quiet: true });
+  assert.deepEqual(a.lastCreateOptions, { animate: false, spycraft2QuietStatus: true });
+  const b = makeActor();
+  await setConditionStatus(b, "sickened", true);
+  assert.deepEqual(b.lastCreateOptions, {});
+});
+
+test("condition stamps explain source-derived states and refuse unowned changes", async () => {
+  const { clearConditionStamp } = await import("../module/apps/condition-stamps.mjs");
+  const a = makeActor([{ _id: "fatigue", name: "Fatigue", statuses: ["fatigued"] }]);
+  a.system.mentalLeapState = { fatigued: true };
+  await assert.rejects(clearConditionStamp(a, "fatigued"), /Mental Leap/);
+  assert.equal(a.statuses.has("fatigued"), true);
+  a.isOwner = false;
+  await assert.rejects(clearConditionStamp(a, "fatigued"), /Only an owner/);
+  assert.equal(a.calls.length, 0);
 });
