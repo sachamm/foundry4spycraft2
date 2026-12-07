@@ -35,6 +35,7 @@ import {
   encounterDistance,
   gasClearing,
   gasIncrements,
+  fireSpreadPlan,
   ricochetSquares,
   senseLimit,
   surfaceMove
@@ -2015,7 +2016,7 @@ export function trackerRowStates(actor, { health = false } = {}) {
 /*  Combat references (Tables 5.1, 5.3, 5.11)   */
 /* -------------------------------------------- */
 
-/** GC dialog: roll a base encounter distance, a deviation or a gas cloud's spread, or look up a surface. */
+/** GC dialog: roll a base encounter distance, a deviation, a gas cloud's or a fire's spread, or look up a surface. */
 export async function combatReferenceDialog() {
   const input = await ask(
     loc`Combat references`,
@@ -2023,6 +2024,7 @@ export async function combatReferenceDialog() {
       ["encounter", loc`Base encounter distance (Table 5.1)`],
       ["deviation", loc`Deviation of a miss (Table 5.11)`],
       ["gas", loc`Gas cloud spread`],
+      ["fire", loc`Fire at the end of the round`],
       ["surface", loc`Special surface (Table 5.3)`]
     ])}</select></label>
     <label data-when="tool=encounter">${loc`Location (encounter)`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
@@ -2034,6 +2036,9 @@ export async function combatReferenceDialog() {
       ["moderate", loc`Moderate`],
       ["strong", loc`Strong or severe`]
     ])}</select></label>
+    <label data-when="tool=fire">${loc`Fire damage now (fire)`} <input type="number" name="fireDamage" min="1" max="100" value="10" /></label>
+    <label data-when="tool=fire">${loc`Lowest Damage save bonus next to the fire`} <input type="number" name="saveBonus" value="0" /></label>
+    <label data-when="tool=fire">${loc`Weather or other save modifier (fire)`} <input type="number" name="saveModifier" value="0" /></label>
     <label data-when="tool=surface">${loc`Surface`} <select name="surface">${options(Object.keys(SURFACES).map(key => [key, SURFACE_LABELS[key]]))}</select></label>
     <label data-when="tool=surface">${loc`Speed for the move (surface)`} <input type="number" name="speed" min="0" value="30" /></label>`,
     loc`Look up`,
@@ -2046,6 +2051,10 @@ export async function combatReferenceDialog() {
       if (values.tool === "gas" && !whole(values.rounds, 0))
         return loc`Enter the whole rounds since release, 0 or more.`;
       if (values.tool === "surface" && !whole(values.speed, 0)) return loc`Enter the Speed in feet, 0 or more.`;
+      if (values.tool === "fire" && !whole(values.fireDamage, 1, 100))
+        return loc`Enter the fire's damage, from 1 to 100.`;
+      if (values.tool === "fire" && (!whole(values.saveBonus, -100) || !whole(values.saveModifier, -100)))
+        return loc`Enter whole numbers for the save bonus and modifier.`;
       return null;
     }
   );
@@ -2087,6 +2096,31 @@ export async function combatReferenceDialog() {
           ? loc`The wind clears it at once.`
           : loc`Once fully grown it lingers ${clearing.lingerMinutes} ${countNoun(clearing.lingerMinutes, loc`minute`, loc`minutes`)}, then loses an increment every ${clearing.minutesPerIncrement} ${countNoun(clearing.minutesPerIncrement, loc`minute`, loc`minutes`)}.`
       }</p>`
+    });
+  }
+  if (input.tool === "fire") {
+    const save = await roll("1d20"),
+      growth = await roll("1d6");
+    const plan = fireSpreadPlan({
+      damage: Number(input.fireDamage),
+      saveBonus: Number(input.saveBonus),
+      penalty: Number(input.saveModifier),
+      d20: save.total,
+      growth: growth.total
+    });
+    const directions = [];
+    for (let i = 0; i < plan.squares; i++) directions.push((await roll("1d8")).total);
+    const text =
+      plan.outcome === "dying"
+        ? loc`Fire Damage save ${plan.total} against DC ${plan.dc}: it starts to burn down, to ${plan.damage} damage.`
+        : plan.outcome === "holding"
+          ? loc`Fire Damage save ${plan.total} against DC ${plan.dc}: it holds at ${plan.damage} damage.`
+          : loc`Fire Damage save ${plan.total} against DC ${plan.dc}: it spreads ${plan.squares} ${countNoun(plan.squares, loc`square`, loc`squares`)} (Deviation Diagram ${directions.join(", ")}, p.346) and now deals ${plan.damage} damage.`;
+    return ChatMessage.create({
+      speaker: { alias: loc`Game Control` },
+      whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id),
+      rolls: plan.outcome === "spreading" ? [save, growth] : [save],
+      content: `<p>${text}</p>`
     });
   }
   const move = surfaceMove(input.surface, input.speed);

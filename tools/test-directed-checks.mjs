@@ -211,3 +211,20 @@ test("the teaching plan multiplies time while ordinary skill plans remain unchan
   });
   assert.equal(rejected.blocked, true);
 });
+
+test("a paid teaching penalty applies to the matching check without being chosen", () => {
+  const ordinary = resolveSkillCheck(skillFixture(), "analysis", teachingCheck(), { gearStatus: "available" });
+  const record = { ...benefit(), kind: "penalty", value: -2, expiresAt: null };
+  const penalized = resolveSkillCheck(skillFixture(record), "analysis", teachingCheck(), {
+    gearStatus: "available",
+    focus: "Authenticate"
+  });
+  assert.equal(penalized.total, ordinary.total - 2);
+  const elsewhere = resolveSkillCheck(
+    { ...skillFixture(record), usagePeriods: { scene: "sceneB", sceneSequence: 5 } },
+    "analysis",
+    teachingCheck(),
+    { gearStatus: "available", focus: "Authenticate" }
+  );
+  assert.equal(elsewhere.total, ordinary.total, "the penalty ends with its scene");
+});

@@ -105,6 +105,7 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       templates: [
         `${TPL}/parts/bonuses.hbs`,
         `${TPL}/parts/possession-pick.hbs`,
+        `${TPL}/parts/gadget.hbs`,
         "systems/spycraft2/templates/parts/editor.hbs"
       ],
       scrollable: [""]
@@ -433,6 +434,36 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         .join("; ");
     }
     if (item.type === "origin") context.grantsText = (sys.grants ?? []).join(", ");
+    // Any gear, weapon or armor pick can be a gadget's Housing (p.278).
+    context.gadget = ["gear", "weapon", "armor"].includes(item.type)
+      ? {
+          ...gadgetState(
+            { housingSize: sys.gadget?.housingSize || "", mechanisms: sys.gadget?.mechanisms ?? [] },
+            { itemDamageSave: sys.damageSave }
+          ),
+          mechanisms: (sys.gadget?.mechanisms ?? []).map((m, index) => ({
+            ...m,
+            index,
+            skillCheck: /^Skill check/.test(m.name)
+          })),
+          canHouse: !(sys.gearCategory === "G" && !/^Gadget housing/.test(item.name))
+        }
+      : null;
+    context.housingOptions = {
+      "": "—",
+      N: loc`Nuisance`,
+      F: loc`Fine`,
+      D: loc`Diminutive`,
+      T: loc`Tiny`,
+      S: loc`Small`,
+      M: loc`Medium`,
+      L: loc`Large`,
+      H: loc`Huge`,
+      G: loc`Gargantuan`,
+      C: loc`Colossal`,
+      E: loc`Enormous`,
+      V: loc`Vast`
+    };
     // Gear table values, vehicle statistics and Damage save state.
     if (["gear", "vehicle"].includes(item.type)) {
       const size = objectSize(item);
@@ -473,36 +504,6 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
             unit: battery.kind === "time" ? "hours" : "uses"
           }
         : null;
-      context.gadget =
-        item.type === "gear"
-          ? {
-              ...gadgetState(
-                { housingSize: sys.gadget?.housingSize || "", mechanisms: sys.gadget?.mechanisms ?? [] },
-                { itemDamageSave: sys.damageSave }
-              ),
-              mechanisms: (sys.gadget?.mechanisms ?? []).map((m, index) => ({
-                ...m,
-                index,
-                skillCheck: /^Skill check/.test(m.name)
-              })),
-              canHouse: !(sys.gearCategory === "G" && !/^Gadget housing/.test(item.name))
-            }
-          : null;
-      context.housingOptions = {
-        "": "—",
-        N: loc`Nuisance`,
-        F: loc`Fine`,
-        D: loc`Diminutive`,
-        T: loc`Tiny`,
-        S: loc`Small`,
-        M: loc`Medium`,
-        L: loc`Large`,
-        H: loc`Huge`,
-        G: loc`Gargantuan`,
-        C: loc`Colossal`,
-        E: loc`Enormous`,
-        V: loc`Vast`
-      };
       const repair = repairPlan(item);
       context.repair = repair.possible && item.parent ? repair : null;
       context.hasSignal = Number(sys.powerRating) > 0 && !!sys.effectRange && sys.gearCategory === "E";

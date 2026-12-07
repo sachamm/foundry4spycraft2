@@ -215,3 +215,22 @@ test("GC combat references: encounter distance, surfaces, deviation and gas", as
   assert.deepEqual(ref.gasClearing(6, "light"), { lingerMinutes: 6, minutesPerIncrement: 0.5, immediate: false });
   assert.equal(ref.gasClearing(6, "strong").immediate, true);
 });
+
+test("GC fire reference: the end-of-round Damage save burns a fire down, holds it, or spreads it (p.337)", async () => {
+  const ref = await import("../module/rules/gc/combat-reference.mjs");
+  // A 20-point fire is a DC 20 save: 25 or more halves it; 20 to 24 holds it.
+  assert.deepEqual(ref.fireSpreadPlan({ damage: 20, saveBonus: 6, d20: 19 }), {
+    dc: 20,
+    total: 25,
+    outcome: "dying",
+    squares: 0,
+    damage: 10
+  });
+  assert.equal(ref.fireSpreadPlan({ damage: 20, saveBonus: 6, d20: 14 }).outcome, "holding");
+  // Missing by 11 spreads it 1 + 2 squares and adds the growth die; weather counts against the save.
+  const spread = ref.fireSpreadPlan({ damage: 20, saveBonus: 6, d20: 5, penalty: -2, growth: 4 });
+  assert.deepEqual([spread.total, spread.squares, spread.damage], [9, 3, 24]);
+  assert.equal(ref.fireSpreadPlan({ damage: 99, saveBonus: 0, d20: 1, growth: 6 }).damage, 100, "capped at 100");
+  for (const bad of [{ damage: 0 }, { damage: 101 }, { d20: 21 }, { saveBonus: 1.5 }])
+    assert.throws(() => ref.fireSpreadPlan({ damage: 10, saveBonus: 0, d20: 10, ...bad }));
+});

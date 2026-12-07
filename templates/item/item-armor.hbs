@@ -33,6 +33,7 @@
     <label><input type="checkbox" name="system.reserve" {{checked system.reserve}} /> {{localize "SPYCRAFT.Reserve"}}</label>
     <label><input type="checkbox" name="system.common" {{checked system.common}} /> {{localize "SPYCRAFT.Template.ItemItemArmor.CommonItem"}}</label>
   </div>
+  {{> "systems/spycraft2/templates/item/parts/gadget.hbs"}}
   <h3>{{localize "SPYCRAFT.Description"}}</h3>
   {{> "systems/spycraft2/templates/parts/editor.hbs" field="system.description" value=system.description enriched=enrichedDescription}}
 </section>
