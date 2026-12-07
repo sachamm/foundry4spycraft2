@@ -17,6 +17,8 @@ During combat, ordinary token drags and arrow steps share the character’s curr
 
 ## Development setup
 
+Builds, lint and tests require Node.js 22.22.2 or later on the 22.x line, 24.15.0 or later on the 24.x line, or Node.js 26 and later.
+
 Foundry loads systems from `{userData}/Data/systems/<id>`. Run this from the repository root to symlink this checkout there so edits show up after a reload:
 
 ```bash

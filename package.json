@@ -4,7 +4,7 @@
   "type": "module",
   "description": "The Field Agent's Handbook: an unofficial espionage game system for Foundry VTT",
   "engines": {
-    "node": ">=22"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "node tools/build-packs.mjs",
