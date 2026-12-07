@@ -1,4 +1,4 @@
-import { directedBenefitPlan } from "./directed-checks.mjs";
+import { directedBenefitActive, directedBenefitPlan } from "./directed-checks.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { checkFocus } from "./check-identity.mjs";
@@ -9,11 +9,32 @@ export const directedContext = system => ({
   sceneSequence: system.usagePeriods?.sceneSequence ?? 0
 });
 
+/**
+ * Penalties the GC paid for on a failed teaching check (p.92) apply to every matching check of a watcher until the
+ * scene ends, without being chosen. A record that cannot be read is left out rather than blocking the roll.
+ */
+function paidPenalties(system, skillKey, check, focus, chosenId) {
+  return Object.values(system.directedBenefits ?? {}).filter(record => {
+    if (record?.kind !== "penalty" || record.id === chosenId) return false;
+    if (record.skillKey !== skillKey || record.checkId !== check.id || record.focus !== focus) return false;
+    try {
+      return directedBenefitActive(record, directedContext(system));
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function directedSkillTerm({ system, skillKey, check, input }) {
   const teaching = input.directedTeaching;
-  // A paid teaching penalty (p.92) is never applied just because skill, check and focus match: the GC matches the
-  // taught task by hand, from a GC-only note on the observer's check, and applies it by choosing it on a secret roll.
-  if (!teaching && !input.directedBenefitId) return;
+  const penalties = paidPenalties(
+    system,
+    skillKey,
+    check,
+    input.focus || checkFocus(skillKey, check),
+    input.directedBenefitId
+  );
+  if (!teaching && !input.directedBenefitId && !penalties.length) return;
   let plan = null,
     blocked = "";
   if (input.directedBenefitId) {
@@ -52,7 +73,8 @@ export function directedSkillTerm({ system, skillKey, check, input }) {
               value: plan.kind === "replacement" ? 2 : plan.value
             }
           ]
-        : [])
+        : []),
+      ...penalties.map(record => ({ source: loc`Directed check`, type: "", value: record.value }))
     ],
     bonusAt: 130,
     segment: [

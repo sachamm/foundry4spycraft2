@@ -17,7 +17,6 @@ import { withUndo } from "./undo.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
-import { isLeadGM } from "../writers.mjs";
 
 const gm = () => {
   if (!game.user?.isGM) throw Error(loc`The GC runs directed teaching checks.`);
@@ -314,13 +313,10 @@ export async function applyDirectedCheck(source, input = {}) {
   });
 }
 
-export function directedBenefitContent(actor, key, user = game.user) {
+export function directedBenefitContent(actor, key) {
   const rows = Object.values(benefits(actor)).filter(
-    // A paid penalty is secret: only a GC rolling the check secretly can match its task and choose it.
-    r =>
-      r.skillKey === key &&
-      (r.kind !== "penalty" || user?.isGM === true) &&
-      directedBenefitActive(r, directedContext(actor.system))
+    // A paid penalty is applied by itself, and is not the player's to choose.
+    r => r.skillKey === key && r.kind !== "penalty" && directedBenefitActive(r, directedContext(actor.system))
   );
   if (!rows.length) return "";
   const fields = [
@@ -433,51 +429,6 @@ function originalReplacement(actor, proof, rerollOf) {
   throw Error(loc`The replacement check does not own this spent teaching benefit.`);
 }
 
-/**
- * The GC's note for a paid teaching penalty (p.92) that might fit a posted check: an observer's check with the same
- * skill, check and focus while the penalty lasts. Whether it is the identical task is the GC's call, so the note gives
- * the taught task and the penalty, and nothing is applied. null when no penalty could fit.
- */
-export function teachingPenaltyNotice(message, resolve = uuid => fromUuidSync(uuid)) {
-  const check = message?.flags?.spycraft2;
-  if (check?.checkKind !== "skill" || check.directedTeaching || check.directedBenefit?.kind === "penalty") return null;
-  const actor = check.actorUuid ? resolve(check.actorUuid) : null;
-  if (!actor) return null;
-  const rows = Object.values(benefits(actor)).filter(r => {
-    if (r?.kind !== "penalty" || r.skillKey !== check.skillKey || r.checkId !== check.checkId) return false;
-    if ((r.focus ?? "") !== (check.focus ?? "")) return false;
-    try {
-      return directedBenefitActive(r, directedContext(actor.system));
-    } catch {
-      return false;
-    }
-  });
-  if (!rows.length) return null;
-  // No adjusted total is given: the penalty enters the skill bonus before caps and ceilings, so the GC settles it.
-  return rows
-    .map(
-      r =>
-        `<p>${esc(
-          loc`Teaching penalty to match by hand: ${characterName(actor)} was taught "${r.task}". If this check is that task, it takes ${r.value} on its skill bonus; any result cap still applies after it.`
-        )}</p>`
-    )
-    .join("");
-}
-
-/** Whisper the GCs a note when a check might take a paid teaching penalty. Only the lead GC's client posts it. */
-export function registerTeachingPenaltyNotices() {
-  Hooks.on("createChatMessage", async message => {
-    if (!isLeadGM()) return;
-    const content = teachingPenaltyNotice(message);
-    if (!content) return;
-    await ChatMessage.create({
-      speaker: { alias: loc`Directed check` },
-      whisper: [...game.users].filter(user => user.isGM).map(user => user.id),
-      content
-    });
-  });
-}
-
 export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey, checkId, checkMethod }) {
   const teaching = options.directedTeaching;
   if (teaching) {
@@ -501,12 +452,6 @@ export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey,
   const proof = options.directedBenefit;
   if (!proof) return;
   const record = validateGrant(actor, proof);
-  // A paid teaching penalty is secret: only a GC may choose it, and only on a roll players cannot see.
-  if (record.kind === "penalty") {
-    gm();
-    if (options.rollMode !== "blindroll")
-      throw Error(loc`A teaching penalty is secret: roll this check blind, so only GCs see it.`);
-  }
   if (
     checkKind !== "skill" ||
     skillKey !== record.skillKey ||

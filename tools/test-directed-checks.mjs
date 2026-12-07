@@ -212,25 +212,19 @@ test("the teaching plan multiplies time while ordinary skill plans remain unchan
   assert.equal(rejected.blocked, true);
 });
 
-test("a paid teaching penalty is never applied by skill, check and focus alone; the GC matches the task by hand", () => {
+test("a paid teaching penalty applies to the matching check without being chosen", () => {
   const ordinary = resolveSkillCheck(skillFixture(), "analysis", teachingCheck(), { gearStatus: "available" });
   const record = { ...benefit(), kind: "penalty", value: -2, expiresAt: null };
-  // A different task that happens to use the same skill, check and focus is not penalized on its own.
-  const unrelated = resolveSkillCheck(skillFixture(record), "analysis", teachingCheck(), {
+  const penalized = resolveSkillCheck(skillFixture(record), "analysis", teachingCheck(), {
     gearStatus: "available",
     focus: "Authenticate"
   });
-  assert.equal(unrelated.total, ordinary.total);
-  // The GC, rolling secretly, matches the taught task by hand and chooses the penalty.
-  const matched = resolveSkillCheck(skillFixture(record), "analysis", teachingCheck(), {
-    ...skillInput(),
-    focus: "Authenticate"
-  });
-  assert.equal(matched.total, ordinary.total - 2);
-  const unconfirmed = resolveSkillCheck(skillFixture(record), "analysis", teachingCheck(), {
-    ...skillInput(),
-    focus: "Authenticate",
-    directedTaskConfirmed: false
-  });
-  assert.equal(unconfirmed.blocked, true, "choosing it still needs the identical task confirmed");
+  assert.equal(penalized.total, ordinary.total - 2);
+  const elsewhere = resolveSkillCheck(
+    { ...skillFixture(record), usagePeriods: { scene: "sceneB", sceneSequence: 5 } },
+    "analysis",
+    teachingCheck(),
+    { gearStatus: "available", focus: "Authenticate" }
+  );
+  assert.equal(elsewhere.total, ordinary.total, "the penalty ends with its scene");
 });
