@@ -5,7 +5,7 @@ import { esc } from "../../html.mjs";
 import { crossroadsXPContext } from "./mission-defaults.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
 import { settleFavoredGearSession } from "../favored-gear-session.mjs";
-import { refuse, decline } from "../../error-notices.mjs";
+import { refuse, decline, refuseOrThrow } from "../../error-notices.mjs";
 import {
   threatLevel,
   threatBonusActionDice,
@@ -1305,7 +1305,7 @@ export async function recordInfraction() {
       throw Error(loc`Resolve the campaign's conflicting affiliation rules first.`);
     currency = campaignStandingCurrency(actor.system, policy.effects, input.currency);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   input.currency = currency;
   const penalty = exposurePenalty(infraction, {
@@ -1560,7 +1560,7 @@ export async function awardStanding() {
       plans.set(actor.id, { currency, amount: standing[currency] });
     }
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   if (payingStanding) return decline(loc`A standing payout is already running.`);
   payingStanding = true;

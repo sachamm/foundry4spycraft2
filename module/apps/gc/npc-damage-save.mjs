@@ -4,7 +4,7 @@ import { npcIsSpecial, spendProfile } from "../../rules/gc/npc-state.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../../rules/campaign-combat.mjs";
 import { sceneEpoch } from "./state.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { numberedName } from "../token-labels.mjs";
@@ -210,7 +210,7 @@ export async function npcDamageSave(actor, input = null) {
       tough: state.tough
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   await actor.update({ "system.damageTrack": result.track });
   const outcome =

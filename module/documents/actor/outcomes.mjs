@@ -1,6 +1,6 @@
 import { characterName } from "../../rules/token-numbers.mjs";
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
-import { refuse, refuseStep } from "../../error-notices.mjs";
+import { refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
 import { systemDialog, formValues } from "../../apps/dialog-theme.mjs";
 import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { withJinxReservation } from "../../apps/jinx.mjs";
@@ -405,7 +405,7 @@ export const ActorOutcomes = Base =>
             surchargeBonusPoolId: input.surchargeBonusPoolId ?? ""
           });
         } catch (error) {
-          return refuseStep(error.message);
+          return refuseStepOrThrow(error);
         }
         let recipientPayment = null,
           donorCallbackStarted = false;
@@ -676,7 +676,7 @@ export const ActorOutcomes = Base =>
       try {
         cunningPlanCheck(this.system, message.flags.spycraft2);
       } catch (e) {
-        return refuse(e.message);
+        return refuseOrThrow(e);
       }
       if (!options.freeActionConfirmed) {
         const input = await systemDialog.input({
@@ -1198,7 +1198,7 @@ export const ActorOutcomes = Base =>
       try {
         input = applyCriticalChoice(message.flags.spycraft2, input);
       } catch (error) {
-        return refuse(error.message);
+        return refuseOrThrow(error);
       }
       const npcSuccess = input.kind === "success" && this.type === "npc";
       const useGC = (input.kind === "failure" || npcSuccess) && (input.payerId === "gc" || input.payer === "gc");
@@ -1330,7 +1330,7 @@ export const ActorOutcomes = Base =>
               benefit: plan.kind === "success" ? "criticalSuccess" : "criticalFailure"
             });
         } catch (error) {
-          return refuse(error.message);
+          return refuseOrThrow(error);
         }
         const spendsLastDie = paymentQuote?.payments.some(p => !p.bonusPoolId && p.afterBalance === 0 && p.count > 0);
         if (
@@ -1730,7 +1730,7 @@ export const ActorOutcomes = Base =>
           try {
             next = withoutFlanking(current);
           } catch (error) {
-            return refuseStep(error.message);
+            return refuseStepOrThrow(error);
           }
           // The card as it was rides along, so "Flanking after all" can put it back while nothing else has changed.
           const marked = { ...next, flankingRestore: { check: current, evidence: rollEvidence(next) } };

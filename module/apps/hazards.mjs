@@ -2,7 +2,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../rules/campaign-combat.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -419,7 +419,7 @@ export async function exposeToContagion(actor, options = {}) {
       doses: Math.max(1, Math.trunc(input.doses ?? 1))
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return withUndo([actor], loc`Contagion: ${characterName(actor)}`, async () => {
     await writeHazards(actor, plan.hazards);
@@ -720,7 +720,7 @@ export async function rollFireSave(actor, kind, sourceId) {
     try {
       return await rollFireSourceSave(actor, sourceId || fire.sourceId);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   if (!fire) return null;

@@ -1,7 +1,7 @@
 import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Limited-use class and feat abilities, analysis tasks, temporary feats and assistants. */
-import { refuse, refuseStep } from "../../error-notices.mjs";
+import { refuse, refuseStep, refuseStepOrThrow } from "../../error-notices.mjs";
 import { ruleName } from "../../rules/rule-name.mjs";
 import { shareFeats, restoreShareCard, recoverShare, withdrawShare } from "./shared-feats.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
@@ -540,7 +540,7 @@ export const ActorAbilities = Base =>
               allocations
             });
           } catch (error) {
-            return refuseStep(error.message);
+            return refuseStepOrThrow(error);
           }
         }
         const split = Array.isArray(allocations) && allocations.length > 0;

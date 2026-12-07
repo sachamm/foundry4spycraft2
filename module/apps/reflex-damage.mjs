@@ -1,4 +1,4 @@
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { savingThrowDamagePlan } from "../rules/defense.mjs";
 import { loc } from "../i18n.mjs";
 
@@ -83,7 +83,7 @@ export async function checkReflexDamage(actor) {
       successHalves: input.successHalves === true
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   await foundry.applications.api.DialogV2.input({
     window: { title: loc`Save — damage result` },

@@ -23,7 +23,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { campaignMedicineDC } from "../rules/campaign-rules.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { withUndo } from "./undo.mjs";
 
 const isSpecial = actor => actor.type === "agent" || (actor.type === "npc" && npcIsSpecial(actor));
@@ -103,7 +103,7 @@ export async function restAndRecover(actor, options = {}) {
       woundsPerDay: rates.woundsPerDay
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return withUndo([actor], loc`Rest: ${characterName(actor)}`, async () => {
     if (plan.vitalityGain || plan.woundGain)
@@ -176,7 +176,7 @@ export async function rollDying(actor) {
   try {
     plan = dyingPlan({ wounds, constitution: actor.system.abilities?.con?.value, deathThreshold: death }, roll.total);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return withUndo([actor], loc`Dying roll: ${characterName(actor)}`, () => settleDying(actor, plan, roll));
 }
@@ -259,7 +259,7 @@ async function relayHealing(kind, message, patient) {
     ui.notifications.info(loc`Sent to the GC: treatment for ${patient.name}.`);
     return await askGC("applyHealing", { messageId: message.id, kind, patientUuid: patient.uuid });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 

@@ -9,7 +9,7 @@ import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
 import { getMission, teamActors } from "./state.mjs";
@@ -677,7 +677,7 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
       );
       return { removed: removal.entry };
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   const combatant = combat.combatants.get(input.combatantId);
@@ -692,7 +692,7 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
     );
     return result;
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -1079,7 +1079,7 @@ export async function surpriseRoundDialog(combat = game.combat) {
       actingGroup: input.actingGroup
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const was = combat.flags?.spycraft2?.surprise ?? null;
   await combat.update({
@@ -1646,7 +1646,7 @@ async function quickFluidEvent(combatant, id, input, label) {
     );
     return result;
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 

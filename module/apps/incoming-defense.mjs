@@ -1,6 +1,6 @@
 import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import {
   whirlingDefenseContent,
   whirlingDefensePreview,
@@ -312,7 +312,7 @@ export async function checkIncomingDefense(actor, known = {}) {
   try {
     ({ plan, ghostCover, whirling, rangedSource, targetSize, circlingSource } = readDefense(input));
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   // A player's Defense reaches the attacker's card through the GC; with none connected the result says so up front.
   const noGC = !game.user?.isGM && !game.users?.activeGM;

@@ -1,4 +1,4 @@
-import { refuse } from "../error-notices.mjs";
+import { refuseOrThrow } from "../error-notices.mjs";
 import { accumulatedDamagePlan } from "../rules/accumulated-damage.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog } from "./dialog-kit.mjs";
@@ -41,7 +41,7 @@ export async function checkAccumulatedDamage(actor) {
       confirmed: input.confirmed
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const esc = foundry.utils.escapeHTML,
     save = plan.saveKey === "will" ? "Will" : "Fortitude";

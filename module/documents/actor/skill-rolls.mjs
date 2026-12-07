@@ -3,7 +3,7 @@ import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
 import { checkFocus } from "../../rules/check-identity.mjs";
 import { formatRange } from "../../rules/outcome-labels.mjs";
-import { refuse, refuseStep } from "../../error-notices.mjs";
+import { refuse, refuseStep, refuseOrThrow } from "../../error-notices.mjs";
 import { orderSkillChecks, needsGear } from "../../rules/skill-check-order.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
@@ -384,7 +384,7 @@ export const ActorSkillRolls = Base =>
           try {
             actionDieBenefitQuote(this, { baseCost: 0, benefitCount: 0, ...split, ...fee });
           } catch (error) {
-            return refuse(error.message);
+            return refuseOrThrow(error);
           }
         }
       }

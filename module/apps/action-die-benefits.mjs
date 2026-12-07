@@ -1,4 +1,4 @@
-import { refuse } from "../error-notices.mjs";
+import { refuseOrThrow } from "../error-notices.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { unrestrictedBonusPools } from "../rules/bonus-pools.mjs";
 import { actionDieBenefitQuote } from "../rules/benefit-payments.mjs";
@@ -51,7 +51,7 @@ export async function payActionDieBenefitLocked(
       message
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   if (!quote.cost) return perform(null);
   const run = payment =>

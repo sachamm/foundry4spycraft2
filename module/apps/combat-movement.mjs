@@ -1,4 +1,4 @@
-import { refuse } from "../error-notices.mjs";
+import { refuseOrThrow } from "../error-notices.mjs";
 import { stanceMovementSummary, stanceMovementSystem } from "./stance-movement.mjs";
 import { combatMovementPlan, combatMovementRules } from "../rules/combat-movement.mjs";
 import { loc } from "../i18n.mjs";
@@ -89,7 +89,7 @@ export async function checkCombatMovement(actor, input = {}) {
   try {
     plan = planFrom(input);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const esc = foundry.utils.escapeHTML;
   const completed = await foundry.applications.api.DialogV2.input({

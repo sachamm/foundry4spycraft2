@@ -1,7 +1,7 @@
 import { characterName } from "../rules/token-numbers.mjs";
 /** Taunt in play: the skill dialog's section and the GC's outcome control on the Taunt card (p.361; Undermine p.205). */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -83,7 +83,7 @@ export async function settleTaunt(message) {
   try {
     outcome = tauntOutcome(check, paired?.f ?? null, { declared: input.declared, tieWinner: input.tieWinner });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   await message.update({ "flags.spycraft2.tauntOutcome": { ...outcome, responseUuid: paired?.m.uuid ?? null } });
   if (!outcome.attackerWon) {

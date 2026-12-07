@@ -84,7 +84,7 @@ import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
 
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -376,7 +376,7 @@ async function resolveAttackOnce(message, options = {}) {
       const review = await beginNpcDefenseReview(message, attacker, target, resolution);
       return review ?? settleAttackResolution(message, attacker, target, resolution);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   let input = options;
@@ -547,7 +547,7 @@ async function resolveAttackOnce(message, options = {}) {
       feats: attacker.system?.activeFeatNames ?? []
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   // Worked out on the player's own client; a request the GC's client settles (a shot into cover) brings it along.
   const byHand = typedHere
@@ -1938,14 +1938,14 @@ export async function applyDamage(message, options = {}) {
         loc`Use this benefit's original damage and confirmed type. Extra grapple benefits do not turn their damage into critical hits.`
       );
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   try {
     const delivery = coverDamageDelivery(attack, message.uuid, rolled, target.uuid);
     if (delivery && Number(input.damage) > delivery.amount)
       return refuse(loc`Only ${delivery.amount} original damage reaches this target after the cover review.`);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   crit = criticalDamageDefaults(check.sourceAttack?.criticalSource ?? attack, message.id, {
     hitIndex: check.sourceAttack?.hitIndex,
@@ -1965,7 +1965,7 @@ export async function applyDamage(message, options = {}) {
         );
       return await askGC("applyDamage", { messageId: message.id, input: fields });
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   const damage = Number(input.damage),
@@ -2234,7 +2234,7 @@ export async function applyDamage(message, options = {}) {
         }));
       } else lines.push(loc`${esc(tokenName(target))} takes no damage.`);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
     // A Table of Ouch critical on a special character (p.329). An agent's injury is rolled from the damage card, where
     // its sheet records it; a special NPC has no injury record, so its injury is rolled and reported here.

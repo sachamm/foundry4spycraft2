@@ -1,6 +1,6 @@
 /** Dramatic Conflict tracker (pp.363–388): the GC runs each Conflict round through a short series of dialogs. */
 import { esc } from "../../html.mjs";
-import { refuse, decline } from "../../error-notices.mjs";
+import { refuse, decline, refuseOrThrow } from "../../error-notices.mjs";
 import {
   CONFLICT_TYPES,
   startConflict,
@@ -322,7 +322,7 @@ export async function startConflictDialog() {
     );
     return id;
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -506,7 +506,7 @@ export async function advanceConflict(id) {
     }
     return decline(loc`This conflict is over. Remove it when you no longer need the record.`);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -762,6 +762,6 @@ export async function manageConflict(id) {
     else await say(`<b>${esc(conflict.name)}</b>${loc`: Lead set to ${next.lead}.`}`);
     return next;
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }

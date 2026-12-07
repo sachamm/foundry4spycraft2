@@ -2,7 +2,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { animalGrappleBenefitAllowed, validateAnimalGrapple } from "../rules/animal-grapple.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -994,7 +994,7 @@ export async function settleGrapple(actor, options = {}) {
     )
       throw new Error(loc`Choose only the number of listed grapple benefits actually earned.`);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const sizeBonus = input.cardSizeBonus ?? grappleSizeBonus(Math.abs(input.sizeDifference ?? 0));
   const winningSystem =

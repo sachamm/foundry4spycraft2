@@ -6,7 +6,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 import { rollTotal } from "./hazards.mjs";
 import { withUndo } from "./undo.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { esc } from "../html.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
@@ -185,7 +185,7 @@ export async function resumeContagionTransmission(source, id) {
       return finishTransmission(source, target, event, card);
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   } finally {
     refreshSource(source);
   }
@@ -221,7 +221,7 @@ export async function discardContagionTransmission(source, id, options = {}) {
       return cancelled;
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   } finally {
     refreshSource(source);
   }

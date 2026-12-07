@@ -1,5 +1,5 @@
 import { formDialog } from "./dialog-kit.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { campaignSkillDCPlan } from "../rules/campaign-skill-dc.mjs";
 import { loc } from "../i18n.mjs";
 
@@ -27,6 +27,6 @@ export async function resolveCampaignSkillDC(actor, message) {
       campaignDC: plan
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }

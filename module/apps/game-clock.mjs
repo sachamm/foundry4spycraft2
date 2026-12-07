@@ -20,7 +20,7 @@ import { deletionEntry } from "../rules/record-patch.mjs";
  */
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import {
   ROUND_SECONDS,
   TIME_UNITS,
@@ -124,7 +124,7 @@ export async function advanceClockDialog() {
   try {
     seconds = unitSeconds(Number(input.count), input.unit);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return advanceClock(input.back === true ? -seconds : seconds);
 }
@@ -366,7 +366,7 @@ export async function extendTimerBy(id, count, unit) {
   try {
     unitSeconds(Math.abs(amount), unit);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return changeTimers(list => extendTimer(list, id, amount, unit));
 }

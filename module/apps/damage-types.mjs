@@ -7,7 +7,7 @@ import { currentDamageSaveMessage } from "../rules/damage-saves.mjs";
  * saves go through the hazard save hook (module/apps/hazards.mjs), stress and subdual through the damage ledger.
  */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import {
   DAMAGE_TYPES,
   DAMAGE_TYPE_LABELS,
@@ -445,7 +445,7 @@ async function takeTypedDamage(actor, { input, type, amount, reduction, source, 
       }
     }
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 

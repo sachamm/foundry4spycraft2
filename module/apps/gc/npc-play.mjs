@@ -3,7 +3,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Running NPCs at the table: skill checks, standard-NPC Damage saves and disposition (pp.331–332, 452, 457–458). */
 import { withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { messageModeOption } from "../../rolls/message-mode.mjs";
 import { TABLES, SKILLS } from "../../rules/tables.mjs";
 import { stepLookup } from "../../rules/formula.mjs";
@@ -782,6 +782,6 @@ export async function manageDisposition(actor) {
       { whisper: true }
     );
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
