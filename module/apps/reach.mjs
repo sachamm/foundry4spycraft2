@@ -1,7 +1,29 @@
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { fieldMarkup, markup } from "./dialog-kit.mjs";
 export function reachContextContent(input = {}) {
-  return `<fieldset><legend>${loc`Reach weapon geometry`}</legend><p>${loc`Required when the attacking weapon has RCH. The GC confirms adjacency and a legal target within this attack’s Reach; no token measurement or movement is automated.`}</p><label>${loc`Target adjacency`} <select name="reachAdjacency"><option value="">${loc`Choose for a Reach weapon`}</option><option value="adjacent"${input.reachAdjacent === true ? " selected" : ""}>${loc`Adjacent square`}</option><option value="nonadjacent"${input.reachAdjacent === false ? " selected" : ""}>${loc`Nonadjacent square`}</option></select></label><label><input data-sc2-agreed name="reachGeometryConfirmed" type="checkbox"${input.reachGeometryConfirmed === true ? " checked" : ""} /> ${loc`The GC confirms the target’s adjacency and legal Reach geometry`}</label></fieldset>`;
+  const adjacency = input.reachAdjacent === true ? "adjacent" : input.reachAdjacent === false ? "nonadjacent" : "";
+  return markup`<fieldset><legend>${loc`Reach weapon geometry`}</legend>${[
+    {
+      note: loc`Required when the attacking weapon has RCH. The GC confirms adjacency and a legal target within this attack’s Reach; no token measurement or movement is automated.`
+    },
+    {
+      select: "reachAdjacency",
+      label: loc`Target adjacency`,
+      blank: loc`Choose for a Reach weapon`,
+      options: [
+        ["adjacent", loc`Adjacent square`],
+        ["nonadjacent", loc`Nonadjacent square`]
+      ],
+      selected: adjacency
+    },
+    {
+      check: "reachGeometryConfirmed",
+      agreed: true,
+      checked: input.reachGeometryConfirmed === true,
+      label: loc`The GC confirms the target’s adjacency and legal Reach geometry`
+    }
+  ].map(fieldMarkup)}</fieldset>`;
 }
 export function reachContextInput(input = {}) {
   const out = {};

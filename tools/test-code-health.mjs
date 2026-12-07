@@ -95,3 +95,15 @@ test("innerHTML assignments do not grow", () => {
   );
   assert.ok(uses.length <= 4, `${uses.length} innerHTML assignments: ${[...new Set(uses)].join(", ")}`);
 });
+
+// Dialog bodies typed out as one long line of HTML are hard to review (B-202). New dialogs use formDialog and
+// fieldMarkup from module/apps/dialog-kit.mjs; this count can only fall. Lower it when a dialog is rebuilt.
+test("long single-line dialog HTML does not grow", () => {
+  const long = sources.flatMap(file =>
+    read(file)
+      .split("\n")
+      .filter(line => line.length > 400 && /<(label|fieldset|select|p)[ >]/.test(line))
+      .map(() => file)
+  );
+  assert.equal(long.length, 273, "Build the dialog from fieldMarkup fields, or lower the count if one was rebuilt.");
+});
