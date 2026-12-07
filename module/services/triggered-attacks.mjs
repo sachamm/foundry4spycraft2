@@ -60,11 +60,14 @@ export async function withAttackTriggerClaim(actor, receipt, perform, validate) 
   } catch (error) {
     message = postedReceipt(actor, "finalAttack", receipt.id);
     if (!message) {
-      if (!same(current(), reserved)) throw new Error(loc`The interrupted extra-attack claim needs GC review.`);
+      if (!same(current(), reserved))
+        throw new Error(loc`The interrupted extra-attack claim needs GC review.`, { cause: error });
       try {
         await save(actor, key, { ...reserved, state: "void", reason: "No attack result posted" });
       } catch (cleanup) {
-        throw new AggregateError([error, cleanup], loc`The unused extra-attack claim needs GC review.`);
+        throw new AggregateError([error, cleanup], loc`The unused extra-attack claim needs GC review.`, {
+          cause: cleanup
+        });
       }
       throw error;
     }

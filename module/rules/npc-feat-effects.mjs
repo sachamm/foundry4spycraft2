@@ -52,7 +52,7 @@ export function npcFeatEffects(items, { level = 1, base = {} } = {}) {
       const target = String(bonus?.target ?? ""),
         value = Math.trunc(Number(evaluate(bonus?.value, { rank, level, base })) || 0),
         skill = target.match(/^skills\.(\w+)\.misc$/)?.[1];
-      let label = "";
+      let label;
       if (Object.hasOwn(SAVES, target)) {
         out.saves[SAVES[target]] += value;
         label = { fort: loc`Fortitude`, ref: loc`Reflex`, will: loc`Will` }[SAVES[target]];

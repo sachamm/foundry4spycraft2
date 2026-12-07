@@ -306,7 +306,7 @@ test("a refused action or a cancelled dialog records nothing", async () => {
   await tick();
   assert.equal(posted.length + noted.length, 0);
 
-  ({ dialog, posted, press } = setUp());
+  ({ dialog, press } = setUp());
   watchAgreements(dialog);
   press("ok");
   press("cancel");

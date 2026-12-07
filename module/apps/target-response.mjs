@@ -201,7 +201,7 @@ export function targetResponseControls({ message, check, user }) {
               );
             const evidence = rollEvidence(message.flags.spycraft2);
             // The walls the map shows between the two tokens start as the scenery cover (p.345).
-            let sceneryCover = null,
+            let sceneryCover,
               adjacent = null;
             try {
               const attacker = check.actorUuid ? fromUuidSync(check.actorUuid) : null;
