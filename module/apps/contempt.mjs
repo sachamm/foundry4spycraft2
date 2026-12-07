@@ -3,7 +3,7 @@ import { contemptPlan } from "../rules/contempt.mjs";
 import { damageTargetChoices, resolveDamageTarget } from "./damage-target.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
-import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
+import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { loc } from "../i18n.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
@@ -94,34 +94,26 @@ export async function takeContempt(actor, options = {}) {
     );
   const signature = JSON.stringify(preview),
     receipt = { ...plan, id: foundry.utils.randomID(), weaponId: item.id, weaponUuid: item.uuid };
-  return actor.useLimitedAbility(
-    "contempt",
-    async status => {
-      const validate = async () => {
-        if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock)
-          throw new Error(loc`The Initiative Count or ownership changed.`);
-        const fresh = contemptPlan(
-            actor.system,
-            expertiseCombatContext(actor),
-            targetData(await currentTarget()),
-            input
-          ),
-          w = actor.items.get(input.weaponId),
-          used = actor.system.resourceUses ?? {};
-        if (
-          JSON.stringify(fresh) !== JSON.stringify(plan) ||
-          !finalWeaponReady(w) ||
-          JSON.stringify(actor.weaponAttack(w, opts)) !== signature ||
-          used.contempt?.epoch !== status.epoch ||
-          used.contempt.used !== status.used + 1 ||
-          used.contemptRound?.epoch !== `${plan.combatId}:${plan.round}` ||
-          used.contemptRound.used !== 1
-        )
-          throw new Error(loc`The standard target, weapon or reserved round/combat allowances changed.`);
-      };
-      // Resolve async target/permission checks before and after RNG through the normal root validator.
-      return postFinalAttack(actor, input.weaponId, opts, { ...receipt, combatSequence: status.used + 1 }, validate);
+  return limitedFinalAttack(actor, "contempt", {
+    weaponId: input.weaponId,
+    options: opts,
+    receipt: status => ({ ...receipt, combatSequence: status.used + 1 }),
+    // Resolve the async target and permission checks before and after the roll through the normal root validator.
+    check: () => {
+      if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock)
+        throw new Error(loc`The Initiative Count or ownership changed.`);
     },
-    { workflow: "contempt", additionalUses: [{ id: "contemptRound", workflow: "contemptRound" }] }
-  );
+    changed: async () => {
+      const fresh = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(await currentTarget()), input),
+        w = actor.items.get(input.weaponId);
+      return (
+        JSON.stringify(fresh) !== JSON.stringify(plan) ||
+        !finalWeaponReady(w) ||
+        JSON.stringify(actor.weaponAttack(w, opts)) !== signature
+      );
+    },
+    changedMessage: loc`The standard target, weapon or reserved round/combat allowances changed.`,
+    additionalUses: [{ id: "contemptRound", workflow: "contemptRound" }],
+    additionalEpoch: () => `${plan.combatId}:${plan.round}`
+  });
 }

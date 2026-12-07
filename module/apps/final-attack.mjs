@@ -144,27 +144,42 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
  * @param {object} spec
  * @param {string} spec.weaponId
  * @param {object} spec.options             Attack options, as finalAttackOptions() returns them
- * @param {object} spec.receipt             Recorded on the attack card
- * @param {() => boolean} spec.changed      Whether the plan, weapon or trigger differs from what was declared
+ * @param {object|((status) => object)} spec.receipt  Recorded on the attack card; a function receives the reserved
+ *                                          use (for a per-combat sequence number)
+ * @param {() => boolean|Promise<boolean>} spec.changed  Whether the plan, weapon or trigger differs from what was
+ *                                          declared; it may look up a target asynchronously
  * @param {string} spec.changedMessage      The refusal shown when it does, or when the reserved use moved
  * @param {() => void} [spec.check]         Runs first and throws its own refusal; an ability that must act on its
  *                                          own Initiative Count checks the count and ownership here. Abilities
  *                                          differ on this by rule, so there is no default.
+ * @param {{id: string, workflow: string}[]} [spec.additionalUses]  Further limited uses taken with this one (a
+ *                                          once-per-round allowance beside a per-combat one); each must still be
+ *                                          its single reserved use when the attack posts
+ * @param {(status) => string} [spec.additionalEpoch]  The period each additional use was reserved in
  */
-export function limitedFinalAttack(actor, key, { weaponId, options, receipt, changed, changedMessage, check }) {
+export function limitedFinalAttack(
+  actor,
+  key,
+  { weaponId, options, receipt, changed, changedMessage, check, additionalUses = [], additionalEpoch = null }
+) {
   return actor.useLimitedAbility(
     key,
     async status => {
-      const validate = () => {
+      const validate = async () => {
         check?.();
-        const different = changed(),
-          counter = actor.system.resourceUses?.[key];
+        const different = await changed(),
+          uses = actor.system.resourceUses ?? {},
+          counter = uses[key];
         // The use reserved for this attack must still be the one just taken: same period, one more than before.
         if (different || counter?.epoch !== status.epoch || counter.used !== status.used + 1)
           throw new Error(changedMessage);
+        for (const extra of additionalUses)
+          if (uses[extra.id]?.epoch !== additionalEpoch?.(status) || uses[extra.id].used !== 1)
+            throw new Error(changedMessage);
       };
-      return postFinalAttack(actor, weaponId, options, receipt, validate);
+      const card = typeof receipt === "function" ? receipt(status) : receipt;
+      return postFinalAttack(actor, weaponId, options, card, validate);
     },
-    { workflow: key }
+    { workflow: key, ...(additionalUses.length ? { additionalUses } : {}) }
   );
 }
