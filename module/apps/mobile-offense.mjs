@@ -31,7 +31,7 @@ export async function takeMobileOffense(actor, options = {}) {
           label: loc`Move source`,
           options: [
             ["standardMove", loc`Standard Move already being taken`],
-            ["totalDefense", loc`Included Standard Move in already recorded Total Defense`]
+            ["totalDefense", loc`Included Standard Move in already logged Total Defense`]
           ]
         },
         {

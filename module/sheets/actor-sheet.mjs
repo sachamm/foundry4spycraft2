@@ -2096,7 +2096,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       : costPolicy?.allSkillsClass
         ? loc`Jack-of-All-Trades applied when these points were spent; historical class-skill costs are retained.`
         : costPolicy?.recorded && sys.campaignEffects?.allSkillsClass === 1
-          ? loc`This level retains its recorded normal class-skill costs despite the current Jack-of-All-Trades quality.`
+          ? loc`This level retains its normal class-skill costs despite the current Jack-of-All-Trades quality.`
           : "";
     context.skillLevels = sys.progression.map((p, i) => ({
       level: i + 1,
@@ -2328,7 +2328,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.subplotCompleteLabel = loc`Completed Subplot`;
     context.routineSubplotHint =
       sys.campaignEffects?.forbidCrossroads === true
-        ? loc`Routine: choose standard Subplots. Completed Crossroads history and existing titles remain recorded.`
+        ? loc`Routine: choose standard Subplots. Completed Crossroads history and existing titles remain logged.`
         : "";
     context.subplotRows = sys.subplots.map(row => ({
       ...row,
@@ -3873,7 +3873,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       caliberOptions: Object.fromEntries(NPC_RULES.grades.slice(0, 5).map((g, i) => [i + 1, g])),
       // Tools (p.394): the organization this NPC serves caps its gear Calibers.
       organizationOptions: organizationChoices().length
-        ? { "": loc`None recorded`, ...Object.fromEntries(organizationChoices()) }
+        ? { "": loc`None logged`, ...Object.fromEntries(organizationChoices()) }
         : null,
       organizationCapsNote: result.organizationCaps
         ? loc`${result.organizationCaps.name}'s Tools: weapons up to Caliber ${NPC_RULES.grades[result.organizationCaps.weapons - 1]}, gear up to ${NPC_RULES.grades[result.organizationCaps.gear - 1]}, vehicles up to ${NPC_RULES.grades[result.organizationCaps.vehicles - 1]}.`

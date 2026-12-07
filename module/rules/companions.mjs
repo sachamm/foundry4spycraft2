@@ -100,7 +100,7 @@ export function lieutenantReview(system, ownerSystem) {
     warnings.push(loc`Personal Lieutenant: the GC must verify the owner's Career Level when the feat was gained.`);
   else if ((system.level ?? 0) !== level)
     warnings.push(
-      loc`Personal Lieutenant: recorded advancement calls for Career Level ${level}; the saved build is level ${system.level ?? 0}.`
+      loc`Personal Lieutenant: logged advancement calls for Career Level ${level}; the saved build is level ${system.level ?? 0}.`
     );
   if (system.pointBuyBudget !== 32) warnings.push(loc`Personal Lieutenant: attributes are bought with 32 points.`);
   for (const feat of [ANIMAL_PARTNER, PERSONAL_LIEUTENANT])

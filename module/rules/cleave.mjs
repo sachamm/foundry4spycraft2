@@ -15,7 +15,7 @@ export function cleaveCriticalPlan(system, check, { legacyStandardTargetConfirme
   if (t && !validCharacterTarget(t))
     return {
       blocked: true,
-      reason: loc`Review the recorded character target before activating a Cleave critical hit.`
+      reason: loc`Review the character target before activating a Cleave critical hit.`
     };
   return {
     discount: t?.standard === true || (!t && legacyStandardTargetConfirmed === true) ? 1 : 0,

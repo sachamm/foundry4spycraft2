@@ -76,7 +76,7 @@ export function validateCounterTripReceipt(actor, m) {
     p?.version !== 2 ||
     game.messages.get(m.id) !== m
   )
-    throw Error(loc`Use the recorded counter-Trip receipt.`);
+    throw Error(loc`Use the counter-Trip card.`);
   const row = source(actor, p.counterTrip),
     roots = [...game.messages].filter(
       m =>
@@ -292,12 +292,12 @@ export async function reviewCounterTrip(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing the attempt; I reviewed the original skill receipts and payments`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused opportunity without granting a new roll`}</label></div>`
+        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing the attempt; I reviewed the original skill cards and payments`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused opportunity without granting a new roll`}</label></div>`
     });
     if (!input) return null;
   }
   if (input.confirmed !== true)
-    throw Error(loc`The owning GC must review this inactive interrupted counter-Trip and its receipts.`);
+    throw Error(loc`The owning GC must review this inactive interrupted counter-Trip and its cards.`);
   const row = counterTripSource(actor, message(input.sourceMessage)),
     use = row.defending.flags.spycraft2.tripCounterUse;
   if (!use || active.has(use.id)) throw Error(loc`Choose an interrupted counter-Trip no client is executing.`);

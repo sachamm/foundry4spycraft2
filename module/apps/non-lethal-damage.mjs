@@ -6,7 +6,7 @@ import { loc } from "../i18n.mjs";
 /** Hazard damage uses the same running totals and executable saves as a weapon hit. */
 export async function postNonLethalDamage(actor, kind, amount, source, options = {}) {
   const result = await nonLethalDamage(actor, kind, amount, { source, attackKind: "other", ...options });
-  if (result.failed) throw Error(loc`The hazard damage was not recorded; review the total before continuing.`);
+  if (result.failed) throw Error(loc`The hazard damage was not logged; review the total before continuing.`);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor }),
     content: `<div class="spycraft2 chat-note">${result.lines.map(line => `<p>${line}</p>`).join("")}</div>`,
@@ -29,7 +29,7 @@ export const nonLethalTotals = actor => ({
 export function accumulatedDamageLines(name, kind, amount, record, system = {}) {
   if (!record || !Number.isSafeInteger(record.newDamage))
     return [
-      loc`${name}: ${amount} ${kind} damage recorded before defenses. Any save it calls for is waiting on the sheet.`
+      loc`${name}: ${amount} ${kind} damage logged before defenses. Any save it calls for is waiting on the sheet.`
     ];
   const threshold = system[kind + "Threshold"],
     against = Number.isSafeInteger(threshold) ? loc` (threshold ${threshold})` : "";
@@ -92,7 +92,7 @@ export async function nonLethalDamage(target, kind, amount, facts) {
     } catch (error) {
       return {
         lines: [
-          loc`Not applied: ${esc(target.name)}'s ${amount} ${kind} damage could not be recorded (${esc(error.message)}). Record it by hand.`
+          loc`Not applied: ${esc(target.name)}'s ${amount} ${kind} damage could not be logged (${esc(error.message)}). Record it by hand.`
         ],
         pendingSave: null,
         failed: true

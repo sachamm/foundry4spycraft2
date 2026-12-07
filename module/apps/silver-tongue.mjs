@@ -81,7 +81,7 @@ async function finishCancellation(source, target, record) {
   const damage = currentDamage(target),
     existing = damage.record.events.find(e => e.id === record.event.id);
   if (existing && !same(existing, record.event))
-    throw new Error(loc`The target’s recorded source differs from the accepted victory; review its history.`);
+    throw new Error(loc`The target’s logged source differs from the accepted victory; review its history.`);
   if (existing) {
     const correction = attributeDamageCorrectionPlan(state(target), {
       id: "Silver Tongue correction:" + record.event.id,
@@ -105,7 +105,7 @@ async function finishPending(source, target, record) {
     existing = damage.record.events.find(e => e.id === record.event.id);
   if (existing) {
     if (!same(existing, record.event))
-      throw new Error(loc`The target’s recorded source differs from the accepted victory; review its history.`);
+      throw new Error(loc`The target’s logged source differs from the accepted victory; review its history.`);
   } else {
     if (
       (state(target).usagePeriods?.mission ?? "initial") !== record.missionId ||
@@ -196,7 +196,7 @@ export async function correctSilverTongueVictory(source, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`GC: correct Silver Tongue victory` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Cancel this erroneous victory and remove only its remaining Wisdom damage. All original damage and recovery history remains recorded; unrelated sources stay intact.`}</p><label>${loc`Reason`} <input name="reason" maxlength="200" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm this victory or target was erroneous`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Cancel this erroneous victory and remove only its remaining Wisdom damage. All original damage and recovery history remains logged; unrelated sources stay intact.`}</p><label>${loc`Reason`} <input name="reason" maxlength="200" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm this victory or target was erroneous`}</label></div>`
     });
     if (!input) return null;
   }

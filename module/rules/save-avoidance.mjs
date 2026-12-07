@@ -80,7 +80,7 @@ export function reflexDamagePlan(
     typeof context.flatFooted !== "boolean" ||
     typeof context.reflexReducesDamage !== "boolean"
   )
-    throw new Error(loc`Choose an original Reflex save with its recorded Evasion context.`);
+    throw new Error(loc`Choose an original Reflex save with its Evasion context.`);
   if (confirmed !== true || typeof succeeded !== "boolean")
     throw new Error(loc`The GC must confirm the source damage, ordinary successful-save damage and outcome.`);
   if (typeof check.successConfirmed === "boolean" && succeeded !== check.successConfirmed)

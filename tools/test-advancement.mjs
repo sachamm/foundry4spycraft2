@@ -363,7 +363,7 @@ test("removing and rebuilding a career level preserves its original roll, identi
   assert.equal(a.system.progression[1].vitality, 0);
   assert.ok(a.system.progression[1].vitalityHistoryId);
   assert.ok(a.system.todo.some(t => t.text.includes("do not reroll")));
-  await assert.rejects(rollCareerVitality(a, 1), /recorded history/);
+  await assert.rejects(rollCareerVitality(a, 1), /its history/);
   assert.equal(rng, 1);
   await reviewCareerVitality(a, 1, { value: 5, confirmed: true, note: "GC reviewed corrected class die result" });
   assert.equal((await rollCareerVitality(a, 1)).total, 5);
@@ -381,7 +381,7 @@ test("removing and rebuilding a career level preserves its original roll, identi
     await a.removeLastLevel();
     await a.addClassLevel(cls, { promptVitality: false });
     assert.equal(a.system.progression[1].vitality, 0, "editing the class die cannot relabel an old roll");
-    await assert.rejects(rollCareerVitality(a, 1), /recorded history/);
+    await assert.rejects(rollCareerVitality(a, 1), /its history/);
     cls.system.vitalityDie = 8;
     await a.removeLastLevel();
     await a.addClassLevel(cls, { promptVitality: false });

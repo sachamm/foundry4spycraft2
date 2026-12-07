@@ -28,7 +28,7 @@ export async function grantFeintCriticalBonus(actor, settlement) {
 }
 function validateSources(actor, proof) {
   const rows = feintBonusRows(actor.system).filter(r => proof.sourceMessages.includes(r.sourceMessage));
-  if (rows.length !== proof.sourceMessages.length) throw Error(loc`A recorded Feint bonus source was removed.`);
+  if (rows.length !== proof.sourceMessages.length) throw Error(loc`A logged Feint bonus source was removed.`);
   for (const r of rows) {
     const a = message(r.sourceMessage)?.flags?.spycraft2,
       d = message(r.defenderMessage)?.flags?.spycraft2,
@@ -66,7 +66,7 @@ function replacement(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.attackContext?.feintBonus) !== stable(proof)
   )
-    throw Error(loc`Use the original attack to replace this recorded Feint benefit.`);
+    throw Error(loc`Use the original attack to replace this Feint benefit.`);
   const rows = validateSources(actor, proof),
     wanted = new Set(rows.map(r => r.receiptUuid)),
     seen = new Set();
@@ -101,7 +101,7 @@ export function validateFeintAttackBonusProof(
 ) {
   if (!proof) return;
   if (checkKind !== "attack" || proof.targetUuid !== targetOf(attackContext, finalAttack))
-    throw Error(loc`The recorded Feint bonus must use its opposing character.`);
+    throw Error(loc`The Feint bonus must use its opposing character.`);
   if (rerollOf) {
     if (proof.attackBonus === 2) replacement(actor, proof, rerollOf);
     else {
@@ -114,7 +114,7 @@ export function validateFeintAttackBonusProof(
         stable(c.attackContext?.feintBonus) !== stable(proof) ||
         proof.attackBonus !== 0
       )
-        throw Error(loc`Use the original recorded attack for this replacement.`);
+        throw Error(loc`Use the original logged attack for this replacement.`);
     }
     return;
   }
@@ -184,7 +184,7 @@ export async function withFeintAttackBonus(actor, proof, perform) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The Feint next-attack benefit needs GC review; check the recorded attack before retrying.`
+        loc`The Feint next-attack benefit needs GC review; check the attack before retrying.`
       );
     }
     if (receipt) return receipt;
@@ -209,7 +209,7 @@ export async function reviewFeintBonuses(actor, input = {}) {
     if (!ids.length) return decline(loc`No interrupted Feint benefit is awaiting review.`);
     input = await formDialog({
       title: loc`Review interrupted Feint attack`,
-      intro: loc`First recover any interrupted resource lock. Check the original Feint and attack receipts. A posted attack keeps its spent bonus. Only a confirmed missing attack releases the unused bonus, retaining its original opponent and expiry.`,
+      intro: loc`First recover any interrupted resource lock. Check the original Feint and attack cards. A posted attack keeps its spent bonus. Only a confirmed missing attack releases the unused bonus, retaining its original opponent and expiry.`,
       fields: [
         {
           select: "attemptId",
@@ -233,7 +233,7 @@ export async function reviewFeintBonuses(actor, input = {}) {
     if (!input) return null;
   }
   if (input.confirmed !== true)
-    throw Error(loc`Confirm the interrupted attack is no longer executing and its receipts were reviewed.`);
+    throw Error(loc`Confirm the interrupted attack is no longer executing and its cards were reviewed.`);
   if (activeAttempts.has(actor.uuid + ":" + input.attemptId))
     throw Error(loc`This client is still executing that attack.`);
   return queueRuleState(actor, async () => {
@@ -246,14 +246,14 @@ export async function reviewFeintBonuses(actor, input = {}) {
         m.flags.spycraft2.checkKind === "attack" &&
         m.flags.spycraft2.attackContext?.feintBonus?.attemptId === input.attemptId
     );
-    if (posted.length > 1) throw Error(loc`Multiple attack receipts need manual GC review.`);
+    if (posted.length > 1) throw Error(loc`Multiple attack cards need manual GC review.`);
     const receipt = posted[0],
       bound = rows
         .filter(r => r.usedBy === input.attemptId)
         .map(r => r.sourceMessage)
         .sort();
     if (receipt && stable(receipt.flags.spycraft2.attackContext.feintBonus.sourceMessages) !== stable(bound))
-      throw Error(loc`The recorded attack does not match this interrupted benefit.`);
+      throw Error(loc`The attack does not match this interrupted benefit.`);
     await actor.update({
       "system.feintBonuses": rows.map(r =>
         r.usedBy === input.attemptId

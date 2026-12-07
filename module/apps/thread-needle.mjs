@@ -230,7 +230,7 @@ export async function endThreadNeedle(actor, input, options = {}) {
     async () => {
       const src = threadNeedleSource(actor, input),
         r = saved(src);
-      if (!r) throw Error(loc`Apply or review this recorded hold first.`);
+      if (!r) throw Error(loc`Apply or review this hold first.`);
       if (r.state === "ended") return r;
       if (r.state !== "active") throw Error(loc`The interrupted hold needs owning-GC review first.`);
       let end = threadNeedleEndPlan(options);
@@ -255,7 +255,7 @@ export async function reviewThreadNeedle(actor, input, { confirmed = false, reso
     async () => {
       const src = threadNeedleSource(actor, input),
         r = saved(src);
-      if (!r) throw Error(loc`Choose the original recorded hold.`);
+      if (!r) throw Error(loc`Choose the original logged hold.`);
       if (r.state === "ended") return r;
       const e = ownedEffects(src, r)[0];
       if (resolution === "alreadyEnded") {
@@ -287,7 +287,7 @@ export async function manageThreadNeedle(actor, input = {}) {
       window: { title: loc`Thread the Needle — hold outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Standard weapon damage is resolved normally. Apply only this hit’s Held source; release removes only that source and preserves independent holds or pins. The trick does not start a Grapple or make its user vulnerable. Geometry and action costs remain with the GC.`}</p><label>${loc`Hit or recorded hold`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Standard weapon damage is resolved normally. Apply only this hit’s Held source; release removes only that source and preserves independent holds or pins. The trick does not start a Grapple or make its user vulnerable. Geometry and action costs remain with the GC.`}</p><label>${loc`Hit or logged hold`} <select name="sourceMessage">` +
         choices
           .map(
             ({ s, row }) =>

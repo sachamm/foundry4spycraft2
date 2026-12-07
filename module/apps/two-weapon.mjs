@@ -79,7 +79,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         r => r?.combatRound === key || r?.blockedRounds?.includes(key)
       )
     )
-      throw new Error(loc`A two-weapon declaration has already been recorded for this combat round.`);
+      throw new Error(loc`A two-weapon declaration has already been logged for this combat round.`);
     const record = {
         ...plan,
         id: foundry.utils.randomID(),

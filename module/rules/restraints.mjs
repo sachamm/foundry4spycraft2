@@ -123,7 +123,7 @@ export function restraintReleasePlan(
     source = check?.restraintEscape?.sourceSnapshot,
     current = restraintSourceSnapshot(actor);
   if (!actor.isOwner || check?.actorUuid !== actor.uuid || (message.blind && !globalThis.game?.user?.isGM))
-    throw new Error(loc`Choose an owned recorded grapple result; the GC resolves secret results.`);
+    throw new Error(loc`Choose an owned logged grapple result; the GC resolves secret results.`);
   if (
     !message.id ||
     !/^[A-Za-z0-9_-]+$/.test(message.id) ||
@@ -145,11 +145,11 @@ export function restraintReleasePlan(
     throw new Error(loc`Review which restraint sources belong to this same grapple before releasing any of them.`);
   if (!source || !same(current, source) || !source.sources.length)
     throw new Error(
-      loc`The grapple sources changed or were not recorded with this roll. Review the current hold or pin.`
+      loc`The grapple sources changed or were not logged with this roll. Review the current hold or pin.`
     );
   const state = restraintState({ conditionContext: source });
   if (!state || check.restraintEscape.condition !== state)
-    throw new Error(loc`The recorded grapple condition does not match its sources.`);
+    throw new Error(loc`The grapple condition does not match its sources.`);
   if (typeof opponentCriticalFailureConfirmed !== "boolean")
     throw new Error(loc`Confirm the opponent’s critical-failure context.`);
   const twoBenefits = check.criticalSuccess === true || opponentCriticalFailureConfirmed === true;

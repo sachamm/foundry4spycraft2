@@ -38,7 +38,7 @@ export function tripOutcomePlan(
     q.opponentUuid !== attackerUuid
   )
     throw Error(
-      loc`Pair attacking and defending ordinary Trip receipts with reciprocal recorded character identities; name-only responses require manual adjudication.`
+      loc`Pair attacking and defending ordinary Trip cards with reciprocal logged character identities; name-only responses require manual adjudication.`
     );
   if (
     counter &&
@@ -102,7 +102,7 @@ export function tripOutcomePlan(
     p.sizeBonus !== 4 * Math.max(0, p.sizeDifference) ||
     q.sizeBonus !== 4 * Math.max(0, q.sizeDifference)
   )
-    throw Error(loc`The recorded participants, adjacency or reciprocal Trip Size declarations disagree.`);
+    throw Error(loc`The participants, adjacency or reciprocal Trip Size declarations disagree.`);
   const delta = a.effectiveTotal - d.effectiveTotal,
     bonus = a.rollData.total - d.rollData.total,
     expected = delta ? delta > 0 : bonus ? bonus > 0 : null;

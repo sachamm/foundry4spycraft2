@@ -62,7 +62,7 @@ test("wrong source kind, actor, weapon, target, quality, unresolved/superseded/m
   ]) {
     const x = await fixture();
     change(x);
-    assert.throws(() => takedownSource(x.target, x.input), /recorded takedown|finished/);
+    assert.throws(() => takedownSource(x.target, x.input), /the takedown|finished/);
   }
 });
 test("Fortitude save is reserved before RNG, keeps fixed DC and ordinary modifiers, and never spends a second original save", async () => {

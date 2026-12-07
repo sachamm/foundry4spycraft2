@@ -88,7 +88,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note(
       "achilles-heel",
       loc`Achilles Heel`,
-      loc`Damage of these types counts double: ${susceptibilities.join(", ") || loc`type not recorded`}.`,
+      loc`Damage of these types counts double: ${susceptibilities.join(", ") || loc`type not logged`}.`,
       446
     );
   const toughPerScene = Math.min(5, units("tough"));
@@ -145,7 +145,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note(
       "camouflaged",
       loc`Camouflaged`,
-      loc`+4 to Blend/Stealth and Sneak/Hide in: ${details("camouflaged").join(", ") || loc`terrain not recorded`}.`,
+      loc`+4 to Blend/Stealth and Sneak/Hide in: ${details("camouflaged").join(", ") || loc`terrain not logged`}.`,
       446
     );
   if (has("seductive")) {

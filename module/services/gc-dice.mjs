@@ -186,14 +186,14 @@ export function reviewUndoGCDice({ sourceUuid, count, session, credit, note }) {
       typeof credit !== "boolean" ||
       !String(note ?? "").trim()
     )
-      throw Error(loc`Confirm the original Undo receipt, session, amount and GC review note.`);
+      throw Error(loc`Confirm the original Undo card, session, amount and GC review note.`);
     const before = gcDiceStatus();
     requireValidBalance(before);
     if (!before.current)
       throw Error(loc`Initialize the GC's action dice for this session before reviewing this refund.`);
     if (session !== before.session) return { sourceUuid, count, session, credit: false, outcome: "earlierSession" };
     const receipts = before.undoRefunds ?? [];
-    if (!Array.isArray(receipts)) throw Error(loc`Review the saved GC refund receipts before changing this pool.`);
+    if (!Array.isArray(receipts)) throw Error(loc`Review the saved GC refund cards before changing this pool.`);
     const old = receipts.find(r => r.sourceUuid === sourceUuid);
     if (old) {
       if (old.count !== count || old.session !== session || old.credit !== credit)

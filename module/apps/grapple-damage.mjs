@@ -20,7 +20,7 @@ export async function rollGrappleBenefitDamage(source, index, options = {}) {
   const award = grappleDamageAward(source, index, actor.uuid),
     benefit = award.benefit;
   const opponent = await fromUuid(award.targetUuid);
-  if (!opponent) throw Error(loc`The recorded grapple opponent is unavailable.`);
+  if (!opponent) throw Error(loc`The grapple opponent is unavailable.`);
   const owner = benefit === "useWeapon" ? opponent : actor;
   const weapons = [...(owner.items ?? [])].filter(
     i => i.type === "weapon" && i.system.equipped === true && weaponGrip(actor.system, i.system).required === 1

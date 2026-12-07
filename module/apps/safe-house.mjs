@@ -136,7 +136,7 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     !Object.hasOwn(actor.system.safeHouses ?? {}, id) ||
     !/^[A-Za-z0-9_-]+$/.test(id)
   )
-    throw new Error(loc`Only an owning GC can correct a recorded Safe House declaration.`);
+    throw new Error(loc`Only an owning GC can correct a logged Safe House declaration.`);
   const record = structuredClone(actor.system.safeHouses[id]),
     previous = structuredClone(actor.flags?.spycraft2?.safeHouseCorrections ?? []),
     expected = JSON.stringify([record, previous]);

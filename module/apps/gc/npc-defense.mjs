@@ -123,9 +123,7 @@ async function applyResult(actor, message, rolls, { recovering = false, note = "
       isDramaticScene() !== record.explodeLow ||
       gcDieType(spendProfile(actor)) !== record.die
     )
-      throw Error(
-        loc`The combat round, dramatic scene or NPC die changed during the roll. Recover the recorded boost.`
-      );
+      throw Error(loc`The combat round, dramatic scene or NPC die changed during the roll. Recover the boost.`);
     npcDefensePlan(actor.system, combat, {
       die: record.die,
       balance: 1,
@@ -310,7 +308,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
     input = await systemDialog.input({
       window: { title: loc`Recover NPC Defense boost` },
       rejectClose: false,
-      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded boost` },
+      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged boost` },
       content:
         initial.state === "reserved"
           ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this reservation is unrolled`}</label>`

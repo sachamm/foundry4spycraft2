@@ -66,7 +66,7 @@ export async function beginNpcDefenseReview(message, attacker, target, resolutio
     async () => {
       const check = message.flags.spycraft2;
       if (!attacker.isOwner || rollEvidence(check) !== expected || check.resolved || check.superseded)
-        throw Error(loc`The attack changed before its NPC Defense decision could be recorded.`);
+        throw Error(loc`The attack changed before its NPC Defense decision could be logged.`);
       if (pending(message)) return pending(message);
       const review = beginNpcHitDefense(check, resolution, {
         id: foundry.utils.randomID(),
@@ -268,7 +268,7 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
       window: { title: loc`NPC Defense decision: ${ctx.npc.name}` },
       rejectClose: false,
       ok: { label: loc`Apply decision` },
-      content: `<p>${loc`Attack result ${ctx.check.effectiveTotal}; Defense ${result.defense}. This is ${result.hit ? loc`a hit` : loc`a miss`}${result.hits > 1 ? loc` (${result.hits} hits)` : ""}. Damage and on-hit effects wait for final settlement.`}</p>${ctx.check.effectiveTotal >= 75 ? `<p>${ctx.check.coverAwaiting ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.` : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`}</p>` : ""}<label>${loc`Decision`} <select name="action"><option value="finalize">${loc`Finalize the recorded outcome`}</option>${canBoost ? `<option value="boost">${loc`Spend 1 GC die on Defense against this attack only`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0 ? `<option value="correct">${loc`Return the attack for a Defense correction (no dice spent)`}</option>` : ""}</select></label>`
+      content: `<p>${loc`Attack result ${ctx.check.effectiveTotal}; Defense ${result.defense}. This is ${result.hit ? loc`a hit` : loc`a miss`}${result.hits > 1 ? loc` (${result.hits} hits)` : ""}. Damage and on-hit effects wait for final settlement.`}</p>${ctx.check.effectiveTotal >= 75 ? `<p>${ctx.check.coverAwaiting ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.` : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`}</p>` : ""}<label>${loc`Decision`} <select name="action"><option value="finalize">${loc`Finalize the outcome`}</option>${canBoost ? `<option value="boost">${loc`Spend 1 GC die on Defense against this attack only`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0 ? `<option value="correct">${loc`Return the attack for a Defense correction (no dice spent)`}</option>` : ""}</select></label>`
     });
     if (!input) return null;
     action = input.action;

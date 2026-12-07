@@ -99,7 +99,7 @@ export function trackingSkillPlan(
     );
   if (mastery)
     notes.push(
-      loc`Tracking Mastery permits take 20 even when the error range exceeds 1. Its complex Forensics challenge reduction executes when declaring or selecting the recorded Forensics task scope (p.207).`
+      loc`Tracking Mastery permits take 20 even when the error range exceeds 1. Its complex Forensics challenge reduction executes when declaring or selecting the Forensics task scope (p.207).`
     );
   return {
     applicable: true,

@@ -53,7 +53,7 @@ export async function takeDropFollowUp(actor, key, options = {}) {
           : actor.system.activeFeatNames?.includes("Cleave Mastery")
             ? loc`Each time one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (Cleave Mastery, p.177).`
             : loc`Once per round, when one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (p.177).`
-      }${!d.ranged && actor.system.activeFeatNames?.includes("Cleave Supremacy") ? `</p><p>${loc`Cleave Supremacy: you may move 5 ft. before this attack, as long as your total movement this way stays within your Speed (p.177).`}` : ""}</p><label>${loc`Your hit that dropped the opponent`} <select name="messageId"><option value="">${loc`Choose the recorded hit`}</option>${choices}</select></label>${standardAttackContextContent(actor)}<label><input data-sc2-agreed name="droppedConfirmed" type="checkbox" /> ${loc`The GC confirms that hit left its opponent unconscious or dead`}</label><label><input name="anotherOpponentConfirmed" type="checkbox" /> ${loc`This attack targets a different opponent`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This attack follows that hit at once`}</label></div>`
+      }${!d.ranged && actor.system.activeFeatNames?.includes("Cleave Supremacy") ? `</p><p>${loc`Cleave Supremacy: you may move 5 ft. before this attack, as long as your total movement this way stays within your Speed (p.177).`}` : ""}</p><label>${loc`Your hit that dropped the opponent`} <select name="messageId"><option value="">${loc`Choose the hit`}</option>${choices}</select></label>${standardAttackContextContent(actor)}<label><input data-sc2-agreed name="droppedConfirmed" type="checkbox" /> ${loc`The GC confirms that hit left its opponent unconscious or dead`}</label><label><input name="anotherOpponentConfirmed" type="checkbox" /> ${loc`This attack targets a different opponent`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This attack follows that hit at once`}</label></div>`
     });
     if (!input) return null;
   }
@@ -68,7 +68,7 @@ export async function takeDropFollowUp(actor, key, options = {}) {
       message.isContentVisible === false ||
       (message.blind && !game.user.isGM)
     )
-      throw new Error(loc`Choose your visible recorded hit from this combat.`);
+      throw new Error(loc`Choose your visible logged hit from this combat.`);
     const plan = dropFollowUpPlan(actor.system, now, message.flags?.spycraft2, {
       ...input,
       key,

@@ -151,7 +151,7 @@ test("first career maximum, invalid indices, unowned actors and NPCs never roll 
     assert.equal(rng, 0);
   }
 });
-test("an already recorded legacy value is respected without a new roll or an invented receipt", async () => {
+test("an already logged legacy value is respected without a new roll or an invented receipt", async () => {
   const a = actor();
   a.system.progression[1].vitality = 8;
   const r = await rollCareerVitality(a, 1);
@@ -195,7 +195,7 @@ test("class/level source or ownership changes during RNG cannot bind an incorrec
     assert.equal(game.messages.length, 0);
   }
 });
-test("an unpublished commit failure retries the retained local raw result; lost commit responses prove the same recorded value", async () => {
+test("an unpublished commit failure retries the retained local raw result; lost commit responses prove the same logged value", async () => {
   let a = actor();
   commitFailure = "before";
   await assert.rejects(rollCareerVitality(a, 1), /Update failed/);
@@ -288,7 +288,7 @@ test("conflicting or corrupt vitality evidence requires review and never trigger
   let a = actor();
   await rollCareerVitality(a, 1);
   a.system.progression[1].vitality = 0;
-  await assert.rejects(rollCareerVitality(a, 1), /recorded history/);
+  await assert.rejects(rollCareerVitality(a, 1), /its history/);
   assert.equal(rng, 1);
   a = actor();
   postFailure = "before";

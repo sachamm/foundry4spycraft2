@@ -197,5 +197,5 @@ export function observedAttackTargetContent(actor, input = {}) {
     targets = observedAttackTargetChoices(actor),
     targeted = values(game.user?.targets),
     selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
-  return `<label>${loc`Opponent (optional; retain in the attack receipt)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
+  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
 }

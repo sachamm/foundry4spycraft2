@@ -100,7 +100,7 @@ export function registerGCSettings() {
   });
   game.settings.register(SYSTEM, "fluidInitiative", {
     name: locKey`Fluid initiative`,
-    hint: locKey`Apply recorded Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).`,
+    hint: locKey`Apply logged Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).`,
     scope: "world",
     config: true,
     type: Boolean,

@@ -26,7 +26,7 @@ async function settleCheapShotWork(actor, message) {
   const original = message?.flags?.spycraft2,
     p = original?.attackContext?.cheapShot;
   if (!actor.isOwner || original?.actorUuid !== actor.uuid || !p?.active)
-    throw Error(loc`Choose your recorded Cheap Shot.`);
+    throw Error(loc`Choose your logged Cheap Shot.`);
   const target = original.successConfirmed === false ? null : await fromUuid(p.targetUuid);
   if (original.successConfirmed !== false && !target?.isOwner)
     throw Error(loc`The GC or an owner of the target must apply this Cheap Shot.`);
@@ -72,7 +72,7 @@ async function settleCheapShotWork(actor, message) {
         settlement = { version: 1, kind: "miss", flatFooted: true };
       }
       if (rollEvidence(message.flags.spycraft2) !== proof)
-        throw Error(loc`Cheap Shot outcome changed during settlement; review the recorded target state.`);
+        throw Error(loc`Cheap Shot outcome changed during settlement; review the target state.`);
       await message.update({ "flags.spycraft2.cheapShotSettlement": settlement });
       return settlement;
     },
@@ -117,7 +117,7 @@ export async function settleCheapShotRecovery(actor, message) {
         typeof c.successConfirmed !== "boolean" ||
         c.successConfirmed !== c.effectiveTotal >= p.dc
       )
-        throw Error(loc`Resolve the recorded Fortitude save against its Cheap Shot DC first, including any boosts.`);
+        throw Error(loc`Resolve the Fortitude save against its Cheap Shot DC first, including any boosts.`);
       validateCheapShotRecoveryProof(actor, p, {
         checkKind: c.checkKind,
         checkId: c.checkId,
@@ -173,7 +173,7 @@ export async function manageCheapShots(actor) {
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Cheap Shot outcomes and recovery` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`First confirm and resolve the attack or Fortitude save in chat. Apply a hit to the recorded target, or flat-footed to the attacker on a miss. Recovery saves are available once per minute starting immediately at DC 20; finish boosting and resolve the save before applying its result. Recovery does not restore scene eligibility.`}</p><label>${loc`Operation`} <select name="operation"><option value="">${loc`Choose…`}</option>${pending.map(m => `<option value="apply|${esc(m.uuid)}">${loc`Apply resolved Cheap Shot: ${esc(m.flags.spycraft2.attackContext.cheapShot.targetName)}`}</option>`).join("")}${effects.map(r => `<option value="save|${esc(r.sourceMessage)}">${loc`Roll recovery: ${esc(r.choice)}`}</option>`).join("")}${
+    content: `<div class="spycraft2-roll-options"><p>${loc`First confirm and resolve the attack or Fortitude save in chat. Apply a hit to the target, or flat-footed to the attacker on a miss. Recovery saves are available once per minute starting immediately at DC 20; finish boosting and resolve the save before applying its result. Recovery does not restore scene eligibility.`}</p><label>${loc`Operation`} <select name="operation"><option value="">${loc`Choose…`}</option>${pending.map(m => `<option value="apply|${esc(m.uuid)}">${loc`Apply resolved Cheap Shot: ${esc(m.flags.spycraft2.attackContext.cheapShot.targetName)}`}</option>`).join("")}${effects.map(r => `<option value="save|${esc(r.sourceMessage)}">${loc`Roll recovery: ${esc(r.choice)}`}</option>`).join("")}${
       game.user.isGM
         ? effects
             .filter(r => r.attemptId && r.attemptResolved !== true)
@@ -201,7 +201,7 @@ export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted Cheap Shot recovery` },
       rejectClose: false,
-      content: `<p>${loc`If a save was posted, finish and apply that existing receipt. If no receipt exists, this review closes the reserved attempt while retaining the minute as spent. It never authorizes another roll during the same minute.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the posted saves and reserved attempt`}</label>`
+      content: `<p>${loc`If a save was posted, finish and apply that existing card. If no card exists, this review closes the reserved attempt while retaining the minute as spent. It never authorizes another roll during the same minute.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the posted saves and reserved attempt`}</label>`
     });
     if (input?.confirmed !== true) return null;
   }
@@ -223,13 +223,13 @@ export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}
     );
     if (receipt) {
       ui.notifications.info(
-        loc`A posted Fortitude save already exists. Finish and apply that recorded save; no new attempt was created.`
+        loc`A posted Fortitude save already exists. Finish and apply that logged save; no new attempt was created.`
       );
       return { existingMessage: receipt.uuid };
     }
     const entry = rows.find(x => x.sourceMessage === sourceMessage);
     entry.attemptResolved = true;
-    entry.attemptReview = { at: now(), by: game.user.id, resolution: loc`No posted receipt; reserved minute retained` };
+    entry.attemptReview = { at: now(), by: game.user.id, resolution: loc`No card posted; the reserved minute is kept` };
     await actor.update({ "system.cheapShots": rows });
     return { reviewed: true, lastSaveAt: r.lastSaveAt };
   });

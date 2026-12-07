@@ -15,7 +15,7 @@ export function stanceMovementState(system, combat = null) {
   const key = stanceMovementRoundKey(system, combat),
     r = system.stanceRoundMovement;
   if (r != null && (r.version !== 1 || typeof r.key !== "string" || !r.key || !Number.isFinite(r.feet) || r.feet < 0))
-    throw Error(loc`Review the recorded round movement total.`);
+    throw Error(loc`Review the round movement total.`);
   const feet = r?.key === key ? r.feet : 0,
     stance = combatStanceState(system),
     limitFeet = COMBAT_STANCES[stance?.key]?.movementLimitFeet ?? 20;
@@ -38,7 +38,7 @@ export function stanceMovementReviewPlan(
   if (confirmed !== true) throw Error(loc`The GC must confirm the total distance already moved this round.`);
   const current = stanceMovementState(system, combat);
   if (!Number.isFinite(totalFeet) || totalFeet < current.feet)
-    throw Error(loc`Enter a finite round total at least as large as the recorded movement; it cannot go backwards.`);
+    throw Error(loc`Enter a finite round total at least as large as the movement; it cannot go backwards.`);
   const limit =
     COMBAT_STANCES[enteringStance]?.movementLimitFeet ??
     (enteringSide ? 20 : current.cappedActive ? current.limitFeet : null);

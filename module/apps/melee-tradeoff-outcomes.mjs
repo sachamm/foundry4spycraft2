@@ -26,7 +26,7 @@ export async function settleMeleeTradeoffMiss(actor, message) {
     [actor],
     async () => {
       const c = message.flags.spycraft2;
-      if (!miss(c)) throw Error(loc`Confirm and resolve the recorded attack miss first.`);
+      if (!miss(c)) throw Error(loc`Confirm and resolve the attack miss first.`);
       if (c.meleeTradeoffSettlement) return c.meleeTradeoffSettlement;
       const evidence = rollEvidence(c);
       await setConditionStatus(actor, "flat-footed", true, {
@@ -35,7 +35,7 @@ export async function settleMeleeTradeoffMiss(actor, message) {
         operationId: message.uuid
       });
       if (rollEvidence(message.flags.spycraft2) !== evidence)
-        throw Error(loc`The recorded attack miss changed during settlement. Review its condition.`);
+        throw Error(loc`The attack miss changed during settlement. Review its condition.`);
       const settlement = {
         version: 1,
         source: attackTradeoffProof(c).source,
@@ -68,20 +68,20 @@ export async function manageMeleeTradeoff(actor, input = {}) {
         }));
     if (game.user.isGM)
       for (const r of attackDamageUseRows(actor.system).filter(r => !r.receiptUuid))
-        entries.push({ value: "damage:" + r.reservationId, label: loc`Review interrupted recorded attack damage` });
-    if (!entries.length) return decline(loc`No recorded attack miss or interrupted damage bonus is awaiting review.`);
+        entries.push({ value: "damage:" + r.reservationId, label: loc`Review interrupted logged attack damage` });
+    if (!entries.length) return decline(loc`No logged attack miss or interrupted damage bonus is awaiting review.`);
     input = await foundry.applications.api.DialogV2.input({
-      window: { title: loc`Recorded attack benefits` },
+      window: { title: loc`Logged attack benefits` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Confirm and resolve the attack in chat first. An All-out Attack or Bullseye miss makes you flat-footed. Its recorded hit supplies a damage bonus once through Gear; choose that same attack and target when rolling damage.`}</p><label>${loc`Operation`} <select name="operation">${entries.map(e => `<option value="${esc(e.value)}">${esc(e.label)}</option>`).join("")}</select></label><label><input type="checkbox" name="confirmed" /> ${loc`I reviewed this outcome; for interrupted damage, no client is still executing it and I checked for a posted receipt`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Confirm and resolve the attack in chat first. An All-out Attack or Bullseye miss makes you flat-footed. Its hit supplies a damage bonus once through Gear; choose that same attack and target when rolling damage.`}</p><label>${loc`Operation`} <select name="operation">${entries.map(e => `<option value="${esc(e.value)}">${esc(e.label)}</option>`).join("")}</select></label><label><input type="checkbox" name="confirmed" /> ${loc`I reviewed this outcome; for interrupted damage, no client is still executing it and I checked for a posted card`}</label></div>`
     });
     if (!input) return null;
   }
   if (input.confirmed !== true || typeof input.operation !== "string")
-    throw Error(loc`Confirm the recorded outcome or interrupted damage review.`);
+    throw Error(loc`Confirm the outcome or interrupted damage review.`);
   if (input.operation.startsWith("miss:"))
     return settleMeleeTradeoffMiss(actor, await fromUuid(input.operation.slice(5)));
   if (input.operation.startsWith("damage:"))
     return reviewAttackDamageBenefit(actor, { reservationId: input.operation.slice(7), confirmed: true });
-  throw Error(loc`Choose a recorded attack outcome.`);
+  throw Error(loc`Choose a logged attack outcome.`);
 }

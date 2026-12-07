@@ -326,9 +326,9 @@ test("GC review freezes the remaining tradeoff and records its resolution withou
   assert.equal(a.system.twoWeaponStyle, null);
   assert.equal(audit.combatRound, "combat:2");
   assert.ok(a.flags.spycraft2.twoWeaponReviews[audit.id]);
-  await assert.rejects(declareTwoWeapon(a, input()), /already been recorded/);
+  await assert.rejects(declareTwoWeapon(a, input()), /already been logged/);
   delete a.flags.spycraft2.twoWeaponDeclarations["combat:2"];
-  await assert.rejects(declareTwoWeapon(a, input()), /already been recorded/);
+  await assert.rejects(declareTwoWeapon(a, input()), /already been logged/);
   const b = actor();
   await declareTwoWeapon(b, input());
   response = { confirmed: true, resolution: "Verified" };
@@ -374,7 +374,7 @@ test("malformed declaration history never invents an unused choice and explicit 
   });
   assert.equal(audit.historyBefore.declarations, 7);
   assert.ok(audit.blockedRounds.includes("combat:2"));
-  await assert.rejects(declareTwoWeapon(a, input()), /already been recorded/);
+  await assert.rejects(declareTwoWeapon(a, input()), /already been logged/);
   a.participatingCombat.round = 3;
   a.system.twoWeaponCombatContext = { ...clock(), round: 3 };
   assert.equal((await declareTwoWeapon(a, input())).startRound, 3);

@@ -329,7 +329,7 @@ async function treatFirstAid(message, check, patient, scene) {
         : await healNpcSubdual(patient, subdualRoll.total);
     lines.push(
       healed === null
-        ? loc`Subdual damage healed: ${subdualRoll.total}. Take it off the recorded total by hand.`
+        ? loc`Subdual damage healed: ${subdualRoll.total}. Take it off the total by hand.`
         : loc`Subdual damage healed: ${healed}.`
     );
     if (plan.wounds > 0) {

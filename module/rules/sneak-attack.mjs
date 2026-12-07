@@ -31,7 +31,7 @@ export function sneakAttackSources(
       trickSneak.dice !== 1 ||
       (!snake && (unarmed(weapon) || !melee(weapon)))
     )
-      throw new Error(loc`Review the recorded trick sneak attack die.`);
+      throw new Error(loc`Review the trick sneak attack die.`);
     add(trickSneak.source, trickSneak.dice);
   }
   for (const name of ["Ambush Basics", "Ambush Supremacy"]) if (has(system, name)) add(name, 1);

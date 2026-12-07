@@ -344,7 +344,7 @@ test("reaction dialog distinguishes read-only past reactions and can return one 
   try {
     const r = await take(a);
     assert.equal(r.uuid, m.uuid);
-    assert.match(content, /Recorded — review only/);
+    assert.match(content, /Logged — review only/);
     assert.equal(game.messages.length, 1);
     assert.equal(a.system.resourceUses.strikingStance.used, 1);
   } finally {

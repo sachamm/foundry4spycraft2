@@ -13,7 +13,7 @@ export async function resolveCampaignSkillDC(actor, message) {
       { number: "baseDC", label: loc`Source DC before campaign modifiers`, min: "0", step: "1", required: true },
       { check: "confirmed", agreed: true, label: loc`The GC confirms this fixed DC; this is not an opposed check` },
       {
-        note: loc`Uses the campaign DC policy recorded with this check. Include other source-specific DC adjustments in the entered value.`
+        note: loc`Uses the campaign DC policy logged with this check. Include other source-specific DC adjustments in the entered value.`
       }
     ]
   });

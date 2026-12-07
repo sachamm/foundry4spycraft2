@@ -114,7 +114,7 @@ test("new zero-source receipts cannot gain eligibility later; old receipts requi
   assert.throws(() => plan(s, clock(), miss(zero), p, input()));
   const old = miss(p);
   delete old.attackContext.missTrickSources;
-  assert.throws(() => plan(s, clock(), old, p, input()), /older receipt/);
+  assert.throws(() => plan(s, clock(), old, p, input()), /older card/);
   delete old.attackContext.attackAction;
   assert.equal(plan(s, clock(), old, p, input({ legacySourceConfirmed: true })).legacySourceConfirmed, true);
   old.attackContext.attackAction = "autofire";

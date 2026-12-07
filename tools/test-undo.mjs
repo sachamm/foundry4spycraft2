@@ -233,7 +233,7 @@ test("an empty record that a step filled is put back whole, and the note survive
   assert.deepEqual(restoreUpdate(cleared), { "system.==promotion": { scene: 2, by: "gc" } });
 });
 
-test("two presses of one Undo run once; a fluid initiative event the step recorded is taken back", async () => {
+test("two presses of one Undo run once; a fluid initiative event the step logged is taken back", async () => {
   const actor = makeActor({ vitality: { value: 20 } });
   const combatant = {
     id: "c1",
@@ -491,7 +491,7 @@ test("Next scene can be taken back until a later scene begins", async () => {
   assert.ok(scenePeriodRevert({ scene: "s3", sceneSequence: 5 }, change).reason);
   assert.match(
     scenePeriodRevert({ scene: "s2", sceneSequence: 4 }, change, { damaged: ["Guard"] }).reason,
-    /recorded in the new scene for Guard/
+    /logged in the new scene for Guard/
   );
   assert.ok(scenePeriodRevert({}, {}).reason);
 });

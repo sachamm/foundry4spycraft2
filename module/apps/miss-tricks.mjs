@@ -42,7 +42,7 @@ export async function takeMissTrick(actor, options = {}) {
       fields: [
         {
           select: "messageId",
-          label: loc`Recorded miss`,
+          label: loc`Logged miss`,
           options: [["", loc`Choose miss`]],
           optionsHtml: raw(
             messages
@@ -85,7 +85,7 @@ export async function takeMissTrick(actor, options = {}) {
         {
           check: "legacySourceConfirmed",
           agreed: true,
-          label: loc`Older receipt only: the GC confirms this was a Standard Attack and the feat/exact readied weapon qualified at the original miss`
+          label: loc`Older card only: the GC confirms this was a Standard Attack and the feat/exact readied weapon qualified at the original miss`
         }
       ]
     });
@@ -100,7 +100,7 @@ export async function takeMissTrick(actor, options = {}) {
     (message.blind && !game.user.isGM) ||
     c?.actorUuid !== actor.uuid
   )
-    throw Error(loc`Choose your visible attack receipt.`);
+    throw Error(loc`Choose your visible attack card.`);
   const used = c.missTrickUse;
   if (used) {
     const posted = [...game.messages].find(
@@ -184,7 +184,7 @@ export async function takeMissTrick(actor, options = {}) {
             }
           });
         } catch (error) {
-          ui.notifications.warn(loc`Final attack posted; the original miss receipt needs review.`);
+          ui.notifications.warn(loc`Final attack posted; the original miss card needs review.`);
         }
         return result;
       } catch (error) {

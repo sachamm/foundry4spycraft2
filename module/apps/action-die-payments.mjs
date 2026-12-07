@@ -65,7 +65,7 @@ export async function markMultipartActionDieReview(actor, payment, error, detail
     await actor.update(actor.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", review));
   } catch {}
   ui.notifications.warn(
-    loc`The action-die payment needs GC review. Check the recorded benefit and each selected balance before retrying.`
+    loc`The action-die payment needs GC review. Check the benefit and each selected balance before retrying.`
   );
   return review;
 }
@@ -80,7 +80,7 @@ export async function payMultipartActionDiceLocked(
   if (getActionDieSettlementReview(actor).needsReview)
     throw new Error(loc`Resolve the interrupted action-die payment before spending.`);
   if (actor.flags?.spycraft2?.actionDiePayments?.[id])
-    throw new Error(loc`This payment reference already exists. Inspect its recorded result before retrying.`);
+    throw new Error(loc`This payment reference already exists. Inspect its result before retrying.`);
   const plan = multipartActionDicePlan(currentSystem(actor), allocations, {
       id,
       actorUuid: actor.uuid,
@@ -111,7 +111,7 @@ export async function payMultipartActionDiceLocked(
       }
     }
     if (!paymentRecordMatches(actor, record)) {
-      const error = new Error(loc`The payment reservation receipt is missing.`);
+      const error = new Error(loc`The reserved payment is missing.`);
       await markMultipartActionDieReview(actor, record, error, details);
       throw error;
     }
@@ -133,7 +133,7 @@ export async function payMultipartActionDiceLocked(
         } catch (rollback) {
           if (!paymentRecordMatches(actor, refunded)) throw rollback;
         }
-        if (!paymentRecordMatches(actor, refunded)) throw new Error(loc`The refund receipt is missing.`);
+        if (!paymentRecordMatches(actor, refunded)) throw new Error(loc`The refund is missing from the log.`);
       } catch (rollback) {
         await markMultipartActionDieReview(actor, record, rollback, { ...details, purpose: "Payment refund" });
         throw new AggregateError([error, rollback], loc`The selected action-die balances need GC review.`);
@@ -147,7 +147,7 @@ export async function payMultipartActionDiceLocked(
     };
     try {
       await actor.update({ ["flags.spycraft2.actionDiePayments." + id]: spent });
-      if (!paymentRecordMatches(actor, spent)) throw new Error(loc`The final payment receipt is missing.`);
+      if (!paymentRecordMatches(actor, spent)) throw new Error(loc`The final payment is missing from the log.`);
     } catch (error) {
       if (!paymentRecordMatches(actor, spent))
         await markMultipartActionDieReview(actor, record, error, {
@@ -268,7 +268,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         })
         .join(
           ""
-        )}<label>${loc`Benefit`} <select name="benefitRemains"><option value="true">${loc`The activation was applied; keep its benefit/use recorded`}</option><option value="false">${loc`The activation was cancelled; no result or benefit was retained`}</option></select></label>${review.limitedUseSettlement?.length ? `<p>${loc`An effect ending normally does not cancel its activation.`}</p><label><input name="restoreLimitedUses" type="checkbox" /> ${loc`Restore this cancelled activation’s recorded limited uses; no roll or benefit was used or retained`}</label>` : ""}<label>${loc`GC explanation`} <input name="resolution" /></label><label><input name="healthReviewed" type="checkbox" /> ${loc`I reviewed health, action state, benefit and all selected balances`}</label></div>`
+        )}<label>${loc`Benefit`} <select name="benefitRemains"><option value="true">${loc`The activation was applied; keep its benefit/use logged`}</option><option value="false">${loc`The activation was cancelled; no result or benefit was retained`}</option></select></label>${review.limitedUseSettlement?.length ? `<p>${loc`An effect ending normally does not cancel its activation.`}</p><label><input name="restoreLimitedUses" type="checkbox" /> ${loc`Restore this cancelled activation’s logged limited uses; no roll or benefit was used or retained`}</label>` : ""}<label>${loc`GC explanation`} <input name="resolution" /></label><label><input name="healthReviewed" type="checkbox" /> ${loc`I reviewed health, action state, benefit and all selected balances`}</label></div>`
     });
     if (!input) return null;
     const number = v => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN);
@@ -321,7 +321,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
     if (input.restoreLimitedUses === true) {
       const rows = review.limitedUseSettlement;
       if (!Array.isArray(rows) || !rows.length || new Set(rows.map(r => r.id)).size !== rows.length)
-        throw new Error(loc`Review the recorded limited uses.`);
+        throw new Error(loc`Review the limited uses.`);
       for (const row of rows) {
         const valid = v => v && typeof v.epoch === "string" && Number.isSafeInteger(v.used) && v.used >= 0;
         const invalid =

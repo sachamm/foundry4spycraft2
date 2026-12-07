@@ -255,7 +255,7 @@ export async function takeStrikingAttack(actor, input = {}) {
   actualOwner(actor);
   if (input.reactionId) {
     const row = strikingRows(actor).find(r => r.id === input.reactionId);
-    if (!row) throw Error(loc`Choose the original recorded Striking reaction.`);
+    if (!row) throw Error(loc`Choose the original logged Striking reaction.`);
     const posted = currentStrikingAttack(actor, row);
     if (posted) return posted.current;
     throw Error(loc`This Striking reaction is already reserved or needs GC review; do not attack again.`);
@@ -271,7 +271,7 @@ export async function takeStrikingAttack(actor, input = {}) {
       window: { title: loc`Striking Stance — adjacent entry` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><label>${loc`New entry or recorded reaction`} <select name="reactionId"><option value="">${loc`New adjacent entry`}</option>` +
+        `<div class="spycraft2-roll-options"><label>${loc`New entry or logged reaction`} <select name="reactionId"><option value="">${loc`New adjacent entry`}</option>` +
         history
           .map(
             r =>
@@ -279,7 +279,7 @@ export async function takeStrikingAttack(actor, input = {}) {
               esc(r.id) +
               '">' +
               esc(
-                loc`Recorded — review only · round ` +
+                loc`Logged — review only · round ` +
                   r.proof.trigger.combat.round +
                   " · " +
                   (attackCharacterTargetChoices().find(a => a.uuid === r.proof.opponentUuid)?.name ??
@@ -288,7 +288,7 @@ export async function takeStrikingAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><p>${loc`A Recorded selection only returns its original attack; it does not grant another entry or roll.`}</p><p>${loc`While already in Striking Stance, once per round you may make one immediate melee final Standard Attack when an opponent moves from a nonadjacent square into an adjacent square. Any legal melee weapon may be used. The GC confirms the movement and geometry; this control does not move tokens or infer a trigger.`}</p><p>${loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`}</p><label>${loc`Opponent who just entered adjacency`} <select name="opponentUuid">` +
+        `</select></label><p>${loc`A Logged selection only returns its original attack; it does not grant another entry or roll.`}</p><p>${loc`While already in Striking Stance, once per round you may make one immediate melee final Standard Attack when an opponent moves from a nonadjacent square into an adjacent square. Any legal melee weapon may be used. The GC confirms the movement and geometry; this control does not move tokens or infer a trigger.`}</p><p>${loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`}</p><label>${loc`Opponent who just entered adjacency`} <select name="opponentUuid">` +
         attackCharacterTargetChoices()
           .filter(a => a.uuid !== actor.uuid)
           .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
@@ -300,7 +300,7 @@ export async function takeStrikingAttack(actor, input = {}) {
           .join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
-        `<label><input data-sc2-agreed name="entryConfirmed" type="checkbox" /> ${loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`}</label><label><input name="alreadyInStanceConfirmed" type="checkbox" /> ${loc`I was already in this same Striking Stance when that entry occurred`}</label><label><input name="roundMovementConfirmed" type="checkbox" /> ${loc`My recorded total includes all movement this round and is no greater than 5 ft.`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that entry, with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this melee final Standard Attack is legal against that opponent now`}</label></div>`
+        `<label><input data-sc2-agreed name="entryConfirmed" type="checkbox" /> ${loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`}</label><label><input name="alreadyInStanceConfirmed" type="checkbox" /> ${loc`I was already in this same Striking Stance when that entry occurred`}</label><label><input name="roundMovementConfirmed" type="checkbox" /> ${loc`My logged total includes all movement this round and is no greater than 5 ft.`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that entry, with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this melee final Standard Attack is legal against that opponent now`}</label></div>`
     });
     if (!input) return null;
   }
@@ -364,7 +364,7 @@ export async function takeStrikingAttack(actor, input = {}) {
             }),
           _result = await postFinalAttack(actor, proof.weaponId, { ...options, strikingLease: lease }, proof, validate),
           recorded = currentStrikingAttack(actor, source(actor, proof));
-        if (!recorded) throw Error(loc`The Striking final attack did not post its recorded result.`);
+        if (!recorded) throw Error(loc`The Striking final attack did not post its result.`);
         try {
           await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
         } catch {
@@ -416,7 +416,7 @@ export async function reviewStrikingAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its receipts and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused source without granting a new roll`}</label></div>`
+        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its cards and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused source without granting a new roll`}</label></div>`
     });
     if (!input) return null;
   }

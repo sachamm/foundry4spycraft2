@@ -48,7 +48,7 @@ function existingMessage(a, r) {
     const saved = m.flags.spycraft2.criticalInjuryRoll;
     validateCriticalInjuryRecord(saved);
     if (["id", "source", "die", "damage", "formula", "rollJSON"].some(k => saved[k] !== r[k]))
-      throw new Error(loc`The injury receipt and saved original result disagree. The GC must review them.`);
+      throw new Error(loc`The injury card and saved original result disagree. The GC must review them.`);
   }
   return matches[0];
 }

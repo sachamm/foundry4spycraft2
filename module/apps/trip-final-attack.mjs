@@ -77,7 +77,7 @@ export function validateTripFinalAttackProof(
     attackContext?.disarm?.active ||
     (attackContext?.targetActorUuid || attackContext?.characterTarget?.actorUuid) !== proof.opponentUuid
   )
-    throw Error(loc`The Trip final attack must use its weapon and recorded opponent as a Standard Attack.`);
+    throw Error(loc`The Trip final attack must use its weapon and logged opponent as a Standard Attack.`);
   if (rerollOf) {
     const roots = [...game.messages].filter(
       m =>
@@ -190,7 +190,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
       return posted;
     }
     throw Error(
-      loc`This Trip final attack is reserved or interrupted; the GC must review its existing receipts before another roll.`
+      loc`This Trip final attack is reserved or interrupted; the GC must review its existing cards before another roll.`
     );
   }
   const weapon = actor.items.get(input.weaponId);
@@ -305,7 +305,7 @@ export async function reviewTripFinalAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its receipts and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no attack exists, close the unused opportunity without releasing a new roll`}</label></div>`
+        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its cards and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no attack exists, close the unused opportunity without releasing a new roll`}</label></div>`
     });
     if (!input) return null;
   }
@@ -326,7 +326,7 @@ export async function reviewTripFinalAttack(actor, input = {}) {
           m.flags.spycraft2.finalAttack.id === use.id &&
           !m.flags.spycraft2.rerollOf
       );
-      if (posted.length > 1) throw Error(loc`Multiple Trip attack receipts require GC review.`);
+      if (posted.length > 1) throw Error(loc`Multiple Trip attack cards require GC review.`);
       if (posted[0]) {
         if (stable(posted[0].flags.spycraft2.finalAttack) !== stable(use.proof))
           throw Error(loc`The posted Trip final attack does not match its reserved proof.`);

@@ -70,7 +70,7 @@ export function cheapShotApplyPlan(
     prior = rows.find(r => r.sourceMessage === sourceMessage);
   if (prior) {
     if (prior.choice !== p.choice || prior.madeAt !== p.madeAt || prior.attackerUuid !== check.actorUuid)
-      throw Error(loc`The applied Cheap Shot receipt changed; review its original target history.`);
+      throw Error(loc`The applied Cheap Shot card changed; review its original target history.`);
     return { record: prior, existing: true };
   }
   if (rows.length && !(supremacy === true && !rows.some(r => r.choice === p.choice)))
@@ -139,7 +139,7 @@ export function validateCheapShotRecoveryProof(
     proof.version !== 1 ||
     proof.dc !== 20 - 2 * Math.floor((proof.at - r.madeAt) / 60)
   )
-    throw Error(loc`The recorded Cheap Shot recovery source, attempt or Fortitude DC changed.`);
+    throw Error(loc`The Cheap Shot recovery source, attempt or Fortitude DC changed.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

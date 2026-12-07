@@ -106,7 +106,7 @@ export const ActorOutcomes = Base =>
         assertDamageNotStarted(this, message);
         if (!this.isOwner) return refuseStep(loc`You must own the actor spending action dice.`);
         let check = message.flags?.spycraft2;
-        if (!check || check.actorUuid !== this.uuid) return refuseStep(loc`Choose a recorded roll made by this actor.`);
+        if (!check || check.actorUuid !== this.uuid) return refuseStep(loc`Choose a logged roll made by this actor.`);
         if (message.blind && !game.user?.isGM) return refuseStep(loc`The GC resolves secret results.`);
         if (hiddenMissSettled(check) && !game.user?.isGM) return refuseStep(hiddenMissBoostReason());
         if (errorDecisionPending(check) && !game.user?.isGM)
@@ -734,7 +734,7 @@ export const ActorOutcomes = Base =>
         const input = await systemDialog.input({
           window: { title: message.flags.spycraft2.damageSave ? loc`Confirm save` : loc`Confirm the check's outcome` },
           rejectClose: false,
-          content: `${message.flags.spycraft2.damageSave ? `<p>${loc`Recorded damage-event save DC ${Number(message.flags.spycraft2.damageSave.dc)}; final result ${Number(message.flags.spycraft2.effectiveTotal)}.`}</p>` : ""}<label>${loc`GC-confirmed result`} <select name="outcome" required><option value="">${loc`Choose…`}</option>${savePreset !== "failure" ? `<option value="success"${savePreset === "success" ? " selected" : ""}>${loc`Succeeded`}</option>` : ""}${savePreset !== "success" ? `<option value="failure"${savePreset === "failure" ? " selected" : ""}>${loc`Failed`}</option>` : ""}</select></label>${automaticSkillSuccessSources(this.system, message.flags.spycraft2).length > 0 ? `<label>${loc`GC-confirmed DC / final opposing result (required for a class automatic-success fallback)`} <input type="number" name="difficultyClass" step="1" /></label>` : ""}<p>${loc`A natural range is not an automatic success or failure. Negative skill, Knowledge and attack results operate like errors (pp.96–97,330).`}</p>`
+          content: `${message.flags.spycraft2.damageSave ? `<p>${loc`Logged damage-event save DC ${Number(message.flags.spycraft2.damageSave.dc)}; final result ${Number(message.flags.spycraft2.effectiveTotal)}.`}</p>` : ""}<label>${loc`GC-confirmed result`} <select name="outcome" required><option value="">${loc`Choose…`}</option>${savePreset !== "failure" ? `<option value="success"${savePreset === "success" ? " selected" : ""}>${loc`Succeeded`}</option>` : ""}${savePreset !== "success" ? `<option value="failure"${savePreset === "failure" ? " selected" : ""}>${loc`Failed`}</option>` : ""}</select></label>${automaticSkillSuccessSources(this.system, message.flags.spycraft2).length > 0 ? `<label>${loc`GC-confirmed DC / final opposing result (required for a class automatic-success fallback)`} <input type="number" name="difficultyClass" step="1" /></label>` : ""}<p>${loc`A natural range is not an automatic success or failure. Negative skill, Knowledge and attack results operate like errors (pp.96–97,330).`}</p>`
         });
         if (!input) return null;
         if (!["success", "failure"].includes(input.outcome)) {
@@ -746,7 +746,7 @@ export const ActorOutcomes = Base =>
       }
       const work = async () => {
         const check = message.flags?.spycraft2;
-        if (!Number.isFinite(check?.rawTotal)) return refuseStep(loc`Choose a recorded check result.`);
+        if (!Number.isFinite(check?.rawTotal)) return refuseStep(loc`Choose a logged check result.`);
         const coverContact =
           game.user?.isGM &&
           options.coverReviewId === check.coverAwaiting?.id &&
@@ -759,7 +759,7 @@ export const ActorOutcomes = Base =>
         if (check.declaredSkillDC) {
           const declared = declaredDCOutcome(check);
           if (succeeded !== declared.succeeded || (difficultyClass !== undefined && difficultyClass !== declared.dc))
-            return refuseStep(loc`The outcome must match the check's recorded declared DC.`);
+            return refuseStep(loc`The outcome must match the check's logged declared DC.`);
           difficultyClass = declared.dc;
         }
         if (!coverContact && check.gcPostHitDefense && succeeded !== check.attackResolution?.hit)
@@ -769,9 +769,7 @@ export const ActorOutcomes = Base =>
           check.npcDefenseReroll &&
           (!check.attackResolution || succeeded !== check.attackResolution.hit)
         )
-          return refuseStep(
-            loc`Resolve this replacement against its recorded NPC Defense before confirming its outcome.`
-          );
+          return refuseStep(loc`Resolve this replacement against its NPC Defense before confirming its outcome.`);
         if (
           check.npcDefensePending &&
           (!game.user?.isGM ||
@@ -790,9 +788,9 @@ export const ActorOutcomes = Base =>
           check.analysisTask?.stage === "pressure" &&
           succeeded !== check.effectiveTotal >= check.analysisTask.challengeDC
         )
-          return refuseStep(loc`The pressure outcome must match its final result and recorded Challenge DC.`);
+          return refuseStep(loc`The pressure outcome must match its final result and logged Challenge DC.`);
         if (check.damageSave && succeeded !== check.effectiveTotal >= check.damageSave.dc)
-          return refuseStep(loc`The confirmed outcome must match this damage save’s final result and recorded DC.`);
+          return refuseStep(loc`The confirmed outcome must match this damage save’s final result and logged DC.`);
         if (options.campaignDC) {
           const planned = campaignSkillDCPlan(check, { baseDC: options.campaignDC.baseDC, confirmed: true });
           if (
@@ -842,7 +840,7 @@ export const ActorOutcomes = Base =>
             next = { ...next, sleepWake: wake };
             await message.update({ "flags.spycraft2.sleepWake": wake });
           } catch (error) {
-            ui.notifications.warn(loc`Awareness outcome recorded; waking needs review or retry: ${error.message}`);
+            ui.notifications.warn(loc`Awareness outcome logged; waking needs review or retry: ${error.message}`);
           }
         }
         return next;
@@ -1186,7 +1184,7 @@ export const ActorOutcomes = Base =>
                 .join("")}`
           )
           .join("")}</details>
-        <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and class abilities that change a critical's cost are applied automatically. Jinx lowers the paying opponent's cost by 1 (minimum 0) and uses their own session allowance. A Shaken payer adds the surcharge after that, even if the cost reaches 0; surcharge dice are not rolled. The GC can pay from other players' characters or from the GC action dice. Apply the recorded effect at the table.`}</p></details></div>`
+        <details><summary>${loc`How the cost is worked out`}</summary><p>${loc`Your feats and class abilities that change a critical's cost are applied automatically. Jinx lowers the paying opponent's cost by 1 (minimum 0) and uses their own session allowance. A Shaken payer adds the surcharge after that, even if the cost reaches 0; surcharge dice are not rolled. The GC can pay from other players' characters or from the GC action dice. Apply the effect at the table.`}</p></details></div>`
         });
         if (!input) {
           globalThis.ui?.notifications?.info?.(

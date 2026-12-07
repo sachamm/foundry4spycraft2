@@ -245,7 +245,7 @@ export const ActorConditions = Base =>
         input = await systemDialog.input({
           window: { title: loc`Wake from sleep` },
           rejectClose: false,
-          content: `<label>${loc`New event`} <select name="cause"><option value="newTouch">${loc`New touch`}</option><option value="damage">${loc`Damage received`}</option></select></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this new event occurred after this sleep began`}</label><p>${loc`Ongoing contact is not a new touch. Successful Notice/Awareness wakes through its recorded outcome. Source-specific effects remain subject to their own rules (p.342).`}</p>`
+          content: `<label>${loc`New event`} <select name="cause"><option value="newTouch">${loc`New touch`}</option><option value="damage">${loc`Damage received`}</option></select></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this new event occurred after this sleep began`}</label><p>${loc`Ongoing contact is not a new touch. Successful Notice/Awareness wakes through its outcome. Source-specific effects remain subject to their own rules (p.342).`}</p>`
         });
         if (!input) return null;
       }
@@ -473,7 +473,7 @@ export const ActorConditions = Base =>
           answer = await systemDialog.input({
             window: { title: loc`Apply Drunk five-foot reposition` },
             rejectClose: false,
-            content: `<div class="spycraft2-roll-options"><label>${loc`Token`} <select name="tokenUuid">${tokens.map(t => `<option value="${esc(t.uuid)}">${esc(t.name)} (${esc(t.parent.name)})</option>`).join("")}</select></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the recorded direction and forced movement path; obstacles and hazards are resolved`}</label><p>${loc`The selected token moves exactly five feet in the frozen direction without spending allowed movement. Other grids and unresolved paths use manual reposition confirmation.`}</p></div>`
+            content: `<div class="spycraft2-roll-options"><label>${loc`Token`} <select name="tokenUuid">${tokens.map(t => `<option value="${esc(t.uuid)}">${esc(t.name)} (${esc(t.parent.name)})</option>`).join("")}</select></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the direction and forced movement path; obstacles and hazards are resolved`}</label><p>${loc`The selected token moves exactly five feet in the frozen direction without spending allowed movement. Other grids and unresolved paths use manual reposition confirmation.`}</p></div>`
           });
         if (!answer) return null;
         input = { ...input, ...answer };
@@ -535,14 +535,14 @@ export const ActorConditions = Base =>
         const answer = await systemDialog.input({
           window: { title: loc`Confirm Drunk reposition` },
           rejectClose: false,
-          content: `${this.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving" ? `<label><input data-sc2-agreed name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its resolution`}</label>` : ""}<label><input data-sc2-agreed name="movementConfirmed" type="checkbox" /> ${loc`The GC confirms the recorded five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`}</label>`
+          content: `${this.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving" ? `<label><input data-sc2-agreed name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its resolution`}</label>` : ""}<label><input data-sc2-agreed name="movementConfirmed" type="checkbox" /> ${loc`The GC confirms the five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`}</label>`
         });
         if (!answer) return null;
         input = { ...input, ...answer };
       }
       return queueResources([this], async () => {
         if (signature(this.system.drunkRepositions?.find(r => r.id === input.id)) !== expected)
-          throw new Error(loc`The recorded direction changed during movement confirmation. Review the frozen roll.`);
+          throw new Error(loc`The direction changed during movement confirmation. Review the frozen roll.`);
         const plan = drunkRepositionCompletion({ ...this.system, ...this.attributeRuleContext }, input);
         if (!plan.reused)
           await this.update({
@@ -1011,7 +1011,7 @@ export const ActorConditions = Base =>
           });
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            content: loc`Recovered from the recorded unconsciousness causes after all retained GC-confirmed sleep requirements were satisfied. Other conditions remain separate.`,
+            content: loc`Recovered from the unconsciousness causes after all retained GC-confirmed sleep requirements were satisfied. Other conditions remain separate.`,
             flags: {
               spycraft2: {
                 actorUuid: this.uuid,

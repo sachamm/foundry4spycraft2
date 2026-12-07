@@ -1110,8 +1110,8 @@ rollPipeline.register({
     if (!check.resolved && !check.gcPostHitDefense && check.npcDefenseReroll)
       controls.push({
         label: check.npcDefenseReroll.resolution.defenseHidden
-          ? loc`Resolve vs recorded NPC Defense`
-          : loc`Resolve vs recorded NPC Defense ${check.npcDefenseReroll.resolution.defense}`,
+          ? loc`Resolve vs logged NPC Defense`
+          : loc`Resolve vs logged NPC Defense ${check.npcDefenseReroll.resolution.defense}`,
         hint: loc`Keeps the original target and previously paid GC Defense dice for this replacement attack.`,
         placement: "card",
         emphasis: typeof check.successConfirmed === "boolean" ? "quiet" : "primary",
@@ -1649,13 +1649,13 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
         confirmed: true
       });
       if (!application)
-        throw new Error(loc`Shaken was not recorded. Review ownership and the stress event before retrying.`);
-      return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} recorded.`]);
+        throw new Error(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
+      return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} logged.`]);
     }
     if (actor.type === "npc" && (save.stressTier === 5 || save.failureOutcome === "Drained")) {
       await applyNpcStressDrained(actor, message, save);
       return post(actor, [
-        loc`${esc(characterName(actor))} fails the stress save: the reviewed Drained loss is recorded.`
+        loc`${esc(characterName(actor))} fails the stress save: the reviewed Drained loss is logged.`
       ]);
     }
     return post(actor, [
@@ -1910,7 +1910,7 @@ export async function applyDamage(message, options = {}) {
                 : loc`${targetLabel(actor)} (needs the GC online)`,
         actor =>
           (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
@@ -3018,7 +3018,7 @@ export async function reviewTargetDamageDialog(message) {
   const check = message.flags?.spycraft2 ?? {},
     key = damageApplicationKey(check, message.id);
   const actors = targetChoices().actors.filter(actor => actor.isOwner && damageApplications(actor)[key]);
-  if (!actors.length) return refuse(loc`This damage has no target application receipt to review.`);
+  if (!actors.length) return refuse(loc`This damage has no target application card to review.`);
   const components = actors
     .flatMap(actor =>
       Object.entries(damageApplications(actor)[key].components ?? {}).map(

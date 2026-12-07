@@ -140,7 +140,7 @@ export async function claimFallLanding(actor, message, expected) {
   const status = fallingTimeStatus(record, { actorUuid: actor.uuid, ...fallClock(record) });
   if (!status.due || record.state === "caught") throw Error(status.text);
   if (record.feet !== message.flags.spycraft2.fallDistance?.actualDistanceFeet)
-    throw Error(loc`The recorded check's height does not match the tracked physical fall.`);
+    throw Error(loc`The check's height does not match the tracked physical fall.`);
   const next = { ...record, state: "landing", resolutionKey: message.uuid };
   await save(actor, next);
   await message.update({ "flags.spycraft2.fallTimelineId": id });

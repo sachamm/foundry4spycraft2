@@ -56,7 +56,7 @@ async function writeMarker(actor, id, marker) {
 const sourceContent = r =>
   r.state === "ready"
     ? `<p>${loc`Declared DC ${r.campaignDC} + ${declaredDCResult(r).total} = ${declaredDCResult(r).dc}. ${r.count} GC d12 spent for the next matching check.`}</p>`
-    : `<p>${loc`GC skill DC declaration: ${r.state === "cancelled" ? loc`cancelled` : loc`waiting for its recorded dice`}.`}</p>`;
+    : `<p>${loc`GC skill DC declaration: ${r.state === "cancelled" ? loc`cancelled` : loc`waiting for its dice`}.`}</p>`;
 const receiptExists = message =>
   [...(game.messages ?? [])].some(m => m.flags?.spycraft2?.undo?.declaredDCUndo?.sourceUuid === message.uuid);
 async function receipt(actor, message) {
@@ -233,7 +233,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
     input = await systemDialog.input({
       window: { title: loc`Recover declared DC dice` },
       rejectClose: false,
-      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded DC` },
+      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged DC` },
       content: `<p>${loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`}</p><label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms the results and original payment`}</label>`
     });
   }

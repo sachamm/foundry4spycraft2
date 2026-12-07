@@ -208,9 +208,7 @@ export async function sufferLethal(actor, amount, hitContext = {}) {
         })
       : null;
     if (amount && !result)
-      throw Error(
-        loc`The standard character's lethal Damage save was not recorded. Review its damage before retrying.`
-      );
+      throw Error(loc`The standard character's lethal Damage save was not logged. Review its damage before retrying.`);
     return { standard: true, damage: amount, vitalityLoss: 0, woundLoss: 0, notes: [], result };
   }
   if (!Number.isFinite(actor.system.vitality?.max) || !actor.system.vitality.max) return null;
@@ -266,13 +264,13 @@ export async function sufferBruise(actor, hitContext = {}, originalSource = unde
       armorPiercingAll: true,
       confirmed: true
     });
-    if (!record) throw Error(loc`Bruising was not recorded. Review the subdual damage before continuing.`);
+    if (!record) throw Error(loc`Bruising was not logged. Review the subdual damage before continuing.`);
   } else if (npcIsSpecial(actor)) {
     await postNonLethalDamage(actor, "subdual", 1, loc`Bruising`, { armorPiercingAll: true });
   } else if (!(await npcDamageSave(actor, { damage: 1, kind: "subdual" }))) {
-    throw Error(loc`The bruising Damage save was not recorded. Review the result before continuing.`);
+    throw Error(loc`The bruising Damage save was not logged. Review the result before continuing.`);
   }
-  return loc`Damage reduction stops the injury; one subdual bruising point is recorded after resistance.`;
+  return loc`Damage reduction stops the injury; one subdual bruising point is logged after resistance.`;
 }
 
 /** Record stress through the damage ledger, so resistances and thresholds apply. Returns a note on failure. */
@@ -304,15 +302,15 @@ export async function sufferStress(
         );
       if (amount > 0 && !(await npcDamageSave(actor, { damage: amount, kind: "stress", campaignStressAdjusted: true })))
         throw Error(
-          loc`The standard character's stress Damage save was not recorded. Review its damage before retrying.`
+          loc`The standard character's stress Damage save was not logged. Review its damage before retrying.`
         );
       return (
         prefix +
-        loc`${amount} stress damage after campaign modifiers; the standard character's Damage save is recorded separately.`
+        loc`${amount} stress damage after campaign modifiers; the standard character's Damage save is logged separately.`
       );
     }
     await postNonLethalDamage(actor, "stress", amount, source, { campaignStressAdjusted: true });
-    return prefix + loc`${amount} stress damage recorded; any required Will save is on its damage report.`;
+    return prefix + loc`${amount} stress damage logged; any required Will save is on its damage report.`;
   }
   try {
     await applyAccumulatedDamage(actor, {
@@ -322,11 +320,11 @@ export async function sufferStress(
       damageMode,
       confirmed: true
     });
-    return loc`${amount} stress damage recorded.`;
+    return loc`${amount} stress damage logged.`;
   } catch (error) {
     // A caller that marks the step done asks to hear of the failure instead.
     if (strict) throw error;
-    return loc`${amount} stress damage could not be recorded (${esc(error.message)}); record it by hand.`;
+    return loc`${amount} stress damage could not be logged (${esc(error.message)}); record it by hand.`;
   }
 }
 
@@ -371,7 +369,7 @@ export async function sufferAttributeLoss(actor, effect, rolled, source) {
       );
     } catch (error) {
       lines.push(
-        loc`${loss.amount} ${loss.kind} ${loss.ability.toUpperCase()} damage could not be recorded (${esc(error.message)}); the GC applies it.`
+        loc`${loss.amount} ${loss.kind} ${loss.ability.toUpperCase()} damage could not be logged (${esc(error.message)}); the GC applies it.`
       );
     }
   }
@@ -508,7 +506,7 @@ async function resolveContagionSave(actor, message, save, succeeded) {
       const loss = await sufferLethal(actor, amount.total);
       lines.push(
         loss?.standard
-          ? loc`${amount.total} lethal damage; the standard character's Damage save is recorded separately.`
+          ? loc`${amount.total} lethal damage; the standard character's Damage save is logged separately.`
           : loss
             ? loc`${amount.total} lethal damage: vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`
             : loc`${amount.total} lethal damage: the GC applies it.`,
@@ -559,11 +557,11 @@ async function sufferFire(actor, state, damage, reduction, label, hitContext = {
         }
       : fireDamagePlan(state.fire, taken);
   if (!loss)
-    throw Error(loc`Fire damage was not recorded. Review the character's health and ownership before continuing.`);
+    throw Error(loc`Fire damage was not logged. Review the character's health and ownership before continuing.`);
   const lines = [
     loss?.standard
       ? taken
-        ? loc`${label}: ${taken} fire damage; the standard character's Damage save is recorded separately.`
+        ? loc`${label}: ${taken} fire damage; the standard character's Damage save is logged separately.`
         : loc`${label}: no fire damage remains after defenses.`
       : loc`${label}: ${taken} fire damage, vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`,
     ...(loss?.notes ?? [])

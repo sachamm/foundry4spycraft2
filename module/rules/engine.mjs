@@ -348,7 +348,7 @@ function startPass(state) {
   /** Things still left to pick: { order, tab, text, always?, browse?, skillLevel? } */
   const todo = [];
   if ((sys.featTrades?.purchased ?? 0) !== 0 || (sys.featTrades?.modular ?? 0) !== 0) {
-    const text = loc`Legacy feat trade counts need GC review against the original XP receipts and Modular creation record; counters alone grant no choices.`;
+    const text = loc`Legacy feat trade counts need GC review against the original XP cards and Modular creation record; counters alone grant no choices.`;
     warnings.push(text);
     todo.push({ order: 21, tab: "feats", error: true, always: true, text });
   }
@@ -1927,7 +1927,7 @@ function deriveFinalTotals(state) {
       fixed !== null || (Number.isSafeInteger(entry.vitality) && entry.vitality >= 0 && entry.vitality <= die);
     const roll = idx === 0 ? die : (fixed ?? (valid ? entry.vitality : 0));
     if (idx > 0 && entry.vitalityHistoryId && !entry.vitality && fixed === null) {
-      const text = loc`Level ${idx + 1}: the class or vitality die changed after a recorded level was removed. Review the raw vitality result; do not reroll it.`;
+      const text = loc`Level ${idx + 1}: the class or vitality die changed after a logged level was removed. Review the raw vitality result; do not reroll it.`;
       warnings.push(text);
       todo.push({ order: 15, error: true, tab: "classes", text });
     }
@@ -2775,8 +2775,7 @@ function deriveWealthAndGear(state) {
   const activeReserves = currentReserves(sys);
   const validMissionCaliber =
     Number.isSafeInteger(activeReserves?.caliber) && activeReserves.caliber >= 1 && activeReserves.caliber <= 5;
-  if (activeReserves && !validMissionCaliber)
-    warnings.push(loc`Review the recorded mission Caliber before choosing gear.`);
+  if (activeReserves && !validMissionCaliber) warnings.push(loc`Review the mission Caliber before choosing gear.`);
   for (const item of items.filter(i => i.system?.reserveAcquisition && !managedAcquisition(sys, i)))
     warnings.push(
       loc`${item.name}: its reserve-acquisition reference does not match a successful claimed transaction.`
@@ -2838,7 +2837,7 @@ function deriveWealthAndGear(state) {
         warnings.push(
           era.gadget
             ? loc`${item.name}: not yet introduced in the campaign year, so it is a Caliber ${["I", "II", "III", "IV", "V"][caliber - 1]} gadget (Historical, p.407), above this mission’s allowance.`
-            : loc`${item.name}: Caliber exceeds this mission’s recorded allowance; select a valid Big Stick exception or review another source-specific grant.`
+            : loc`${item.name}: Caliber exceeds this mission’s logged allowance; select a valid Big Stick exception or review another source-specific grant.`
         );
     }
 
@@ -2877,7 +2876,7 @@ function deriveWealthAndGear(state) {
         text: loc`${item.name}: choose this non-portable kit's fixed location before using it.`
       });
     if (item.system.carried)
-      warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its recorded location.`);
+      warnings.push(loc`${item.name}: non-portable kit cannot be carried; use it at its location.`);
   }
   sys.commonItems = { count: sys.abilities.wis.value, perMission: Math.max(1, Math.ceil(sys.abilities.wis.value / 3)) };
   // Common Items use their own allowance; quantity includes printed multi-item bundles (pp.213, 217).

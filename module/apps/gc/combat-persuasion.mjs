@@ -61,9 +61,7 @@ export async function rollCombatPersuasion(npc, { combat = game.combat, claimId,
     const current = recordOf(npc, combat),
       entry = Object.values(current?.attempts ?? {}).find(a => a.id === claimId);
     if (!entry || !["reserved", "cancelled"].includes(entry.state) || current.winner)
-      throw Error(
-        loc`This side's roll is already recorded or interrupted. Recover that check instead of rolling again.`
-      );
+      throw Error(loc`This side's roll is already logged or interrupted. Recover that check instead of rolling again.`);
     if (!participants(combat).some(a => a.uuid === entry.actorUuid && a.isOwner))
       throw Error(loc`The acting character must still participate in this combat.`);
     const next = structuredClone(current),
@@ -92,7 +90,7 @@ export async function settleCombatPersuasion(npc, message, { combat = game.comba
   const check = message?.flags?.spycraft2,
     binding = check?.combatPersuasion;
   if (binding?.npcUuid !== npc.uuid || !message.rolls?.length)
-    throw Error(loc`Choose the check recorded for this NPC's persuasion attempt.`);
+    throw Error(loc`Choose the check logged for this NPC's persuasion attempt.`);
   const actor = fromUuidSync(check.actorUuid),
     record = recordOf(npc, combat),
     claim = record?.attempts?.[persuasionKey(binding.side)];
@@ -111,7 +109,7 @@ export async function settleCombatPersuasion(npc, message, { combat = game.comba
         ...(result.dc === null ? {} : { difficultyClass: result.dc })
       });
     if (message.flags.spycraft2.successConfirmed !== result.success)
-      throw Error(loc`The confirmed result disagrees with the NPC's recorded combat disposition.`);
+      throw Error(loc`The confirmed result disagrees with the NPC's logged combat disposition.`);
     await actor.finishCheck(message);
   }
   if (!message.flags.spycraft2.resolved || message.flags.spycraft2.successConfirmed !== result.success)
@@ -165,13 +163,13 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
     window: { title: loc`${npc.name}: persuade to join combat` },
     rejectClose: false,
     ok: { label: loc`Continue persuasion` },
-    content: `<div class="spycraft2-roll-options"><p>${loc`Each side has one attempt. The first success closes further attempts. Confirm the sides and disposition target before rolling.`}</p>${record?.winner ? `<p>${esc(loc`Already persuaded to join ${record.winner}.`)}</p>` : ""}<label>${loc`Action`} <select name="action"><option value="settle"${messages.length ? " selected" : ""}>${loc`Resolve a recorded check`}</option><option value="roll"${messages.length ? "" : " selected"}>${loc`Reserve or continue this side's check`}</option></select></label><label data-when="action=roll">${loc`Acting character`} <select name="actorUuid">${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>${!record ? `<details open><summary>${loc`Combat sides (GC review)`}</summary>${actors.map((a, i) => `<label>${esc(a.name)} <input name="side_${i}" maxlength="80" required /></label>`).join("")}</details>` : `<ul>${record.sides.map(row => `<li>${esc(fromUuidSync(row.actorUuid)?.name ?? row.actorUuid)}: ${esc(row.side)}</li>`).join("")}</ul>`}<label data-when="action=settle">${loc`Recorded Impress/Persuasion check`} <select name="messageUuid"><option value="">${loc`Choose a check`}</option>${messages.map(m => `<option value="${esc(m.uuid)}">${esc(fromUuidSync(m.flags.spycraft2.actorUuid)?.name ?? "")} — ${esc(m.flags.spycraft2.effectiveTotal)} (${esc(m.flags.spycraft2.combatPersuasion.side)})</option>`).join("")}</select></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the combat sides, acting character and disposition target`}</label></div>`
+    content: `<div class="spycraft2-roll-options"><p>${loc`Each side has one attempt. The first success closes further attempts. Confirm the sides and disposition target before rolling.`}</p>${record?.winner ? `<p>${esc(loc`Already persuaded to join ${record.winner}.`)}</p>` : ""}<label>${loc`Action`} <select name="action"><option value="settle"${messages.length ? " selected" : ""}>${loc`Resolve a logged check`}</option><option value="roll"${messages.length ? "" : " selected"}>${loc`Reserve or continue this side's check`}</option></select></label><label data-when="action=roll">${loc`Acting character`} <select name="actorUuid">${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>${!record ? `<details open><summary>${loc`Combat sides (GC review)`}</summary>${actors.map((a, i) => `<label>${esc(a.name)} <input name="side_${i}" maxlength="80" required /></label>`).join("")}</details>` : `<ul>${record.sides.map(row => `<li>${esc(fromUuidSync(row.actorUuid)?.name ?? row.actorUuid)}: ${esc(row.side)}</li>`).join("")}</ul>`}<label data-when="action=settle">${loc`Logged Impress/Persuasion check`} <select name="messageUuid"><option value="">${loc`Choose a check`}</option>${messages.map(m => `<option value="${esc(m.uuid)}">${esc(fromUuidSync(m.flags.spycraft2.actorUuid)?.name ?? "")} — ${esc(m.flags.spycraft2.effectiveTotal)} (${esc(m.flags.spycraft2.combatPersuasion.side)})</option>`).join("")}</select></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the combat sides, acting character and disposition target`}</label></div>`
   });
   if (!input) return null;
   if (input.confirmed !== true) throw Error(loc`The GC must confirm this combat persuasion action.`);
   if (input.action === "settle") {
     const message = messages.find(m => m.uuid === input.messageUuid);
-    if (!message) throw Error(loc`Choose a recorded persuasion check.`);
+    if (!message) throw Error(loc`Choose a logged persuasion check.`);
     const result = await settleCombatPersuasion(npc, message, { combat });
     ui.notifications.info(loc`${npc.name}: ${result.success ? loc`joins` : loc`does not join`} ${result.side}.`);
     return result;

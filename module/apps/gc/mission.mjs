@@ -396,7 +396,7 @@ export async function startMission() {
         window: { title: loc`Exposure from the last run` },
         rejectClose: false,
         content: `<p>${esc(
-          loc`The last run recorded ${owed.length} ${countNoun(owed.length, loc`exposure row`, loc`exposure rows`)}: ${owed
+          loc`The last run logged ${owed.length} ${countNoun(owed.length, loc`exposure row`, loc`exposure rows`)}: ${owed
             .map(entry => `${game.actors.get(entry.actor)?.name}, ${entry.name} (${entry.penalty})`)
             .join("; ")}.`
         )}</p><p>${loc`Give the agents back what those rows cost before the record is cleared?`}</p>`,
@@ -1521,7 +1521,7 @@ export async function awardStanding() {
     ok: allPaid ? loc`Pay standing` : loc`Pay the unpaid`,
     fields: [
       raw(`
-    <p>${loc`Each character earns this for completing the mission whether or not it succeeded; failed critical objectives are exposure infractions recorded separately. A Profession/Accomplishment check may raise it.`}</p>
+    <p>${loc`Each character earns this for completing the mission whether or not it succeeded; failed critical objectives are exposure infractions logged separately. A Profession/Accomplishment check may raise it.`}</p>
     <ul>${rows || `<li>${loc`No agents are on the team.`}</li>`}</ul>
     <label>${loc`Paid in`} <select name="currency">${options(
       effects.gearRules

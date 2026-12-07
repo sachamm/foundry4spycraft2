@@ -30,7 +30,7 @@ export function identityReview(system) {
   const warnings = [];
   if (!rows(system).length) return warnings;
   if (!has(system)) {
-    warnings.push(loc`Flawless Identity: identities are recorded but the feat is not active.`);
+    warnings.push(loc`Flawless Identity: identities are logged but the feat is not active.`);
     return warnings;
   }
   const limit = identityLimit(system);
@@ -49,7 +49,7 @@ export function identityReview(system) {
 export function enterIdentityPlan(system, id) {
   if (!has(system)) throw new Error(loc`Flawless Identity has not been earned.`);
   const identity = rows(system).find(r => r?.id === id);
-  if (!identity) throw new Error(loc`Choose one of your recorded identities.`);
+  if (!identity) throw new Error(loc`Choose one of your logged identities.`);
   if (system.activeIdentity === id) throw new Error(loc`You are already in that identity.`);
   return { identity, cost: 1, minutes: 1 };
 }

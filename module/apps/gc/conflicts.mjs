@@ -728,7 +728,7 @@ export async function manageConflict(id) {
         next = guessStrategy(conflict, side, input.instinctGuess, Number(input.instinctFeats));
       await saveConflict(id, next);
       return say(
-        `<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} ${"— " + loc`Driving Instincts guess recorded; it is checked when the Strategies are revealed.`}`
+        `<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} ${"— " + loc`Driving Instincts guess logged; it is checked when the Strategies are revealed.`}`
       );
     }
     if (input.action.startsWith("feat-")) {

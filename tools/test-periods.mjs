@@ -217,7 +217,7 @@ test("invalid counts block all changes before the first write and sheet failures
   };
   assert.ok(await startUsagePeriod("session"));
   assert.equal(periods.session, "epoch1");
-  assert.match(warnings[0], /already recorded/);
+  assert.match(warnings[0], /already logged/);
 });
 
 test("scene starts advance a safe duration sequence without changing other periods or dice; malformed/overflow history blocks before writes", async () => {

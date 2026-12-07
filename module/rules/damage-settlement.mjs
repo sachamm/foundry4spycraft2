@@ -38,7 +38,7 @@ export function damageSettlementPlan(
     expected = check.effectiveTotal >= record.save.dc;
   if (succeeded !== expected)
     throw new Error(
-      loc`The confirmed save outcome disagrees with its final result and recorded DC. Correct it before settlement.`
+      loc`The confirmed save outcome disagrees with its final result and logged DC. Correct it before settlement.`
     );
   let grade = 0,
     unconscious = false,

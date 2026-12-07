@@ -50,7 +50,7 @@ export function readNpcDrained(record) {
       !loss.source.trim() ||
       !Number.isFinite(loss.at)
     )
-      throw Error(loc`Review the original NPC Drained source and its recorded scope.`);
+      throw Error(loc`Review the original NPC Drained source and its scope.`);
     if (loss.role === "standard") {
       const target = loss.forfeit;
       if (

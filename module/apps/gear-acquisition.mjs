@@ -496,7 +496,7 @@ export async function rollGearAcquisition(actor, options = {}) {
                 }
               );
             if (plan.gearAbility && message?.flags?.spycraft2?.gearAttempt?.id !== id)
-              throw new Error(loc`The Personal Stash Gear check did not post a receipt.`);
+              throw new Error(loc`The Personal Stash Gear check did not post a card.`);
           } catch (error) {
             const committed = postedReceipt(actor, "gearAttempt", id);
             if (!committed) throw error;
@@ -577,7 +577,7 @@ export async function rollGearAcquisition(actor, options = {}) {
         await actor.update({ [loc`system.missionReserves.attempts.${id}.messageUuid`]: message.uuid ?? message.id });
       } catch (error) {
         ui.notifications.warn(
-          loc`The acquisition is already recorded and its resources are spent, but its chat link needs GC review. Do not repeat the Request.`
+          loc`The acquisition is already logged and its resources are spent, but its chat link needs GC review. Do not repeat the Request.`
         );
       }
       return message;
@@ -612,7 +612,7 @@ function validateAcquisitionReceipt(actor, message, record, receipt) {
     !check.resolved ||
     check.superseded
   )
-    throw new Error(loc`The recorded acquisition result changed or has an invalid receipt. Ask the GC to review it.`);
+    throw new Error(loc`The acquisition result changed or has an invalid card. Ask the GC to review it.`);
   if (receipt.finalTotal !== check.effectiveTotal)
     throw new Error(loc`The final acquisition result changed. Ask the GC to review it.`);
 }
@@ -651,7 +651,7 @@ function validateDeliveryAttachment(message, receipt, spec) {
         !evidence.reviewerId)) ||
     receipt.next.delivery.total !== Math.ceil(evidence.rawTotal * (receipt.before.deliveryMultiplier ?? 1))
   )
-    throw Error(loc`The delivery dice or reviewed result do not match the recorded delivery time.`);
+    throw Error(loc`The delivery dice or reviewed result do not match the delivery time.`);
 }
 function validateSettlement(actor, message, record, attempt, receipt) {
   validateAcquisitionReceipt(actor, message, record, receipt);
@@ -682,7 +682,7 @@ function validateSettlement(actor, message, record, attempt, receipt) {
         next.delivery.total < 1
       : next.delivery !== null
   )
-    throw new Error(loc`The recorded delivery needs GC review.`);
+    throw new Error(loc`The delivery needs GC review.`);
   if (receipt.version === 2) validateDeliveryAttachment(message, receipt, spec);
   if (attempt.settlementId === receipt.id) {
     if (!same({ ...attempt, claimedItemId: next.claimedItemId }, next))
@@ -855,7 +855,7 @@ export function finishGearAcquisition(actor, message, options = {}) {
             "flags.spycraft2.resolved": true,
             "flags.spycraft2.successConfirmed": result.success,
             "flags.spycraft2.gearAttempt": gearAttempt,
-            flavor: `${check.baseFlavor ?? loc`Acquisition`}<br><strong>${attempt.automatic ? loc`Automatic Request benefit recorded; delivery settlement follows.` : loc`Final result ${check.effectiveTotal} recorded; delivery settlement follows.`}</strong>`
+            flavor: `${check.baseFlavor ?? loc`Acquisition`}<br><strong>${attempt.automatic ? loc`Automatic Request benefit logged; delivery settlement follows.` : loc`Final result ${check.effectiveTotal} logged; delivery settlement follows.`}</strong>`
           });
         } catch (error) {
           const current = message.flags?.spycraft2;
@@ -884,7 +884,7 @@ export function finishGearAcquisition(actor, message, options = {}) {
       } catch (error) {
         if (!same(actor.system.missionReserves?.attempts?.[id], receipt.next))
           throw new Error(
-            loc`The result and delivery are recorded. Retry Finish to complete the acquisition record; its resources remain spent.`,
+            loc`The result and delivery are logged. Retry Finish to complete the acquisition record; its resources remain spent.`,
             { cause: error }
           );
       }
@@ -976,7 +976,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       throw new Error(loc`Confirm the item specifications and any required delivery before claiming.`);
     const data = structuredClone(input.itemData);
     if (attempt.politicalPowerRating != null && Number(data.system?.powerRating) !== attempt.politicalPowerRating)
-      throw Error(loc`Claim the original Political Resource with its recorded Power Rating 6.`);
+      throw Error(loc`Claim the original Political Resource with its Power Rating 6.`);
     delete data._id;
     if (
       !["weapon", "armor", "gear"].includes(data.type) ||
@@ -1077,7 +1077,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       if (actor.system.missionReserves?.attempts?.[attempt.id]?.claimedItemId === docs[0].id) return docs[0];
       // Keep the uniquely stamped item for a retry of the parent receipt, without introducing it again.
       ui.notifications.warn(
-        loc`The item was introduced but its acquisition receipt needs completion. Retry Claim to link the existing item; no additional item will be created.`
+        loc`The item was introduced but its acquisition card needs completion. Retry Claim to link the existing item; no additional item will be created.`
       );
       throw error;
     }

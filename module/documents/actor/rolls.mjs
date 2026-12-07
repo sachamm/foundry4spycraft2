@@ -588,7 +588,7 @@ export const ActorRolls = Base =>
         manualStandingContent = stillStandingSaveContent(this.system, key),
         stillStandingContent =
           options.takedown && manualStandingContent
-            ? `<p>${loc`This recorded Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
+            ? `<p>${loc`This Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
             : manualStandingContent;
       // A click opens the save's dialog, which always has the GC's modifier and whatever this save can choose;
       // a Shift-click rolls at once (style guide 7.4).

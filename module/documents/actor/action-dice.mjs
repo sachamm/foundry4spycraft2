@@ -750,7 +750,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review interrupted action-die use` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${esc(saved.payment.label)}; current health ${current.vitality} vitality / ${current.wounds} wounds. If health needs correction, close this dialog, correct health on Main, and reopen this review before confirming.`}</p><p>${esc(saved.reason)}</p><label>${loc`Confirmed action-die balance`} <input name="balance" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${saved.limitedUseSettlement?.length ? `<label><input name="restoreLimitedUses" type="checkbox" /> ${loc`No replacement result or other activation effect remains; restore this activation’s recorded limited uses`}</label>` : ""}<label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="healthReviewed" type="checkbox" /> ${loc`The GC reviewed health, action state and action-die balances and completed any required corrections`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${loc`${esc(saved.payment.label)}; current health ${current.vitality} vitality / ${current.wounds} wounds. If health needs correction, close this dialog, correct health on Main, and reopen this review before confirming.`}</p><p>${esc(saved.reason)}</p><label>${loc`Confirmed action-die balance`} <input name="balance" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${saved.limitedUseSettlement?.length ? `<label><input name="restoreLimitedUses" type="checkbox" /> ${loc`No replacement result or other activation effect remains; restore this activation’s logged limited uses`}</label>` : ""}<label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="healthReviewed" type="checkbox" /> ${loc`The GC reviewed health, action state and action-die balances and completed any required corrections`}</label></div>`
         });
         if (!input) return null;
       }
@@ -776,7 +776,7 @@ export const ActorActionDice = Base =>
         if (input.restoreLimitedUses === true) {
           const rows = review.limitedUseSettlement;
           if (!Array.isArray(rows) || !rows.length || new Set(rows.map(r => r.id)).size !== rows.length)
-            throw new Error(loc`Review the recorded limited-use sources.`);
+            throw new Error(loc`Review the limited-use sources.`);
           for (const row of rows) {
             const valid = v => v && typeof v.epoch === "string" && Number.isSafeInteger(v.used) && v.used >= 0;
             if (
@@ -854,7 +854,7 @@ export const ActorActionDice = Base =>
       } catch {}
       ui.notifications.warn(
         details.grantReview
-          ? loc`The bonus-die grant needs GC review. Its mission use remains spent; review the grant and receipt.`
+          ? loc`The bonus-die grant needs GC review. Its mission use remains spent; review the grant and card.`
           : loc`The action-die settlement needs GC review. Its reserved dice remain spent; review health and the selected balance before retrying.`
       );
       return review;
@@ -1020,7 +1020,7 @@ export const ActorActionDice = Base =>
             try {
               await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor: this }),
-                content: loc`${foundry.utils.escapeHTML(characterName(this))} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count recorded for mission XP settlement.`,
+                content: loc`${foundry.utils.escapeHTML(characterName(this))} receives ${plan.units} d${plan.die} ${countNoun(plan.units, loc`action die`, loc`action dice`)} from ${plan.count} GC awards; GC action dice +${plan.gcGain}. ${foundry.utils.escapeHTML(String(input.reason).trim())} Award count logged for mission XP settlement.`,
                 flags: {
                   spycraft2: {
                     actorUuid: this.uuid,
@@ -1115,7 +1115,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review interrupted award` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the player dice, recorded award, GC action dice and any posted receipt. Initialize this session’s GC action dice first if the session changed.`}</p><label>${loc`Award`} <select name="retainAward"><option value="retain">${loc`Retain this award in the mission XP ledger`}</option><option value="cancel">${loc`Cancel this award in the mission XP ledger`}</option></select></label><label>${loc`Confirmed player dice`} <input name="playerBalance" type="number" min="0" step="1" value="${current.player}" /></label><label>${loc`Confirmed GC dice`} <input name="gcBalance" type="number" min="0" step="1" value="${current.gc?.value ?? 0}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed the award, balances and receipt`}</label></div>`
+          content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the player dice, logged award, GC action dice and any posted card. Initialize this session’s GC action dice first if the session changed.`}</p><label>${loc`Award`} <select name="retainAward"><option value="retain">${loc`Retain this award in the mission XP ledger`}</option><option value="cancel">${loc`Cancel this award in the mission XP ledger`}</option></select></label><label>${loc`Confirmed player dice`} <input name="playerBalance" type="number" min="0" step="1" value="${current.player}" /></label><label>${loc`Confirmed GC dice`} <input name="gcBalance" type="number" min="0" step="1" value="${current.gc?.value ?? 0}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed the award, balances and card`}</label></div>`
         });
         if (!input) return null;
         input = {
@@ -1275,7 +1275,7 @@ export const ActorActionDice = Base =>
             );
           } catch {}
           ui.notifications.warn(
-            loc`The mission XP settlement needs GC review. Check XP and the recorded mission reward before retrying.`
+            loc`The mission XP settlement needs GC review. Check XP and the mission reward before retrying.`
           );
         };
         try {
@@ -1385,7 +1385,7 @@ export const ActorActionDice = Base =>
         input = await systemDialog.input({
           window: { title: loc`Review interrupted mission XP` },
           rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${foundry.utils.escapeHTML(saved.reason)}</p><label>${loc`Mission reward`} <select name="retainSettlement"><option value="retain">${loc`Retain the recorded mission settlement`}</option><option value="cancel">${loc`Cancel this settlement`}</option></select></label><label>${loc`Confirmed total XP`} <input name="xp" type="number" min="0" step="1" value="${this.system.xp}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed XP, mission reward and any posted receipt`}</label><p>${loc`This sets the confirmed XP balance; it does not add the reward again.`}</p></div>`
+          content: `<div class="spycraft2-roll-options"><p>${foundry.utils.escapeHTML(saved.reason)}</p><label>${loc`Mission reward`} <select name="retainSettlement"><option value="retain">${loc`Retain the mission settlement`}</option><option value="cancel">${loc`Cancel this settlement`}</option></select></label><label>${loc`Confirmed total XP`} <input name="xp" type="number" min="0" step="1" value="${this.system.xp}" /></label><label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed XP, mission reward and any posted card`}</label><p>${loc`This sets the confirmed XP balance; it does not add the reward again.`}</p></div>`
         });
         if (!input) return null;
         input = {

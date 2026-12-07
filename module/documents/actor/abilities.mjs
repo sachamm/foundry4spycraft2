@@ -243,7 +243,7 @@ export const ActorAbilities = Base =>
             await this.update(resourceCounterRestorePatch(id, plan.previous));
           } catch (restoreError) {
             ui.notifications.warn(
-              loc`The corrected count may remain after a review-receipt failure. Inspect the current count before retrying.`
+              loc`The corrected count may remain after a review-card failure. Inspect the current count before retrying.`
             );
             return plan.record;
           }
@@ -1491,7 +1491,7 @@ export const ActorAbilities = Base =>
           actorUuid: this.uuid
         });
         if (existing) {
-          ui.notifications.info?.(loc`This wound event was already recorded; no new wound loss or dice were applied.`);
+          ui.notifications.info?.(loc`This wound event was already logged; no new wound loss or dice were applied.`);
           return existing;
         }
         if (state() !== expected)
@@ -1535,7 +1535,7 @@ export const ActorAbilities = Base =>
             )
           )
             ui.notifications.warn(
-              loc`The wound loss and any Adrenaline die are already recorded; the chat receipt failed. Do not apply the event again.`
+              loc`The wound loss and any Adrenaline die are already logged; the chat card failed. Do not apply the event again.`
             );
         }
         return plan.record;
@@ -1740,7 +1740,7 @@ export const ActorAbilities = Base =>
                 );
               else
                 ui.notifications.warn(
-                  loc`Master Plan could not be fully restored. Its mission use remains spent; ask the GC to review the grant and receipt.`
+                  loc`Master Plan could not be fully restored. Its mission use remains spent; ask the GC to review the grant and card.`
                 );
               return { ...pool, needsReview: true };
             }

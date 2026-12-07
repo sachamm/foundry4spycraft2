@@ -11,7 +11,7 @@ export function feintContent(key, actor) {
     .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
     .join(
       ""
-    )}</select></label><label>${loc`Unrecorded opponent name`} <input name="feintOpponentName" maxlength="200" /></label><label><input name="feintAdjacent" type="checkbox" /> ${loc`The opponent is adjacent`}</label><label><input data-sc2-agreed name="feintTargetEligibleConfirmed" type="checkbox" /> ${loc`The GC confirms ${acting ? loc`the opponent has` : loc`I have`} not already been targeted by a successful Feint this round`}</label><label><input data-sc2-agreed name="feintLegalConfirmed" type="checkbox" /> ${loc`The GC confirms the participants and ${acting ? loc`the legal half action is available now` : loc`this is a legal incoming Feint`}`}</label><p>${loc`For a recorded opponent, confirm and resolve both participant checks in chat, then use Feint outcomes on Main. Unrecorded opponents retain manual outcomes. A critical next-attack bonus requires the recorded opponent on that attack. Alternative skills and free actions require their separate workflows.`}</p></details>`;
+    )}</select></label><label>${loc`Unrecorded opponent name`} <input name="feintOpponentName" maxlength="200" /></label><label><input name="feintAdjacent" type="checkbox" /> ${loc`The opponent is adjacent`}</label><label><input data-sc2-agreed name="feintTargetEligibleConfirmed" type="checkbox" /> ${loc`The GC confirms ${acting ? loc`the opponent has` : loc`I have`} not already been targeted by a successful Feint this round`}</label><label><input data-sc2-agreed name="feintLegalConfirmed" type="checkbox" /> ${loc`The GC confirms the participants and ${acting ? loc`the legal half action is available now` : loc`this is a legal incoming Feint`}`}</label><p>${loc`For a logged opponent, confirm and resolve both participant checks in chat, then use Feint outcomes on Main. Unrecorded opponents retain manual outcomes. A critical next-attack bonus requires the opponent on that attack. Alternative skills and free actions require their separate workflows.`}</p></details>`;
 }
 
 export function feintTargetInput(input, actor) {
@@ -33,7 +33,7 @@ export function validateFeintTarget(actor, proof) {
       typeof row.combatId !== "string" ||
       !Number.isSafeInteger(row.round)
     )
-      throw Error(loc`Review the recorded successful Feint history.`);
+      throw Error(loc`Review the successful Feint history.`);
     if (row.combatId === proof.combat.id && row.round === proof.combat.round)
       throw Error(loc`This character has already been targeted by a successful Feint this round.`);
   }

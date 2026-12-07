@@ -164,7 +164,7 @@ export function mentalLeapState(system) {
       time(recovery.resolvedFrom) &&
       recovery.at - recovery.resolvedFrom >= recovery.requiredHours * 3600,
     clearedThrough = validRecovery ? recovery.at - recovery.requiredHours * 3600 : -Infinity;
-  if (recovery && !validRecovery) warnings.push(loc`Mental Leap: review the recorded unconsciousness sleep recovery.`);
+  if (recovery && !validRecovery) warnings.push(loc`Mental Leap: review the unconsciousness sleep recovery.`);
   const onsets = [],
     unconsciousCauses = [],
     covered = validRecovery && Array.isArray(recovery.causeKeys) ? new Set(recovery.causeKeys) : null;
@@ -258,8 +258,7 @@ export function mentalLeapFatigueEvent(system, { id, confirmed = false } = {}) {
 /** GC verifies the rolled 2d4 hours of sleep; time alone never certifies sleep. */
 export function mentalLeapRecoveryPlan(system, { requiredHours, completedHours, fullSleepConfirmed = false } = {}) {
   const state = mentalLeapState(system);
-  if (!state.recoveryAvailable)
-    throw new Error(loc`There is no unresolved recorded fatigue/exhaustion unconsciousness.`);
+  if (!state.recoveryAvailable) throw new Error(loc`There is no unresolved logged fatigue/exhaustion unconsciousness.`);
   if (
     !Number.isSafeInteger(requiredHours) ||
     requiredHours < 2 ||
@@ -338,7 +337,7 @@ function sleepHistory(sleep, now) {
         r.dueAt !== r.at + r.requiredHours * 3600
     )
   )
-    throw new Error(loc`Review the recorded per-cause sleep requirements.`);
+    throw new Error(loc`Review the per-cause sleep requirements.`);
   if (!legacy && sleep.dueAt !== Math.max(...requirements.map(r => r.dueAt), sleep.previousDueAt ?? -Infinity))
     throw new Error(loc`Review the retained sleep deadline.`);
   if (
@@ -359,7 +358,7 @@ function sleepHistory(sleep, now) {
         k => !requirements.some(r => r.causeKey === k) && !ignored.includes(k) && !legacyCovered.includes(k)
       ))
   )
-    throw new Error(loc`A recorded cause is missing its sleep requirement or GC decision.`);
+    throw new Error(loc`A logged cause is missing its sleep requirement or GC decision.`);
   if (!keysValid(ignored)) throw new Error(loc`Review the GC-adjudicated ignored unconsciousness causes.`);
   return {
     requirements: structuredClone(requirements),
@@ -397,7 +396,7 @@ export function unconsciousSleepPlan(
     keys = causes.map(c => c.key).sort();
   if (previous?.completedAt != null && keysValid(previous.causeKeys) && previous.causeKeys.some(k => keys.includes(k)))
     throw new Error(
-      loc`Previously completed causes remain unresolved. Review their recovery receipt before tracking sleep again.`
+      loc`Previously completed causes remain unresolved. Review their recovery card before tracking sleep again.`
     );
   if (history.known.some(k => !keys.includes(k)))
     throw new Error(loc`Previously tracked causes changed. Review the current unconsciousness history.`);

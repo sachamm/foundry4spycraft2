@@ -89,7 +89,7 @@ test("expired cancellation never creates hidden extra degrees and replaying an e
   record = change(record, source("e", -1, { worldTime: 106 }));
   assert.equal(state(record, later).degree, 1);
   const ended = end(record, { ...later, id: "a", confirmed: true });
-  assert.throws(() => change(ended, source("new", 1, { sourceKey: "Check.a", worldTime: 106 })), /already recorded/);
+  assert.throws(() => change(ended, source("new", 1, { sourceKey: "Check.a", worldTime: 106 })), /already logged/);
 });
 
 test("invalid histories, unsupported directions and unknown expiry stop before creating an effect", () => {

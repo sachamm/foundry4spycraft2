@@ -157,13 +157,11 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
         })
       : null;
     if (net && !result)
-      throw Error(
-        loc`The standard character's subdual Damage save was not recorded. Review its damage before retrying.`
-      );
+      throw Error(loc`The standard character's subdual Damage save was not logged. Review its damage before retrying.`);
     const applied = result?.damage ?? net;
     return {
       line: applied
-        ? loc`${applied} subdual damage after defenses; the standard character's Damage save is recorded separately.`
+        ? loc`${applied} subdual damage after defenses; the standard character's Damage save is logged separately.`
         : loc`Damage reduction and resistance prevent the subdual damage; no Damage save is required.`,
       net: applied
     };
@@ -175,7 +173,7 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
       typedDamageType
     });
     return {
-      line: loc`${result.net} subdual damage recorded; any required Fortitude save is on its damage report.`,
+      line: loc`${result.net} subdual damage logged; any required Fortitude save is on its damage report.`,
       net: result.net
     };
   }
@@ -191,9 +189,9 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
     criticalHit: context.critical,
     confirmed: true
   });
-  if (!record) throw Error(loc`The typed subdual event was not recorded. Review the damage before continuing.`);
+  if (!record) throw Error(loc`The typed subdual event was not logged. Review the damage before continuing.`);
   return {
-    line: loc`${record.newDamage} subdual damage recorded; roll any Fortitude save it calls for from the sheet.`,
+    line: loc`${record.newDamage} subdual damage logged; roll any Fortitude save it calls for from the sheet.`,
     net: record.newDamage
   };
 }
@@ -215,12 +213,12 @@ async function sufferTypedLethal(
   const loss = await sufferLethal(actor, amount, hitContext);
   if (!loss)
     throw Error(
-      loc`Typed lethal damage was not recorded. Review the character's health and ownership before continuing.`
+      loc`Typed lethal damage was not logged. Review the character's health and ownership before continuing.`
     );
   const lines = [
       loss?.standard
         ? amount
-          ? loc`${label}: ${amount} damage; the standard character's Damage save is recorded separately.`
+          ? loc`${label}: ${amount} damage; the standard character's Damage save is logged separately.`
           : loc`${label}: no lethal damage remains; no Damage save is required.`
         : loc`${label}: ${amount} damage, vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`,
       ...(loss?.notes ?? [])
@@ -1032,7 +1030,7 @@ const total = check => Number(check?.effectiveTotal);
 function typedReflexDamage(save, succeeded, check, normalSuccessDamage) {
   if (!check?.evasionContext)
     throw Error(
-      loc`This Reflex result has no recorded Evasion policy. The GC must apply the verified original outcome by hand, then review and keep the effects.`
+      loc`This Reflex result has no logged Evasion policy. The GC must apply the verified original outcome by hand, then review and keep the effects.`
     );
   return reflexDamagePlan(check, { damage: save.damage, normalSuccessDamage, succeeded, confirmed: true });
 }
@@ -1231,7 +1229,7 @@ const resolvers = {
       const loss = await sufferLethal(actor, damage.total);
       lines.push(
         loss?.standard
-          ? loc`${damage.total} lethal damage; the standard character's Damage save is recorded separately.`
+          ? loc`${damage.total} lethal damage; the standard character's Damage save is logged separately.`
           : loss
             ? loc`${damage.total} lethal damage: vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`
             : loc`${damage.total} lethal damage: the GC applies it.`,

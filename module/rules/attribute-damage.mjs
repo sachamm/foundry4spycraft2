@@ -175,12 +175,12 @@ export function attributeMissionRecoveryPlan(system, { id, missionId, confirmed 
     return { record: state.record, recovery: structuredClone(existing), alreadyApplied: true, changed: false };
   }
   if (state.record.recoveries.some(r => r.kind === "missionEnd" && r.missionId === missionId))
-    throw new Error(loc`This mission already has an attribute-recovery receipt.`);
+    throw new Error(loc`This mission already has an attribute-recovery card.`);
   const allocations = state.events
     .filter(e => e.kind === "temporary" && e.remaining > 0)
     .map(e => ({ eventId: e.id, amount: e.remaining }));
   if (state.events.some(e => e.worldTime > worldTime))
-    throw new Error(loc`The recovery time precedes a recorded damage event.`);
+    throw new Error(loc`The recovery time precedes a logged damage event.`);
   const recovery = { version: 1, id, kind: "missionEnd", missionId, worldTime, allocations },
     record = structuredClone(state.record);
   record.recoveries.push(recovery);

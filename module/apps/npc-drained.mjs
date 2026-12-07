@@ -70,7 +70,7 @@ async function write(actor, record, label, profile = null) {
   } catch (error) {
     if (!applied()) throw error;
   }
-  if (!applied()) throw Error(loc`Review the NPC Drained receipt before retrying.`);
+  if (!applied()) throw Error(loc`Review the NPC Drained card before retrying.`);
   const entry = undoEntry(actor, before, picture(actor, !!profile));
   if (entry) await postUndo(label, [entry]);
   return record;

@@ -126,7 +126,7 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
     if (!message) throw new Error(loc`The final attack was cancelled before posting.`);
     const recorded = posted();
     if (!message.uuid || !recorded || recorded.uuid !== message.uuid)
-      throw new Error(loc`The final attack did not post a recorded result.`);
+      throw new Error(loc`The final attack did not post a logged result.`);
     return recorded;
   } catch (error) {
     const message = posted();

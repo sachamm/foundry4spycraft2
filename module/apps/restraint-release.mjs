@@ -26,7 +26,7 @@ async function annotate(message, receipt) {
     });
   } catch {
     ui.notifications.warn(
-      loc`The grapple benefit is recorded on the character; its chat annotation needs refresh. Do not apply it again.`
+      loc`The grapple benefit is logged on the character; its chat annotation needs refresh. Do not apply it again.`
     );
   }
 }
@@ -82,7 +82,7 @@ function priorReceipt(actor, message) {
     receipt.actorUuid !== actor.uuid ||
     !rollEvidenceMatches(receipt.evidence, message.flags.spycraft2)
   )
-    throw new Error(loc`The recorded grapple benefit or its roll changed. Ask the GC to review it.`);
+    throw new Error(loc`The grapple benefit or its roll changed. Ask the GC to review it.`);
   return receipt;
 }
 export async function applyRestraintEscape(actor, message, options = {}) {
@@ -266,7 +266,7 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Confirm Escape Hold movement` },
       rejectClose: false,
-      content: `<p>${loc`Escape Hold requires an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move after resolving its path and hazards with the GC. This control does not move a token.`}</p><label>${loc`Distance (ft.)`} <input name="distance" type="number" min="5" value="5" /></label>${record.movement.maximum === null ? `<label>${loc`GC-reviewed maximum distance (ft.)`} <input name="approvedMaximum" type="number" min="5" /></label><label>${loc`Capacity review explanation`} <input name="resolution" /></label>` : `<p>${loc`Recorded maximum ${record.movement.maximum} ft.`}</p>`}<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the immediate Standard Move actually occurred within the allowed distance`}</label>`
+      content: `<p>${loc`Escape Hold requires an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move after resolving its path and hazards with the GC. This control does not move a token.`}</p><label>${loc`Distance (ft.)`} <input name="distance" type="number" min="5" value="5" /></label>${record.movement.maximum === null ? `<label>${loc`GC-reviewed maximum distance (ft.)`} <input name="approvedMaximum" type="number" min="5" /></label><label>${loc`Capacity review explanation`} <input name="resolution" /></label>` : `<p>${loc`Logged maximum ${record.movement.maximum} ft.`}</p>`}<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the immediate Standard Move actually occurred within the allowed distance`}</label>`
     });
     if (!input) return null;
     const number = value =>

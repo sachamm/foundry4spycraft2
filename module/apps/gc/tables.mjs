@@ -224,7 +224,7 @@ export async function npcKnowledgeDialog() {
     <label>${loc`Competence grade, if the NPC is not listed (1–10)`} <input type="number" name="competence" min="1" max="10" value="1" /></label>
     <label>${loc`The team's check result`} <input type="number" name="team" required /></label>
     <label>${loc`The NPC's opposing result`} <input type="number" name="npcResult" required /></label>
-    ${enemies.length ? `<label>${loc`Enemy organization`} <select name="organization"><option value="">${loc`None recorded`}</option>${options(enemies.map(([id, org]) => [id, org.name || id]))}</select></label><p>${loc`Ratings to reveal first`}</p><p>${RATINGS.map(key => `<label><input type="checkbox" name="rating-${key}" /> ${esc(RATING_LABELS[key])}</label>`).join(" ")}</p>` : ""}`,
+    ${enemies.length ? `<label>${loc`Enemy organization`} <select name="organization"><option value="">${loc`None logged`}</option>${options(enemies.map(([id, org]) => [id, org.name || id]))}</select></label><p>${loc`Ratings to reveal first`}</p><p>${RATINGS.map(key => `<label><input type="checkbox" name="rating-${key}" /> ${esc(RATING_LABELS[key])}</label>`).join(" ")}</p>` : ""}`,
     loc`Find what the NPC knows`
   );
   if (!input) return null;

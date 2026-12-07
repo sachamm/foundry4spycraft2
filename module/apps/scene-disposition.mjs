@@ -90,7 +90,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       name = candidates().find(a => a.uuid === changed.actingActorUuid)?.name ?? changed.actingActorUuid;
     await withUndo(
       [actor],
-      loc`${characterName(actor)}: ${input.action === "end" ? loc`ended` : loc`recorded`} ${changed.source}; ${name} now has disposition degree ${result.degree}, check modifier ${result.modifier}, time ×${result.timeMultiplier}`,
+      loc`${characterName(actor)}: ${input.action === "end" ? loc`ended` : loc`logged`} ${changed.source}; ${name} now has disposition degree ${result.degree}, check modifier ${result.modifier}, time ×${result.timeMultiplier}`,
       async () => {
         try {
           await actor.update(recordReplacementPatch("flags.spycraft2.sceneDisposition", record, before));

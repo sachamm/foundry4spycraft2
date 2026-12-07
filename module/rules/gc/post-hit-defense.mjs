@@ -51,7 +51,7 @@ function validateReview(review) {
       !Array.isArray(boost.rolls) ||
       !boost.rolls.length
     )
-      throw Error(loc`Review the recorded NPC Defense dice and their source receipts.`);
+      throw Error(loc`Review the NPC Defense dice and their source cards.`);
     const result = actionDieTotal(boost.die, boost.rolls, { explodeLow: true });
     if (!result.complete || result.used !== boost.rolls.length || result.total !== boost.total)
       throw Error(loc`The saved Defense boost must contain its complete dramatic-scene die.`);
@@ -230,7 +230,7 @@ export function addNpcHitDefenseDie(review, check, boost) {
   const old = review.boosts.find(row => row.id === boost.id);
   if (old) {
     if (JSON.stringify(old) !== JSON.stringify(boost))
-      throw Error(loc`This Defense receipt conflicts with its saved die.`);
+      throw Error(loc`This Defense card conflicts with its saved die.`);
     return structuredClone(review);
   }
   if (review.state !== "pending" || !before.hit)

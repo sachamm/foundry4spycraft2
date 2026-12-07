@@ -129,7 +129,7 @@ function posted(actor, row) {
       m.flags.spycraft2.checkKind === "fendMovement" &&
       m.flags.spycraft2.fendMovement?.id === row.id
   );
-  if (all.length > 1) throw Error(loc`Review duplicate Fend movement receipts.`);
+  if (all.length > 1) throw Error(loc`Review duplicate Fend movement cards.`);
   const m = all[0];
   if (
     m &&
@@ -141,19 +141,19 @@ function posted(actor, row) {
       stable(m.flags.spycraft2.fendMovement) !== stable({ id: row.id, ...row.proof }) ||
       (row.receiptUuid && row.receiptUuid !== m.uuid))
   )
-    throw Error(loc`The original Fend movement receipt changed.`);
+    throw Error(loc`The original Fend movement card changed.`);
   return m ?? null;
 }
 async function recordReceipt(actor, row) {
   let m = posted(actor, row);
-  if (!m && row.receiptUuid) throw Error(loc`Review the missing original Fend movement receipt; do not move again.`);
+  if (!m && row.receiptUuid) throw Error(loc`Review the missing original Fend movement card; do not move again.`);
   if (!m)
     try {
       m = await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
         blind: row.proof.visibility.blind,
         whisper: row.proof.visibility.whisper,
-        content: loc`Fend (p.179): confirmed completed 5 ft movement immediately after the recorded Standard Attack. The completed round movement total is recorded once. This receipt does not move a token or grant another action.`,
+        content: loc`Fend (p.179): confirmed completed 5 ft movement immediately after the Standard Attack. The completed round movement total is logged once. This card does not move a token or grant another action.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,
@@ -168,7 +168,7 @@ async function recordReceipt(actor, row) {
       if (!m) throw e;
     }
   if (!m || posted(actor, row)?.uuid !== m.uuid)
-    throw Error(loc`The completed Fend movement needs its original receipt reviewed.`);
+    throw Error(loc`The completed Fend movement needs its original card reviewed.`);
   if (row.receiptUuid !== m.uuid) {
     const rows = fendRows(actor);
     await actor.update({
@@ -200,14 +200,14 @@ export async function recordFendMovement(actor, input = {}) {
       window: { title: loc`Record Fend movement` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish the Standard Attack declared with Fend, hit or miss. Confirm its legal 5 ft move completed immediately afterward. First use Record round movement for all earlier movement this round. Resolve the route and move the token at the table first; this control records completed movement and does not grant an action or move again. Respect all current conditions and stance round limits. A Recorded source is review only: do not move again.`}</p><label>${loc`Recorded Fend attack`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish the Standard Attack declared with Fend, hit or miss. Confirm its legal 5 ft move completed immediately afterward. First use Record round movement for all earlier movement this round. Resolve the route and move the token at the table first; this control records completed movement and does not grant an action or move again. Respect all current conditions and stance round limits. A Logged source is review only: do not move again.`}</p><label>${loc`Logged Fend attack`} <select name="sourceMessage">` +
         choices
           .map(({ m, s }, i) => {
             const old = history.find(r => r.proof.rootAttackUuid === s.facts.rootAttackUuid),
               label = old
                 ? old.receiptUuid
-                  ? loc`Recorded — review only`
-                  : loc`Recorded — recover receipt`
+                  ? loc`Logged — review only`
+                  : loc`Saved — recover the card`
                 : loc`New completed Fend move`,
               weapon =
                 actor.items?.get?.(m.flags.spycraft2.attackContext.meleeTrick.weaponId)?.name ?? "Recorded polearm",
@@ -221,11 +221,11 @@ export async function recordFendMovement(actor, input = {}) {
             );
           })
           .join("") +
-        `</select></label><p>${loc`Current recorded round movement`} ` +
+        `</select></label><p>${loc`Current logged round movement`} ` +
         state.feet +
         `${loc`ft.`}</p><label>${loc`New total completed movement this round, including Fend (ft.)`} <input name="totalFeet" type="number" min="0" step="any" value="` +
         (state.feet + 5) +
-        `" /></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms this legal 5 ft route and its destination, terrain and posture`}</label><label><input name="movementCompleted" type="checkbox" /> ${loc`This 5 ft move was completed exactly once as part of Fend`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`It immediately followed that Standard Attack with no intervening action; a previously recorded move is only being reviewed`}</label></div>`
+        `" /></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms this legal 5 ft route and its destination, terrain and posture`}</label><label><input name="movementCompleted" type="checkbox" /> ${loc`This 5 ft move was completed exactly once as part of Fend`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`It immediately followed that Standard Attack with no intervening action; a previously logged move is only being reviewed`}</label></div>`
     });
     if (!input) return null;
   }

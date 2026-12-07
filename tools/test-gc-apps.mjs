@@ -617,7 +617,7 @@ test("NPC ordinary Grapple records proficiency time, error and Size without inve
   assert.equal(untrained.options.skillTiming.policy, "additive-one-reduction");
 });
 
-test("NPC named Grapple applies second-hold, Mute, conversion and armor penalties with recorded evidence", async () => {
+test("NPC named Grapple applies second-hold, Mute, conversion and armor penalties with logged evidence", async () => {
   const oldArmor = guard.system.armor;
   guard.system.armor = { check: -3 };
   const roll = await npc.rollNpcSkill(guard, {
@@ -771,7 +771,7 @@ test("the GC boost API refuses passive and fixed-result NPC cards before payment
     assert.deepEqual([...settings], before);
   }
 });
-test("a GC boost refreshes an NPC miss against its recorded Defense and preserves a declined error", async () => {
+test("a GC boost refreshes an NPC miss against its Defense and preserves a declined error", async () => {
   const { gcBoostCard } = await import("../module/apps/gc/npc-card-dice.mjs");
   const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
   const previous = {
@@ -1267,7 +1267,7 @@ test("fluid initiative: record events, immediate actions, end-of-round applicati
   const [hero, mook, villain] = ["c-a1", "c-guard", "c-boss"].map(id => fight.combatants.get(id));
   await combat.recordFluidEvent(hero, "aim");
   await combat.recordFluidEvent(hero, "finalAttack", { times: 2 });
-  assert.equal(hero.initiative, 22, "recorded modifiers wait for the end of the round");
+  assert.equal(hero.initiative, 22, "logged modifiers wait for the end of the round");
   assert.equal((await combat.recordFluidEvent(hero, "delay", { times: 3 })).count, 19);
   await assert.rejects(() => combat.recordFluidEvent(hero, "press"), /25 or higher/);
   assert.equal((await combat.recordFluidEvent(villain, "press")).count, 25);
@@ -1350,7 +1350,7 @@ test("fluid initiative: Delay uses up the round's limit, and a mistaken event ca
     hero.flags.spycraft2.fluid.modifiers.map(entry => entry.id),
     ["finalAttack"]
   );
-  await assert.rejects(() => combat.removeFluidEvent(hero, 5), /no longer recorded/);
+  await assert.rejects(() => combat.removeFluidEvent(hero, 5), /no longer logged/);
   await combat.applyEndOfRound(fight, 1);
   assert.equal(hero.initiative, 20, "8 Counts went to Delay, so only 2 of the 6 lost to final attacks still apply");
   assert.match(combat.fluidPreviewLine("delay", { count: 22, immediate: true }), /at once/);
@@ -1996,7 +1996,7 @@ test("only an attacked agent's owner is offered the opponent critical-miss reque
   }
 });
 
-test("a paid error's Count loss catches up once from its card and stays in its recorded fight and round", async () => {
+test("a paid error's Count loss catches up once from its card and stays in its fight and round", async () => {
   const { catchUpCriticalMiss } = await import("../module/apps/gc/combat.mjs");
   const fight = makeCombat([["guard", guard, 15, false]]);
   const before = { combat: game.combat, combats: game.combats };
@@ -2398,7 +2398,7 @@ test("an agent's Triumph since the mission began ticks the settlement's Triumph 
     game.messages = Object.assign([], { get: () => undefined });
     assert.equal(missionSettlementDefaults().triumph, false);
     await state.updateMission({ triumphMessageId: "hidden" });
-    assert.equal(missionSettlementDefaults().triumph, true, "recorded on the mission");
+    assert.equal(missionSettlementDefaults().triumph, true, "logged on the mission");
     // A recorded card this client can read, whose Triumph was taken back, no longer counts.
     const undone = {
       id: "hidden",

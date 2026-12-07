@@ -404,7 +404,7 @@ test("GC pressure actions reject a receipt edited while their dialog was open in
       m.flags.spycraft2.effectiveTotal++;
       return { action: "pressureRollStress", taskId: t.id, messageUuid: m.uuid, ...opts };
     };
-    await assert.rejects(a.manageAnalysisTasks(), /receipt changed/);
+    await assert.rejects(a.manageAnalysisTasks(), /card changed/);
     assert.equal(evaluations.stress, 0);
   } finally {
     foundry.applications.api.DialogV2.input = input;

@@ -5,13 +5,13 @@ export function resolutionGuide(kind) {
   switch (kind) {
     case "attack":
       return {
-        automatic: loc`Rolls the attack, totals supported modifiers and records supported ammunition use. Resolve against Defense compares the recorded total with the chosen Defense.`,
+        automatic: loc`Rolls the attack, totals supported modifiers and records supported ammunition use. Resolve against Defense compares the total with the chosen Defense.`,
         manual: loc`Declare range and circumstances. Review Defense, cover and table rulings; resolve the attack before rolling damage.`
       };
     case "damage":
       return {
-        automatic: loc`After Apply, uses the selected target's damage reduction and supported damage rules, updates owned targets and records a receipt.`,
-        manual: loc`Review target, damage type and critical settings. A target you do not own is sent to the GC; wait for the application receipt.`
+        automatic: loc`After Apply, uses the selected target's damage reduction and supported damage rules, updates owned targets and records a card.`,
+        manual: loc`Review target, damage type and critical settings. A target you do not own is sent to the GC; wait for the application card.`
       };
     case "vehicle":
       return {
@@ -25,7 +25,7 @@ export function resolutionGuide(kind) {
       };
     case "play":
       return {
-        automatic: loc`Roll buttons calculate supported totals. Confirmed resource and damage actions update their recorded values.`,
+        automatic: loc`Roll buttons calculate supported totals. Confirmed resource and damage actions update their values.`,
         manual: loc`Declare circumstances, review prompts and use the result's follow-up controls. Rolling alone does not apply damage or decide every outcome.`
       };
     default:

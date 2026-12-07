@@ -40,7 +40,7 @@ export function cakewalkSelectionPlan(
   if (state.recorded || state.needsReview) {
     if (!isGM || review !== true || !String(note).trim())
       throw Error(
-        loc`Cakewalk skills are already recorded for this mission. The GC may correct them with a review note.`
+        loc`Cakewalk skills are already logged for this mission. The GC may correct them with a review note.`
       );
   }
   return {

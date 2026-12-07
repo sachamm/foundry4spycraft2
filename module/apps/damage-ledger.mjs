@@ -25,7 +25,7 @@ async function commit(actor, patch, proved) {
   } catch (error) {
     if (!proved()) throw error;
   }
-  if (!proved()) throw new Error(loc`Verify the damage-ledger receipt before retrying this event.`);
+  if (!proved()) throw new Error(loc`Verify the damage-ledger card before retrying this event.`);
 }
 export async function reviewDamageLedger(actor, options = {}) {
   if (!owned(actor) || !game.user.isGM) return null;
@@ -96,7 +96,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Record stress/subdual damage` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><label>${loc`New damage amount`} <input name="newDamage" type="number" min="0" step="1" required /></label><p>${loc`Recorded stress ${expected.ledger.stress}; subdual ${expected.ledger.subdual}. Record one GC-confirmed event. Choose whether the amount is final or still needs the prepared defenses below.`}</p><label>${loc`Unique source reference`} <input name="source" maxlength="300" required /></label><p>${loc`Use the attack/check reference or a distinct GC incident reference. Reusing the same reference cannot apply the same damage twice.`}</p><label>${loc`Type`} <select name="kind"><option value="stress">${loc`Stress`}</option><option value="subdual">${loc`Subdual`}</option></select></label><label>${loc`Damage calculation`} <select name="damageMode"><option value="net">${loc`Final damage after all defenses`}</option><option value="stressBeforeResistance">${loc`Stress before campaign modifiers and prepared resistance`}</option><option value="fireStressBeforeDefenses">${loc`Fire stress before campaign modifiers, Firefighter Training and resistance`}</option><option value="subdualBeforeDefenses">${loc`Subdual before listed DR and resistance`}</option></select></label><p>${loc`Prepared stress resistance: ${resistanceLabel}. In stress-before-resistance mode, include any other separately adjudicated defenses in the entered amount; do not subtract this prepared resistance yourself. For fire-caused stress, use the fire-stress mode only when the entered amount has not yet been halved by Firefighter Training or reduced by stress resistance. That mode halves the stress (rounded down) before prepared resistance, when the feat is earned. The amount is stress damage, not the underlying fire damage. Campaign multipliers combine with Firefighter Training before rounding and resistance. Final-damage mode also assumes the campaign modifiers are included. Stress ignores all DR.`}</p><fieldset><legend>${loc`Subdual defense calculation`}</legend><label>${loc`Attack source`} <select name="attackKind"><option value="">${loc`Choose for automatic subdual defenses`}</option>${Object.entries(
+      content: `<div class="spycraft2-roll-options"><label>${loc`New damage amount`} <input name="newDamage" type="number" min="0" step="1" required /></label><p>${loc`Logged stress ${expected.ledger.stress}; subdual ${expected.ledger.subdual}. Record one GC-confirmed event. Choose whether the amount is final or still needs the prepared defenses below.`}</p><label>${loc`Unique source reference`} <input name="source" maxlength="300" required /></label><p>${loc`Use the attack/check reference or a distinct GC incident reference. Reusing the same reference cannot apply the same damage twice.`}</p><label>${loc`Type`} <select name="kind"><option value="stress">${loc`Stress`}</option><option value="subdual">${loc`Subdual`}</option></select></label><label>${loc`Damage calculation`} <select name="damageMode"><option value="net">${loc`Final damage after all defenses`}</option><option value="stressBeforeResistance">${loc`Stress before campaign modifiers and prepared resistance`}</option><option value="fireStressBeforeDefenses">${loc`Fire stress before campaign modifiers, Firefighter Training and resistance`}</option><option value="subdualBeforeDefenses">${loc`Subdual before listed DR and resistance`}</option></select></label><p>${loc`Prepared stress resistance: ${resistanceLabel}. In stress-before-resistance mode, include any other separately adjudicated defenses in the entered amount; do not subtract this prepared resistance yourself. For fire-caused stress, use the fire-stress mode only when the entered amount has not yet been halved by Firefighter Training or reduced by stress resistance. That mode halves the stress (rounded down) before prepared resistance, when the feat is earned. The amount is stress damage, not the underlying fire damage. Campaign multipliers combine with Firefighter Training before rounding and resistance. Final-damage mode also assumes the campaign modifiers are included. Stress ignores all DR.`}</p><fieldset><legend>${loc`Subdual defense calculation`}</legend><label>${loc`Attack source`} <select name="attackKind"><option value="">${loc`Choose for automatic subdual defenses`}</option>${Object.entries(
         SUBDUAL_ATTACK_KINDS
       )
         .map(
@@ -111,7 +111,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
   }
   if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
-    if (!owned(actor)) throw new Error(loc`Ownership changed before damage was recorded.`);
+    if (!owned(actor)) throw new Error(loc`Ownership changed before damage was logged.`);
     const id = foundry.utils.randomID(),
       plan = damageLedgerEventPlan(
         actor.system,
@@ -137,12 +137,10 @@ export async function applyAccumulatedDamage(actor, options = {}) {
       fireStressDefenseSourceSnapshot(actor.system) !== fireDefenseBefore
     )
       throw new Error(
-        loc`Firefighter Training or prepared stress resistance changed while fire stress was being recorded. Review the amount again.`
+        loc`Firefighter Training or prepared stress resistance changed while fire stress was being logged. Review the amount again.`
       );
     if (plan.record.defenseContext?.kind === "stress" && stressDefenseSourceSnapshot(actor.system) !== defenseBefore)
-      throw new Error(
-        loc`Prepared stress resistance changed while damage was being recorded. Review the amount again.`
-      );
+      throw new Error(loc`Prepared stress resistance changed while damage was being logged. Review the amount again.`);
     if (
       plan.record.defenseContext?.kind === "subdual" &&
       subdualDefenseSourceSnapshot(
@@ -152,7 +150,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
         plan.record.defenseContext.typedDamageType
       ) !== subdualBefore[plan.record.defenseContext.attackKind]
     )
-      throw new Error(loc`Prepared subdual defenses changed while damage was being recorded. Review the amount again.`);
+      throw new Error(loc`Prepared subdual defenses changed while damage was being logged. Review the amount again.`);
     await commit(
       actor,
       { "system.accumulatedDamage": plan.ledger, ["flags.spycraft2.damageEvents." + id]: plan.record },

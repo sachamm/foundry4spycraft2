@@ -22,7 +22,7 @@ export async function beginDamageApplication(actor, check, messageId, input) {
     const old = damageApplications(actor)[key];
     if (old && old.state !== "undone")
       throw Error(
-        loc`This damage already reached this target or needs GC review. Use its original receipt instead of applying it again.`
+        loc`This damage already reached this target or needs GC review. Use its original card instead of applying it again.`
       );
     const attempt = foundry.utils.randomID();
     await actor.update(
@@ -40,7 +40,7 @@ export async function beginDamageApplication(actor, check, messageId, input) {
 /** Keep each simultaneous component's delivery visible if a later save is cancelled or interrupted. */
 export async function recordDamageComponent(lease, type, result = null) {
   const data = leases.get(lease);
-  if (!data) throw Error(loc`The original damage application receipt is missing.`);
+  if (!data) throw Error(loc`The original damage application card is missing.`);
   await queueResources([data.actor], async () => {
     const row = damageApplications(data.actor)[data.key];
     if (row?.attempt !== data.attempt || row.signature !== data.signature || row.state !== "applying")
@@ -53,7 +53,7 @@ export async function recordDamageComponent(lease, type, result = null) {
 
 export async function finishDamageApplication(lease, completed, evidence = {}) {
   const data = leases.get(lease);
-  if (!data) throw Error(loc`The original damage application receipt is missing.`);
+  if (!data) throw Error(loc`The original damage application card is missing.`);
   await queueResources([data.actor], async () => {
     const row = damageApplications(data.actor)[data.key];
     if (row?.attempt !== data.attempt || row.signature !== data.signature)
@@ -74,7 +74,7 @@ export async function reviewDamageApplication(actor, key, { decision, note, conf
   return queueResources([actor], async () => {
     const row = damageApplications(actor)[key];
     if (!row || !["applying", "needsReview", "undoing", "complete"].includes(row.state))
-      throw Error(loc`Choose this target's original pending damage receipt.`);
+      throw Error(loc`Choose this target's original pending damage card.`);
     if (
       decision !== "keep" &&
       (decision !== "release" ||
@@ -106,6 +106,6 @@ export function damageApplicationUndo(lease) {
 export async function setDamageUndo(actor, receipt, state) {
   const row = damageApplications(actor)[receipt.key];
   if (row?.attempt !== receipt.attempt || !["complete", "undoing"].includes(row.state))
-    throw Error(loc`Review this damage application's current receipt before Undo.`);
+    throw Error(loc`Review this damage application's current card before Undo.`);
   await actor.update({ [`flags.spycraft2.damageApplications.${receipt.key}.state`]: state });
 }

@@ -120,7 +120,7 @@ export function drivingFacts(actor, reference, input = {}) {
 export function drivingRows(actor) {
   const rows = actor.flags?.spycraft2?.drivingStanceUses ?? [],
     roots = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review recorded Driving Stance outcomes.`);
+  if (!Array.isArray(rows)) throw Error(loc`Review logged Driving Stance outcomes.`);
   for (const r of rows) {
     const p = r?.proof;
     if (
@@ -146,7 +146,7 @@ export function drivingRows(actor) {
       (p.outcome === "push" && (p.damageFormula !== null || p.damageType !== null)) ||
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid))
     )
-      throw Error(loc`Review the recorded Driving Stance outcome references.`);
+      throw Error(loc`Review the Driving Stance outcome references.`);
     roots.add(p.rootAttackUuid);
   }
   return rows;
@@ -166,7 +166,7 @@ export function validateDrivingSource(actor, proof) {
     expected.damageFormula = drivingFormula(damagePenalty);
   }
   if (![-2, 0].includes(damagePenalty) || stableDriving({ ...expected, outcomeId }) !== stableDriving(proof))
-    throw Error(loc`The recorded Driving Stance route or damage changed.`);
+    throw Error(loc`The Driving Stance route or damage changed.`);
   return fresh;
 }
 export function currentDrivingReceipt(actor, row) {
@@ -193,10 +193,10 @@ export function currentDrivingReceipt(actor, row) {
           c.checkMethod !== "roll")) ||
       (p.outcome === "push" && (c.checkKind !== "drivingStance" || c.actionDiceAllowed !== false || c.rerollOf))
     )
-      throw Error(loc`The Driving Stance outcome receipt changed.`);
+      throw Error(loc`The Driving Stance outcome card changed.`);
     if (!c.rerollOf) {
       if (row.receiptUuid && current.uuid !== row.receiptUuid)
-        throw Error(loc`The original Driving Stance outcome receipt changed.`);
+        throw Error(loc`The original Driving Stance outcome card changed.`);
       return finals[0];
     }
     const previous = drivingMessage(c.rerollOf);

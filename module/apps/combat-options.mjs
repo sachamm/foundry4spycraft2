@@ -59,9 +59,9 @@ async function subdual(actor, amount, source) {
       damageMode: "subdualBeforeDefenses",
       confirmed: true
     });
-    return loc`${esc(characterName(actor))}: ${amount} subdual damage recorded.`;
+    return loc`${esc(characterName(actor))}: ${amount} subdual damage logged.`;
   } catch (error) {
-    return loc`${esc(characterName(actor))}: ${amount} subdual damage could not be recorded (${esc(error.message)}); record it by hand.`;
+    return loc`${esc(characterName(actor))}: ${amount} subdual damage could not be logged (${esc(error.message)}); record it by hand.`;
   }
 }
 

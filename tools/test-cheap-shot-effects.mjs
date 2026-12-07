@@ -197,7 +197,7 @@ test("settlement serializes competing hits, persists idempotent application, and
   await assert.rejects(settleCheapShot(source, other), /already suffered/);
   delete m.flags.spycraft2.cheapShotSettlement;
   m.flags.spycraft2.attackContext.cheapShot.choice = "str";
-  await assert.rejects(settleCheapShot(source, m), /receipt changed/);
+  await assert.rejects(settleCheapShot(source, m), /card changed/);
 });
 test("recovery attempts reserve before rolling, block concurrent use, and settle only the exact resolved save/DC", async () => {
   const a = actor("Actor.target");

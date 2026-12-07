@@ -239,9 +239,7 @@ export async function startUsagePeriod(period) {
         try {
           renderOpenSheet(actor);
         } catch {
-          ui.notifications.warn(
-            loc`The new period is already recorded. Reopen a character sheet if it did not refresh.`
-          );
+          ui.notifications.warn(loc`The new period is already logged. Reopen a character sheet if it did not refresh.`);
         }
       return afterPeriods;
     })
@@ -281,7 +279,7 @@ export function scenePeriodRevert(periods = {}, change = {}, { damaged = actorsR
   // replaced the earlier scene's.
   if (damaged.length)
     return {
-      reason: loc`Something was recorded in the new scene for ${damaged.slice(0, 3).join(", ")}${damaged.length > 3 ? loc` and ${damaged.length - 3} more` : ""}, which replaced the record from the scene before. That Next scene can no longer be taken back.`
+      reason: loc`Something was logged in the new scene for ${damaged.slice(0, 3).join(", ")}${damaged.length > 3 ? loc` and ${damaged.length - 3} more` : ""}, which replaced the record from the scene before. That Next scene can no longer be taken back.`
     };
   const target = { ...periods };
   if (change.before?.scene === undefined || change.before.scene === null) delete target.scene;
@@ -403,7 +401,7 @@ export async function reviewUsagePeriod(options = {}) {
     const content =
       '<div class="spycraft2-roll-options"><p>' +
       esc(saved.reason ?? loc`Interrupted start`) +
-      `</p><p>${loc`A new session discards old ordinary dice. Account for starting pools and any later changes. This review sets confirmed balances and counters; it does not add dice.`}</p><label>${loc`Counters`} <select name="mode"><option value="new">${loc`Retain the requested new start`}</option><option value="old">${loc`Cancel it and restore previous counters`}</option><option value="current">${loc`Keep the currently recorded counters`}</option></select></label>` +
+      `</p><p>${loc`A new session discards old ordinary dice. Account for starting pools and any later changes. This review sets confirmed balances and counters; it does not add dice.`}</p><label>${loc`Counters`} <select name="mode"><option value="new">${loc`Retain the requested new start`}</option><option value="old">${loc`Cancel it and restore previous counters`}</option><option value="current">${loc`Keep the currently logged counters`}</option></select></label>` +
       rowHTML +
       (missing.length
         ? `<p>${loc`Missing participants:`} ` +

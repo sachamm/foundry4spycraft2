@@ -362,7 +362,7 @@ export async function recordFluidEvent(combatant, id, input = {}) {
 }
 async function recordFluidEventLocked(combatant, id, input = {}) {
   if (combatant?.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
-    throw Error(loc`Finish this combatant's recorded end-of-round conditions from Fluid initiative event first.`);
+    throw Error(loc`Finish this combatant's logged end-of-round conditions from Fluid initiative event first.`);
   if (!combatant?.isOwner) throw new Error(loc`You do not control that combatant.`);
   const combat = combatant.parent,
     round = combat.round,
@@ -442,7 +442,7 @@ export async function recordAutomaticFluidEvent(actor, id) {
     await recordFluidEvent(combatant, id);
   } catch (error) {
     console.warn("Field Agent's Handbook | Fluid initiative was not recorded from damage.", error);
-    return loc`Fluid initiative was not recorded for this (${error?.message ?? ""}); add it with Fluid initiative event.`;
+    return loc`Fluid initiative was not logged for this (${error?.message ?? ""}); add it with Fluid initiative event.`;
   }
   return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}). The GC can take it back if it should not count.`;
 }
@@ -474,7 +474,7 @@ export async function queueRoundFatigue(combat) {
 export function registerAutomaticFluidSetting() {
   game.settings.register("spycraft2", "autoFluidEvents", {
     name: locKey`Record fluid initiative from damage`,
-    hint: locKey`When applied damage costs a combatant wounds, the matching end-of-round Initiative change is recorded for you.`,
+    hint: locKey`When applied damage costs a combatant wounds, the matching end-of-round Initiative change is logged for you.`,
     scope: "world",
     config: true,
     type: Boolean,
@@ -525,7 +525,7 @@ export async function removeFluidEvent(combatant, index, expected = null) {
         state = fluidForRound(fresh, fresh.parent?.round),
         entry = state.modifiers[index];
       if (!entry || (expected && (entry.id !== expected.id || entry.amount !== expected.amount)))
-        throw Error(loc`That event is no longer recorded.`);
+        throw Error(loc`That event is no longer logged.`);
       await fresh.update({
         "flags.spycraft2.fluid": {
           ...state,
@@ -547,8 +547,8 @@ export function fluidPreviewLine(id, { count, due, immediate } = {}) {
   if (!due || !Number.isFinite(count)) return loc`Applies when the round ends.`;
   const sign = value => `${value > 0 ? "+" : ""}${value}`;
   return due.rows.length
-    ? loc`Applies when the round ends. As recorded so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? ", " + loc`limited to ±10` : ""}).`
-    : loc`Applies when the round ends; nothing is recorded for this combatant yet.`;
+    ? loc`Applies when the round ends. As logged so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? ", " + loc`limited to ±10` : ""}).`
+    : loc`Applies when the round ends; nothing is logged for this combatant yet.`;
 }
 
 export async function fluidEventDialog(combat = game.combat, preset = null) {
@@ -611,17 +611,17 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
       )
       .join("") +
     (recorded.length
-      ? `<optgroup label="${esc(loc`Corrections`)}">${options([["remove", loc`Take back a recorded event`]])}</optgroup>`
+      ? `<optgroup label="${esc(loc`Corrections`)}">${options([["remove", loc`Take back a logged event`]])}</optgroup>`
       : "");
   const immediate = new Set(["delay", "press", "ready"]);
   const input = await ask(
     loc`Fluid initiative — Table 5.2`,
     `
-    <p>${loc`Recorded modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
+    <p>${loc`Logged modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
     <label>${loc`Combatant and Initiative Count`} <select name="combatantId">${options(rows, preset?.id ?? combat.combatant?.id)}</select></label>
     <label>${loc`Event`} <select name="id">${eventOptions}</select></label>
     <p class="hint" data-fluid-preview aria-live="polite"></p>
-    ${recorded.length ? `<label data-when="id=remove">${loc`Recorded event to take back`} <select name="removal">${options(recorded)}</select></label>` : ""}
+    ${recorded.length ? `<label data-when="id=remove">${loc`Logged event to take back`} <select name="removal">${options(recorded)}</select></label>` : ""}
     <label data-when="id!=press|ready|bleeding|fatigued|exhausted|shaken2|criticalInjury|diversion|regroup|remove">${loc`Times it applies (attacks, dice spent, damage points, Counts delayed)`} <input type="number" name="times" min="1" value="1" /></label>
     <label data-when="id=diversion">${loc`Rolled Count loss (Diversion only)`} <input type="number" name="amount" min="1" max="8" /></label>
     <label data-when="id=unproficient">${loc`Weapon (proficiency penalty only)`} <input name="weapon" /></label>
@@ -663,11 +663,9 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
   if (input.id === "remove") {
     const removal = removalOf(combat, input.removal),
       shown = offered.get(input.removal);
-    if (!removal) return refuse(loc`That event is no longer recorded.`);
+    if (!removal) return refuse(loc`That event is no longer logged.`);
     if (combat.round !== offeredRound || !shown || !sameFluidEvent(shown, removal.entry))
-      return refuse(
-        loc`The recorded events changed while this was open. Open Fluid initiative event again and choose.`
-      );
+      return refuse(loc`The events changed while this was open. Open Fluid initiative event again and choose.`);
     try {
       await withUndo(
         [removal.combatant.actor],

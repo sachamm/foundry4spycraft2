@@ -63,7 +63,7 @@ export function checkGuidance(check, { afterCover, closedTarget } = {}) {
     return {
       tone: "pending",
       title: loc`Replacement attack rolled`,
-      note: loc`Resolve against the recorded NPC Defense. The original target and previously paid GC dice still apply.`
+      note: loc`Resolve against the NPC Defense. The original target and previously paid GC dice still apply.`
     };
   if (check.checkKind === "damage") {
     const applied = appliedDamageEntries(check).length;

@@ -4,7 +4,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { stable } from "./equal.mjs";
 export function feintBonusRows(system) {
   const rows = system.feintBonuses ?? [];
-  if (!Array.isArray(rows)) throw Error(loc`Review the recorded Feint attack bonuses.`);
+  if (!Array.isArray(rows)) throw Error(loc`Review the Feint attack bonuses.`);
   const seen = new Set();
   for (const r of rows) {
     if (
@@ -29,7 +29,7 @@ export function feintBonusRows(system) {
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid)) ||
       (r.receiptUuid && !r.usedBy)
     )
-      throw Error(loc`Review the recorded Feint attack bonuses.`);
+      throw Error(loc`Review the Feint attack bonuses.`);
     seen.add(r.sourceMessage);
   }
   return rows;
@@ -54,7 +54,7 @@ export function feintBonusGrantPlan(system, settlement) {
     const { usedBy, receiptUuid, ...facts } = existing,
       { usedBy: _u, receiptUuid: _r, ...expected } = record;
     if (stable(facts) !== stable(expected))
-      throw Error(loc`The recorded Feint attack bonus changed; ask the GC to review its source.`);
+      throw Error(loc`The Feint attack bonus changed; ask the GC to review its source.`);
     return { existing: true, record: existing };
   }
   feintBonusRows({ feintBonuses: [record] });
@@ -136,7 +136,7 @@ rollPipeline.register({
       blockAt: 80,
       blocked: review,
       noteAt: 100,
-      notes: plan.attackBonus ? [loc`Feint: +2 with this next attack against the recorded opponent (p.357).`] : []
+      notes: plan.attackBonus ? [loc`Feint: +2 with this next attack against the opponent (p.357).`] : []
     };
   }
 });

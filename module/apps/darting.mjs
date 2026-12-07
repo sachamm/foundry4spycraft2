@@ -91,7 +91,7 @@ export async function declareDarting(actor, options = {}) {
     if (!map(history) || !map(reviews))
       throw new Error(loc`The GC must review the saved Darting Weapon declaration history.`);
     if (Object.hasOwn(history, key) || Object.values(reviews).some(r => r?.blockedRounds?.includes(key)))
-      throw new Error(loc`A Darting Weapon declaration has already been recorded for this combat round.`);
+      throw new Error(loc`A Darting Weapon declaration has already been logged for this combat round.`);
     const record = { ...plan, id: foundry.utils.randomID() },
       patch = {
         "system.dartingStyle": record,
@@ -127,7 +127,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Darting Weapon final attack`,
-      intro: loc`Take one recorded final Standard Attack with a current melee or hurled weapon. No least-used or original-weapon restriction applies. Normal action and weapon requirements still apply; resolve combined class declarations through their ordinary controls and GC counter review.`,
+      intro: loc`Take one logged final Standard Attack with a current melee or hurled weapon. No least-used or original-weapon restriction applies. Normal action and weapon requirements still apply; resolve combined class declarations through their ordinary controls and GC counter review.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
         raw(standardAttackContextContent(actor)),
