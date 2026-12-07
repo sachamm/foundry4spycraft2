@@ -2,28 +2,13 @@ import { characterName } from "../../rules/token-numbers.mjs";
 /** Conditions and their recovery: restraint, Shaken, Baffled, sleep, drunkenness, fatigue and combat outcomes that apply them. */
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { manageTakedown, rollTakedown, settleTakedown } from "../../apps/takedown.mjs";
-import { manageMeleeTradeoff } from "../../apps/melee-tradeoff-outcomes.mjs";
-import {
-  manageCheapShots,
-  settleCheapShot,
-  rollCheapShotRecovery,
-  settleCheapShotRecovery
-} from "../../apps/cheap-shot-effects.mjs";
-import { rollCriticalInjury, reviewCriticalInjury } from "../../apps/critical-injuries.mjs";
-import { applyShaken, reviewShakenApplication } from "../../apps/shaken-application.mjs";
-import {
-  shakenInitiativeReviews,
-  reviewShakenInitiative,
-  changeInitiativeCountPreservingShaken
-} from "../../apps/shaken-initiative.mjs";
+import { shakenInitiativeReviews, changeInitiativeCountPreservingShaken } from "../../apps/shaken-initiative.mjs";
 import { getShakenApplicationReview, shakenSourceEntries } from "../../rules/shaken.mjs";
 import {
   applyRestraintEscape,
   reviewRestraintRelease,
   confirmRestraintEscapeMove
 } from "../../apps/restraint-release.mjs";
-import { applyBaffled, reviewBaffledApplication } from "../../apps/baffled-application.mjs";
 import {
   drunkRepositionPlan,
   freezeDrunkReposition,
@@ -66,22 +51,6 @@ export const ActorConditions = Base =>
       return reviewRestraintRelease(this, message, options);
     }
 
-    rollCriticalInjury(options = {}) {
-      return rollCriticalInjury(this, options);
-    }
-
-    reviewCriticalInjury(id, options = {}) {
-      return reviewCriticalInjury(this, id, options);
-    }
-
-    applyShaken(options = {}) {
-      return applyShaken(this, options);
-    }
-
-    reviewShakenApplication(options = {}) {
-      return reviewShakenApplication(this, options);
-    }
-
     get shakenSourceEntries() {
       return shakenSourceEntries(this);
     }
@@ -96,14 +65,6 @@ export const ActorConditions = Base =>
       if (![...this.appliedEffects, ...this.effects].some(e => e.uuid === effect.uuid))
         throw new Error(loc`This effect no longer supplies this character.`);
       return effect.sheet.render({ force: true });
-    }
-
-    applyBaffled(options = {}) {
-      return applyBaffled(this, options);
-    }
-
-    reviewBaffledApplication(options = {}) {
-      return reviewBaffledApplication(this, options);
     }
 
     setSickened(options = {}) {
@@ -333,44 +294,8 @@ export const ActorConditions = Base =>
       });
     }
 
-    manageTakedown(input = {}) {
-      return manageTakedown(this, input);
-    }
-
-    rollTakedown(input = {}) {
-      return rollTakedown(this, input);
-    }
-
-    settleTakedown(message) {
-      return settleTakedown(this, message);
-    }
-
-    manageMeleeTradeoff() {
-      return manageMeleeTradeoff(this);
-    }
-
-    manageCheapShots() {
-      return manageCheapShots(this);
-    }
-
-    settleCheapShot(message) {
-      return settleCheapShot(this, message);
-    }
-
-    rollCheapShotRecovery(source) {
-      return rollCheapShotRecovery(this, source);
-    }
-
-    settleCheapShotRecovery(message) {
-      return settleCheapShotRecovery(this, message);
-    }
-
     get shakenInitiativeReviews() {
       return shakenInitiativeReviews(this);
-    }
-
-    reviewShakenInitiative(combatId, combatantId, options = {}) {
-      return reviewShakenInitiative(this, combatId, combatantId, options);
     }
 
     async rollDrunkReposition(options = {}) {

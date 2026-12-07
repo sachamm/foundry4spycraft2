@@ -8,7 +8,6 @@ import {
   missionSettlementDefaults,
   reviewCrossroadsMissionXP,
   reviewCrossroadsSession,
-  completeCrossroads,
   crossroadsXPContext
 } from "../../apps/gc/mission-defaults.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
@@ -66,14 +65,8 @@ import { same } from "../../rules/equal.mjs";
 
 export const ActorActionDice = Base =>
   class ActorActionDice extends Base {
-    reviewCrossroadsMissionXP(options = {}) {
-      return reviewCrossroadsMissionXP(this, options);
-    }
     reviewCrossroadsSession(options = {}) {
       return reviewCrossroadsSession(this, options);
-    }
-    completeCrossroads(options = {}) {
-      return completeCrossroads(this, options);
     }
     get actionDiceFundingSystem() {
       return {

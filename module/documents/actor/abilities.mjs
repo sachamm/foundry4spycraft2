@@ -5,7 +5,6 @@ import { refuse, refuseStep, refuseStepOrThrow } from "../../error-notices.mjs";
 import { ruleName } from "../../rules/rule-name.mjs";
 import { shareFeats, restoreShareCard, recoverShare, withdrawShare } from "./shared-feats.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { useMark, discloseMark, correctMark } from "../../apps/mark.mjs";
 import { improvisedMasterySpec } from "../../rules/improvised-weapons.mjs";
 import {
   featFreeActionPlan,
@@ -38,15 +37,6 @@ import {
 import { deferredSkillPools, deferredSkillPlan } from "../../rules/deferred-skills.mjs";
 import { temporaryFocusPlan } from "../../rules/training.mjs";
 import { resolveFeatChoices } from "../../rules/feats.mjs";
-import {
-  manageAnalysisTasks,
-  createAnalysisTask,
-  expireAnalysisTask,
-  settleAnalysisTask,
-  reviewAnalysisTaskSettlement,
-  prepareAnalysisTaskPressure,
-  applyAnalysisTaskPressureStress
-} from "../../apps/analysis-tasks.mjs";
 import { eagleEyeDiePlan, eagleEyeRecord } from "../../rules/sniper.mjs";
 import { brightIdeaPoolStatus, brightIdeaMigrationPlan, brightIdeaLegacyReviewSpec } from "../../rules/bright-idea.mjs";
 import {
@@ -89,46 +79,6 @@ import { same } from "../../rules/equal.mjs";
 
 export const ActorAbilities = Base =>
   class ActorAbilities extends Base {
-    prepareAnalysisTaskPressure(id, message, options = {}) {
-      return prepareAnalysisTaskPressure(this, id, message, options);
-    }
-
-    applyAnalysisTaskPressureStress(id, message, options = {}) {
-      return applyAnalysisTaskPressureStress(this, id, message, options);
-    }
-
-    useMark(options = {}) {
-      return useMark(this, options);
-    }
-
-    discloseMark(id, options = {}) {
-      return discloseMark(this, id, options);
-    }
-
-    correctMark(id, options = {}) {
-      return correctMark(this, id, options);
-    }
-
-    manageAnalysisTasks(options = {}) {
-      return manageAnalysisTasks(this, options);
-    }
-
-    createAnalysisTask(options = {}) {
-      return createAnalysisTask(this, options);
-    }
-
-    expireAnalysisTask(id, options = {}) {
-      return expireAnalysisTask(this, id, options);
-    }
-
-    settleAnalysisTask(id, message, options = {}) {
-      return settleAnalysisTask(this, id, message, options);
-    }
-
-    reviewAnalysisTaskSettlement(options = {}) {
-      return reviewAnalysisTaskSettlement(this, options);
-    }
-
     get usagePeriods() {
       const periods = {
         ...(globalThis.game?.settings?.get("spycraft2", "usagePeriods") ?? {}),

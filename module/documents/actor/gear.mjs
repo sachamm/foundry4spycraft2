@@ -1,10 +1,6 @@
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Gear in play: mission picks, reserves, acquisitions and class gear abilities. */
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { useSafeHouse, placeSafeHouse, correctSafeHouseRecord } from "../../apps/safe-house.mjs";
-import { useCareerAgentReward, reviewCareerAgentReward } from "../../apps/career-agent.mjs";
-import { useWellFunded } from "../../apps/well-funded.mjs";
-import { useToolShed } from "../../apps/tool-shed.mjs";
 import {
   improvisedSearchPlan,
   improvisedMasterySpec,
@@ -12,32 +8,18 @@ import {
 } from "../../rules/improvised-weapons.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
-import { reviewReserveTransaction } from "../../apps/reserve-review.mjs";
 import { improvisationPlan } from "../../rules/class-gear.mjs";
 import { missionCaliberOptions, missionCaliberPlan } from "../../rules/mission-gear.mjs";
 import { masterThiefPlan } from "../../rules/class-checks.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
-import {
-  allocateMissionReserves,
-  rollGearAcquisition,
-  claimGearAcquisition,
-  settleFavoredGearSession,
-  reviewFavoredGearSession,
-  recordFavoredGearLevelChoices
-} from "../../apps/gear-acquisition.mjs";
+import { settleFavoredGearSession } from "../../apps/gear-acquisition.mjs";
 import { armorGrantPlan, bigStickPlan } from "../../rules/gear.mjs";
 import { loc } from "../../i18n.mjs";
 
 export const ActorGear = Base =>
   class ActorGear extends Base {
-    recordFavoredGearLevelChoices(options = {}) {
-      return recordFavoredGearLevelChoices(this, options);
-    }
     settleFavoredGearSession(options = {}) {
       return settleFavoredGearSession(this, options);
-    }
-    reviewFavoredGearSession(options = {}) {
-      return reviewFavoredGearSession(this, options);
     }
     async useMasterThief(options = {}) {
       if (this.type !== "agent" || !this.isOwner) throw new Error(loc`You must own the agent using Master Thief.`);
@@ -75,34 +57,6 @@ export const ActorGear = Base =>
         },
         { workflow: "masterThief" }
       );
-    }
-
-    useSafeHouse(options = {}) {
-      return useSafeHouse(this, options);
-    }
-
-    correctSafeHouseRecord(id, options = {}) {
-      return correctSafeHouseRecord(this, id, options);
-    }
-
-    placeSafeHouse(id, options = {}) {
-      return placeSafeHouse(this, id, options);
-    }
-
-    useCareerAgentReward(options = {}) {
-      return useCareerAgentReward(this, options);
-    }
-
-    reviewCareerAgentReward(options = {}) {
-      return reviewCareerAgentReward(this, options);
-    }
-
-    useWellFunded(options = {}) {
-      return useWellFunded(this, options);
-    }
-
-    useToolShed(options = {}) {
-      return useToolShed(this, options);
     }
 
     async improviseCommonItem(options = {}) {
@@ -276,22 +230,6 @@ export const ActorGear = Base =>
         }
         return plan.record;
       });
-    }
-
-    reviewReserveTransaction(options = {}) {
-      return reviewReserveTransaction(this, options);
-    }
-
-    allocateMissionReserves(options = {}) {
-      return allocateMissionReserves(this, options);
-    }
-
-    rollGearAcquisition(options = {}) {
-      return rollGearAcquisition(this, options);
-    }
-
-    claimGearAcquisition(options = {}) {
-      return claimGearAcquisition(this, options);
     }
 
     async findImprovisedWeapon(options = {}) {

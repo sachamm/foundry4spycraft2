@@ -79,7 +79,7 @@ test("every system module is reachable from spycraft2.mjs", () => {
  * imported by the layer below. Lower a limit when edges are removed; never raise one.
  */
 const UPWARD_EDGE_LIMITS = {
-  "documents -> apps": 62,
+  "documents -> apps": 49,
   "rolls -> apps": 8,
   "services -> apps": 2,
   "apps -> sheets": 1,

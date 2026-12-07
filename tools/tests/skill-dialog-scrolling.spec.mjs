@@ -63,6 +63,7 @@ globalThis.foundry = {
   }
 };
 const { SpycraftActor } = await import("../../module/documents/actor.mjs");
+await import("../../module/apps/actor-actions.mjs");
 const actor = new SpycraftActor();
 actor.items = [];
 actor.system = {

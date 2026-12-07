@@ -2,7 +2,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
 /** Career levels, vitality, granted feats and prerequisite checks. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { rollCareerVitality, reviewCareerVitality } from "../../apps/vitality.mjs";
+import { rollCareerVitality } from "../../apps/vitality.mjs";
 import { deferredSkillDeadline } from "../../rules/deferred-skills.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { featAcquisition, captureFeatAcquisition, historicalFeatEligibility } from "../../rules/feat-acquisition.mjs";
@@ -709,10 +709,6 @@ export const ActorProgression = Base =>
      */
     rollVitality(index) {
       return rollCareerVitality(this, index);
-    }
-
-    reviewVitality(index, options = {}) {
-      return reviewCareerVitality(this, index, options);
     }
 
     /** Remove the most recent career level. Deletes the class item when no levels remain. */
