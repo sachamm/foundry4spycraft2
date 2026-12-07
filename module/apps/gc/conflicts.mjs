@@ -376,7 +376,9 @@ export async function advanceConflict(id) {
         ));
       if (!input) return null;
       const next = chooseStrategy(conflict, side, input.strategy, { confirmOther: !!input.confirmOther });
-      await saveConflict(id, next);
+      // Saved only if the chase is still where this choice found it: another GC may have ended or moved it meanwhile.
+      if (!(await commitTransition(id, foundAt(conflict), next)).ran)
+        return decline(loc`This chase changed while the Strategy was being chosen. Nothing was changed.`);
       if (next.step === "check")
         await say(
           `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round}, Lead ${next.lead}. Strategies revealed: ${esc(sideName(next, "predator"))}`} <b>${esc(strategy(next, "predator").name)}</b> (${signed(strategyModifier(next, "predator"))}); ${esc(sideName(next, "prey"))} <b>${esc(strategy(next, "prey").name)}</b> ${loc`(${signed(strategyModifier(next, "prey"))}). Make the opposed check.`}`
@@ -429,11 +431,7 @@ export async function advanceConflict(id) {
       if (smashBefore) next.chase.smash = smashAfterWin(smashBefore, checkWinner);
       // Criticals can end the chase at the check; a Bail Out! crash is still owed then.
       next = withOwedCrash(next);
-      const committed = await commitTransition(
-        id,
-        { step: "check", round: conflict.round, turns: conflict.history?.length ?? 0 },
-        next
-      );
+      const committed = await commitTransition(id, foundAt(conflict), next);
       if (!committed.ran) return decline(loc`Another GC already compared these results. Nothing was changed.`);
       if (smashBefore)
         await say(
@@ -494,11 +492,7 @@ export async function advanceConflict(id) {
       // can be resumed.
       next = withOwedCrash(next);
       // Saved only if no other GC has applied this round's Advantages since this dialog opened.
-      const committed = await commitTransition(
-        id,
-        { step: "advantages", round: conflict.round, turns: conflict.history?.length ?? 0 },
-        next
-      );
+      const committed = await commitTransition(id, foundAt(conflict), next);
       if (!committed.ran) return decline(loc`Another GC already applied these Advantages. Nothing was changed.`);
       if (smashNote) await say(smashNote);
       const last = next.history.at(-1);
@@ -520,15 +514,18 @@ export async function advanceConflict(id) {
         });
       const next = nextRound(conflict),
         state = chaseState(next);
-      if (state) {
+      if (state)
         for (const side of ["predator", "prey"]) {
           const r = state.ratings[side];
           if (r) next[side].ratings = { ...next[side].ratings, Acceleration: r.Acceleration, Turning: r.Turning };
+        }
+      // The new round is saved only if no other GC has moved or ended the chase; fuel is spent once it is.
+      if (!(await commitTransition(id, foundAt(conflict), next)).ran)
+        return decline(loc`Another GC already moved this chase on. Nothing was changed.`);
+      if (state)
+        for (const side of ["predator", "prey"])
           if (state[side]?.kind === "vehicle" && state[side].actor.system.fuel)
             await spendFuel(state[side].actor, { hours: 0, rounds: 1 });
-        }
-      }
-      await saveConflict(id, next);
       const paused = next.step === "outside";
       await say(
         `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round} (${esc(rules.roundTime)}). Lead ${next.lead}.${state ? ` ${chaseLine(next, state)}.` : ""}`} ${paused ? loc`Paused: no Strategies, check or Advantages this round; outside actions still happen.` : loc`Choose Strategies.`}`
@@ -678,7 +675,18 @@ const stillAt = (conflict, expect) =>
   !conflict.pendingCrash &&
   conflict.step === expect.step &&
   conflict.round === expect.round &&
-  (conflict.history?.length ?? 0) === expect.turns;
+  (conflict.history?.length ?? 0) === expect.turns &&
+  (!expect.picks || JSON.stringify(strategyPicks(conflict)) === JSON.stringify(expect.picks));
+
+const strategyPicks = conflict => [conflict.predator?.strategy ?? null, conflict.prey?.strategy ?? null];
+
+/** Where a step's dialog found the conflict, for commitTransition. */
+const foundAt = conflict => ({
+  step: conflict.step,
+  round: conflict.round,
+  turns: conflict.history?.length ?? 0,
+  picks: strategyPicks(conflict)
+});
 
 /** One commit pass, against the stored record. */
 async function commitOnce(id, { expect, record }) {

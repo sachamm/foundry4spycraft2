@@ -1867,6 +1867,43 @@ test("two GCs choosing a crash from Manage at once record and roll it once", asy
   await conflicts.manageConflict(id);
 });
 
+test("a Strategy or new round chosen while another GC ends the chase does not bring it back", async () => {
+  answer(
+    { type: "chase", name: "Causeway", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  let release,
+    opened = false;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { strategy: "redline", confirmOther: false };
+  });
+  const held = conflicts.advanceConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(id);
+  const ended = state.getConflicts()[id];
+  assert.equal(ended.winner, "predator");
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], ended, "the held Strategy changes nothing");
+  // A stale end-of-round step is refused the same way.
+  await state.saveConflict(id, { ...ended, winner: null, crashed: null, step: "outside" });
+  const outside = state.getConflicts()[id];
+  await state.saveConflict(id, { ...outside, round: outside.round + 1, step: "strategies" });
+  const moved = state.getConflicts()[id];
+  assert.equal(
+    await conflicts.commitTransition(id, { step: "outside", round: outside.round, turns: 0 }, outside).then(r => r.ran),
+    false
+  );
+  assert.deepEqual(state.getConflicts()[id], moved);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
 test("a chase Strategy can be chosen privately on the player's screen", async () => {
   answer(
     { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },
