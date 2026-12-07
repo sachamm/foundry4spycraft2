@@ -9807,6 +9807,8 @@
    "TeachATask_1bhhmfq": "Teach a task",
    "TeachingCheck_0o3n756": "Teaching check",
    "TeachingErrorPenalizeTheObservers_0o15omq": "Teaching error: penalize the observers",
+   "TeachingPenaltyToMatchByHand_16994di": "Teaching penalty to match by hand: {0} was taught \"{1}\". If this check is that task, it takes {2}.",
+   "TeachingPenaltyToMatchByHand_1ke7az1": "Teaching penalty to match by hand: {0} was taught \"{1}\". If this check is that task, it takes {2} (total {3}, not {4}).",
    "TeachingResult_1q41jhf": "Teaching result",
    "TeachingTakesTenTimesTheOrdinary_11abjsf": "Teaching takes ten times the ordinary check time",
    "TeachingTask_0leu6qf": "Teaching task",

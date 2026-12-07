@@ -5,7 +5,10 @@ import {
   applyDirectedCheck,
   withDirectedBenefit,
   validateDirectedRoll,
-  reviewDirectedBenefit
+  reviewDirectedBenefit,
+  directedBenefitContent,
+  teachingPenaltyNotice,
+  registerTeachingPenaltyNotices
 } from "../module/apps/directed-checks.mjs";
 import { snapshot, undoEntry, restoreUpdate } from "../module/apps/undo.mjs";
 
@@ -334,4 +337,59 @@ test("a teaching error lets the GC pay action dice once for a secret penalty on 
   const failed = fixture();
   Object.assign(failed.source.flags.spycraft2, { successConfirmed: false, errorConfirmed: false });
   await assert.rejects(applyDirectedCheck(failed.source, { observers: [failed.student.uuid], watched: true }));
+});
+
+test("a secret teaching penalty is matched by hand on the GC side and never shown to the player", async () => {
+  const f = fixture();
+  const store = {
+    usagePeriods: { scene: "sceneA", sceneSequence: 4, session: "s1" },
+    gcActionDice: { session: "s1", value: 5 }
+  };
+  game.settings = {
+    get: (_scope, key) => store[key],
+    set: async (_scope, key, value) => (store[key] = structuredClone(value))
+  };
+  Object.assign(f.source.flags.spycraft2, { successConfirmed: false, errorConfirmed: true, naturalDie: 1 });
+  await applyDirectedCheck(f.source, { observers: [f.student.uuid], watched: true, errorDice: 2 });
+  const penalty = f.student.flags.spycraft2.directedBenefits.lesson;
+  // Only a GC's roll dialog offers it, with the task, for a hand match; a player's dialog shows nothing of it.
+  assert.equal(directedBenefitContent(f.student, penalty.skillKey, { id: "player", isGM: false }), "");
+  assert.match(directedBenefitContent(f.student, penalty.skillKey, { id: "gc", isGM: true }), /identical task/);
+  const posted = (fields = {}) => ({
+    flags: {
+      spycraft2: {
+        checkKind: "skill",
+        actorUuid: f.student.uuid,
+        skillKey: penalty.skillKey,
+        checkId: penalty.checkId,
+        focus: penalty.focus,
+        effectiveTotal: 15,
+        ...fields
+      }
+    }
+  });
+  const resolve = uuid => (uuid === f.student.uuid ? f.student : null);
+  // Same skill, check and focus: a note for the GC to judge, with the taught task and the total it would give.
+  const note = teachingPenaltyNotice(posted(), resolve);
+  assert.ok(note.includes(penalty.task));
+  assert.match(note, /total 13, not 15/);
+  // Any other check, or one where the GC already chose the penalty, gets no note.
+  assert.equal(teachingPenaltyNotice(posted({ checkId: "elsewhere" }), resolve), null);
+  assert.equal(teachingPenaltyNotice(posted({ focus: "Other" }), resolve), null);
+  assert.equal(teachingPenaltyNotice(posted({ directedBenefit: { ...penalty } }), resolve), null);
+  // The lead GC's client whispers the note to GCs only.
+  let handler = null;
+  globalThis.Hooks = { on: (name, fn) => name === "createChatMessage" && (handler = fn) };
+  globalThis.fromUuidSync = resolve;
+  registerTeachingPenaltyNotices();
+  const before = f.messages.length;
+  game.users.activeGM = game.user;
+  await handler(posted());
+  const whisper = f.messages.at(-1);
+  assert.equal(f.messages.length, before + 1);
+  assert.deepEqual(whisper.whisper, ["gc"]);
+  assert.ok(whisper.content.includes(penalty.task));
+  game.users.activeGM = { id: "other-gc" };
+  await handler(posted());
+  assert.equal(f.messages.length, before + 1, "another GC's client posts nothing");
 });

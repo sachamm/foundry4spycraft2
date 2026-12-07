@@ -17,6 +17,7 @@ import { withUndo } from "./undo.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
+import { isLeadGM } from "../writers.mjs";
 
 const gm = () => {
   if (!game.user?.isGM) throw Error(loc`The GC runs directed teaching checks.`);
@@ -313,10 +314,13 @@ export async function applyDirectedCheck(source, input = {}) {
   });
 }
 
-export function directedBenefitContent(actor, key) {
+export function directedBenefitContent(actor, key, user = game.user) {
   const rows = Object.values(benefits(actor)).filter(
-    // A paid penalty is applied by itself, and is not the player's to choose.
-    r => r.skillKey === key && r.kind !== "penalty" && directedBenefitActive(r, directedContext(actor.system))
+    // A paid penalty is secret: only a GC rolling the check secretly can match its task and choose it.
+    r =>
+      r.skillKey === key &&
+      (r.kind !== "penalty" || user?.isGM === true) &&
+      directedBenefitActive(r, directedContext(actor.system))
   );
   if (!rows.length) return "";
   const fields = [
@@ -427,6 +431,53 @@ function originalReplacement(actor, proof, rerollOf) {
     source = resolveMessage(c.rerollOf);
   }
   throw Error(loc`The replacement check does not own this spent teaching benefit.`);
+}
+
+/**
+ * The GC's note for a paid teaching penalty (p.92) that might fit a posted check: an observer's check with the same
+ * skill, check and focus while the penalty lasts. Whether it is the identical task is the GC's call, so the note gives
+ * the taught task and the total with the penalty, and nothing is applied. null when no penalty could fit.
+ */
+export function teachingPenaltyNotice(message, resolve = uuid => fromUuidSync(uuid)) {
+  const check = message?.flags?.spycraft2;
+  if (check?.checkKind !== "skill" || check.directedTeaching || check.directedBenefit?.kind === "penalty") return null;
+  const actor = check.actorUuid ? resolve(check.actorUuid) : null;
+  if (!actor) return null;
+  const rows = Object.values(benefits(actor)).filter(r => {
+    if (r?.kind !== "penalty" || r.skillKey !== check.skillKey || r.checkId !== check.checkId) return false;
+    if ((r.focus ?? "") !== (check.focus ?? "")) return false;
+    try {
+      return directedBenefitActive(r, directedContext(actor.system));
+    } catch {
+      return false;
+    }
+  });
+  if (!rows.length) return null;
+  const total = Number(check.effectiveTotal);
+  return rows
+    .map(
+      r =>
+        `<p>${esc(
+          Number.isFinite(total)
+            ? loc`Teaching penalty to match by hand: ${characterName(actor)} was taught "${r.task}". If this check is that task, it takes ${r.value} (total ${total + r.value}, not ${total}).`
+            : loc`Teaching penalty to match by hand: ${characterName(actor)} was taught "${r.task}". If this check is that task, it takes ${r.value}.`
+        )}</p>`
+    )
+    .join("");
+}
+
+/** Whisper the GCs a note when a check might take a paid teaching penalty. Only the lead GC's client posts it. */
+export function registerTeachingPenaltyNotices() {
+  Hooks.on("createChatMessage", async message => {
+    if (!isLeadGM()) return;
+    const content = teachingPenaltyNotice(message);
+    if (!content) return;
+    await ChatMessage.create({
+      speaker: { alias: loc`Directed check` },
+      whisper: [...game.users].filter(user => user.isGM).map(user => user.id),
+      content
+    });
+  });
 }
 
 export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey, checkId, checkMethod }) {
