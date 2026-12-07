@@ -1755,6 +1755,25 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
   assert.equal(crashRolls(), rollsBefore + 1, "and does not re-arm the crash");
   answer({ action: "remove", lead: 0 });
   await conflicts.manageConflict("bail-stale");
+  // A critical ends the chase at the opposed check itself: the Bail Out! crash is still owed and rolled once.
+  {
+    let c = rules.startConflict("chase", {
+      lead: 1,
+      predator: { name: "Hunters", ratings: fast, feats: [] },
+      prey: { name: "Runner", ratings: fast, feats: ["Bail Out!"] }
+    });
+    c = rules.chooseStrategy(c, "predator", "redline", { confirmOther: true });
+    c = rules.chooseStrategy(c, "prey", "long-gone", { confirmOther: true });
+    await state.saveConflict("bail-critical", { ...c, name: "Rooftops" });
+    const rolled = crashRolls();
+    answer({ predator: 12, predatorCritical: "success", prey: 10, preyCritical: "", tieWinner: "" });
+    await conflicts.advanceConflict("bail-critical");
+    const ended = state.getConflicts()["bail-critical"];
+    assert.deepEqual([ended.winner, ended.crashed, ended.pendingCrash], ["predator", "prey", undefined]);
+    assert.equal(crashRolls(), rolled + 1);
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict("bail-critical");
+  }
   // Caught in the Bail Out! round: the Predator's win stands and the Prey still crashes, once.
   await state.saveConflict("bail-caught", atAdvantages(1, true));
   const before = crashRolls();

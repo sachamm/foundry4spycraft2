@@ -418,7 +418,7 @@ export async function advanceConflict(id) {
         loc`Compare the results`
       );
       if (!input) return null;
-      const next = resolveCheck(conflict, {
+      let next = resolveCheck(conflict, {
         predator: { result: Number(input.predator), critical: input.predatorCritical || null },
         prey: { result: Number(input.prey), critical: input.preyCritical || null },
         tieWinner: input.tieWinner || null
@@ -427,11 +427,19 @@ export async function advanceConflict(id) {
       const checkWinner = next.pending?.winner ?? next.winner,
         smashBefore = smashState(next.chase?.smash);
       if (smashBefore) next.chase.smash = smashAfterWin(smashBefore, checkWinner);
-      await saveConflict(id, next);
+      // Criticals can end the chase at the check; a Bail Out! crash is still owed then.
+      next = withOwedCrash(next);
+      const committed = await commitTransition(
+        id,
+        { step: "check", round: conflict.round, turns: conflict.history?.length ?? 0 },
+        next
+      );
+      if (!committed.ran) return decline(loc`Another GC already compared these results. Nothing was changed.`);
       if (smashBefore)
         await say(
           `<b>${esc(conflict.name)}</b>: ${esc(sideName(next, smashBefore.side))} ${next.chase.smash ? loc`now holds ${next.chase.smash.points} Smash point${next.chase.smash.points === 1 ? "" : "s"}` : loc`loses the last Smash point and must climb above the opponent again to regain Smash`}.`
         );
+      if (next.pendingCrash) next = (await runPendingCrash(id)).conflict ?? next;
       if (next.winner) return announceEnd(id, next);
       await say(
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(sideName(next, next.pending.winner))} wins the check by ${next.pending.margin} and takes ${next.pending.advantages} ${countNoun(next.pending.advantages, loc`Advantage`, loc`Advantages`)}.${next.pending.criticalShift ? loc` Criticals move the Lead ${next.pending.criticalShift}.` : ""} Lead ${next.lead}.`}`
@@ -484,18 +492,7 @@ export async function advanceConflict(id) {
       }
       // Bail Out! still owes its crash when the chase ends this round: record it with the result, so a failure below
       // can be resumed.
-      const bailOut = bailOutEndCrash(next);
-      if (bailOut)
-        next = {
-          ...next,
-          pendingCrash: {
-            side: bailOut,
-            note:
-              next.winner === bailOut
-                ? loc`${sideName(next, bailOut)} wins, but Bail Out! still ends the round in a crash.`
-                : loc`${sideName(next, bailOut)} loses, and Bail Out! still ends the round in a crash.`
-          }
-        };
+      next = withOwedCrash(next);
       // Saved only if no other GC has applied this round's Advantages since this dialog opened.
       const committed = await commitTransition(
         id,
@@ -566,6 +563,22 @@ async function rollEffect(conflict, effect) {
         : loc`${conflict.name}: Impact Advantage, lethal damage`
     )
   });
+}
+
+/** Bail Out!'s crash, when the chase has just ended in its round: recorded with the result so it can be resumed. */
+function withOwedCrash(next) {
+  const bailOut = bailOutEndCrash(next);
+  if (!bailOut) return next;
+  return {
+    ...next,
+    pendingCrash: {
+      side: bailOut,
+      note:
+        next.winner === bailOut
+          ? loc`${sideName(next, bailOut)} wins, but Bail Out! still ends the round in a crash.`
+          : loc`${sideName(next, bailOut)} loses, and Bail Out! still ends the round in a crash.`
+    }
+  };
 }
 
 /**

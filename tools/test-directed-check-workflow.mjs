@@ -390,10 +390,11 @@ test("a secret teaching penalty is matched by hand on the GC side and never show
   assert.throws(() => roll("publicroll"), /roll this check blind/);
   assert.throws(() => roll("blindroll", { id: "player", isGM: false }), /GC/);
   assert.doesNotThrow(() => roll("blindroll"));
-  // Same skill, check and focus: a note for the GC to judge, with the taught task and the total it would give.
+  // Same skill, check and focus: a note for the GC to judge, with the taught task and the penalty.
   const note = teachingPenaltyNotice(posted(), resolve);
   assert.ok(note.includes(penalty.task));
-  assert.match(note, /total 13, not 15/);
+  assert.match(note, /takes -2 on its skill bonus; any result cap still applies/);
+  assert.doesNotMatch(note, /total/, "no adjusted total that could ignore a cap");
   // Any other check, or one where the GC already chose the penalty, gets no note.
   assert.equal(teachingPenaltyNotice(posted({ checkId: "elsewhere" }), resolve), null);
   assert.equal(teachingPenaltyNotice(posted({ focus: "Other" }), resolve), null);

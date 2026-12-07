@@ -436,7 +436,7 @@ function originalReplacement(actor, proof, rerollOf) {
 /**
  * The GC's note for a paid teaching penalty (p.92) that might fit a posted check: an observer's check with the same
  * skill, check and focus while the penalty lasts. Whether it is the identical task is the GC's call, so the note gives
- * the taught task and the total with the penalty, and nothing is applied. null when no penalty could fit.
+ * the taught task and the penalty, and nothing is applied. null when no penalty could fit.
  */
 export function teachingPenaltyNotice(message, resolve = uuid => fromUuidSync(uuid)) {
   const check = message?.flags?.spycraft2;
@@ -453,14 +453,12 @@ export function teachingPenaltyNotice(message, resolve = uuid => fromUuidSync(uu
     }
   });
   if (!rows.length) return null;
-  const total = Number(check.effectiveTotal);
+  // No adjusted total is given: the penalty enters the skill bonus before caps and ceilings, so the GC settles it.
   return rows
     .map(
       r =>
         `<p>${esc(
-          Number.isFinite(total)
-            ? loc`Teaching penalty to match by hand: ${characterName(actor)} was taught "${r.task}". If this check is that task, it takes ${r.value} (total ${total + r.value}, not ${total}).`
-            : loc`Teaching penalty to match by hand: ${characterName(actor)} was taught "${r.task}". If this check is that task, it takes ${r.value}.`
+          loc`Teaching penalty to match by hand: ${characterName(actor)} was taught "${r.task}". If this check is that task, it takes ${r.value} on its skill bonus; any result cap still applies after it.`
         )}</p>`
     )
     .join("");
