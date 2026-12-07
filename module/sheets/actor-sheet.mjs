@@ -1,3 +1,4 @@
+import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
@@ -3831,13 +3832,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     // Disclosures keep their state across redraws, per view: Items and notes opens in Edit, and stays as the GC left it.
     this._open ??= {};
     const mode = context.editMode ? "edit" : "play";
-    for (const details of this.element.querySelectorAll("details[data-key]")) {
-      const key = `${mode}:${details.dataset.key}`;
-      if (Object.hasOwn(this._open, key)) details.open = this._open[key];
-      details.addEventListener("toggle", () => {
-        this._open[key] = details.open;
-      });
-    }
+    rememberDisclosures(this.element, this._open, { prefix: `${mode}:` });
     // The pinned figures are redrawn whole; only the ones that changed are said.
     announceChanges(this, this.element, this.element.querySelector(".npc-pinned"));
     enableHotbarDrag(this.element, this.actor);
