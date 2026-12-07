@@ -277,7 +277,7 @@ export function advantageOptions(conflict) {
  * Step 3: the winner spends his Advantage picks. `picks` is a list of advantage ids (repeats allowed).
  * `leadShift` overrides the computed Lead change when an Advantage's repeat rule needs the GC's count.
  */
-export function chooseAdvantages(conflict, picks, { leadShift = null } = {}) {
+export function chooseAdvantages(conflict, picks, { leadShift = null, room = null, movers = {} } = {}) {
   if (conflict.step !== "advantages" || !conflict.pending) throw new Error(loc`Resolve the opposed check first.`);
   const options = advantageOptions(conflict),
     { winner, advantages: allowed } = conflict.pending;
@@ -314,6 +314,12 @@ export function chooseAdvantages(conflict, picks, { leadShift = null } = {}) {
     next.swapped = (next.swapped ?? 0) + 1;
   }
   const halted = chosen.some(advantage => advantage.endsConflictNoWinner);
+  if (counts.room) {
+    const target = roomAfterAdvantage(conflictRoom(conflict), counts.room, room);
+    if (next.chase) next.chase = { ...next.chase, room: target };
+    else next.room = target;
+  }
+  if (counts.pause) next.paused = (next.paused ?? 0) + counts.pause;
   next.history.push({
     round: next.round,
     lead: next.lead,
@@ -327,12 +333,16 @@ export function chooseAdvantages(conflict, picks, { leadShift = null } = {}) {
   });
   next.pending = null;
   next.step = "outside";
-  next.history.at(-1).notes = chosen
+  const effects = advantageEffects(conflict, counts, { winner, movers, room: conflictRoom(next) });
+  next.history.at(-1).effects = effects;
+  next.history.at(-1).notes = [...new Set(chosen)]
     .filter(advantage => !advantage.leadShift && !advantage.victory)
-    .map(
-      advantage =>
-        `${advantage.name}${counts[advantage.id] > 1 ? ` × ${counts[advantage.id]}` : ""}: ${advantage.summary}${counts[advantage.id] > 1 && advantage.repeat ? ` ${advantage.repeat}` : ""}`
-    );
+    .map(advantage => {
+      const times = counts[advantage.id] > 1 ? ` × ${counts[advantage.id]}` : "",
+        effect = effects.find(entry => entry.id === advantage.id);
+      if (effect) return `${advantage.name}${times}: ${effect.text}`;
+      return `${advantage.name}${times}: ${advantage.summary}${times && advantage.repeat ? ` ${advantage.repeat}` : ""}`;
+    });
   if (victory) {
     next.winner = winner;
     next.step = "ended";
@@ -357,7 +367,10 @@ function finish(conflict) {
   return conflict;
 }
 
-/** Step 4 done: begin the next Conflict round with fresh Strategies. */
+/**
+ * Step 4 done: begin the next Conflict round with fresh Strategies. While a Pause Advantage holds, the new round
+ * skips Steps 1–3 (the Lead stays put) and goes straight to actions outside the Conflict.
+ */
 export function nextRound(conflict) {
   if (conflict.winner) throw new Error(loc`This conflict is over.`);
   if (conflict.step !== "outside") throw new Error(loc`Finish the current Conflict round first.`);
@@ -365,7 +378,189 @@ export function nextRound(conflict) {
   next.round += 1;
   next.step = "strategies";
   for (const side of SIDES) Object.assign(next[side], { strategy: null, result: null, critical: null });
+  if (next.paused > 0) {
+    next.paused -= 1;
+    next.step = "outside";
+    next.history.push({ round: next.round, lead: next.lead, paused: true });
+  }
   return next;
+}
+
+/* ---------------------------------------------------------------------- */
+/*  Advantage effects (p.366)                                              */
+/* ---------------------------------------------------------------------- */
+
+/** Maneuvering Room grades from most to least open (Table 6.1). */
+export const ROOM_GRADES = Object.freeze(["open", "close", "crowded", "tight"]);
+/** The chase's current Maneuvering Room, wherever it is recorded. */
+export const conflictRoom = conflict => conflict.chase?.room ?? conflict.room ?? null;
+
+/**
+ * The Room Advantage: one or two picks shift the Maneuvering Room 1 grade in the winner's chosen direction; 3 picks
+ * in one round let the winner name any grade. Without a recorded grade the winner names it.
+ */
+export function roomAfterAdvantage(current, picks, target) {
+  if (!ROOM_GRADES.includes(target)) throw new Error(loc`Choose the Maneuvering Room the Room Advantage moves to.`);
+  if (picks >= 3 || !ROOM_GRADES.includes(current)) return target;
+  if (Math.abs(ROOM_GRADES.indexOf(target) - ROOM_GRADES.indexOf(current)) !== 1)
+    throw new Error(loc`Fewer than 3 Room picks move the Maneuvering Room 1 grade; 3 picks name any grade.`);
+  return target;
+}
+
+/** The Crisis DC by Maneuvering Room grade (Table 6.1). */
+const CRISIS_DC = { open: 15, close: 20, crowded: 30, tight: 40 };
+
+/**
+ * The Crisis Advantage's Maneuver DCs. Every participant rolls against the room's DC; a side whose room feat applies
+ * treats Tight as Close and Close as Open (and has +2); each extra pick lowers the winner's own DC by 5, to a minimum
+ * of 10.
+ */
+export function crisisDCs(conflict, picks, { winner, movers = {}, room = conflictRoom(conflict) } = {}) {
+  return Object.fromEntries(
+    SIDES.map(side => {
+      const feat = roomFeatFor(conflict[side]?.feats ?? [], movers[side]),
+        grade = feat ? easedRoom(room) : room;
+      let dc = CRISIS_DC[grade] ?? null;
+      if (dc !== null && side === winner) dc = Math.max(10, dc - 5 * (picks - 1));
+      return [side, { dc, feat, bonus: feat ? 2 : 0 }];
+    })
+  );
+}
+
+const roleName = (conflict, side) => conflict[side]?.name || (side === "predator" ? loc`Predator` : loc`Prey`);
+const ROOM_NAMES = () => ({ open: loc`Open`, close: loc`Close`, crowded: loc`Crowded`, tight: loc`Tight` });
+
+/**
+ * What the chosen Advantages do this round, worked out where the tracker knows the numbers. Each entry has the
+ * Advantage `id` and a `text` line for the chat card; where dice are rolled, a `roll` with its formula.
+ */
+export function advantageEffects(conflict, counts, { winner, movers = {}, room = conflictRoom(conflict) } = {}) {
+  const loser = other(winner),
+    won = roleName(conflict, winner),
+    lost = roleName(conflict, loser),
+    effects = [];
+  const n = id => counts[id] ?? 0;
+  if (n("attack")) {
+    const more = n("attack") - 1;
+    effects.push({
+      id: "attack",
+      bonus: 4 + 2 * more,
+      threat: more,
+      text: more
+        ? loc`${won} has +${4 + 2 * more} and +${more} threat range on attacks against anyone else in the chase for 1 full round.`
+        : loc`${won} has +4 on attacks against anyone else in the chase for 1 full round.`
+    });
+  }
+  if (n("defense")) {
+    const more = n("defense") - 1;
+    effects.push({
+      id: "defense",
+      bonus: 4 + 2 * more,
+      error: more,
+      text: more
+        ? loc`${won} has +${4 + 2 * more} Defense and attacks against them have +${more} error range, from anyone else in the chase for 1 full round.`
+        : loc`${won} has +4 Defense against attacks from anyone else in the chase for 1 full round.`
+    });
+  }
+  if (n("crisis")) {
+    const dcs = crisisDCs(conflict, n("crisis"), { winner, movers, room });
+    const line = side =>
+      dcs[side].dc === null
+        ? loc`${roleName(conflict, side)} against the room's Crisis DC`
+        : loc`${roleName(conflict, side)} DC ${dcs[side].dc}${dcs[side].feat ? loc` (+2, ${dcs[side].feat})` : ""}`;
+    effects.push({
+      id: "crisis",
+      dcs,
+      text: loc`Every participant makes a Maneuver check: ${line(winner)}; ${line(loser)}. A failure crashes; a side that declines the check gives its opponent 3 Lead.`
+    });
+  }
+  if (n("impact")) {
+    const more = n("impact") - 1,
+      foot = movers.predator?.kind === "foot" && movers.prey?.kind === "foot";
+    effects.push({
+      id: "impact",
+      foot,
+      roll: foot ? { formula: `${n("impact")}d4`, type: "lethal" } : null,
+      text: foot
+        ? loc`${won} and ${lost} collide: ${n("impact")}d4 lethal damage to ${lost}, 1d4 to ${won}.`
+        : more
+          ? loc`${won} strikes ${lost}: both take damage equal to ${lost}'s check result (${conflict[loser]?.result ?? "?"}), and ${won} takes ${4 * more} less.`
+          : loc`${won} strikes ${lost}: both take damage equal to ${lost}'s check result (${conflict[loser]?.result ?? "?"}).`
+    });
+  }
+  if (n("stress"))
+    effects.push({
+      id: "stress",
+      roll: { formula: `${n("stress")}d4`, type: "stress" },
+      text: loc`${lost} takes ${n("stress")}d4 stress damage, which lasts until the chase is over.`
+    });
+  if (n("pause"))
+    effects.push({
+      id: "pause",
+      text: loc`The Conflict pauses for ${n("pause")} ${countNoun(n("pause"), loc`round`, loc`rounds`)}: the Lead stays put and Steps 1–3 are skipped; outside actions still happen.`
+    });
+  if (n("room"))
+    effects.push({
+      id: "room",
+      text: loc`The Maneuvering Room is now ${ROOM_NAMES()[room] ?? loc`the winner's choice`}.`
+    });
+  return effects;
+}
+
+/* ---------------------------------------------------------------------- */
+/*  Crashes and chained chases (pp.365–367)                                */
+/* ---------------------------------------------------------------------- */
+
+/** A crashed participant is out of the chase; with one participant a side, the opponent wins. */
+export function crashOut(conflict, side) {
+  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  return { ...structuredClone(conflict), winner: other(side), step: "ended", crashed: side };
+}
+
+/** Bail Out!: a Prey that took Long Gone through the feat crashes at the end of the round. */
+export const bailOutCrash = conflict =>
+  conflict.type === "chase" &&
+  conflict.step === "outside" &&
+  !conflict.winner &&
+  conflict.prey?.strategy === "long-gone" &&
+  has(conflict, "prey", "Bail Out!");
+
+const STEPS = ["strategies", "check", "advantages", "outside"];
+const progress = conflict => conflict.round * STEPS.length + Math.max(0, STEPS.indexOf(conflict.step));
+
+/**
+ * Chained chases track a separate Lead per Predator/Prey pair and resolve each step pair by pair, front to back.
+ * Returns the id of the pair ahead that must take this step first, or null.
+ */
+export function chainBlocker(conflicts, id) {
+  const self = conflicts[id];
+  if (!self?.chain || self.winner) return null;
+  const ahead = Object.entries(conflicts)
+    .filter(
+      ([key, entry]) =>
+        key !== id && !entry.winner && entry.chain?.group === self.chain.group && entry.chain.order < self.chain.order
+    )
+    .sort(([, a], [, b]) => a.chain.order - b.chain.order);
+  return ahead.find(([, entry]) => progress(entry) <= progress(self))?.[0] ?? null;
+}
+
+/** Join a new pair to the back of the chain that `frontId` belongs to, starting one behind it if needed. */
+export function chainBehind(conflicts, frontId, conflict) {
+  const front = conflicts[frontId];
+  if (!front) throw new Error(loc`That chase no longer exists.`);
+  if (front.type !== "chase" || conflict.type !== "chase") throw new Error(loc`Only chases can be chained.`);
+  const group = front.chain?.group ?? frontId,
+    last = Math.max(
+      front.chain?.order ?? 0,
+      ...Object.values(conflicts)
+        .filter(entry => entry.chain?.group === group)
+        .map(entry => entry.chain.order)
+    );
+  return {
+    front: front.chain ? null : { ...structuredClone(front), chain: { group, order: 0 } },
+    conflict: { ...structuredClone(conflict), chain: { group, order: last + 1 } }
+  };
 }
 
 /** Photo Finish: the side lowers its own Acceleration and Turning by 2, and each other participant's by 2. */

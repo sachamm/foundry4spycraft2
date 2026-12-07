@@ -1609,6 +1609,83 @@ test("a Dramatic Conflict runs start to finish through the tracker", async () =>
   assert.equal(conflicts.conflictRows().length, 0);
 });
 
+test("chained chases go front to back, and a crash ends a pair", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Rear", predator: "Police", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  assert.deepEqual(state.getConflicts()[front].chain, { group: front, order: 0 });
+  assert.deepEqual(state.getConflicts()[rear].chain, { group: front, order: 1 });
+  assert.equal(state.getConflicts()[rear].room, "close", "a chase without vehicles still keeps its room");
+  assert.equal(await conflicts.advanceConflict(rear), null, "the rear pair waits for the front pair");
+  assert.equal(state.getConflicts()[rear].step, "strategies");
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(front);
+  const ended = state.getConflicts()[front];
+  assert.deepEqual([ended.winner, ended.crashed, ended.step], ["predator", "prey", "ended"]);
+  assert.ok(messages.some(message => /Roll Courier's crash: 1d4 lethal on foot/.test(message.content)));
+  assert.match(lastMessage(), /Agents \(predator\) wins/);
+  answer({ strategy: "redline", confirmOther: false });
+  await conflicts.advanceConflict(rear);
+  assert.equal(state.getConflicts()[rear].predator.strategy, "redline", "a finished pair no longer holds the chain");
+  for (const id of [front, rear]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
+test("a chase Strategy can be chosen privately on the player's screen", async () => {
+  answer(
+    { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  await state.saveConflict(id, {
+    ...state.getConflicts()[id],
+    predator: { ...state.getConflicts()[id].predator, actorUuid: "Actor.runner" }
+  });
+  const runner = { uuid: "Actor.runner", type: "agent", testUserPermission: user => user.id === "p1" };
+  const asked = [];
+  const player = {
+    id: "p1",
+    name: "Pat",
+    active: true,
+    isGM: false,
+    query: async (name, data) => {
+      asked.push([name, data.choices.map(choice => choice.id)]);
+      return { strategy: "redline", confirmOther: false };
+    }
+  };
+  const previous = { fromUuidSync: globalThis.fromUuidSync, users: game.users };
+  globalThis.fromUuidSync = uuid => (uuid === runner.uuid ? runner : null);
+  game.users = { ...previous.users, find: test => [player].find(test) };
+  try {
+    confirmAnswers.push(true);
+    await conflicts.advanceConflict(id);
+    assert.equal(asked[0][0], "spycraft2.conflictStrategy");
+    assert.ok(asked[0][1].includes("redline"));
+    assert.equal(state.getConflicts()[id].predator.strategy, "redline");
+    // A side with no player is chosen on the GC's screen, and only a GC's request is answered.
+    assert.equal(conflicts.strategyPlayer(state.getConflicts()[id], "prey"), null);
+    const { answerStrategyQuery } = await import("../module/apps/conflict-choice.mjs");
+    assert.equal(
+      await answerStrategyQuery({ title: "x", choices: [{ id: "redline" }] }, { user: { isGM: false } }),
+      null
+    );
+  } finally {
+    globalThis.fromUuidSync = previous.fromUuidSync;
+    game.users = previous.users;
+  }
+  answer({ action: "remove", lead: 5 });
+  await conflicts.manageConflict(id);
+});
+
 test("reference tools: security device, hazards, events, possessions", async () => {
   dice(11);
   answer({ id: "acid-jet", pr: 5, action: "trap", target: 10, save: 20 });

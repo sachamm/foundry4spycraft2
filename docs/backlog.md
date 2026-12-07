@@ -29,7 +29,6 @@ The completed audit results and native measurements are in [the archive](archive
 
 | ID | Item | Notes |
 | --- | --- | --- |
-| B-046 | Dramatic Conflicts | Remaining: private Strategy choice on a player's client, the other Advantage effects, chained pairs and crashes. Setup now supports Back with retained entries; changing a rating source resets its suggested ratings. Strategy choices have short option names, live details and specific requirement/consequence confirmation; ratings and opposed checks are grouped by side. |
 | B-156 | Internal vocabulary: recorded and receipt | The word actual is gone from every user-facing string (742 strings reworded on 2026-11-28) and is now banned by the lint. Recorded (454) and receipt (132) stay as ratchets: each often tells the player which roll or card is meant, so they need reading one surface at a time, not a blind pass. |
 | B-158 | Long strings | 395 strings over 160 characters and 49 over 300 remain; both counts are ratchets in tools/test-style-lints.mjs. Shorten them when their dialog is next reworked (see B-202). |
 | B-044 | GC dialog titles and select labels | The checks that can be automated are now lints (B-215): banned terms and developer words fail the build, and long strings cannot grow in number. Shortening the existing select options and settling one title pattern is a wording pass over about 30 GC dialogs that should be read on screen; do it with B-248's live pass. |

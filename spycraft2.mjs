@@ -43,6 +43,7 @@ import {
   getUsagePeriodReview,
   reviewUsagePeriod
 } from "./module/services/periods.mjs";
+import { registerStrategyQuery } from "./module/apps/conflict-choice.mjs";
 import { nativeResourceLocks, periodResourceActors, registerLockRecovery } from "./module/services/transactions.mjs";
 import {
   manageGCDice,
@@ -247,6 +248,7 @@ Hooks.once("init", () => {
   registerMigrationSettings();
   registerGmLocks();
   registerLockRecovery();
+  registerStrategyQuery();
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();

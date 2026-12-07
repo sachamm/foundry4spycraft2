@@ -21,7 +21,13 @@ import {
   guessStrategy,
   instinctPenalty,
   roomFeatFor,
-  easedRoom
+  easedRoom,
+  crashOut,
+  bailOutCrash,
+  chainBlocker,
+  chainBehind,
+  conflictRoom,
+  ROOM_GRADES
 } from "../../rules/gc/conflict.mjs";
 import { requireGC, getConflicts, saveConflict, getOrganizations } from "./state.mjs";
 import { conflictRatings } from "../../rules/gc/organization.mjs";
@@ -37,11 +43,18 @@ import {
   spendSmash,
   startingLead
 } from "../../rules/chase.mjs";
-import { spendFuel } from "../vehicle-play.mjs";
+import { crashVehicle, spendFuel } from "../vehicle-play.mjs";
+import { systemDialog } from "../dialog-theme.mjs";
 import { recentResultsHint } from "../opposed-checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, raw, cancelButton, formValues } from "../dialog-kit.mjs";
-import { strategyChoiceContent, installStrategyChoice, validateStrategyChoice } from "../conflict-choice.mjs";
+import {
+  strategyChoiceContent,
+  installStrategyChoice,
+  validateStrategyChoice,
+  STRATEGY_QUERY,
+  STRATEGY_TIMEOUT_MS
+} from "../conflict-choice.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 
 const ask = (title, content, ok, options = {}) => formDialog({ title, ok, fields: [raw(content)], ...options });
@@ -138,6 +151,12 @@ function organizationPickers() {
       <label>${loc`Prey organization`} <select name="preyOrganization">${pick()}</select></label></fieldset>`;
 }
 
+/** Running chases a new pair can be chained behind (p.365). */
+const chainRows = () =>
+  Object.entries(getConflicts())
+    .filter(([, conflict]) => conflict.type === "chase" && !conflict.winner)
+    .map(([id, conflict]) => [id, conflict.name]);
+
 export function conflictRows() {
   return Object.entries(getConflicts()).map(([id, conflict]) => ({
     id,
@@ -187,6 +206,7 @@ async function conflictSetup(firstDraft = {}, secondDraft = {}, previousKey = nu
       <label>${loc`Predator vehicle or character`} <select name="predatorActor">${options(chaseActorOptions(), "")}</select></label>
       <label>${loc`Prey vehicle or character`} <select name="preyActor">${options(chaseActorOptions(), "")}</select></label>
       <label>${loc`Maneuvering Room`} <select name="room">${options(roomRows(), "close")}</select></label>
+      ${chainRows().length ? `<label>${loc`Chained behind`} <select name="chainBehind">${options([["", loc`Not chained`], ...chainRows()], "")}</select></label>` : ""}
     </fieldset>`,
     loc`Next`,
     { dialog: setupPage(firstDraft) }
@@ -272,7 +292,7 @@ export async function startConflictDialog() {
   const ratings = side =>
     Object.fromEntries((rules.powerRatings ?? []).map((rating, i) => [rating, Number(second[`${side}${i}`]) || 0]));
   try {
-    const conflict = startConflict(first.type, {
+    let conflict = startConflict(first.type, {
       lead: Number(second.lead),
       name: first.name,
       predator: {
@@ -284,8 +304,18 @@ export async function startConflictDialog() {
       prey: { name: first.prey, actorUuid: chase?.prey || null, ratings: ratings("q"), feats: tickedFeats(second, "q") }
     });
     if (chase) conflict.chase = chase;
+    else if (first.type === "chase") conflict.room = first.room || "close";
     const id = foundry.utils.randomID();
+    if (first.type === "chase" && first.chainBehind) {
+      const joined = chainBehind(getConflicts(), first.chainBehind, conflict);
+      if (joined.front) await saveConflict(first.chainBehind, joined.front);
+      conflict = joined.conflict;
+    }
     await saveConflict(id, conflict);
+    if (conflict.chain)
+      await say(
+        `<b>${esc(conflict.name)}</b>: ${esc(loc`chained behind ${getConflicts()[first.chainBehind]?.name ?? ""}; each step is resolved front to back.`)}`
+      );
     if (chase) await say(`<b>${esc(conflict.name)}</b>: ${chaseLine(conflict, chaseState(conflict))}.`);
     await say(
       `<b>${esc(conflict.name)}</b> ${loc`begins — ${esc(rules.name)}. Lead ${conflict.lead}. ${esc(sideName(conflict, "predator"))} (Predator) wins at 0; ${esc(sideName(conflict, "prey"))} (Prey) wins at 10.`}`
@@ -302,6 +332,11 @@ export async function advanceConflict(id) {
   const conflict = getConflicts()[id];
   if (!conflict) return refuse(loc`That conflict no longer exists.`);
   const rules = CONFLICT_TYPES[conflict.type];
+  const blocker = chainBlocker(getConflicts(), id);
+  if (blocker)
+    return decline(
+      loc`${conflict.name} is chained behind ${getConflicts()[blocker].name}: take this step there first (front to back, p.365).`
+    );
   try {
     if (conflict.step === "strategies") {
       const side = conflict.predator.strategy ? "prey" : "predator";
@@ -317,18 +352,21 @@ export async function advanceConflict(id) {
         duration:
           entry.roundDuration && !["—", "**"].includes(entry.roundDuration) ? entry.roundDuration : rules.roundTime
       }));
-      const input = await ask(
-        loc`${conflict.name}: ${sideName(conflict, side)} chooses a Strategy (Lead ${conflict.lead})`,
-        `
+      const title = loc`${conflict.name}: ${sideName(conflict, side)} chooses a Strategy (Lead ${conflict.lead})`;
+      const input =
+        (await askPlayerForStrategy(conflict, side, title, list)) ??
+        (await ask(
+          title,
+          `
         <p>${loc`Strategies are secret until both are chosen and cannot be changed afterwards. Ask now about abilities used before the reveal.`}</p>
         ${strategyChoiceContent(list)}`,
-        // Strategies cannot be changed once chosen, so the button says so.
-        loc`Lock in this Strategy`,
-        {
-          validate: values => validateStrategyChoice(list, values),
-          dialog: { render: (event, app) => installStrategyChoice(app?.element ?? event?.target, list) }
-        }
-      );
+          // Strategies cannot be changed once chosen, so the button says so.
+          loc`Lock in this Strategy`,
+          {
+            validate: values => validateStrategyChoice(list, values),
+            dialog: { render: (event, app) => installStrategyChoice(app?.element ?? event?.target, list) }
+          }
+        ));
       if (!input) return null;
       const next = chooseStrategy(conflict, side, input.strategy, { confirmOther: !!input.confirmOther });
       await saveConflict(id, next);
@@ -414,7 +452,8 @@ export async function advanceConflict(id) {
         `
         <p>${loc`Enter how many times each Advantage is chosen (total 1 to ${allowed}).`}</p>${inputs}
         <label>${loc`Override the Lead change (leave blank to use the printed rule)`} <input type="number" name="leadShift" min="0" /></label>
-        ${canSpend ? `<label><input type="checkbox" name="spendSmash" /> ${loc`Spend 1 of ${smashNow.points} Smash points to ${spendLabel} (p.365)`}</label>` : ""}`,
+        ${canSpend ? `<label><input type="checkbox" name="spendSmash" /> ${loc`Spend 1 of ${smashNow.points} Smash points to ${spendLabel} (p.365)`}</label>` : ""}
+        ${list.some(advantage => advantage.id === "room") ? `<label>${loc`Room moves to (1 grade, or any grade with 3 picks)`} <select name="roomTarget">${options(roomRows(), conflictRoom(conflict) ?? "close")}</select></label>` : ""}`,
         loc`Apply these Advantages`
       );
       if (!input) return null;
@@ -425,7 +464,9 @@ export async function advanceConflict(id) {
         leadShift:
           input.leadShift === "" || input.leadShift === null || input.leadShift === undefined
             ? null
-            : Number(input.leadShift)
+            : Number(input.leadShift),
+        room: ROOM_GRADES.includes(input.roomTarget) ? input.roomTarget : null,
+        movers: chaseMovers(conflict)
       });
       if (canSpend && input.spendSmash && !next.winner) {
         const spent = spendSmash(next.chase.smash, next.lead);
@@ -438,11 +479,14 @@ export async function advanceConflict(id) {
       await say(
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(last.advantages.map(pick => list.find(advantage => advantage.id === pick).name).join(", "))}. Lead`} <b>${next.lead}</b>.${last.notes?.length ? `<br>${last.notes.map(esc).join("<br>")}` : ""}`
       );
+      for (const effect of last.effects ?? []) if (effect.roll) await rollEffect(conflict, effect);
       if (next.winner) return announceEnd(id, next);
       if (rules.outsideActions) await say(`Outside actions: ${esc(rules.outsideActions)}`, true);
       return next;
     }
     if (conflict.step === "outside") {
+      if (bailOutCrash(conflict))
+        return crashSide(id, conflict, "prey", loc` (Bail Out!: Long Gone ends in a crash at the end of the round)`);
       const next = nextRound(conflict),
         state = chaseState(next);
       if (state) {
@@ -454,8 +498,9 @@ export async function advanceConflict(id) {
         }
       }
       await saveConflict(id, next);
+      const paused = next.step === "outside";
       await say(
-        `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round} (${esc(rules.roundTime)}). Lead ${next.lead}.${state ? ` ${chaseLine(next, state)}.` : ""} Choose Strategies.`}`
+        `<b>${esc(conflict.name)}</b> ${"— " + loc`round ${next.round} (${esc(rules.roundTime)}). Lead ${next.lead}.${state ? ` ${chaseLine(next, state)}.` : ""}`} ${paused ? loc`Paused: no Strategies, check or Advantages this round; outside actions still happen.` : loc`Choose Strategies.`}`
       );
       return next;
     }
@@ -463,6 +508,94 @@ export async function advanceConflict(id) {
   } catch (error) {
     return refuse(error.message);
   }
+}
+
+/** How each side moves, for the room feats and the on-foot Impact rule. */
+function chaseMovers(conflict) {
+  const state = chaseState(conflict);
+  return Object.fromEntries(
+    ["predator", "prey"].map(side => {
+      const source = state?.[side];
+      return [side, source ? { kind: source.kind, vehicleClass: source.system?.vehicleClass } : null];
+    })
+  );
+}
+
+/** Roll an Advantage's dice (Stress, or Impact on foot) to the chat. */
+async function rollEffect(conflict, effect) {
+  const roll = await new Roll(effect.roll.formula).evaluate();
+  return roll.toMessage({
+    speaker: { alias: loc`Dramatic Conflict` },
+    flavor: esc(
+      effect.id === "stress"
+        ? loc`${conflict.name}: Stress Advantage, stress damage`
+        : loc`${conflict.name}: Impact Advantage, lethal damage`
+    )
+  });
+}
+
+/**
+ * Crash a side (p.365): a vehicle takes collision damage at the chase's speed and its occupants save; someone on foot
+ * takes 1d4 lethal. The crashed participant is out, which ends this pair's Conflict.
+ */
+async function crashSide(id, conflict, side, why = "") {
+  const state = chaseState(conflict),
+    source = state?.[side];
+  if (source?.kind === "vehicle") await crashVehicle(source.actor, { mph: state.scale.speedMph });
+  else if (source) {
+    const roll = await new Roll("1d4").evaluate();
+    await roll.toMessage({
+      speaker: { alias: loc`Dramatic Conflict` },
+      flavor: esc(loc`${sideName(conflict, side)} crashes on foot: lethal collision damage`)
+    });
+  } else
+    await say(
+      esc(
+        loc`Roll ${sideName(conflict, side)}'s crash: 1d4 lethal on foot, or the vehicle's collision damage at the chase speed, with a Reflex save for each occupant (p.365).`
+      ),
+      true
+    );
+  const next = crashOut(conflict, side);
+  await saveConflict(id, next);
+  await say(
+    `<b>${esc(conflict.name)}</b>: ${esc(loc`${sideName(conflict, side)} crashes and is out of the chase${why}.`)}`
+  );
+  return announceEnd(id, next);
+}
+
+/** The active player who controls a side's participant (a vehicle's driver counts), if there is one. */
+export function strategyPlayer(conflict, side) {
+  const uuid = conflict[side]?.actorUuid,
+    actor = uuid ? fromUuidSync(uuid) : null,
+    person = actor?.type === "vehicle" && actor.system.driver ? fromUuidSync(actor.system.driver) : actor;
+  if (!person) return null;
+  return game.users?.find?.(user => user.active && !user.isGM && person.testUserPermission?.(user, "OWNER")) ?? null;
+}
+
+/**
+ * Offer to send a side's Strategy choice to its player, so it stays secret from everyone else at the table. Returns
+ * the player's answer, or null when the GC chooses here (or the player cancels or does not answer in time).
+ */
+async function askPlayerForStrategy(conflict, side, title, list, confirm = systemDialog.confirm) {
+  const player = strategyPlayer(conflict, side);
+  if (!player?.query) return null;
+  const send = await confirm({
+    window: { title: loc`Choose a Strategy` },
+    content: `<p>${esc(loc`${player.name} controls ${sideName(conflict, side)}. Ask them to choose the Strategy privately on their own screen?`)}</p>`,
+    yes: { label: loc`Ask ${player.name}`, default: true },
+    no: { label: loc`Choose here` },
+    rejectClose: false
+  });
+  if (send !== true) return null;
+  ui.notifications?.info?.(loc`Waiting for ${player.name} to choose a Strategy.`);
+  try {
+    const answer = await player.query(STRATEGY_QUERY, { title, choices: list }, { timeout: STRATEGY_TIMEOUT_MS });
+    if (answer?.strategy) return answer;
+  } catch {
+    // The player disconnected or the wait ran out: the GC chooses instead.
+  }
+  ui.notifications?.info?.(loc`${player.name} did not choose a Strategy. Choose it here.`);
+  return null;
 }
 
 async function announceEnd(id, conflict) {
@@ -524,7 +657,8 @@ export async function manageConflict(id) {
                 .filter(
                   feat => (conflict[side].feats ?? []).includes(feat) && !conflict.featUses?.[side]?.includes(feat)
                 )
-                .map(feat => [`feat-${side}-${feat}`, loc`${sideName(conflict, side)}: ${feat} (once per chase)`])
+                .map(feat => [`feat-${side}-${feat}`, loc`${sideName(conflict, side)}: ${feat} (once per chase)`]),
+              [`crash-${side}`, loc`${sideName(conflict, side)} crashes (rolls the damage; out of the chase)`]
             ])
           : []),
         ...(["interrogation", "brainwashing"].includes(conflict.type)
@@ -574,6 +708,7 @@ export async function manageConflict(id) {
   if (!input) return null;
   try {
     if (input.action === "remove") return saveConflict(id, null);
+    if (input.action.startsWith("crash-")) return crashSide(id, conflict, input.action.slice("crash-".length));
     if (input.action.startsWith("photoFinish-")) {
       const side = input.action.slice("photoFinish-".length),
         next = photoFinish(conflict, side);

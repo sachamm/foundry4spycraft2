@@ -597,12 +597,15 @@ export function loadVehicleStats(actor, item) {
 /* ---------------------------------------------------------------------- */
 
 /** Roll a vehicle's crash at a speed: its collision damage, then each occupant's Reflex save and share (p.366). */
-export async function crashVehicle(actor) {
+export async function crashVehicle(actor, { mph = null } = {}) {
   const size = sizeCode(objectSize(actor));
-  const input = await ask(
-    loc`${characterName(actor)}: crash`,
-    `<p>${loc`The vehicle takes collision damage at its own Size for its speed; each occupant saves against half of it.`}</p><label>${loc`Speed (MPH)`} <input name="mph" type="number" min="10" step="1" value="${actor.system.topMph ?? 30}" /></label>`
-  );
+  // A chase supplies its own speed (Table 6.1), so only a crash outside one asks for it.
+  const input = Number.isFinite(mph)
+    ? { mph }
+    : await ask(
+        loc`${characterName(actor)}: crash`,
+        `<p>${loc`The vehicle takes collision damage at its own Size for its speed; each occupant saves against half of it.`}</p><label>${loc`Speed (MPH)`} <input name="mph" type="number" min="10" step="1" value="${actor.system.topMph ?? 30}" /></label>`
+      );
   if (!input) return null;
   const plan = collisionDamagePlan(size, Number(input.mph));
   if (!plan.dice && !plan.flat) return refuse(loc`At this Size and speed the crash does no collision damage.`);
