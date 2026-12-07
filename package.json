@@ -4,7 +4,7 @@
   "type": "module",
   "description": "The Field Agent's Handbook: an unofficial espionage game system for Foundry VTT",
   "engines": {
-    "node": ">=22"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "node tools/build-packs.mjs",
@@ -25,9 +25,9 @@
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@playwright/test": "1.65.1",
-    "classic-level": "1.4.1",
+    "classic-level": "3.0.0",
     "esbuild": "0.28.2",
-    "eslint": "9.39.5",
+    "eslint": "10.16.0",
     "globals": "17.14.0",
     "handlebars": "4.7.10",
     "prettier": "3.10.1",
