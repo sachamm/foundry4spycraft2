@@ -1732,6 +1732,29 @@ test("a winning Bail Out! keeps its victory and its owed crash through an interr
     answer({ action: "remove", lead: 0 });
     await conflicts.manageConflict(id);
   }
+  // Two GCs open the Advantages dialog; the second submits only after the first has finished the victory and crash.
+  await state.saveConflict("bail-stale", atAdvantages());
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(
+    async () => {
+      await gate;
+      return { "pick-victory": 1, leadShift: "" };
+    },
+    { "pick-victory": 1, leadShift: "" }
+  );
+  const stale = conflicts.advanceConflict("bail-stale");
+  const rollsBefore = crashRolls();
+  await conflicts.advanceConflict("bail-stale");
+  const finished = state.getConflicts()["bail-stale"];
+  assert.deepEqual([finished.winner, finished.crashed, finished.pendingCrash], ["prey", "prey", undefined]);
+  assert.equal(crashRolls(), rollsBefore + 1);
+  release();
+  await stale;
+  assert.deepEqual(state.getConflicts()["bail-stale"], finished, "the stale dialog changes nothing");
+  assert.equal(crashRolls(), rollsBefore + 1, "and does not re-arm the crash");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict("bail-stale");
   // Caught in the Bail Out! round: the Predator's win stands and the Prey still crashes, once.
   await state.saveConflict("bail-caught", atAdvantages(1, true));
   const before = crashRolls();

@@ -475,11 +475,12 @@ export async function advanceConflict(id) {
         room: ROOM_GRADES.includes(input.roomTarget) ? input.roomTarget : null,
         movers: chaseMovers(conflict)
       });
+      let smashNote = null;
       if (canSpend && input.spendSmash && !next.winner) {
         const spent = spendSmash(next.chase.smash, next.lead);
         if (spent.lead !== next.lead) next = adjustLead(next, spent.lead);
         next.chase = { ...next.chase, smash: spent.smash };
-        await say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(next, smashNow.side))} — ${esc(spent.note)}`);
+        smashNote = `<b>${esc(conflict.name)}</b>: ${esc(sideName(next, smashNow.side))} — ${esc(spent.note)}`;
       }
       // Bail Out! still owes its crash when the chase ends this round: record it with the result, so a failure below
       // can be resumed.
@@ -495,7 +496,14 @@ export async function advanceConflict(id) {
                 : loc`${sideName(next, bailOut)} loses, and Bail Out! still ends the round in a crash.`
           }
         };
-      await saveConflict(id, next);
+      // Saved only if no other GC has applied this round's Advantages since this dialog opened.
+      const committed = await commitTransition(
+        id,
+        { step: "advantages", round: conflict.round, turns: conflict.history?.length ?? 0 },
+        next
+      );
+      if (!committed.ran) return decline(loc`Another GC already applied these Advantages. Nothing was changed.`);
+      if (smashNote) await say(smashNote);
       const last = next.history.at(-1);
       await say(
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(last.advantages.map(pick => list.find(advantage => advantage.id === pick).name).join(", "))}. Lead`} <b>${next.lead}</b>.${last.notes?.length ? `<br>${last.notes.map(esc).join("<br>")}` : ""}`
@@ -639,22 +647,52 @@ async function crashOnce(id, start = null) {
  * Returns { conflict, ran }; ran is false when nothing was left to do.
  * Limit: a lead GC signed in from two browsers has two queues, as with the GC's in-memory locks.
  */
-export async function runPendingCrash(id, start = null) {
+export function runPendingCrash(id, start = null) {
+  return onLead(id, { start });
+}
+
+/**
+ * Save a step's result only if the stored conflict is still where the GC's dialog found it ({ step, round, turns }),
+ * through the same lead-GC queue as crashes. Returns { conflict, ran }; ran is false when another GC got there first.
+ */
+export function commitTransition(id, expect, record) {
+  return onLead(id, { commit: { expect, record } });
+}
+
+const stillAt = (conflict, expect) =>
+  !!conflict &&
+  !conflict.winner &&
+  !conflict.pendingCrash &&
+  conflict.step === expect.step &&
+  conflict.round === expect.round &&
+  (conflict.history?.length ?? 0) === expect.turns;
+
+/** One commit pass, against the stored record. */
+async function commitOnce(id, { expect, record }) {
+  const conflict = getConflicts()[id];
+  if (!stillAt(conflict, expect)) return { conflict: conflict ?? null, ran: false };
+  await saveConflict(id, record);
+  return { conflict: record, ran: true };
+}
+
+const leadWork = (id, { start = null, commit = null } = {}) => (commit ? commitOnce(id, commit) : crashOnce(id, start));
+
+async function onLead(id, payload) {
   const lead = game.users?.activeGM;
   if (lead && lead.id !== game.user?.id && typeof lead.query === "function") {
-    const answer = await lead.query(CRASH_QUERY, { id, start }, { timeout: CRASH_TIMEOUT_MS });
+    const answer = await lead.query(CRASH_QUERY, { id, ...payload }, { timeout: CRASH_TIMEOUT_MS });
     if (!answer || answer.error) throw new Error(answer?.error ?? loc`The lead GC did not answer. Try again.`);
     return answer.value;
   }
-  return queuedCrash(id, () => crashOnce(id, start));
+  return queuedCrash(id, () => leadWork(id, payload));
 }
 
-/** The lead GC's side of runPendingCrash. Always answers with { value } or { error }. */
-export async function answerCrashQuery({ id, start = null } = {}, { user } = {}) {
+/** The lead GC's side of runPendingCrash and commitTransition. Always answers with { value } or { error }. */
+export async function answerCrashQuery({ id, start = null, commit = null } = {}, { user } = {}) {
   try {
     if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
     if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
-    return { value: await queuedCrash(String(id), () => crashOnce(String(id), start)) };
+    return { value: await queuedCrash(String(id), () => leadWork(String(id), { start, commit })) };
   } catch (error) {
     return { error: error?.message ?? String(error) };
   }
