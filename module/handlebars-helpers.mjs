@@ -32,6 +32,18 @@ export const tipHtml = (lines, esc) =>
 export function registerSystemHelpers(handlebars) {
   handlebars.registerHelper("sc2signed", signed);
   handlebars.registerHelper("sc2eq", (a, b) => a == b); // loose on purpose: templates compare numbers with strings
+  // A short fixed list of options written in the template: {{sc2options current "value" "Label.Key" "value2" "Label.Key2"}}.
+  handlebars.registerHelper("sc2options", (selected, ...rest) => {
+    rest.pop(); // Handlebars' options object
+    const localize = key => handlebars.helpers.localize?.(key, { hash: {} }) ?? key;
+    let html = "";
+    for (let i = 0; i + 1 < rest.length; i += 2) {
+      const value = String(rest[i]),
+        chosen = value === String(selected ?? "");
+      html += `<option value="${handlebars.escapeExpression(value)}"${chosen ? " selected" : ""}>${handlebars.escapeExpression(localize(rest[i + 1]))}</option>`;
+    }
+    return new handlebars.SafeString(html);
+  });
   handlebars.registerHelper("sc2lt", (a, b) => Number(a) < Number(b));
   // Tooltip attributes for a breakdown: plain text plus an HTML version with one row per line.
   handlebars.registerHelper("sc2tip", rows => {

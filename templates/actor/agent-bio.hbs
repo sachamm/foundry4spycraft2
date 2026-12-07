@@ -1,6 +1,6 @@
 <div class="pane bio" data-pane="bio">
   <div class="details-grid edit-only">
-    <label>{{localize "SPYCRAFT.Template.ActorAgentBio.Affiliation"}} <select name="system.affiliationType"><option value="faction" {{#if (sc2eq system.affiliationType "faction")}}selected{{/if}}>{{localize "SPYCRAFT.Template.ActorAgentBio.Faction"}}</option><option value="freelance" {{#if (sc2eq system.affiliationType "freelance")}}selected{{/if}}>{{localize "SPYCRAFT.Template.ActorAgentBio.Freelance"}}</option></select></label>
+    <label>{{localize "SPYCRAFT.Template.ActorAgentBio.Affiliation"}} <select name="system.affiliationType">{{sc2options system.affiliationType "faction" "SPYCRAFT.Template.ActorAgentBio.Faction" "freelance" "SPYCRAFT.Template.ActorAgentBio.Freelance"}}</select></label>
     {{#each system.details as |v k|}}{{#unless (sc2eq k "level")}}
       <label>{{localize (concat "SPYCRAFT.BioField." k)}} <input type="text" name="system.details.{{k}}" value="{{v}}" placeholder="{{localize (concat 'SPYCRAFT.BioExample.' k)}}" /></label>
     {{/unless}}{{/each}}

@@ -25,6 +25,7 @@ const known = new Set([
   ...BUILTIN_HELPERS,
   ...foundryHelperNames(),
   "sc2signed",
+  "sc2options",
   "sc2eq",
   "sc2lt",
   "sc2tip",
