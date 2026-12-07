@@ -1038,7 +1038,8 @@ export async function mobAttackDialog(combat, key = null) {
       const options = quickAttackHasTarget(actor)
         ? quickAttackOptions(actor, item)
         : { targetActorUuid: target.actor.uuid };
-      const message = await actor.rollAttack(item, { ...options, reachConfirmed: true });
+      // A mob's members spread over their pairings: each target was settled when the mob attack was set up.
+      const message = await actor.rollAttack(item, { ...options, reachConfirmed: true, quickTargetSettled: true });
       if (!message) {
         leftOut.push(loc`${combatantName(attacker)} (not rolled)`);
         continue;

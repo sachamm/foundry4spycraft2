@@ -50,7 +50,14 @@ import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
-import { choiceKey, rememberChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
+import {
+  choiceKey,
+  noteAttackTarget,
+  quickAssumptions,
+  quickTargetChanged,
+  rememberChoices,
+  restoreChoices
+} from "../../apps/remembered-choices.mjs";
 import { measureInto, meleeReach } from "../../apps/map.mjs";
 import { esc } from "../../html.mjs";
 import { coverFire, suppressiveFire } from "../../apps/combat-actions.mjs";
@@ -232,9 +239,23 @@ export const ActorAttackRolls = Base =>
           }
         };
       }
+      if (
+        options.quickEntered &&
+        !options.askContext &&
+        !options.quickTargetSettled &&
+        quickTargetChanged(this, item, options.quickEntered.targetActorUuid)
+      ) {
+        // The fast path is for one stable target: a new one is reviewed in the dialog first.
+        const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
+        globalThis.ui?.notifications?.info?.(loc`${item.name}: a new target. Review the attack before it rolls.`);
+        options = { ...rest, askContext: true };
+      }
       if (options.quickEntered && !options.askContext) {
         // Shift-click: the remembered and measured choices are read as if entered in the dialog.
-        const { quickEntered, ...rest } = options;
+        const { quickEntered, quickReused = 0, ...rest } = options;
+        const quickTarget = quickEntered.targetActorUuid
+          ? globalThis.fromUuidSync?.(quickEntered.targetActorUuid)
+          : null;
         try {
           const quickCQB = cqbRangePlan(this.system, item.system, rest).active;
           options = {
@@ -244,7 +265,12 @@ export const ActorAttackRolls = Base =>
             ...rollPipeline.read(
               { dialog: "attack", actor: this, item, needsCQB: quickCQB, entered: { ...quickEntered } },
               {}
-            )
+            ),
+            // What the quick roll took for granted is shown on its card, so a wrong guess is seen at once.
+            quickAssumed: quickAssumptions(quickEntered, {
+              targetName: quickTarget ? characterName(quickTarget) : "",
+              reused: quickReused
+            })
           };
         } catch (error) {
           // Something the roll needs could not be remembered or measured (for example the distance, with no
@@ -797,6 +823,7 @@ export const ActorAttackRolls = Base =>
       }
       options = await reviewAttackTurn(this, options);
       if (!options) return null;
+      noteAttackTarget(this, item, options.targetActorUuid);
       const message = await this.rollCheck(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
@@ -810,7 +837,7 @@ export const ActorAttackRolls = Base =>
             { label: loc`Situational modifier`, value: situational }
           ]),
           featReminders: options.featReminders,
-          flavor: `${options.offTurnReview ? loc`Off-turn attack (GC permission confirmed): ` : ""}${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}`,
+          flavor: `${options.offTurnReview ? loc`Off-turn attack (GC permission confirmed): ` : ""}${game.i18n.localize("SPYCRAFT.Attack")}: ${foundry.utils.escapeHTML(item.name)}${tripPenalty ? loc` — Trip final attack −4` : ""}${situational ? loc` — situational modifier ${situational > 0 ? `+${situational}` : `−${-situational}`}` : ""}${atk.trained ? "" : ` — ${game.i18n.localize("SPYCRAFT.Weapon.Untrained")}`}${atk.notes ? `<br><small>${foundry.utils.escapeHTML(atk.notes)}</small>` : ""}${options.quickAssumed ? `<br><small>${foundry.utils.escapeHTML(options.quickAssumed)}</small>` : ""}`,
           strikingLease: options.strikingLease,
           tripFinalLease: options.tripFinalLease,
           validateCQBRange,
