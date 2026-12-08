@@ -4121,3 +4121,83 @@ test("Next turn asks before skipping an untouched NPC or an owed turn", async ()
     game.messages = previous;
   }
 });
+
+test("Photo Finish in a chained chase reduces Acceleration and Turning across every running pair", async () => {
+  const { conflictRatings } = await import("../module/rules/gc/conflict.mjs");
+  answer(
+    { type: "chase", name: "B chases A", predator: "B", prey: "A" },
+    { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 },
+    { type: "chase", name: "C chases B", predator: "C", prey: "B" },
+    { lead: 5, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const front = await conflicts.startConflictDialog(),
+    rear = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    chain: { group: "pf-chain", order: 0 },
+    predator: { ...state.getConflicts()[front].predator, feats: ["Photo Finish"] }
+  });
+  await state.saveConflict(rear, {
+    ...state.getConflicts()[rear],
+    chain: { group: "pf-chain", order: 1 }
+  });
+  answer({ action: "photoFinish-predator", lead: 5 });
+  await conflicts.manageConflict(front);
+  const f = state.getConflicts()[front],
+    r = state.getConflicts()[rear];
+  assert.equal(f.photoFinish, 1);
+  assert.equal(r.photoFinish, 1);
+  assert.equal(conflictRatings(f, "predator").Acceleration, 4);
+  assert.equal(conflictRatings(r, "prey").Acceleration, 4);
+  assert.equal(conflictRatings(r, "predator").Acceleration, 5);
+  assert.equal(conflictRatings(r, "predator").Turning, 3);
+  answer({ action: "remove", lead: 5 }, { action: "remove", lead: 5 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});
+
+test("a Manage crash can be undone by the GC, reopening the pair and any chained pairs it ended", async () => {
+  answer(
+    { type: "chase", name: "Front pair", predator: "B", prey: "A" },
+    { lead: 4, p0: 6, q0: 5, p1: 4, q1: 4 },
+    { type: "chase", name: "Rear pair", predator: "C", prey: "B" },
+    { lead: 6, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const front = await conflicts.startConflictDialog(),
+    rear = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    chain: { group: "undo-chain", order: 0 }
+  });
+  await state.saveConflict(rear, {
+    ...state.getConflicts()[rear],
+    chain: { group: "undo-chain", order: 1 }
+  });
+  const frontBefore = structuredClone(state.getConflicts()[front]),
+    rearBefore = structuredClone(state.getConflicts()[rear]);
+  dice(2);
+  answer({ action: "crash-predator", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.equal(state.getConflicts()[front].winner, "prey");
+  assert.equal(state.getConflicts()[rear].winner, "predator");
+  assert.ok(state.getConflicts()[front].crashUndo);
+  assert.ok(state.getConflicts()[rear].crashUndo);
+  // Undo from the rear pair restores both pairs to their exact pre-crash state.
+  answer({ action: "undoCrash", lead: 6 });
+  await conflicts.manageConflict(rear);
+  assert.deepEqual(state.getConflicts()[front], frontBefore);
+  assert.deepEqual(state.getConflicts()[rear], rearBefore);
+  // Undo from the front pair works the same way.
+  dice(3);
+  answer({ action: "crash-predator", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.equal(state.getConflicts()[front].winner, "prey");
+  assert.equal(state.getConflicts()[rear].winner, "predator");
+  answer({ action: "undoCrash", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.deepEqual(state.getConflicts()[front], frontBefore);
+  assert.deepEqual(state.getConflicts()[rear], rearBefore);
+  answer({ action: "remove", lead: 4 }, { action: "remove", lead: 6 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});

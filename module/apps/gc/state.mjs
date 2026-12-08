@@ -268,3 +268,13 @@ export async function saveConflict(id, conflict) {
   await game.settings.set(SYSTEM, "conflicts", all);
   return conflict;
 }
+export async function saveConflicts(updates) {
+  requireGC();
+  const all = getConflicts();
+  for (const [id, conflict] of Object.entries(updates)) {
+    if (conflict === null) delete all[id];
+    else all[id] = conflict;
+  }
+  await game.settings.set(SYSTEM, "conflicts", all);
+  return all;
+}

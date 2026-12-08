@@ -165,12 +165,13 @@ export async function takeMissTrick(actor, options = {}) {
       JSON.stringify(actor.weaponAttack(actor.items.get(item.id), opts)) !== signature,
     changedMessage: loc`The triggering miss, original weapon, opponent, immediate timing or reserved final attack changed.`,
     // The miss card is marked as answered before the attack posts, so a second trick cannot answer it too.
-    reserve: async () => {
+    reserve: () => {
       if (message.flags.spycraft2.missTrickUse) throw Error(loc`This miss has already supplied its final attack.`);
-      await message.update({
-        "flags.spycraft2.missTrickUse": { id: receipt.id, state: "reserved", trick: input.trick }
-      });
       return {
+        acquire: () =>
+          message.update({
+            "flags.spycraft2.missTrickUse": { id: receipt.id, state: "reserved", trick: input.trick }
+          }),
         settle: async result => {
           try {
             await message.update({

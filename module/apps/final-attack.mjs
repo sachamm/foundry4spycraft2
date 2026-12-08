@@ -174,12 +174,14 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
  * @param {(status) => string} [spec.additionalEpoch]  The period each additional use was reserved in
  * @param {(status, card) => Promise<object|void>} [spec.reserve]  Marks something outside the use as taken by this
  *                                          attack before it posts (the miss card a miss trick answers, a reaction
- *                                          row). It may return: `settle(result)` to record the posted attack there
- *                                          (its return value, if any, replaces the result); `release(error)` to hand
- *                                          it back when the attack did not post, with `releaseFailed` as the refusal
- *                                          if that fails too; `posted()` to find an attack that posted all the same;
- *                                          `validate()` for its own check before the attack posts; `done()` to run
- *                                          once the attack is settled either way (a lease to drop).
+ *                                          row). It may return: `acquire()` to persist that reservation inside the
+ *                                          cleanup block (so a lost-response write is still released); `settle(result)`
+ *                                          to record the posted attack there (its return value, if any, replaces the
+ *                                          result); `release(error)` to hand it back when the attack did not post, with
+ *                                          `releaseFailed` as the refusal if that fails too; `posted()` to find an
+ *                                          attack that posted all the same; `validate()` for its own check before the
+ *                                          attack posts; `done()` to run once the attack is settled either way (a lease
+ *                                          to drop).
  * @param {(post: () => Promise) => Promise} [spec.around]  Wraps the post, for a cost paid with it (an NPC's GC die)
  * @param {object} [spec.useOptions]        Further options for the use itself (messages to queue, an added cost)
  * @param {string} [spec.workflow]          The use's workflow, when it is not `key`
@@ -231,6 +233,7 @@ export function limitedFinalAttack(
         await held.validate?.();
       };
       try {
+        await held.acquire?.();
         const result = await around(() => post(card, checked, held));
         const settled = await held.settle?.(result);
         return settled ?? result;

@@ -30,7 +30,7 @@ import {
   conflictRoom,
   ROOM_GRADES
 } from "../../rules/gc/conflict.mjs";
-import { requireGC, getConflicts, saveConflict, getOrganizations } from "./state.mjs";
+import { requireGC, getConflicts, saveConflict, saveConflicts, getOrganizations } from "./state.mjs";
 import { conflictRatings } from "../../rules/gc/organization.mjs";
 import {
   MANEUVERING_ROOM,
@@ -657,11 +657,15 @@ async function crashOnce(id, start = null) {
     if (!conflict || conflict.winner || conflict.pendingCrash || (start.expect && !stillAt(conflict, start.expect)))
       return { conflict: conflict ?? null, ran: false };
     if (!["predator", "prey"].includes(start.side)) throw new Error(loc`Choose Predator or Prey.`);
+    const before = structuredClone(conflict),
+      crashId = foundry.utils.randomID();
     conflict = {
       ...crashOut(conflict, start.side),
       pendingCrash: {
         side: start.side,
-        note: loc`${sideName(conflict, start.side)} crashes and is out of the chase${String(start.why ?? "")}.`
+        note: loc`${sideName(conflict, start.side)} crashes and is out of the chase${String(start.why ?? "")}.`,
+        crashId,
+        before
       }
     };
     await saveConflict(id, conflict);
@@ -681,6 +685,12 @@ async function crashOnce(id, start = null) {
   }
   let next = { ...structuredClone(conflict), crashed: pending.side };
   delete next.pendingCrash;
+  if (pending.before)
+    next.crashUndo = {
+      id: pending.crashId ?? foundry.utils.randomID(),
+      side: pending.side,
+      before: { [id]: pending.before }
+    };
   // The crash still has to reach the rest of the chain: kept on the record until it has, so Next step can finish it.
   if (next.chain?.group) next.chainCrash = { side: pending.side };
   await saveConflict(id, next);
@@ -729,8 +739,18 @@ async function crashThroughChain(id, conflict, side) {
     if (otherId === id || entry.chain?.group !== group || entry.winner) continue;
     const match = ["predator", "prey"].find(role => participantKey(entry, role) === key);
     if (!match) continue;
-    const ended = crashOut(entry, match);
-    await saveConflict(otherId, ended);
+    const otherBefore = structuredClone(entry),
+      primary = getConflicts()[id],
+      crashId = primary?.crashUndo?.id ?? null,
+      ended = crashOut(entry, match);
+    if (crashId) ended.crashUndo = { id: crashId, primaryId: id, side: match, before: { [otherId]: otherBefore } };
+    if (primary?.crashUndo?.before) {
+      const updatedPrimary = structuredClone(primary);
+      updatedPrimary.crashUndo.before[otherId] = otherBefore;
+      await saveConflicts({ [otherId]: ended, [id]: updatedPrimary });
+    } else {
+      await saveConflict(otherId, ended);
+    }
     await say(
       `<b>${esc(entry.name)}</b>: ${esc(loc`${sideName(entry, match)} crashed in ${conflict.name} and is out of this chase too.`)}`
     );
@@ -797,8 +817,60 @@ async function commitOnce(id, { expect, record }) {
   return { conflict: record, ran: true };
 }
 
-const leadWork = (id, { start = null, commit = null, fuel = false, chain = false } = {}) =>
-  chain ? chainCrashOnce(id) : fuel ? fuelOnce(id) : commit ? commitOnce(id, commit) : crashOnce(id, start);
+/** Apply Photo Finish to this chase and every other running pair of its chain, in the chain's shared queue. */
+async function photoFinishOnce(id, { side, snapshot }) {
+  await drainChainCrash(getConflicts()[id]);
+  const conflict = getConflicts()[id];
+  if (!conflict || JSON.stringify(conflict) !== snapshot) return { conflict: conflict ?? null, ran: false };
+  const next = photoFinish(conflict, side),
+    updates = { [id]: next },
+    group = conflict.chain?.group;
+  if (group)
+    for (const [otherId, entry] of Object.entries(getConflicts()))
+      if (otherId !== id && entry.chain?.group === group && !entry.winner)
+        updates[otherId] = { ...structuredClone(entry), photoFinish: (entry.photoFinish ?? 0) + 1 };
+  await saveConflicts(updates);
+  return { conflict: next, ran: true };
+}
+
+/** Reopen a crashed chase (and any chained pairs ended by the same crash) from its saved before-images. */
+async function undoCrashOnce(id, { snapshot }) {
+  const conflict = getConflicts()[id];
+  if (!conflict?.crashUndo || JSON.stringify(conflict) !== snapshot) return { conflict: conflict ?? null, ran: false };
+  const crashId = conflict.crashUndo.id,
+    primaryId = conflict.crashUndo.primaryId ?? id,
+    all = getConflicts(),
+    primary = all[primaryId],
+    beforeMap =
+      primary?.crashUndo?.id === crashId && primary.crashUndo.before
+        ? primary.crashUndo.before
+        : conflict.crashUndo.before;
+  if (!beforeMap || !Object.keys(beforeMap).length) return { conflict, ran: false };
+  const updates = {};
+  for (const [pairId, beforeRecord] of Object.entries(beforeMap)) {
+    const stored = all[pairId];
+    if (stored && stored.crashUndo?.id !== crashId) return { conflict, ran: false };
+    updates[pairId] = structuredClone(beforeRecord);
+  }
+  await saveConflicts(updates);
+  return { conflict: updates[id] ?? Object.values(updates)[0], ran: true };
+}
+
+const leadWork = (
+  id,
+  { start = null, commit = null, fuel = false, chain = false, photoFinish: pf = null, undoCrash = null } = {}
+) =>
+  chain
+    ? chainCrashOnce(id)
+    : fuel
+      ? fuelOnce(id)
+      : pf
+        ? photoFinishOnce(id, pf)
+        : undoCrash
+          ? undoCrashOnce(id, undoCrash)
+          : commit
+            ? commitOnce(id, commit)
+            : crashOnce(id, start);
 
 /**
  * Charge one chase round's fuel (Table 6.1) owed by a saved round: `pendingFuel` lists the sides still to charge. Each
@@ -883,7 +955,7 @@ async function onLead(id, payload) {
 
 /** The lead GC's side of runPendingCrash and commitTransition. Always answers with { value } or { error }. */
 export async function answerCrashQuery(
-  { id, start = null, commit = null, fuel = false, chain = false } = {},
+  { id, start = null, commit = null, fuel = false, chain = false, photoFinish: pf = null, undoCrash = null } = {},
   { user } = {}
 ) {
   try {
@@ -891,7 +963,14 @@ export async function answerCrashQuery(
     if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
     return {
       value: await queuedCrash(queueKey(String(id)), () =>
-        leadWork(String(id), { start, commit, fuel: fuel === true, chain: chain === true })
+        leadWork(String(id), {
+          start,
+          commit,
+          fuel: fuel === true,
+          chain: chain === true,
+          photoFinish: pf,
+          undoCrash
+        })
       )
     };
   } catch (error) {
@@ -997,6 +1076,7 @@ export async function manageConflict(id) {
     ${conflict.chase ? `<p>${chaseLine(conflict, chaseState(conflict))}.</p>` : ""}
     <label>${loc`Action`} <select name="action">${options(
       [
+        ...(conflict.winner && conflict.crashUndo ? [["undoCrash", loc`Undo crash (reopen this chase)`]] : []),
         ["lead", loc`Set the Lead (outside effect or correction)`],
         // A chase rated by hand keeps only its Room grade, so it can still change Room but has no Smash to track.
         ...(conflict.type === "chase" ? [["room", loc`Change the Maneuvering Room`]] : []),
@@ -1042,7 +1122,7 @@ export async function manageConflict(id) {
         ["concedePrey", `${sideName(conflict, "prey")} concedes`],
         ["remove", loc`Remove this conflict`]
       ],
-      "lead"
+      conflict.winner && conflict.crashUndo ? "undoCrash" : "lead"
     )}</select></label>
     <label>${loc`Lead`} <input type="number" name="lead" value="${conflict.lead}" /></label>
     ${
@@ -1078,15 +1158,24 @@ export async function manageConflict(id) {
   if (!input) return null;
   try {
     if (input.action === "remove") return saveConflict(id, null);
+    if (input.action === "undoCrash") {
+      const done = await onLead(id, { undoCrash: { snapshot: JSON.stringify(conflict) } });
+      if (!done.ran) return staleManage();
+      await say(
+        `<b>${esc(conflict.name)}</b>: ${esc(loc`Crash undone; the chase is open again. Undo any crash damage on the chat card if it was applied.`)}`
+      );
+      return done.conflict;
+    }
     // The crash is bound to the chase as this dialog showed it: a Swap or step taken meanwhile by another GC refuses it.
     if (input.action.startsWith("crash-"))
       return crashSide(id, input.action.slice("crash-".length), "", foundAt(conflict));
     if (input.action.startsWith("photoFinish-")) {
-      const side = input.action.slice("photoFinish-".length),
-        next = photoFinish(conflict, side);
-      if (!(await manageSave(id, conflict, next))) return staleManage();
+      const side = input.action.slice("photoFinish-".length);
+      photoFinish(conflict, side);
+      const done = await onLead(id, { photoFinish: { side, snapshot: JSON.stringify(conflict) } });
+      if (!done.ran) return staleManage();
       return say(
-        `<b>${esc(conflict.name)}</b>${loc`: ${esc(sideName(conflict, side))} uses Photo Finish — every participant’s Acceleration and Turning drop by 2 (total −${2 * next.photoFinish}).`}`
+        `<b>${esc(conflict.name)}</b>${loc`: ${esc(sideName(conflict, side))} uses Photo Finish — every participant’s Acceleration and Turning drop by 2 (total −${2 * done.conflict.photoFinish}).`}`
       );
     }
     if (input.action.startsWith("pace-")) {

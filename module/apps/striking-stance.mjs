@@ -375,24 +375,11 @@ export async function takeStrikingAttack(actor, input = {}) {
     changed: () => false,
     changedMessage: loc`The Striking entry or its reserved final attack changed. Review it again.`,
     // A reaction row is recorded, under a lease the attack roll checks, before the attack posts.
-    reserve: async (status, proof) => {
+    reserve: (status, proof) => {
       if (stable(prepared(actor, input, options)) !== stable(plan))
         throw Error(loc`The Striking entry, stance, character or prepared melee attack changed before reservation.`);
       const id = proof.id,
         lease = {};
-      await queueRuleState(actor, async () => {
-        if (stable(prepared(actor, input, options)) !== stable(plan))
-          throw Error(loc`The Striking source changed under its rule lock.`);
-        const rows = strikingRows(actor);
-        await actor.update({
-          "flags.spycraft2.strikingReactions": [
-            ...rows,
-            { version: 1, id, state: "reserved", proof, messageUuid: null }
-          ]
-        });
-      });
-      leases.set(lease, { actor, id, options, stats: plan.stats });
-      active.add(id);
       const posted = () => {
         const row = strikingRows(actor).find(r => r.id === id);
         return (row && currentStrikingAttack(actor, row))?.current ?? null;
@@ -400,6 +387,21 @@ export async function takeStrikingAttack(actor, input = {}) {
       return {
         lease,
         posted,
+        acquire: async () => {
+          await queueRuleState(actor, async () => {
+            if (stable(prepared(actor, input, options)) !== stable(plan))
+              throw Error(loc`The Striking source changed under its rule lock.`);
+            const rows = strikingRows(actor);
+            await actor.update({
+              "flags.spycraft2.strikingReactions": [
+                ...rows,
+                { version: 1, id, state: "reserved", proof, messageUuid: null }
+              ]
+            });
+          });
+          leases.set(lease, { actor, id, options, stats: plan.stats });
+          active.add(id);
+        },
         done: () => {
           leases.delete(lease);
           active.delete(id);
@@ -424,7 +426,10 @@ export async function takeStrikingAttack(actor, input = {}) {
           }
           return recorded.current;
         },
-        release: () => writeState(actor, id, row => ({ ...row, state: "closed", unpublished: true })),
+        release: async () => {
+          if (strikingRows(actor).some(r => r.id === id))
+            await writeState(actor, id, row => ({ ...row, state: "closed", unpublished: true }));
+        },
         releaseFailed: loc`The unposted Striking reaction needs owning-GC review.`
       };
     }

@@ -347,3 +347,22 @@ test("melee quick action controls default to Standard and preserve an explicit O
     []
   );
 });
+test("a reservation write that persists and then rejects clears missTrickUse so a retry can proceed", async () => {
+  const a = actor(),
+    m = game.messages[0],
+    realUpdate = m.update.bind(m);
+  let failOnce = true;
+  m.update = async patch => {
+    await realUpdate(patch);
+    if (failOnce) {
+      failOnce = false;
+      throw Error("lost response");
+    }
+    return m;
+  };
+  await assert.rejects(take(a, request()), /lost response/);
+  assert.equal(m.flags.spycraft2.missTrickUse, undefined);
+  assert.equal(a.system.resourceUses.missTrick, undefined);
+  await take(a, request());
+  assert.equal(m.flags.spycraft2.missTrickUse.state, "posted");
+});

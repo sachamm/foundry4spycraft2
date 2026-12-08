@@ -242,7 +242,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
     changed: () => false,
     changedMessage: loc`The critical Trip opportunity or its reserved final attack changed. Review it again.`,
     // The Trip card is marked as answered, under a lease the attack roll checks, before the attack posts.
-    reserve: async () => {
+    reserve: () => {
       if (row.acting.flags.spycraft2.tripFinalUse)
         throw Error(loc`This critical Trip opportunity was already reserved.`);
       tripFinalSource(actor, row.acting);
@@ -250,19 +250,14 @@ export async function takeTripFinalAttack(actor, input = {}) {
       const lease = {};
       leases.set(lease, { actor, id: proof.id });
       active.add(proof.id);
-      const done = () => {
-        leases.delete(lease);
-        active.delete(proof.id);
-      };
-      try {
-        await row.acting.update({ "flags.spycraft2.tripFinalUse": { id: proof.id, state: "reserved", proof } });
-      } catch (error) {
-        done();
-        throw error;
-      }
       return {
         lease,
-        done,
+        acquire: () =>
+          row.acting.update({ "flags.spycraft2.tripFinalUse": { id: proof.id, state: "reserved", proof } }),
+        done: () => {
+          leases.delete(lease);
+          active.delete(proof.id);
+        },
         validate: () =>
           validateTripFinalAttackProof(actor, proof, {
             checkKind: "attack",
