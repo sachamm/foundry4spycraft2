@@ -1765,6 +1765,33 @@ test("a Manage change submitted after another GC ended the chase is refused, not
   await conflicts.manageConflict(id);
 });
 
+test("a Strategy held while another GC changes the Room from Manage is refused and keeps the new Room", async () => {
+  answer(
+    { type: "chase", name: "Held step", predator: "Agents", prey: "Courier", room: "close" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  let opened = false,
+    release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { strategy: "redline", confirmOther: false };
+  });
+  const held = conflicts.advanceConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  answer({ action: "room", room: "tight", lead: 5 });
+  await conflicts.manageConflict(id);
+  const changed = state.getConflicts()[id];
+  assert.equal(changed.room, "tight");
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], changed, "the held Strategy does not restore the old Room");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
 test("a chase rated by hand can still change its Maneuvering Room from Manage", async () => {
   answer(
     { type: "chase", name: "Hand rated", predator: "Agents", prey: "Courier", room: "tight" },

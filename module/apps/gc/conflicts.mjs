@@ -768,6 +768,7 @@ const stillAt = (conflict, expect) =>
   conflict.round === expect.round &&
   (conflict.history?.length ?? 0) === expect.turns &&
   (expect.swapped === undefined || (conflict.swapped ?? 0) === expect.swapped) &&
+  (expect.snapshot === undefined || JSON.stringify(conflict) === expect.snapshot) &&
   (!expect.picks || JSON.stringify(strategyPicks(conflict)) === JSON.stringify(expect.picks));
 
 const strategyPicks = conflict => [conflict.predator?.strategy ?? null, conflict.prey?.strategy ?? null];
@@ -778,7 +779,9 @@ const foundAt = conflict => ({
   round: conflict.round,
   turns: conflict.history?.length ?? 0,
   picks: strategyPicks(conflict),
-  swapped: conflict.swapped ?? 0
+  swapped: conflict.swapped ?? 0,
+  // The whole record as the dialog showed it, so a Manage edit made meanwhile (Room, Smash, Lead) refuses the step.
+  snapshot: JSON.stringify(conflict)
 });
 
 /** One commit pass, against the stored record. */
