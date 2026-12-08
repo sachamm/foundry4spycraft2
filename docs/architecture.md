@@ -92,6 +92,12 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   validation via `CONFIG.debug.spycraft2Records = true`. Any future tightening of an individual record into a strict
   `SchemaField` must be paired with `migrateData` and tested one record at a time against an isolated played-world
   snapshot.
+- **Keep `renderOpenSheet` after a usage-period reset** (W16, `#247`).
+  Advancing a scene, mission or round updates only the `spycraft2.usagePeriods` world setting; no `actor.update()` runs
+  on actors. In Foundry VTT, `actor.reset()` re-runs `prepareData()` in memory without redrawing open sheets, so
+  `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
+  counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
+  constructing `_sheet`.
 - **Keep the current agent sheet tab sizing rather than shrinking tabs further** (CSS-14 half, `#249`).
   `SpycraftAgentSheet.TABS.primary` (`module/sheets/actor-sheet.mjs`) renders five top-level tabs (Play, Skills, Gear,
   Abilities, Dossier). Although shared `.spycraft2.application .sheet-tabs a` rules (`styles/components.css`) set
