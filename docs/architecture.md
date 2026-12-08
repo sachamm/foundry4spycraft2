@@ -92,6 +92,12 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   validation via `CONFIG.debug.spycraft2Records = true`. Any future tightening of an individual record into a strict
   `SchemaField` must be paired with `migrateData` and tested one record at a time against an isolated played-world
   snapshot.
+- **Keep `renderOpenSheet` after a usage-period reset** (W16, `#247`).
+  Advancing a scene, mission or round updates only the `spycraft2.usagePeriods` world setting; no `actor.update()` runs
+  on actors. In Foundry VTT, `actor.reset()` re-runs `prepareData()` in memory without redrawing open sheets, so
+  `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
+  counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
+  constructing `_sheet`.
 - **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
   The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
   `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can

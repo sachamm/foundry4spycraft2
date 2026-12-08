@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderOpenSheet } from "../module/services/refresh.mjs";
+import { refreshUsagePeriodActors } from "../module/services/periods.mjs";
 import { registerGCSettings } from "../module/apps/gc/state.mjs";
 
 test("an open sheet is redrawn; a closed one is left alone and no sheet is built to find out", () => {
@@ -56,6 +57,44 @@ test("mission and campaign changes reset every actor; scene state and conflicts 
       registered[key].onChange();
       assert.deepEqual(log, ["console"], key);
     }
+  } finally {
+    globalThis.game = prior.game;
+    globalThis.canvas = prior.canvas;
+  }
+});
+
+test("usage-period refresh resets every actor, redraws only open sheets and skips lazy closed sheets", () => {
+  const prior = { game: globalThis.game, canvas: globalThis.canvas };
+  const log = [];
+  let built = 0;
+  const lazy = {
+    id: "lazy",
+    uuid: "Actor.lazy",
+    reset: () => log.push("reset lazy"),
+    _sheet: null,
+    get sheet() {
+      built += 1;
+      return { rendered: false, render: () => log.push("render lazy") };
+    }
+  };
+  const open = {
+    id: "open",
+    uuid: "Actor.open",
+    reset: () => log.push("reset open"),
+    _sheet: { rendered: true, render: () => log.push("render open") }
+  };
+  const closed = {
+    id: "closed",
+    uuid: "Actor.closed",
+    reset: () => log.push("reset closed"),
+    _sheet: { rendered: false, render: () => log.push("render closed") }
+  };
+  try {
+    globalThis.canvas = undefined;
+    globalThis.game = { actors: [open, closed, lazy], scenes: [] };
+    refreshUsagePeriodActors();
+    assert.deepEqual(log, ["reset open", "render open", "reset closed", "reset lazy"]);
+    assert.equal(built, 0);
   } finally {
     globalThis.game = prior.game;
     globalThis.canvas = prior.canvas;
