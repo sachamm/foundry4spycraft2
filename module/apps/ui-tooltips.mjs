@@ -735,23 +735,42 @@ export function hideDismissedTooltips(manager = globalThis.game?.tooltip) {
   return true;
 }
 
+/**
+ * The part elements a partial redraw replaced, when the whole window was not drawn again and they all lie inside the
+ * tooltip scope; otherwise null, and the whole window is walked.
+ */
+export function renderedParts(app, options = {}) {
+  if (options.isFirstRender || !Array.isArray(options.parts) || !options.parts.length) return null;
+  const all = app.parts && typeof app.parts === "object" ? app.parts : null;
+  if (!all) return null;
+  const names = Object.keys(all);
+  if (names.every(name => options.parts.includes(name))) return null;
+  const parts = options.parts.map(name => all[name]);
+  return parts.every(part => part?.closest?.(SCOPE)) ? parts : null;
+}
+
 export function installUITooltipHooks() {
   globalThis.Hooks?.once?.("ready", () => hideDismissedTooltips());
   dismissTooltipOnPress();
   dismissStaleTooltips();
-  const render = app => {
+  const render = (app, options = {}) => {
     const element = app.element;
-    if (element?.matches?.(SCOPE) || element?.querySelector?.(SCOPE)) {
-      if (element.matches(SCOPE)) enhanceTooltips(element);
-      else element.querySelectorAll(SCOPE).forEach(enhanceTooltips);
+    if (!(element?.matches?.(SCOPE) || element?.querySelector?.(SCOPE))) return;
+    // A redraw of some parts (a sheet's skills tab after an edit) walks only those parts, not every tab again.
+    const parts = renderedParts(app, options);
+    if (parts) {
+      parts.forEach(enhanceTooltips);
+      return;
     }
+    if (element.matches(SCOPE)) enhanceTooltips(element);
+    else element.querySelectorAll(SCOPE).forEach(enhanceTooltips);
   };
   // Foundry calls the render hook once for each class in an application's chain, so this one also covers dialogs.
   // A window drawn, redrawn or closed also takes away any hover help left over it from the control that opened it.
   const dismiss = () => globalThis.game?.tooltip?.deactivate?.();
-  Hooks.on("renderApplicationV2", app => {
+  Hooks.on("renderApplicationV2", (app, _element, _context, options) => {
     dismiss();
-    render(app);
+    render(app, options);
   });
   Hooks.on("closeApplicationV2", dismiss);
   Hooks.on("renderChatMessageHTML", (message, html) => {

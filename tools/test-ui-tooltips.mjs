@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  renderedParts,
   tooltipText,
   compactTooltip,
   buttonIconKind,
@@ -120,4 +121,16 @@ test("pressed-tooltip suppression distinguishes identical controls on different 
   assert.equal(suppressedAfterPress(other), false, "another row does not inherit the hold");
   assert.equal(suppressedAfterPress(copy), true, "the redrawn same row retains it");
   handlers.pointerout({ target: copy, relatedTarget: null });
+});
+
+test("a partial redraw walks only the parts it replaced", () => {
+  const inScope = { closest: () => ({}) },
+    outside = { closest: () => null };
+  const app = { parts: { main: inScope, skills: inScope, gear: inScope } };
+  assert.deepEqual(renderedParts(app, { parts: ["skills"] }), [inScope]);
+  assert.equal(renderedParts(app, { parts: ["skills"], isFirstRender: true }), null, "a first draw walks everything");
+  assert.equal(renderedParts(app, { parts: ["main", "skills", "gear"] }), null, "so does a full redraw");
+  assert.equal(renderedParts(app, {}), null);
+  assert.equal(renderedParts({}, { parts: ["skills"] }), null, "a window without parts is walked whole");
+  assert.equal(renderedParts({ parts: { a: outside, b: inScope } }, { parts: ["a"] }), null);
 });
