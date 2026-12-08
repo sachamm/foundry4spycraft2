@@ -96,10 +96,10 @@ globalThis.foundry = {
     },
     api: {
       DialogV2: {
-        input: async () => {
+        input: async options => {
           if (!dialogAnswers.length) throw new Error("Unexpected dialog");
           const answer = dialogAnswers.shift();
-          return typeof answer === "function" ? answer() : answer;
+          return typeof answer === "function" ? answer(options) : answer;
         },
         confirm: async () => {
           const answer = confirmAnswers.length ? confirmAnswers.shift() : true;
@@ -1638,6 +1638,54 @@ test("chained chases go front to back, and a crash ends a pair", async () => {
     answer({ action: "remove", lead: 0 });
     await conflicts.manageConflict(id);
   }
+});
+
+test("a participant who crashes in one chained pair is out of every pair of the chain", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Rear", predator: "Police", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Agents's crash/.test(message.content)).length;
+  const before = crashRolls();
+  answer({ action: "crash-predator", lead: 5 });
+  await conflicts.manageConflict(front);
+  const ahead = state.getConflicts()[front],
+    behind = state.getConflicts()[rear];
+  assert.deepEqual([ahead.winner, ahead.crashed], ["prey", "predator"]);
+  assert.deepEqual([behind.winner, behind.crashed, behind.step], ["predator", "prey", "ended"]);
+  assert.equal(crashRolls(), before + 1, "the crash damage is rolled once");
+  assert.ok(messages.some(message => /Agents crashed in Front and is out of this chase too/.test(message.content)));
+  for (const id of [front, rear]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
+test("a chase rated by hand can still change its Maneuvering Room from Manage", async () => {
+  answer(
+    { type: "chase", name: "Hand rated", predator: "Agents", prey: "Courier", room: "tight" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  assert.equal(state.getConflicts()[id].chase, undefined);
+  let content = "";
+  answer(async dialog => {
+    content = JSON.stringify(dialog ?? {});
+    return { action: "room", room: "open", lead: 5 };
+  });
+  await conflicts.manageConflict(id);
+  assert.match(content, /name=\\"room\\"/, "Manage shows the room field");
+  assert.doesNotMatch(content, /smashSide/, "no Smash without chase participants");
+  assert.equal(state.getConflicts()[id].room, "open");
+  assert.match(lastMessage(), /Maneuvering Room/);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
 });
 
 test("an interrupted crash resumes from Next step without rolling its damage twice", async () => {

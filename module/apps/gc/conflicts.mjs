@@ -652,7 +652,40 @@ async function crashOnce(id, start = null) {
   delete next.pendingCrash;
   await saveConflict(id, next);
   await say(`<b>${esc(conflict.name)}</b>: ${esc(pending.note)}`);
+  await crashThroughChain(id, next, pending.side);
   return { conflict: next, ran: true };
+}
+
+/** Who a side is, for matching one participant across chained pairs: its actor or vehicle, or else its name. */
+const participantKey = (conflict, side) => {
+  const uuid = conflict.chase?.[side] || conflict[side]?.actorUuid;
+  return uuid
+    ? `uuid:${uuid}`
+    : `name:${String(conflict[side]?.name ?? "")
+        .trim()
+        .toLowerCase()}`;
+};
+
+/**
+ * A participant who crashes is out of the whole chain, not only the pair the crash was chosen in: every other running
+ * pair of its chain group that holds the same participant ends with that side crashed. Its damage is rolled once, by the
+ * pair that recorded the crash. Runs inside the chain group's lead queue.
+ */
+async function crashThroughChain(id, conflict, side) {
+  const group = conflict.chain?.group,
+    key = participantKey(conflict, side);
+  if (!group || key === "name:") return;
+  for (const [otherId, entry] of Object.entries(getConflicts())) {
+    if (otherId === id || entry.chain?.group !== group || entry.winner) continue;
+    const match = ["predator", "prey"].find(role => participantKey(entry, role) === key);
+    if (!match) continue;
+    const ended = crashOut(entry, match);
+    await saveConflict(otherId, ended);
+    await say(
+      `<b>${esc(entry.name)}</b>: ${esc(loc`${sideName(entry, match)} crashed in ${conflict.name} and is out of this chase too.`)}`
+    );
+    await announceEnd(otherId, ended);
+  }
 }
 
 /**
@@ -878,12 +911,9 @@ export async function manageConflict(id) {
     <label>${loc`Action`} <select name="action">${options(
       [
         ["lead", loc`Set the Lead (outside effect or correction)`],
-        ...(conflict.chase
-          ? [
-              ["room", loc`Change the Maneuvering Room`],
-              ["smash", loc`Set Smash points (altitude)`]
-            ]
-          : []),
+        // A chase rated by hand keeps only its Room grade, so it can still change Room but has no Smash to track.
+        ...(conflict.type === "chase" ? [["room", loc`Change the Maneuvering Room`]] : []),
+        ...(conflict.chase ? [["smash", loc`Set Smash points (altitude)`]] : []),
         ...(conflict.type === "chase"
           ? ["predator", "prey"].flatMap(side => [
               ...((conflict[side].feats ?? []).includes("Photo Finish")
@@ -937,9 +967,13 @@ export async function manageConflict(id) {
         : ""
     }
     ${
+      conflict.type === "chase"
+        ? `<label>${loc`Maneuvering Room`} <select name="room">${options(roomRows(), conflictRoom(conflict) ?? "close")}</select></label>`
+        : ""
+    }
+    ${
       conflict.chase
-        ? `<label>${loc`Maneuvering Room`} <select name="room">${options(roomRows(), conflict.chase.room)}</select></label>
-    <fieldset><legend>${loc`Smash (p.365)`}</legend>
+        ? `<fieldset><legend>${loc`Smash (p.365)`}</legend>
       <p>${loc`A pilot in a powered aircraft at least 200 ft. above every opponent holds 1 Smash point per Lead point to the next highest opponent; a threat on a Maneuver check gains 1 (or costs the holder 1 when someone else scores it).`}</p>
       <label>${loc`Held by`} <select name="smashSide">${options(
         [
@@ -999,10 +1033,15 @@ export async function manageConflict(id) {
       return say(`<b>${esc(conflict.name)}</b>: ${chaseLine(next, chaseState(next))}.`);
     }
     if (input.action === "room") {
+      if (!ROOM_GRADES.includes(input.room)) return refuse(loc`Choose a Maneuvering Room.`);
       const next = structuredClone(conflict);
-      next.chase.room = input.room;
+      if (next.chase) next.chase.room = input.room;
+      else next.room = input.room;
       await saveConflict(id, next);
-      return say(`<b>${esc(conflict.name)}</b>: ${chaseLine(next, chaseState(next))}.`);
+      const room = MANEUVERING_ROOM[input.room];
+      return say(
+        `<b>${esc(conflict.name)}</b>: ${next.chase ? chaseLine(next, chaseState(next)) : loc`Maneuvering Room ${room.label} (Crisis DC ${room.crisisDC})`}.`
+      );
     }
     const next =
       input.action === "lead"
