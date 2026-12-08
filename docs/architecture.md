@@ -98,3 +98,21 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
   counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
   constructing `_sheet`.
+- **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
+  The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
+  `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can
+  plug in conditional fields at numeric anchors without editing a shared template. Moving those dialogs to static
+  `.hbs` templates would either centralize dozens of unrelated rule modules into one template or still inject
+  JS-built HTML fragments. Improving the readability of individual field builders stays with `dialog-kit.mjs` under
+  B-202 (`#239`).
+- **Keep explicit theme selectors and unlayered CSS rather than `light-dark()` or `@layer`** (C5, C7, `#245`).
+  `styles/tokens.css` defines light tokens on the system roots and dark overrides via explicit `.theme-dark` /
+  `.theme-light` selectors so mixed-theme Foundry setups (such as a dark UI hosting a light popped-out chat log, or
+  nested `.theme-light .theme-dark` cards, tooltips and movement labels) follow the nearest themed surface. Although
+  Foundry sets `color-scheme` on `.themed.theme-dark`/`.themed.theme-light` and `.application`, bare nested theme
+  classes and standalone surfaces do not guarantee a matching `color-scheme`, making `light-dark()` fragile in
+  mixed-theme setups with no user-visible benefit. Likewise, Foundry v14 core CSS already declares ordered layers
+  (`reset, variables, elements, blocks, applications, compatibility, layouts, system, modules, exceptions`), with
+  `system` after normal core layers; moving Spycraft's rules into `@layer system` would still place them below
+  `modules`, `exceptions`, and any unlayered third-party module or custom styles in the cascade, risking override
+  regressions across `.application`, `.window-content` and `.chat-message` with no user-visible gain.
