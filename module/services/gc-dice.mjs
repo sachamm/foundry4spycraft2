@@ -8,7 +8,8 @@ import {
 import { loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import { same } from "../rules/equal.mjs";
-import { esc } from "../html.mjs";
+import { esc, raw } from "../html.mjs";
+import { fieldsMarkup } from "../dialog-fields.mjs";
 export const playerAttendanceHint = () =>
   loc`Count the player characters taking part in this session, including guests. Adjust the suggested team count for absences. Token ownership and duplicate tokens do not change attendance.`;
 /** Session-scoped Game Control action dice, pp.397–398. They have no fixed die type. */
@@ -438,11 +439,25 @@ export function reviewGCDiceSettlement(options = {}) {
       messageBefore = structuredClone(message());
     let input = options;
     if (!Object.keys(input).length) {
-      const esc = foundry.utils.escapeHTML;
       input = await systemDialog.input({
         window: { title: loc`Review interrupted GC payment` },
         rejectClose: false,
-        content: `<p>${esc(String(review.purpose ?? loc`GC payment`))}: ${esc(String(review.reason ?? loc`Payment was interrupted.`))}</p><p>${loc`Review the effect and current GC action dice. This sets the confirmed balance without adding a refund.`}</p><label>${loc`Confirmed current GC dice`} <input type="number" min="0" name="value" value="${Number.isSafeInteger(before.value) ? before.value : 0}" /></label><label>${loc`Resolution`} <input name="resolution" /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC reviewed the effect, session and pool`}</label>`
+        content: fieldsMarkup([
+          {
+            note: `${String(review.purpose ?? loc`GC payment`)}: ${String(review.reason ?? loc`Payment was interrupted.`)}`
+          },
+          {
+            note: loc`Review the effect and current GC action dice. This sets the confirmed balance without adding a refund.`
+          },
+          {
+            number: "value",
+            label: loc`Confirmed current GC dice`,
+            min: 0,
+            value: Number.isSafeInteger(before.value) ? before.value : 0
+          },
+          { text: "resolution", label: loc`Resolution` },
+          { check: "confirmed", agreed: true, label: loc`The GC reviewed the effect, session and pool` }
+        ])
       });
       if (!input) return null;
     }
@@ -549,16 +564,34 @@ export async function manageGCDice(defaults = {}) {
   const input = await systemDialog.input({
     window: { title: loc`GC action dice` },
     rejectClose: false,
-    content: `
- <p>${loc`${pendingSettlement()?.needsReview ? loc`An interrupted GC payment needs review before further pool changes. ` : ""}Current session: ${status.counterReview ? loc`saved balance needs review` : status.current ? status.value + " dice" : loc`pool not initialized`}. Starting dice = player characters present + twice mission Caliber (p.397).`}</p>
- <label>${loc`Action`} <select name="action"><option value="initialize"${status.current ? "" : " selected"}>${loc`Initialize this session`}</option><option value="adjust"${status.current ? " selected" : ""}>${loc`Adjust current pool`}</option><option value="hint">${loc`Offer a helpful hint`}</option><option value="review">${loc`Review interrupted GC payment`}</option><option value="recover">${loc`Recover interrupted GC bookkeeping`}</option></select></label>
- <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" value="${players ?? 1}" /></label>
- <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" value="${caliber ?? 1}" /></label>
- <label><input type="checkbox" name="replaceExisting" /> ${loc`Replace an already initialized pool`}</label>
- <label>${loc`Adjustment (positive gain or negative spend)`} <input type="number" name="amount" value="1" /></label>
- <label>${loc`Adjustment reason`} <input name="reason" /></label>
- <label><input type="checkbox" name="confirmed" /> ${loc`Recovery only: all GC resource actions have stopped`}</label>
- <p>${loc`Examples: helpful hint +1; a player action-die award +1; each mission Caliber increase +2. Record other Subplot, event or NPC costs from their rules. Starting a new session expires the old pool.`}</p>`
+    content: fieldsMarkup([
+      {
+        note: loc`${pendingSettlement()?.needsReview ? loc`An interrupted GC payment needs review before further pool changes. ` : ""}Current session: ${status.counterReview ? loc`saved balance needs review` : status.current ? status.value + " dice" : loc`pool not initialized`}. Starting dice = player characters present + twice mission Caliber (p.397).`
+      },
+      {
+        select: "action",
+        label: loc`Action`,
+        selected: status.current ? "adjust" : "initialize",
+        options: [
+          ["initialize", loc`Initialize this session`],
+          ["adjust", loc`Adjust current pool`],
+          ["hint", loc`Offer a helpful hint`],
+          ["review", loc`Review interrupted GC payment`],
+          ["recover", loc`Recover interrupted GC bookkeeping`]
+        ]
+      },
+      raw(
+        `<label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" value="${players ?? 1}" /></label>`
+      ),
+      { number: "caliber", label: loc`Mission Caliber`, min: 1, max: 5, value: caliber ?? 1 },
+      { check: "replaceExisting", label: loc`Replace an already initialized pool` },
+      { number: "amount", label: loc`Adjustment (positive gain or negative spend)`, value: 1 },
+      { text: "reason", label: loc`Adjustment reason` },
+      { check: "confirmed", label: loc`Recovery only: all GC resource actions have stopped` },
+      {
+        note: loc`Examples: helpful hint +1; a player action-die award +1; each mission Caliber increase +2. Record other Subplot, event or NPC costs from their rules. Starting a new session expires the old pool.`
+      }
+    ])
   });
   if (!input) return null;
   if (input.action === "hint") return recordGCHint();

@@ -9,6 +9,7 @@ import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { FIRE_MODES } from "../../rules/firearms.mjs";
 import { aimMarked, aimTargetOf } from "../../rules/combat-actions.mjs";
 import { esc } from "../../html.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 import { sniperWeapon } from "../../rules/sniper.mjs";
 
@@ -50,7 +51,19 @@ const parts = [
         ${limitedChoice(limitedChoices, "oneInAMillion", loc`One in a Million (Soldier 14; once/session)`)}
         ${sniperWeapon(item.system) ? limitedChoice(limitedChoices, "millionDollarSkill", loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`) : ""}<label><input type="checkbox" name="targetVulnerable" /> ${loc`This opponent is vulnerable against this attack`}</label>
         <label><input type="checkbox" name="targetFlanked" /> ${loc`I am flanking this opponent with this attack; applicable position, ready-weapon and Reach/CQB requirements are met (p.341)`}</label>
-        <label><input type="checkbox" name="targetPinnedAdjacent" /> ${loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)`}</label>${cqbThreat(actor) ? `<label><input type="checkbox" name="targetOpponentConfirmed" /> ${loc`This attack targets an opponent (CQB Mastery threat benefit)`}</label>` : ""}${hunter(actor) ? `<label><input type="checkbox" name="targetAnimal" /> ${loc`This attack targets an animal (Scout Game Hunter)`}</label>` : ""}<label><input type="checkbox" name="targetCrouchedNonAdjacent" /> ${loc`Target is crouched and I am not adjacent (−1 ranged attack)`}</label><label><input type="checkbox" name="targetProneNonAdjacent" /> ${loc`Target is prone and I am not adjacent (−2 ranged attack)`}</label>
+        ${fieldsMarkup([
+          { check: "targetPinnedAdjacent", label: loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)` },
+          cqbThreat(actor) && {
+            check: "targetOpponentConfirmed",
+            label: loc`This attack targets an opponent (CQB Mastery threat benefit)`
+          },
+          hunter(actor) && { check: "targetAnimal", label: loc`This attack targets an animal (Scout Game Hunter)` },
+          {
+            check: "targetCrouchedNonAdjacent",
+            label: loc`Target is crouched and I am not adjacent (−1 ranged attack)`
+          },
+          { check: "targetProneNonAdjacent", label: loc`Target is prone and I am not adjacent (−2 ranged attack)` }
+        ])}
         ${(classFeatureLevels(actor?.system)?.sniper ?? 0) >= 2 && sniperWeapon(item.system) ? `<label><input type="checkbox" name="targetFlatFooted" /> ${loc`This opponent is flat-footed against this attack (Surprise Shot)`}</label>` : ""}
         ${limitedChoice(limitedChoices, "cunningPlan", loc`Cunning Plan: Schemer 2, free action to reduce error range (shared scene uses)`)}
         <label><input type="checkbox" name="vehicleMounted" /> ${loc`This weapon is mounted on a vehicle for this attack`}</label>
@@ -79,9 +92,15 @@ const parts = [
   ],
   [
     70,
-    ({ actor }) => `
-        <label><input type="checkbox" name="blinded" /> ${loc`Additional blindness for this attack`}</label><label><input type="checkbox" name="deafened" /> ${loc`Additional deafness for this attack`}</label>${actor?.system?.activeFeatNames?.includes("Night Training") ? `<label><input type="checkbox" name="targetCharacter" /> ${loc`Target is a character (Night Training's nearby hearing exception)`}</label>` : ""}
-        `
+    ({ actor }) =>
+      fieldsMarkup([
+        { check: "blinded", label: loc`Additional blindness for this attack` },
+        { check: "deafened", label: loc`Additional deafness for this attack` },
+        actor?.system?.activeFeatNames?.includes("Night Training") && {
+          check: "targetCharacter",
+          label: loc`Target is a character (Night Training's nearby hearing exception)`
+        }
+      ])
   ],
   [
     80,

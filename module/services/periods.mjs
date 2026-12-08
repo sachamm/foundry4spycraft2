@@ -11,6 +11,8 @@ import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 import { missionLevelSnapshot } from "../rules/advancement.mjs";
 import { nextSessionStartingDice } from "../rules/crossroads-session.mjs";
+import { raw } from "../html.mjs";
+import { optionsMarkup } from "../dialog-fields.mjs";
 const clone = structuredClone;
 const periodState = () => game.settings.get("spycraft2", "usagePeriods") ?? {};
 export function getUsagePeriodReview() {
@@ -398,17 +400,40 @@ export async function reviewUsagePeriod(options = {}) {
         );
       })
       .join("");
-    const content =
-      '<div class="spycraft2-roll-options"><p>' +
-      esc(saved.reason ?? loc`Interrupted start`) +
-      `</p><p>${loc`A new session discards old ordinary dice. Account for starting pools and any later changes. This review sets confirmed balances and counters; it does not add dice.`}</p><label>${loc`Counters`} <select name="mode"><option value="new">${loc`Retain the requested new start`}</option><option value="old">${loc`Cancel it and restore previous counters`}</option><option value="current">${loc`Keep the currently logged counters`}</option></select></label>` +
-      rowHTML +
-      (missing.length
-        ? `<p>${loc`Missing participants:`} ` +
-          missing.map(e => esc(e.name)).join(", ") +
-          `.</p><label><input data-sc2-agreed name="missingReviewed" type="checkbox" /> ${loc`The GC confirms these participants were removed from play`}</label>`
-        : "") +
-      `<label>${loc`Resolution`} <input name="resolution" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed starting dice, counters and actions during the interruption`}</label></div>`;
+    const content = optionsMarkup({
+      intro: saved.reason ?? loc`Interrupted start`,
+      fields: [
+        {
+          note: loc`A new session discards old ordinary dice. Account for starting pools and any later changes. This review sets confirmed balances and counters; it does not add dice.`
+        },
+        {
+          select: "mode",
+          label: loc`Counters`,
+          options: [
+            ["new", loc`Retain the requested new start`],
+            ["old", loc`Cancel it and restore previous counters`],
+            ["current", loc`Keep the currently logged counters`]
+          ]
+        },
+        raw(rowHTML),
+        ...(missing.length
+          ? [
+              { note: `${loc`Missing participants:`} ${missing.map(e => e.name).join(", ")}.` },
+              {
+                check: "missingReviewed",
+                agreed: true,
+                label: loc`The GC confirms these participants were removed from play`
+              }
+            ]
+          : []),
+        { text: "resolution", label: loc`Resolution`, required: true },
+        {
+          check: "confirmed",
+          agreed: true,
+          label: loc`The GC reviewed starting dice, counters and actions during the interruption`
+        }
+      ]
+    });
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted start` },
       rejectClose: false,
