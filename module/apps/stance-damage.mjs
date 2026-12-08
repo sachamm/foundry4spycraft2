@@ -260,7 +260,8 @@ async function perform(actor, facts, input) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The stance component needs GC review; inspect its posted card before retrying.`
+        loc`The stance component needs GC review; inspect its posted card before retrying.`,
+        { cause: cleanup }
       );
     }
     if (receipt) return receipt;

@@ -219,7 +219,7 @@ registerActorPrompts({
             !applied.funding &&
             !applied.jinx &&
             !applied.splitFunding?.length;
-          let balance = null;
+          let balance;
           try {
             balance = gcPays ? gcDiceStatus().value : chosen ? Number(chosen.system?.actionDice?.value ?? 0) : null;
           } catch {

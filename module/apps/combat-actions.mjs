@@ -156,7 +156,7 @@ rollPipeline.register({
   dialogs: ["attack"],
   order: 9740,
   dialog: ({ actor, item }) => {
-    let preview = null;
+    let preview;
     try {
       preview = actor?.weaponAttack?.(item) ?? null;
     } catch {

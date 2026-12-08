@@ -870,7 +870,9 @@ export const ActorActionDice = Base =>
             await this.refundActionDicePayment(payment);
           } catch (rollback) {
             await this.markActionDiceSettlementReview(payment, rollback, { purpose: "payment reservation" });
-            throw new AggregateError([error, rollback], loc`Review the interrupted payment reservation.`);
+            throw new AggregateError([error, rollback], loc`Review the interrupted payment reservation.`, {
+              cause: rollback
+            });
           }
         else if (balance !== payment.balance)
           await this.markActionDiceSettlementReview(payment, error, { purpose: "payment reservation" });
@@ -887,7 +889,9 @@ export const ActorActionDice = Base =>
           await this.refundActionDicePayment(payment);
         } catch (rollback) {
           await this.markActionDiceSettlementReview(payment, rollback, { purpose: "payment refund" });
-          throw new AggregateError([error, rollback], loc`The selected action-die balance needs review.`);
+          throw new AggregateError([error, rollback], loc`The selected action-die balance needs review.`, {
+            cause: rollback
+          });
         }
         throw error;
       }
@@ -1027,7 +1031,9 @@ export const ActorActionDice = Base =>
             } catch (rollback) {
               if (this.system.actionDice.value !== balance || !same(ledger(), beforeLedger)) {
                 await this.markActionDieAwardReview(transaction, rollback);
-                throw new AggregateError([error, rollback], loc`The player award could not be safely restored.`);
+                throw new AggregateError([error, rollback], loc`The player award could not be safely restored.`, {
+                  cause: rollback
+                });
               }
             }
             if (same(gc(), next))
@@ -1036,7 +1042,9 @@ export const ActorActionDice = Base =>
               } catch (rollback) {
                 if (!same(gc(), pool)) {
                   await this.markActionDieAwardReview(transaction, rollback);
-                  throw new AggregateError([error, rollback], loc`The GC award could not be safely restored.`);
+                  throw new AggregateError([error, rollback], loc`The GC award could not be safely restored.`, {
+                    cause: rollback
+                  });
                 }
               }
             throw error;
@@ -1282,7 +1290,9 @@ export const ActorActionDice = Base =>
           } catch (rollback) {
             if (this.system.xp !== restoredXP || !same(current(), earlier ?? null)) {
               await markReview(rollback);
-              throw new AggregateError([error, rollback], loc`The mission XP could not be safely restored.`);
+              throw new AggregateError([error, rollback], loc`The mission XP could not be safely restored.`, {
+                cause: rollback
+              });
             }
           }
           throw error;
