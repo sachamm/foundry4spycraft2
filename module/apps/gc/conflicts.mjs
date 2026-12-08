@@ -167,7 +167,7 @@ export function conflictRows() {
     prey: sideName(conflict, "prey"),
     strategiesChosen: ["predator", "prey"].filter(side => conflict[side].strategy).length,
     // An ended conflict whose crash was interrupted can still be stepped on to finish it.
-    canAdvance: !conflict.winner || !!conflict.pendingCrash || !!conflict.pendingFuel
+    canAdvance: !conflict.winner || !!conflict.pendingCrash || !!conflict.pendingFuel || !!conflict.chainCrash
   }));
 }
 
@@ -335,6 +335,19 @@ export async function advanceConflict(id) {
   const conflict = getConflicts()[id];
   if (!conflict) return refuse(loc`That conflict no longer exists.`);
   const rules = CONFLICT_TYPES[conflict.type];
+  // A crash that has not yet reached every pair of this chain finishes that first, before any pair moves on.
+  const owing = Object.keys(getConflicts()).find(
+    key =>
+      getConflicts()[key].chainCrash &&
+      (key === id || (conflict.chain?.group && getConflicts()[key].chain?.group === conflict.chain.group))
+  );
+  if (owing)
+    try {
+      const done = await settleChainCrash(owing);
+      return done.ran ? done.conflict : decline(loc`Another GC already finished this crash.`);
+    } catch (error) {
+      return refuseOrThrow(error);
+    }
   const blocker = chainBlocker(getConflicts(), id);
   if (blocker)
     return decline(
@@ -648,12 +661,30 @@ async function crashOnce(id, start = null) {
     await saveConflict(id, { ...conflict, pendingCrash: { ...pending, started: true } });
     await crashDamage(conflict, pending.side);
   }
-  const next = { ...structuredClone(conflict), crashed: pending.side };
+  let next = { ...structuredClone(conflict), crashed: pending.side };
   delete next.pendingCrash;
+  // The crash still has to reach the rest of the chain: kept on the record until it has, so Next step can finish it.
+  if (next.chain?.group) next.chainCrash = { side: pending.side };
   await saveConflict(id, next);
   await say(`<b>${esc(conflict.name)}</b>: ${esc(pending.note)}`);
-  await crashThroughChain(id, next, pending.side);
+  if (next.chainCrash) next = (await chainCrashOnce(id)).conflict ?? next;
   return { conflict: next, ran: true };
+}
+
+/** Carry a finished crash (`chainCrash`) through the rest of its chain, then clear the marker. In the lead queue. */
+async function chainCrashOnce(id) {
+  const conflict = getConflicts()[id];
+  if (!conflict?.chainCrash) return { conflict: conflict ?? null, ran: false };
+  await crashThroughChain(id, conflict, conflict.chainCrash.side);
+  const next = structuredClone(getConflicts()[id] ?? conflict);
+  delete next.chainCrash;
+  await saveConflict(id, next);
+  return { conflict: next, ran: true };
+}
+
+/** Finish a crash's reach through its chain, through the lead GC's queue. */
+export function settleChainCrash(id) {
+  return onLead(id, { chain: true });
 }
 
 /** Who a side is, for matching one participant across chained pairs: its actor or vehicle, or else its name. */
@@ -675,6 +706,7 @@ async function crashThroughChain(id, conflict, side) {
   const group = conflict.chain?.group,
     key = participantKey(conflict, side);
   if (!group || key === "name:") return;
+  // Each pair is saved as ended before it is announced, so a retry after a failure skips it; damage is never rolled here.
   for (const [otherId, entry] of Object.entries(getConflicts())) {
     if (otherId === id || entry.chain?.group !== group || entry.winner) continue;
     const match = ["predator", "prey"].find(role => participantKey(entry, role) === key);
@@ -739,8 +771,8 @@ async function commitOnce(id, { expect, record }) {
   return { conflict: record, ran: true };
 }
 
-const leadWork = (id, { start = null, commit = null, fuel = false } = {}) =>
-  fuel ? fuelOnce(id) : commit ? commitOnce(id, commit) : crashOnce(id, start);
+const leadWork = (id, { start = null, commit = null, fuel = false, chain = false } = {}) =>
+  chain ? chainCrashOnce(id) : fuel ? fuelOnce(id) : commit ? commitOnce(id, commit) : crashOnce(id, start);
 
 /**
  * Charge one chase round's fuel (Table 6.1) owed by a saved round: `pendingFuel` lists the sides still to charge. Each
@@ -751,14 +783,21 @@ async function fuelOnce(id) {
   let conflict = getConflicts()[id];
   if (!conflict?.pendingFuel) return { conflict: conflict ?? null, ran: false };
   for (const side of [...conflict.pendingFuel.sides]) {
-    if (conflict.pendingFuel.started === side)
+    if (conflict.pendingFuel.started === side) {
+      // Handed to the GC to check by hand: recorded as settled, so no other pair of the chain charges it again.
+      const round = conflict.pendingFuel.round,
+        uuid = conflict.chase?.[side] ?? null;
+      if (uuid) {
+        const charged = conflict.fuelCharged?.round === round ? conflict.fuelCharged.actors : [];
+        conflict = { ...conflict, fuelCharged: { round, actors: [...charged, uuid] } };
+      }
       await say(
         esc(
           loc`${sideName(conflict, side)}'s fuel for round ${conflict.pendingFuel.round} was interrupted while being charged. Check its fuel and charge 1 round by hand only if it is missing.`
         ),
         true
       );
-    else {
+    } else {
       const round = conflict.pendingFuel.round,
         uuid = conflict.chase?.[side] ?? null,
         // A vehicle in two chained pairs (Predator of one, Prey of the next) uses one round of fuel, not two.
@@ -783,13 +822,22 @@ async function fuelOnce(id) {
   return { conflict, ran: true };
 }
 
-/** Whether a vehicle's fuel for this round was already charged by this pair or another pair of its chain. */
+/** Whether a vehicle's fuel for this round was charged, or may have been, by this pair or another pair of its chain. */
 function chargedInChain(id, conflict, round, uuid) {
   const group = conflict.chain?.group;
-  const pairs = group
-    ? Object.values(getConflicts()).filter(entry => entry.chain?.group === group)
-    : [getConflicts()[id] ?? conflict];
-  return pairs.some(entry => entry.fuelCharged?.round === round && entry.fuelCharged.actors.includes(uuid));
+  const others = group
+    ? Object.entries(getConflicts()).filter(([key, entry]) => key !== id && entry.chain?.group === group)
+    : [];
+  return [conflict, ...others.map(([, entry]) => entry)].some(
+    (entry, index) =>
+      (entry.fuelCharged?.round === round && entry.fuelCharged.actors.includes(uuid)) ||
+      // Another pair's charge for this vehicle that began but was never confirmed may have landed: that pair's
+      // handoff asks the GC to check it, and this pair does not charge it a second time.
+      (index > 0 &&
+        entry.pendingFuel?.round === round &&
+        entry.pendingFuel.started &&
+        entry.chase?.[entry.pendingFuel.started] === uuid)
+  );
 }
 
 /** Settle a saved round's owed fuel through the lead GC's queue. */
@@ -808,12 +856,17 @@ async function onLead(id, payload) {
 }
 
 /** The lead GC's side of runPendingCrash and commitTransition. Always answers with { value } or { error }. */
-export async function answerCrashQuery({ id, start = null, commit = null, fuel = false } = {}, { user } = {}) {
+export async function answerCrashQuery(
+  { id, start = null, commit = null, fuel = false, chain = false } = {},
+  { user } = {}
+) {
   try {
     if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
     if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
     return {
-      value: await queuedCrash(queueKey(String(id)), () => leadWork(String(id), { start, commit, fuel: fuel === true }))
+      value: await queuedCrash(queueKey(String(id)), () =>
+        leadWork(String(id), { start, commit, fuel: fuel === true, chain: chain === true })
+      )
     };
   } catch (error) {
     return { error: error?.message ?? String(error) };

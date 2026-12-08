@@ -1667,6 +1667,56 @@ test("a participant who crashes in one chained pair is out of every pair of the 
   }
 });
 
+test("a crash that fails part-way through the chain finishes from Next step without a second roll", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Rear", predator: "Police", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Agents's crash/.test(message.content)).length;
+  const before = crashRolls();
+  const create = ChatMessage.create;
+  let failed = false;
+  ChatMessage.create = async data => {
+    if (!failed && /out of this chase too/.test(data.content ?? "")) {
+      failed = true;
+      throw new Error("chat lost");
+    }
+    return create(data);
+  };
+  try {
+    answer({ action: "crash-predator", lead: 5 });
+    await conflicts.manageConflict(front).catch(() => null);
+  } finally {
+    ChatMessage.create = create;
+  }
+  assert.ok(failed);
+  assert.deepEqual(state.getConflicts()[front].chainCrash, { side: "predator" }, "the unfinished reach is kept");
+  assert.equal(conflicts.conflictRows().find(entry => entry.id === front).canAdvance, true);
+  // The other pair was saved as ended before its announcement failed; Next step on any pair finishes the rest.
+  await conflicts.advanceConflict(rear);
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
+  assert.equal(crashRolls(), before + 1, "the crash damage is rolled once");
+  assert.equal(conflicts.conflictRows().find(entry => entry.id === front).canAdvance, false);
+  // A marker left before any pair was reached is carried through the chain the same way.
+  await state.saveConflict(rear, { ...state.getConflicts()[rear], winner: null, crashed: null, step: "strategies" });
+  await state.saveConflict(front, { ...state.getConflicts()[front], chainCrash: { side: "predator" } });
+  await conflicts.advanceConflict(front);
+  assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.equal(crashRolls(), before + 1);
+  for (const id of [front, rear]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
 test("a chase rated by hand can still change its Maneuvering Room from Manage", async () => {
   answer(
     { type: "chase", name: "Hand rated", predator: "Agents", prey: "Courier", room: "tight" },
@@ -2002,6 +2052,62 @@ test("a vehicle in two chained pairs pays one round of fuel, not two", async () 
     });
     await conflicts.settleFuel(first);
     assert.equal(cars["Actor.van"].charges, 2);
+  } finally {
+    await state.saveConflict(first, null);
+    await state.saveConflict(second, null);
+    if (previous) globalThis.fromUuidSync = previous;
+    else delete globalThis.fromUuidSync;
+  }
+});
+
+test("a shared vehicle's unconfirmed or handed-off fuel charge in one chained pair is not charged by the next", async () => {
+  answer(
+    { type: "chase", name: "Pier A", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const first = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Pier B", predator: "Courier", prey: "Runner" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const second = await conflicts.startConflictDialog();
+  const vehicle = name => ({
+    name,
+    type: "vehicle",
+    uuid: `Actor.${name}`,
+    charges: 0,
+    system: { fuel: { empty: false }, fuelUsed: 0 },
+    async update(change) {
+      this.charges++;
+      this.system.fuelUsed = change["system.fuelUsed"];
+    }
+  });
+  const cars = { "Actor.car": vehicle("car"), "Actor.van": vehicle("van"), "Actor.bike": vehicle("bike") };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => cars[uuid] ?? previous?.(uuid) ?? null;
+  try {
+    const owe = (id, predator, prey, pendingFuel) =>
+      state.saveConflict(id, {
+        ...state.getConflicts()[id],
+        chain: { group: "g2" },
+        chase: { ...(state.getConflicts()[id].chase ?? {}), predator, prey },
+        pendingFuel
+      });
+    // The van's charge in the first pair began and its answer was lost: the second pair leaves the van alone.
+    await owe(first, "Actor.car", "Actor.van", { round: 2, sides: ["prey"], started: "prey" });
+    await owe(second, "Actor.van", "Actor.bike", { round: 2, sides: ["predator", "prey"] });
+    await conflicts.settleFuel(second);
+    assert.deepEqual([cars["Actor.van"].charges, cars["Actor.bike"].charges], [0, 1]);
+    // The first pair hands the van to the GC to check, and records it as settled for the round.
+    await conflicts.settleFuel(first);
+    assert.match(lastMessage(), /Courier's fuel for round 2 was interrupted/);
+    assert.deepEqual(state.getConflicts()[first].fuelCharged, { round: 2, actors: ["Actor.van"] });
+    // A handoff made first is a receipt too: the next pair does not charge the van for that round.
+    await owe(first, "Actor.car", "Actor.van", { round: 3, sides: ["prey"], started: "prey" });
+    await conflicts.settleFuel(first);
+    await owe(second, "Actor.van", "Actor.bike", { round: 3, sides: ["predator", "prey"] });
+    await conflicts.settleFuel(second);
+    assert.deepEqual([cars["Actor.van"].charges, cars["Actor.bike"].charges], [0, 2]);
   } finally {
     await state.saveConflict(first, null);
     await state.saveConflict(second, null);
