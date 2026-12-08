@@ -57,7 +57,7 @@ async function write(actor, record, title, { undo = true } = {}) {
   } catch (error) {
     if (!sameValues(recordOf(actor), record)) throw error;
   }
-  if (!sameValues(recordOf(actor), record)) throw Error(loc`Review the Drained receipt before retrying.`);
+  if (!sameValues(recordOf(actor), record)) throw Error(loc`Review the Drained card before retrying.`);
   if (previousLevels && !record.levels) await actor.syncGrantedFeats?.();
   if (undo) {
     const entry = undoEntry(actor, before, narrowSnapshot(actor));

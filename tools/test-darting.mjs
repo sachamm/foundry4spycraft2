@@ -12,6 +12,7 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
 import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rules/drained-timed-benefits.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 }),
   input = (n = 1) => ({ extraAttacks: n, atStartOfInitiative: true, confirmed: true }),
   base = () => ({
@@ -246,7 +247,7 @@ test("real declaration serializes duplicate clicks, seeds the receipt epoch, ret
   };
   await assert.rejects(declareDarting(a), /Ownership/);
 });
-test("real resource transaction allows exactly the recorded one/two final attacks across concurrent requests, even after source loss and under Shaken IV", async () => {
+test("real resource transaction allows exactly the one/two final attacks across concurrent requests, even after source loss and under Shaken IV", async () => {
   for (const n of [1, 2]) {
     const a = actor(n);
     a.system.activeFeatNames = [];
@@ -305,14 +306,14 @@ test("owning GC review resolves remaining tradeoff without reopening the used ro
   await declareDarting(a, input());
   await reviewDarting(a, { confirmed: true, resolution: "Remaining attacks and penalty resolved at table" });
   assert.equal(a.system.dartingStyle, null);
-  await assert.rejects(declareDarting(a, input()), /already been recorded/);
+  await assert.rejects(declareDarting(a, input()), /already been logged/);
   a.participatingCombat.round = 3;
   a.system.dartingCombatContext.round = 3;
   assert.ok(await declareDarting(a, input()));
   a = actor(2);
   a.flags.spycraft2 = { dartingDeclarations: null };
   await reviewDarting(a, { confirmed: true, resolution: "Review unknown history and resolve remaining tradeoff" });
-  await assert.rejects(declareDarting(a, input()), /already been recorded/);
+  await assert.rejects(declareDarting(a, input()), /already been logged/);
 });
 test("malformed saved tradeoffs hold attack/skill/Knowledge checks before RNG without preventing independent damage", async () => {
   const a = makeFatigueActor();

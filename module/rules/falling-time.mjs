@@ -40,7 +40,7 @@ export function fallingTimeStatus(record, { actorUuid, worldTime, combat = null 
   )
     throw Error(loc`The saved fall timing needs GC review.`);
   if (record.state === "caught") return { due: false, ended: true, text: loc`The fall ended before impact.` };
-  if (record.state === "landed") return { due: true, ended: true, text: loc`The recorded landing is complete.` };
+  if (record.state === "landed") return { due: true, ended: true, text: loc`The landing is complete.` };
   if (record.review?.due === true && record.review.note?.trim() && record.review.reviewedBy)
     return { due: true, ended: false, text: loc`Landing time confirmed by the GC: ${record.review.note}` };
   let elapsed;

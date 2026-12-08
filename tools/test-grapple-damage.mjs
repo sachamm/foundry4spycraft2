@@ -238,7 +238,7 @@ test("each earned benefit reserves once, stores dice and restores deleted cards 
   assert.equal(restored.rolls[0].total, 5);
   assert.equal(damageApplicationKey(restored.flags.spycraft2, restored.id), "grapple-" + proof.claimId);
   assert.equal((await validateGrappleDamageDelivery(restored, "Actor.loser")).benefit, "sprawl");
-  await assert.rejects(() => validateGrappleDamageDelivery(restored, "Actor.other"), /recorded opponent/);
+  await assert.rejects(() => validateGrappleDamageDelivery(restored, "Actor.other"), /its opponent/);
   restored.flags.spycraft2.effectiveTotal = 7;
   await assert.rejects(() => validateGrappleDamageDelivery(restored, "Actor.loser"), /original earned/);
   await rememberGrappleDamage(actor, restored, restored.flags.spycraft2);

@@ -308,6 +308,7 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { resolveKnowledgeCheck } from "../module/rules/knowledge.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("an unresolved event blocks skill/Knowledge resolution and Baffled resistance saves, while unrelated saves remain available", async () => {
   const system = computeAgent(
     {

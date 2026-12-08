@@ -92,5 +92,5 @@ test("an animal takes double stress from bang, fire and flash, and normal stress
   assert.equal(animalStressMultiplier({ type: "agent", system: { npcType: "animal" } }, "fire"), 1);
   // An incomplete unowned standard-NPC fixture cannot replace the real Damage-save workflow.
   const pup = { type: "npc", system: { npcType: "animal", vitality: { max: 0 } } };
-  await assert.rejects(sufferStress(pup, 2, "Flash", undefined, { cause: "flash" }), /not recorded/);
+  await assert.rejects(sufferStress(pup, 2, "Flash", undefined, { cause: "flash" }), /not logged/);
 });

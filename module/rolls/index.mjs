@@ -1,47 +1,15 @@
 /**
- * Registers every roll contributor by importing the modules that own them. The Actor document imports this once.
- * A rule joins the pipeline by registering from its own module and being listed here.
- * New application contributors load from the system entry point to keep UI imports out of this layer.
+ * Registers the rolls layer's and the rules' roll contributors by importing the modules that own them. The Actor
+ * document imports this once. Application contributors (dialog sections, chat controls) register from
+ * module/apps/roll-contributors.mjs, which the system entry point imports first and which lists these modules too,
+ * in the same order, so the registration order does not change. A rule joins the pipeline by registering from its
+ * own module and being listed in both files.
  */
-import "../apps/attack-damage-benefits.mjs";
-import "../apps/autofire.mjs";
-import "../apps/brawling-supremacy.mjs";
-import "../apps/called-shot.mjs";
-import "../apps/chance-reactions.mjs";
-import "../apps/cheap-shot.mjs";
-import "../apps/combat-options.mjs";
-import "../apps/counter-trip.mjs";
-import "../apps/damage-target.mjs";
-import "../apps/damage-types.mjs";
 import "./drained.mjs";
 import "./limited-uses.mjs";
 import "../rules/npc-skill-checks.mjs";
 import "../rules/npc-weapons.mjs";
-import "../apps/detection-observer.mjs";
-import "../apps/diversion.mjs";
-import "../apps/driving-stance.mjs";
-import "../apps/dueling-basics.mjs";
-import "../apps/dueling.mjs";
-import "../apps/feint-bonus.mjs";
-import "../apps/feint.mjs";
-import "../apps/gc/npc-card-dice.mjs";
-import "../apps/hand-of-god.mjs";
 import "./initiative-reminder.mjs";
-import "../apps/kick.mjs";
-import "../apps/old-school.mjs";
-import "../apps/opportunist.mjs";
-import "../apps/shatter-weapon.mjs";
-import "../apps/side-stance-damage.mjs";
-import "../apps/side-stance.mjs";
-import "../apps/striking-stance.mjs";
-import "../apps/takedown.mjs";
-import "../apps/target-skill-effects.mjs";
-import "../apps/taunt.mjs";
-import "../apps/trick-shot.mjs";
-import "../apps/trip-attack.mjs";
-import "../apps/trip-final-attack.mjs";
-import "../apps/trip.mjs";
-import "../apps/whirling-stance.mjs";
 import "../rules/accurized-weapon.mjs";
 import "../rules/action-dice.mjs";
 import "../rules/directed-skill-terms.mjs";
@@ -171,29 +139,10 @@ import "../rules/weapon-specialist.mjs";
 import "../rules/weapon-work.mjs";
 import "../rules/wound-drop.mjs";
 import "../rules/wrestling.mjs";
-import "../apps/conveyance-bull-rush.mjs";
-import "../apps/bull-rush-attack.mjs";
-import "../apps/bull-rush.mjs";
-import "../apps/tumble.mjs";
-import "../apps/fall-distance.mjs";
-import "../apps/balance.mjs";
-import "../apps/hide-circumstances.mjs";
-import "../apps/standard-attack-context.mjs";
-import "../apps/reach.mjs";
-import "../apps/cooperative.mjs";
-import "../apps/hazards.mjs";
-import "../apps/combat-actions.mjs";
-import "../apps/damage-application.mjs";
-import "../apps/healing.mjs";
-import "../apps/opposed-checks.mjs";
-import "../apps/map.mjs";
-import "../apps/wound-drop.mjs";
-import "../apps/wrestling.mjs";
 import "./disposition-target.mjs";
 import "./shared-checks.mjs";
 import "./skill-checks.mjs";
 import "./record-fields.mjs";
-import "./chat-controls.mjs";
 import "./dialogs/damage.mjs";
 import "./dialogs/rangedAttack.mjs";
 import "./dialogs/attack.mjs";

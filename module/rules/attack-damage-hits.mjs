@@ -90,7 +90,7 @@ export function validateDamageHitLedger(ledger, basis) {
     ledger.legacyUsed < 0 ||
     ledger.legacyUsed > basis.hits
   )
-    throw Error(loc`The attack's recorded hit count or damage history changed. Ask the GC to review it.`);
+    throw Error(loc`The attack's logged hit count or damage history changed. Ask the GC to review it.`);
   const claims = new Set(),
     indices = new Set();
   for (const row of ledger.slots) {

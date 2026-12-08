@@ -185,7 +185,7 @@ export function validateCoverAttack(check, record) {
 
 export function validateCoverAttackBasis(check, basis) {
   if (coverAttackEvidence(check) !== basis?.sourceEvidence)
-    throw Error(loc`The original attack changed after cover damage was recorded. Keep its dice for GC review.`);
+    throw Error(loc`The original attack changed after cover damage was logged. Keep its dice for GC review.`);
   if (!sameValues(coverInterceptionBasis(check, basis), basis))
     throw Error(loc`Review the original cover Defense and intercepted hits.`);
   return true;

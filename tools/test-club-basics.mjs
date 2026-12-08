@@ -59,7 +59,7 @@ test("club is a GC-reviewed melee family limited to Blunt proficiencies and offe
   );
 });
 
-test("Out of the Park is a full-action club trick: +2 attack, +2 recorded-hit damage, +2 threat range", async () => {
+test("Out of the Park is a full-action club trick: +2 attack, +2 logged-hit damage, +2 threat range", async () => {
   const d = MELEE_ATTACK_TRICKS.outOfThePark;
   assert.equal(d.feat, "Club Basics");
   assert.equal(d.family, "club");
@@ -75,7 +75,7 @@ test("Out of the Park is a full-action club trick: +2 attack, +2 recorded-hit da
   assert.equal(planned.threat, normal.threat - 2);
   assert.match(
     planned.notes,
-    /Out of the Park: full-action Standard Attack; \+2 attack, \+2 recorded-hit damage, \+2 threat range \(p\.177\)/
+    /Out of the Park: full-action Standard Attack; \+2 attack, \+2 logged-hit damage, \+2 threat range \(p\.177\)/
   );
   const m = await a.rollAttack(w, trick()),
     c = m.flags.spycraft2;

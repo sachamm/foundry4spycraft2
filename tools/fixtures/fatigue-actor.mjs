@@ -23,6 +23,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../../module/documents/actor.mjs");
+await import("../../module/apps/actor-prompts/index.mjs");
 const def = JSON.parse(readFileSync(new URL("../../src/data/classes.json", import.meta.url))).find(
     c => c.key === "soldier"
   ),

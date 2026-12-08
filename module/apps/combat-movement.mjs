@@ -1,4 +1,5 @@
-import { refuse } from "../error-notices.mjs";
+import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
+import { refuseOrThrow } from "../error-notices.mjs";
 import { stanceMovementSummary, stanceMovementSystem } from "./stance-movement.mjs";
 import { combatMovementPlan, combatMovementRules } from "../rules/combat-movement.mjs";
 import { loc } from "../i18n.mjs";
@@ -12,7 +13,13 @@ export async function checkCombatMovement(actor, input = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const wireFu = campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2;
   const wireFields = wireFu
-    ? `<p>${loc`Wire Fu is active: this character can move through the air or along vertical surfaces.`}</p><label>${loc`Route direction`} <select name="routeDirection"><option value="ground">${loc`Ground`}</option><option value="air">${loc`Through the air`}</option><option value="vertical">${loc`Along a vertical surface`}</option></select></label><label><input name="endsOnStableSurface" type="checkbox" checked /> ${loc`The movement ends on a stable surface`}</label>`
+    ? fieldsMarkup([
+        { note: loc`Wire Fu is active: this character can move through the air or along vertical surfaces.` },
+        raw(
+          `<label>${loc`Route direction`} <select name="routeDirection"><option value="ground">${loc`Ground`}</option><option value="air">${loc`Through the air`}</option><option value="vertical">${loc`Along a vertical surface`}</option></select></label>`
+        ),
+        { check: "endsOnStableSurface", label: loc`The movement ends on a stable surface`, checked: true }
+      ])
     : "";
   // Withdraw leads beside an opponent only when the turn still has the full action it costs.
   const fight = actor.participatingCombat,
@@ -79,7 +86,50 @@ export async function checkCombatMovement(actor, input = {}) {
           return error.message;
         }
       },
-      content: `<div class="spycraft2-roll-options">${wireFields}<p>${loc`Check a declared route against current Speed and movement feats. This does not move a token or take the action.`}</p><label>${loc`Action`} <select name="action"><option value="standardMove">${loc`Standard Move`}</option><option value="run">${loc`Run`}</option><option value="totalDefense">${loc`Total Defense`}</option><option value="withdraw"${withdrawFirst ? " selected" : ""}>${loc`Withdraw`}</option></select></label><label>${loc`Counted distance, including diagonal/terrain costs (ft.)`} <input name="distanceFeet" type="number" min="0" step="any" value="0" /></label>${stance.cappedActive ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>` : ""}<label>${loc`Run turns in degrees, comma separated`} <input name="turnDegrees" placeholder="90, 45" /></label><label><input name="adjacentThreateningOpponent" type="checkbox"${besideOpponent(actor) ? " checked" : ""} /> ${loc`Starting adjacent to a threatening opponent`}</label><label data-when="action=withdraw"><input name="withdrawBetweenOpponents" type="checkbox" /> ${loc`Withdraw starts between two opponents (clear them within 10 ft.)`}</label><label data-when="action=withdraw"><input name="withdrawClearsFirstSquare" type="checkbox" /> ${loc`Withdraw leaves no opponent adjacent within the first 5 ft. (10 ft. between two opponents)`}</label><label><input name="passesThreateningAdjacency" type="checkbox" /> ${loc`The route continues after entering adjacency with a threatening opponent`}</label>${globalThis.game?.user?.isGM ? `<label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents`}</label>` : ""}<p>${loc`Current Standard Move ${rules.standardMoveFeet ?? "unresolved"} ft.; Total Defense movement ${rules.totalDefenseMoveFeet ?? "unresolved"} ft.; Run ${rules.runFeet ?? "unresolved"} ft.; Withdraw ${rules.withdrawFeet ?? "unresolved"} ft. Run turns: ${rules.maximumRunTurns}, at most ${rules.maximumRunTurnDegrees}° each.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(wireFields),
+          {
+            note: loc`Check a declared route against current Speed and movement feats. This does not move a token or take the action.`
+          },
+          raw(
+            `<label>${loc`Action`} <select name="action"><option value="standardMove">${loc`Standard Move`}</option><option value="run">${loc`Run`}</option><option value="totalDefense">${loc`Total Defense`}</option><option value="withdraw"${withdrawFirst ? " selected" : ""}>${loc`Withdraw`}</option></select></label>`
+          ),
+          {
+            number: "distanceFeet",
+            label: loc`Counted distance, including diagonal/terrain costs (ft.)`,
+            min: 0,
+            step: "any",
+            value: 0
+          },
+          raw(
+            stance.cappedActive
+              ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>`
+              : ""
+          ),
+          { text: "turnDegrees", label: loc`Run turns in degrees, comma separated`, placeholder: "90, 45" },
+          raw(
+            `<label><input name="adjacentThreateningOpponent" type="checkbox"${besideOpponent(actor) ? " checked" : ""} /> ${loc`Starting adjacent to a threatening opponent`}</label>`
+          ),
+          raw(`<label data-when="action=withdraw"><input name="withdrawBetweenOpponents" type="checkbox" /> `),
+          raw(loc`Withdraw starts between two opponents (clear them within 10 ft.)`),
+          raw(`</label><label data-when="action=withdraw"><input name="withdrawClearsFirstSquare" type="checkbox" /> `),
+          raw(loc`Withdraw leaves no opponent adjacent within the first 5 ft. (10 ft. between two opponents)`),
+          raw(`</label>`),
+          {
+            check: "passesThreateningAdjacency",
+            label: loc`The route continues after entering adjacency with a threatening opponent`
+          },
+          raw(
+            globalThis.game?.user?.isGM
+              ? `<label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents`}</label>`
+              : ""
+          ),
+          {
+            note: loc`Current Standard Move ${rules.standardMoveFeet ?? "unresolved"} ft.; Total Defense movement ${rules.totalDefenseMoveFeet ?? "unresolved"} ft.; Run ${rules.runFeet ?? "unresolved"} ft.; Withdraw ${rules.withdrawFeet ?? "unresolved"} ft. Run turns: ${rules.maximumRunTurns}, at most ${rules.maximumRunTurnDegrees}° each.`
+          }
+        ]
+      })
     });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
@@ -89,14 +139,39 @@ export async function checkCombatMovement(actor, input = {}) {
   try {
     plan = planFrom(input);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const esc = foundry.utils.escapeHTML;
   const completed = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Combat movement — result` },
     rejectClose: false,
     ok: { label: loc`Close` },
-    content: `<div class="spycraft2-roll-options"><p>${loc`${esc({ standardMove: loc`Standard Move`, run: loc`Run`, totalDefense: loc`Total Defense`, withdraw: loc`Withdraw` }[plan.action])}: ${plan.distanceFeet} / ${plan.maximumFeet} counted ft.; ${plan.actionCost}; error range increase +${plan.errorIncrease}.`}</p>${plan.action === "run" ? `<p>${loc`Becomes flat-footed from this Run: ${plan.becomesFlatFooted ? "yes" : "no"}.`}</p>` : ""}${plan.dodgeBonus ? `<p>${loc`Dodge bonus from this action: +${plan.dodgeBonus}.`}</p>` : ""}${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}${globalThis.game?.user?.isGM ? "" : `<p class="hint">${loc`The numbers fit. The GC still agrees the route, terrain and threatening opponents at the table.`}</p>`}${plan.startsFall ? `<label><input name="trackFallAfterMovement" type="checkbox" /> ${loc`The movement is finished; record the fall now`}</label>` : ""}</div>`
+    content: optionsMarkup({
+      fields: [
+        {
+          note: raw(
+            loc`${esc({ standardMove: loc`Standard Move`, run: loc`Run`, totalDefense: loc`Total Defense`, withdraw: loc`Withdraw` }[plan.action])}: ${plan.distanceFeet} / ${plan.maximumFeet} counted ft.; ${plan.actionCost}; error range increase +${plan.errorIncrease}.`
+          )
+        },
+        raw(
+          plan.action === "run"
+            ? `<p>${loc`Becomes flat-footed from this Run: ${plan.becomesFlatFooted ? "yes" : "no"}.`}</p>`
+            : ""
+        ),
+        raw(plan.dodgeBonus ? `<p>${loc`Dodge bonus from this action: +${plan.dodgeBonus}.`}</p>` : ""),
+        raw(plan.notes.map(n => `<p>${esc(n)}</p>`).join("")),
+        raw(
+          globalThis.game?.user?.isGM
+            ? ""
+            : `<p class="hint">${loc`The numbers fit. The GC still agrees the route, terrain and threatening opponents at the table.`}</p>`
+        ),
+        raw(
+          plan.startsFall
+            ? `<label><input name="trackFallAfterMovement" type="checkbox" /> ${loc`The movement is finished; record the fall now`}</label>`
+            : ""
+        )
+      ]
+    })
   });
   if (plan.startsFall && completed?.trackFallAfterMovement === true) await trackFall(actor);
   return plan;

@@ -33,7 +33,7 @@ export function oldSchoolPlan(system, context, input = null) {
   if (!ability && names.length < 3)
     throw new Error(loc`Old School requires at least one shared class ability or three distinct shared feats.`);
   if (names.some(n => !system.activeFeatNames?.includes(n)))
-    throw new Error(loc`Every recorded shared feat must currently be earned by this character.`);
+    throw new Error(loc`Every logged shared feat must currently be earned by this character.`);
   return {
     version: 1,
     source: "Old School",

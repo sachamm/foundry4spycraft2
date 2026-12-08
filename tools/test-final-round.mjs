@@ -14,6 +14,7 @@ import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs"
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { makeFatigueActor } from "./fixtures/fatigue-actor.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 let serial = 0;
 foundry.utils.escapeHTML = String;
 game.user = { id: "gc", isGM: true };

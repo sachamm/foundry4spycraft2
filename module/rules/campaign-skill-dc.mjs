@@ -15,7 +15,7 @@ export function campaignSkillDCPolicy(effects = {}) {
 export function campaignSkillDCPlan(check, { baseDC, confirmed = false } = {}) {
   const policy = check.campaignSkillDCPolicy;
   if (check.checkKind !== "skill" || check.superseded || !policy || policy.version !== 1)
-    throw new Error(loc`Choose an original skill check with its recorded campaign DC policy.`);
+    throw new Error(loc`Choose an original skill check with its campaign DC policy.`);
   if (confirmed !== true || !Number.isSafeInteger(baseDC) || baseDC < 0 || !Number.isFinite(check.effectiveTotal))
     throw new Error(loc`Confirm the source's whole base DC and this check's final result.`);
   const dc = skillDCFromPolicy(baseDC, policy, check.skillKey);
@@ -38,7 +38,7 @@ export function skillDCFromPolicy(baseDC, policy, skillKey) {
     ![policy.skillDC, policy.medicineDC].every(Number.isSafeInteger) ||
     (policy.skillDCMinimum !== null && !Number.isSafeInteger(policy.skillDCMinimum))
   )
-    throw new Error(loc`Review the check's recorded campaign DC modifiers.`);
+    throw new Error(loc`Review the check's logged campaign DC modifiers.`);
   const general =
     policy.skillDC < 0 && policy.skillDCMinimum !== null
       ? Math.max(Math.min(baseDC, policy.skillDCMinimum), baseDC + policy.skillDC)

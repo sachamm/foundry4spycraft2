@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
+import { campaignSkillError } from "../module/rules/campaign-skills.mjs";
 import { criticalPlan } from "../module/rules/criticals.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 
@@ -96,4 +97,21 @@ test("Comedy of Errors rejects skill error activations costing more than two dic
     true
   );
   assert.equal(criticalPlan({}, { ...check, checkKind: "attack" }, { ...options, baseCost: 3 }).blocked, false);
+});
+
+test("campaignSkillError splits the campaign's error changes from the check", () => {
+  assert.deepEqual(campaignSkillError(state({ lowestAttributeSkillError: 2 }), "climb", "str"), {
+    increase: 2,
+    reduction: 0,
+    cakewalk: false
+  });
+  assert.deepEqual(campaignSkillError(state({ lowestAttributeSkillError: 2 }), "climb", "dex").increase, 0);
+  assert.deepEqual(campaignSkillError(state({ medicineError: 1 }), "medicine", "wis"), {
+    increase: 1,
+    reduction: 0,
+    cakewalk: false
+  });
+  assert.equal(campaignSkillError(state({ medicineError: -1 }), "medicine", "wis").reduction, 1);
+  assert.equal(campaignSkillError(state({ medicineError: -1 }), "climb", "dex").reduction, 0);
+  assert.equal(campaignSkillError({}, "climb", "str").increase, 0);
 });

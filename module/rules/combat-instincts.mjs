@@ -34,7 +34,7 @@ export function combatInstinctsPlan(
     check.rollCombat.round !== combat.round
   )
     throw new Error(
-      loc`Choose the current round’s recorded, resolved missed attack against you; opposed Disarm checks do not qualify.`
+      loc`Choose the current round’s logged, resolved missed attack against you; opposed Disarm checks do not qualify.`
     );
   if ([triggerConfirmed, adjacentConfirmed, notFlatFootedConfirmed, immediateConfirmed].some(v => v !== true))
     throw new Error(
@@ -45,9 +45,7 @@ export function combatInstinctsPlan(
     throw new Error(loc`The incoming Defense must exceed the final attack result by at least 5.`);
   const knownFlatFooted = system.conditionContext?.flatFooted === true && !uncannyDodgePlan(system).cannotBeFlatFooted;
   if (knownFlatFooted && !gcTimingResolution.trim())
-    throw new Error(
-      loc`The recorded flat-footed source needs GC timing review before claiming a non-flat-footed trigger.`
-    );
+    throw new Error(loc`The flat-footed source needs GC timing review before claiming a non-flat-footed trigger.`);
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
     throw new Error(block || loc`This character cannot take the final attack.`);

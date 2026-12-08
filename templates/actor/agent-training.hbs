@@ -50,7 +50,7 @@
   {{#if isGM}}{{#if canCompleteCrossroads}}
     <p><button type="button" class="sc2-action" data-action="completeCrossroads">{{completeCrossroadsLabel}}</button></p>
   {{/if}}{{/if}}
-  <div class="edit-only">
+  {{#if @root.editMode}}<div class="edit-only">
 
   <div class="cols">
     <div class="col">
@@ -133,7 +133,7 @@
       </ul>
     </div>
   </div>
-  </div>
+  </div>{{/if}}
 </div>
 
 {{#if approvalHistory.length}}<details><summary>{{localize "SPYCRAFT.Approvals.Record"}}</summary>{{#each approvalHistory}}<p>{{field}}: {{text}}</p>{{/each}}</details>{{/if}}

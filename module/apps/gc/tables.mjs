@@ -1,7 +1,7 @@
 /** GC reference tools: security devices (Table 7.9), hazards and nature's fury (Tables 7.2–7.3), events, NPC knowledge (Table 7.15) and random possessions (Table 7.16). */
 import { halfSaveResistsFully, isSpecialCharacter } from "../../rules/campaign-rules.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { SECURITY_DEVICES, resolveDevice, sensorCheck, trapOutcome } from "../../rules/gc/security.mjs";
 import { GC_DATA } from "../../rules/gc-tables.mjs";
 import { requireGC, getMission, getOrganizations } from "./state.mjs";
@@ -89,7 +89,7 @@ export async function securityDeviceDialog() {
   try {
     device = resolveDevice(input.id, Number(input.pr));
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const lines = [deviceCard(device)];
   try {
@@ -127,7 +127,7 @@ export async function securityDeviceDialog() {
       } else lines.push(loc`This trap has no attack bonus or save DC; apply its listed effect.`);
     }
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return say(lines.join("<br>"));
 }
@@ -224,7 +224,7 @@ export async function npcKnowledgeDialog() {
     <label>${loc`Competence grade, if the NPC is not listed (1–10)`} <input type="number" name="competence" min="1" max="10" value="1" /></label>
     <label>${loc`The team's check result`} <input type="number" name="team" required /></label>
     <label>${loc`The NPC's opposing result`} <input type="number" name="npcResult" required /></label>
-    ${enemies.length ? `<label>${loc`Enemy organization`} <select name="organization"><option value="">${loc`None recorded`}</option>${options(enemies.map(([id, org]) => [id, org.name || id]))}</select></label><p>${loc`Ratings to reveal first`}</p><p>${RATINGS.map(key => `<label><input type="checkbox" name="rating-${key}" /> ${esc(RATING_LABELS[key])}</label>`).join(" ")}</p>` : ""}`,
+    ${enemies.length ? `<label>${loc`Enemy organization`} <select name="organization"><option value="">${loc`None logged`}</option>${options(enemies.map(([id, org]) => [id, org.name || id]))}</select></label><p>${loc`Ratings to reveal first`}</p><p>${RATINGS.map(key => `<label><input type="checkbox" name="rating-${key}" /> ${esc(RATING_LABELS[key])}</label>`).join(" ")}</p>` : ""}`,
     loc`Find what the NPC knows`
   );
   if (!input) return null;

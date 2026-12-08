@@ -1,8 +1,9 @@
+import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { animalGrappleBenefitAllowed, validateAnimalGrapple } from "../rules/animal-grapple.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -45,7 +46,7 @@ import { measureAttack, measureInto } from "./map.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { resolveHazardSave } from "./hazards.mjs";
 import { isLeadGM } from "../writers.mjs";
-import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
+import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { triggerClaimUsed } from "../rules/triggered-attacks.mjs";
 import { spendGCDice } from "../services/gc-dice.mjs";
 
@@ -79,13 +80,44 @@ export function fireActionContent(preview, item, actor = null) {
         ? counted.loaded
         : (known ?? parseAmmunitionCode(item?.system?.ammo)?.capacity ?? "");
   const option = (value, label, show = true) => (show ? `<option value="${value}">${label}</option>` : "");
-  return `<fieldset class="spycraft2-fire-action"><legend>${loc`Fire action`}</legend><label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — Burst mode, 3 shots, error +1 (a Standard Attack)`, modes.includes("burst"))}${option("twoShotBurst", loc`Two-Shot Burst — Single-Shot or Burst mode, 2 shots, at most 2 hits (Autofire Basics)`, (modes.includes("single") || modes.includes("burst")) && actor?.system?.activeFeatNames?.includes("Autofire Basics") === true)}${option("autofire", loc`Autofire — Full Auto, 3 shots a volley, –1 a volley, error +2`, modes.includes("auto"))}${option("strafe", loc`Strafe — Full Auto, 3 shots a square, recoil doubled, error +2`, modes.includes("auto"))}${option("coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`)}</select></label><label>${loc`Volleys (Autofire) or squares (Strafe)`} <input type="number" name="fireCount" min="1" max="100" step="1" value="1" /></label><label>${loc`Shots left in the weapon`} <input type="number" name="shotsRemaining" min="0" step="1" value="${capacity}"${known !== null || counted || weaponHasUnlimitedAmmunition(item) ? " readonly" : ""} /></label><p class="hint">${counted ? loc`Burst, Autofire and Strafe set the fire mode they need. The shots fired are taken from the weapon.` : bottomless ? loc`Bottomless Clip: this weapon retains its ammunition.` : loc`Burst, Autofire and Strafe set the fire mode they need. Shots are not deducted for you.`}</p></fieldset>`;
+  return fieldsMarkup([
+    raw(`<fieldset class="spycraft2-fire-action"><legend>`),
+    raw(loc`Fire action`),
+    raw(`</legend>`),
+    raw(
+      `<label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — Burst mode, 3 shots, error +1 (a Standard Attack)`, modes.includes("burst"))}${option("twoShotBurst", loc`Two-Shot Burst — Single-Shot or Burst mode, 2 shots, at most 2 hits (Autofire Basics)`, (modes.includes("single") || modes.includes("burst")) && actor?.system?.activeFeatNames?.includes("Autofire Basics") === true)}${option("autofire", loc`Autofire — Full Auto, 3 shots a volley, –1 a volley, error +2`, modes.includes("auto"))}${option("strafe", loc`Strafe — Full Auto, 3 shots a square, recoil doubled, error +2`, modes.includes("auto"))}${option("coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`)}</select></label>`
+    ),
+    { number: "fireCount", label: loc`Volleys (Autofire) or squares (Strafe)`, min: 1, max: 100, step: 1, value: 1 },
+    raw(
+      `<label>${loc`Shots left in the weapon`} <input type="number" name="shotsRemaining" min="0" step="1" value="${capacity}"${known !== null || counted || weaponHasUnlimitedAmmunition(item) ? " readonly" : ""} /></label>`
+    ),
+    raw(`<p class="hint">`),
+    raw(
+      counted
+        ? loc`Burst, Autofire and Strafe set the fire mode they need. The shots fired are taken from the weapon.`
+        : bottomless
+          ? loc`Bottomless Clip: this weapon retains its ammunition.`
+          : loc`Burst, Autofire and Strafe set the fire mode they need. Shots are not deducted for you.`
+    ),
+    raw(`</p></fieldset>`)
+  ]);
 }
 
 /** Steel Rain's hurled-weapon fire actions: the Burst trick, Cover Fire and Suppressive Fire. */
 function steelRainContent() {
   const option = (value, label) => `<option value="${value}">${label}</option>`;
-  return `<fieldset class="spycraft2-fire-action"><legend>${loc`Fire action (Steel Rain)`}</legend><label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`)}${option("coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`)}</select></label><label>${loc`Hurled weapons of this kind on you`} <input type="number" name="shotsRemaining" min="0" step="1" /></label><p class="hint">${loc`Each “shot” is one hurled weapon thrown. They are not deducted for you (p.182).`}</p></fieldset>`;
+  return fieldsMarkup([
+    raw(`<fieldset class="spycraft2-fire-action"><legend>`),
+    raw(loc`Fire action (Steel Rain)`),
+    raw(`</legend>`),
+    raw(
+      `<label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`)}${option("coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`)}</select></label>`
+    ),
+    { number: "shotsRemaining", label: loc`Hurled weapons of this kind on you`, min: 0, step: 1 },
+    raw(`<p class="hint">`),
+    raw(loc`Each “shot” is one hurled weapon thrown. They are not deducted for you (p.182).`),
+    raw(`</p></fieldset>`)
+  ]);
 }
 
 /** What the section's fields mean for the roll. */
@@ -493,20 +525,24 @@ export async function takeCoverFireFinalAttack(message, input = {}) {
     combatId: fire.context?.id ?? null,
     round: fire.context?.round ?? null
   };
-  const postAttack = () => postFinalAttack(attacker, weapon.id, options, receipt, validate);
-  return attacker.useLimitedAbility(
-    "finalAttackRound",
-    () =>
+  return limitedFinalAttack(attacker, "finalAttackRound", {
+    weaponId: weapon.id,
+    options,
+    receipt,
+    // The save, its result and both characters are checked with their own refusals before the attack posts.
+    check: validate,
+    changed: () => false,
+    changedMessage: loc`The round's final attack changed before this Cover Fire attack posted. Review it again.`,
+    around: post =>
       attacker.type === "npc"
-        ? spendGCDice(1, postAttack, { purpose: loc`Cover Fire final attack`, messageUuid: message.uuid })
-        : postAttack(),
-    {
-      workflow: "finalAttackRound",
+        ? spendGCDice(1, post, { purpose: loc`Cover Fire final attack`, messageUuid: message.uuid })
+        : post(),
+    useOptions: {
       additionalCost: attacker.type === "npc" ? 0 : 1,
       additionalBenefitCount: attacker.type === "npc" ? 0 : 1,
       messages: [message, save]
     }
-  );
+  });
 }
 
 export function validateCoverFireFinalOptions(options) {
@@ -803,13 +839,46 @@ async function grappleBenefitsChosen(actor, input, outcome) {
       },
       rejectClose: false,
       ok: { label: loc`Take` },
-      content: `<div class="spycraft2-roll-options">${winner?.system?.npcType === "animal" ? `<p class="hint">${loc`Animal Grapple damage is unarmed. Equipment, gear manipulation and second opponents are unavailable (p.445).`}</p>` : ""}${Array.from(
-        { length: outcome.benefits },
-        (_, index) =>
-          `<label>${loc`Benefit ${index + 1}`} <select name="benefit${index}"><option value="">${loc`Decide later`}</option>${list}</select></label>`
-      ).join(
-        ""
-      )}<details><summary>${loc`Help another participant`}</summary><p class="hint">${loc`Break Pin and Escape Hold can help another character in this grapple. Other benefits use the winner and opponent.`}</p>${Array.from({ length: outcome.benefits }, (_, index) => `<label>${loc`Recipient for benefit ${index + 1}`} <select name="benefitRecipient${index}"><option value="">${esc(winner?.name ?? loc`The winner`)}</option>${recipients}</select></label>`).join("")}<label><input data-sc2-agreed type="checkbox" name="benefitRecipientsConfirmed" /> ${loc`The GC confirms each selected recipient belongs to this grapple and reviews all sources of Held and Pinned`}</label></details><p class="hint">${loc`The GC is asked for condition changes on a character you do not own. Equipment choices and movement need table review.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            winner?.system?.npcType === "animal"
+              ? `<p class="hint">${loc`Animal Grapple damage is unarmed. Equipment, gear manipulation and second opponents are unavailable (p.445).`}</p>`
+              : ""
+          ),
+          raw(
+            Array.from(
+              { length: outcome.benefits },
+              (_, index) =>
+                `<label>${loc`Benefit ${index + 1}`} <select name="benefit${index}"><option value="">${loc`Decide later`}</option>${list}</select></label>`
+            ).join("")
+          ),
+          raw(`<details><summary>`),
+          raw(loc`Help another participant`),
+          raw(`</summary><p class="hint">`),
+          raw(
+            loc`Break Pin and Escape Hold can help another character in this grapple. Other benefits use the winner and opponent.`
+          ),
+          raw(`</p>`),
+          raw(
+            Array.from(
+              { length: outcome.benefits },
+              (_, index) =>
+                `<label>${loc`Recipient for benefit ${index + 1}`} <select name="benefitRecipient${index}"><option value="">${esc(winner?.name ?? loc`The winner`)}</option>${recipients}</select></label>`
+            ).join("")
+          ),
+          {
+            check: "benefitRecipientsConfirmed",
+            label: loc`The GC confirms each selected recipient belongs to this grapple and reviews all sources of Held and Pinned`,
+            agreed: true
+          },
+          raw(`</details><p class="hint">`),
+          raw(
+            loc`The GC is asked for condition changes on a character you do not own. Equipment choices and movement need table review.`
+          ),
+          raw(`</p>`)
+        ]
+      })
     });
     if (!picked) return [];
     const slots = Array.from({ length: outcome.benefits }, (_, index) => index).filter(
@@ -945,15 +1014,67 @@ export async function settleGrapple(actor, options = {}) {
       window: { title: loc`Grapple: settle the opposed check` },
       rejectClose: false,
       ok: { label: loc`Settle` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`Your Grapple check card`} <select name="cardUuid"><option value="">${loc`Enter result below`}</option>${cards.mine.map(cardOption).join("")}</select></label><label>${loc`Opponent check card`} <select name="opponentCardUuid"><option value="">${loc`Enter result below`}</option>${cards.theirs.map(cardOption).join("")}</select></label><p>${loc`Both sides roll Athletics (Str); the Grasp tag and the Armor Check Penalty tag apply. The bigger character adds +4 for each Size category of difference (p.356). Enter the two results.`}</p><p class="hint">${recentResultsHint()}</p><label>${loc`Opponent (to set conditions on a character you own)`} <select name="opponentUuid"><option value="">${loc`Not listed`}</option>${attackCharacterTargetChoices()
-        .filter(a => a.uuid !== actor.uuid)
-        .map(
-          a =>
-            `<option value="${esc(a.uuid)}"${a.uuid === grappleTargeted() ? " selected" : ""}>${esc(a.name)}</option>`
-        )
-        .join(
-          ""
-        )}</select></label><label><input type="checkbox" name="opening" checked /> ${loc`This check starts the grapple`}</label><label>${loc`Your result`} <input type="number" name="total" step="1" /></label><label>${loc`Opponent's result`} <input type="number" name="opponentTotal" step="1" /></label><label><input type="checkbox" name="critical" /> ${loc`Your critical success`}</label><label><input type="checkbox" name="criticalFailure" /> ${loc`Your critical failure`}</label><label><input type="checkbox" name="opponentCritical" /> ${loc`Opponent's critical success`}</label><label><input type="checkbox" name="opponentCriticalFailure" /> ${loc`Opponent's critical failure`}</label><label>${loc`Size difference when a participant has no recorded Size (negative when smaller)`} <input type="number" name="sizeDifference" value="0" min="-9" max="9" step="1" /></label><label>${loc`Opponents I already hold`} <input name="heldOpponents" type="number" value="0" min="0" max="2" step="1" /></label><label><input name="secondOpponentBenefit" type="checkbox" /> ${loc`This opening uses an earned second-opponent benefit; my current opponent is held, not pinned, and my result includes the −4 Athletics penalty`}</label><label>${loc`Other characters already grappling this target`} <input name="otherGrapplers" type="number" value="0" min="0" max="7" step="1" /></label><p>${loc`Target smaller than you: at most 2 grapplers; same Size: 4; one Size larger: 8. The GC checks every participant when Sizes differ.`}</p><label><input data-sc2-agreed name="grappleContextConfirmed" type="checkbox" /> ${loc`For an opening grapple, the GC confirms adjacency, current Sizes and the other-grappler count; recorded character Sizes take precedence`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<label>${loc`Your Grapple check card`} <select name="cardUuid"><option value="">${loc`Enter result below`}</option>${cards.mine.map(cardOption).join("")}</select></label>`
+          ),
+          raw(
+            `<label>${loc`Opponent check card`} <select name="opponentCardUuid"><option value="">${loc`Enter result below`}</option>${cards.theirs.map(cardOption).join("")}</select></label>`
+          ),
+          {
+            note: loc`Both sides roll Athletics (Str); the Grasp tag and the Armor Check Penalty tag apply. The bigger character adds +4 for each Size category of difference (p.356). Enter the two results.`
+          },
+          raw(`<p class="hint">`),
+          raw(recentResultsHint()),
+          raw(`</p>`),
+          raw(
+            `<label>${loc`Opponent (to set conditions on a character you own)`} <select name="opponentUuid"><option value="">${loc`Not listed`}</option>${attackCharacterTargetChoices()
+              .filter(a => a.uuid !== actor.uuid)
+              .map(
+                a =>
+                  `<option value="${esc(a.uuid)}"${a.uuid === grappleTargeted() ? " selected" : ""}>${esc(a.name)}</option>`
+              )
+              .join("")}</select></label>`
+          ),
+          { check: "opening", label: loc`This check starts the grapple`, checked: true },
+          { number: "total", label: loc`Your result`, step: 1 },
+          { number: "opponentTotal", label: loc`Opponent's result`, step: 1 },
+          { check: "critical", label: loc`Your critical success` },
+          { check: "criticalFailure", label: loc`Your critical failure` },
+          { check: "opponentCritical", label: loc`Opponent's critical success` },
+          { check: "opponentCriticalFailure", label: loc`Opponent's critical failure` },
+          {
+            number: "sizeDifference",
+            label: loc`Size difference when a participant has no logged Size (negative when smaller)`,
+            min: -9,
+            max: 9,
+            step: 1,
+            value: 0
+          },
+          { number: "heldOpponents", label: loc`Opponents I already hold`, min: 0, max: 2, step: 1, value: 0 },
+          {
+            check: "secondOpponentBenefit",
+            label: loc`This opening uses an earned second-opponent benefit; my current opponent is held, not pinned, and my result includes the −4 Athletics penalty`
+          },
+          {
+            number: "otherGrapplers",
+            label: loc`Other characters already grappling this target`,
+            min: 0,
+            max: 7,
+            step: 1,
+            value: 0
+          },
+          {
+            note: loc`Target smaller than you: at most 2 grapplers; same Size: 4; one Size larger: 8. The GC checks every participant when Sizes differ.`
+          },
+          {
+            check: "grappleContextConfirmed",
+            label: loc`For an opening grapple, the GC confirms adjacency, current Sizes and the other-grappler count; logged character Sizes take precedence`,
+            agreed: true
+          }
+        ]
+      })
     });
     if (!input) return null;
     input = {
@@ -994,7 +1115,7 @@ export async function settleGrapple(actor, options = {}) {
     )
       throw new Error(loc`Choose only the number of listed grapple benefits actually earned.`);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const sizeBonus = input.cardSizeBonus ?? grappleSizeBonus(Math.abs(input.sizeDifference ?? 0));
   const winningSystem =

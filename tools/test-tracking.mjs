@@ -202,6 +202,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the document path rejects an unspecified surface, records table components and posts a fixed Mastery result without resource spending", async () => {
   const a = new SpycraftActor();
   let calls = 0;

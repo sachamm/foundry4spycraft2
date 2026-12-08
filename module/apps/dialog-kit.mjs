@@ -81,6 +81,11 @@ export function optionsMarkup({ intro, fields = [] }) {
   return markup`<div class="spycraft2-roll-options">${intro ? markupFragment`<p>${intro}</p>` : ""}${fields.map(fieldMarkup)}</div>`;
 }
 
+/** Fields as markup, in order, for a dialog body that has no options wrapper of its own. */
+export function fieldsMarkup(fields = []) {
+  return markup`${fields.map(fieldMarkup)}`;
+}
+
 /** Put the keyboard in the first field a person fills in, so the submit button is not what Enter lands on first. */
 export function focusFirstField(content) {
   let done = false;

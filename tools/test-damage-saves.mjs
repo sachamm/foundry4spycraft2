@@ -56,6 +56,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function actor(kind = "stress") {
   serial = 0;
   rolls = 0;
@@ -182,7 +183,7 @@ test("the Actor save retains the frozen event DC, uses its normal modifier and b
     return null;
   };
   assert.equal((await rollPendingDamageSave(a)).id, m.id);
-  assert.match(content, /Current recorded result 9/);
+  assert.match(content, /Current logged result 9/);
   assert.equal(rolls, 1);
 });
 test("Fortitude keeps its conditional-save dialog and benefits while preserving controller metadata through that dialog", async () => {
@@ -250,14 +251,14 @@ test("a failed post can retry, but a post response lost after commit or an inter
 test("pending order, malformed keys/DCs and stale metadata cannot produce an unrelated check", () => {
   const a = actor(),
     r = pendingDamageSave(a);
-  assert.throws(() => pendingDamageSave(a, "second"), /recorded order/);
+  assert.throws(() => pendingDamageSave(a, "second"), /their order/);
   const context = damageSaveContext(r, "receipt", 12);
   for (const patch of [{ key: "fort" }, { dc: 16 }, { contextConfirmed: false }])
     assert.throws(() => validateDamageSaveRoll(a, { ...context, ...patch }, "save", "will"), /does not match/);
   assert.throws(() => validateDamageSaveRoll(a, context, "attack", "will"), /does not match/);
   assert.throws(() => damageSaveContext(r, "a.b", 12));
   a.flags.spycraft2.damageEvents.event1.save.key = "ref";
-  assert.throws(() => pendingDamageSave(a), /receipt/);
+  assert.throws(() => pendingDamageSave(a), /card/);
 });
 test("a bound save follows only genuine replacement links and preserves evidence through class rerolls", async () => {
   const a = actor(),

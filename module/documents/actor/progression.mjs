@@ -1,8 +1,7 @@
-import { characterName } from "../../rules/token-numbers.mjs";
+import { actorPrompt } from "./prompts.mjs";
 /** Career levels, vitality, granted feats and prerequisite checks. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { rollCareerVitality, reviewCareerVitality } from "../../apps/vitality.mjs";
+import { rollCareerVitality } from "../../apps/vitality.mjs";
 import { deferredSkillDeadline } from "../../rules/deferred-skills.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { featAcquisition, captureFeatAcquisition, historicalFeatEligibility } from "../../rules/feat-acquisition.mjs";
@@ -12,7 +11,6 @@ import { prerequisiteContext, computeAgent } from "../../rules/engine.mjs";
 import { FEAT_PACK } from "./shared.mjs";
 import { loc } from "../../i18n.mjs";
 
-import { esc } from "../../html.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { skillPurchasePolicyRecord } from "../../rules/skill-purchase-policy.mjs";
 import { campaignVitalityDie, campaignCharacterEffects } from "../../rules/campaign-creation.mjs";
@@ -61,12 +59,7 @@ export const ActorProgression = Base =>
       const mission = String(game.settings?.get("spycraft2", "usagePeriods")?.mission ?? "initial");
       let input = options;
       if (!input.mode) {
-        input = await systemDialog.input({
-          window: { title: loc`Review level advancement` },
-          rejectClose: false,
-          ok: { label: loc`Record level review` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Review the level this character had when the last mission began, or explicitly approve a starting level or special level grant. This records permission for this mission period and changes no levels or XP.`}</p><label>${loc`Review type`} <select name="mode"><option value="history">${loc`Original level at the last mission's start`}</option><option value="grant">${loc`Starting level or GC level grant`}</option></select></label><label>${loc`Original career level`} <input name="baseline" type="number" min="0" max="${level}" value="${level}" step="1" /></label><label>${loc`Approved career level ceiling`} <input name="ceiling" type="number" min="${level}" max="20" value="${Math.min(20, level + 1)}" step="1" /></label><label>${loc`Source or ruling note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the history or this explicit level grant`}</label></div>`
-        });
+        input = await actorPrompt("progression.reviewAdvancement", this, { level });
         if (!input) return null;
         for (const field of ["baseline", "ceiling"])
           input[field] = String(input[field] ?? "").trim() ? Number(input[field]) : NaN;
@@ -167,22 +160,7 @@ export const ActorProgression = Base =>
         budget = prepared.modularCreation.originalBudget;
       let input = options;
       if (input.bought === undefined) {
-        input = await systemDialog.input({
-          window: { title: loc`Modular creation trade` },
-          rejectClose: false,
-          ok: { label: loc`Record creation trade` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Each additional feat costs 2 attribute points. Alternatively, each surrendered creation feat choice adds 2 attribute points. Named granted feats and later-level choices cannot be surrendered.`}</p><label>${loc`Additional feats`} <input name="bought" type="number" min="0" max="${Math.floor(budget / 2)}" step="1" value="${Number(expected.trade?.bought ?? 0)}" /></label>${Object.entries(
-            available
-          )
-            .filter(([, count]) => count > 0)
-            .map(
-              ([tree, count]) =>
-                `<label>${esc(tree === "any" ? loc`Any feat choices surrendered` : loc`${CONFIG.SPYCRAFT.featTrees[tree]} choices surrendered`)} <input name="surrender-${tree}" type="number" min="0" max="${count}" step="1" value="${Number(expected.trade?.surrendered?.[tree] ?? 0)}" /></label>`
-            )
-            .join(
-              ""
-            )}<label>${loc`Source or review note`} <input name="note" required /></label><label><input type="checkbox" name="confirmed" /> ${loc`Confirm this original creation trade and review the resulting attribute and feat budgets`}</label></div>`
-        });
+        input = await actorPrompt("progression.configureModularCreation", this, { budget, expected, available });
         if (!input) return null;
         input.bought = String(input.bought ?? "").trim() ? Number(input.bought) : NaN;
         input.surrendered = Object.fromEntries(
@@ -222,23 +200,7 @@ export const ActorProgression = Base =>
       const previous = structuredClone(current());
       let input = options;
       if (!Array.isArray(input.qualityIds)) {
-        input = await systemDialog.input({
-          window: { title: loc`Review original creation rules` },
-          rejectClose: false,
-          ok: { label: loc`Record creation rules` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Select the qualities and character type that applied at creation. Creation allowances follow this record across seasons. Current campaign rules govern advancement and play.`}</p>${CREATION_QUALITIES.map(q => `<label><input type="checkbox" name="quality-${q.id}"${previous?.qualityIds?.includes(q.id) ? " checked" : ""} /> ${esc(q.name)}</label>`).join("")}<label>${loc`Character type at creation`} <select name="role">${[
-            ["pc", loc`Player character`],
-            ["special", loc`Special NPC`],
-            ["standard", loc`Standard NPC`]
-          ]
-            .map(
-              ([value, label]) =>
-                `<option value="${value}"${(previous?.role ?? creationRole(this.type, this.system)) === value ? " selected" : ""}>${label}</option>`
-            )
-            .join(
-              ""
-            )}</select></label><label>${loc`Source or review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms the character's original creation rules`}</label></div>`
-        });
+        input = await actorPrompt("progression.reviewCreationPolicy", this, { previous });
         if (!input) return null;
         input.qualityIds = CREATION_QUALITIES.filter(q => input[`quality-${q.id}`] === true).map(q => q.id);
       }
@@ -286,13 +248,7 @@ export const ActorProgression = Base =>
       if (!rows.length) throw Error(loc`This character has no owned expert-class level to review.`);
       let input = options;
       if (!input.classId) {
-        input = await systemDialog.input({
-          window: { title: loc`Review expert-class entry` },
-          position: { width: 560 },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Review the original attributes, base bonuses, ranks and feats before the first expert level. Do not use that class's later benefits to qualify its entry. Current requirements are checked separately; this review cannot waive them.`}</p><label>${loc`Expert class`} <select name="classId">${rows.map(row => `<option value="${esc(row.key)}">${esc(row.item.name)} — ${loc`first taken at Career Level ${row.index + 1}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="review">${loc`Record the original entry review`}</option><option value="restore">${loc`Restore the previous entry record`}</option></select></label><label><input name="metAtEntry" type="checkbox" /> ${loc`The original entry requirements were met`}</label><label>${loc`Original source or ruling`} <textarea name="note"></textarea></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this entry-history decision`}</label></div>`,
-          ok: { label: loc`Record entry history` }
-        });
+        input = await actorPrompt("progression.reviewExpertEntry", this, { rows });
         if (!input) return null;
       }
       input = { ...input, decision: input.decision ?? "review" };
@@ -373,12 +329,7 @@ export const ActorProgression = Base =>
           this.system.level === 1
             ? `<label><input type="checkbox" name="alreadyInPlay" /> ${loc`This Career Level 1 character is already in play; these are reconstructed original scores`}</label>`
             : "";
-        input = await systemDialog.input({
-          window: { title: loc`Review starting attribute scores` },
-          rejectClose: false,
-          ok: { label: loc`Record starting scores` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Record the original scores including Origin benefits, before later increases, damage or temporary effects. This review changes no current attribute or health value.`}</p>${CREATION_ABILITIES.map(k => `<label>${loc`${k.toUpperCase()} starting score`} <input type="number" name="${k}" min="1" max="${cap}" step="1" value="${Number(values[k])}" required /></label>`).join("")}${historical}<label>${loc`Source or review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms these original starting scores`}</label></div>`
-        });
+        input = await actorPrompt("progression.reviewStartingAttributes", this, { historical, cap, values });
         if (!input) return null;
         input.scores = Object.fromEntries(
           CREATION_ABILITIES.map(k => [k, String(input[k] ?? "").trim() === "" ? NaN : Number(input[k])])
@@ -429,12 +380,7 @@ export const ActorProgression = Base =>
       });
       let input = options;
       if (input.missionCompleteConfirmed === undefined) {
-        input = await systemDialog.input({
-          window: { title: loc`Purchase a feat choice` },
-          rejectClose: false,
-          ok: { label: loc`Spend XP and gain choice` },
-          content: `<div class="spycraft2-roll-options"><p>${loc`Cost: ${quote.record.cost} XP. XP: ${quote.record.beforeXP} → ${quote.record.afterXP}. Required minimum: ${quote.record.minimumXP}.`}</p><p>${loc`One additional permanent feat choice, once for this mission. Choose a qualifying feat on the Feats tab after purchasing. Normal prerequisites and acquisition timing still apply.`}</p><label><input data-sc2-agreed type="checkbox" name="missionCompleteConfirmed" /> ${loc`The GC confirms this mission has ended and its XP settlement is complete`}</label></div>`
-        });
+        input = await actorPrompt("progression.purchaseFeatChoice", this, { quote });
         if (!input) return null;
       }
       return queueResources([this], async () => {
@@ -476,16 +422,7 @@ export const ActorProgression = Base =>
           record: structuredClone(record),
           signature: drainedBuildSignature(this.system, [...this.items])
         };
-        if (
-          drainedAdvancementConfirmed !== true &&
-          !(await systemDialog.confirm({
-            window: { title: loc`Add Career Level ${this.system.progression.length + 1} while Drained` },
-            content: `<p>${loc`Keep ${record.levels} lost levels. Add the class to the permanent career, then review retained benefits before checks and abilities.`}</p>`,
-            yes: { label: loc`Add career level` },
-            no: { label: loc`Cancel`, default: true },
-            rejectClose: false
-          }))
-        )
+        if (drainedAdvancementConfirmed !== true && !(await actorPrompt("progression.addClassLevel", this, { record })))
           return null;
       }
       let level;
@@ -504,13 +441,7 @@ export const ActorProgression = Base =>
         cls?.system.vitalityDie &&
         campaignVitalityDie(cls.system.vitalityDie, currentCampaignRules().effects) === null
       ) {
-        const roll = await systemDialog.confirm({
-          window: { title: game.i18n.localize("SPYCRAFT.VitalityRoll") },
-          content: `<p>${game.i18n.format("SPYCRAFT.VitalityPrompt", { level, name: esc(cls.name), die: esc(cls.system.vitalityDie) })}</p>`,
-          // Rolling is the usual answer, so Enter rolls.
-          yes: { default: true },
-          no: { default: false }
-        });
+        const roll = await actorPrompt("progression.addClassLevel2", this, { level, cls });
         if (roll) await this.rollVitality(level - 1);
       }
       return cls;
@@ -602,12 +533,7 @@ export const ActorProgression = Base =>
       // Levels follow XP (p.27), but the GC may grant one early: a level the XP has not reached is asked about, so a
       // second click on Add class does not quietly make a new agent Career Level 2.
       if (sys.progression.length >= 1 && Number.isFinite(sys.xpNext) && (Number(sys.xp) || 0) < sys.xpNext) {
-        const early = await systemDialog.confirm({
-          window: { title: loc`Add Career Level ${sys.progression.length + 1}?` },
-          content: `<p>${loc`Career Level ${sys.progression.length + 1} needs ${sys.xpNext} XP; ${esc(characterName(this))} has ${Number(sys.xp) || 0}. Add the level anyway only if the GC grants it.`}</p>`,
-          yes: { label: loc`Add the level` },
-          no: { label: loc`Cancel`, default: true }
-        });
+        const early = await actorPrompt("progression._addClassLevel", this, { sys });
         if (!early) return null;
       }
       const retained = retainedVitality(
@@ -709,10 +635,6 @@ export const ActorProgression = Base =>
      */
     rollVitality(index) {
       return rollCareerVitality(this, index);
-    }
-
-    reviewVitality(index, options = {}) {
-      return reviewCareerVitality(this, index, options);
     }
 
     /** Remove the most recent career level. Deletes the class item when no levels remain. */

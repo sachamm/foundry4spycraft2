@@ -181,6 +181,7 @@ globalThis.ChatMessage = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 // Registers the Undo note a settlement leaves.
 const { applyUndo } = await import("../module/apps/undo.mjs");
 test("document awards transfer both balances, retain provenance and escape the recorded reason", async () => {

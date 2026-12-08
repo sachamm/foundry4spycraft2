@@ -253,7 +253,7 @@ export function analysisTaskCheckPlan(
     },
     blockedReason: "",
     notes: [
-      loc`Complex Analysis Task “${t.title}”: ${t.completed}/${t.requiredChallenges} Challenges completed.${t.timing ? loc` Deadline: game time ${t.timing.deadline} seconds.` : ""} The GC settles this recorded Challenge after its outcome and other effects are resolved (pp.99–100).`
+      loc`Complex Analysis Task “${t.title}”: ${t.completed}/${t.requiredChallenges} Challenges completed.${t.timing ? loc` Deadline: game time ${t.timing.deadline} seconds.` : ""} The GC settles this Challenge after its outcome and other effects are resolved (pp.99–100).`
     ]
   };
 }
@@ -301,29 +301,29 @@ export function settleAnalysisTaskPlan(
     check.superseded ||
     check.analysisTaskSettlement
   )
-    throw new Error(loc`Choose an unsettled Analysis receipt bound to this task’s current Challenge.`);
+    throw new Error(loc`Choose an unsettled Analysis card bound to this task’s current Challenge.`);
   if (typeof messageUuid !== "string" || !messageUuid || t.events.some(e => e.messageUuid === messageUuid))
-    throw new Error(loc`This receipt is missing or has already been settled.`);
+    throw new Error(loc`This card is missing or already settled.`);
   if (typeof check.successConfirmed !== "boolean" || (!check.criticalFailure && errorDecisionPending(check)))
     throw new Error(loc`Resolve this check’s success and error decision before settling the Challenge.`);
   if (
     (check.criticalSuccess && (!check.successConfirmed || check.criticalFailure)) ||
     (check.criticalFailure && check.successConfirmed)
   )
-    throw new Error(loc`The critical result contradicts the recorded outcome.`);
+    throw new Error(loc`The critical result contradicts the outcome.`);
   if (t.timing && (!Number.isFinite(check.analysisTask.completedAt) || check.analysisTask.completedAt > at))
-    throw new Error(loc`The task receipt needs its completion time, no later than the GC settlement.`);
+    throw new Error(loc`The task card needs its completion time, no later than the GC settlement.`);
   let change = check.successConfirmed ? 1 : 0,
     activationCount = 0;
   if (check.criticalSuccess) {
     if (check.criticalActivation?.kind !== "success" || !whole(check.criticalActivation.cost))
-      throw new Error(loc`The critical success needs its recorded activation.`);
+      throw new Error(loc`The critical success needs its activation.`);
     change = 2;
   }
   if (check.criticalFailure) {
     const a = check.criticalActivation;
     if (a?.kind !== "failure" || !whole(a.cost))
-      throw new Error(loc`The critical failure needs its recorded activation-die cost.`);
+      throw new Error(loc`The critical failure needs its activation-die cost.`);
     activationCount = a.cost;
     change = -activationCount;
   }

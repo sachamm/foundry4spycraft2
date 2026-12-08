@@ -188,6 +188,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const opts = n => ({ featId: feat(n).id, fullActionConfirmed: true });
 function reset() {
   mission = "m";

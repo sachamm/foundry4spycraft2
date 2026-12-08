@@ -299,7 +299,7 @@ test("cleanup failure preserves a committed payment and reports recovery rather 
   assert.equal(result, true);
   assert.equal(records.get(actor.uuid).system.actionDice.value, 0);
   assert.equal(records.get(actor.uuid).items.length, 1);
-  assert.ok(warnings.some(w => /Check the recorded result/.test(w)));
+  assert.ok(warnings.some(w => /Check the result/.test(w)));
   actor.failCleanup = false;
   await recoverResourceTransaction(actor, { confirmed: true });
   assert.equal(records.get(actor.uuid).items.length, 0);

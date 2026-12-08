@@ -36,6 +36,32 @@ export function rememberChoices(key, input) {
 }
 
 export const rememberedChoices = key => memory.get(key) ?? null;
+
+/** The target each weapon last attacked on this client, so a quick roll against someone new is reviewed first. */
+const lastTargets = new Map();
+export function noteAttackTarget(actor, item, targetUuid) {
+  if (typeof targetUuid === "string" && targetUuid) lastTargets.set(choiceKey("attack", actor, item?.id), targetUuid);
+}
+/** Whether this weapon last attacked someone other than the target a quick roll would use now. */
+export function quickTargetChanged(actor, item, targetUuid) {
+  const last = lastTargets.get(choiceKey("attack", actor, item?.id));
+  return !!last && !!targetUuid && last !== targetUuid;
+}
+
+/**
+ * What a quick roll took for granted, in a short line for its card: the target and what the map showed, and how
+ * many of the last dialog's choices it reused.
+ */
+export function quickAssumptions(entered = {}, { targetName = "", reused = 0 } = {}) {
+  const parts = [];
+  if (targetName) parts.push(loc`against ${targetName}`);
+  if (Number.isFinite(entered.distanceFeet)) parts.push(loc`${entered.distanceFeet} ft.`);
+  if (entered.targetFlanked === true) parts.push(loc`flanked`);
+  if (entered.firingIntoMelee === true) parts.push(loc`into melee`);
+  if (entered.firingOutOfMelee === true) parts.push(loc`out of melee`);
+  if (reused > 0) parts.push(loc`${reused} ${countNoun(reused, loc`choice`, loc`choices`)} from your last roll`);
+  return parts.length ? loc`Quick roll: ${parts.join(", ")}.` : loc`Quick roll.`;
+}
 export const forgetChoices = key => memory.delete(key);
 
 /**
@@ -119,7 +145,8 @@ export function quickAttackHasTarget(actor, targets = globalThis.game?.user?.tar
 }
 
 export function quickAttackOptions(actor, item) {
-  const entered = { attackAction: "standard", ...(rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {}) };
+  const remembered = rememberedChoices(choiceKey("attack", actor, item?.id)) ?? {};
+  const entered = { attackAction: "standard", ...remembered };
   const targeted = [...(game.user?.targets ?? [])];
   // A character is never its own target: a token targeted by mistake under an open sheet is ignored.
   if (targeted.length === 1 && targeted[0].actor && targeted[0].actor.uuid !== actor?.uuid)
@@ -149,5 +176,5 @@ export function quickAttackOptions(actor, item) {
       /* the map could not be read: the roll goes ahead without it */
     }
   // The attack reads these as if they had been entered in its dialog.
-  return { quickEntered: entered };
+  return { quickEntered: entered, quickReused: Object.keys(remembered).length };
 }

@@ -96,7 +96,7 @@ export async function compareOpposed(message, options = {}) {
   const check = message.flags?.spycraft2,
     actor = check?.actorUuid ? fromUuidSync(check.actorUuid) : null;
   if (!actor?.isOwner || !Number.isFinite(check.effectiveTotal)) return null;
-  if (check.declaredSkillDC) return refuse(loc`Resolve this check against its recorded declared DC.`);
+  if (check.declaredSkillDC) return refuse(loc`Resolve this check against its declared DC.`);
   if (check.resolved || check.superseded) return refuse(loc`This check has already been resolved or replaced.`);
   const rows = recentResults({ exclude: message }).filter(row => row.check?.actorUuid !== check.actorUuid);
   let input = options;

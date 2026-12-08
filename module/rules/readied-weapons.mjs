@@ -174,7 +174,7 @@ export function readiedMeleeFeatSource(system, { name, family, bonus, finesse = 
           )
       )
     )
-      throw Error(loc`The melee feat weapon is not physically held with its recorded grip.`);
+      throw Error(loc`The melee feat weapon is not physically held with its grip.`);
   }
   return held.length
     ? {

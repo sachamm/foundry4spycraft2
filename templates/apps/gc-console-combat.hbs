@@ -69,10 +69,11 @@
     {{else}}
     {{!-- Before the fight: roll first, then begin. --}}
     <p class="controls gc-initiative-first">
-      <button type="button" class="{{#if (eq @root.primary "groupInitiative")}}gc-primary{{/if}}" data-action="groupInitiative"{{#if @root.combat.npcRollBlocked}} disabled data-tooltip="{{@root.combat.npcRollBlocked}}"{{else}} data-tooltip="{{@root.combat.initiativeTip}}"{{/if}}
-        data-single="false">{{localize "SPYCRAFT.Template.AppsGcConsole.RollNPCInitiativeByType"}}</button>
-      <button type="button" data-action="groupInitiative"{{#if @root.combat.npcRollBlocked}} disabled data-tooltip="{{@root.combat.npcRollBlocked}}"{{else}} data-tooltip="{{@root.combat.initiativeTip}}"{{/if}} data-single="true">{{localize "SPYCRAFT.Template.AppsGcConsole.OneRollForAllNPCs"}}</button>
+      {{#if @root.combat.npcWaiting}}<button type="button" class="{{#if (eq @root.primary "groupInitiative")}}gc-primary{{/if}}" data-action="groupInitiative" data-tooltip="{{@root.combat.initiativeTip}}"
+        data-single="false">{{localize "SPYCRAFT.Console.RollNPCInitiativeByTypeCount" count=@root.combat.npcWaiting}}</button>
+      <button type="button" data-action="groupInitiative" data-tooltip="{{@root.combat.initiativeTip}}" data-single="true">{{localize "SPYCRAFT.Console.OneRollForAllNPCsCount" count=@root.combat.npcWaiting}}</button>{{/if}}
       <button type="button" data-action="surprise">{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound2"}}</button></p>
+    {{#unless combat.npcWaiting}}<p class="gc-note">{{combat.npcRollBlocked}}</p>{{/unless}}
     {{#if combat.unrolled}}<p class="gc-note">{{localize "SPYCRAFT.Console.UnrolledNamed" names=combat.unrolledNames}}</p>{{/if}}
     {{/if}}
     <ul class="gc-combat-rows">
@@ -89,9 +90,10 @@
     {{#if combat.started}}
     <details class="gc-more">
       <summary>{{localize "SPYCRAFT.Console.InitiativeTools"}}</summary>
-      <p class="controls"><button type="button" data-action="groupInitiative"{{#if @root.combat.npcRollBlocked}} disabled data-tooltip="{{@root.combat.npcRollBlocked}}"{{else}} data-tooltip="{{@root.combat.initiativeTip}}"{{/if}}
-        data-single="false">{{localize "SPYCRAFT.Template.AppsGcConsole.RollNPCInitiativeByType"}}</button>
-        <button type="button" data-action="groupInitiative"{{#if @root.combat.npcRollBlocked}} disabled data-tooltip="{{@root.combat.npcRollBlocked}}"{{else}} data-tooltip="{{@root.combat.initiativeTip}}"{{/if}} data-single="true">{{localize "SPYCRAFT.Template.AppsGcConsole.OneRollForAllNPCs"}}</button>
+      {{#unless @root.combat.npcWaiting}}<p class="gc-note">{{@root.combat.npcRollBlocked}}</p>{{/unless}}
+      <p class="controls">{{#if @root.combat.npcWaiting}}<button type="button" data-action="groupInitiative" data-tooltip="{{@root.combat.initiativeTip}}"
+        data-single="false">{{localize "SPYCRAFT.Console.RollNPCInitiativeByTypeCount" count=@root.combat.npcWaiting}}</button>
+        <button type="button" data-action="groupInitiative" data-tooltip="{{@root.combat.initiativeTip}}" data-single="true">{{localize "SPYCRAFT.Console.OneRollForAllNPCsCount" count=@root.combat.npcWaiting}}</button>{{/if}}
         <button type="button" data-action="surprise">{{localize "SPYCRAFT.Template.AppsGcConsole.SurpriseRound2"}}</button>
         <button type="button" data-action="fluidEvent">{{localize "SPYCRAFT.Template.AppsGcConsole.FluidInitiativeEvent"}}</button>
         <button type="button" data-action="jointAction" data-tooltip="{{localize 'SPYCRAFT.Console.JointActionHint'}}">{{localize "SPYCRAFT.Console.JointAction"}}</button>

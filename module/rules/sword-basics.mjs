@@ -55,7 +55,7 @@ export function swordBasicsInactiveReason(system) {
 
 /** Impale: +1 damage per 2 points by which the attack result beats the GC-confirmed Defense. */
 export function impaleDamageBonus(attackResult, defense) {
-  if (!Number.isSafeInteger(attackResult)) throw Error(loc`Impale needs the recorded attack result.`);
+  if (!Number.isSafeInteger(attackResult)) throw Error(loc`Impale needs the attack result.`);
   if (!Number.isSafeInteger(defense) || defense < 0)
     throw Error(loc`Enter the target’s whole-number Defense against the Impale attack.`);
   if (defense > attackResult) throw Error(loc`That Defense is higher than the attack result, so this was not a hit.`);

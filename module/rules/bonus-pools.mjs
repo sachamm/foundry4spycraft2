@@ -42,7 +42,7 @@ export function checkBonusPool(
 ) {
   if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
   if (!/^[A-Za-z0-9_-]+$/.test(id) || !messageUuid || system.bonusActionDice?.[id])
-    throw new Error(loc`A new bonus-pool identifier and its recorded check are required.`);
+    throw new Error(loc`A new bonus-pool identifier and its check are required.`);
   return {
     id,
     source: gain.source,
@@ -84,7 +84,7 @@ export function bonusPoolForCheck(system, id, message, { periods = system.usageP
     pool.remaining < 0 ||
     pool.remaining > pool.granted
   )
-    reason = loc`Review this bonus pool’s recorded dice.`;
+    reason = loc`Review this bonus pool’s logged dice.`;
   else if (pool.forfeited || pool.session !== epoch(periods, "session"))
     reason = loc`This bonus die was forfeited or expired with its session.`;
   else if (

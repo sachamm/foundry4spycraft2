@@ -142,6 +142,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("unarmed Coercion dispatch preserves normal skill math, records the source and guards feat loss before posting", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });

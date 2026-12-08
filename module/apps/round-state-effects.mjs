@@ -162,7 +162,7 @@ async function applyRoundStateEffects(actor, { states = ROUND_STATES } = {}) {
         name: state.label,
         img: ICON,
         origin: actor.uuid,
-        description: `<p>${loc`Shown for reference. The character sheet holds the recorded state and ends it.`}</p>`,
+        description: `<p>${loc`Shown for reference. The character sheet holds the state and ends it.`}</p>`,
         ...(state.rounds ? { duration: { value: state.rounds, units: "rounds" } } : {}),
         flags: { spycraft2: { roundState: state.key } }
       }))

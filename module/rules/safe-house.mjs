@@ -29,7 +29,7 @@ export function safeHouseDeclarationPlan(
   if (records.some(([, r]) => !r || typeof r.epoch !== "string"))
     throw new Error(loc`The GC must correct the unknown Safe House history before another declaration.`);
   if (current.length >= source.limit)
-    throw new Error(loc`All Safe House declarations available this mission are already recorded.`);
+    throw new Error(loc`All Safe House declarations available this mission are already logged.`);
   if (current.some(([, r]) => r.scene === source.scene))
     throw new Error(loc`A Safe House was already declared at this scene’s start.`);
   return {
@@ -147,7 +147,7 @@ export function safeHousePlacementPlan(
     !idValid(record.id) ||
     !["withinTenMiles", "nearestCity"].includes(record.route)
   )
-    throw new Error(loc`Choose a recorded Safe House declaration.`);
+    throw new Error(loc`Choose a logged Safe House declaration.`);
   if (!allowExpired && record.epoch !== epoch(system, "mission"))
     throw new Error(loc`This Safe House was lost at the end of its mission.`);
   if (

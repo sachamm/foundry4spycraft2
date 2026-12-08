@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "../dialog-kit.mjs";
 import {
   declaredDCRecord,
   declaredDCResult,
@@ -56,7 +57,7 @@ async function writeMarker(actor, id, marker) {
 const sourceContent = r =>
   r.state === "ready"
     ? `<p>${loc`Declared DC ${r.campaignDC} + ${declaredDCResult(r).total} = ${declaredDCResult(r).dc}. ${r.count} GC d12 spent for the next matching check.`}</p>`
-    : `<p>${loc`GC skill DC declaration: ${r.state === "cancelled" ? loc`cancelled` : loc`waiting for its recorded dice`}.`}</p>`;
+    : `<p>${loc`GC skill DC declaration: ${r.state === "cancelled" ? loc`cancelled` : loc`waiting for its dice`}.`}</p>`;
 const receiptExists = message =>
   [...(game.messages ?? [])].some(m => m.flags?.spycraft2?.undo?.declaredDCUndo?.sourceUuid === message.uuid);
 async function receipt(actor, message) {
@@ -96,7 +97,33 @@ export async function declareSkillDC(input = {}) {
       window: { title: loc`Declare a skill DC before rolling` },
       rejectClose: false,
       ok: { label: loc`Declare DC and spend dice` },
-      content: `<p>${loc`Choose one character and the exact forthcoming check. The DC is fixed before that check rolls. A private declaration requires the GC to roll the check.`}</p><label>${loc`Character`} <select name="actorUuid">${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Check`} <select name="identity">${skills.map(([key, s]) => `<optgroup label="${esc(s.name ?? key)}"><option value="${key}/skill/">${loc`General ${esc(s.name ?? key)} check (NPC)`}</option>${(s.checks ?? []).map(c => `<option value="${key}/skill/${c.id}">${esc(c.name)}</option>`).join("")}<option value="${key}/knowledge/">${loc`${esc(s.name ?? key)} Knowledge`}</option></optgroup>`).join("")}</select></label><label>${loc`Source DC before campaign modifiers`} <input name="baseDC" type="number" min="0" step="1" required /></label><label>${loc`GC dice (d12)`} <input name="count" type="number" min="1" max="${isDramaticScene() ? 3 : 1}" value="1" /></label><label><input name="public" type="checkbox" checked /> ${loc`Share this DC with the players`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`Choose one character and the exact forthcoming check. The DC is fixed before that check rolls. A private declaration requires the GC to roll the check.`
+        },
+        {
+          select: "actorUuid",
+          label: loc`Character`,
+          optionsHtml: raw(actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join(""))
+        },
+        {
+          select: "identity",
+          label: loc`Check`,
+          optionsHtml: raw(
+            skills
+              .map(
+                ([key, s]) =>
+                  `<optgroup label="${esc(s.name ?? key)}"><option value="${key}/skill/">${loc`General ${esc(s.name ?? key)} check (NPC)`}</option>${(s.checks ?? []).map(c => `<option value="${key}/skill/${c.id}">${esc(c.name)}</option>`).join("")}<option value="${key}/knowledge/">${loc`${esc(s.name ?? key)} Knowledge`}</option></optgroup>`
+              )
+              .join("")
+          )
+        },
+        { number: "baseDC", label: loc`Source DC before campaign modifiers`, min: 0, step: 1, required: true },
+        raw(
+          `<label>${loc`GC dice (d12)`} <input name="count" type="number" min="1" max="${isDramaticScene() ? 3 : 1}" value="1" /></label>`
+        ),
+        { check: "public", label: loc`Share this DC with the players`, checked: true }
+      ])
     });
     if (!form) return null;
     const [skillKey, kind, checkId] = String(form.identity ?? "").split("/");
@@ -233,8 +260,17 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
     input = await systemDialog.input({
       window: { title: loc`Recover declared DC dice` },
       rejectClose: false,
-      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded DC` },
-      content: `<p>${loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`}</p><label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms the results and original payment`}</label>`
+      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged DC` },
+      content: fieldsMarkup([
+        {
+          note: loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`
+        },
+        raw(
+          `<label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label>`
+        ),
+        { text: "note", label: loc`GC review note`, required: true },
+        { check: "confirmed", label: loc`The GC confirms the results and original payment`, agreed: true }
+      ])
     });
   }
   if (!input) return null;
@@ -406,7 +442,16 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
       window: { title: loc`Review declared-DC check` },
       rejectClose: false,
       ok: { label: loc`Record GC review` },
-      content: `<p>${loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`}</p><label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC reviewed the result`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`
+        },
+        raw(
+          `<label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label>`
+        ),
+        { text: "note", label: loc`GC review note`, required: true },
+        { check: "confirmed", label: loc`The original action has stopped and the GC reviewed the result`, agreed: true }
+      ])
     });
   }
   if (!input) return null;

@@ -1,3 +1,4 @@
+import { actorPrompt } from "./prompts.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Checks a character rolls: the shared roll itself, attribute checks, saves and action dice. */
 import { actionDieTerm } from "../../rules/action-die-formula.mjs";
@@ -5,7 +6,6 @@ import { refuse } from "../../error-notices.mjs";
 import { messageModeOption, npcRollMode } from "../../rolls/message-mode.mjs";
 import { blackCatRollEffect } from "../../rules/black-cat.mjs";
 import { allOrNothingEligible, allOrNothingRanges } from "../../rules/all-or-nothing.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { formulaWithModifiers, planTerms, planTotal } from "../../rules/roll-pipeline.mjs";
 import { fendTiming } from "../../rules/fend.mjs";
@@ -17,7 +17,7 @@ import { oldSchoolContext } from "../../apps/old-school.mjs";
 import { dartingStyleState } from "../../rules/darting-state.mjs";
 import { superiorCoverState } from "../../rules/superior-cover.mjs";
 import { twoWeaponStyleState } from "../../rules/two-weapon-state.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 import { restraintActionBlock } from "../../rules/restraints.mjs";
 import { evasionPlan, evasionSaveContext } from "../../rules/defense.mjs";
@@ -332,11 +332,7 @@ export const ActorRolls = Base =>
         const second = await new Roll(rollFormula, data).evaluate(),
           rolls = [roll, second];
         alternatives = rolls.map(r => ({ total: r.total, naturalDie: r.dice[0]?.total ?? null }));
-        const selection = await systemDialog.input({
-          window: { title: loc`${choiceSource}: choose the preferred result` },
-          rejectClose: false,
-          content: `<label>${loc`Result`} <select name="chosen">${alternatives.map((r, index) => `<option value="${index}">${loc`Roll ${index + 1}: ${r.total} (natural ${r.naturalDie})`}</option>`).join("")}</select></label><p>${loc`Closing this dialog keeps the first result.`}</p>`
-        });
+        const selection = await actorPrompt("rolls.rollCheck", this, { choiceSource, alternatives });
         chosenIndex = Number(selection?.chosen) === 1 ? 1 : 0;
         roll = rolls[chosenIndex];
         alternativeRolls = rolls.filter(r => r !== roll);
@@ -549,12 +545,7 @@ export const ActorRolls = Base =>
       // A click asks for the GC's modifier first; a Shift-click rolls at once (style guide 7.4).
       let situational = Math.trunc(Number(options.situationalModifier)) || 0;
       if (options.askContext) {
-        const input = await systemDialog.input({
-          window: { title: game.i18n.localize(CONFIG.SPYCRAFT.abilities[key]) },
-          rejectClose: false,
-          ok: { label: loc`Roll the check` },
-          content: `<div class="spycraft2-roll-options"><label>${loc`Modifier the GC set for this check (0 for none)`} <input type="number" name="situationalModifier" step="1" value="0" autofocus /></label></div>`
-        });
+        const input = await actorPrompt("rolls.rollAbility", this, { key });
         if (!input) return null;
         situational = Math.trunc(Number(input.situationalModifier)) || 0;
       }
@@ -588,7 +579,7 @@ export const ActorRolls = Base =>
         manualStandingContent = stillStandingSaveContent(this.system, key),
         stillStandingContent =
           options.takedown && manualStandingContent
-            ? `<p>${loc`This recorded Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
+            ? `<p>${loc`This Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
             : manualStandingContent;
       // A click opens the save's dialog, which always has the GC's modifier and whatever this save can choose;
       // a Shift-click rolls at once (style guide 7.4).
@@ -606,11 +597,7 @@ export const ActorRolls = Base =>
             !!stillStandingContent ||
             characterReminders(this, { kind: "save", saveKey: key }).length > 0))
       ) {
-        input = await systemDialog.input({
-          window: { title: game.i18n.localize(CONFIG.SPYCRAFT.saves[key].label) },
-          rejectClose: false,
-          content: rollPipeline.dialog({ dialog: "save", actor: this, feats, key, stillStandingContent, options })
-        });
+        input = await actorPrompt("rolls.rollSave", this, { key, feats, stillStandingContent, options });
         if (!input) return null;
       }
       input = rollPipeline.read({ dialog: "save", actor: this, key }, input);
@@ -703,11 +690,7 @@ export const ActorRolls = Base =>
         (shakenRules(this.actionDiceFundingSystem).extraDice ||
           unrestrictedBonusPools(this.actionDiceFundingSystem, this.usagePeriods).some(p => p.available))
       ) {
-        input = await systemDialog.input({
-          window: { title: loc`Spend an action die` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Roll one benefit die. Surcharge dice are spent without being rolled.`}</p></div>`
-        });
+        input = await actorPrompt("rolls.rollActionDie", this);
         if (!input) return null;
       }
       return this.spendActionDiceBenefit(

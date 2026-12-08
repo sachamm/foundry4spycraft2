@@ -293,6 +293,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const athletic = cfg.skills.athletics.checks.find(c => c.attributes.includes("str") && c.mode === "Active"),
   options = { check: athletic.id, iKnowWhatDoing: true, difficultyClass: 30 };
 function reset() {

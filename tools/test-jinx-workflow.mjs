@@ -161,6 +161,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function actor() {
   periods = { scene: "s", session: "t", mission: "m" };
   posts = [];

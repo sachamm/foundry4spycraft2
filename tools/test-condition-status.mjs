@@ -243,6 +243,7 @@ test("failed condition creation cleans up only its own tagged effect, including 
   await assert.rejects(setConditionStatus(a, "sickened", "true"), /state/);
 });
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the reviewed-condition API serializes duplicate apply/clear requests, requires confirmation and retains read-only ownership boundaries", async () => {
   const a = makeActor();
   Object.setPrototypeOf(a, SpycraftActor.prototype);

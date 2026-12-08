@@ -4,7 +4,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
 import { computeNpcProfile } from "../rules/npcs.mjs";
 import { npcPackageBands, recommendedNpcPackage, planNpcPackage, npcPackageStamp } from "../rules/npc-packages.mjs";
-import { formDialog, raw } from "./dialog-kit.mjs";
+import { formDialog, raw, optionsMarkup } from "./dialog-kit.mjs";
 
 let catalogPromise;
 const busy = new WeakSet();
@@ -102,12 +102,24 @@ export async function manageNpcPackages(actor, { editBands = false, data = null 
     const input = await systemDialog.input({
       window: { title: loc`Optional NPC package` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${esc(role.name)} · ${loc`Effective TL`} ${effectiveTL(actor)}. ${loc`Current package`}: ${esc(role.packages.find(p => p.id === current)?.label ?? current)}.</p><p>${loc`Fixed loadouts remain the default. Changing Threat Level does not apply a package. Select one to preview its changes.`}</p><label>${loc`Package`}<select name="packageId">${role.packages
-        .map(p => {
-          const band = bands.find(b => b.id === p.id);
-          return `<option value="${p.id}" ${p.id === current ? "selected" : ""}>${esc(p.label)}${band ? ` (TL ${band.minTL}–${band.maxTL})` : ""}${p.id === recommended ? ` — ${loc`suggested`}` : ""}</option>`;
-        })
-        .join("")}</select></label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<p>${esc(role.name)} · ${loc`Effective TL`} ${effectiveTL(actor)}. ${loc`Current package`}: ${esc(role.packages.find(p => p.id === current)?.label ?? current)}.</p>`
+          ),
+          {
+            note: loc`Fixed loadouts remain the default. Changing Threat Level does not apply a package. Select one to preview its changes.`
+          },
+          raw(
+            `<label>${loc`Package`}<select name="packageId">${role.packages
+              .map(p => {
+                const band = bands.find(b => b.id === p.id);
+                return `<option value="${p.id}" ${p.id === current ? "selected" : ""}>${esc(p.label)}${band ? ` (TL ${band.minTL}–${band.maxTL})` : ""}${p.id === recommended ? ` — ${loc`suggested`}` : ""}</option>`;
+              })
+              .join("")}</select></label>`
+          )
+        ]
+      })
     });
     if (!input) return null;
     const plan = planNpcPackage(snapshot, data, input.packageId, { threatLevel: tlFor(actor) });

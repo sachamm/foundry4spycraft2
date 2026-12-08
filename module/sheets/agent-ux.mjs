@@ -1,6 +1,8 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
+import { searchMatches } from "../apps/tool-search.mjs";
 import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { conditionStampSpec } from "../rules/condition-stamps.mjs";
@@ -250,21 +252,21 @@ export function focusSetupTask(element, { tab, order, field: named, skillLevel }
       ? '[name^="originChoice."]'
       : Number(order) === 11
         ? '[name^="system.abilityIncreases."]'
-        : loc`[name^="system.abilities."][name$=".base"]`,
+        : '[name^="system.abilities."][name$=".base"]',
     classes:
       Number(order) === 15
         ? '[data-action="rollVitality"]'
-        : loc`[name^="choice."], [name^="classSkillChoice."], [name^="inheritedChoice."], [name^="specialistChoice."], [name^="classField."]`,
+        : '[name^="choice."], [name^="classSkillChoice."], [name^="inheritedChoice."], [name^="specialistChoice."], [name^="classField."]',
     skills: '[name^="skillpts."]',
-    feats: Number(order) === 42 ? '[data-action="itemEdit"]' : loc`[data-action="browse"][data-type="feat"]`,
+    feats: Number(order) === 42 ? '[data-action="itemEdit"]' : '[data-action="browse"][data-type="feat"]',
     training:
       {
         50: '[name^="system.proficiencies."]',
-        51: loc`[data-action="toggleFocus"], [name="professionText"], [name="fortesText"]`,
+        51: '[data-action="toggleFocus"], [name="professionText"], [name="fortesText"]',
         52: '[name="system.interests"]',
-        53: loc`[name^="contacts."][name$=".name"], [data-action="addRow"][data-list="contacts"]`,
-        54: loc`[name^="subplots."][name$=".name"], [data-action="addRow"][data-list="subplots"]`
-      }[Number(order)] ?? loc`input:not([disabled]), select:not([disabled]), textarea:not([disabled])`,
+        53: '[name^="contacts."][name$=".name"], [data-action="addRow"][data-list="contacts"]',
+        54: '[name^="subplots."][name$=".name"], [data-action="addRow"][data-list="subplots"]'
+      }[Number(order)] ?? "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
     gear:
       Number(order) === 60
         ? '[name^="system.wealthAllocation."]'
@@ -623,23 +625,8 @@ export function enhanceAgentSheet(element, context, state) {
     });
   state._open ??= {};
   state._forced ??= {};
-  for (const details of element.querySelectorAll("details[data-key]")) {
-    // A section that opens for something owed (a Charisma pick) opens once when it first falls due, whatever was
-    // remembered; after that the user's choice holds again.
-    const reason = details.dataset.forceOpen;
-    if (reason && !state._forced[details.dataset.key]) {
-      state._forced[details.dataset.key] = reason;
-      state._open[details.dataset.key] = true;
-    } else if (!reason) delete state._forced[details.dataset.key];
-    if (Object.hasOwn(state._open, details.dataset.key)) details.open = state._open[details.dataset.key];
-    if (!details.dataset.sc2Remembered) {
-      details.dataset.sc2Remembered = "true";
-      details.addEventListener("toggle", () => {
-        if (!details.isConnected) return;
-        state._open[details.dataset.key] = details.open;
-      });
-    }
-  }
+  // A section that opens for something owed (a Charisma pick) opens once when it first falls due.
+  rememberDisclosures(element, state._open, { forced: state._forced });
   for (const control of element.querySelectorAll(
     ".edit-only:is(input, select, textarea), .edit-only input, .edit-only select, .edit-only textarea"
   )) {
@@ -700,7 +687,8 @@ export function filterCombatTools(element, state = {}) {
     const query = search.value.trim().toLocaleLowerCase();
     if (query && !remembered) remembered = new Map(allDetails.map(details => [details, details.open]));
     const entries = box.querySelectorAll(".tool-actions > *, .combat-tool-group p:not(.tool-hint, .hint)");
-    for (const entry of entries) entry.hidden = !!query && !entry.textContent.toLocaleLowerCase().includes(query);
+    // The same rule as every other tool search: each word typed appears, in any order.
+    for (const entry of entries) entry.hidden = !!query && !searchMatches(entry.textContent.toLocaleLowerCase(), query);
     let matches = 0;
     for (const details of allDetails) {
       const visible = [...details.querySelectorAll(".tool-actions > *, p:not(.tool-hint, .hint)")].some(

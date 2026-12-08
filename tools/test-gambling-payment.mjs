@@ -103,6 +103,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const direct = { check: "gambling", synergySkill: "none", hailMaryUntrained: true },
   solution = { ...direct, allAccordingToPlan: true, tenSecondSolution: true, standaloneCheckConfirmed: true };
 function actor() {

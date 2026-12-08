@@ -790,3 +790,19 @@ test("giving back a spent pip removes the action it names, not the latest one", 
   assert.deepEqual(giveBackAction(state, 0), { round: 1, used: 1, sources: ["Reload"] });
   assert.deepEqual(giveBackAction(state, 1), { round: 1, used: 1, sources: ["Attack"] });
 });
+
+test("placing an NPC and recording it for XP are two decisions: the record is offered after placing (#252)", async () => {
+  const { recordForXPAfterPlacing } = await import("../module/apps/gc/add-npc.mjs");
+  const actor = { name: "Guard", type: "npc" };
+  let asked;
+  const answer = value => async options => {
+    asked = options;
+    return value;
+  };
+  assert.equal(await recordForXPAfterPlacing(actor, ["Guard 1", "Guard 2"], answer(true)), true);
+  assert.equal(asked.yes.label, "Record for XP");
+  assert.equal(asked.no.label, "Not now");
+  assert.match(asked.content, /Guard 1, Guard 2 placed/);
+  assert.equal(await recordForXPAfterPlacing(actor, ["Guard"], answer(false)), false);
+  assert.equal(await recordForXPAfterPlacing(actor, ["Guard"], answer(null)), false, "closing it records nothing");
+});

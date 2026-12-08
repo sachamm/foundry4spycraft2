@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import {
   stableDriving as stable,
   drivingPenalty,
@@ -84,7 +85,7 @@ export async function settleDrivingStance(actor, reference, input = {}) {
         if (stable(old) !== stable(facts)) throw Error(loc`This hit already has a different Driving Stance outcome.`);
         if (prior.receiptUuid) {
           const m = currentDrivingReceipt(actor, prior);
-          if (!m) throw Error(loc`Review the missing original Driving Stance receipt.`);
+          if (!m) throw Error(loc`Review the missing original Driving Stance card.`);
           return { existing: m };
         }
         throw Error(loc`This hit has an interrupted Driving Stance outcome awaiting GC review.`);
@@ -105,7 +106,7 @@ export async function settleDrivingStance(actor, reference, input = {}) {
       const rows = drivingRows(actor),
         current = find(actor, p);
       if (current.receiptUuid && current.receiptUuid !== receipt?.uuid)
-        throw Error(loc`The original Driving Stance receipt changed.`);
+        throw Error(loc`The original Driving Stance card changed.`);
       await write(
         actor,
         receipt
@@ -138,15 +139,15 @@ export async function settleDrivingStance(actor, reference, input = {}) {
         blind: p.visibility.blind,
         whisper: p.visibility.whisper,
         content:
-          loc`Driving Stance (p.179): push the recorded opponent 5 ft. away.` +
+          loc`Driving Stance (p.179): push the opponent 5 ft. away.` +
           (p.followFeet ? loc` Follow 5 ft. toward that opponent.` : loc` Declined the optional 5 ft. follow.`) +
-          loc` The GC resolves these reviewed positions at the table; this receipt does not move tokens.`,
+          loc` The GC resolves these reviewed positions at the table; this card does not move tokens.`,
         flags: {
           spycraft2: { actorUuid: actor.uuid, checkKind: "drivingStance", actionDiceAllowed: false, drivingStance: p }
         }
       });
     const posted = currentDrivingReceipt(actor, find(actor, p));
-    if (receipt && !posted) throw Error(loc`The Driving Stance outcome posted no matching receipt.`);
+    if (receipt && !posted) throw Error(loc`The Driving Stance outcome posted no matching card.`);
     await stamp(posted);
     return posted ?? receipt;
   } catch (error) {
@@ -169,7 +170,7 @@ export async function settleDrivingStance(actor, reference, input = {}) {
 }
 export async function reviewDrivingStance(actor, { outcomeId, confirmed = false } = {}) {
   if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
-    throw Error(loc`The owning GC must inspect all clients and posted Driving Stance receipts.`);
+    throw Error(loc`The owning GC must inspect all clients and posted Driving Stance cards.`);
   if (active.has(key(actor, outcomeId))) throw Error(loc`This client is still recording that Driving Stance outcome.`);
   return queueRuleState(actor, async () => {
     const rows = drivingRows(actor),
@@ -204,7 +205,7 @@ export async function manageDrivingStance(actor, input = {}) {
       window: { title: loc`Driving Stance outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish and confirm the melee hit first. Review the opponent’s square 5 ft. directly away: push if free, or roll 1d4 subdual if occupied or blocked. Only a push permits the optional 5 ft. move toward that opponent. Resolve positions and damage defenses/health at the table. One outcome is recorded per original hit.`}</p><label>${loc`Recorded hit or review`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`After the melee hit: if the square behind the opponent is free, push them 5 ft. (you may follow); if it's blocked, they take 1d4 subdual. One outcome per hit.`}</p><label>${loc`Logged hit or review`} <select name="operation">` +
         hits
           .map(
             ({ m, p }, i) =>
@@ -233,7 +234,24 @@ export async function manageDrivingStance(actor, input = {}) {
               )
               .join("")
           : "") +
-        `</select></label><label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label><label><input name="follow" type="checkbox" /> ${loc`After the push, move 5 ft. toward that opponent`}</label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the destination and legal push/follow route`}</label><label><input data-sc2-agreed name="outcomeConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s outcome; for recovery, all clients are idle and existing receipts were checked`}</label></div>`
+        fieldsMarkup([
+          raw(`</select></label>`),
+          raw(
+            `<label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label>`
+          ),
+          { check: "follow", label: loc`After the push, move 5 ft. toward that opponent` },
+          {
+            check: "routeConfirmed",
+            label: loc`The GC confirms the destination and legal push/follow route`,
+            agreed: true
+          },
+          {
+            check: "outcomeConfirmed",
+            label: loc`The GC confirms this hit’s outcome; for recovery, all clients are idle and existing cards were checked`,
+            agreed: true
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

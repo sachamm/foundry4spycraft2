@@ -266,6 +266,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function reset(id = "artOfWar", level = 7) {
   mission = "a";
   ability = id;

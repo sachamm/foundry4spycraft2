@@ -131,6 +131,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Fortitude adds eight once only to a confirmed attack-takedown save; plain/disabled/other saves remain ordinary", async () => {
   const a = new SpycraftActor();
   hook = async () => {};

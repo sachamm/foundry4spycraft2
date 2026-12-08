@@ -105,6 +105,8 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
       templates: [
         `${TPL}/parts/bonuses.hbs`,
         `${TPL}/parts/possession-pick.hbs`,
+        `${TPL}/parts/gadget.hbs`,
+        `${TPL}/parts/acquisition.hbs`,
         "systems/spycraft2/templates/parts/editor.hbs"
       ],
       scrollable: [""]
@@ -252,6 +254,22 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         club: loc`Club`
       },
       gripOptions: { 0: loc`Normal required grip`, 1: loc`One hand`, 2: loc`Both hands` },
+      // Personal-gear source and signature level (templates/item/parts/acquisition.hbs); labels are localized there.
+      possessionSources: {
+        "": "SPYCRAFT.Template.ItemItemGear.UnclassifiedNotAPossession",
+        wealth: "SPYCRAFT.Template.ItemItemGear.WealthPossessionsAllowance",
+        gcGrant: "SPYCRAFT.Template.ItemItemGear.AdditionalGCGrantedPossession",
+        favoredGear: "SPYCRAFT.Template.ItemItemGear.FavoredGearPossession",
+        bugBasics: "SPYCRAFT.Template.ItemItemGear.BugBasicsPossession",
+        diseaseBasics: "SPYCRAFT.Template.ItemItemGear.DiseaseBasicsPossession",
+        poisonBasics: "SPYCRAFT.Template.ItemItemGear.PoisonBasicsPossession",
+        superiorDocumentation: "SPYCRAFT.Template.ItemItemGear.SuperiorDocumentationPossession"
+      },
+      signatureLevels: {
+        0: "SPYCRAFT.Template.ItemItemGear.SignatureGearNone",
+        1: "SPYCRAFT.Template.ItemItemGear.SignatureGearOne",
+        2: "SPYCRAFT.Template.ItemItemGear.SignatureGearTwo"
+      },
       pickOptions: Object.fromEntries([
         ["", "—"],
         ...Object.entries(cfg.gearPicks).map(([k, v]) => [k, `${k} — ${v}`])
@@ -433,6 +451,36 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         .join("; ");
     }
     if (item.type === "origin") context.grantsText = (sys.grants ?? []).join(", ");
+    // Any gear, weapon or armor pick can be a gadget's Housing (p.278).
+    context.gadget = ["gear", "weapon", "armor"].includes(item.type)
+      ? {
+          ...gadgetState(
+            { housingSize: sys.gadget?.housingSize || "", mechanisms: sys.gadget?.mechanisms ?? [] },
+            { itemDamageSave: sys.damageSave }
+          ),
+          mechanisms: (sys.gadget?.mechanisms ?? []).map((m, index) => ({
+            ...m,
+            index,
+            skillCheck: /^Skill check/.test(m.name)
+          })),
+          canHouse: !(sys.gearCategory === "G" && !/^Gadget housing/.test(item.name))
+        }
+      : null;
+    context.housingOptions = {
+      "": "—",
+      N: loc`Nuisance`,
+      F: loc`Fine`,
+      D: loc`Diminutive`,
+      T: loc`Tiny`,
+      S: loc`Small`,
+      M: loc`Medium`,
+      L: loc`Large`,
+      H: loc`Huge`,
+      G: loc`Gargantuan`,
+      C: loc`Colossal`,
+      E: loc`Enormous`,
+      V: loc`Vast`
+    };
     // Gear table values, vehicle statistics and Damage save state.
     if (["gear", "vehicle"].includes(item.type)) {
       const size = objectSize(item);
@@ -473,36 +521,6 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
             unit: battery.kind === "time" ? "hours" : "uses"
           }
         : null;
-      context.gadget =
-        item.type === "gear"
-          ? {
-              ...gadgetState(
-                { housingSize: sys.gadget?.housingSize || "", mechanisms: sys.gadget?.mechanisms ?? [] },
-                { itemDamageSave: sys.damageSave }
-              ),
-              mechanisms: (sys.gadget?.mechanisms ?? []).map((m, index) => ({
-                ...m,
-                index,
-                skillCheck: /^Skill check/.test(m.name)
-              })),
-              canHouse: !(sys.gearCategory === "G" && !/^Gadget housing/.test(item.name))
-            }
-          : null;
-      context.housingOptions = {
-        "": "—",
-        N: loc`Nuisance`,
-        F: loc`Fine`,
-        D: loc`Diminutive`,
-        T: loc`Tiny`,
-        S: loc`Small`,
-        M: loc`Medium`,
-        L: loc`Large`,
-        H: loc`Huge`,
-        G: loc`Gargantuan`,
-        C: loc`Colossal`,
-        E: loc`Enormous`,
-        V: loc`Vast`
-      };
       const repair = repairPlan(item);
       context.repair = repair.possible && item.parent ? repair : null;
       context.hasSignal = Number(sys.powerRating) > 0 && !!sys.effectRange && sys.gearCategory === "E";

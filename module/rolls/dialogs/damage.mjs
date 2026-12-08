@@ -32,7 +32,7 @@ const parts = [
     40,
     ({ attackBonusHits, automaticAttackBonus, targetChoices }) =>
       attackBonusHits.length
-        ? `<label>${loc`Recorded attack damage bonus`} <select name="attackDamageSourceUuid"><option value="">${loc`No recorded attack bonus`}</option>${attackBonusHits.map(h => `<option value="${foundry.utils.escapeHTML(h.message.uuid)}"${automaticAttackBonus === h ? " selected" : ""}>${foundry.utils.escapeHTML(h.proof.source)} ${h.proof.sneakDice ? `+${h.proof.sneakDice}d6 sneak` : `+${h.proof.bonus}`} — ${foundry.utils.escapeHTML(targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? h.proof.manualTargetName ?? "Recorded target")}</option>`).join("")}</select></label><p>${loc`Use this exact recorded successful attack and target. Its damage bonus applies once and combines with ordinary weapon modifiers before minimum damage.`}</p>`
+        ? `<label>${loc`Logged attack damage bonus`} <select name="attackDamageSourceUuid"><option value="">${loc`No logged attack bonus`}</option>${attackBonusHits.map(h => `<option value="${foundry.utils.escapeHTML(h.message.uuid)}"${automaticAttackBonus === h ? " selected" : ""}>${foundry.utils.escapeHTML(h.proof.source)} ${h.proof.sneakDice ? `+${h.proof.sneakDice}d6 sneak` : `+${h.proof.bonus}`} — ${foundry.utils.escapeHTML(targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? h.proof.manualTargetName ?? "Recorded target")}</option>`).join("")}</select></label><p>${loc`Use this exact logged successful attack and target. Its damage bonus applies once and combines with ordinary weapon modifiers before minimum damage.`}</p>`
         : ""
   ],
   [
@@ -46,7 +46,7 @@ const parts = [
     80,
     ({ sideHits, targetChoices }) =>
       sideHits.length
-        ? `<label>${loc`Side Stance hit`} <select name="sideStanceSourceUuid"><option value="">${loc`Other attack / no Side Stance die`}</option>${sideHits.map(h => `<option value="${foundry.utils.escapeHTML(h.message.uuid)}"${sideHits.length === 1 ? " selected" : ""}>${loc`Round ${h.message.flags.spycraft2.rollCombat?.round ?? "?"} — ${foundry.utils.escapeHTML(targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? "Recorded opponent")}`}</option>`).join("")}</select></label><p>${loc`The selected hit supplies one earned die, once. It is combined with this attack’s other sneak damage; leaving the stance after the hit does not remove its recorded entitlement.`}</p>`
+        ? `<label>${loc`Side Stance hit`} <select name="sideStanceSourceUuid"><option value="">${loc`Other attack / no Side Stance die`}</option>${sideHits.map(h => `<option value="${foundry.utils.escapeHTML(h.message.uuid)}"${sideHits.length === 1 ? " selected" : ""}>${loc`Round ${h.message.flags.spycraft2.rollCombat?.round ?? "?"} — ${foundry.utils.escapeHTML(targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? "Recorded opponent")}`}</option>`).join("")}</select></label><p>${loc`The selected hit supplies one earned die, once. It is combined with this attack’s other sneak damage; leaving the stance after the hit does not remove its entitlement.`}</p>`
         : ""
   ],
   [

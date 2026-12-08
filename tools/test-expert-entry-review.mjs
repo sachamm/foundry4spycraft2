@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ActorProgression } from "../module/documents/actor/progression.mjs";
+import "../module/apps/actor-prompts/index.mjs";
 
 let input = null;
 globalThis.game = { user: { id: "gc", isGM: true }, settings: { get: () => false } };

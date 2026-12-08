@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { reserveValue, getReserveReview } from "../rules/reserve-transactions.mjs";
 import { loc } from "../i18n.mjs";
@@ -52,7 +53,35 @@ export async function reviewReserveTransaction(actor, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Review interrupted Reserve transaction` },
       rejectClose: false,
-      content: `<p>${loc`${esc(review.attempt.name)}. ${esc(review.reason)} Inspect its Request chat and each funder before confirming final balances.`}</p>${review.fields.map((f, i) => `<label>${loc`${esc(f.label)} (before ${f.before}, reserved ${f.reserved})`} <input name="field_${i}" type="number" min="0" step="1" value="${expected.fields[i] ?? 0}" /></label>`).join("")}${review.ability ? `<label>${loc`Final Request ability uses in this period`} <input name="abilityUsed" type="number" min="0" step="1" value="${expected.ability?.used ?? 0}" /></label>` : ""}<label>${loc`Acquisition`} <select name="messageUuid"><option value="">${loc`Cancel the acquisition; keep the reviewed final balances`}</option>${messages.map(m => `<option value="${esc(m.uuid ?? m.id)}">${loc`Keep the recorded check ${esc(m.id)}`}</option>`).join("")}</select></label><label>${loc`GC explanation`} <input name="resolution" /></label><label><input name="fundersSettled" type="checkbox" /> ${loc`I reviewed and settled every funder separately; these balances do not change their action dice`}</label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm these final Reserve balances and the acquisition disposition`}</label>`
+      content: fieldsMarkup([
+        {
+          note: raw(
+            loc`${esc(review.attempt.name)}. ${esc(review.reason)} Inspect its Request chat and each funder before confirming final balances.`
+          )
+        },
+        raw(
+          review.fields
+            .map(
+              (f, i) =>
+                `<label>${loc`${esc(f.label)} (before ${f.before}, reserved ${f.reserved})`} <input name="field_${i}" type="number" min="0" step="1" value="${expected.fields[i] ?? 0}" /></label>`
+            )
+            .join("")
+        ),
+        raw(
+          review.ability
+            ? `<label>${loc`Final Request ability uses in this period`} <input name="abilityUsed" type="number" min="0" step="1" value="${expected.ability?.used ?? 0}" /></label>`
+            : ""
+        ),
+        raw(
+          `<label>${loc`Acquisition`} <select name="messageUuid"><option value="">${loc`Cancel the acquisition; keep the reviewed final balances`}</option>${messages.map(m => `<option value="${esc(m.uuid ?? m.id)}">${loc`Keep the check ${esc(m.id)}`}</option>`).join("")}</select></label>`
+        ),
+        { text: "resolution", label: loc`GC explanation` },
+        {
+          check: "fundersSettled",
+          label: loc`I reviewed and settled every funder separately; these balances do not change their action dice`
+        },
+        { check: "confirmed", label: loc`I confirm these final Reserve balances and the acquisition disposition` }
+      ])
     });
     if (!input) return null;
     input = {
@@ -84,7 +113,7 @@ export async function reviewReserveTransaction(actor, options = {}) {
     const message = input.messageUuid
       ? messagesFor(actor, review).find(m => (m.uuid ?? m.id) === input.messageUuid)
       : null;
-    if (input.messageUuid && !message) throw new Error(loc`Choose the recorded check for this acquisition.`);
+    if (input.messageUuid && !message) throw new Error(loc`Choose the check for this acquisition.`);
     const resolution = {
       text: input.resolution.trim(),
       reviewer: game.user.id,

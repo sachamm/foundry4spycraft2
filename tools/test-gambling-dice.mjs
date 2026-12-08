@@ -209,6 +209,7 @@ globalThis.game = {
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the actor roll receives the frozen owned-dice breakdown and malformed sources stop before rolling", async () => {
   const a = new SpycraftActor();
   temporary(a.system);

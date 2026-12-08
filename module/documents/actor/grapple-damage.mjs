@@ -145,8 +145,6 @@ export async function validateGrappleDamageDelivery(message, targetUuid) {
     targetUuid !== proof.targetUuid ||
     !sameValues(row.plan.profile, check.damageProfile)
   )
-    throw Error(
-      loc`Apply the original earned grapple damage only to its recorded opponent, with its recorded damage type.`
-    );
+    throw Error(loc`Apply the original earned grapple damage only to its opponent, with its damage type.`);
   return row.plan;
 }

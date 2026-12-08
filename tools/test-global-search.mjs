@@ -103,6 +103,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("recorded completion pays one mission use, keeps ordinary dice, preserves the receipt and refunds failed posting; session changes do not refill it", async () => {
   reset();
   const a = new SpycraftActor();

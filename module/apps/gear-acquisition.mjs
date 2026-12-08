@@ -1,3 +1,4 @@
+import { optionsMarkup, fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { esc } from "../html.mjs";
 export {
@@ -205,63 +206,219 @@ export async function rollGearAcquisition(actor, options = {}) {
       rejectClose: false,
       // A refused entry keeps the dialog open with its reason, so the choices made are not lost.
       validate: values => gearEntryProblem(actor, values, funders),
-      content: `<div class="spycraft2-roll-options">
-   ${record.initialized === false ? `<p>${loc`An earned free origin Resource pick or Personal Stash does not need a Reserve allocation. Allocate mission reserves before making ordinary Gear checks or Requests.`}</p>` : ""}
-   <label>${loc`Check`} <select name="kind"><option value="request">${loc`Request a gear pick`}</option><option value="common">${loc`Gear check for a Common Item`}</option></select></label>
-   <label>${loc`Request benefit`} <select name="requestAbility"><option value="">${loc`Ordinary Request`}</option>${(
-     actor.system.limitedUses ?? []
-   )
-     .filter(s => s.workflow === "requestBenefit")
-     .map(s => `<option value="${esc(s.id)}" ${selectedAbility === s.id ? "selected" : ""}>${esc(s.name)}</option>`)
-     .join("")}</select></label>
-   <label><input data-sc2-agreed="kind=request;requestAbility!=" type="checkbox" name="networkConfirmed" /> ${loc`Automatic Request: the GC confirms our network can fulfill this Request`}</label>
-   <label>${loc`Political feat option`} <select name="politicalOption"><option value="">${loc`Select only with a Political Request feat`}</option><option value="invitation">${loc`Invitation (Political Clout)`}</option><option value="extradition">${loc`Extradition (Political Favors)`}</option><option value="legalImmunity">${loc`Legal immunity (Political Immunity)`}</option></select></label>
-   <label>${loc`Political Resource Power Rating`} <input name="politicalPowerRating" type="number" min="6" max="6" value="6" /></label>
-   <label><input data-sc2-agreed="politicalOption!=" type="checkbox" name="politicalOptionConfirmed" /> ${loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`}</label>
-   <label><input type="checkbox" name="hourAvailable"${hourNeeded} /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>
-   <label>${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>
-   <label><input data-sc2-agreed="sourcesOption!=" type="checkbox" name="sourcesOptionConfirmed" /> ${loc`The GC confirms this is that Resource option (Sources only)`}</label>
-   <label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>
-   <label><input data-sc2-agreed="originResource!=" type="checkbox" name="originResourceConfirmed" /> ${loc`The GC confirms the exact Resource and its Caliber II source. This benefit works in any mission and consumes no Reserve pick.`}</label>
-   <label>${loc`Exact item or option`} <input name="name" required /></label>
-   ${campaignRules().historicalGear ? `<label>${loc`Year introduced (Historical; leave blank to look it up by name)`} <input name="itemYear" /></label>` : ""}
-   <label>${loc`Reserve pick`} <select name="pick"><option value="">${loc`No Reserve pick (free origin benefit only)`}</option>${PICK_CATEGORIES.map(k => `<option value="${k}">${loc`${k}: ${record.picks[k] ?? 0} remaining`}</option>`).join("")}</select></label>
-   <label>${loc`Requested category`} <select name="category">${PICK_CATEGORIES.filter(k => k !== "CHA")
-     .map(k => `<option value="${k}">${k}</option>`)
-     .join("")}</select></label>
-   <label>${loc`Requested Caliber`} <input type="number" name="caliber" min="1" max="${actor.system.activeFeatNames?.includes("Total Control") ? 5 : 4}" value="1" /></label>
-   <label>${loc`Location`} <select name="location">${Object.entries(DELIVERY)
-     .map(([key, d]) => `<option value="${key}">${esc(d.label)}: ${d.formula} ${d.unit}</option>`)
-     .join("")}</select></label>
-   <label><input type="checkbox" name="notIntel" data-sc2-required /> ${loc`We are in the field, after the Intel Phase`}</label>
-   ${agencySiteSelect()}
-   <label><input type="checkbox" name="homeTurf" /> ${loc`Request is within my home turf: five-block urban radius or one-mile wilderness radius of home (Local Hero)`}</label>
-   <label><input type="checkbox" name="rapidCommunication"${quickContact} /> ${loc`Request: rapid communication is available`}</label>
-   <label><input type="checkbox" name="minuteAvailable"${quickContact} /> ${loc`Request: spend one full minute communicating`}</label>
-   <label><input type="checkbox" name="useProcure" /> ${loc`Use earned Procure in a qualifying city: Request as mission Caliber +1, maximum IV, and half delivery time`}</label>
-   <label><input data-sc2-agreed="kind=request" type="checkbox" name="categoryConfirmed" /> ${loc`Request: the GC confirms category and Faction availability`}</label>
-   ${actor.system.activeFeatNames?.includes("Office Gossip") ? `<label><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>` : ""}
-   ${actor.system.activeFeatNames?.includes("Personal Stash") ? `<label><input type="checkbox" name="atHome" /> ${loc`This Gear check is made inside my home (Personal Stash; distinct from Home Turf)`}</label><label><input type="checkbox" name="usePersonalStash" /> ${loc`Use Personal Stash: one Gear check per session without spending a Reserve Common Item`}</label>` : ""}
-   <label><input data-sc2-agreed="kind=common" type="checkbox" name="commonConfirmed" /> ${loc`Gear check: the GC confirms this is a Common Item`}</label>
-   <details><summary>${loc`Shared Request funding (optional)`}</summary><p>${loc`Leave all zero to pay the full cost from your ordinary dice. Otherwise contributions must total the base Request cost after waivers plus the requester’s Shaken surcharge. Teammates may pay any portion of this total.`}</p>${funders
-     .map(
-       a =>
-         `<label>${loc`${esc(a.name)}: ordinary dice (${a.system.actionDice.value})`} <input type="number" name="fund_${a.id}" min="0" value="0" /></label>${unrestrictedBonusPools(
-           a.actionDiceFundingSystem,
-           a.usagePeriods
-         )
-           .filter(p => p.available)
-           .map(
-             p =>
-               `<label>${esc(a.name)}: ${esc(p.label)} (${p.available} d${p.die}) <input type="number" name="fundPool_${a.id}_${p.id}" min="0" value="0" /></label>`
-           )
-           .join("")}`
-     )
-     .join(
-       ""
-     )}<label><input type="checkbox" name="teammatesConfirmed" /> ${loc`Other funders are teammates`}</label></details>
-   <p>${loc`Sources uses one hour consulting contacts in person or by phone, its earned Resource option, and class level in place of Career Level.`}</p>
-   <p>${loc`Current Shaken surcharge for a Request: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, including after a class/origin cost waiver. An ordinary Request consumes its Reserve pick. Privileged and Rescuer instead supply their exact Caliber II Resource once per mission, including Caliber I missions, without consuming a Reserve pick or rolling a Request check. Its base action-die cost equals Caliber unless a selected benefit waives that base cost. Executive Decision also succeeds automatically and ignores the mission Caliber limit (Requests remain I–IV). A Gear check consumes one Reserve Common Item. These checks have no threat/error range. Boost before resolving the result.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(`
+   `),
+          raw(
+            record.initialized === false
+              ? `<p>${loc`An earned free origin Resource pick or Personal Stash does not need a Reserve allocation. Allocate mission reserves before making ordinary Gear checks or Requests.`}</p>`
+              : ""
+          ),
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Check`} <select name="kind"><option value="request">${loc`Request a gear pick`}</option><option value="common">${loc`Gear check for a Common Item`}</option></select></label>`
+          ),
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Request benefit`} <select name="requestAbility"><option value="">${loc`Ordinary Request`}</option>${(
+              actor.system.limitedUses ?? []
+            )
+              .filter(s => s.workflow === "requestBenefit")
+              .map(
+                s =>
+                  `<option value="${esc(s.id)}" ${selectedAbility === s.id ? "selected" : ""}>${esc(s.name)}</option>`
+              )
+              .join("")}</select></label>`
+          ),
+          raw(`
+   `),
+          {
+            check: "networkConfirmed",
+            label: loc`Automatic Request: the GC confirms our network can fulfill this Request`,
+            agreed: "kind=request;requestAbility!="
+          },
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Political feat option`} <select name="politicalOption"><option value="">${loc`Select only with a Political Request feat`}</option><option value="invitation">${loc`Invitation (Political Clout)`}</option><option value="extradition">${loc`Extradition (Political Favors)`}</option><option value="legalImmunity">${loc`Legal immunity (Political Immunity)`}</option></select></label>`
+          ),
+          raw(`
+   `),
+          { number: "politicalPowerRating", label: loc`Political Resource Power Rating`, min: 6, max: 6, value: 6 },
+          raw(`
+   `),
+          {
+            check: "politicalOptionConfirmed",
+            label: loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`,
+            agreed: "politicalOption!="
+          },
+          raw(`
+   `),
+          raw(
+            `<label><input type="checkbox" name="hourAvailable"${hourNeeded} /> ${loc`Spend one hour preparing: Sources consultation (in person/by phone) or Behind the Scenes city supporters`}</label>`
+          ),
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Sources option`} <select name="sourcesOption"><option value="">${loc`Select only with Sources`}</option><option value="dossier">${loc`Dossier (Sources I+)`}</option><option value="skillTraining">${loc`Skill training (Sources II+)`}</option><option value="legalImmunity">${loc`Legal immunity (Sources III)`}</option></select></label>`
+          ),
+          raw(`
+   `),
+          {
+            check: "sourcesOptionConfirmed",
+            label: loc`The GC confirms this is that Resource option (Sources only)`,
+            agreed: "sourcesOption!="
+          },
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>`
+          ),
+          raw(`
+   `),
+          {
+            check: "originResourceConfirmed",
+            label: loc`The GC confirms the exact Resource and its Caliber II source. This benefit works in any mission and consumes no Reserve pick.`,
+            agreed: "originResource!="
+          },
+          raw(`
+   `),
+          { text: "name", label: loc`Exact item or option`, required: true },
+          raw(`
+   `),
+          raw(
+            campaignRules().historicalGear
+              ? `<label>${loc`Year introduced (Historical; leave blank to look it up by name)`} <input name="itemYear" /></label>`
+              : ""
+          ),
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Reserve pick`} <select name="pick"><option value="">${loc`No Reserve pick (free origin benefit only)`}</option>${PICK_CATEGORIES.map(k => `<option value="${k}">${loc`${k}: ${record.picks[k] ?? 0} remaining`}</option>`).join("")}</select></label>`
+          ),
+          raw(`
+   `),
+          {
+            select: "category",
+            label: loc`Requested category`,
+            optionsHtml: raw(
+              PICK_CATEGORIES.filter(k => k !== "CHA")
+                .map(k => `<option value="${k}">${k}</option>`)
+                .join("")
+            )
+          },
+          raw(`
+   `),
+          raw(
+            `<label>${loc`Requested Caliber`} <input type="number" name="caliber" min="1" max="${actor.system.activeFeatNames?.includes("Total Control") ? 5 : 4}" value="1" /></label>`
+          ),
+          raw(`
+   `),
+          {
+            select: "location",
+            label: loc`Location`,
+            optionsHtml: raw(
+              Object.entries(DELIVERY)
+                .map(([key, d]) => `<option value="${key}">${esc(d.label)}: ${d.formula} ${d.unit}</option>`)
+                .join("")
+            )
+          },
+          raw(`
+   `),
+          { check: "notIntel", label: loc`We are in the field, after the Intel Phase`, required: true },
+          raw(`
+   `),
+          raw(agencySiteSelect()),
+          raw(`
+   `),
+          {
+            check: "homeTurf",
+            label: loc`Request is within my home turf: five-block urban radius or one-mile wilderness radius of home (Local Hero)`
+          },
+          raw(`
+   `),
+          raw(
+            `<label><input type="checkbox" name="rapidCommunication"${quickContact} /> ${loc`Request: rapid communication is available`}</label>`
+          ),
+          raw(`
+   `),
+          raw(
+            `<label><input type="checkbox" name="minuteAvailable"${quickContact} /> ${loc`Request: spend one full minute communicating`}</label>`
+          ),
+          raw(`
+   `),
+          {
+            check: "useProcure",
+            label: loc`Use earned Procure in a qualifying city: Request as mission Caliber +1, maximum IV, and half delivery time`
+          },
+          raw(`
+   `),
+          {
+            check: "categoryConfirmed",
+            label: loc`Request: the GC confirms category and Faction availability`,
+            agreed: "kind=request"
+          },
+          raw(`
+   `),
+          raw(
+            actor.system.activeFeatNames?.includes("Office Gossip")
+              ? `<label><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>`
+              : ""
+          ),
+          raw(`
+   `),
+          raw(
+            actor.system.activeFeatNames?.includes("Personal Stash")
+              ? `<label><input type="checkbox" name="atHome" /> ${loc`This Gear check is made inside my home (Personal Stash; distinct from Home Turf)`}</label><label><input type="checkbox" name="usePersonalStash" /> ${loc`Use Personal Stash: one Gear check per session without spending a Reserve Common Item`}</label>`
+              : ""
+          ),
+          raw(`
+   `),
+          {
+            check: "commonConfirmed",
+            label: loc`Gear check: the GC confirms this is a Common Item`,
+            agreed: "kind=common"
+          },
+          raw(`
+   <details><summary>`),
+          raw(loc`Shared Request funding (optional)`),
+          raw(`</summary>`),
+          {
+            note: loc`Leave all zero to pay the full cost from your ordinary dice. Otherwise contributions must total the base Request cost after waivers plus the requester’s Shaken surcharge. Teammates may pay any portion of this total.`
+          },
+          raw(
+            funders
+              .map(
+                a =>
+                  `<label>${loc`${esc(a.name)}: ordinary dice (${a.system.actionDice.value})`} <input type="number" name="fund_${a.id}" min="0" value="0" /></label>${unrestrictedBonusPools(
+                    a.actionDiceFundingSystem,
+                    a.usagePeriods
+                  )
+                    .filter(p => p.available)
+                    .map(
+                      p =>
+                        `<label>${esc(a.name)}: ${esc(p.label)} (${p.available} d${p.die}) <input type="number" name="fundPool_${a.id}_${p.id}" min="0" value="0" /></label>`
+                    )
+                    .join("")}`
+              )
+              .join("")
+          ),
+          { check: "teammatesConfirmed", label: loc`Other funders are teammates` },
+          raw(`</details>
+   `),
+          {
+            note: loc`Sources uses one hour consulting contacts in person or by phone, its earned Resource option, and class level in place of Career Level.`
+          },
+          raw(`
+   `),
+          {
+            note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request uses a Reserve pick and costs action dice equal to its Caliber; Privileged and Rescuer give one Caliber II Resource a mission with no pick or check. A Gear check uses a Reserve Common Item. Boost before the result.`
+          }
+        ]
+      })
     });
     if (!input) return null;
     input.funding = fundingRows(funders, input);
@@ -437,7 +594,13 @@ export async function rollGearAcquisition(actor, options = {}) {
             if (plan.automatic)
               message = await ChatMessage.create({
                 speaker: ChatMessage.getSpeaker({ actor }),
-                content: `<p>${loc`${esc(plan.abilityName)}: ${esc(plan.name)} requested automatically; ${plan.freePick ? loc`no Reserve pick consumed` : loc`one ${esc(plan.pick)} Reserve pick consumed`}, ${plan.cost ? loc`${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} spent (${plan.surcharge} Shaken surcharge)` : loc`no action dice spent`}. ${deferredDelivery ? loc`No Request check is rolled. Resolve delivery once from this card, then claim the Resource after it arrives.` : loc`Available after ${attempt.delivery.total} ${attempt.delivery.unit}.`} ${plan.preparationHours ? loc` One hour of preparation completed before the Request.` : ""} Claim on Gear after delivery.`}</p>`,
+                content: fieldsMarkup([
+                  {
+                    note: raw(
+                      loc`${esc(plan.abilityName)}: ${esc(plan.name)} requested automatically; ${plan.freePick ? loc`no Reserve pick consumed` : loc`one ${esc(plan.pick)} Reserve pick consumed`}, ${plan.cost ? loc`${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} spent (${plan.surcharge} Shaken surcharge)` : loc`no action dice spent`}. ${deferredDelivery ? loc`No Request check is rolled. Resolve delivery once from this card, then claim the Resource after it arrives.` : loc`Available after ${attempt.delivery.total} ${attempt.delivery.unit}.`} ${plan.preparationHours ? loc` One hour of preparation completed before the Request.` : ""} Claim on Gear after delivery.`
+                    )
+                  }
+                ]),
                 rolls: [],
                 flags: {
                   spycraft2: {
@@ -496,7 +659,7 @@ export async function rollGearAcquisition(actor, options = {}) {
                 }
               );
             if (plan.gearAbility && message?.flags?.spycraft2?.gearAttempt?.id !== id)
-              throw new Error(loc`The Personal Stash Gear check did not post a receipt.`);
+              throw new Error(loc`The Personal Stash Gear check did not post a card.`);
           } catch (error) {
             const committed = postedReceipt(actor, "gearAttempt", id);
             if (!committed) throw error;
@@ -577,7 +740,7 @@ export async function rollGearAcquisition(actor, options = {}) {
         await actor.update({ [loc`system.missionReserves.attempts.${id}.messageUuid`]: message.uuid ?? message.id });
       } catch (error) {
         ui.notifications.warn(
-          loc`The acquisition is already recorded and its resources are spent, but its chat link needs GC review. Do not repeat the Request.`
+          loc`The acquisition is already logged and its resources are spent, but its chat link needs GC review. Do not repeat the Request.`
         );
       }
       return message;
@@ -612,7 +775,7 @@ function validateAcquisitionReceipt(actor, message, record, receipt) {
     !check.resolved ||
     check.superseded
   )
-    throw new Error(loc`The recorded acquisition result changed or has an invalid receipt. Ask the GC to review it.`);
+    throw new Error(loc`The acquisition result changed or has an invalid card. Ask the GC to review it.`);
   if (receipt.finalTotal !== check.effectiveTotal)
     throw new Error(loc`The final acquisition result changed. Ask the GC to review it.`);
 }
@@ -651,7 +814,7 @@ function validateDeliveryAttachment(message, receipt, spec) {
         !evidence.reviewerId)) ||
     receipt.next.delivery.total !== Math.ceil(evidence.rawTotal * (receipt.before.deliveryMultiplier ?? 1))
   )
-    throw Error(loc`The delivery dice or reviewed result do not match the recorded delivery time.`);
+    throw Error(loc`The delivery dice or reviewed result do not match the delivery time.`);
 }
 function validateSettlement(actor, message, record, attempt, receipt) {
   validateAcquisitionReceipt(actor, message, record, receipt);
@@ -682,7 +845,7 @@ function validateSettlement(actor, message, record, attempt, receipt) {
         next.delivery.total < 1
       : next.delivery !== null
   )
-    throw new Error(loc`The recorded delivery needs GC review.`);
+    throw new Error(loc`The delivery needs GC review.`);
   if (receipt.version === 2) validateDeliveryAttachment(message, receipt, spec);
   if (attempt.settlementId === receipt.id) {
     if (!same({ ...attempt, claimedItemId: next.claimedItemId }, next))
@@ -738,7 +901,18 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
         window: { title: loc`Review interrupted delivery` },
         rejectClose: false,
         ok: { label: loc`Record delivery result` },
-        content: `<div class="spycraft2-roll-options"><p>${loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}), before its time multiplier. Do not reroll a result that already occurred; adjudicate an unknown result separately.`}</p><label>${loc`Delivery roll total`} <input name="deliveryTotal" type="number" min="${bounds.minimum}" max="${bounds.maximum}" step="1" required /></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed this delivery result`}</label></div>`
+        content: optionsMarkup({
+          fields: [
+            {
+              note: loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}), before its time multiplier. Do not reroll a result that already occurred; adjudicate an unknown result separately.`
+            },
+            raw(
+              `<label>${loc`Delivery roll total`} <input name="deliveryTotal" type="number" min="${bounds.minimum}" max="${bounds.maximum}" step="1" required /></label>`
+            ),
+            { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
+            { check: "confirmed", label: loc`The GC reviewed this delivery result`, agreed: true }
+          ]
+        })
       });
       if (!input) return null;
       return completeDelivery(actor, message, record, attempt, receipt, { fresh: false, options: input });
@@ -855,7 +1029,7 @@ export function finishGearAcquisition(actor, message, options = {}) {
             "flags.spycraft2.resolved": true,
             "flags.spycraft2.successConfirmed": result.success,
             "flags.spycraft2.gearAttempt": gearAttempt,
-            flavor: `${check.baseFlavor ?? loc`Acquisition`}<br><strong>${attempt.automatic ? loc`Automatic Request benefit recorded; delivery settlement follows.` : loc`Final result ${check.effectiveTotal} recorded; delivery settlement follows.`}</strong>`
+            flavor: `${check.baseFlavor ?? loc`Acquisition`}<br><strong>${attempt.automatic ? loc`Automatic Request benefit logged; delivery settlement follows.` : loc`Final result ${check.effectiveTotal} logged; delivery settlement follows.`}</strong>`
           });
         } catch (error) {
           const current = message.flags?.spycraft2;
@@ -884,7 +1058,7 @@ export function finishGearAcquisition(actor, message, options = {}) {
       } catch (error) {
         if (!same(actor.system.missionReserves?.attempts?.[id], receipt.next))
           throw new Error(
-            loc`The result and delivery are recorded. Retry Finish to complete the acquisition record; its resources remain spent.`,
+            loc`The result and delivery are logged. Retry Finish to complete the acquisition record; its resources remain spent.`,
             { cause: error }
           );
       }
@@ -906,7 +1080,23 @@ export async function claimGearAcquisition(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Claim acquired gear` },
       rejectClose: false,
-      content: `<label>${loc`Acquisition`} <select name="attemptId">${attempts.map(a => `<option value="${a.id}">${esc(a.name)}${a.delivery ? ` — ${a.delivery.total} ${a.delivery.unit}` : ""}</option>`).join("")}</select></label><label>${loc`Fixed location if this is a non-portable kit`} <input name="kitLocation" /></label><label><input type="checkbox" name="delivered" /> ${loc`Request: the delivery time has elapsed and the item is available`}</label><label><input data-sc2-agreed type="checkbox" name="gcConfirmed" /> ${loc`The GC confirms the acquired item and its specifications`}</label>`
+      content: fieldsMarkup([
+        {
+          select: "attemptId",
+          label: loc`Acquisition`,
+          optionsHtml: raw(
+            attempts
+              .map(
+                a =>
+                  `<option value="${a.id}">${esc(a.name)}${a.delivery ? ` — ${a.delivery.total} ${a.delivery.unit}` : ""}</option>`
+              )
+              .join("")
+          )
+        },
+        { text: "kitLocation", label: loc`Fixed location if this is a non-portable kit` },
+        { check: "delivered", label: loc`Request: the delivery time has elapsed and the item is available` },
+        { check: "gcConfirmed", label: loc`The GC confirms the acquired item and its specifications`, agreed: true }
+      ])
     });
     if (!input) return null;
   }
@@ -944,7 +1134,14 @@ export async function claimGearAcquisition(actor, options = {}) {
       const spec = await foundry.applications.api.DialogV2.input({
         window: { title: loc`Specifications: ${initial.name}` },
         rejectClose: false,
-        content: `<p>${loc`Acquire one declared item or option. Catalog bundles retain their listed quantity.`}</p><label>${loc`Total weight per item (lbs.)`} <input type="number" name="weight" min="0" step="any" value="0" /></label><label>${loc`Description / approved specifications`} <textarea name="description" required></textarea></label><p>${loc`This creates a general gear record. Weapons and armor require their full item statistics.`}</p>`
+        content: fieldsMarkup([
+          { note: loc`Acquire one declared item or option. Catalog bundles retain their listed quantity.` },
+          { number: "weight", label: loc`Total weight per item (lbs.)`, min: 0, step: "any", value: 0 },
+          raw(
+            `<label>${loc`Description / approved specifications`} <textarea name="description" required></textarea></label>`
+          ),
+          { note: loc`This creates a general gear record. Weapons and armor require their full item statistics.` }
+        ])
       });
       if (!spec) return null;
       if (!Number.isFinite(Number(spec.weight)) || Number(spec.weight) < 0 || !spec.description?.trim())
@@ -976,7 +1173,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       throw new Error(loc`Confirm the item specifications and any required delivery before claiming.`);
     const data = structuredClone(input.itemData);
     if (attempt.politicalPowerRating != null && Number(data.system?.powerRating) !== attempt.politicalPowerRating)
-      throw Error(loc`Claim the original Political Resource with its recorded Power Rating 6.`);
+      throw Error(loc`Claim the original Political Resource with its Power Rating 6.`);
     delete data._id;
     if (
       !["weapon", "armor", "gear"].includes(data.type) ||
@@ -1077,7 +1274,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       if (actor.system.missionReserves?.attempts?.[attempt.id]?.claimedItemId === docs[0].id) return docs[0];
       // Keep the uniquely stamped item for a retry of the parent receipt, without introducing it again.
       ui.notifications.warn(
-        loc`The item was introduced but its acquisition receipt needs completion. Retry Claim to link the existing item; no additional item will be created.`
+        loc`The item was introduced but its acquisition card needs completion. Retry Claim to link the existing item; no additional item will be created.`
       );
       throw error;
     }

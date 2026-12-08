@@ -9,7 +9,7 @@ import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
 import { getMission, teamActors } from "./state.mjs";
@@ -35,6 +35,7 @@ import {
   encounterDistance,
   gasClearing,
   gasIncrements,
+  fireSpreadPlan,
   ricochetSquares,
   senseLimit,
   surfaceMove
@@ -361,7 +362,7 @@ export async function recordFluidEvent(combatant, id, input = {}) {
 }
 async function recordFluidEventLocked(combatant, id, input = {}) {
   if (combatant?.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
-    throw Error(loc`Finish this combatant's recorded end-of-round conditions from Fluid initiative event first.`);
+    throw Error(loc`Finish this combatant's logged end-of-round conditions from Fluid initiative event first.`);
   if (!combatant?.isOwner) throw new Error(loc`You do not control that combatant.`);
   const combat = combatant.parent,
     round = combat.round,
@@ -441,7 +442,7 @@ export async function recordAutomaticFluidEvent(actor, id) {
     await recordFluidEvent(combatant, id);
   } catch (error) {
     console.warn("Field Agent's Handbook | Fluid initiative was not recorded from damage.", error);
-    return loc`Fluid initiative was not recorded for this (${error?.message ?? ""}); add it with Fluid initiative event.`;
+    return loc`Fluid initiative was not logged for this (${error?.message ?? ""}); add it with Fluid initiative event.`;
   }
   return loc`Initiative ${event?.amount ?? ""} at the end of the round (${event?.label ?? id}). The GC can take it back if it should not count.`;
 }
@@ -473,7 +474,7 @@ export async function queueRoundFatigue(combat) {
 export function registerAutomaticFluidSetting() {
   game.settings.register("spycraft2", "autoFluidEvents", {
     name: locKey`Record fluid initiative from damage`,
-    hint: locKey`When applied damage costs a combatant wounds, the matching end-of-round Initiative change is recorded for you.`,
+    hint: locKey`When applied damage costs a combatant wounds, the matching end-of-round Initiative change is logged for you.`,
     scope: "world",
     config: true,
     type: Boolean,
@@ -524,7 +525,7 @@ export async function removeFluidEvent(combatant, index, expected = null) {
         state = fluidForRound(fresh, fresh.parent?.round),
         entry = state.modifiers[index];
       if (!entry || (expected && (entry.id !== expected.id || entry.amount !== expected.amount)))
-        throw Error(loc`That event is no longer recorded.`);
+        throw Error(loc`That event is no longer logged.`);
       await fresh.update({
         "flags.spycraft2.fluid": {
           ...state,
@@ -546,8 +547,8 @@ export function fluidPreviewLine(id, { count, due, immediate } = {}) {
   if (!due || !Number.isFinite(count)) return loc`Applies when the round ends.`;
   const sign = value => `${value > 0 ? "+" : ""}${value}`;
   return due.rows.length
-    ? loc`Applies when the round ends. As recorded so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? ", " + loc`limited to ±10` : ""}).`
-    : loc`Applies when the round ends; nothing is recorded for this combatant yet.`;
+    ? loc`Applies when the round ends. As logged so far: ${count} → ${due.count} (${sign(due.delta)}${due.capped ? ", " + loc`limited to ±10` : ""}).`
+    : loc`Applies when the round ends; nothing is logged for this combatant yet.`;
 }
 
 export async function fluidEventDialog(combat = game.combat, preset = null) {
@@ -610,17 +611,17 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
       )
       .join("") +
     (recorded.length
-      ? `<optgroup label="${esc(loc`Corrections`)}">${options([["remove", loc`Take back a recorded event`]])}</optgroup>`
+      ? `<optgroup label="${esc(loc`Corrections`)}">${options([["remove", loc`Take back a logged event`]])}</optgroup>`
       : "");
   const immediate = new Set(["delay", "press", "ready"]);
   const input = await ask(
     loc`Fluid initiative — Table 5.2`,
     `
-    <p>${loc`Recorded modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
+    <p>${loc`Logged modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
     <label>${loc`Combatant and Initiative Count`} <select name="combatantId">${options(rows, preset?.id ?? combat.combatant?.id)}</select></label>
     <label>${loc`Event`} <select name="id">${eventOptions}</select></label>
     <p class="hint" data-fluid-preview aria-live="polite"></p>
-    ${recorded.length ? `<label data-when="id=remove">${loc`Recorded event to take back`} <select name="removal">${options(recorded)}</select></label>` : ""}
+    ${recorded.length ? `<label data-when="id=remove">${loc`Logged event to take back`} <select name="removal">${options(recorded)}</select></label>` : ""}
     <label data-when="id!=press|ready|bleeding|fatigued|exhausted|shaken2|criticalInjury|diversion|regroup|remove">${loc`Times it applies (attacks, dice spent, damage points, Counts delayed)`} <input type="number" name="times" min="1" value="1" /></label>
     <label data-when="id=diversion">${loc`Rolled Count loss (Diversion only)`} <input type="number" name="amount" min="1" max="8" /></label>
     <label data-when="id=unproficient">${loc`Weapon (proficiency penalty only)`} <input name="weapon" /></label>
@@ -662,11 +663,9 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
   if (input.id === "remove") {
     const removal = removalOf(combat, input.removal),
       shown = offered.get(input.removal);
-    if (!removal) return refuse(loc`That event is no longer recorded.`);
+    if (!removal) return refuse(loc`That event is no longer logged.`);
     if (combat.round !== offeredRound || !shown || !sameFluidEvent(shown, removal.entry))
-      return refuse(
-        loc`The recorded events changed while this was open. Open Fluid initiative event again and choose.`
-      );
+      return refuse(loc`The events changed while this was open. Open Fluid initiative event again and choose.`);
     try {
       await withUndo(
         [removal.combatant.actor],
@@ -678,7 +677,7 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
       );
       return { removed: removal.entry };
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   const combatant = combat.combatants.get(input.combatantId);
@@ -693,7 +692,7 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
     );
     return result;
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -1080,7 +1079,7 @@ export async function surpriseRoundDialog(combat = game.combat) {
       actingGroup: input.actingGroup
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const was = combat.flags?.spycraft2?.surprise ?? null;
   await combat.update({
@@ -1647,7 +1646,7 @@ async function quickFluidEvent(combatant, id, input, label) {
     );
     return result;
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -1736,7 +1735,7 @@ export async function delayCombatant(combatant, counts = null) {
     const suggested = Math.min(now - 1, Math.max(floor, later.length ? later[0].initiative - 1 : now - 1));
     const stepsFor = values => now - Math.trunc(Number(values.count));
     const input = await formDialog({
-      title: loc`Delay: ${combatantName(combatant)}`,
+      title: loc`${combatantName(combatant)}: delay`,
       ok: loc`Delay to this Count`,
       fields: [
         raw(
@@ -1807,7 +1806,7 @@ export async function readyCombatant(combatant) {
     return refuse(loc`${combatantName(combatant)} needs a full action left this turn to ready one (p.355).`);
   // What sets it off and what it does are written down, so the trigger can be recognised when it comes.
   const input = await formDialog({
-    title: loc`Ready an action: ${combatantName(combatant)}`,
+    title: loc`${combatantName(combatant)}: ready an action`,
     ok: loc`Ready the action`,
     fields: [
       raw(`<label>${loc`Trigger and half action`} <input type="text" name="trigger" required maxlength="200" placeholder="${esc(loc`e.g. fire at the first guard through the door`)}" /></label>
@@ -2015,7 +2014,7 @@ export function trackerRowStates(actor, { health = false } = {}) {
 /*  Combat references (Tables 5.1, 5.3, 5.11)   */
 /* -------------------------------------------- */
 
-/** GC dialog: roll a base encounter distance, a deviation or a gas cloud's spread, or look up a surface. */
+/** GC dialog: roll a base encounter distance, a deviation, a gas cloud's or a fire's spread, or look up a surface. */
 export async function combatReferenceDialog() {
   const input = await ask(
     loc`Combat references`,
@@ -2023,6 +2022,7 @@ export async function combatReferenceDialog() {
       ["encounter", loc`Base encounter distance (Table 5.1)`],
       ["deviation", loc`Deviation of a miss (Table 5.11)`],
       ["gas", loc`Gas cloud spread`],
+      ["fire", loc`Fire at the end of the round`],
       ["surface", loc`Special surface (Table 5.3)`]
     ])}</select></label>
     <label data-when="tool=encounter">${loc`Location (encounter)`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
@@ -2034,6 +2034,9 @@ export async function combatReferenceDialog() {
       ["moderate", loc`Moderate`],
       ["strong", loc`Strong or severe`]
     ])}</select></label>
+    <label data-when="tool=fire">${loc`Fire damage now (fire)`} <input type="number" name="fireDamage" min="1" max="100" value="10" /></label>
+    <label data-when="tool=fire">${loc`Lowest Damage save bonus next to the fire`} <input type="number" name="saveBonus" value="0" /></label>
+    <label data-when="tool=fire">${loc`Weather or other save modifier (fire)`} <input type="number" name="saveModifier" value="0" /></label>
     <label data-when="tool=surface">${loc`Surface`} <select name="surface">${options(Object.keys(SURFACES).map(key => [key, SURFACE_LABELS[key]]))}</select></label>
     <label data-when="tool=surface">${loc`Speed for the move (surface)`} <input type="number" name="speed" min="0" value="30" /></label>`,
     loc`Look up`,
@@ -2046,6 +2049,10 @@ export async function combatReferenceDialog() {
       if (values.tool === "gas" && !whole(values.rounds, 0))
         return loc`Enter the whole rounds since release, 0 or more.`;
       if (values.tool === "surface" && !whole(values.speed, 0)) return loc`Enter the Speed in feet, 0 or more.`;
+      if (values.tool === "fire" && !whole(values.fireDamage, 1, 100))
+        return loc`Enter the fire's damage, from 1 to 100.`;
+      if (values.tool === "fire" && (!whole(values.saveBonus, -100) || !whole(values.saveModifier, -100)))
+        return loc`Enter whole numbers for the save bonus and modifier.`;
       return null;
     }
   );
@@ -2087,6 +2094,31 @@ export async function combatReferenceDialog() {
           ? loc`The wind clears it at once.`
           : loc`Once fully grown it lingers ${clearing.lingerMinutes} ${countNoun(clearing.lingerMinutes, loc`minute`, loc`minutes`)}, then loses an increment every ${clearing.minutesPerIncrement} ${countNoun(clearing.minutesPerIncrement, loc`minute`, loc`minutes`)}.`
       }</p>`
+    });
+  }
+  if (input.tool === "fire") {
+    const save = await roll("1d20"),
+      growth = await roll("1d6");
+    const plan = fireSpreadPlan({
+      damage: Number(input.fireDamage),
+      saveBonus: Number(input.saveBonus),
+      penalty: Number(input.saveModifier),
+      d20: save.total,
+      growth: growth.total
+    });
+    const directions = [];
+    for (let i = 0; i < plan.squares; i++) directions.push((await roll("1d8")).total);
+    const text =
+      plan.outcome === "dying"
+        ? loc`Fire Damage save ${plan.total} against DC ${plan.dc}: it starts to burn down, to ${plan.damage} damage.`
+        : plan.outcome === "holding"
+          ? loc`Fire Damage save ${plan.total} against DC ${plan.dc}: it holds at ${plan.damage} damage.`
+          : loc`Fire Damage save ${plan.total} against DC ${plan.dc}: it spreads ${plan.squares} ${countNoun(plan.squares, loc`square`, loc`squares`)} (Deviation Diagram ${directions.join(", ")}, p.346) and now deals ${plan.damage} damage.`;
+    return ChatMessage.create({
+      speaker: { alias: loc`Game Control` },
+      whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id),
+      rolls: plan.outcome === "spreading" ? [save, growth] : [save],
+      content: `<p>${text}</p>`
     });
   }
   const move = surfaceMove(input.surface, input.speed);

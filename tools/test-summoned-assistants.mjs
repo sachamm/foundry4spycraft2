@@ -233,6 +233,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function reset(id = "faculty") {
   mission = "m";
   scene = "scene0";

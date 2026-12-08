@@ -116,7 +116,7 @@ test("Deadly Precision and Whack add per die only to the correct damage type; Bl
   assert.throws(() =>
     sneakAttackDamagePlan(s, knife, { ...input, damageType: "lethal", damageConversion: "lethalToSubdual" })
   );
-  assert.match(p.notes, /never these sneak attack dice/);
+  assert.match(p.notes, /Action dice boost only the base damage/);
 });
 globalThis.Actor = class {
   constructor() {
@@ -141,6 +141,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: s => ({ warning: s }) } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const item = { name: "Rifle", uuid: "Actor.sneak.Item.rifle", system: rifle };
 test("damage entry makes one combined formula and receipt, preserves ordinary damage and spends no resources", async () => {
   const a = new SpycraftActor();
@@ -157,7 +158,7 @@ test("damage entry makes one combined formula and receipt, preserves ordinary da
   assert.equal(p.options.error, 0);
   assert.equal(calls, 1);
   assert.equal(a.system.actionDice.value, 0);
-  assert.match(p.options.flavor, /apply 1 stress/);
+  assert.match(p.options.flavor, /1 stress damage to the target/);
   const normal = await a.rollDamage(item, { includeSneakAttack: false });
   assert.equal(normal.formula, "max(1, 1d8 + (0))");
   assert.equal(normal.options.sneakAttack, null);

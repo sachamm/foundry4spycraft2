@@ -352,7 +352,7 @@ test("pending saves block total corrections and missing receipts or malformed le
   const r = await applyAccumulatedDamage(a, damage);
   await assert.rejects(reviewDamageLedger(a, { ...review, stress: 0 }), /pending damage saves/);
   delete a.flags.spycraft2.damageEvents[r.id];
-  await assert.rejects(applyAccumulatedDamage(a, { ...damage, source: "new" }), /pending damage-save receipts/);
+  await assert.rejects(applyAccumulatedDamage(a, { ...damage, source: "new" }), /pending damage-save cards/);
   for (const ledger of [
     null,
     {},

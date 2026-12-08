@@ -193,7 +193,7 @@ test("disposition is captured when the side declares its attempt", async () => {
   f.npc.system.disposition.base = "hostile";
   assert.equal((await settleCombatPersuasion(f.npc, message)).dc, 30);
 });
-test("the recorded campaign DC policy changes the persuasion outcome", async () => {
+test("the campaign DC policy changes the persuasion outcome", async () => {
   const f = fixture({ total: 29 }),
     { message } = await f.begin();
   message.flags.spycraft2.campaignSkillDCPolicy = { version: 1, skillDC: -5, skillDCMinimum: 10, medicineDC: 0 };
@@ -219,7 +219,7 @@ test("a posting callback returning no result cannot reopen an already posted cla
   });
   await assert.rejects(
     rollCombatPersuasion(f.npc, { claimId: claim.id, roll: f.roll }),
-    /already recorded or interrupted/
+    /already logged or interrupted/
   );
   assert.equal(f.rolls(), 1);
 });
@@ -239,7 +239,7 @@ test("known cancellation can continue the same claim; unknown posting failure ca
   );
   await assert.rejects(
     rollCombatPersuasion(f.npc, { claimId: claim.id, roll: f.roll }),
-    /already recorded or interrupted/
+    /already logged or interrupted/
   );
   assert.equal(f.rolls(), 0);
 });
@@ -249,7 +249,7 @@ test("deleted check cards do not free an attempt or allow a new random draw", as
   f.messages.length = 0;
   await assert.rejects(
     rollCombatPersuasion(f.npc, { claimId: claim.id, roll: f.roll }),
-    /already recorded or interrupted/
+    /already logged or interrupted/
   );
   assert.equal(f.rolls(), 1);
 });

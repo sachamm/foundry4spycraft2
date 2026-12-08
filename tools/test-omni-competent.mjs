@@ -278,6 +278,7 @@ test("PC named and Knowledge entry points bind policy changes in either directio
   };
   globalThis.foundry = { utils: { escapeHTML: String } };
   globalThis.ui = { notifications: { warn: () => null } };
+  await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),
     actor = new SpycraftActor();
   actor.rollCheck = async (_formula, data, options) => ({ data, options });

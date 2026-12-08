@@ -71,6 +71,7 @@ globalThis.game = { i18n: { localize: s => s, format: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = { utils: { deepClone: structuredClone, randomID: () => "career-entry-test" } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 
 test("first-play resources initialize exactly once according to affiliation", async () => {
   for (const [affiliation, reputation, netWorth] of [

@@ -18,7 +18,7 @@ const fill = (markup, key) =>
     .replace(/\{\{label\}\}/g, en.Ability[key])
     .replace(/\{\{abbr\}\}/g, en.AbilityAbbr[key])
     .replace(/\{\{key\}\}/g, key)
-    .replace(/\{\{signed mod\}\}/g, "+1")
+    .replace(/\{\{sc2signed mod\}\}/g, "+1")
     .replace(/\{\{value\}\}/g, "12")
     .replace(/\{\{#if[^}]*\}\}.*?\{\{\/if\}\}/g, "")
     .replace(/\{\{[^}]*\}\}/g, "");
@@ -81,6 +81,6 @@ test("each attribute tile keeps its full name for screen readers", () => {
   expect(npcTile).toContain("aria-label=\"{{localize 'SPYCRAFT.Action.RollNamed' name=label}}\"");
   // The agent's tile also says its modifier, the number the button shows.
   expect(agentTile).toContain(
-    "aria-label=\"{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(signed mod)}}\""
+    "aria-label=\"{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed mod)}}\""
   );
 });

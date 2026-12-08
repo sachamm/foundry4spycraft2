@@ -14,7 +14,7 @@ export function pendingDamageSave(actor, eventId, { allowSettling = false } = {}
   const ledger = validateDamageLedger(actor.system.accumulatedDamage),
     id = ledger.pending[0];
   if (!id) return null;
-  if (eventId && eventId !== id) throw new Error(loc`Resolve accumulated-damage saves in their recorded order.`);
+  if (eventId && eventId !== id) throw new Error(loc`Resolve accumulated-damage saves in their order.`);
   const record = actor.flags?.spycraft2?.damageEvents?.[id],
     save = record?.save;
   if (
@@ -28,7 +28,7 @@ export function pendingDamageSave(actor, eventId, { allowSettling = false } = {}
     save.dc > 32 ||
     !Number.isFinite(record.at)
   )
-    throw new Error(loc`Review the pending damage-save receipt before rolling.`);
+    throw new Error(loc`Review the pending damage-save card before rolling.`);
   const expected = accumulatedDamagePlan(
     { [record.kind + "Threshold"]: save.threshold },
     {
@@ -45,7 +45,7 @@ export function pendingDamageSave(actor, eventId, { allowSettling = false } = {}
     expected.tier !== save.tier ||
     expected.total !== record.total
   )
-    throw new Error(loc`The pending save no longer matches its recorded damage calculation.`);
+    throw new Error(loc`The pending save no longer matches its damage calculation.`);
   return record;
 }
 export function damageSaveContext(record, receiptId, at) {
@@ -55,7 +55,7 @@ export function damageSaveContext(record, receiptId, at) {
     !Number.isFinite(at) ||
     at < record.at
   )
-    throw new Error(loc`Review the damage-event timing and save receipt.`);
+    throw new Error(loc`Review the damage-event timing and save card.`);
   return {
     version: 1,
     eventId: record.id,
@@ -94,7 +94,7 @@ export function currentDamageSaveMessage(actor, record, messages) {
       !damageSaveMessageMatches(message, actor, record) ||
       message.flags.spycraft2.damageSave.receiptId !== record.saveReceiptId
     )
-      throw new Error(loc`Review the recorded damage-save result chain.`);
+      throw new Error(loc`Review the damage-save result chain.`);
     seen.add(message.id);
     const next = message.flags.spycraft2.superseded;
     if (!next) return message;
@@ -103,7 +103,7 @@ export function currentDamageSaveMessage(actor, record, messages) {
       throw new Error(loc`Review the replacement damage-save result.`);
     message = replacement;
   }
-  throw new Error(loc`The recorded damage save is unavailable. Review it before rolling again.`);
+  throw new Error(loc`The damage save is unavailable. Review it before rolling again.`);
 }
 export function damageSaveSourceSnapshot(actor, key) {
   return JSON.stringify({

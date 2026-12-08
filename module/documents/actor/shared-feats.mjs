@@ -50,7 +50,7 @@ function validateClaim(source, claim) {
       g.sourceFeatId !== claim.featIds[index] ||
       g.ability !== claim.ability
     )
-      throw Error(loc`The recorded shared feats changed. Ask the GC to review the original selection.`);
+      throw Error(loc`The shared feats changed. Ask the GC to review the original selection.`);
   }
 }
 async function recipientsOf(source, claim) {
@@ -70,7 +70,7 @@ async function writeClaim(source, claim) {
   }
 }
 function cardContent(claim) {
-  return `<div class="spycraft2 chat-note"><p>${loc`${SHARE_ABILITIES[claim.ability].name}: ${esc(claim.grants.map(f => f.name).join(", "))}. ${claim.state === "complete" ? loc`Recipient grants recorded.` : claim.state === "withdrawn" ? loc`Recipient grants undone; the session selection remains consumed.` : loc`Delivery needs GC review before another selection.`}`}</p></div>`;
+  return `<div class="spycraft2 chat-note"><p>${loc`${SHARE_ABILITIES[claim.ability].name}: ${esc(claim.grants.map(f => f.name).join(", "))}. ${claim.state === "complete" ? loc`Recipient grants logged.` : claim.state === "withdrawn" ? loc`Recipient grants undone; the session selection remains consumed.` : loc`Delivery needs GC review before another selection.`}`}</p></div>`;
 }
 async function updateCard(source, claim, message = null) {
   message ??= claim.messageUuid ? await fromUuid(claim.messageUuid) : null;
@@ -248,7 +248,7 @@ export async function recoverShare(source, ability, input, ask) {
       window: { title: loc`Review shared-feat grants` },
       rejectClose: false,
       ok: { label: loc`Record delivery review` },
-      content: `<p>${loc`Stop the original action and inspect each recipient. Recorded deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`}</p><label>${loc`Recovery`} <select name="action"><option value="consume">${loc`Keep existing grants; retain consumption of missing grants`}</option><option value="finish">${loc`Complete only grants confirmed never delivered`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC checked recipient history`}</label>`
+      content: `<p>${loc`Stop the original action and inspect each recipient. Logged deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`}</p><label>${loc`Recovery`} <select name="action"><option value="consume">${loc`Keep existing grants; retain consumption of missing grants`}</option><option value="finish">${loc`Complete only grants confirmed never delivered`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC checked recipient history`}</label>`
     });
   }
   if (!input) return null;

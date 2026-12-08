@@ -33,7 +33,7 @@ export function threadNeedleEndPlan(input = {}) {
   if (input.confirmed !== true) throw Error(loc`Confirm this source-specific hold actually ended.`);
   if (input.reason === "escape") {
     if (typeof input.escapeMessage !== "string" || !input.escapeMessage)
-      throw Error(loc`Choose the target’s completed recorded grapple escape and required move.`);
+      throw Error(loc`Choose the target’s completed logged grapple escape and required move.`);
     return { reason: "escape", escapeMessage: input.escapeMessage };
   }
   if (input.reason === "release") return { reason: "release" };
@@ -49,5 +49,5 @@ export function threadNeedleEndPlan(input = {}) {
       );
     return { reason: "movedBeyond", separationFeet: input.separationFeet, holderMovedConfirmed: true };
   }
-  throw Error(loc`Choose the completed recorded escape, release or the holder’s completed movement beyond 5 ft.`);
+  throw Error(loc`Choose the completed logged escape, release or the holder’s completed movement beyond 5 ft.`);
 }

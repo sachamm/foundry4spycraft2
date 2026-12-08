@@ -19,7 +19,7 @@ export async function takeMobileOffense(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Mobile Offense during Standard Move`,
-      intro: loc`Once per round, take one free final Standard Attack at any point during a legal Standard Move. This control does not take a move or move tokens. The GC confirms the action is actually in progress, its full counted route and the attack point. A legal Standard Move granted by another ability may occur outside own Count.`,
+      intro: loc`Once per round, a free final Standard Attack at any point during a Standard Move (even one granted outside your Count). Move the token yourself; the GC confirms the route.`,
       fields: [
         {
           text: "offCountMoveSource",
@@ -31,7 +31,7 @@ export async function takeMobileOffense(actor, options = {}) {
           label: loc`Move source`,
           options: [
             ["standardMove", loc`Standard Move already being taken`],
-            ["totalDefense", loc`Included Standard Move in already recorded Total Defense`]
+            ["totalDefense", loc`Included Standard Move in already logged Total Defense`]
           ]
         },
         {

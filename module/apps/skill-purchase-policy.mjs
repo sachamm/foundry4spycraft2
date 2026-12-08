@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { skillPurchasePolicy, skillPurchasePolicyRecord } from "../rules/skill-purchase-policy.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -23,11 +24,42 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
       position: { width: 620 },
       rejectClose: false,
       ok: { label: loc`Record purchase rules` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record whether Jack-of-All-Trades applied when skills were bought at this career level. This preserves allocated points; ranks are recalculated from the reviewed purchase-time costs. Current season rules do not determine earlier costs.`}</p>
-    <label>${loc`Career level`} <select name="level">${levels.map(row => `<option value="${row.level}"${row.level === (levels.find(l => l.policy.needsReview)?.level ?? 1) ? " selected" : ""}>${loc`Level ${row.level}`}: ${row.policy.needsReview ? loc`review needed` : row.policy.recorded ? (row.policy.allSkillsClass ? loc`Jack-of-All-Trades recorded` : loc`normal class-skill rules recorded`) : loc`no saved campaign policy`}</option>`).join("")}</select></label>
-    <label>${loc`Rules at that level's skill purchase`} <select name="policy"><option value="">${loc`Choose the historical rules`}</option><option value="normal">${loc`Normal class-skill costs`}</option><option value="all">${loc`Jack-of-All-Trades: every skill was a class skill`}</option></select></label>
-    <label>${loc`Source or review note`} <input name="note" type="text" required /></label>
-    <label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms these purchase-time rules from the character's history`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Record whether Jack-of-All-Trades applied when skills were bought at this career level. This preserves allocated points; ranks are recalculated from the reviewed purchase-time costs. Current season rules do not determine earlier costs.`
+          },
+          raw(`
+    `),
+          {
+            select: "level",
+            label: loc`Career level`,
+            optionsHtml: raw(
+              levels
+                .map(
+                  row =>
+                    `<option value="${row.level}"${row.level === (levels.find(l => l.policy.needsReview)?.level ?? 1) ? " selected" : ""}>${loc`Level ${row.level}`}: ${row.policy.needsReview ? loc`review needed` : row.policy.recorded ? (row.policy.allSkillsClass ? loc`Jack-of-All-Trades logged` : loc`normal class-skill rules logged`) : loc`no saved campaign policy`}</option>`
+                )
+                .join("")
+            )
+          },
+          raw(`
+    `),
+          raw(
+            `<label>${loc`Rules at that level's skill purchase`} <select name="policy"><option value="">${loc`Choose the historical rules`}</option><option value="normal">${loc`Normal class-skill costs`}</option><option value="all">${loc`Jack-of-All-Trades: every skill was a class skill`}</option></select></label>`
+          ),
+          raw(`
+    `),
+          raw(`<label>${loc`Source or review note`} <input name="note" type="text" required /></label>`),
+          raw(`
+    `),
+          {
+            check: "confirmed",
+            label: loc`The GC confirms these purchase-time rules from the character's history`,
+            agreed: true
+          }
+        ]
+      })
     });
   if (!input) return null;
   return queueResources([actor], async () => {

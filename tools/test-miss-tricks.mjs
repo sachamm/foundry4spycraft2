@@ -114,7 +114,7 @@ test("new zero-source receipts cannot gain eligibility later; old receipts requi
   assert.throws(() => plan(s, clock(), miss(zero), p, input()));
   const old = miss(p);
   delete old.attackContext.missTrickSources;
-  assert.throws(() => plan(s, clock(), old, p, input()), /older receipt/);
+  assert.throws(() => plan(s, clock(), old, p, input()), /older card/);
   delete old.attackContext.attackAction;
   assert.equal(plan(s, clock(), old, p, input({ legacySourceConfirmed: true })).legacySourceConfirmed, true);
   old.attackContext.attackAction = "autofire";
@@ -154,6 +154,7 @@ test("source proof binds current owned identity, qualification, effective FIN, g
 });
 await import("./fixtures/fatigue-actor.mjs");
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { limitedUseAbilities } = await import("../module/rules/limited-uses.mjs");
 const { takeMissTrick: take } = await import("../module/apps/miss-tricks.mjs");
 let seq = 0;
@@ -345,4 +346,23 @@ test("melee quick action controls default to Standard and preserve an explicit O
     }).missTrickSources.sources,
     []
   );
+});
+test("a reservation write that persists and then rejects clears missTrickUse so a retry can proceed", async () => {
+  const a = actor(),
+    m = game.messages[0],
+    realUpdate = m.update.bind(m);
+  let failOnce = true;
+  m.update = async patch => {
+    await realUpdate(patch);
+    if (failOnce) {
+      failOnce = false;
+      throw Error("lost response");
+    }
+    return m;
+  };
+  await assert.rejects(take(a, request()), /lost response/);
+  assert.equal(m.flags.spycraft2.missTrickUse, undefined);
+  assert.equal(a.system.resourceUses.missTrick, undefined);
+  await take(a, request());
+  assert.equal(m.flags.spycraft2.missTrickUse.state, "posted");
 });

@@ -4,7 +4,9 @@ import {
   npcHitDefenseOutcome,
   npcHitDefenseCanBenefit,
   addNpcHitDefenseDie,
-  npcDefenseRerollProof
+  npcDefenseRerollProof,
+  correctNpcHitDefense,
+  npcHitBaseDefense
 } from "../../rules/gc/post-hit-defense.mjs";
 import { rollEvidence } from "../../rules/outcomes.mjs";
 import { actionDieTotal, gcDieType } from "../../rules/gc/gc-spend.mjs";
@@ -18,6 +20,7 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { postUndo } from "../undo.mjs";
 import { deliverNpcDefenseDie, writeNpcDefenseDelivery, recoverNpcDefense } from "./npc-defense.mjs";
 import { esc } from "../../html.mjs";
+import { formDialog, fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { loc } from "../../i18n.mjs";
 
 const periods = () => {
@@ -66,7 +69,7 @@ export async function beginNpcDefenseReview(message, attacker, target, resolutio
     async () => {
       const check = message.flags.spycraft2;
       if (!attacker.isOwner || rollEvidence(check) !== expected || check.resolved || check.superseded)
-        throw Error(loc`The attack changed before its NPC Defense decision could be recorded.`);
+        throw Error(loc`The attack changed before its NPC Defense decision could be logged.`);
       if (pending(message)) return pending(message);
       const review = beginNpcHitDefense(check, resolution, {
         id: foundry.utils.randomID(),
@@ -265,15 +268,28 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
         pool.current &&
         pool.value > 0;
     const input = await systemDialog.input({
-      window: { title: loc`NPC Defense decision: ${ctx.npc.name}` },
+      window: { title: loc`${ctx.npc.name}: Defense decision` },
       rejectClose: false,
       ok: { label: loc`Apply decision` },
-      content: `<p>${loc`Attack result ${ctx.check.effectiveTotal}; Defense ${result.defense}. This is ${result.hit ? loc`a hit` : loc`a miss`}${result.hits > 1 ? loc` (${result.hits} hits)` : ""}. Damage and on-hit effects wait for final settlement.`}</p>${ctx.check.effectiveTotal >= 75 ? `<p>${ctx.check.coverAwaiting ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.` : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`}</p>` : ""}<label>${loc`Decision`} <select name="action"><option value="finalize">${loc`Finalize the recorded outcome`}</option>${canBoost ? `<option value="boost">${loc`Spend 1 GC die on Defense against this attack only`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0 ? `<option value="correct">${loc`Return the attack for a Defense correction (no dice spent)`}</option>` : ""}</select></label>`
+      content: fieldsMarkup([
+        {
+          note: loc`Attack result ${ctx.check.effectiveTotal}; Defense ${result.defense}. This is ${result.hit ? loc`a hit` : loc`a miss`}${result.hits > 1 ? loc` (${result.hits} hits)` : ""}. Damage and on-hit effects wait for final settlement.`
+        },
+        raw(
+          ctx.check.effectiveTotal >= 75
+            ? `<p>${ctx.check.coverAwaiting ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.` : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`}</p>`
+            : ""
+        ),
+        raw(
+          `<label>${loc`Decision`} <select name="action"><option value="finalize">${loc`Finalize the outcome`}</option>${canBoost ? `<option value="boost">${loc`Spend 1 GC die on Defense against this attack only`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0 ? `<option value="correct">${loc`Return the attack for a Defense correction (no dice spent)`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length ? `<option value="fix">${loc`Correct the NPC's Defense and keep the paid dice`}</option>` : ""}</select></label>`
+        )
+      ])
     });
     if (!input) return null;
     action = input.action;
   }
   if (action === "boost") return boostNpcHitDefense(attack, { expectedReview: shown });
+  if (action === "fix") return fixNpcHitDefense(attack, { expectedReview: shown });
   if (action === "correct")
     return queueResources(
       [ctx.npc, ctx.attacker],
@@ -350,4 +366,49 @@ export function npcHitDeliveryControls({ check, actor, message, user }) {
         }
       ]
     : [];
+}
+
+/**
+ * Correct the NPC's Defense on a pending decision after GC dice were paid. The paid dice and their cards stay as
+ * they are; the review keeps each correction (old value, new value, who and why) and the final outcome carries them.
+ */
+export async function fixNpcHitDefense(attack, { expectedReview = null, defense, reason } = {}) {
+  const ctx = await context(attack),
+    shown = expectedReview ?? structuredClone(ctx.review);
+  if (defense === undefined) {
+    const input = await formDialog({
+      title: loc`${ctx.npc.name}: correct Defense`,
+      intro: loc`Paid Defense dice stay as rolled. Enter the Defense the NPC should have had before them.`,
+      ok: loc`Correct Defense`,
+      fields: [
+        {
+          number: "defense",
+          label: loc`Corrected Defense`,
+          min: 0,
+          step: 1,
+          value: npcHitBaseDefense(ctx.review),
+          required: true
+        },
+        { text: "reason", label: loc`Reason`, maxlength: 200, required: true }
+      ]
+    });
+    if (!input) return null;
+    ({ defense, reason } = input);
+  }
+  return queueResources(
+    [ctx.npc, ctx.attacker],
+    async () => {
+      const live = await context(attack);
+      if (!sameValues(live.review, shown) || unresolvedDelivery(live.npc, attack.uuid))
+        throw Error(loc`The pending Defense decision changed. Review it again.`);
+      const next = correctNpcHitDefense(live.review, live.check, {
+        defense: Number(defense),
+        by: game.user.id,
+        reason
+      });
+      await writeReview(attack, next);
+      return next;
+    },
+    { messages: [attack] }
+  );
 }

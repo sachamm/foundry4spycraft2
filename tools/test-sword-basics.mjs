@@ -145,7 +145,7 @@ test("Impale damage adds 1 per 2 points by which the attack beat the confirmed D
   assert.throws(() => impaleDamageBonus(20, 21), /not a hit/);
   assert.throws(() => impaleDamageBonus(20, 1.5), /whole-number Defense/);
   assert.throws(() => impaleDamageBonus(20, -1), /whole-number Defense/);
-  assert.throws(() => impaleDamageBonus(undefined, 10), /recorded attack result/);
+  assert.throws(() => impaleDamageBonus(undefined, 10), /the attack result/);
 });
 
 test("rolling damage from an Impale hit needs the Defense, records it, and adds the bonus once", async () => {

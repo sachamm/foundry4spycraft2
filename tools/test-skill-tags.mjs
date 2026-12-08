@@ -129,6 +129,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("entry records tag circumstances and rechecks recorded Bound status without letting a false declaration clear it", async () => {
   const a = new SpycraftActor();
   let rolls = 0;

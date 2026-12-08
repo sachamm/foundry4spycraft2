@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { featAcquisitionLevel } from "../rules/career-zero.mjs";
 import { CANDIDATE_KEYS, CANDIDATE_CHOICES, reviewedCandidateBasis } from "../rules/candidate.mjs";
@@ -25,15 +26,36 @@ export async function reviewCandidate(item, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review Candidate first-level attributes` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Use the original first-level scores before Candidate. This corrects acquisition history; later increases, temporary bonuses and damage do not allow a new choice.`}</p>${CANDIDATE_KEYS.map(key => `<label>${key.toUpperCase()} <input name="${key}" type="number" step="1" required value="${Number.isSafeInteger(item.system.candidateBasis?.scores?.[key]) ? item.system.candidateBasis.scores[key] : ""}" /></label>`).join("")}<label>${loc`Original selected pair`} <select name="choice">${Object.entries(
-        CANDIDATE_CHOICES
-      )
-        .map(
-          ([key, label]) => `<option value="${key}"${key === item.system.choice ? " selected" : ""}>${label}</option>`
-        )
-        .join(
-          ""
-        )}</select></label><label>${loc`Original source / reason for correction`} <input name="reason" maxlength="1000" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`These are the original scores and selection; I confirm this history correction`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Use the original first-level scores before Candidate. This corrects acquisition history; later increases, temporary bonuses and damage do not allow a new choice.`
+          },
+          raw(
+            CANDIDATE_KEYS.map(
+              key =>
+                `<label>${key.toUpperCase()} <input name="${key}" type="number" step="1" required value="${Number.isSafeInteger(item.system.candidateBasis?.scores?.[key]) ? item.system.candidateBasis.scores[key] : ""}" /></label>`
+            ).join("")
+          ),
+          {
+            select: "choice",
+            label: loc`Original selected pair`,
+            optionsHtml: raw(
+              Object.entries(CANDIDATE_CHOICES)
+                .map(
+                  ([key, label]) =>
+                    `<option value="${key}"${key === item.system.choice ? " selected" : ""}>${label}</option>`
+                )
+                .join("")
+            )
+          },
+          { text: "reason", label: loc`Original source / reason for correction`, maxlength: 1000, required: true },
+          {
+            check: "confirmed",
+            label: loc`These are the original scores and selection; I confirm this history correction`
+          }
+        ]
+      })
     });
     if (!input) return null;
   }

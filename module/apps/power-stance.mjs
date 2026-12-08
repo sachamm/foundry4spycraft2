@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { worldMigrating } from "../migrations/index.mjs";
 import { primaryWriterFor, writerQueue } from "../writers.mjs";
 import {
@@ -235,7 +236,15 @@ export async function reviewPowerStanceInitiative(actor, combatId, combatantId, 
         Number(c.initiative) +
         ". " +
         esc(planFor(c).reason ?? loc`Confirm the stance component already included.`) +
-        `</p><p>${loc`Enter the Power Stance bonus already included in this current Count, using the earlier Strength score if it changed. Use zero only when it contains none. Reconciliation changes only that component and preserves other Count gains/losses.`}</p><label>${loc`Included Power Stance bonus`} <input name="includedBonus" type="number" min="0" step="1" required /></label><label>${loc`Review note`} <input name="resolution" maxlength="500" required /></label></div>`
+        fieldsMarkup([
+          raw(`</p>`),
+          {
+            note: loc`Enter the Power Stance bonus already included in this current Count, using the earlier Strength score if it changed. Use zero only when it contains none. Reconciliation changes only that component and preserves other Count gains/losses.`
+          },
+          { number: "includedBonus", label: loc`Included Power Stance bonus`, min: 0, step: 1, required: true },
+          { text: "resolution", label: loc`Review note`, maxlength: 500, required: true },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

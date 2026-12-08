@@ -48,7 +48,7 @@ export function totalDefenseState(system) {
   let equilibrium = { bonus: 0, evidence: null, blockedReason: "" };
   if (active && proof) {
     if (!validEquilibriumDeclaration(proof))
-      equilibrium.blockedReason = loc`Review the Equilibrium Basics source recorded for this Total Defense declaration.`;
+      equilibrium.blockedReason = loc`Review the Equilibrium Basics source logged for this Total Defense declaration.`;
     else equilibrium = equilibriumTotalDefenseBonus(system);
   }
   return {

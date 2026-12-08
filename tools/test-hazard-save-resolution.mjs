@@ -164,7 +164,7 @@ test("a completed actor receipt repairs a lost card update without applying effe
     if (++writes === 1) throw Error("card response lost");
     return update.call(this, patch);
   };
-  await assert.rejects(resolveHazardSave(f.actor, f.message), /effects are recorded/);
+  await assert.rejects(resolveHazardSave(f.actor, f.message), /effects are logged/);
   assert.equal(f.actor.flags.spycraft2.hazardResolutions.hazard1.state, "complete");
   assert.equal(await resolveHazardSave(f.actor, f.message), false);
   assert.equal(f.calls.filter(c => c === "failure").length, 1);

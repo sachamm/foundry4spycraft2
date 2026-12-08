@@ -85,7 +85,7 @@ export function sceneDispositionChange(record, input) {
       row => row.scene === scene && row.sourceKey === sourceKey.trim() && row.actingActorUuid === actingActorUuid
     )
   )
-    throw Error(loc`This disposition source is already recorded for that character in this scene.`);
+    throw Error(loc`This disposition source is already logged for that character in this scene.`);
   const state = sceneDispositionState(record, { scene, worldTime, actingActorUuid }),
     degree = Math.max(-2, Math.min(2, state.degree + direction)),
     duration = input.durationSeconds ?? null;

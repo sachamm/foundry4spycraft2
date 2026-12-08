@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { same } from "../rules/equal.mjs";
 import { recordReplacementPatch } from "../rules/record-patch.mjs";
@@ -46,14 +47,12 @@ async function commit(actor, key, next, old) {
     if (!same(records(actor)[key], next)) throw error;
   }
   if (!same(records(actor)[key], next))
-    throw Error(loc`The hazard receipt was not saved; review the effects before retrying.`);
+    throw Error(loc`The hazard card was not saved; review the effects before retrying.`);
 }
 async function closeCard(message) {
   await markCard(message, "hazardSave.resolved", true, { quiet: true });
   if (message.flags?.spycraft2?.hazardSave?.resolved !== true)
-    throw Error(
-      loc`Hazard effects are recorded. Apply this result again to repair its card without repeating effects.`
-    );
+    throw Error(loc`Hazard effects are logged. Apply this result again to repair its card without repeating effects.`);
 }
 
 /** Reserve the entire effect before any condition, damage or secondary dice. Helpers take their own brief locks. */
@@ -122,14 +121,14 @@ export async function finishHazardResolution(actor, message, lease) {
       const row = records(actor)[lease.key];
       requireOriginal(actor, message, row ?? {});
       if (row.attempt !== lease.row.attempt || !["started", "complete"].includes(row.state))
-        throw Error(loc`The hazard receipt changed. The GC must review its effects.`);
+        throw Error(loc`The hazard card changed. The GC must review its effects.`);
       if (row.state !== "complete") await commit(actor, lease.key, { ...row, state: "complete" }, row);
       await closeCard(message);
     },
     { messages: [message] }
   );
   if (records(actor)[lease.key]?.state !== "complete" || message.flags?.spycraft2?.hazardSave?.resolved !== true)
-    throw Error(loc`The hazard receipt is still pending. Review its effects before applying anything again.`);
+    throw Error(loc`The hazard card is still pending. Review its effects before applying anything again.`);
   return lease.row.evidence.succeeded;
 }
 
@@ -168,7 +167,27 @@ export async function reviewHazardResolution(actor, message, options = {}) {
       window: { title: loc`Review interrupted hazard` },
       rejectClose: false,
       ok: { label: loc`Record review` },
-      content: `<div class="spycraft2-roll-options"><p><b>${esc(expected.evidence.save.label ?? expected.evidence.save.kind)}</b> — ${loc`Saved result`} ${esc(expected.evidence.total)}; ${expected.evidence.succeeded ? loc`success` : loc`failure`}</p>${sourceMissing ? `<p class="inventory-warning">${loc`The original chat card is missing. This review uses the character's saved receipt; it cannot replay the result.`}</p>` : ""}<p>${loc`Review the conditions, health, attributes, dice and reports first. Keep the existing outcome without replaying it. Release only if applying this result produced no effects or dice.`}</p><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects and close this result`}</option><option value="release">${loc`Verified no effects and no dice; release this result`}</option></select></label><label><input name="noEffects" type="checkbox" /> ${loc`No effects of this result were applied`}</label><label><input name="noDice" type="checkbox" /> ${loc`No dice were rolled while applying this result`}</label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<p><b>${esc(expected.evidence.save.label ?? expected.evidence.save.kind)}</b> — ${loc`Saved result`} ${esc(expected.evidence.total)}; ${expected.evidence.succeeded ? loc`success` : loc`failure`}</p>`
+          ),
+          raw(
+            sourceMissing
+              ? `<p class="inventory-warning">${loc`The original chat card is missing. This review uses the character's saved card; it cannot replay the result.`}</p>`
+              : ""
+          ),
+          {
+            note: loc`Review the conditions, health, attributes, dice and reports first. Keep the existing outcome without replaying it. Release only if applying this result produced no effects or dice.`
+          },
+          raw(
+            `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects and close this result`}</option><option value="release">${loc`Verified no effects and no dice; release this result`}</option></select></label>`
+          ),
+          { check: "noEffects", label: loc`No effects of this result were applied` },
+          { check: "noDice", label: loc`No dice were rolled while applying this result` },
+          { text: "note", label: loc`GC review note`, maxlength: 500, required: true }
+        ]
+      })
     });
     if (!input) return null;
   }
@@ -186,7 +205,7 @@ export async function reviewHazardResolution(actor, message, options = {}) {
     [actor],
     async () => {
       if (!owned(actor) || !game.user?.isGM || !game.user.id || !same(records(actor)[key], expected))
-        throw Error(loc`The hazard receipt or GC ownership changed during review.`);
+        throw Error(loc`The hazard card or GC ownership changed during review.`);
       if (sourceMissing && game.messages?.get?.(key))
         throw Error(loc`The source card is available again. Review that original card instead.`);
       requireOriginal(actor, message, expected);

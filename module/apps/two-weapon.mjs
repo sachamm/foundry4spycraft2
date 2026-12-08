@@ -8,6 +8,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
+import { limitedFinalAttack } from "./final-attack.mjs";
 const isMap = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const roundKey = c => `${encodeURIComponent(c.id).replaceAll(".", "%2E")}:${c.round}`;
 const matches = (a, b) =>
@@ -28,7 +29,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Declare two-weapon combat`,
-      intro: loc`At the start of your Initiative Count, choose the full-round tradeoff. Mark the two one-handed weapons equipped and carried on Gear first. Each final attack is one free-action Standard Attack; tricks may apply, but adjustments and action combinations do not (p.329). Use Main to take each final attack; the GC counts attacks to determine the least-used weapon.`,
+      intro: loc`At the start of your Count, choose the full-round tradeoff (equip two one-handed weapons on Gear first). Each final attack is a free Standard Attack: tricks apply, adjustments do not (p.329). Take them from Main.`,
       fields: [
         { select: "firstWeaponId", label: loc`First weapon`, optionsHtml: raw(choices) },
         { select: "secondWeaponId", label: loc`Second weapon`, optionsHtml: raw(choices) },
@@ -79,7 +80,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         r => r?.combatRound === key || r?.blockedRounds?.includes(key)
       )
     )
-      throw new Error(loc`A two-weapon declaration has already been recorded for this combat round.`);
+      throw new Error(loc`A two-weapon declaration has already been logged for this combat round.`);
     const record = {
         ...plan,
         id: foundry.utils.randomID(),
@@ -248,7 +249,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Two-weapon final attack`,
-      intro: loc`One free-action Standard Attack. The GC counts all attacks this round and confirms the least-used original weapon (choose in a tie). Set Single-Shot mode beforehand. Tricks and normal Standard Attack benefits apply; adjustments and action combinations do not. Use other class attack controls and GC counter review for combined class declarations.`,
+      intro: loc`One free Standard Attack with the weapon used least this round (your choice in a tie), in Single-Shot mode. Tricks apply; adjustments and action combinations do not.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
         raw(standardAttackContextContent(actor)),
@@ -278,29 +279,29 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     throw new Error(preview.reason || loc`A final Standard Attack requires Single-Shot mode.`);
   const signature = JSON.stringify(preview),
     receipt = { ...plan, id: foundry.utils.randomID() };
-  return actor.useLimitedAbility(
-    "twoWeaponFinalAttack",
-    async status => {
-      const validate = () => {
-        if (!actor.isOwner) throw new Error(loc`You must own the character.`);
-        const fresh = twoWeaponFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input),
-          counter = actor.system.resourceUses?.twoWeaponFinalAttack,
-          current = actor.items.get(plan.weaponId);
-        if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Error(loc`The final attack declaration changed.`);
-        if (
-          JSON.stringify(actor.system.twoWeaponStyle) !== JSON.stringify(JSON.parse(before).record) ||
-          counter?.epoch !== plan.declarationId ||
-          counter.used !== status.used + 1 ||
-          JSON.stringify(actor.weaponAttack(current, attackOptions)) !== signature
-        )
-          throw new Error(loc`The final attack or its reserved use changed. Review it again.`);
-      };
-      validate();
-      const posted = () => postedReceipt(actor, "twoWeaponFinalAttack", receipt.id);
+  return limitedFinalAttack(actor, "twoWeaponFinalAttack", {
+    weaponId: plan.weaponId,
+    options: attackOptions,
+    receipt: status => ({ ...receipt, sequence: status.used + 1 }),
+    // The style's uses are counted per declaration, not per round or combat.
+    reservedEpoch: () => plan.declarationId,
+    check() {
+      if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+      const fresh = twoWeaponFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input);
+      if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Error(loc`The final attack declaration changed.`);
+    },
+    changed: () =>
+      JSON.stringify(actor.system.twoWeaponStyle) !== JSON.stringify(JSON.parse(before).record) ||
+      JSON.stringify(actor.weaponAttack(actor.items.get(plan.weaponId), attackOptions)) !== signature,
+    changedMessage: loc`The final attack or its reserved use changed. Review it again.`,
+    // Its own receipt on the attack card, and no trigger to claim.
+    post: async (card, validate) => {
+      await validate();
+      const posted = () => postedReceipt(actor, "twoWeaponFinalAttack", card.id);
       try {
         const message = await actor.rollAttack(actor.items.get(plan.weaponId), {
           ...attackOptions,
-          twoWeaponFinalAttack: { ...receipt, sequence: status.used + 1 },
+          twoWeaponFinalAttack: card,
           validateFinalAttack: validate
         });
         if (!message) throw new Error(loc`The final attack was cancelled before posting.`);
@@ -310,7 +311,6 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         if (message) return message;
         throw error;
       }
-    },
-    { workflow: "twoWeaponFinalAttack" }
-  );
+    }
+  });
 }

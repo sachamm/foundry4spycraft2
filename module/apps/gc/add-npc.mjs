@@ -263,6 +263,18 @@ export async function joinFight(combat, tokens) {
   );
 }
 
+/** Asked right after placing an NPC whose type the mission does not list yet: record it for mission XP? */
+export async function recordForXPAfterPlacing(actor, placedNames, confirm = systemDialog.confirm) {
+  const answer = await confirm({
+    window: { title: loc`Record for XP` },
+    content: `<p>${esc(loc`${placedNames.join(", ")} placed. ${characterName(actor)} is not on this mission's antagonist list yet.`)}</p><p>${esc(loc`Record it so it counts toward mission XP?`)}</p>`,
+    yes: { label: loc`Record for XP`, default: true },
+    no: { label: loc`Not now` },
+    rejectClose: false
+  });
+  return answer === true;
+}
+
 export async function addNpcToScene({ uuid = null } = {}) {
   if (!game.user.isGM) return null;
   if (!canvas?.ready || !canvas.scene) return refuse(loc`View a scene first, then add the NPC to it.`);
@@ -300,7 +312,6 @@ export async function addNpcToScene({ uuid = null } = {}) {
       <label><input type="checkbox" name="hidden" /> ${loc`Hidden from the players`}</label>
       <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
       ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
-      ${mission.name || mission.active ? `<label><input type="checkbox" name="record" /> ${loc`Also record it for mission XP, if its type is not listed yet`}</label>` : ""}
       <p class="hint">${loc`A compendium NPC is imported the first time and reused after that. Tokens go on free squares around the centre of your view, numbered when there is more than one.`} ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
   });
   if (!input) return null;
@@ -384,7 +395,12 @@ export async function addNpcToScene({ uuid = null } = {}) {
     joined = !!combatants;
     done.push(joined ? loc`They joined the fight.` : loc`The fight has ended, so they did not join it.`);
   }
-  if (input.record && !antagonistRecorded(actor)) {
+  // Recording for XP is its own decision, asked once the tokens stand on the map.
+  if (
+    (mission.name || mission.active) &&
+    !antagonistRecorded(actor) &&
+    (await recordForXPAfterPlacing(actor, placedNames.length ? placedNames : [characterName(actor)]))
+  ) {
     // An NPC that walks straight into a fight has been faced.
     recorded = await recordAntagonist(actor, { encountered: joined });
     const entry = recorded;

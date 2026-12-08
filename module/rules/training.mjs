@@ -5,14 +5,45 @@ const norm = value =>
   String(value ?? "")
     .trim()
     .toLowerCase();
+const pickStamp = value => (Number.isInteger(value) && value > 0 ? value : 0);
+
+/**
+ * Earned picks pay the boxes in the order they were ticked (pp.27–28). Boxes saved before pick stamps existed carry
+ * none and pay first, in list order, as they always did. A forte is paid only after its own proficiency.
+ */
+function paidPicks(system, cfg, bonus, available) {
+  const keys = Object.keys(cfg.proficiencies),
+    picks = [];
+  keys.forEach((key, index) => {
+    const selected = system.proficiencies?.[key] ?? {};
+    if (selected.proficient === true && !(bonus(`prof.${key}`) > 0))
+      picks.push({ key, field: "proficient", at: pickStamp(selected.proficientAt), index, tie: 0 });
+    if (selected.forte === true && !(bonus(`forte.${key}`) > 0)) {
+      const own = pickStamp(selected.forteAt),
+        needs = selected.proficient === true && !(bonus(`prof.${key}`) > 0) ? pickStamp(selected.proficientAt) : 0;
+      // Never before its own proficiency, even when the forte carries no stamp of its own.
+      picks.push({ key, field: "forte", at: Math.max(own, needs), index, tie: 1 });
+    }
+  });
+  picks.sort((a, b) => a.at - b.at || a.index - b.index || a.tie - b.tie);
+  // Every pick counts as used, paid or not, so an overspent allowance shows below zero.
+  const paid = new Set();
+  let used = 0;
+  for (const pick of picks) {
+    // A forte whose proficiency went unpaid gives nothing and takes no pick.
+    if (pick.field === "forte" && !(bonus(`prof.${pick.key}`) > 0) && !paid.has(`${pick.key}.proficient`)) continue;
+    if (used++ < available) paid.add(`${pick.key}.${pick.field}`);
+  }
+  return { paid, used };
+}
+
 export function proficiencyTotals(system, cfg, bonus, available) {
   const totals = {},
     hints = {},
     warnings = [];
-  let used = 0;
-  // Picks beyond the earned allowance are recorded but give nothing; they are dropped in list order (pp.27–28).
+  // Picks beyond the earned allowance are recorded but give nothing; the latest picks are the ones left unpaid.
   const unpaid = [];
-  const pay = () => used++ < available;
+  const { paid, used } = paidPicks(system, cfg, bonus, available);
   for (const [key, selected] of Object.entries(system.proficiencies ?? {}))
     if (!Object.hasOwn(cfg.proficiencies, key) && (selected?.proficient || selected?.forte))
       warnings.push(loc`Unknown weapon proficiency ${key}: choose a listed proficiency.`);
@@ -25,10 +56,10 @@ export function proficiencyTotals(system, cfg, bonus, available) {
       selectedForte = selected.forte === true;
     const granted = bonus(`prof.${key}`) > 0;
     const forteGranted = bonus(`forte.${key}`) > 0;
-    const paidProficiency = selectedProficiency && !granted ? pay() : false;
+    const paidProficiency = selectedProficiency && !granted && paid.has(`${key}.proficient`);
     if (selectedProficiency && !granted && !paidProficiency) unpaid.push(cfg.proficiencies[key].label);
     const proficient = granted || paidProficiency;
-    const paidForte = selectedForte && !forteGranted && proficient ? pay() : false;
+    const paidForte = selectedForte && !forteGranted && proficient && paid.has(`${key}.forte`);
     if (selectedForte && !forteGranted && proficient && !paidForte)
       unpaid.push(loc`${cfg.proficiencies[key].label} forte`);
     const forte = proficient && (forteGranted || paidForte);
@@ -53,6 +84,42 @@ export function proficiencyTotals(system, cfg, bonus, available) {
   }
   if (unpaid.length) warnings.push(loc`Not applied until a pick is earned: ${unpaid.join(", ")}.`);
   return { totals, picks: { available, used, remaining: available - used, hints }, warnings };
+}
+
+/**
+ * Stamps each newly ticked proficiency or forte box with the next pick number, and clears the stamp of an unticked
+ * one. Accepts the nested or the dotted update form.
+ */
+export function stampProficiencyPicks(source, changed) {
+  const read = (key, field) => {
+    const dotted = changed[`system.proficiencies.${key}.${field}`];
+    if (dotted !== undefined) return dotted;
+    const nested = changed.system?.[`proficiencies.${key}.${field}`];
+    if (nested !== undefined) return nested;
+    return changed.system?.proficiencies?.[key]?.[field];
+  };
+  const write = (key, field, value) => {
+    if (Object.hasOwn(changed, `system.proficiencies.${key}.${field}`))
+      changed[`system.proficiencies.${key}.${field}At`] = value;
+    else {
+      changed.system ??= {};
+      changed.system.proficiencies ??= {};
+      changed.system.proficiencies[key] ??= {};
+      changed.system.proficiencies[key][`${field}At`] = value;
+    }
+  };
+  const current = source?.proficiencies ?? {};
+  let next = Math.max(
+    0,
+    ...Object.values(current).flatMap(entry => [pickStamp(entry?.proficientAt), pickStamp(entry?.forteAt)])
+  );
+  for (const key of Object.keys(current))
+    for (const field of ["proficient", "forte"]) {
+      const value = read(key, field);
+      if (value === undefined || value === current[key]?.[field]) continue;
+      write(key, field, value === true ? ++next : 0);
+    }
+  return changed;
 }
 
 export function focusTotals(system, items, cfg, bonus, { level, startingIntelligence, activeFeatIds = new Set() }) {

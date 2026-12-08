@@ -5,6 +5,7 @@ import { actionDieBoostPlan, actionDieBoostResult } from "../module/rules/action
 import { betterLuckSettlement, betterLuckNote } from "../module/rules/better-luck.mjs";
 import { fortunatePool } from "../module/rules/fortunate.mjs";
 import { SpycraftActor } from "../module/documents/actor.mjs";
+import "../module/apps/actor-prompts/index.mjs";
 
 const periods = { scene: "s1", session: "n1", mission: "m1" };
 const system = (feats = ["Better Luck Next Time"], extra = {}) => ({

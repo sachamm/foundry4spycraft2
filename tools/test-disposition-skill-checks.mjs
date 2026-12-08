@@ -440,6 +440,7 @@ test("PC combat roll automatically binds the reserved NPC and frozen attitude wi
   globalThis.game.i18n = { localize: String };
   globalThis.foundry = { utils: { escapeHTML: String } };
   globalThis.ui = { notifications: { warn: () => null } };
+  await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),
     actor = new SpycraftActor(),
     binding = frozenContext(actor, npc);

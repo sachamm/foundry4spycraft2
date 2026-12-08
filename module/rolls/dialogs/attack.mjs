@@ -1,27 +1,10 @@
 /**
  * The "attack" roll dialog as ordered parts. Each part is one piece of the form; a rule adds its own piece by
  * registering a `dialog` contributor for "attack" with an `at` between the parts it belongs with.
- * ATTACK_DIALOG.anchors gives the position just inside the end of each named section.
+ * ATTACK_DIALOG.anchors gives the position just inside the end of each named section. The Reach geometry (20), the
+ * target (30) and the attack action (50) parts are registered by the app modules that own those fields.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
-import { reachContextContent } from "../../apps/reach.mjs";
-import { reachIncreaseFeet } from "../../rules/reach.mjs";
-import {
-  observedAttackTargetContent,
-  cleaveTargetRequired,
-  characterTargetContent
-} from "../../apps/character-target.mjs";
-import {
-  quickAttackActionContent,
-  quickRangedAimContent,
-  meleeFireContextContent,
-  allOutAttackContent,
-  meleeTrickContent,
-  bullseyeContent
-} from "../../apps/standard-attack-context.mjs";
-import { cqbRangedWeapon } from "../../rules/cqb.mjs";
-import { aimMarked } from "../../rules/combat-actions.mjs";
-import { aimTargetOf } from "./rangedAttack.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** A weapon with a range increment, whose attack takes a range modifier when the distance is known. */
@@ -30,34 +13,10 @@ const rangedWeapon = item => Number(item?.system?.range) > 0;
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
 const parts = [
   [10, () => `<div class="spycraft2-roll-options">`],
-  [20, ({ item, options }) => (reachIncreaseFeet(item.system.qualities ?? "") ? reachContextContent(options) : "")],
-  [
-    30,
-    ({ actor, item, options }) =>
-      cleaveTargetRequired(actor, item.system)
-        ? characterTargetContent(actor, options)
-        : observedAttackTargetContent(actor, options)
-  ],
   [
     40,
     ({ actor }) =>
       `<label><input type="checkbox" name="targetFlanked" /> ${loc`I am flanking this opponent with this attack, satisfying the applicable position, ready-weapon and Reach/CQB requirements (p.341)`}</label><label><input type="checkbox" name="targetPinnedAdjacent" /> ${loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)`}</label>${actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") ? `<label><input type="checkbox" name="targetAnimal" /> ${loc`This attack targets an animal (Scout Game Hunter, p.43)`}</label>` : ""}`
-  ],
-  [
-    50,
-    ({ actor, item, options }) =>
-      cqbRangedWeapon(item.system)
-        ? meleeFireContextContent(options) +
-          // Aim taken from the Your turn strip starts ticked here too, unless this attack already says otherwise.
-          quickRangedAimContent({
-            ...options,
-            aimed:
-              options?.aimed ??
-              (aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)) ||
-                undefined)
-          }) +
-          bullseyeContent(actor, options)
-        : quickAttackActionContent(options) + allOutAttackContent(actor, options) + meleeTrickContent(actor, options)
   ],
   [
     60,

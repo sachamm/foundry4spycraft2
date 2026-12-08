@@ -184,6 +184,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("document healing spends real dice, updates both resources, and wound-only healing does not roll a die", async () => {
   const actor = new SpycraftActor();
   const result = await actor.healWithActionDice({ vitalityDice: 2, woundDice: 1 });

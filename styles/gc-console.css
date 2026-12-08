@@ -297,12 +297,12 @@
 .gc-console-body .controls button.gc-primary {
   justify-content: center;
 }
-/* Row verbs keep the 44px icon hit area; only the glyph is smaller. */
+/* Row verbs keep the 44px icon hit area (see the ghost button in components.css); only the glyph is smaller. */
 .gc-console-body li .sc2-icon-button[data-sc2-mode="icon"] {
   width: 44px;
-  height: 44px;
+  height: var(--sc2-control);
   min-width: 44px;
-  min-height: 44px;
+  min-height: var(--sc2-control);
   --sc2-icon-size: 20px;
   background: var(--sc2-surface-raised);
   vertical-align: middle;

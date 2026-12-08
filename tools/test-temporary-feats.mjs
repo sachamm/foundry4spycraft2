@@ -125,6 +125,7 @@ globalThis.ChatMessage = {
 globalThis.fromUuid = async uuid => [...registry, ...cards].find(doc => doc.uuid === uuid);
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function sharingContext() {
   appEpoch = "session-a";
   registry = [];

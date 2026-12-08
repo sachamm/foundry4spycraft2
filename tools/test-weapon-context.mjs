@@ -4,6 +4,7 @@ import { weaponAttack, weaponDamage, weaponGrip } from "../module/rules/gear.mjs
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { weaponErrorState, weaponUnavailable } from "../module/rules/weapon-use.mjs";
 import { reviewAttackTurn, ActorAttackRolls } from "../module/documents/actor/attack-rolls.mjs";
+import "../module/apps/actor-prompts/index.mjs";
 
 test("critical-miss weapon states block attacks and expose the required recovery cost", () => {
   for (const [errorState, cost] of [

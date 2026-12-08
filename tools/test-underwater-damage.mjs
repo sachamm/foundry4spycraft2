@@ -4,6 +4,7 @@ import { weaponDamage } from "../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 foundry.utils.escapeHTML = String;
 const system = () => ({
   activeFeatNames: [],

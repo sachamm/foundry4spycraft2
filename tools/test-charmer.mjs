@@ -140,6 +140,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor entry records timing, rejects absent facts before rolling, and pre/post source guard rejects feat loss", async () => {
   const a = new SpycraftActor();
   let rolls = 0,

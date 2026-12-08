@@ -245,7 +245,7 @@ test("running combat suggests counts from its own scene, preserving tokens and l
   assert.equal(p.own.physical, 2);
   assert.equal(p.own.effective, 3); // An ally is not automatically a Tactical Advantage teammate.
   assert.equal(p.opposition.physical, 3);
-  assert.match(contents[0], /Counts are suggested from the running combat/);
+  assert.match(contents[0], /Counts come from the combat/);
   assert.match(contents[0], /name="enemyCount__2"[^>]*value="1"/);
   game.user.isGM = false;
   rows = numericalAdvantageCandidates(a);

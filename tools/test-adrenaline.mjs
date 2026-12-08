@@ -96,6 +96,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function fixture() {
   periods = { session: "session", scene: "scene", mission: "mission" };
   posts = [];

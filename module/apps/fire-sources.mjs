@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 import { hazardState } from "../rules/hazards.mjs";
 import { readFireSource, reviewFireSourcePlan } from "../rules/fire-sources.mjs";
@@ -106,7 +107,21 @@ export async function reviewFireSource(actor, id) {
     window: { title: loc`Review fire damage` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${loc`Verify all damage from this fire, including its first hit. Keep any scarring dice already rolled; apply an uncertain outcome by hand.`}</p><label>${loc`Fire name`} <input name="label" maxlength="100" value="${esc(source.label)}" required /></label><label>${loc`Damage suffered from this fire`} <input type="number" name="suffered" min="0" step="1" value="${source.suffered}" required /></label><label><input type="checkbox" name="scarChecked"${source.scarChecked ? " checked" : ""} /> ${loc`The scarring save and its effects are already resolved`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: fieldsMarkup([
+      {
+        note: loc`Verify all damage from this fire, including its first hit. Keep any scarring dice already rolled; apply an uncertain outcome by hand.`
+      },
+      raw(
+        `<label>${loc`Fire name`} <input name="label" maxlength="100" value="${esc(source.label)}" required /></label>`
+      ),
+      raw(
+        `<label>${loc`Damage suffered from this fire`} <input type="number" name="suffered" min="0" step="1" value="${source.suffered}" required /></label>`
+      ),
+      raw(
+        `<label><input type="checkbox" name="scarChecked"${source.scarChecked ? " checked" : ""} /> ${loc`The scarring save and its effects are already resolved`}</label>`
+      ),
+      raw(`<label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`)
+    ])
   });
   if (!input) return null;
   return queueResources([actor], async () => {

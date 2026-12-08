@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   favoredGearSessionItems,
@@ -54,7 +55,26 @@ export async function recordFavoredGearLevelChoices(actor, options = {}) {
       position: { width: 620 },
       rejectClose: false,
       ok: { label: loc`Record level choices` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Career Level ${actor.system.level}: first mark one approved favored Possession for every active Favored Gear feat. This records the complete new-level selection once. Replacement items gain no session dice and cost no session dice now. Old item dice stay with unchanged items; dice for replaced items are retired. Mission forfeits remain.`}</p><ul>${rows.map(row => `<li>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</li>`).join("")}</ul>${!record(actor) ? `<label><input data-sc2-agreed name="emptyStartConfirmed" type="checkbox" /> ${loc`The GC checked the session-start record: no favored items were held at that time`}</label>` : ""}<label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`All benefits of this new level are applied; these are the complete favored-item choices for that level`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Career Level ${actor.system.level}: mark one favored Possession for each Favored Gear feat. Kept items keep their dice; replaced items lose theirs, and new ones start with none.`
+          },
+          raw(`<ul>`),
+          raw(rows.map(row => `<li>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</li>`).join("")),
+          raw(`</ul>`),
+          raw(
+            !record(actor)
+              ? `<label><input data-sc2-agreed name="emptyStartConfirmed" type="checkbox" /> ${loc`The GC checked the session-start record: no favored items were held at that time`}</label>`
+              : ""
+          ),
+          { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
+          {
+            check: "confirmed",
+            label: loc`All benefits of this new level are applied; these are the complete favored-item choices for that level`
+          }
+        ]
+      })
     });
     if (!input) return null;
   }
@@ -122,7 +142,17 @@ export async function reviewFavoredGearSession(actor, options = {}) {
         window: { title: loc`${characterName(actor)}: review session context` },
         rejectClose: false,
         ok: { label: loc`Review item balances` },
-        content: `<div class="spycraft2-roll-options"><p>${loc`Use the mission Caliber and Career Level from the start of the session being reviewed.`}</p><label>${loc`Mission Caliber at session start`} <input name="missionCaliber" type="number" min="1" max="5" step="1" value="${saved?.missionCaliber ?? getMission().caliber}" required /></label><label>${loc`Career level at session start`} <input name="careerLevel" type="number" min="1" max="20" step="1" value="${saved?.sessionStartLevel ?? saved?.level ?? actor.flags?.spycraft2?.sessionDiceReset?.level ?? actor.system.level}" required /></label></div>`
+        content: optionsMarkup({
+          fields: [
+            { note: loc`Use the mission Caliber and Career Level from the start of the session being reviewed.` },
+            raw(
+              `<label>${loc`Mission Caliber at session start`} <input name="missionCaliber" type="number" min="1" max="5" step="1" value="${saved?.missionCaliber ?? getMission().caliber}" required /></label>`
+            ),
+            raw(
+              `<label>${loc`Career level at session start`} <input name="careerLevel" type="number" min="1" max="20" step="1" value="${saved?.sessionStartLevel ?? saved?.level ?? actor.flags?.spycraft2?.sessionDiceReset?.level ?? actor.system.level}" required /></label>`
+            )
+          ]
+        })
       });
     if (!context) return null;
     options = {
@@ -152,7 +182,33 @@ export async function reviewFavoredGearSession(actor, options = {}) {
       window: { title: loc`${characterName(actor)}: review favored item history` },
       rejectClose: false,
       ok: { label: loc`Record favored item balances` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record remaining dice after any earlier Favored Gear adjustments. Separate item-restricted dice from ordinary dice.`}</p><label>${loc`Career level at session start`} <input name="careerLevel" type="number" min="1" max="20" step="1" value="${options.careerLevel ?? actor.flags?.spycraft2?.sessionDiceReset?.level ?? actor.system.level}" required /></label><label>${loc`Ordinary dice remaining`} <input name="ordinaryBalance" type="number" min="0" step="1" value="${actor.system.actionDice.value}" required /></label>${items.map((item, i) => `<fieldset><legend>${esc(item.name)} — ${loc`Caliber ${item.caliber}`}</legend><label>${loc`Item access`} <select name="access_${i}" required><option value="">${loc`Choose history`}</option><option value="${item.difference < 0 && !item.levelChoice ? "pay" : "available"}">${item.difference < 0 && !item.levelChoice ? loc`The required ${-item.difference} dice were already discarded` : loc`Available this mission`}</option><option value="forfeit">${loc`Access lost for this mission`}</option></select></label>${item.difference > 0 && !item.levelChoice ? `<div data-when="access_${i}=available"><label>${loc`Item-restricted die`} <select name="die_${i}">${[4, 6, 8, 10, 12].map(d => `<option value="${d}">d${d}</option>`).join("")}</select></label><label>${loc`Item-restricted dice remaining`} <input name="remaining_${i}" type="number" min="0" step="1" required /></label></div>` : ""}</fieldset>`).join("")}<label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms these balances and each item's access history`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Record remaining dice after any earlier Favored Gear adjustments. Separate item-restricted dice from ordinary dice.`
+          },
+          raw(
+            `<label>${loc`Career level at session start`} <input name="careerLevel" type="number" min="1" max="20" step="1" value="${options.careerLevel ?? actor.flags?.spycraft2?.sessionDiceReset?.level ?? actor.system.level}" required /></label>`
+          ),
+          raw(
+            `<label>${loc`Ordinary dice remaining`} <input name="ordinaryBalance" type="number" min="0" step="1" value="${actor.system.actionDice.value}" required /></label>`
+          ),
+          raw(
+            items
+              .map(
+                (item, i) =>
+                  `<fieldset><legend>${esc(item.name)} — ${loc`Caliber ${item.caliber}`}</legend><label>${loc`Item access`} <select name="access_${i}" required><option value="">${loc`Choose history`}</option><option value="${item.difference < 0 && !item.levelChoice ? "pay" : "available"}">${item.difference < 0 && !item.levelChoice ? loc`The required ${-item.difference} dice were already discarded` : loc`Available this mission`}</option><option value="forfeit">${loc`Access lost for this mission`}</option></select></label>${item.difference > 0 && !item.levelChoice ? `<div data-when="access_${i}=available"><label>${loc`Item-restricted die`} <select name="die_${i}">${[4, 6, 8, 10, 12].map(d => `<option value="${d}">d${d}</option>`).join("")}</select></label><label>${loc`Item-restricted dice remaining`} <input name="remaining_${i}" type="number" min="0" step="1" required /></label></div>` : ""}</fieldset>`
+              )
+              .join("")
+          ),
+          { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
+          {
+            check: "confirmed",
+            label: loc`The GC confirms these balances and each item's access history`,
+            agreed: true
+          }
+        ]
+      })
     });
     if (!input) return null;
     input.rows = items.map((item, i) => ({
@@ -303,7 +359,27 @@ export async function settleFavoredGearSession(actor, options = {}) {
       window: { title: loc`${characterName(actor)}: Favored Gear for this session` },
       rejectClose: false,
       ok: { label: loc`Settle favored items` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Settle each item once for this session, using the mission's Caliber. Bonus dice stay with their specific item.`}</p><p>${loc`Ordinary action dice available: ${startingBalance}. Mission Caliber: ${missionCaliber}.`}</p>${rows.map((row, i) => `<fieldset><legend>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</legend>${row.unavailable ? `<p>${loc`Access was already lost for this mission.`}</p>` : row.difference > 0 ? `<p>${loc`Gain ${row.difference} item-restricted action dice before any die-type improvement.`}</p>` : row.difference === 0 ? `<p>${loc`No dice gained or discarded.`}</p>` : `<label>${loc`Keep access this mission`} <select name="choice_${i}"><option value="pay">${loc`Discard ${-row.difference} ordinary action dice`}</option><option value="forfeit">${loc`Lose access for this mission`}</option></select></label>`}</fieldset>`).join("")}${options.fresh === true ? "" : `<label><input data-sc2-agreed name="firstSettlementConfirmed" type="checkbox" /> ${loc`The GC confirms these Favored Gear adjustments have not already been handled this session`}</label><p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`}</div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Settle each item once for this session, using the mission's Caliber. Bonus dice stay with their specific item.`
+          },
+          { note: loc`Ordinary action dice available: ${startingBalance}. Mission Caliber: ${missionCaliber}.` },
+          raw(
+            rows
+              .map(
+                (row, i) =>
+                  `<fieldset><legend>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</legend>${row.unavailable ? `<p>${loc`Access was already lost for this mission.`}</p>` : row.difference > 0 ? `<p>${loc`Gain ${row.difference} item-restricted action dice before any die-type improvement.`}</p>` : row.difference === 0 ? `<p>${loc`No dice gained or discarded.`}</p>` : `<label>${loc`Keep access this mission`} <select name="choice_${i}"><option value="pay">${loc`Discard ${-row.difference} ordinary action dice`}</option><option value="forfeit">${loc`Lose access for this mission`}</option></select></label>`}</fieldset>`
+              )
+              .join("")
+          ),
+          raw(
+            options.fresh === true
+              ? ""
+              : `<label><input data-sc2-agreed name="firstSettlementConfirmed" type="checkbox" /> ${loc`The GC confirms these Favored Gear adjustments have not already been handled this session`}</label><p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`
+          )
+        ]
+      })
     });
     if (!input) return null;
     if (options.fresh !== true && (!game.user?.isGM || input.firstSettlementConfirmed !== true))

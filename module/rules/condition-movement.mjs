@@ -140,7 +140,7 @@ export function drunkRepositionCompletion(
     throw new Error(loc`The GC must review the interrupted token movement before confirming its resolution.`);
   if (movementConfirmed !== true)
     throw new Error(
-      loc`The GC must confirm the recorded five-foot reposition actually occurred, without reducing allowed movement.`
+      loc`The GC must confirm the five-foot reposition actually occurred, without reducing allowed movement.`
     );
   return {
     record: {

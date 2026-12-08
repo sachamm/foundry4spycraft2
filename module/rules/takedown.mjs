@@ -124,15 +124,14 @@ export function takedownSource(
     (linked?.targetUuid && linked.targetUuid !== actor.uuid && linked.targetUuid !== "manual:" + actor.name) ||
     (linked?.attackUuid && linked.attackUuid !== attack.uuid)
   )
-    throw Error(loc`Use the recorded takedown target and damage from this exact attack.`);
+    throw Error(loc`Use the takedown target and damage from this exact attack.`);
   const named =
     a.attackContext?.characterTarget?.source === "gcManual"
       ? a.attackContext.characterTarget.name
       : (a.attackContext?.meleeTradeoff?.manualTargetName ??
         a.attackContext?.bullseye?.manualTargetName ??
         a.attackContext?.meleeTrick?.manualTargetName);
-  if (!target && named && named !== actor.name)
-    throw Error(loc`The recorded unrecorded target name must match this character.`);
+  if (!target && named && named !== actor.name) throw Error(loc`The unrecorded target name must match this character.`);
   return {
     version: 1,
     targetUuid: actor.uuid,
@@ -156,7 +155,7 @@ export function takedownRows(actor) {
   const rows = actor.flags?.spycraft2?.takedownEvents ?? [],
     ids = new Set(),
     roots = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the recorded takedown events.`);
+  if (!Array.isArray(rows)) throw Error(loc`Review the takedown events.`);
   for (const r of rows) {
     if (
       r?.version !== 1 ||
@@ -187,7 +186,7 @@ export function takedownRows(actor) {
       roots.has(r.proof.damageRootUuid) ||
       (r.saveUuid != null && (typeof r.saveUuid !== "string" || !r.saveUuid))
     )
-      throw Error(loc`Review the recorded takedown event references.`);
+      throw Error(loc`Review the takedown event references.`);
     ids.add(r.id);
     roots.add(r.proof.damageRootUuid);
   }
@@ -208,7 +207,7 @@ export function validateTakedownSource(actor, proof) {
     !receiptId ||
     stableTakedown(facts) !== stableTakedown(current)
   )
-    throw Error(loc`The recorded takedown attack, damage, target or reviewed application facts changed.`);
+    throw Error(loc`The takedown attack, damage, target or reviewed application facts changed.`);
   return current;
 }
 export function currentTakedownSave(actor, row) {
@@ -227,7 +226,7 @@ export function currentTakedownSave(actor, row) {
     (stableTakedown(roots[0].flags.spycraft2.takedown) !== stableTakedown(row.proof) ||
       (row.saveUuid && row.saveUuid !== roots[0].uuid))
   )
-    throw Error(loc`The original takedown save receipt changed.`);
+    throw Error(loc`The original takedown save card changed.`);
   let current = roots[0],
     seen = new Set();
   while (current?.flags.spycraft2.superseded) {

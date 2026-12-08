@@ -32,7 +32,7 @@ export function favoredGearSessionItems(system, items, missionCaliber) {
       forfeit &&
       (forfeit.itemUuid !== item.uuid || typeof forfeit.mission !== "string" || typeof forfeit.receiptId !== "string")
     )
-      throw Error(loc`Review the favored item's recorded loss of access.`);
+      throw Error(loc`Review the favored item's logged loss of access.`);
     return {
       itemUuid: item.uuid,
       itemId: item.id ?? item._id,
@@ -192,7 +192,7 @@ export function favoredGearLevelChoicePlan(
   }
   if (!Number.isSafeInteger(priorLevel) || priorLevel < 1 || priorLevel >= level)
     throw Error(
-      loc`A favored-item replacement requires a recorded earlier career level and the benefits of a new level.`
+      loc`A favored-item replacement requires a logged earlier career level and the benefits of a new level.`
     );
   if (
     !saved &&
@@ -450,7 +450,7 @@ export function favoredGearPoolStatus(
     pool.at === receipt.at &&
     Number.isFinite(system.worldTime) &&
     pool.at <= system.worldTime;
-  if (!valid) reason = loc`Review this favored item's recorded bonus dice.`;
+  if (!valid) reason = loc`Review this favored item's logged bonus dice.`;
   else if (pool.session !== epoch(system, "session")) reason = loc`These favored-item dice expired at session end.`;
   else if (
     !item ||

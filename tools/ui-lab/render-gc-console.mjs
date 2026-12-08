@@ -124,6 +124,8 @@ function fight(context, { started = true, applyTarget = "" } = {}) {
     })),
     mobs: started ? [{ key: "guard", label: "Mob attack: Guard (Rook) ×3", short: "Mob: Guard (Rook) ×3" }] : [],
     initiativeTip: "Rolls for Guard (Rook) ×3, Colonel Dragan, Driver. Rolling from their own sheets: Agent Okafor.",
+    npcWaiting: started ? 0 : 2,
+    npcRollBlocked: started ? "Every NPC in this fight already has an Initiative Count." : "",
     unrolled: started ? 0 : 3,
     unrolledNames: started ? "" : "Colonel Dragan, Agent Okafor, Driver",
     scene: "Embassy",

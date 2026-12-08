@@ -1,5 +1,6 @@
 import { esc } from "../html.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { formDialog, raw } from "./dialog-kit.mjs";
 
 const firstChoice = choices => choices.find(choice => choice.available);
 const modifierLabel = choice =>
@@ -68,4 +69,31 @@ export function installStrategyChoice(root, choices) {
   select.addEventListener("change", () => update(true));
   confirm.addEventListener("change", () => update());
   update();
+}
+
+/** A GC asks the player who controls a side to choose its Strategy privately, on the player's own screen. */
+export const STRATEGY_QUERY = "spycraft2.conflictStrategy";
+/** How long the GC waits for the player's choice before choosing on the GC's own screen. */
+export const STRATEGY_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** The player's side of the query: the same choice the GC would see, answered with the Strategy id or null. */
+export async function answerStrategyQuery({ title = "", choices = [] } = {}, { user } = {}) {
+  if (!user?.isGM || !Array.isArray(choices) || !choices.length) return null;
+  const input = await formDialog({
+    title,
+    ok: loc`Lock in this Strategy`,
+    fields: [
+      raw(
+        `<p>${loc`Only you and the GC see this choice. It cannot be changed once locked in.`}</p>${strategyChoiceContent(choices)}`
+      )
+    ],
+    validate: values => validateStrategyChoice(choices, values),
+    dialog: { render: (event, app) => installStrategyChoice(app?.element ?? event?.target, choices) }
+  });
+  return input ? { strategy: input.strategy, confirmOther: input.confirmOther === true } : null;
+}
+
+/** Answer the GC's Strategy questions. Call during `init`. */
+export function registerStrategyQuery() {
+  CONFIG.queries[STRATEGY_QUERY] = answerStrategyQuery;
 }

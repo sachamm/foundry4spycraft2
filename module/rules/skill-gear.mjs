@@ -52,7 +52,7 @@ export function skillGearPlan(
   if (kit && (!Number.isSafeInteger(grade) || grade < 1 || grade > 3))
     reasons.push(loc`Review the selected kit’s grade before using it.`);
   if (kit && s.kitNonPortable && (!String(s.kitLocation ?? "").trim() || kitAtLocation !== true))
-    reasons.push(loc`Use the non-portable kit at its recorded location and confirm that location.`);
+    reasons.push(loc`Use the non-portable kit at its location and confirm that location.`);
   const useKit = !!kit && inferred === "available" && !reasons.length,
     bonuses =
       inferred === "missing" && !tags.some(t => t.only)

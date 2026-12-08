@@ -418,7 +418,7 @@ test("ordinary knife damage, a miss, another weapon or raw caller options never 
   }
   assert.throws(
     () => validateTrickSneakSource(null, { sources: [{ source: "Between the Ribs", dice: 1 }] }),
-    /exact recorded knife hit/
+    /exact logged knife hit/
   );
   assert.throws(
     () =>
@@ -426,7 +426,7 @@ test("ordinary knife damage, a miss, another weapon or raw caller options never 
         { sneakDice: 1, sneakSource: "Between the Ribs" },
         { sources: [{ source: "Between the Ribs", dice: 2 }] }
       ),
-    /exact recorded/
+    /exact logged/
   );
   validateTrickSneakSource(
     { sneakDice: 1, sneakSource: "Between the Ribs" },

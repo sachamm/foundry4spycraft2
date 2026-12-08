@@ -20,6 +20,7 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const npc = (npcType = "standard") => ({ uuid: "Actor.target", type: "npc", npcType, createdTime: 100 }),
   context = () => characterTargetPlan(npc()),
   special = () => characterTargetPlan(npc("special"));

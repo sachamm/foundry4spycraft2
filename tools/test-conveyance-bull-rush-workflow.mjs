@@ -173,6 +173,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor exposes all four profiles, parses conveyance facts, derives Size and overrides a forged current Count", async () => {
   liveClock = clock();
   hook = async () => {};
