@@ -1,4 +1,5 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
@@ -7,13 +8,6 @@ import { formatRange } from "../../rules/outcome-labels.mjs";
 import { refuse, refuseStep, refuseOrThrow } from "../../error-notices.mjs";
 import { orderSkillChecks, needsGear } from "../../rules/skill-check-order.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { choiceKey, rememberChoices, rememberedChoices } from "../../apps/remembered-choices.mjs";
-import { validateTripCounterIntent } from "../../apps/counter-trip.mjs";
-import { tripAttackTargetInput } from "../../apps/trip-attack.mjs";
-import { feintTargetInput } from "../../apps/feint.mjs";
-import { tripDefenseTargetInput } from "../../apps/trip.mjs";
-import { detectionObserverContext } from "../../apps/detection-observer.mjs";
-import { targetSkillContext, dispositionSkillContext } from "../../apps/target-skill-effects.mjs";
 import { oneHandManeuverUseProof } from "../../rules/maneuver-actions.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
@@ -194,7 +188,8 @@ export function restoreDraft(root, draft) {
 export const ActorSkillRolls = Base =>
   class ActorSkillRolls extends Base {
     async rollSkill(key, ability = null, options = {}) {
-      if (options.tripCounter) validateTripCounterIntent(this, options.tripCounter, options.tripCounterLease);
+      if (options.tripCounter)
+        actorWorkflow("validateTripCounterIntent", this, options.tripCounter, options.tripCounterLease);
       const restraintRollSource = restraintSourceSnapshot(this),
         restraintRollSize = this.system.size;
       const skill = this.system.skillTotals?.[key];
@@ -209,17 +204,22 @@ export const ActorSkillRolls = Base =>
       if (!skill || !checks.length) return null;
       let input = options;
       let askedHere = false;
-      const memoryKey = choiceKey("skill", this, key);
+      const memoryKey = actorWorkflow("choiceKey", "skill", this, key);
       // Use the same current rules before closing the dialog and again before posting the check.
       const planFor = (values, check, gear) =>
         resolveSkillCheck(this.system, key, check, {
           ...this.sensoryContext(values),
-          ...feintTargetInput(values, this),
-          ...tripAttackTargetInput(values, this, { key, check }),
-          ...tripDefenseTargetInput(values, this, { key, check }),
-          ...targetSkillContext(values, key),
-          ...dispositionSkillContext({ ...values, combatPersuasion: options.combatPersuasion }, key, this),
-          ...detectionObserverContext(values),
+          ...actorWorkflow("feintTargetInput", values, this),
+          ...actorWorkflow("tripAttackTargetInput", values, this, { key, check }),
+          ...actorWorkflow("tripDefenseTargetInput", values, this, { key, check }),
+          ...actorWorkflow("targetSkillContext", values, key),
+          ...actorWorkflow(
+            "dispositionSkillContext",
+            { ...values, combatPersuasion: options.combatPersuasion },
+            key,
+            this
+          ),
+          ...actorWorkflow("detectionObserverContext", values),
           gearItem: gear,
           weaponWorkItem: values.weaponWork === true ? this.items?.get?.(values.weaponWorkItemId) : null,
           grappleConversionWeapon: this.items?.get?.(values.grappleConversionWeaponId),
@@ -278,7 +278,7 @@ export const ActorSkillRolls = Base =>
       };
       if (!input.check && input.quick) {
         // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
-        const saved = rememberedChoices(memoryKey) ?? {};
+        const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
         const check = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
         // Taking 10 or 20 needs this moment's safety declared in the dialog, so the fast path always rolls.
         input = { ...options, ...saved, check, ability: ability ?? saved.ability ?? skill.ability, method: "roll" };
@@ -316,7 +316,11 @@ export const ActorSkillRolls = Base =>
         }
         // A response to someone else's action is not what the next ordinary check starts on.
         if (checks.find(c => c.id === input.check)?.role !== "defender")
-          rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+          actorWorkflow("rememberChoices", memoryKey, {
+            check: input.check,
+            ability: input.ability,
+            method: input.method
+          });
         askedHere = true;
       }
       // Field coercion and lookups registered for this dialog (module/rolls/dialogs/skill.mjs and rule modules).

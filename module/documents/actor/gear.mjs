@@ -1,4 +1,5 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Gear in play: mission picks, reserves, acquisitions and class gear abilities. */
 import { improvisedSearchPlan, IMPROVISED_WEAPON_ROWS } from "../../rules/improvised-weapons.mjs";
@@ -8,14 +9,13 @@ import { improvisationPlan } from "../../rules/class-gear.mjs";
 import { missionCaliberOptions, missionCaliberPlan } from "../../rules/mission-gear.mjs";
 import { masterThiefPlan } from "../../rules/class-checks.mjs";
 import { queueResources } from "../../services/transactions.mjs";
-import { settleFavoredGearSession } from "../../apps/gear-acquisition.mjs";
 import { armorGrantPlan, bigStickPlan } from "../../rules/gear.mjs";
 import { loc } from "../../i18n.mjs";
 
 export const ActorGear = Base =>
   class ActorGear extends Base {
     settleFavoredGearSession(options = {}) {
-      return settleFavoredGearSession(this, options);
+      return actorWorkflow("settleFavoredGearSession", this, options);
     }
     async useMasterThief(options = {}) {
       if (this.type !== "agent" || !this.isOwner) throw new Error(loc`You must own the agent using Master Thief.`);

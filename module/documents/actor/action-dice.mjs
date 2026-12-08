@@ -1,23 +1,12 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
 import { deletionEntry, recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { refuse, refuseStep } from "../../error-notices.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
-import {
-  missionSettlementDefaults,
-  reviewCrossroadsMissionXP,
-  reviewCrossroadsSession,
-  crossroadsXPContext
-} from "../../apps/gc/mission-defaults.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
 import { undoHook } from "../undo-hook.mjs";
-import { mixedHealingFundingInput, healFromMultipleSources } from "../../apps/healing-payments.mjs";
-import {
-  payActionDieBenefitLocked,
-  surchargeFundingControl,
-  unrolledPaymentFundingControl
-} from "../../apps/action-die-benefits.mjs";
 import { surchargeFundingInput } from "../../rules/funding-input.mjs";
 import {
   getActionDieSettlementReview,
@@ -26,11 +15,6 @@ import {
   multipartRefundPatch,
   paymentRecordMatches
 } from "../../rules/action-die-payments.mjs";
-import {
-  payMultipartActionDiceLocked,
-  reviewMultipartActionDice,
-  markMultipartActionDieReview
-} from "../../apps/action-die-payments.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 import {
   actionDiceFundingContext,
@@ -62,7 +46,7 @@ import { same } from "../../rules/equal.mjs";
 export const ActorActionDice = Base =>
   class ActorActionDice extends Base {
     reviewCrossroadsSession(options = {}) {
-      return reviewCrossroadsSession(this, options);
+      return actorWorkflow("reviewCrossroadsSession", this, options);
     }
     get actionDiceFundingSystem() {
       return {
@@ -266,9 +250,14 @@ export const ActorActionDice = Base =>
         input = await actorPrompt("action-dice.healWithActionDice", this);
         if (!input) return null;
       }
-      const healingAllocations = mixedHealingFundingInput(input);
+      const healingAllocations = actorWorkflow("mixedHealingFundingInput", input);
       if (healingAllocations !== undefined)
-        return healFromMultipleSources(this, { healingAllocations, ...surchargeFundingInput(input) }, expectedShaken);
+        return actorWorkflow(
+          "healFromMultipleSources",
+          this,
+          { healingAllocations, ...surchargeFundingInput(input) },
+          expectedShaken
+        );
       const selected = { vitalityDice: Number(input.vitalityDice ?? 0), woundDice: Number(input.woundDice ?? 0) },
         context = () => ({
           ...selected,
@@ -682,7 +671,7 @@ export const ActorActionDice = Base =>
       if (this.type !== "agent" || !this.isOwner) return null;
       const saved = getActionDieSettlementReview(this);
       if (!saved?.needsReview) return null;
-      if (saved.payments) return reviewMultipartActionDice(this, options);
+      if (saved.payments) return actorWorkflow("reviewMultipartActionDice", this, options);
       const source = saved.payment;
       if (
         !source ||
@@ -795,7 +784,7 @@ export const ActorActionDice = Base =>
     }
 
     async markActionDiceSettlementReview(payment, error, details = {}) {
-      if (payment.payments) return markMultipartActionDieReview(this, payment, error, details);
+      if (payment.payments) return actorWorkflow("markMultipartActionDieReview", this, payment, error, details);
       const review = {
         id:
           globalThis.foundry?.utils?.randomID?.() ??
@@ -827,7 +816,10 @@ export const ActorActionDice = Base =>
     }
 
     actionDiceSurchargeControl(options = {}) {
-      return surchargeFundingControl(this, options) + (options.unrolled ? unrolledPaymentFundingControl(this) : "");
+      return (
+        actorWorkflow("surchargeFundingControl", this, options) +
+        (options.unrolled ? actorWorkflow("unrolledPaymentFundingControl", this) : "")
+      );
     }
 
     spendActionDiceBenefit(baseCost, perform, options = {}) {
@@ -835,7 +827,7 @@ export const ActorActionDice = Base =>
     }
 
     payActionDiceBenefitLocked(baseCost, perform, options = {}) {
-      return payActionDieBenefitLocked(this, baseCost, perform, options);
+      return actorWorkflow("payActionDieBenefitLocked", this, baseCost, perform, options);
     }
 
     spendMultipartActionDice(allocations, perform, options = {}) {
@@ -843,7 +835,7 @@ export const ActorActionDice = Base =>
     }
 
     payMultipartActionDiceLocked(allocations, perform, options = {}) {
-      return payMultipartActionDiceLocked(this, allocations, perform, options);
+      return actorWorkflow("payMultipartActionDiceLocked", this, allocations, perform, options);
     }
 
     spendActionDice(count, perform, options = {}) {
@@ -1159,24 +1151,27 @@ export const ActorActionDice = Base =>
             xp: this.system.xp,
             awards: this.system.actionDieAwards?.[key] ?? null,
             reward: this.system.missionXPRewards?.[key] ?? null,
-            crossroads: crossroadsMissionXPPolicy(crossroadsXPContext(this), { mission, actorUuid: this.uuid })
+            crossroads: crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this), {
+              mission,
+              actorUuid: this.uuid
+            })
           });
         },
-        ensureEligibility = crossroadsMissionXPPolicy(crossroadsXPContext(this));
+        ensureEligibility = crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this));
       if (ensureEligibility.needsReview) {
-        const reviewed = await reviewCrossroadsMissionXP(this, options.crossroadsReview ?? {});
+        const reviewed = await actorWorkflow("reviewCrossroadsMissionXP", this, options.crossroadsReview ?? {});
         if (!reviewed) return null;
       }
       const expectedContext = settlementContext();
       const { crossroadsReview: _review, ...settlementOptions } = options;
       let input = settlementOptions;
       if (!Object.keys(input).length) {
-        const xpPolicy = crossroadsMissionXPPolicy(crossroadsXPContext(this));
-        const offered = missionSettlementDefaults();
+        const xpPolicy = crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this));
+        const offered = actorWorkflow("missionSettlementDefaults");
         input = await actorPrompt("action-dice.settleMissionXP", this, { xpPolicy });
         if (!input) return null;
         // The mission's figures are read again: a dialog left open while the record changed shows old ones.
-        const now = missionSettlementDefaults();
+        const now = actorWorkflow("missionSettlementDefaults");
         if (now.baseXP !== offered.baseXP || now.threatLevel !== offered.threatLevel)
           throw new Error(
             loc`The mission's figures changed while this dialog was open (base XP ${offered.baseXP} → ${now.baseXP}, Threat Level ${offered.threatLevel ?? "—"} → ${now.threatLevel ?? "—"}). Open the settlement again.`
@@ -1200,7 +1195,7 @@ export const ActorActionDice = Base =>
             loc`Mission, level, XP or award counts changed while settlement was being prepared. Review the current mission.`
           );
         const mission = this.usagePeriods.mission ?? "initial",
-          plan = missionXPPlan(crossroadsXPContext(this), {
+          plan = missionXPPlan(actorWorkflow("crossroadsXPContext", this), {
             baseXP: Number(input.baseXP ?? 0),
             threatLevel: Number(input.threatLevel ?? 1),
             additionalXP: Number(input.additionalXP ?? 0),
