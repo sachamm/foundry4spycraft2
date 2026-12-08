@@ -55,7 +55,6 @@ These reviews were reopened with the other parked work and remain unfinished at 
 | --- | --- | --- |
 | GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
 | Token roots with `light-dark()`; `@layer` | C5, C7 | Invisible to users and fragile in mixed-theme setups. |
-| Removing the re-render after a usage-period reset | W16 | That render is what refreshes the counters. |
 | Roll dialogs as `.hbs` templates | HBS-05 part 3 | Rule modules assemble those dialogs field by field. |
 | Shrinking the agent tabs | CSS-14 (half) | Any reduction must preserve the target sizes covered by B-089. |
 
