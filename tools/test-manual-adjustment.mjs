@@ -121,6 +121,7 @@ globalThis.foundry = {
   applications: { api: { DialogV2: { input: async opts => dialog?.(opts) } } }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function message(patch = {}) {
   return {
     uuid: "ChatMessage.manual",

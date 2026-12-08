@@ -100,6 +100,7 @@ globalThis.foundry = {
   applications: { api: { DialogV2: { input: async () => null } } }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const message = () => ({
   uuid: "ChatMessage.damage",
   flags: { spycraft2: { ...damage } },

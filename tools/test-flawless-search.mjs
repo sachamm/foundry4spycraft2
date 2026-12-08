@@ -68,6 +68,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => ({}) } };
 globalThis.foundry = { applications: { api: { DialogV2: { input: async opts => dialog?.(opts) } } } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function message(patch = {}) {
   return {
     uuid: "ChatMessage.search",

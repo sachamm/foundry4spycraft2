@@ -138,6 +138,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor dispatch captures automatic synergy and checks the feat/rank source again before posting", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (_formula, _data, options) => options;

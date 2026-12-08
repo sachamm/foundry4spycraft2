@@ -135,6 +135,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => ({ session: "s" }) } };
 globalThis.foundry = { utils: { deepClone: structuredClone } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("actor/capture paths check exact categories and exclude temporary-only sources for permanent qualification", async () => {
   const { captureFeatAcquisition } = await import("../module/rules/feat-acquisition.mjs"),
     a = new SpycraftActor(),

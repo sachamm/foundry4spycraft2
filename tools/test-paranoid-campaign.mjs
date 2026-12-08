@@ -144,6 +144,7 @@ test("the PC roll forwards campaign evidence and guards both adding and removing
   };
   globalThis.foundry = { utils: { escapeHTML: String } };
   globalThis.ui = { notifications: { warn: () => null } };
+  await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),
     a = new SpycraftActor();
   a.rollCheck = async (_formula, data, options) => ({ data, options });

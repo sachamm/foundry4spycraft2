@@ -1,3 +1,4 @@
+import { actorPrompt } from "./prompts.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
@@ -9,16 +10,7 @@ import { actingCombatantFor } from "../../rules/action-budget.mjs";
 import { trainedOnlyAttackReason } from "../../rules/trained-only.mjs";
 import { laserWeapon } from "../../rules/damage-types.mjs";
 import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
-import {
-  enhanceAttackDialog,
-  holdUntilValid,
-  keepOnScreen,
-  linkFireActionChoice,
-  linkCalledShotArmor,
-  installAttackPreview
-} from "../../apps/attack-dialog-ux.mjs";
-import { calledShotPlan, calledShotTargetArmor } from "../../rules/called-shot.mjs";
+import { calledShotTargetArmor } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
 import { reachContextInput } from "../../apps/reach.mjs";
@@ -41,12 +33,11 @@ import { cqbRangePlan, cqbRangedWeapon, recordedAttackDistance } from "../../rul
 import { damageTargetChoices, resolveDamageTarget, sneakAttackTargetSnapshot } from "../../apps/damage-target.mjs";
 import { unnervingGrade, unnervingEligible, unnervingPlan } from "../../rules/unnerving.mjs";
 import { hasSneakAttackSource, sneakAttackDamagePlan } from "../../rules/sneak-attack.mjs";
-import { gameHunterAttack, cunningPlanEffect, flankingAttackEffects } from "../../rules/class-checks.mjs";
+import { gameHunterAttack, cunningPlanEffect } from "../../rules/class-checks.mjs";
 import { millionDollarSkillPlan } from "../../rules/sniper.mjs";
-import { queueResources, isResourceLock } from "../../services/transactions.mjs";
+import { queueResources } from "../../services/transactions.mjs";
 import { specialistApplies } from "../../rules/weapon-specialist.mjs";
 import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
-import { askFollowUp } from "../../rolls/dialogs/follow-ups.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
@@ -55,11 +46,9 @@ import {
   noteAttackTarget,
   quickAssumptions,
   quickTargetChanged,
-  rememberChoices,
-  restoreChoices
+  rememberChoices
 } from "../../apps/remembered-choices.mjs";
-import { measureInto, meleeReach } from "../../apps/map.mjs";
-import { esc } from "../../html.mjs";
+import { meleeReach } from "../../apps/map.mjs";
 import { coverFire, suppressiveFire } from "../../apps/combat-actions.mjs";
 import { characterReminders } from "../../rules/feat-reminders.mjs";
 import { opportunistDamageSource, halvedFormula } from "../../rules/opportunist.mjs";
@@ -75,7 +64,6 @@ import {
 } from "../../apps/ammunition-use.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { breakdownRows, weaponAttackBreakdown } from "../../rules/bonus-breakdown.mjs";
-import { numberedName } from "../../rules/token-numbers.mjs";
 
 /** Tell the GC alone what the target's villain role does to this attack. */
 async function whisperTargetRole(role, threat) {
@@ -99,7 +87,7 @@ globalThis.Hooks?.on?.("createChatMessage", message => {
   whisperTargetRole(role, check.threat ?? check.attackContext?.threat);
 });
 
-function calledShotArmorForTarget(uuid = "") {
+export function calledShotArmorForTarget(uuid = "") {
   const marked = [...(globalThis.game?.user?.targets ?? [])];
   const selected = uuid
     ? (globalThis.fromUuidSync?.(uuid) ?? marked.find(token => token.actor?.uuid === uuid))
@@ -110,11 +98,11 @@ function calledShotArmorForTarget(uuid = "") {
 }
 
 /** The beyond-Reach line for a GC's melee attack, measured from the map when its dialog opens, or "". */
-function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
+export function beyondReachAtOpen(actor, item, options, targetActorUuid = "") {
   return game.user?.isGM ? reachProblem(actor, item, options, targetActorUuid) : "";
 }
 /** The same Reach check for anyone: why the chosen (or map) target is beyond Reach, or "". */
-function reachProblem(actor, item, options, targetActorUuid = "") {
+export function reachProblem(actor, item, options, targetActorUuid = "") {
   if (
     options.freeFinalAttack ||
     options.reachConfirmed === true ||
@@ -144,7 +132,7 @@ const targetKey = () =>
  * The measured-shot fields of the attack dialog (light, fog, mounts, bracing), read as the ranged dialog's own
  * rules read them. Only fields the dialog showed and the player changed from blank are passed on.
  */
-function measuredShotInput(actor, item, needsCQB, input) {
+export function measuredShotInput(actor, item, needsCQB, input) {
   const names = measuredShotFields({ actor, item, needsCQB, options: {} });
   const entered = Object.fromEntries(
     Object.entries(input ?? {}).filter(([name, value]) => names.has(name) && value !== "" && value !== false)
@@ -158,7 +146,7 @@ function measuredShotInput(actor, item, needsCQB, input) {
  * The once-a-round use that lets this character fire Cover Fire as a half action (Autofire Basics, p.180), when it
  * is earned and not yet spent this round; otherwise "".
  */
-function halfActionFireUse(actor, fireAction) {
+export function halfActionFireUse(actor, fireAction) {
   if (fireAction !== "coverFire" || !actor?.system?.activeFeatNames?.includes?.("Autofire Basics")) return "";
   const status = (actor.limitedUseStatus ?? []).find(spec => spec.id === "autofireBasics");
   return status && status.remaining > 0 && !status.counterReview ? "autofireBasics" : "";
@@ -177,14 +165,7 @@ export async function reviewAttackTurn(actor, options = {}) {
     actingId: actingCombatantFor(combat)?.id
   };
   if (JSON.stringify(options.offTurnReview) === JSON.stringify(context)) return options;
-  const allowed = await systemDialog.confirm({
-    window: { title: loc`Attack outside your turn?` },
-    content: `<p>${loc`This is not ${esc(characterName(actor))}'s turn or a triggered readied action. Continue only with GC permission.`}</p><p>${loc`This attack rolls and spends ammunition. Its card will show that it was outside your turn.`}</p>`,
-    yes: { label: loc`GC allowed this attack` },
-    no: { label: loc`Cancel` },
-    defaultYes: false,
-    rejectClose: false
-  });
+  const allowed = await actorPrompt("attack-rolls.reviewAttackTurn", actor);
   if (!allowed) return null;
   if (actorUnableToAct(actor)) {
     refuse(loc`${characterName(actor)} cannot attack while unable to act. Recover from the condition first.`);
@@ -311,176 +292,12 @@ export const ActorAttackRolls = Base =>
             !!item.system?.isMelee &&
             !cqbRangedWeapon(item.system),
           targetsAtOpen = targetKey();
-        const input = await systemDialog.input({
-          // The dialog names the attack it rolls, in its title and on its main button.
-          window: { title: loc`${numberedName(characterName(this), this)}: ${item.name} attack` },
-          position: { width: 560 },
-          rejectClose: false,
-          ok: { label: loc`Roll ${item.name} attack` },
-          render: (event, dialog) => {
-            restoreChoices(choiceKey("attack", this, item.id), dialog?.element ?? event?.target);
-            measureInto(this, {
-              melee: !cqbRangedWeapon(item.system),
-              reachFeet: 5 + (reachIncreaseFeet(item.system.qualities ?? "") || 0)
-            })(event, dialog);
-            enhanceAttackDialog(event, dialog);
-            // An entry the roll would refuse (a missing distance, say) keeps the dialog open with the reason in it,
-            // so the choices made are not lost.
-            const root = dialog?.element ?? event?.target;
-            linkCalledShotArmor(root, calledShotArmorForTarget);
-            installAttackPreview(root, {
-              weaponName: item.name,
-              targetFirst: this.type === "npc",
-              preview: values => {
-                const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
-                const measured = measuredShotInput(this, item, needsCQB, values);
-                const plan = this.weaponAttack(item, { ...options, ...read, ...measured });
-                return {
-                  ...plan,
-                  distanceFeet: measured.distanceFeet ?? read.distanceFeet,
-                  total:
-                    plan.total +
-                    (Math.trunc(Number(read.situationalModifier)) || 0) -
-                    (options.finalAttack?.source === "trip" ? 4 : 0)
-                };
-              }
-            });
-            // Aim ticked from an Aim taken at one target is unticked when another target is chosen in the dialog,
-            // so its bonus never reaches a target it was not taken at (p.352).
-            const aimBox = root?.querySelector?.('input[name="aimed"]'),
-              aimFlag = this.getFlag?.("spycraft2", "aim"),
-              aimFromFlag = !!aimBox && !!aimFlag && aimMarked(aimFlag, game.combat, "");
-            const stillAimed = uuid => aimMarked(aimFlag, game.combat, uuid ?? "");
-            let aimOptedOut = false;
-            aimBox?.addEventListener("change", () => {
-              aimOptedOut = !aimBox.checked;
-            });
-            root?.querySelector?.('[name="targetActorUuid"]')?.addEventListener("change", changed => {
-              // Back on the target it was taken at, Aim is ticked again, unless the player unticked it themselves.
-              if (aimFromFlag && aimBox) aimBox.checked = aimOptedOut ? false : stillAimed(changed.target.value);
-              // The Reach line follows the target chosen, at once rather than at the next Roll.
-              const confirm = root.querySelector("[data-beyond-reach]");
-              if (!confirm) return;
-              const dueling = !!root.querySelector('input[name="duelingReach"]')?.checked;
-              const now =
-                changed.target.value || dueling
-                  ? beyondReachAtOpen(
-                      this,
-                      item,
-                      { ...options, duelingReach: options.duelingReach === true || dueling },
-                      changed.target.value
-                    )
-                  : beyond;
-              // Attack anyway was a yes for one distant target; another target needs its own.
-              const anyway = confirm.querySelector('input[name="beyondReach"]');
-              if (anyway) anyway.checked = false;
-              const wasHidden = confirm.hidden;
-              confirm.hidden = !now;
-              const text = confirm.querySelector("[data-beyond-text]");
-              if (text && now) text.textContent = now;
-              if (wasHidden && now) keepOnScreen(root.querySelector("form") ?? root);
-            });
-            holdUntilValid(root, raw => {
-              // Number fields are read as numbers, as the dialog itself hands them back.
-              const values = { ...raw };
-              for (const control of root?.querySelectorAll?.('input[type="number"][name]') ?? [])
-                if (typeof values[control.name] === "string")
-                  values[control.name] = values[control.name].trim() === "" ? null : Number(values[control.name]);
-              // Out of reach and not confirmed: the dialog says so rather than closing on nothing. The target chosen
-              // in the dialog is the one measured, so picking another one there is checked too.
-              const declared = {
-                ...options,
-                duelingReach:
-                  options.duelingReach === true || values.duelingReach === true || values.duelingReach === "on"
-              };
-              const chosenBeyond =
-                values.targetActorUuid || declared.duelingReach
-                  ? beyondReachAtOpen(this, item, declared, values.targetActorUuid ?? "")
-                  : beyond;
-              const confirm = root?.querySelector?.("[data-beyond-reach]");
-              if (confirm) {
-                const wasHidden = confirm.hidden;
-                confirm.hidden = !chosenBeyond;
-                if (wasHidden && !confirm.hidden) keepOnScreen(root?.querySelector?.("form") ?? root);
-                const text = confirm.querySelector("[data-beyond-text]");
-                if (text && chosenBeyond) text.textContent = chosenBeyond;
-              }
-              if (chosenBeyond && values.beyondReach !== true && values.beyondReach !== "on")
-                return loc`The target is out of reach: tick Attack anyway, or choose a target within reach.`;
-              // A player is told in the dialog too, with what they chose kept; only the GC can go ahead anyway.
-              if (!game.user?.isGM) {
-                const far = reachProblem(this, item, declared, values.targetActorUuid ?? "");
-                if (far) return loc`${far} Move closer first, or ask the GC.`;
-              }
-              const on = value => value === true || value === "on";
-              // A box ticked by hand is held to the same target while an Aim taken at someone else still stands.
-              const aimStands = aimFromFlag || (!!aimFlag?.targetUuid && stillAimed(""));
-              if (aimStands && on(values.aimed) && values.targetActorUuid && !stillAimed(values.targetActorUuid))
-                return aimFlag?.targetUuid && globalThis.fromUuidSync?.(aimFlag.targetUuid)?.name
-                  ? loc`Aim was taken at ${globalThis.fromUuidSync(aimFlag.targetUuid).name}: untick Aim, or choose that target.`
-                  : loc`Aim was taken at another target: untick Aim, or choose the target it was taken at.`;
-              // A Called Shot the roll would refuse (no Aim, not adjacent) is said here, with the choices kept.
-              const called = calledShotPlan(this.system, {
-                calledShot: values.calledShot ?? "",
-                calledShotHelmet: on(values.calledShotHelmet),
-                calledShotAdjacent: on(values.calledShotAdjacent),
-                attackAction: values.attackAction ?? "standard",
-                ranged: cqbRangedWeapon(item.system),
-                aimed: on(values.aimed),
-                targetArmor: calledShotArmorForTarget(values.targetActorUuid ?? "")
-              });
-              if (called?.blocked) return called.reason;
-              try {
-                const measured = measuredShotInput(this, item, needsCQB, values);
-                // A flank the roll would refuse (a ranged flanker beyond CQB range) is said here, choices kept.
-                if (on(values.targetFlanked)) {
-                  const flank = flankingAttackEffects(this.system, item.system, {
-                    targetFlanked: true,
-                    distanceFeet: measured.distanceFeet ?? values.distanceFeet ?? options.distanceFeet ?? null
-                  });
-                  if (flank.blocked) return flank.reason;
-                }
-                const read = rollPipeline.read({ dialog: "attack", actor: this, item, needsCQB, entered: values }, {});
-                // A full-action fire (Autofire, Strafe, Cover Fire, Suppressive Fire) with less left of the player's
-                // own turn is said here, choices kept, rather than after the dialog has closed.
-                if (
-                  Number.isFinite(options.turnHalfActionsLeft) &&
-                  options.turnHalfActionsLeft < 2 &&
-                  attackActionCost({ fireAction: read?.fireAction }) === "full" &&
-                  !(options.turnHalfActionsLeft >= 1 && halfActionFireUse(this, read?.fireAction))
-                )
-                  return loc`This fire action takes a full action, and less is left this turn. Choose one attack, end your turn, or ask the GC.`;
-                // A fire action the roll would refuse (no volley count, too few shots) is said here, choices kept.
-                if (read?.fireAction && !["coverFire", "suppressiveFire"].includes(read.fireAction)) {
-                  const ammunition = weaponAmmunition(item);
-                  const preview = this.weaponAttack(item, {
-                    ...options,
-                    ...measured,
-                    ...read,
-                    ...(ammunition ? { shotsRemaining: ammunition.loaded } : {}),
-                    ...(weaponHasUnlimitedAmmunition(item) ? { shotsRemaining: null } : {})
-                  });
-                  if (preview?.blocked) return preview.reason;
-                }
-                return null;
-              } catch (error) {
-                return error.message;
-              }
-            });
-          },
-          content:
-            rollPipeline.dialog({
-              dialog: "attack",
-              actor: this,
-              item,
-              needsCQB,
-              options: { attackAction: "standard", ...options }
-            }) +
-            // Drawn for every GC melee attack and shown when the measured target is beyond Reach, so a target
-            // picked in the dialog can be confirmed too.
-            (reachChecked
-              ? `<label class="sc2-check" data-beyond-reach${beyond ? "" : " hidden"}><input type="checkbox" name="beyondReach" /> <span data-beyond-text>${foundry.utils.escapeHTML(beyond)}</span> ${loc`Attack anyway.`}</label>`
-              : "")
+        const input = await actorPrompt("attack-rolls.rollAttack", this, {
+          item,
+          needsCQB,
+          options,
+          reachChecked,
+          beyond
         });
         if (!input) return null;
         if (input.beyondReach === true) options = { ...options, reachConfirmed: true };
@@ -507,15 +324,7 @@ export const ActorAttackRolls = Base =>
         // Closing the question (Esc) cancels the Cover Fire, rather than choosing the full action.
         let useHalf = !!halfUse && options.turnHalfActionsLeft === 1;
         if (halfUse && !useHalf && Number.isFinite(options.turnHalfActionsLeft) && options.turnHalfActionsLeft >= 2) {
-          const choice = await systemDialog.wait({
-            window: { title: loc`Cover Fire` },
-            content: `<p>${loc`Autofire Basics lets you take Cover Fire as a half action once a round. Use it now?`}</p>`,
-            buttons: [
-              { action: "half", label: loc`Half action (uses Autofire Basics)`, default: true },
-              { action: "full", label: loc`Full action` }
-            ],
-            rejectClose: false
-          });
+          const choice = await actorPrompt("attack-rolls.rollAttack2", this);
           if (choice !== "half" && choice !== "full") return null;
           useHalf = choice === "half";
         }
@@ -545,7 +354,7 @@ export const ActorAttackRolls = Base =>
         reachIncreaseFeet(item.system.qualities ?? "") &&
         (typeof options.reachAdjacent !== "boolean" || options.reachGeometryConfirmed !== true)
       ) {
-        const input = await askFollowUp(systemDialog, "reachGeometry", { actor: this, item, options });
+        const input = await actorPrompt("attack-rolls.rollAttack3", this, { item, options });
         if (!input) return null;
         options = { ...options, ...reachContextInput(input) };
         if (typeof options.reachAdjacent !== "boolean" || options.reachGeometryConfirmed !== true)
@@ -589,11 +398,7 @@ export const ActorAttackRolls = Base =>
       let limitedTrickUse = null;
       if (["vitalize", "hurricaneKick"].includes(atk.unarmedTrick?.key)) {
         if (atk.unarmedTrick.key === "vitalize" && options.vitalizeTeammateConfirmed !== true) {
-          const confirmation = await systemDialog.input({
-            window: { title: loc`Vitalize target` },
-            rejectClose: false,
-            content: `<div class="spycraft2-roll-options"><p>${loc`Vitalize is limited to one attempt per teammate per scene.`}</p><label><input name="confirmed" type="checkbox" required /> ${loc`The selected target is my teammate`}</label></div>`
-          });
+          const confirmation = await actorPrompt("attack-rolls.rollAttack4", this);
           if (!confirmation?.confirmed) return null;
           options = { ...options, vitalizeTeammateConfirmed: true };
         }
@@ -641,16 +446,7 @@ export const ActorAttackRolls = Base =>
           const text = loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`;
           if (!game.user?.isGM) return refuse(loc`${text} Move closer first, or ask the GC.`);
           // A mob attack asks the GC once for the whole group, in its own dialog.
-          const go =
-            options.reachConfirmed === true ||
-            (await systemDialog.confirm({
-              window: { title: loc`Target beyond Reach` },
-              rejectClose: false,
-              // The attacker is named: a group attack asks once for each member.
-              content: `<p>${esc(loc`${characterName(this)}:`)} ${esc(text)}</p><p>${loc`Make this melee attack anyway?`}</p>`,
-              yes: { label: loc`Attack anyway`, default: true },
-              no: { label: loc`Cancel` }
-            }));
+          const go = options.reachConfirmed === true || (await actorPrompt("attack-rolls.rollAttack5", this, { text }));
           if (!go) return null;
         }
       }
@@ -981,14 +777,7 @@ export const ActorAttackRolls = Base =>
       let input = options;
       if (!input.kind) {
         const esc = foundry.utils.escapeHTML;
-        input = await systemDialog.input({
-          window: { title: loc`One in a Million: declare before rolling` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Once per session, Soldier 14 may declare a natural 20 before an attack, Fortitude save or STR/CON skill check. For skills, choose this ability in the skill dialog instead.`}</p><label>${loc`Check`} <select name="kind"><option value="attack">${loc`Weapon attack`}</option><option value="fort">${loc`Fortitude save`}</option></select></label><label>${loc`Weapon for attack`} <select name="weaponId">${this.items
-            .filter(i => i.type === "weapon" && !isResourceLock(i))
-            .map(i => `<option value="${i.id}">${esc(i.name)}</option>`)
-            .join("")}</select></label></div>`
-        });
+        input = await actorPrompt("attack-rolls.useOneInAMillion", this, { esc });
         if (!input) return null;
       }
       if (input.kind === "fort") return this.rollSave("fort", { oneInAMillion: true });
@@ -1008,23 +797,7 @@ export const ActorAttackRolls = Base =>
       if (!Object.keys(input).length) {
         const preview = this.weaponAttack(item),
           esc = foundry.utils.escapeHTML;
-        input = await systemDialog.input({
-          window: { title: loc`Ranged attack: ${item.name}` },
-          rejectClose: false,
-          render: (event, dialog) => {
-            measureInto(this)(event, dialog);
-            linkFireActionChoice(dialog?.element ?? event?.target);
-            installAttackPreview(dialog?.element ?? event?.target, {
-              weaponName: item.name,
-              targetFirst: this.type === "npc",
-              preview: values => {
-                const read = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, values);
-                return { ...this.weaponAttack(item, read), distanceFeet: read.distanceFeet };
-              }
-            });
-          },
-          content: rollPipeline.dialog({ dialog: "rangedAttack", actor: this, esc, item, options, preview })
-        });
+        input = await actorPrompt("attack-rolls.rollRangedAttack", this, { item, esc, options, preview });
         if (!input) return null;
       }
       if (actorUnableToAct(this))
@@ -1051,11 +824,7 @@ export const ActorAttackRolls = Base =>
         return refuse(loc`Unnerving is not available for this damage record.`);
       let input = options;
       if (!input.target) {
-        input = await systemDialog.input({
-          window: { title: loc`Unnerving: additional stress` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Target`} <input name="target" required /></label><label><input data-sc2-required type="checkbox" name="damageInflictedConfirmed" /> ${loc`This unarmed/melee attack actually inflicted at least one point of damage after defenses`}</label><p>${loc`Rolls 1d4 stress per selected grade, maximum 3d4. Apply the target’s stress defenses separately. Record each attack’s added stress once.`}</p></div>`
-        });
+        input = await actorPrompt("attack-rolls.resolveUnnerving", this);
         if (!input) return null;
       }
       unnervingPlan(this.system, message.flags.spycraft2, input);
@@ -1127,7 +896,7 @@ export const ActorAttackRolls = Base =>
         /\d*d\d+/i.test(item.system.damage) &&
         !Object.hasOwn(options, "mortarSpaceConfirmed")
       ) {
-        const input = await askFollowUp(systemDialog, "mortarDamage", { actor: this, item, options });
+        const input = await actorPrompt("attack-rolls.rollDamage", this, { item, options });
         if (!input) return null;
         options = { ...options, ...input };
       }
@@ -1137,7 +906,7 @@ export const ActorAttackRolls = Base =>
         /\d*d\d+/i.test(item.system.damage) &&
         !["underbarrelMountConfirmed", "usingIntegralTripod", "vehicleMounted"].some(key => Object.hasOwn(options, key))
       ) {
-        const input = await askFollowUp(systemDialog, "launcherDamage", { actor: this, item, options });
+        const input = await actorPrompt("attack-rolls.rollDamage2", this, { item, options });
         if (!input) return null;
         options = { ...options, ...input };
       }
@@ -1152,23 +921,14 @@ export const ActorAttackRolls = Base =>
           styleOverCaliberEligible(this.system, item.system))
       ) {
         const trickSneakHit = automaticAttackBonus?.proof.sneakDice ? automaticAttackBonus : null;
-        const input = await systemDialog.input({
-          window: { title: attackBonusHits.length ? loc`Damage and attack benefits` : loc`Damage and sneak attack` },
-          rejectClose: false,
-          content: rollPipeline.dialog({
-            dialog: "damage",
-            actor: this,
-            item,
-            attackBonusHits,
-            automaticAttackBonus,
-            sideHits,
-            targetChoices,
-            trickSneakHit,
-            // What the attack card already recorded, so the damage dialog does not ask for it again.
-            attackFacts: options.sourceAttack?.uuid
-              ? (fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2?.attackContext ?? null)
-              : null
-          })
+        const input = await actorPrompt("attack-rolls.rollDamage3", this, {
+          attackBonusHits,
+          item,
+          automaticAttackBonus,
+          sideHits,
+          targetChoices,
+          trickSneakHit,
+          options
         });
         if (!input) return null;
         options = {
@@ -1191,11 +951,7 @@ export const ActorAttackRolls = Base =>
         if (options.laserRangeIncrement === undefined && Number.isFinite(source?.rangeIncrement))
           options = { ...options, laserRangeIncrement: source.rangeIncrement };
         if (options.distanceFeet === undefined || options.distanceFeet === null || options.distanceFeet === "") {
-          const input = await systemDialog.input({
-            window: { title: loc`Laser damage — distance` },
-            rejectClose: false,
-            content: `<label>${loc`Target distance (ft.)`} <input name="distanceFeet" type="number" min="0" step="any" required /></label>`
-          });
+          const input = await actorPrompt("attack-rolls.rollDamage4", this);
           if (!input) return null;
           const distanceFeet = Number(input.distanceFeet);
           if (input.distanceFeet === "" || !Number.isFinite(distanceFeet) || distanceFeet < 0)
@@ -1225,16 +981,7 @@ export const ActorAttackRolls = Base =>
                 (c.attackResolution?.targetUuid || c.attackContext?.targetActorUuid) === aimed
               );
             });
-        const input = await askFollowUp(systemDialog, "cqbDamageDistance", {
-          actor: this,
-          item,
-          options: {
-            ...options,
-            knownDistanceFeet:
-              measurement?.distanceFeet ?? (newest ? recordedAttackDistance(newest.flags.spycraft2) : null),
-            knownDistanceFromMap: !!measurement
-          }
-        });
+        const input = await actorPrompt("attack-rolls.rollDamage5", this, { item, options, measurement, newest });
         if (!input) return null;
         const n = input.distanceFeet;
         if (!Number.isFinite(n) || n < 0)
@@ -1249,7 +996,7 @@ export const ActorAttackRolls = Base =>
         !["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(item.system.proficiency) &&
         options.withinCQB === undefined
       ) {
-        const input = await askFollowUp(systemDialog, "killerInstinct", { actor: this, item, options });
+        const input = await actorPrompt("attack-rolls.rollDamage6", this, { item, options });
         if (!input) return null;
         options = { ...options, ...input };
       }

@@ -208,6 +208,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 // The entry point adds the app-layer actor methods (module/apps/actor-actions.mjs).
 await import("../module/apps/actor-actions.mjs");
 const input = { kitId: third[0].id, atHome: true, hourCompletedConfirmed: true, home: "<b>QA home</b>" };

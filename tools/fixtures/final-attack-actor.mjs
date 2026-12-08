@@ -7,6 +7,7 @@ import { clock, sword, prep } from "./feint.mjs";
 import { weaponAttack } from "../../module/rules/gear.mjs";
 import { SPYCRAFT as cfg } from "../../module/config.mjs";
 import { SpycraftActor } from "../../module/documents/actor.mjs";
+import "../../module/apps/actor-prompts/index.mjs";
 import { limitedUseAbilities } from "../../module/rules/limited-uses.mjs";
 
 export function finalAttackActor(feats = []) {

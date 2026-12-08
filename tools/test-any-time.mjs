@@ -192,6 +192,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function reset(n = 8) {
   mission = "a";
   level = n;

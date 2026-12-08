@@ -151,6 +151,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 
 test("Climb dialog refuses missing gear before closing and accepts a corrected entry without rolling", async () => {
   const { systemDialog } = await import("../module/apps/dialog-theme.mjs"),

@@ -373,6 +373,7 @@ globalThis.Roll = class {
 };
 await import("../module/apps/roll-contributors.mjs");
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { rollPipeline } = await import("../module/rolls/index.mjs");
 await import("../module/apps/directed-checks.mjs");
 

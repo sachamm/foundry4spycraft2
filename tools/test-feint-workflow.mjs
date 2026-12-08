@@ -136,6 +136,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function actor(names = ["Fencing Basics"]) {
   const a = new SpycraftActor();
   a.type = "agent";

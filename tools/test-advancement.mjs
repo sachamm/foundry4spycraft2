@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { advancementPlan, missionLevelSnapshot } from "../module/rules/advancement.mjs";
 import { ActorProgression } from "../module/documents/actor/progression.mjs";
+import "../module/apps/actor-prompts/index.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { rollCareerVitality, reviewCareerVitality } from "../module/apps/vitality.mjs";

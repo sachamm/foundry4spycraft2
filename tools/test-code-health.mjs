@@ -126,3 +126,12 @@ test("resolveSkillCheck's own option list does not grow (B-201)", () => {
   // Option families that feed one plan helper are listed as skillOptions defaults, not here.
   assert.ok(count <= 60, `resolveSkillCheck destructures ${count} options; move a family into skillOptions instead`);
 });
+
+test("actor document mixins open no dialogs of their own (B-207)", () => {
+  const dir = new URL("module/documents/actor/", root);
+  const opening = fs
+    .readdirSync(dir)
+    .filter(file => file.endsWith(".mjs") && /\bsystemDialog\b/.test(fs.readFileSync(new URL(file, dir), "utf8")));
+  // A method asks through actorPrompt; the dialog itself is registered from module/apps/actor-prompts/.
+  assert.deepEqual(opening, []);
+});

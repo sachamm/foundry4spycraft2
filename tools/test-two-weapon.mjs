@@ -381,6 +381,7 @@ test("malformed declaration history never invents an unused choice and explicit 
 });
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { limitedUseAbilities, resourceStatus, resourceCounterReviewPlan } =
   await import("../module/rules/limited-uses.mjs");
 function finalActor(n = 1) {

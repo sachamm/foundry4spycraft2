@@ -141,6 +141,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("actor study resumes through interruptions, spends once per session, blocks another target and restarts next session without spending dice", async () => {
   reset();
   const a = new SpycraftActor();

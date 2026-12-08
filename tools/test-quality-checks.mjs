@@ -122,6 +122,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { settings: { get: () => [] } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the skill entry freezes exact selected-quality check benefits and does not apply them to unrelated skill uses", async () => {
   const a = new SpycraftActor();
   a.type = "agent";

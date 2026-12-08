@@ -774,6 +774,7 @@ test("the GC boost API refuses passive and fixed-result NPC cards before payment
 test("a GC boost refreshes an NPC miss against its Defense and preserves a declined error", async () => {
   const { gcBoostCard } = await import("../module/apps/gc/npc-card-dice.mjs");
   const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const previous = {
     confirm: guard.confirmCheckOutcome,
     sync: guard.syncRollErrorEffect,
@@ -3193,6 +3194,7 @@ test("a mission's start rolls liquidation for each targeted agent and keeps the 
 test("round-3 council: an NPC card's critical is priced like an agent's, a free one spends nothing, and the card text is rebuilt", async () => {
   const { gcActivateThreat } = await import("../module/apps/gc/npc-card-dice.mjs");
   const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const methods = ActorOutcomes(class {}).prototype;
   boss.usagePeriods = { session: "initial", mission: "initial" };
   guard.usagePeriods = { session: "initial", mission: "initial" };
@@ -3473,6 +3475,7 @@ test("a GC ruling is written on the roll card with its reason and can be taken o
 
 test("a Terminal Situation can use an agent's ordinary die without spending GC dice or rolling", async () => {
   const { ActorActionDice } = await import("../module/documents/actor/action-dice.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const payer = Object.assign(new (ActorActionDice(class {}))(), agent("terminalPayer", 5));
   payer.system.actionDice.die = 6;
   actors.set(payer.id, payer);
@@ -3892,6 +3895,7 @@ test("Delay explains a spent action without implying the remaining half action i
 
 test("attack entry points refuse an incapacitated actor before opening a dialog", async () => {
   const { ActorAttackRolls } = await import("../module/documents/actor/attack-rolls.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const actor = new (ActorAttackRolls(class {}))();
   Object.assign(actor, { name: "Guard", isOwner: true, statuses: new Set(["dazed"]) });
   assert.equal(await actor.rollAttack(null), false);

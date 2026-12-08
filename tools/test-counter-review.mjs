@@ -129,6 +129,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const input = { used: 1, reason: "Checked the current scene chat history", confirmed: true };
 function reset() {
   periods = { scene: "a", session: "s" };

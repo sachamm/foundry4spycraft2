@@ -141,6 +141,7 @@ globalThis.foundry = {
 };
 globalThis.ui = { notifications: { warn: s => ({ warning: s }) } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const item = { name: "Rifle", uuid: "Actor.sneak.Item.rifle", system: rifle };
 test("damage entry makes one combined formula and receipt, preserves ordinary damage and spends no resources", async () => {
   const a = new SpycraftActor();

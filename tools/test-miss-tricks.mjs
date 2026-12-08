@@ -154,6 +154,7 @@ test("source proof binds current owned identity, qualification, effective FIN, g
 });
 await import("./fixtures/fatigue-actor.mjs");
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { limitedUseAbilities } = await import("../module/rules/limited-uses.mjs");
 const { takeMissTrick: take } = await import("../module/apps/miss-tricks.mjs");
 let seq = 0;

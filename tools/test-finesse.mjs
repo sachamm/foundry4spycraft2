@@ -8,6 +8,7 @@ import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs"
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 foundry.utils.escapeHTML = String;
 game.user = { isGM: true, targets: new Set() };
 const melee = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);

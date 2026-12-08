@@ -160,6 +160,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the actor episode workflow is explicitly GC-declared, posts both real dice, respects current conditions and spends no health/dice or permanent condition state", async () => {
   const a = new SpycraftActor();
   a.type = "agent";

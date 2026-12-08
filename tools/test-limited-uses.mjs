@@ -227,6 +227,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("document counters spend both the use and action die; failed execution restores both; repeated clicks cannot overspend", async () => {
   const actor = new SpycraftActor();
   await assert.rejects(

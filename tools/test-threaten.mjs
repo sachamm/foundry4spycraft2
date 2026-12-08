@@ -255,6 +255,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { limitedUseAbilities } = await import("../module/rules/limited-uses.mjs");
 test("Actor dispatch offers both distinct action checks, parses numeric form values and revalidates sources before posting", async () => {
   for (const [key, id] of [

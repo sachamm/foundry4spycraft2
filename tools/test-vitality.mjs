@@ -48,6 +48,7 @@ globalThis.Roll = class {
 };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function actor() {
   serial = 0;
   rng = 0;
