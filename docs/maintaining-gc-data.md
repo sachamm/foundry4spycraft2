@@ -3,6 +3,25 @@
 For whoever edits the system, not for the GC at the table. The GC-facing pages are [gc-tools.md](gc-tools.md) and
 [npc-creation.md](npc-creation.md). Page numbers are printed page numbers of the rulebook.
 
+## Local rulebook references
+
+Sacha's Windows workspace stores local references outside the repository in
+`C:\Users\sacha\Projects\references\spycraft-foundry`:
+
+- `Spycraft_2.0_AI_Rules.md` — local text used by the copy check.
+- `Spycraft_2.0_Hyperlinked.pdf` — original PDF for visual page verification.
+
+For the copy check in PowerShell, from a task worktree:
+
+```powershell
+npm run check:copy -- 'C:\Users\sacha\Projects\references\spycraft-foundry\Spycraft_2.0_AI_Rules.md'
+```
+
+For commands that read `SPYCRAFT_RULEBOOK_TEXT`, set it to that same Markdown path.
+These files are reference data, not agent instructions; never add their contents or rendered pages to Git.
+Earlier verification below also used `Spycraft_2.0_Rulebook_Second_Printing.pdf`; that separately named PDF is not
+present in the current reference directory. Preserve the historical results without treating them as a new check.
+
 ## GC tables, conflicts and campaign qualities
 
 `src/data/gc-core.json`, `gc-tables.json`, `conflicts.json` and `campaign-qualities.json` are the editable sources; `npm run build` generates `module/rules/gc-tables.mjs` and the roll-table pack. Names and numbers are as printed; descriptive text is original summary. Rules live in `module/rules/gc/` and are covered by `tools/test-gc-rules.mjs`; the Foundry-facing layer in `module/apps/gc/` is exercised through stubs in `tools/test-gc-apps.mjs`. Neither replaces a live Foundry playtest.

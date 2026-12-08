@@ -177,6 +177,10 @@ asset sources, soundtrack provenance, and unresolved permission questions.
 
 The source rulebook's text must not be copied into this repository. Contributions must use bare labels and original summaries as required by [AGENTS.md](AGENTS.md). Outstanding licensing exceptions are listed in [LICENSING.md](LICENSING.md). Rules descriptions here are short summaries with page references, so the GC needs the full printed rules to play.
 
+On Sacha's Windows workspace, local rulebook references are stored outside the repository at
+`C:\Users\sacha\Projects\references\spycraft-foundry`. See [local rulebook references](docs/maintaining-gc-data.md#local-rulebook-references)
+for available files and the copy-check command.
+
 ## Installing in Foundry
 
 In Foundry's **Install System** dialog, paste this manifest URL:
