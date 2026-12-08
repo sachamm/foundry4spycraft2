@@ -1,4 +1,5 @@
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** City prerequisites p.28; native option groups pp.42,46,51. Class prose specifies Tier II. */
 export const ASSISTANT_SOURCES = {
   faculty: { classId: "scientist", name: "Faculty", template: "academic", page: 42, kitGrade: 1 },
@@ -21,7 +22,7 @@ export function assistantSource(system, id) {
 export function sceneSequence(periods) {
   const n = periods?.sceneSequence ?? 0;
   if (!Number.isSafeInteger(n) || n < 0)
-    throw new Error(loc`Review the saved scene sequence before tracking assistant duration.`);
+    throw new Refusal(loc`Review the saved scene sequence before tracking assistant duration.`);
   return n;
 }
 export function assistantSummonPlan(
@@ -37,13 +38,13 @@ export function assistantSummonPlan(
   } = {}
 ) {
   const source = assistantSource(system, id);
-  if (!source) throw new Error(loc`This summoned-assistant option is not currently earned.`);
+  if (!source) throw new Refusal(loc`This summoned-assistant option is not currently earned.`);
   if (
     typeof groupId !== "string" ||
     !/^[A-Za-z0-9_-]+$/.test(groupId) ||
     (system.assistantGroups ?? []).some(g => g.id === groupId)
   )
-    throw new Error(loc`A new group identifier is required.`);
+    throw new Refusal(loc`A new group identifier is required.`);
   if (
     typeof city !== "string" ||
     !city.trim() ||
@@ -51,17 +52,17 @@ export function assistantSummonPlan(
     population < 10000 ||
     quickContactConfirmed !== true
   )
-    throw new Error(
+    throw new Refusal(
       loc`Use this city ability in a named city of at least 10,000 people with a method of quick contact.`
     );
   if (nonCombatConfirmed !== true || gcHelpApproved !== true)
-    throw new Error(loc`The GC must approve non-combat help within the group’s skills and equipment.`);
+    throw new Refusal(loc`The GC must approve non-combat help within the group’s skills and equipment.`);
   const count = system.actionDice?.max;
   if (!Number.isSafeInteger(count) || count < 1)
-    throw new Error(loc`Review the character’s starting action-die count.`);
+    throw new Refusal(loc`Review the character’s starting action-die count.`);
   const sequence = sceneSequence(system.usagePeriods);
   if (!Number.isSafeInteger(sequence + 2))
-    throw new Error(loc`The scene sequence cannot safely track another two scenes.`);
+    throw new Refusal(loc`The scene sequence cannot safely track another two scenes.`);
   return {
     id: groupId,
     source: id,
@@ -129,8 +130,8 @@ export function assistantWithdrawalPlan(
   { event = "", confirmed = false, maxVitality = 0, vitalityLost = 0, woundsLost = 0 } = {}
 ) {
   const status = assistantGroupStatus(system, group);
-  if (!status.active) throw new Error(loc`Only an active, valid assistant group can withdraw.`);
-  if (confirmed !== true) throw new Error(loc`Confirm that at least one group member met the withdrawal condition.`);
+  if (!status.active) throw new Refusal(loc`Only an active, valid assistant group can withdraw.`);
+  if (confirmed !== true) throw new Refusal(loc`Confirm that at least one group member met the withdrawal condition.`);
   let reason;
   if (event === "failedMorale") reason = loc`A member failed a Morale check.`;
   else if (event === "criticalInjury") reason = loc`A member suffered a critical injury.`;
@@ -144,15 +145,15 @@ export function assistantWithdrawalPlan(
       vitalityLost < 0 ||
       vitalityLost > maxVitality
     )
-      throw new Error(loc`Enter a valid maximum vitality and total vitality lost by one police officer.`);
+      throw new Refusal(loc`Enter a valid maximum vitality and total vitality lost by one police officer.`);
     if (vitalityLost <= Math.floor(maxVitality / 2))
-      throw new Error(loc`The officer must lose more than half maximum vitality, rounded down.`);
+      throw new Refusal(loc`The officer must lose more than half maximum vitality, rounded down.`);
     reason = loc`An officer lost ${vitalityLost} of ${maxVitality} vitality (more than ${Math.floor(maxVitality / 2)}).`;
   } else if (group.source === "friendsOnForce" && event === "woundLoss") {
     if (!Number.isSafeInteger(woundsLost) || woundsLost < 1)
-      throw new Error(loc`An officer must lose at least one wound point.`);
+      throw new Refusal(loc`An officer must lose at least one wound point.`);
     reason = loc`An officer lost ${woundsLost} ${countNoun(woundsLost, loc`wound point`, loc`wound points`)}.`;
-  } else throw new Error(loc`Choose a withdrawal condition stated by this class ability.`);
+  } else throw new Refusal(loc`Choose a withdrawal condition stated by this class ability.`);
   return {
     ...group,
     status: "withdrawn",

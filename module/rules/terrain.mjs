@@ -5,11 +5,12 @@ import { RESISTANCE_TYPES, qualityResistances } from "./resistances.mjs";
 import { stackedBonuses } from "./knowledge.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Terrain training, pp.206–207. Darkness is not a terrain type (p.206). */
 /** Active-character daily fluids, p.349; Desert Training halves the requirement everywhere, p.206. */
 export function dailyWaterRequirements(system, { temperatureF = null } = {}) {
   if (temperatureF !== null && (typeof temperatureF !== "number" || !Number.isFinite(temperatureF)))
-    throw new Error(loc`Enter a finite Fahrenheit temperature.`);
+    throw new Refusal(loc`Enter a finite Fahrenheit temperature.`);
   const desertTraining = system.activeFeatNames?.includes("Desert Training") === true,
     multiplier = desertTraining ? 0.5 : 1;
   return {
@@ -77,13 +78,13 @@ export function terrainSkillPlan(
   } = {}
 ) {
   if (terrain && !Object.hasOwn(TERRAIN_TYPES, terrain))
-    throw new Error(loc`Choose a listed terrain; darkness is not a terrain type.`);
+    throw new Refusal(loc`Choose a listed terrain; darkness is not a terrain type.`);
   if (
     !["number", "string"].includes(typeof cityPopulation) ||
     !Number.isSafeInteger(Number(cityPopulation)) ||
     Number(cityPopulation) < 0
   )
-    throw new Error(loc`Enter a nonnegative whole city population, or zero outside a city.`);
+    throw new Refusal(loc`Enter a nonnegative whole city population, or zero outside a city.`);
   const population = Number(cityPopulation),
     feats = new Set(system.activeFeatNames ?? []),
     matched = Object.entries(TRAINING)
@@ -340,7 +341,7 @@ export function validateTerrainSaveSource(system, source, { checkKind, checkId }
     !source.plan?.bonuses?.length ||
     JSON.stringify(terrainSavePlan(system, checkId, source.plan)) !== JSON.stringify(source.plan)
   )
-    throw new Error(loc`The conditional save feat or insight source changed before posting.`);
+    throw new Refusal(loc`The conditional save feat or insight source changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

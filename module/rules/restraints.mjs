@@ -1,6 +1,7 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Held/Pinned action restrictions and their Athletics escape exception (p.342). */
 export function restraintState(system) {
   return system.conditionContext?.pinned === true ? "pinned" : system.conditionContext?.held === true ? "held" : "";
@@ -123,7 +124,7 @@ export function restraintReleasePlan(
     source = check?.restraintEscape?.sourceSnapshot,
     current = restraintSourceSnapshot(actor);
   if (!actor.isOwner || check?.actorUuid !== actor.uuid || (message.blind && !globalThis.game?.user?.isGM))
-    throw new Error(loc`Choose an owned logged grapple result; the GC resolves secret results.`);
+    throw new Refusal(loc`Choose an owned logged grapple result; the GC resolves secret results.`);
   if (
     !message.id ||
     !/^[A-Za-z0-9_-]+$/.test(message.id) ||
@@ -140,30 +141,30 @@ export function restraintReleasePlan(
     check.restraintEscape?.kind !== "opposedGrapple" ||
     confirmed !== true
   )
-    throw new Error(loc`Finish and confirm the successful opposed Grapple check before applying its benefit.`);
+    throw new Refusal(loc`Finish and confirm the successful opposed Grapple check before applying its benefit.`);
   if (source?.sources?.length > 1 && check.restraintEscape.sourceScopeConfirmed !== true)
-    throw new Error(loc`Review which restraint sources belong to this same grapple before releasing any of them.`);
+    throw new Refusal(loc`Review which restraint sources belong to this same grapple before releasing any of them.`);
   if (!source || !same(current, source) || !source.sources.length)
-    throw new Error(
+    throw new Refusal(
       loc`The grapple sources changed or were not logged with this roll. Review the current hold or pin.`
     );
   const state = restraintState({ conditionContext: source });
   if (!state || check.restraintEscape.condition !== state)
-    throw new Error(loc`The grapple condition does not match its sources.`);
+    throw new Refusal(loc`The grapple condition does not match its sources.`);
   if (typeof opponentCriticalFailureConfirmed !== "boolean")
-    throw new Error(loc`Confirm the opponent’s critical-failure context.`);
+    throw new Refusal(loc`Confirm the opponent’s critical-failure context.`);
   const twoBenefits = check.criticalSuccess === true || opponentCriticalFailureConfirmed === true;
   if (
     state === "pinned"
       ? !["breakPin", ...(twoBenefits ? ["breakPinAndEscapeHold"] : [])].includes(benefit)
       : benefit !== "escapeHold"
   )
-    throw new Error(loc`Choose a grapple escape benefit earned by this result.`);
+    throw new Refusal(loc`Choose a grapple escape benefit earned by this result.`);
   const escapeHold = benefit !== "breakPin",
     targetStatuses = new Set(escapeHold ? ["held", "pinned"] : ["pinned"]),
     targets = source.sources.filter(s => s.statuses.some(k => targetStatuses.has(k)));
   if (targets.some(s => !s.own))
-    throw new Error(
+    throw new Refusal(
       loc`A continuing item or foreign source supplies this restraint. Review its source before releasing it.`
     );
   const addHeld = !escapeHold && !source.held;
@@ -175,13 +176,13 @@ export function restraintReleasePlan(
         ["seconds", "rounds", "turns"].some(k => Number.isFinite(s.duration?.[k]) && s.duration[k] > 0)
     )
   )
-    throw new Error(loc`Review this timed pin source before converting it to an ongoing hold.`);
+    throw new Refusal(loc`Review this timed pin source before converting it to an ongoing hold.`);
   const updates = targets.map(s => ({
     id: s.id,
     before: s.statuses,
     after: [...new Set([...s.statuses.filter(k => !targetStatuses.has(k)), ...(addHeld ? ["held"] : [])])].sort()
   }));
-  if (!updates.length) throw new Error(loc`This result has no editable restraint source.`);
+  if (!updates.length) throw new Refusal(loc`This result has no editable restraint source.`);
   return {
     benefit,
     source,

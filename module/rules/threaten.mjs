@@ -1,6 +1,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Threaten p.361 is a combat action, separate from Coercion/Domination pp.134–135. */
 export function threatenSkillChecks(key, checks = []) {
   const role = key === "intimidate" ? "attacker" : key === "resolve" ? "defender" : null;
@@ -171,7 +172,7 @@ export function validateThreatenProof(
     !p.evidence ||
     JSON.stringify(p.evidence) !== JSON.stringify(proof)
   )
-    throw new Error(
+    throw new Refusal(
       p.blockedReason || loc`The Threaten participants, CQB source, weapon or Initiative Count changed before posting.`
     );
 }

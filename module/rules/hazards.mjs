@@ -14,6 +14,7 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const SECONDS = { round: 6, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
 const ABILITIES = { str: "str", dex: "dex", con: "con", int: "int", wis: "wis", cha: "cha" };
@@ -27,7 +28,7 @@ export function parseOnset(text) {
   const match = String(text ?? "")
     .trim()
     .match(/^(\d+(?:d\d+)?)\s+(round|minute|hour|day|week|month|year)s?$/i);
-  if (!match) throw new Error(loc`Unreadable onset time: ${String(text)}`);
+  if (!match) throw new Refusal(loc`Unreadable onset time: ${String(text)}`);
   const unit = match[2].toLowerCase();
   return { formula: match[1], unit, seconds: SECONDS[unit] };
 }
@@ -124,12 +125,12 @@ export function contagionLabel(contagion) {
  * @returns {{hazards: object, entry: object, added: boolean}} added is false when the dose joined an active case
  */
 export function exposurePlan(hazards = empty(), contagion, { id, worldTime, onsetRoll, doses = 1 } = {}) {
-  if (!contagion?.name || !contagion.primary || !contagion.secondary) throw new Error(loc`Choose a contagion.`);
-  if (!Number.isSafeInteger(doses) || doses < 1) throw new Error(loc`Give a whole number of doses, 1 or more.`);
-  if (!Number.isFinite(worldTime)) throw new Error(loc`The current game time is needed to track a contagion.`);
+  if (!contagion?.name || !contagion.primary || !contagion.secondary) throw new Refusal(loc`Choose a contagion.`);
+  if (!Number.isSafeInteger(doses) || doses < 1) throw new Refusal(loc`Give a whole number of doses, 1 or more.`);
+  if (!Number.isFinite(worldTime)) throw new Refusal(loc`The current game time is needed to track a contagion.`);
   const label = contagionLabel(contagion);
   if ((contagion.notes ?? []).includes("oneTime") && hazards.recovered.includes(label))
-    throw new Error(loc`${label} cannot be caught a second time.`);
+    throw new Refusal(loc`${label} cannot be caught a second time.`);
   const next = { ...hazards, contagions: { ...hazards.contagions } };
   const active = Object.values(next.contagions).find(entry => entry.label === label);
   if (active) {
@@ -137,9 +138,10 @@ export function exposurePlan(hazards = empty(), contagion, { id, worldTime, onse
     next.contagions[active.id] = entry;
     return { hazards: next, entry, added: false };
   }
-  if (typeof id !== "string" || !id) throw new Error(loc`A contagion needs an identifier.`);
+  if (typeof id !== "string" || !id) throw new Refusal(loc`A contagion needs an identifier.`);
   const onset = parseOnset(contagion.primary.onset);
-  if (!Number.isSafeInteger(onsetRoll) || onsetRoll < 1) throw new Error(loc`Roll the onset time (${onset.formula}).`);
+  if (!Number.isSafeInteger(onsetRoll) || onsetRoll < 1)
+    throw new Refusal(loc`Roll the onset time (${onset.formula}).`);
   const entry = {
     id,
     label,
@@ -192,8 +194,8 @@ export function contagionSavePlan(entry, { sealedSuit = false, armor = {} } = {}
  */
 export function contagionSaveOutcome(hazards, id, { succeeded, worldTime, onsetRoll } = {}) {
   const entry = hazards?.contagions?.[id];
-  if (!entry) throw new Error(loc`This contagion is no longer being tracked.`);
-  if (typeof succeeded !== "boolean") throw new Error(loc`The save needs a result first.`);
+  if (!entry) throw new Refusal(loc`This contagion is no longer being tracked.`);
+  if (typeof succeeded !== "boolean") throw new Refusal(loc`The save needs a result first.`);
   const next = { ...hazards, contagions: { ...hazards.contagions }, recovered: [...hazards.recovered] };
   if (succeeded) {
     delete next.contagions[id];
@@ -202,8 +204,9 @@ export function contagionSaveOutcome(hazards, id, { succeeded, worldTime, onsetR
   }
   const phase = entry.phase === "primary" ? entry.primary : entry.secondary,
     onset = parseOnset(entry.secondary.onset);
-  if (!Number.isFinite(worldTime)) throw new Error(loc`The current game time is needed to track a contagion.`);
-  if (!Number.isSafeInteger(onsetRoll) || onsetRoll < 1) throw new Error(loc`Roll the onset time (${onset.formula}).`);
+  if (!Number.isFinite(worldTime)) throw new Refusal(loc`The current game time is needed to track a contagion.`);
+  if (!Number.isSafeInteger(onsetRoll) || onsetRoll < 1)
+    throw new Refusal(loc`Roll the onset time (${onset.formula}).`);
   const advanced = {
     ...entry,
     phase: "secondary",
@@ -248,7 +251,7 @@ export function fireAP(temperature) {
 }
 
 const fireDamage = value => {
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(loc`Fire damage is a whole number, 0 or more.`);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Refusal(loc`Fire damage is a whole number, 0 or more.`);
   return value;
 };
 
@@ -291,7 +294,7 @@ export function fireDamagePlan(fire, damage) {
 
 /** The start of a burning character's round: they take the fire's damage. */
 export function burningRoundPlan(hazards) {
-  if (!hazards?.fire) throw new Error(loc`This character is not on fire.`);
+  if (!hazards?.fire) throw new Refusal(loc`This character is not on fire.`);
   const plan = fireDamagePlan(hazards.fire, hazards.fire.damage);
   return { ...plan, hazards: { ...hazards, fire: plan.fire } };
 }

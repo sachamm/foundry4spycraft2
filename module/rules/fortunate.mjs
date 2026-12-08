@@ -9,6 +9,7 @@
  */
 import { actionDiceGain, allowsAdditionalActionDice } from "./action-dice.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const FORTUNATE = "Fortunate";
 const epoch = (periods, key) => String(periods?.[key] ?? "initial");
@@ -35,7 +36,7 @@ export function fortunateSpec(system) {
 
 /** The scene-long d4 bonus pool the character gains. */
 export function fortunatePool(system, { id, periods = system.usagePeriods } = {}) {
-  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
+  if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
   if (!system.activeFeatNames?.includes(FORTUNATE)) throw Error(loc`Fortunate has not been earned.`);
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id) || system.bonusActionDice?.[id])
     throw Error(loc`Review the new Fortunate grant identifier.`);

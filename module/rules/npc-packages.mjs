@@ -1,6 +1,7 @@
 /** Optional authored packages. Threat Level suggests a package; it never applies one. */
 import { computeNpcProfile, NPC_CATEGORIES } from "./npcs.mjs";
 import { validateNpcFeats } from "./npc-feats.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const clone = value => structuredClone(value);
 const esc = value =>
@@ -9,7 +10,7 @@ const esc = value =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 const fail = message => {
-  throw new Error(message);
+  throw new Refusal(message);
 };
 export function npcPackageBands(role, overrides = null) {
   const rows = role.packages

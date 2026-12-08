@@ -2,6 +2,7 @@ import { preparedResistanceSource, subdualTypeSource, damageResistancePlan } fro
 import { armorTrainingDRForAttack } from "./armor-training.mjs";
 import { loc } from "../i18n.mjs";
 import { specialistDRIncrement } from "./weapon-specialist.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** DR categories of an incoming attack. The labels are read when asked for, in the reader's language. */
 export const SUBDUAL_ATTACK_KINDS = {
   get unarmed() {
@@ -21,12 +22,13 @@ export const SUBDUAL_ATTACK_KINDS = {
   }
 };
 export function subdualDefenseSource(system, attackKind, weaponProficiency = "", typedDamageType = null) {
-  if (!Object.hasOwn(SUBDUAL_ATTACK_KINDS, attackKind)) throw new Error(loc`Choose the incoming attack’s DR category.`);
+  if (!Object.hasOwn(SUBDUAL_ATTACK_KINDS, attackKind))
+    throw new Refusal(loc`Choose the incoming attack’s DR category.`);
   const dr = system.armorDRByAttack?.[attackKind],
     face = ["unarmed", "meleeWeapon"].includes(attackKind) ? (system.notTheFaceDR ?? 0) : 0,
     typedResistanceSource = subdualTypeSource(system, typedDamageType);
   if (!Number.isSafeInteger(dr) || dr < 0 || dr !== armorTrainingDRForAttack(system, attackKind) + face)
-    throw new Error(loc`Prepare and review the listed DR for this attack category.`);
+    throw new Refusal(loc`Prepare and review the listed DR for this attack category.`);
   return {
     attackKind,
     listedDR: dr + specialistDRIncrement(system, attackKind, weaponProficiency),
@@ -62,11 +64,11 @@ export function subdualDefensePlan(
     typeof armorPiercingAll !== "boolean" ||
     typeof criticalHit !== "boolean"
   )
-    throw new Error(loc`Confirm whole subdual damage/AP and the AP(all)/critical checkboxes.`);
+    throw new Refusal(loc`Confirm whole subdual damage/AP and the AP(all)/critical checkboxes.`);
   const source = subdualDefenseSource(system, attackKind, weaponProficiency, typedDamageType),
     temporaryDR = armorPiercingAll ? 0 : Math.max(0, source.listedDR - armorPiercing),
     effectiveDR = temporaryDR * 2;
-  if (!Number.isSafeInteger(effectiveDR)) throw new Error(loc`The doubled subdual DR cannot be represented safely.`);
+  if (!Number.isSafeInteger(effectiveDR)) throw new Refusal(loc`The doubled subdual DR cannot be represented safely.`);
   const afterDR = Math.max(0, rawDamage - effectiveDR),
     bruising = rawDamage > 0 && temporaryDR > 0 && afterDR === 0 ? 1 : 0,
     beforeResistance = afterDR + bruising,

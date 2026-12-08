@@ -2,6 +2,7 @@ import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { sniperWeapon } from "./sniper.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const has = (system, name) =>
   (system.activeFeatNames ?? []).some(
     n => n.toLowerCase().replace(/\s/g, "") === name.toLowerCase().replace(/\s/g, "")
@@ -31,7 +32,7 @@ export function sneakAttackSources(
       trickSneak.dice !== 1 ||
       (!snake && (unarmed(weapon) || !melee(weapon)))
     )
-      throw new Error(loc`Review the trick sneak attack die.`);
+      throw new Refusal(loc`Review the trick sneak attack die.`);
     add(trickSneak.source, trickSneak.dice);
   }
   for (const name of ["Ambush Basics", "Ambush Supremacy"]) if (has(system, name)) add(name, 1);
@@ -75,33 +76,35 @@ export function sneakAttackDamagePlan(
     typeof targetSneakAttackImmune !== "boolean" ||
     typeof sideStanceDie !== "boolean"
   )
-    throw new Error(loc`Confirm whether sneak attack damage and target immunity apply.`);
+    throw new Refusal(loc`Confirm whether sneak attack damage and target immunity apply.`);
   if (!includeSneakAttack) return { active: false, dice: 0 };
   if (whirlingFlankingProof?.prevented) targetFlanked = false;
   if (targetSneakAttackImmune || knownSneakAttackImmunity(targetSystem ?? {}).immune)
-    throw new Error(loc`The target is immune to sneak attack damage.`);
+    throw new Refusal(loc`The target is immune to sneak attack damage.`);
   if (successfulStandardAttack !== true)
-    throw new Error(loc`Sneak attack damage requires a successful Standard Attack.`);
-  if (targetCharacter !== true) throw new Error(loc`Sneak attack damage affects characters, not objects.`);
+    throw new Refusal(loc`Sneak attack damage requires a successful Standard Attack.`);
+  if (targetCharacter !== true) throw new Refusal(loc`Sneak attack damage affects characters, not objects.`);
   if (![targetFlanked, targetHelpless, targetVulnerable].some(v => v === true))
-    throw new Error(loc`Confirm this target is flanked, helpless or vulnerable.`);
+    throw new Refusal(loc`Confirm this target is flanked, helpless or vulnerable.`);
   if (targetVitalsConfirmed !== true)
-    throw new Error(
+    throw new Refusal(
       loc`Confirm the target is not immune to critical hits, is not hidden to you and has reachable vitals.`
     );
   if (
     !["none", "lethalToSubdual", "subdualToLethal"].includes(damageConversion) ||
     !["lethal", "subdual"].includes(damageType)
   )
-    throw new Error(loc`Review the damage type and conversion.`);
+    throw new Refusal(loc`Review the damage type and conversion.`);
   if (
     damageConversion !== "none" &&
     !(damageConversion === "lethalToSubdual" && has(system, "Bludgeon") && damageType === "subdual")
   )
-    throw new Error(loc`Converted damage cannot include sneak attack damage, except lethal to subdual with Bludgeon.`);
+    throw new Refusal(
+      loc`Converted damage cannot include sneak attack damage, except lethal to subdual with Bludgeon.`
+    );
   const sources = sneakAttackSources(system, weapon, { targetFlanked, braced, sideStanceDie, trickSneak }),
     earned = sources.reduce((n, s) => n + s.dice, 0);
-  if (!earned) throw new Error(loc`This weapon and declared circumstances have no earned sneak attack dice.`);
+  if (!earned) throw new Refusal(loc`This weapon and declared circumstances have no earned sneak attack dice.`);
   // No Quarter (p.195): the dice given up before the attack are not rolled.
   const given = Number.isSafeInteger(noQuarterDice) && noQuarterDice > 0 ? noQuarterDice : 0,
     dice = Math.max(0, earned - given);
@@ -118,17 +121,17 @@ export function sneakAttackDamagePlan(
       !Number.isFinite(distance) ||
       distance < 0
     )
-      throw new Error(loc`Enter the target distance for ranged sneak attack damage.`);
+      throw new Refusal(loc`Enter the target distance for ranged sneak attack damage.`);
     rangeLimit = system.cqbRange ?? 30;
     if (targetFlanked === true && distance > rangeLimit)
-      throw new Error(
+      throw new Refusal(
         loc`A ranged flanking opponent must be within CQB; Sniper range does not extend flanking positions (p.341).`
       );
     if (sniper >= 4 && sniperWeapon(weapon) && Number.isFinite(increment) && increment > 0) {
       rangeLimit = Math.max(rangeLimit, sniper * increment);
       extendedRange = distance > (system.cqbRange ?? 30);
     }
-    if (distance > rangeLimit) throw new Error(loc`This target is beyond your sneak attack range.`);
+    if (distance > rangeLimit) throw new Refusal(loc`This target is beyond your sneak attack range.`);
   }
   const bonusPerDie =
       (has(system, "Deadly Precision") ? 1 : 0) + (damageType === "subdual" && has(system, "Whack") ? 1 : 0),

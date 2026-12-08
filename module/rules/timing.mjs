@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { campaignTake10Time } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** User ruling: p.329 additive multipliers, with one reducing effect under p.102. */
 export function skillTimingPlan({
   method = "roll",
@@ -16,7 +17,7 @@ export function skillTimingPlan({
   minimumRequired = 0
 } = {}) {
   if (!Number.isFinite(take10Base) || take10Base < 1)
-    throw new Error(loc`Review the campaign's take-10 time multiplier.`);
+    throw new Refusal(loc`Review the campaign's take-10 time multiplier.`);
   const base = method === "take10" ? take10Base : method === "take20" ? 20 : 1;
   if (
     !classEffect ||
@@ -142,7 +143,7 @@ export function skillTimingPlan({
     reduction === "auto"
       ? choices.filter(c => c.automatic !== false).sort(compare)[0]
       : choices.find(c => c.id === reduction);
-  if (!selected) throw new Error(loc`The selected time reduction is not available for this check and method.`);
+  if (!selected) throw new Refusal(loc`The selected time reduction is not available for this check and method.`);
   const minimum = minimumOf(selected),
     multiplier = multiplierOf(selected);
   if (!Number.isFinite(multiplier) || !Number.isFinite(minimum))

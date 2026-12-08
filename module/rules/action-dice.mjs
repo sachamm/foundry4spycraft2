@@ -8,6 +8,7 @@ import { resolveSkillResult } from "./checks.mjs";
 import { trademarkBoost } from "./favored-gear.mjs";
 import { loc } from "../i18n.mjs";
 import { crossroadsMissionXPPolicy, crossroadsMissionXPBonus } from "./crossroads-xp.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Companion exceptions concern newly gained dice, not refreshing their allowed starting balance (pp.201,204). */
 export const allowsAdditionalActionDice = system =>
   !["Animal Partner", "Personal Lieutenant"].includes(system?.companionOf?.feat);
@@ -104,7 +105,7 @@ export function actionDieBoostPlan(
 export function actionDieBoostResult(check, plan, dieResults) {
   const values = dieResults.map(Number);
   if (values.length !== plan.rolls || values.some(value => !Number.isFinite(value)))
-    throw new Error(loc`One result is required for each action die rolled.`);
+    throw new Refusal(loc`One result is required for each action die rolled.`);
   let replaced = false;
   if (plan.calculating) {
     const lowest = Math.min(...values);
@@ -195,11 +196,11 @@ export function improvedFortuneBonus(ownLevel = 0, teammates = []) {
 /** p.189: apply Fortune Favors the Bold once at the time dice are gained. */
 export function actionDiceGain(system, baseDie, count = 1) {
   if (![4, 6, 8, 10, 12].includes(baseDie) || !Number.isSafeInteger(count) || count < 1)
-    throw new Error(loc`Choose a valid action-die type and positive whole-number count.`);
+    throw new Refusal(loc`Choose a valid action-die type and positive whole-number count.`);
   const bold = system.activeFeatNames?.includes("Fortune Favors the Bold"),
     die = bold ? (baseDie === 12 ? 6 : baseDie + 2) : baseDie,
     units = count * (bold && baseDie === 12 ? 2 : 1);
-  if (!Number.isSafeInteger(units)) throw new Error(loc`The gained dice exceed a safe whole number.`);
+  if (!Number.isSafeInteger(units)) throw new Refusal(loc`The gained dice exceed a safe whole number.`);
   return { die, units };
 }
 
@@ -209,7 +210,7 @@ export function actionDieAwardPlan(
   { count = 1, careerDie = 4, reason = "", mission = "initial", session = "initial", id = "", at = 0 } = {}
 ) {
   if (system.companionOf?.feat === "Personal Lieutenant")
-    throw new Error(loc`Personal Lieutenant cannot receive additional action dice.`);
+    throw new Refusal(loc`Personal Lieutenant cannot receive additional action dice.`);
   if (
     !Number.isSafeInteger(count) ||
     count < 1 ||
@@ -217,20 +218,21 @@ export function actionDieAwardPlan(
     !String(reason).trim() ||
     !id
   )
-    throw new Error(loc`Enter a positive whole number of ordinary award dice and their reason.`);
+    throw new Refusal(loc`Enter a positive whole number of ordinary award dice and their reason.`);
   const { die, units } = actionDiceGain(system, careerDie, count);
   const value = (system.actionDice?.value ?? 0) + units;
-  if (!Number.isSafeInteger(value)) throw new Error(loc`The awarded action-die balance exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(value)) throw new Refusal(loc`The awarded action-die balance exceeds a safe whole number.`);
   const key = encodeURIComponent(String(mission)).replaceAll(".", "%2E"),
     before = system.actionDieAwards?.[key];
   // A settlement reopened by Resume mission takes further awards; the next settlement pays the difference.
   if (system.missionXPRewards?.[key] && !system.missionXPRewards[key].reopened)
-    throw new Error(
+    throw new Refusal(
       loc`This mission’s XP was already settled. Start the next mission before recording further awards.`
     );
-  if (before && before.mission !== String(mission)) throw new Error(loc`The award ledger does not match this mission.`);
+  if (before && before.mission !== String(mission))
+    throw new Refusal(loc`The award ledger does not match this mission.`);
   const awarded = (before?.count ?? 0) + count;
-  if (!Number.isSafeInteger(awarded)) throw new Error(loc`The award count exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(awarded)) throw new Refusal(loc`The award count exceeds a safe whole number.`);
   const event = {
     id,
     count,
@@ -283,22 +285,22 @@ export function missionXPPlan(
 ) {
   const level = system.level ?? 0;
   if (!Number.isSafeInteger(level) || level < 1 || level > 20)
-    throw new Error(loc`Complete a Career Level 1–20 character before settling mission XP.`);
+    throw new Refusal(loc`Complete a Career Level 1–20 character before settling mission XP.`);
   if (
     ![baseXP, additionalXP].every(n => Number.isSafeInteger(n) && n >= 0) ||
     !Number.isSafeInteger(threatLevel) ||
     threatLevel < 1
   )
-    throw new Error(loc`Enter nonnegative whole-number XP and a positive whole-number Threat Level.`);
+    throw new Refusal(loc`Enter nonnegative whole-number XP and a positive whole-number Threat Level.`);
   if (!missionCompleteConfirmed)
-    throw new Error(loc`Confirm the mission has ended and all post-multiplier XP modifiers were reviewed.`);
+    throw new Refusal(loc`Confirm the mission has ended and all post-multiplier XP modifiers were reviewed.`);
   if (additionalXP && !String(modifierReason).trim())
-    throw new Error(loc`Record the source of additional post-multiplier XP.`);
+    throw new Refusal(loc`Record the source of additional post-multiplier XP.`);
   const key = encodeURIComponent(String(mission)).replaceAll(".", "%2E");
   const previous = system.missionXPRewards?.[key] ?? null;
-  if (previous && !previous.reopened) throw new Error(loc`This mission’s XP was already settled.`);
+  if (previous && !previous.reopened) throw new Refusal(loc`This mission’s XP was already settled.`);
   const count = system.actionDieAwards?.[key]?.count ?? 0;
-  if (!Number.isSafeInteger(count) || count < 0) throw new Error(loc`Review the mission’s action-die award ledger.`);
+  if (!Number.isSafeInteger(count) || count < 0) throw new Refusal(loc`Review the mission’s action-die award ledger.`);
   const crossroads = crossroadsMissionXPPolicy(system, { mission, actorUuid });
   if (crossroads.needsReview)
     throw Error(loc`The GC must review which Crossroads XP benefit was eligible when this mission began.`);
@@ -314,7 +316,7 @@ export function missionXPPlan(
     gainedXP = totalXP - previousTotalXP,
     xp = (system.xp ?? 0) + gainedXP;
   if (![combinedBase, coreXP, totalXP, xp].every(Number.isSafeInteger))
-    throw new Error(loc`The mission reward exceeds a safe whole number.`);
+    throw new Refusal(loc`The mission reward exceeds a safe whole number.`);
   if (crossroadsXP > 0 && additionalXP > 0 && additionalExcludesCrossroads !== true)
     throw Error(loc`Confirm that other post-multiplier XP excludes the automatically calculated Crossroads bonus.`);
   return {

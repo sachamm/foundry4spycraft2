@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const conditionWrites = new WeakMap();
 
 /** Hooks can request the same change before a native document response arrives. Read sources in write order. */
@@ -27,7 +28,7 @@ async function applyConditionStatus(
     !Array.isArray(aliases) ||
     aliases.some(a => typeof a !== "string" || !a)
   )
-    throw new Error(loc`Choose the condition state.`);
+    throw new Refusal(loc`Choose the condition state.`);
   const ids = new Set([id, ...aliases]),
     hasStatus = effect => [...ids].some(key => effect.statuses?.has(key));
   const before = [...ids].some(key => actor.statuses?.has(key));
@@ -35,12 +36,12 @@ async function applyConditionStatus(
   const own = [...(actor.effects ?? [])],
     applied = actor.appliedEffects ?? own.filter(e => e.active ?? (!e.disabled && !e.isSuppressed));
   if (!active && applied.some(e => hasStatus(e) && !own.includes(e)))
-    throw new Error(
+    throw new Refusal(
       loc`${label} is still supplied by an item or another source. Review that source before clearing the condition.`
     );
   if (active) {
     const status = globalThis.CONFIG?.statusEffects?.find(e => e.id === id);
-    if (!status) throw new Error(loc`This condition is not configured.`);
+    if (!status) throw new Refusal(loc`This condition is not configured.`);
     const timed = Number.isSafeInteger(duration?.value) && duration.value > 0 && typeof duration.units === "string";
     const operation = operationId ?? globalThis.foundry?.utils?.randomID?.() ?? Math.random().toString(36).slice(2);
     try {
@@ -71,7 +72,7 @@ async function applyConditionStatus(
         ],
         quiet ? { animate: false, spycraft2QuietStatus: true } : {}
       );
-      if (!effect || !actor.statuses?.has(id)) throw new Error(loc`The condition was not applied.`);
+      if (!effect || !actor.statuses?.has(id)) throw new Refusal(loc`The condition was not applied.`);
       return { active: true, changed: true, effectId: effect.id };
     } catch (error) {
       const created = [...(actor.effects ?? [])]
@@ -92,7 +93,7 @@ async function applyConditionStatus(
   }
   const matching = own.filter(e => (e.active ?? (!e.disabled && !e.isSuppressed)) && hasStatus(e));
   if (!matching.length)
-    throw new Error(loc`${label} has no directly editable status source. Review its originating effect.`);
+    throw new Refusal(loc`${label} has no directly editable status source. Review its originating effect.`);
   const updates = [],
     removed = [];
   for (const effect of matching) {
@@ -120,7 +121,7 @@ async function applyConditionStatus(
       deleted.push(data);
     }
     if ([...ids].some(key => actor.statuses?.has(key)))
-      throw new Error(loc`${label} remains supplied by another active source. Review that source.`);
+      throw new Refusal(loc`${label} remains supplied by another active source. Review that source.`);
     return { active: false, changed: true };
   } catch (error) {
     const failures = [];

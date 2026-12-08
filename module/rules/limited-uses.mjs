@@ -43,6 +43,7 @@ import { hasImprovisation } from "./class-gear.mjs";
 import { resolveFeatChoices } from "./feats.mjs";
 import { loc } from "../i18n.mjs";
 import { manualUseSpecs } from "./manual-uses.mjs";
+import { Refusal } from "../error-notices.mjs";
 const norm = value =>
   String(value ?? "")
     .trim()
@@ -716,13 +717,14 @@ export function rerollEligibility(spec, check, { failed = false, criticalFailure
 /** An explicit GC correction of malformed history, never an automatic refill. */
 export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = "", confirmed = false } = {}) {
   if (!spec || !Number.isSafeInteger(spec.limit) || spec.limit < 0)
-    throw new Error(loc`Correct this ability’s source/limit before reviewing its use count.`);
+    throw new Refusal(loc`Correct this ability’s source/limit before reviewing its use count.`);
   const status = resourceStatus(spec, uses, periods);
   if (spec.manualScope && !spec.scopeKey && spec.scopeLimit === undefined)
     throw Error(loc`Choose a saved target or task counter before correcting its count.`);
-  if (!status.counterReview && !spec.manualReviewable) throw new Error(loc`This saved counter no longer needs review.`);
+  if (!status.counterReview && !spec.manualReviewable)
+    throw new Refusal(loc`This saved counter no longer needs review.`);
   if (!confirmed || !Number.isSafeInteger(used) || used < 0 || !String(reason).trim())
-    throw new Error(loc`Enter the GC-confirmed current-period use count and a reason.`);
+    throw new Refusal(loc`Enter the GC-confirmed current-period use count and a reason.`);
   return {
     record: useRecord(spec, uses?.[spec.id], status, used),
     previous: structuredClone(uses?.[spec.id]),

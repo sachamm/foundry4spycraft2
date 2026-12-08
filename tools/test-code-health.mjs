@@ -135,3 +135,15 @@ test("actor document mixins open no dialogs of their own (B-207)", () => {
   // A method asks through actorPrompt; the dialog itself is registered from module/apps/actor-prompts/.
   assert.deepEqual(opening, []);
 });
+
+test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
+  const count = list => list.reduce((sum, file) => sum + (read(file).match(/\bthrow new Error\(/g)?.length ?? 0), 0);
+  const rulePlain = count(sources.filter(file => file.startsWith("module/rules/")));
+  assert.equal(
+    rulePlain,
+    2,
+    "New rule refusals in module/rules/ must throw Refusal (only 2 API-contract Errors remain)."
+  );
+  const totalPlain = count(sources);
+  assert.equal(totalPlain, 829, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+});

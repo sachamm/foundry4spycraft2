@@ -4,6 +4,7 @@ import { actionDiceFundingContext } from "./bonus-pools.mjs";
 import { actionDieBenefitQuote } from "./benefit-payments.mjs";
 import { multipartActionDicePlan } from "./action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** One healing benefit; each contribution retains its own dietype and unrolled wound count. */
 export function mixedHealingQuote(
   actor,
@@ -11,7 +12,7 @@ export function mixedHealingQuote(
   context = {}
 ) {
   if (!Array.isArray(healingAllocations) || !healingAllocations.length || healingAllocations.length > 32)
-    throw new Error(loc`Choose healing benefit contributions from valid sources.`);
+    throw new Refusal(loc`Choose healing benefit contributions from valid sources.`);
   const groups = new Map();
   let vitalityDice = 0,
     woundDice = 0;
@@ -23,7 +24,7 @@ export function mixedHealingQuote(
       !Number.isSafeInteger(v + w) ||
       v + w < 1
     )
-      throw new Error(loc`Choose whole nonnegative vitality/wound dice and at least one benefit die per source.`);
+      throw new Refusal(loc`Choose whole nonnegative vitality/wound dice and at least one benefit die per source.`);
     const old = groups.get(bonusPoolId) ?? { bonusPoolId, vitalityDice: 0, woundDice: 0 };
     old.vitalityDice += v;
     old.woundDice += w;
@@ -32,7 +33,7 @@ export function mixedHealingQuote(
     woundDice += w;
   }
   const baseCost = vitalityDice + woundDice;
-  if (!Number.isSafeInteger(baseCost)) throw new Error(loc`The healing cost is unsafe.`);
+  if (!Number.isSafeInteger(baseCost)) throw new Refusal(loc`The healing cost is unsafe.`);
   const system = actor.actionDiceFundingSystem,
     fee = actionDieBenefitQuote(actor, {
       baseCost: 0,
@@ -57,10 +58,10 @@ export function mixedHealingQuote(
     { ...actor.system, actionDice: { ...system.actionDice, value: baseCost } },
     { ...context, vitalityDice, woundDice }
   );
-  if (plan.blocked) throw new Error(plan.reason);
+  if (plan.blocked) throw new Refusal(plan.reason);
   const healingSources = [...groups.values()].map(row => {
     const funding = actionDiceFundingContext(system, { bonusPoolId: row.bonusPoolId, periods: actor.usagePeriods });
-    if (funding.blocked) throw new Error(funding.reason);
+    if (funding.blocked) throw new Refusal(funding.reason);
     const ad = funding.system.actionDice,
       die = ad.die,
       explodeAt = ad.explodeAt ?? die,
@@ -72,7 +73,7 @@ export function mixedHealingQuote(
       explodeAt > die ||
       !Number.isFinite(bonus)
     )
-      throw new Error(loc`Review the selected healing die type and modifiers.`);
+      throw new Refusal(loc`Review the selected healing die type and modifiers.`);
     return { ...row, die, explodeAt, bonus, label: funding.label, actionDice: ad };
   });
   const terms = healingSources.flatMap(p =>

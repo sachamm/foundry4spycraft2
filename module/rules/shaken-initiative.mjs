@@ -1,6 +1,7 @@
 import { shakenRules } from "./shaken.mjs";
 import { uncannyDodgePlan, initiativeLossPlan } from "./defense.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const countValid = n => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER;
 const penaltyValid = n => n === 0 || n === -2 || n === -4;
 const sourceProof = rules =>
@@ -25,8 +26,8 @@ export function shakenInitiativeMarker(system, initiative) {
       reason: null,
       id: null
     };
-  if (!countValid(initiative)) throw new Error(loc`Review the finite Initiative Count.`);
-  if (rules.needsReview) throw new Error(loc`Review the Shaken sources before setting Initiative.`);
+  if (!countValid(initiative)) throw new Refusal(loc`Review the finite Initiative Count.`);
+  if (rules.needsReview) throw new Refusal(loc`Review the Shaken sources before setting Initiative.`);
   return {
     version: 1,
     count: initiative,
@@ -110,7 +111,7 @@ export function reviewedShakenInitiativePlan(
   { selfInflicted } = {}
 ) {
   if (!penaltyValid(includedPenalty))
-    throw new Error(
+    throw new Refusal(
       loc`Confirm whether the current Count includes no penalty, the protected −2 or the full −4 Shaken penalty.`
     );
   const plan = shakenInitiativePlan(
@@ -128,6 +129,6 @@ export function reviewedShakenInitiativePlan(
     },
     { selfInflicted }
   );
-  if (plan.needsReview) throw new Error(plan.reason);
+  if (plan.needsReview) throw new Refusal(plan.reason);
   return { ...plan, changed: true };
 }

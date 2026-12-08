@@ -1,5 +1,6 @@
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Superior Documentation p.209: the Bluff bonus requires actually using a cover identity. */
 export function documentationSkillPlan(
   system,
@@ -50,7 +51,7 @@ export function validateDocumentationProof(system, proof, { checkKind, skillKey,
     !current.evidence ||
     JSON.stringify(current.evidence) !== JSON.stringify(proof)
   )
-    throw new Error(loc`The Superior Documentation source or declared cover identity changed before posting.`);
+    throw new Refusal(loc`The Superior Documentation source or declared cover identity changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

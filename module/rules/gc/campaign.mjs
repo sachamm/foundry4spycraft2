@@ -6,6 +6,7 @@ import { GC_DATA } from "../gc-tables.mjs";
 import { loc } from "../../i18n.mjs";
 import { readSetting } from "../../settings.mjs";
 import { campaignSkillDC } from "../campaign-rules.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 export const CAMPAIGN_QUALITIES = GC_DATA.campaignQualities;
 export const campaignQuality = id => CAMPAIGN_QUALITIES.find(quality => quality.id === id) ?? null;
@@ -59,19 +60,21 @@ export function qualityClash(ids = []) {
 /** Can this quality be added to the list, and at what cost? */
 export function qualityAddition(id, { scope, active = [] }) {
   const quality = campaignQuality(id);
-  if (!quality) throw new Error(loc`Unknown campaign quality.`);
-  if (active.some(entry => entry.id === id)) throw new Error(loc`${quality.name} is already in force.`);
+  if (!quality) throw new Refusal(loc`Unknown campaign quality.`);
+  if (active.some(entry => entry.id === id)) throw new Refusal(loc`${quality.name} is already in force.`);
   const clash = qualityClash([id, ...active.map(entry => entry.id)]);
-  if (clash) throw new Error(clash);
+  if (clash) throw new Refusal(clash);
   if (scope === "season") return { quality, cost: 0, xp: quality.xp };
-  if (quality.seasonOnly) throw new Error(loc`${quality.name} can only be applied to a whole season.`);
+  if (quality.seasonOnly) throw new Refusal(loc`${quality.name} can only be applied to a whole season.`);
   if (scope === "scripted") return { quality, cost: 0, xp: quality.xp };
   if (scope === "spend") {
     if (!Number.isSafeInteger(quality.gcDice) || quality.gcDice < 1)
-      throw new Error(loc`${quality.name} has no action die cost, so it cannot be added once a mission is under way.`);
+      throw new Refusal(
+        loc`${quality.name} has no action die cost, so it cannot be added once a mission is under way.`
+      );
     return { quality, cost: quality.gcDice, xp: 0 }; // added in play: no XP change (p.398)
   }
-  throw new Error(loc`Choose season, scripted or spend.`);
+  throw new Refusal(loc`Choose season, scripted or spend.`);
 }
 
 /** XP the scripted qualities add to (or take from) each mission's base reward. */
@@ -139,14 +142,14 @@ export function injuryThresholds(effects = {}) {
   const [min, max] = effects.criticalInjuryRange ?? [25, 49];
   const massiveDamage = effects.massiveDamageThreshold ?? max + 1;
   if (![min, max, massiveDamage].every(Number.isSafeInteger) || min < 1 || max < min || massiveDamage <= max)
-    throw new Error(loc`Review the campaign's injury and massive-damage thresholds before applying damage.`);
+    throw new Refusal(loc`Review the campaign's injury and massive-damage thresholds before applying damage.`);
   return { criticalInjuryMin: min, criticalInjuryMax: max, massiveDamage };
 }
 
 export function currentInjuryEffects() {
   const result = currentCampaignRules();
   if (result.conflicts.some(c => ["criticalInjuryRange", "massiveDamageThreshold"].includes(c.key)))
-    throw new Error(loc`Choose one of the conflicting campaign injury policies before applying lethal damage.`);
+    throw new Refusal(loc`Choose one of the conflicting campaign injury policies before applying lethal damage.`);
   return result.effects;
 }
 

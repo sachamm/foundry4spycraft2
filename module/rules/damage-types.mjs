@@ -21,6 +21,7 @@
  * This module is pure: it plans and never rolls dice or touches documents.
  */
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Preserve the original hit while a type-specific save waits for resolution. */
 export function typedHitContext(input = {}) {
@@ -146,12 +147,12 @@ export const DAMAGE_TYPE_LABELS = {
 
 const whole = (value, what) => {
   const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < 0) throw new Error(loc`${what} must be a whole number, 0 or more.`);
+  if (!Number.isSafeInteger(number) || number < 0) throw new Refusal(loc`${what} must be a whole number, 0 or more.`);
   return number;
 };
 const rule = type => {
   const found = DAMAGE_TYPES[type];
-  if (!found) throw new Error(loc`Choose a listed damage type.`);
+  if (!found) throw new Refusal(loc`Choose a listed damage type.`);
   return found;
 };
 
@@ -226,7 +227,7 @@ export const EXPLOSIVE_MOVE_BONUS = { none: 0, half: 4, full: 8 };
  */
 export function explosiveSavePlan(damage, { moved = "none", cannotMove = false, halfCover = false } = {}) {
   const dc = whole(damage, loc`Explosive damage`);
-  if (!Object.hasOwn(EXPLOSIVE_MOVE_BONUS, moved)) throw new Error(loc`Choose how far the character moved.`);
+  if (!Object.hasOwn(EXPLOSIVE_MOVE_BONUS, moved)) throw new Refusal(loc`Choose how far the character moved.`);
   return {
     dc,
     bonus: EXPLOSIVE_MOVE_BONUS[moved],
@@ -254,7 +255,7 @@ export function laserDamage(formula, increment = 1) {
   const match = String(formula ?? "")
     .replace(/\s+/g, "")
     .match(/^(\d+)d(\d+)([+-]\d+)?$/i);
-  if (!match) throw new Error(loc`Enter the laser's damage as dice, such as 3d6.`);
+  if (!match) throw new Refusal(loc`Enter the laser's damage as dice, such as 3d6.`);
   const step = Math.max(1, Math.trunc(Number(increment) || 1)),
     dice = Number(match[1]),
     removed = Math.min(dice, step - 1),
@@ -287,7 +288,7 @@ export const ACID_ARMOR_HIT = { none: 0, partial: 2, moderate: 3, full: 4 };
 
 /** Whether acid strikes the armor; when it does not, the armor's damage reduction does not apply. */
 export function acidHitsArmor(armor, roll) {
-  if (!Object.hasOwn(ACID_ARMOR_HIT, armor)) throw new Error(loc`Choose the armor the character wears.`);
+  if (!Object.hasOwn(ACID_ARMOR_HIT, armor)) throw new Refusal(loc`Choose the armor the character wears.`);
   return Number(roll) <= ACID_ARMOR_HIT[armor];
 }
 
@@ -334,8 +335,8 @@ export const HEAT_ARMOR_PENALTY = { none: 0, partial: -2, moderate: -4, full: -8
  */
 export function exposureInterval(type, temperature, medium = "air") {
   const t = Number(temperature);
-  if (!Number.isFinite(t)) throw new Error(loc`Enter the temperature in °F.`);
-  if (!["air", "liquid"].includes(medium)) throw new Error(loc`Choose air or liquid.`);
+  if (!Number.isFinite(t)) throw new Refusal(loc`Enter the temperature in °F.`);
+  if (!["air", "liquid"].includes(medium)) throw new Refusal(loc`Choose air or liquid.`);
   const HOUR = 3600,
     MINUTE = 60,
     ROUND = 6;
@@ -347,7 +348,7 @@ export function exposureInterval(type, temperature, medium = "air") {
     if (medium === "liquid") return t >= 201 ? ROUND : t >= 110 ? MINUTE : null;
     return t >= 140 ? 5 * MINUTE : t >= 110 ? 10 * MINUTE : t >= 90 ? HOUR : null;
   }
-  throw new Error(loc`Only cold and heat are applied over time.`);
+  throw new Refusal(loc`Only cold and heat are applied over time.`);
 }
 
 /** Vacuum (p.340): 5d6 a round; in the first round only, a made Fortitude save (DC 15) halves it, rounded down. */
@@ -426,7 +427,7 @@ export const breathRounds = system => 2 * Math.max(0, Math.trunc(Number(system?.
 /** The DC of the next save against a survival hazard. */
 export function survivalSavePlan(hazards, kind) {
   const entry = SURVIVAL_SAVES[kind];
-  if (!entry) throw new Error(loc`Choose a listed survival hazard.`);
+  if (!entry) throw new Refusal(loc`Choose a listed survival hazard.`);
   const saves = Math.max(0, Math.trunc(Number(hazards?.survival?.[kind]?.saves) || 0));
   return { kind, dc: entry.base + saves, saves, page: entry.page };
 }
@@ -445,7 +446,7 @@ export function survivalSaveMade(hazards, kind, { worldTime = null } = {}) {
 
 /** The hazard ends (the character breathes, sleeps, eats, drinks or surfaces): the count starts again. */
 export function survivalReset(hazards, kind) {
-  if (!SURVIVAL_SAVES[kind]) throw new Error(loc`Choose a listed survival hazard.`);
+  if (!SURVIVAL_SAVES[kind]) throw new Refusal(loc`Choose a listed survival hazard.`);
   const survival = { ...(hazards?.survival ?? {}) };
   delete survival[kind];
   return { ...hazards, survival };
@@ -506,7 +507,7 @@ export function survivalFailure(kind, { standard = false, days = 1, depth = 100 
       };
     }
     default:
-      throw new Error(loc`Choose a listed survival hazard.`);
+      throw new Refusal(loc`Choose a listed survival hazard.`);
   }
 }
 

@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const characterTargetsEqual = (a, b) =>
   !!a && !!b && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
 /** Conditional character type is a fact about this attack's actual target, never a guess. */
@@ -8,7 +9,7 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
     typeof targetName !== "string" ||
     targetName.length > 200
   )
-    throw new Error(loc`Choose the GC-confirmed character type and keep the target name within 200 characters.`);
+    throw new Refusal(loc`Choose the GC-confirmed character type and keep the target name within 200 characters.`);
   if (!target) {
     if (!targetCharacterType || !targetName.trim()) {
       const error = new Error(
@@ -26,14 +27,14 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
     };
   }
   if (target.createdTime !== undefined && target.createdTime !== null && !Number.isFinite(target.createdTime))
-    throw new Error(loc`Review the target identity.`);
+    throw new Refusal(loc`Review the target identity.`);
   if (
     typeof target.uuid !== "string" ||
     !target.uuid ||
     !["agent", "npc"].includes(target.type) ||
     (target.type === "npc" && !["standard", "special", "villain", "animal"].includes(target.npcType))
   )
-    throw new Error(loc`Review the target’s character type.`);
+    throw new Refusal(loc`Review the target’s character type.`);
   // A villain (the legacy special type) is a special character.
   const known =
     target.type === "agent" || target.npcType === "villain"
@@ -42,7 +43,7 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
         ? null
         : target.npcType;
   if (known && targetCharacterType && targetCharacterType !== "object" && known !== targetCharacterType)
-    throw new Error(
+    throw new Refusal(
       loc`The declared target type conflicts with its character sheet. Correct the source before attacking.`
     );
   if (!known && !targetCharacterType) {
