@@ -1,4 +1,5 @@
-/** Registers every actor dialog (module/documents/actor/prompts.mjs). The system entry point imports this once. */
+/** Registers every actor dialog (module/documents/actor/prompts.mjs) and actor workflow. The system entry point imports this once. */
+import "../actor-workflows.mjs";
 import "./abilities.mjs";
 import "./action-dice.mjs";
 import "./attack-rolls.mjs";

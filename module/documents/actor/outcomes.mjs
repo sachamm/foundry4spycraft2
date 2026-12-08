@@ -1,14 +1,13 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
 import { refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
 import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
-import { withJinxReservation } from "../../apps/jinx.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
-import { applyPaidCheckBoost, recheckBoostedAttack } from "../../apps/paid-check-boost.mjs";
 import { getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
@@ -34,7 +33,6 @@ import {
 } from "../../rules/class-checks.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { assertDamageNotStarted } from "./damage-hits.mjs";
-import { finishGearAcquisition } from "../../apps/gear-acquisition.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
 import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
@@ -166,7 +164,14 @@ export const ActorOutcomes = Base =>
         )
           throw new Error(fresh.reason || loc`The action-die source changed before payment. Review the current grant.`);
         if (boostQuote)
-          return applyPaidCheckBoost(this, message, { check, expected, input, plan, roll, quote: boostQuote });
+          return actorWorkflow("applyPaidCheckBoost", this, message, {
+            check,
+            expected,
+            input,
+            plan,
+            roll,
+            quote: boostQuote
+          });
         const result = actionDieBoostResult(
             check,
             plan,
@@ -275,7 +280,7 @@ export const ActorOutcomes = Base =>
         return result;
       };
       return queueResources([this], work, { messages: [message] }).then(async result => {
-        if (result) await recheckBoostedAttack(message);
+        if (result) await actorWorkflow("recheckBoostedAttack", message);
         return result;
       });
     }
@@ -489,7 +494,7 @@ export const ActorOutcomes = Base =>
         );
       };
       return queueResources([this, donor], work, { messages: [message] }).then(async result => {
-        if (result) await recheckBoostedAttack(message);
+        if (result) await actorWorkflow("recheckBoostedAttack", message);
         return result;
       });
     }
@@ -1295,7 +1300,8 @@ export const ActorOutcomes = Base =>
           return perform();
         };
         if (plan.jinx)
-          return withJinxReservation(
+          return actorWorkflow(
+            "withJinxReservation",
             payer,
             plan,
             message,
@@ -1315,7 +1321,7 @@ export const ActorOutcomes = Base =>
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       const check = message.flags.spycraft2;
-      if (check.gearAttempt) return finishGearAcquisition(this, message, options);
+      if (check.gearAttempt) return actorWorkflow("finishGearAcquisition", this, message, options);
       if (check.coverAwaiting && check.coverInterception?.state !== "complete")
         return refuse(loc`Finish the original cover-save review and target settlement before resolving this attack.`);
       if (

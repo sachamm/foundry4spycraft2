@@ -1,4 +1,5 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Checks a character rolls: the shared roll itself, attribute checks, saves and action dice. */
 import { actionDieTerm } from "../../rules/action-die-formula.mjs";
@@ -9,11 +10,7 @@ import { allOrNothingEligible, allOrNothingRanges } from "../../rules/all-or-not
 import { rollPipeline } from "../../rolls/index.mjs";
 import { formulaWithModifiers, planTerms, planTotal } from "../../rules/roll-pipeline.mjs";
 import { fendTiming } from "../../rules/fend.mjs";
-import { whirlingAttackProof } from "../../apps/whirling-stance.mjs";
-import { endCombatStance } from "../../apps/combat-stance.mjs";
-import { stillStandingSaveContent } from "../../apps/still-standing.mjs";
 import { attributeDamageEvidence, validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
-import { oldSchoolContext } from "../../apps/old-school.mjs";
 import { dartingStyleState } from "../../rules/darting-state.mjs";
 import { superiorCoverState } from "../../rules/superior-cover.mjs";
 import { twoWeaponStyleState } from "../../rules/two-weapon-state.mjs";
@@ -305,7 +302,7 @@ export const ActorRolls = Base =>
       const reservation = rollPipeline.acquire(rollContext);
       if (reservation) return reservation(extra => this.rollCheck(formula, data, { ...options, ...extra }));
       const oldSchoolScope = { ability, checkKind, resultSource },
-        oldSchoolResult = await oldSchoolContext(this, oldSchoolScope, options);
+        oldSchoolResult = await actorWorkflow("oldSchoolContext", this, oldSchoolScope, options);
       if (oldSchoolResult.cancelled) return null;
       const oldSchool = oldSchoolResult.evidence;
       rollContext.oldSchoolScope = oldSchoolScope;
@@ -323,7 +320,7 @@ export const ActorRolls = Base =>
       const sleepSnapshot =
         checkKind === "skill" && skillKey === "notice" && checkId === "awareness" ? sleepingSourceSnapshot(this) : null;
       if (checkKind === "attack" && !options.rerollOf && options.attackContext?.ranged === true)
-        await endCombatStance(this, this.system.combatStance?.id);
+        await actorWorkflow("endCombatStance", this, this.system.combatStance?.id);
       let roll = await new Roll(twenty ? rollFormula.replace(/^1d20\b/, "20") : rollFormula, data).evaluate();
       let alternatives = null,
         chosenIndex = 0,
@@ -576,7 +573,7 @@ export const ActorRolls = Base =>
       if (attributeCollapsePlan(this.system).dead || this.system.conditionContext?.dead || this.statuses?.has("dead"))
         return refuse(loc`A dead character cannot make a save.`);
       const feats = new Set(this.system.activeFeatNames ?? []),
-        manualStandingContent = stillStandingSaveContent(this.system, key),
+        manualStandingContent = actorWorkflow("stillStandingSaveContent", this.system, key),
         stillStandingContent =
           options.takedown && manualStandingContent
             ? `<p>${loc`This Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
@@ -783,7 +780,7 @@ export const ActorRolls = Base =>
       const ammunition = item.system.loadedAmmoId ? this.items?.get?.(item.system.loadedAmmoId) : null;
       return {
         ...this.sensoryContext(options),
-        whirlingFlankingProof: whirlingAttackProof(this, options),
+        whirlingFlankingProof: actorWorkflow("whirlingAttackProof", this, options),
         ...(options.meleeTrick === "fend" ? { fendTiming: fendTiming(this) } : {}),
         // Taunt: a bonus this character won against the attack's target is found from the posted attacks.
         ...(this.system.tauntBonuses?.length

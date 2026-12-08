@@ -1,4 +1,5 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
@@ -13,24 +14,12 @@ import { snakeStrikeOpen } from "../../rules/snake-strike.mjs";
 import { calledShotTargetArmor } from "../../rules/called-shot.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { reachIncreaseFeet } from "../../rules/reach.mjs";
-import { reachContextInput } from "../../apps/reach.mjs";
-import { whirlingAttackProof } from "../../apps/whirling-stance.mjs";
 import { grantedMeleeQuality, meleeTrickSourceFacts } from "../../rules/melee-tricks.mjs";
-import { eligibleAttackDamageHits, makeAttackDamageProof } from "../../apps/attack-damage-benefits.mjs";
 import { grippingAttackProof } from "../../rules/gripping-stance.mjs";
-import { eligibleSideStanceHits, makeSideStanceDamageProof } from "../../apps/side-stance-damage.mjs";
 import { combatStanceProof } from "../../rules/combat-stance.mjs";
 import { missTrickSourceFacts } from "../../rules/miss-tricks.mjs";
-import { validateCheapShotTarget } from "../../apps/cheap-shot.mjs";
-import {
-  completeCharacterTarget,
-  validateCharacterTarget,
-  attackCharacterTargetChoices,
-  observedAttackTargetChoices
-} from "../../apps/character-target.mjs";
 import { validateFinalRoundReservation } from "../../rules/final-round.mjs";
 import { cqbRangePlan, cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
-import { damageTargetChoices, resolveDamageTarget, sneakAttackTargetSnapshot } from "../../apps/damage-target.mjs";
 import { unnervingGrade, unnervingEligible, unnervingPlan } from "../../rules/unnerving.mjs";
 import { hasSneakAttackSource, sneakAttackDamagePlan } from "../../rules/sneak-attack.mjs";
 import { gameHunterAttack, cunningPlanEffect } from "../../rules/class-checks.mjs";
@@ -41,27 +30,12 @@ import { weaponDamage, cleanAndPolishedApplies } from "../../rules/gear.mjs";
 import { measuredShotFields } from "../../rolls/dialogs/attack.mjs";
 import { aimMarked, attackActionCost } from "../../rules/combat-actions.mjs";
 import { limitedAttackUse } from "../../rules/limited-tricks.mjs";
-import {
-  choiceKey,
-  noteAttackTarget,
-  quickAssumptions,
-  quickTargetChanged,
-  rememberChoices
-} from "../../apps/remembered-choices.mjs";
-import { meleeReach } from "../../apps/map.mjs";
-import { coverFire, suppressiveFire } from "../../apps/combat-actions.mjs";
 import { characterReminders } from "../../rules/feat-reminders.mjs";
 import { opportunistDamageSource, halvedFormula } from "../../rules/opportunist.mjs";
 import { styleOverCaliberEligible, styleOverCaliberWeapon } from "../../rules/style-over-caliber.mjs";
 import { kickDamageWeapon, unarmedWeapon } from "../../rules/kick.mjs";
 import { inClosedStance } from "../../rules/boxing.mjs";
 import { halvesSneakDamage } from "../../rules/unarmed-tricks.mjs";
-import {
-  spendWeaponShots,
-  weaponAmmunition,
-  weaponHasUnlimitedAmmunition,
-  weaponShotsLeft
-} from "../../apps/ammunition-use.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { breakdownRows, weaponAttackBreakdown } from "../../rules/bonus-breakdown.mjs";
 
@@ -117,7 +91,12 @@ export function reachProblem(actor, item, options, targetActorUuid = "") {
     /* a Reach quality that needs review adds nothing here */
   }
   // Dueling Basics' declared extra Reach counts here as it does at the final check.
-  const reach = meleeReach(actor, 5 + extra + (options.duelingReach === true ? 5 : 0), targetActorUuid);
+  const reach = actorWorkflow(
+    "meleeReach",
+    actor,
+    5 + extra + (options.duelingReach === true ? 5 : 0),
+    targetActorUuid
+  );
   return reach && !reach.within
     ? loc`${reach.targetName} is ${reach.distanceFeet} ft. away, beyond the ${reach.reachFeet} ft. Reach of ${item.name} (p.327).`
     : "";
@@ -192,7 +171,7 @@ export const ActorAttackRolls = Base =>
         globalThis.ui?.notifications?.info?.(
           loc`${item.name} is not equipped. The attack goes ahead; equip it on the Gear tab if it should be in hand.`
         );
-      await validateCheapShotTarget(this, options.cheapShot, {
+      await actorWorkflow("validateCheapShotTarget", this, options.cheapShot, {
         targetUuid:
           options.characterTarget?.actorUuid ||
           options.targetActorUuid ||
@@ -224,7 +203,7 @@ export const ActorAttackRolls = Base =>
         options.quickEntered &&
         !options.askContext &&
         !options.quickTargetSettled &&
-        quickTargetChanged(this, item, options.quickEntered.targetActorUuid)
+        actorWorkflow("quickTargetChanged", this, item, options.quickEntered.targetActorUuid)
       ) {
         // The fast path is for one stable target: a new one is reviewed in the dialog first.
         const { quickEntered: _entered, quickReused: _reused, ...rest } = options;
@@ -248,7 +227,7 @@ export const ActorAttackRolls = Base =>
               {}
             ),
             // What the quick roll took for granted is shown on its card, so a wrong guess is seen at once.
-            quickAssumed: quickAssumptions(quickEntered, {
+            quickAssumed: actorWorkflow("quickAssumptions", quickEntered, {
               targetName: quickTarget ? characterName(quickTarget) : "",
               reused: quickReused
             })
@@ -307,7 +286,7 @@ export const ActorAttackRolls = Base =>
           ui.notifications?.info?.(
             loc`Your map target changed while the attack dialog was open; the attack uses the target chosen in the dialog.`
           );
-        rememberChoices(choiceKey("attack", this, item.id), input);
+        actorWorkflow("rememberChoices", actorWorkflow("choiceKey", "attack", this, item.id), input);
         // What was entered, as roll options: each group of fields is read by the rule that owns it.
         options = {
           ...options,
@@ -329,12 +308,12 @@ export const ActorAttackRolls = Base =>
           useHalf = choice === "half";
         }
         if (useHalf) {
-          const left = weaponShotsLeft(item),
+          const left = actorWorkflow("weaponShotsLeft", item),
             fire = { ...options, halfAction: true, ...(left !== null ? { shotsRemaining: left } : {}) };
           return this.useLimitedAbility(
             halfUse,
             async () => {
-              const result = await coverFire(this, item, fire);
+              const result = await actorWorkflow("coverFire", this, item, fire);
               return result ? { ...result, halfAction: true } : null;
             },
             { workflow: "featFreeAction" }
@@ -345,9 +324,11 @@ export const ActorAttackRolls = Base =>
             loc`${options.fireAction === "coverFire" ? loc`Cover Fire` : loc`Suppressive Fire`} takes a full action, and less is left this turn. End your turn, or ask the GC.`
           );
         }
-        const left = weaponShotsLeft(item),
+        const left = actorWorkflow("weaponShotsLeft", item),
           fire = { ...options, ...(left !== null ? { shotsRemaining: left } : {}) };
-        return options.fireAction === "coverFire" ? coverFire(this, item, fire) : suppressiveFire(this, item, fire);
+        return options.fireAction === "coverFire"
+          ? actorWorkflow("coverFire", this, item, fire)
+          : actorWorkflow("suppressiveFire", this, item, fire);
       }
       if (
         options.disarm?.role !== "defender" &&
@@ -356,11 +337,11 @@ export const ActorAttackRolls = Base =>
       ) {
         const input = await actorPrompt("attack-rolls.rollAttack3", this, { item, options });
         if (!input) return null;
-        options = { ...options, ...reachContextInput(input) };
+        options = { ...options, ...actorWorkflow("reachContextInput", input) };
         if (typeof options.reachAdjacent !== "boolean" || options.reachGeometryConfirmed !== true)
           throw Error(loc`Confirm target adjacency and legal Reach geometry before this attack.`);
       }
-      const completedTarget = await completeCharacterTarget(this, item.system, options, {
+      const completedTarget = await actorWorkflow("completeCharacterTarget", this, item.system, options, {
         prompt: !options.freeFinalAttack
       });
       if (!completedTarget) return null;
@@ -370,9 +351,10 @@ export const ActorAttackRolls = Base =>
         if (
           (options.characterTarget?.actorUuid || options.targetActorUuid || null) !== declaredTargetUuid ||
           (declaredTargetUuid &&
-            !attackCharacterTargetChoices().some(a => a.uuid === declaredTargetUuid) &&
+            !actorWorkflow("attackCharacterTargetChoices").some(a => a.uuid === declaredTargetUuid) &&
             // An ordinary attack may also name a token the attacker can see without being able to open its sheet.
-            (options.characterTarget || !observedAttackTargetChoices(this).some(a => a.uuid === declaredTargetUuid)))
+            (options.characterTarget ||
+              !actorWorkflow("observedAttackTargetChoices", this).some(a => a.uuid === declaredTargetUuid)))
         )
           throw Error(loc`The explicitly selected attack target changed or is no longer an observed character.`);
       };
@@ -384,9 +366,9 @@ export const ActorAttackRolls = Base =>
       const feintContext = () => ({ ...options, feintBonusProof, sideStanceProof });
       const w = item.system;
       // Shots are counted: a fire action is limited by what the weapon holds, and the attack spends its shots.
-      const ammunition = weaponAmmunition(item);
+      const ammunition = actorWorkflow("weaponAmmunition", item);
       if (ammunition) options = { ...options, shotsRemaining: ammunition.loaded };
-      else if (weaponHasUnlimitedAmmunition(item)) options = { ...options, shotsRemaining: null };
+      else if (actorWorkflow("weaponHasUnlimitedAmmunition", item)) options = { ...options, shotsRemaining: null };
       const atk = this.weaponAttack(item, feintContext());
       feintBonusProof = atk.feintBonus.attackBonus
         ? { ...atk.feintBonus, attemptId: foundry.utils.randomID() }
@@ -437,7 +419,8 @@ export const ActorAttackRolls = Base =>
           /* a Reach quality that needs review adds nothing here */
         }
         // The target chosen in the dialog is the one measured; the map's target stands in without one.
-        const reach = meleeReach(
+        const reach = actorWorkflow(
+          "meleeReach",
           this,
           5 + extraReach + (options.duelingReach === true ? 5 : 0),
           options.characterTarget?.actorUuid || options.targetActorUuid || ""
@@ -507,9 +490,9 @@ export const ActorAttackRolls = Base =>
           JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)
         )
           throw Error(loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`);
-        await validateCharacterTarget(options.characterTarget);
+        await actorWorkflow("validateCharacterTarget", options.characterTarget);
         await options.validateAttackContext?.();
-        await validateCharacterTarget(options.characterTarget);
+        await actorWorkflow("validateCharacterTarget", options.characterTarget);
         const current = item.id && this.items?.get ? this.items.get(item.id) : item;
         if (!current) throw new Error(loc`The attack weapon no longer exists.`);
         const preview = this.weaponAttack(current, feintContext());
@@ -619,7 +602,7 @@ export const ActorAttackRolls = Base =>
       }
       options = await reviewAttackTurn(this, options);
       if (!options) return null;
-      noteAttackTarget(this, item, options.targetActorUuid);
+      actorWorkflow("noteAttackTarget", this, item, options.targetActorUuid);
       const message = await this.rollCheck(
         "1d20 + @total",
         { total: atk.total - tripPenalty + situational },
@@ -769,7 +752,7 @@ export const ActorAttackRolls = Base =>
       // A villain role is the GC's knowledge: the note goes to the GC alone (pp.447–448).
       // A player's own client would see the whisper it writes: the GC's client posts it for a player's attack.
       if (message && targetRole && game.user?.isGM) await whisperTargetRole(targetRole, atk.threat);
-      if (message && shotsFired) await spendWeaponShots(item, shotsFired);
+      if (message && shotsFired) await actorWorkflow("spendWeaponShots", item, shotsFired);
       return message;
     }
 
@@ -807,12 +790,12 @@ export const ActorAttackRolls = Base =>
       const currentError = weaponErrorState(item?.system);
       if (currentError) return refuse(loc`${item.name}: ${currentError.reason}`);
       input = rollPipeline.read({ dialog: "rangedAttack", actor: this, item }, input);
-      const ammunition = weaponAmmunition(item);
+      const ammunition = actorWorkflow("weaponAmmunition", item);
       if (ammunition) input = { ...input, shotsRemaining: ammunition.loaded };
-      else if (weaponHasUnlimitedAmmunition(item)) input = { ...input, shotsRemaining: null };
+      else if (actorWorkflow("weaponHasUnlimitedAmmunition", item)) input = { ...input, shotsRemaining: null };
       // Cover Fire and Suppressive Fire take the action without an attack check.
-      if (input.fireAction === "coverFire") return coverFire(this, item, input);
-      if (input.fireAction === "suppressiveFire") return suppressiveFire(this, item, input);
+      if (input.fireAction === "coverFire") return actorWorkflow("coverFire", this, item, input);
+      if (input.fireAction === "suppressiveFire") return actorWorkflow("suppressiveFire", this, item, input);
       if (input.distanceFeet === null) return refuse(loc`Enter the target distance before making a measured attack.`);
       return this.rollAttack(item, input);
     }
@@ -867,15 +850,15 @@ export const ActorAttackRolls = Base =>
         if (source?.attackContext?.underwater === true) options = { ...options, underwater: true };
       }
       const sourceCheck = options.sourceAttack?.uuid ? fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2 : null;
-      const targetChoices = damageTargetChoices({
+      const targetChoices = actorWorkflow("damageTargetChoices", {
           declared:
             options.sourceAttack?.targetUuid ||
             sourceCheck?.attackResolution?.targetUuid ||
             sourceCheck?.attackContext?.targetActorUuid ||
             ""
         }),
-        sideHits = eligibleSideStanceHits(this, item),
-        attackBonusHits = eligibleAttackDamageHits(this, item),
+        sideHits = actorWorkflow("eligibleSideStanceHits", this, item),
+        attackBonusHits = actorWorkflow("eligibleAttackDamageHits", this, item),
         automaticAttackBonus =
           attackBonusHits.length === 1 &&
           (!sideHits.length ||
@@ -967,7 +950,7 @@ export const ActorAttackRolls = Base =>
         // With several targets, or none, nothing is assumed.
         const marked = [...(game.user?.targets ?? [])];
         const aimed = marked.length === 1 ? (marked[0]?.actor?.uuid ?? "") : "";
-        const measurement = aimed ? meleeReach(this, 5, aimed) : null;
+        const measurement = aimed ? actorWorkflow("meleeReach", this, 5, aimed) : null;
         const newest = !aimed
           ? null
           : [...(game.messages ?? [])].reverse().find(m => {
@@ -1001,7 +984,7 @@ export const ActorAttackRolls = Base =>
         options = { ...options, ...input };
       }
       const attackDamageBenefit = options.attackDamageSourceUuid
-        ? makeAttackDamageProof(this, item, options.attackDamageSourceUuid, {
+        ? actorWorkflow("makeAttackDamageProof", this, item, options.attackDamageSourceUuid, {
             targetUuid: options.targetActorUuid || options.targetActor?.uuid,
             impaleDefense: options.impaleDefense
           })
@@ -1093,7 +1076,7 @@ export const ActorAttackRolls = Base =>
           : null;
       const sideStanceDamage =
         options.includeSneakAttack === true && options.sideStanceSourceUuid
-          ? makeSideStanceDamageProof(this, item, options.sideStanceSourceUuid, {
+          ? actorWorkflow("makeSideStanceDamageProof", this, item, options.sideStanceSourceUuid, {
               targetUuid: options.targetActorUuid || options.targetActor?.uuid
             })
           : null;
@@ -1110,7 +1093,7 @@ export const ActorAttackRolls = Base =>
       const targetUuid = Object.hasOwn(options, "targetActorUuid")
           ? options.targetActorUuid
           : (options.targetActor?.uuid ?? targetChoices.selected),
-        targetActor = await resolveDamageTarget(targetUuid);
+        targetActor = await actorWorkflow("resolveDamageTarget", targetUuid);
       // Snake Strike: the drawn weapon's next hit this round on the Feinted opponent adds 1 sneak attack die.
       const snakeStrike =
         options.snakeStrike === true && options.includeSneakAttack === true
@@ -1138,14 +1121,14 @@ export const ActorAttackRolls = Base =>
                 : snakeStrike
                   ? { source: "Snake Strike", dice: 1 }
                   : null,
-            whirlingFlankingProof: whirlingAttackProof(this, {
+            whirlingFlankingProof: actorWorkflow("whirlingAttackProof", this, {
               targetFlanked: options.targetFlanked,
               targetActorUuid: targetActor?.uuid
             }),
             targetSystem: targetActor?.system ?? null
           }
         ),
-        sneakAttackTarget = sneak.active ? sneakAttackTargetSnapshot(targetActor) : null;
+        sneakAttackTarget = sneak.active ? actorWorkflow("sneakAttackTargetSnapshot", targetActor) : null;
       // Dirty Fighting Basics: sneak attack damage its owner suffers is halved, rounded up (p.185).
       const sneakHalved = sneak.active && halvesSneakDamage(targetActor?.system);
       if (!damage?.formula) return refuse(game.i18n.format("SPYCRAFT.Weapon.NoDamage", { name: item.name }));
