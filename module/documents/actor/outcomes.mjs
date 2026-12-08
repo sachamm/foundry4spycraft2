@@ -6,7 +6,7 @@ import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { withJinxReservation } from "../../apps/jinx.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
 import { applyPaidCheckBoost, recheckBoostedAttack } from "../../apps/paid-check-boost.mjs";
 import { getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";

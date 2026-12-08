@@ -2,7 +2,7 @@ import { actorPrompt } from "./prompts.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Gear in play: mission picks, reserves, acquisitions and class gear abilities. */
 import { improvisedSearchPlan, IMPROVISED_WEAPON_ROWS } from "../../rules/improvised-weapons.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 import { improvisationPlan } from "../../rules/class-gear.mjs";
 import { missionCaliberOptions, missionCaliberPlan } from "../../rules/mission-gear.mjs";

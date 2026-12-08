@@ -16,7 +16,7 @@ import { detectionObserverContext } from "../../apps/detection-observer.mjs";
 import { targetSkillContext, dispositionSkillContext } from "../../apps/target-skill-effects.mjs";
 import { oneHandManeuverUseProof } from "../../rules/maneuver-actions.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { restraintSourceSnapshot } from "../../rules/restraints.mjs";
 import { hasFinalDeduction, finalDeductionStudy, finalDeductionPlan } from "../../rules/final-deduction.mjs";
 import { globalSearchSource, globalSearchPlan } from "../../rules/global-search.mjs";

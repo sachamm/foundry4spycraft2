@@ -17,7 +17,7 @@ import { oldSchoolContext } from "../../apps/old-school.mjs";
 import { dartingStyleState } from "../../rules/darting-state.mjs";
 import { superiorCoverState } from "../../rules/superior-cover.mjs";
 import { twoWeaponStyleState } from "../../rules/two-weapon-state.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 import { restraintActionBlock } from "../../rules/restraints.mjs";
 import { evasionPlan, evasionSaveContext } from "../../rules/defense.mjs";

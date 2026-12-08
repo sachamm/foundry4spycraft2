@@ -9,7 +9,7 @@ import { improvisedMasterySpec } from "../../rules/improvised-weapons.mjs";
 import { featFreeActionPlan, FREE_ACTION_FEATS, ROUND_ACTION_FEATS } from "../../rules/feat-free-actions.mjs";
 import { FINAL_ATTACK_WORKFLOWS, withFinalRoundReservation } from "../../rules/final-round.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { getActionDieSettlementReview, setPendingActionDieReview } from "../../rules/action-die-payments.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 import { restraintActionBlock } from "../../rules/restraints.mjs";

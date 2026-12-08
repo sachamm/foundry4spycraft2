@@ -16,9 +16,9 @@ import { mixedHealingFundingInput, healFromMultipleSources } from "../../apps/he
 import {
   payActionDieBenefitLocked,
   surchargeFundingControl,
-  surchargeFundingInput,
   unrolledPaymentFundingControl
 } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput } from "../../rules/funding-input.mjs";
 import {
   getActionDieSettlementReview,
   setPendingActionDieReview,
