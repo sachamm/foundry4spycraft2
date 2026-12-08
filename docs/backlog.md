@@ -47,14 +47,6 @@ The completed audit results and native measurements are in [the archive](archive
 | B-209 | Layering: documents and rolls import from apps | The import counts are capped by tools/test-module-graph.mjs so they cannot grow. Lowering them means moving dialogs out of documents and rolls, which is B-207's work. |
 | B-212 | Template duplication and hidden edit markup | Eleven separate template clean-ups, each a medium change with layout risk. None changes what a player sees. Take one when its template is next opened. |
 
-## Remaining architectural reviews
-
-These reviews were reopened with the other parked work and remain unfinished at closeout.
-
-| Item | Sources | Current constraints |
-| --- | --- | --- |
-| GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
-
 ## Manual release acceptance
 
 Physical tablet behavior and a screen reader's spoken/Braille output require human
