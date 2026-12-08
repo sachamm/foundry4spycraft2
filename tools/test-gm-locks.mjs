@@ -11,6 +11,7 @@ import {
   gmLockingActive,
   lockQueryHandler,
   networkLockQueryHandler,
+  registerGmLocks,
   requestLock
 } from "../module/rules/gm-locks.mjs";
 
@@ -337,4 +338,29 @@ test("a character another client holds is reported busy; document locks are used
   await queueResourceScope(actorFor("Actor.items"), RULE_RESOURCE_LOCK_ID, async () => "native");
   assert.equal(created.length, 1);
   mode = "gm";
+});
+
+test("registerGmLocks keeps per-actor item locks as the default and releases locks on disconnect", () => {
+  const registered = new Map();
+  const hooks = new Map();
+  const prevRegister = game.settings.register;
+  const prevConfig = globalThis.CONFIG;
+  const prevHooks = globalThis.Hooks;
+  try {
+    game.settings.register = (ns, key, data) => registered.set(`${ns}.${key}`, data);
+    globalThis.CONFIG = { queries: {} };
+    globalThis.Hooks = { on: (event, fn) => hooks.set(event, fn) };
+    registerGmLocks();
+    const setting = registered.get("spycraft2.lockMode");
+    assert.equal(setting.default, "items");
+    assert.deepEqual(Object.keys(setting.choices), ["items", "gm"]);
+    assert.equal(typeof globalThis.CONFIG.queries[LOCK_QUERY], "function");
+    lockTable.acquire(["Actor.dc:lock"], "gm:dc-1", "player-dc");
+    hooks.get("userConnected")({ id: "player-dc" }, false);
+    assert.equal(lockTable.holder("Actor.dc:lock"), null);
+  } finally {
+    game.settings.register = prevRegister;
+    globalThis.CONFIG = prevConfig;
+    globalThis.Hooks = prevHooks;
+  }
 });

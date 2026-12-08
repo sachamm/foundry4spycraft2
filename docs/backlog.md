@@ -38,15 +38,6 @@ The completed audit results and native measurements are in [the archive](archive
 | B-202 | Dialogs built as single-line HTML strings | Every input dialog has one Cancel, a named main button and focus return through the themed wrapper. 215 dialog bodies in `module/apps` are now field lists (`optionsMarkup` / `fieldsMarkup` / `fieldMarkup` from `module/apps/dialog-kit.mjs`), which escape their labels; pieces the kit has no field for (text areas, inline conditionals, fieldsets) stay as `raw(…)` entries in the list. A ratchet in tools/test-code-health.mjs counts source lines over 400 characters that build dialog HTML: 77 are left, mostly in `module/rolls/dialogs/skill.mjs` (the rolls layer cannot use the app kit) and in bodies with nested sections. Rebuild those when each dialog is next touched. |
 | B-209 | Layering: documents import from apps | The import counts are capped by tools/test-module-graph.mjs so they cannot grow. rolls -> apps is now 0: the app-layer roll contributors are listed in `module/apps/roll-contributors.mjs`, the Reach, target, attack-action and save-cover dialog parts are registered by the app modules that own those fields, the chat-card buttons moved to `module/apps/chat-controls.mjs`, and the resolution-guide text sits in `module/rolls/resolution-text.mjs`. documents -> apps fell from 62 to 33: the pass-through methods moved to `module/apps/actor-actions.mjs`, and every dialog an actor method opens is registered from `module/apps/actor-prompts/` and opened through `actorPrompt` (`module/documents/actor/prompts.mjs`); the funding-input parsers moved to `module/rules/funding-input.mjs`. Left: the 33 imports of app workflows from the actor mixins (payments, target inputs, map measuring, remembered choices, stance and trip proofs and the like), each moved by registering with the layer above. |
 
-## Remaining architectural reviews
-
-These reviews were reopened with the other parked work and remain unfinished at closeout.
-
-| Item | Sources | Current constraints |
-| --- | --- | --- |
-| GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
-| Shrinking the agent tabs | CSS-14 (half) | Any reduction must preserve the target sizes covered by B-089. |
-
 ## Manual release acceptance
 
 Physical tablet behavior and a screen reader's spoken/Braille output require human

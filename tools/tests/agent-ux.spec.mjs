@@ -1110,3 +1110,34 @@ test("Next Wealth keeps the allocation column the player was editing", async ({ 
   }, uiModuleUrl("module/sheets/agent-ux.mjs"));
   await expect(page.getByRole("spinbutton", { name: "Possessions" })).toBeFocused();
 });
+
+test("agent sheet tabs preserve minimum click target height and readable text at compact and default widths", async ({
+  page
+}) => {
+  const labels = ["Play", "Skills", "Gear", "Abilities", "Dossier"];
+  const tabLinks = labels
+    .map((label, i) => `<a data-tab="${label.toLowerCase()}"${i === 0 ? ' class="active"' : ""}>${label}</a>`)
+    .join("");
+  for (const width of [640, 860]) {
+    await page.setContent(
+      `<style>${css}*{box-sizing:border-box}.application{width:${width}px;height:650px;display:flex;flex-direction:column}.window-content{flex:1;min-height:0}</style>
+      <div class="application spycraft2 sheet agent play-mode"><form class="window-content">
+      <aside class="sheet-rail">Rail</aside>
+      <nav class="sheet-tabs">${tabLinks}</nav>
+      <section class="tab active">Play</section></form></div>`
+    );
+    const tabs = await page.locator(".sheet-tabs a").evaluateAll(elements =>
+      elements.map(el => ({
+        text: el.textContent,
+        height: el.getBoundingClientRect().height,
+        fontSize: parseFloat(getComputedStyle(el).fontSize)
+      }))
+    );
+    expect(tabs).toHaveLength(labels.length);
+    for (const tab of tabs) {
+      expect(tab.height, `${width}px ${tab.text} height`).toBeGreaterThanOrEqual(32);
+      expect(tab.fontSize, `${width}px ${tab.text} fontSize`).toBeGreaterThanOrEqual(13);
+    }
+    expect(await page.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+});
