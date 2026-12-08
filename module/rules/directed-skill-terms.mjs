@@ -77,6 +77,8 @@ export function directedSkillTerm({ system, skillKey, check, input }) {
       ...penalties.map(record => ({ source: loc`Directed check`, type: "", value: record.value }))
     ],
     bonusAt: 130,
+    // A paid secret penalty stays secret: the check it hits is rolled blind, so only the GC sees the bonus and total.
+    blind: penalties.length ? 1 : 0,
     segment: [
       ...(teaching ? [loc`Directed check: the GC rolls secretly; teaching takes ten times the ordinary time.`] : []),
       ...(plan ? [loc`Directed check: ${plan.task}. Original scene and time limits apply.`] : [])

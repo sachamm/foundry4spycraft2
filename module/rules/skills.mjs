@@ -1291,7 +1291,10 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     error: taking ? 0 : error,
     cap: method === "take20" && attention ? null : cap,
     blocked: blockedReasons.length > 0,
-    rollMode: mode.includes("Passive") || mode === "Secret" || (!forceActive && secret) ? "blindroll" : undefined,
+    rollMode:
+      mode.includes("Passive") || mode === "Secret" || (!forceActive && secret) || terms.sum("blind") > 0
+        ? "blindroll"
+        : undefined,
     take10TimeMultiplier:
       cakewalk || ((classFeatureLevels(system)?.schemer ?? 0) >= 10 && selected === "int")
         ? 1

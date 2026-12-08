@@ -220,6 +220,8 @@ test("a paid teaching penalty applies to the matching check without being chosen
     focus: "Authenticate"
   });
   assert.equal(penalized.total, ordinary.total - 2);
+  assert.equal(ordinary.rollMode, undefined);
+  assert.equal(penalized.rollMode, "blindroll", "a check the secret penalty hits is rolled blind");
   const elsewhere = resolveSkillCheck(
     { ...skillFixture(record), usagePeriods: { scene: "sceneB", sceneSequence: 5 } },
     "analysis",
@@ -227,4 +229,5 @@ test("a paid teaching penalty applies to the matching check without being chosen
     { gearStatus: "available", focus: "Authenticate" }
   );
   assert.equal(elsewhere.total, ordinary.total, "the penalty ends with its scene");
+  assert.equal(elsewhere.rollMode, undefined, "and so does the blind roll");
 });
