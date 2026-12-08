@@ -116,3 +116,13 @@ test("every limited-use final attack goes through the one shared workflow (B-203
   );
   assert.deepEqual(direct, []);
 });
+
+test("resolveSkillCheck's own option list does not grow (B-201)", () => {
+  const source = read("module/rules/skills.mjs");
+  const start = source.indexOf("export function resolveSkillCheck");
+  const open = source.indexOf("  const {\n", start);
+  const list = source.slice(open + "  const {\n".length, source.indexOf("  } = input;", open));
+  const count = list.split("\n").filter(line => /^\s+\w+/.test(line)).length;
+  // Option families that feed one plan helper are listed as skillOptions defaults, not here.
+  assert.ok(count <= 60, `resolveSkillCheck destructures ${count} options; move a family into skillOptions instead`);
+});

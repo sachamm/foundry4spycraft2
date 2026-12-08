@@ -89,6 +89,124 @@ import { skillSynergy } from "./synergies.mjs";
 import { stackedBonuses as stacked } from "./knowledge.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+
+// Option families that only feed one plan helper. Each lists its keys and defaults; a default
+// applies only when the caller left the key undefined, as destructuring did.
+const skillOptions = (input, family) =>
+  Object.fromEntries(
+    Object.entries(family).map(([key, value]) => [key, input[key] === undefined ? value : input[key]])
+  );
+const TUMBLE = Object.freeze({
+  tumbleCircumstances: false,
+  tumbleDistanceFeet: 0,
+  tumbleAdjacentEnemySquares: 0,
+  tumbleOccupiedSquares: 0,
+  tumbleRouteConfirmed: false
+});
+const FALL = Object.freeze({
+  fallDeclared: false,
+  fallDistanceFeet: null,
+  fallSoftSurface: false,
+  fallConfirmed: false
+});
+const BALANCE = Object.freeze({
+  balanceCircumstances: false,
+  balanceSurface: "",
+  balanceDistanceFeet: 0,
+  balanceBuckled: false,
+  balanceSlippery: false,
+  balanceConfirmed: false
+});
+const HIDE_CIRCUMSTANCES = Object.freeze({
+  hideCircumstances: false,
+  hideAreaPeople: null,
+  hideApparentPlace: true,
+  hideLocationKnown: false,
+  hideDistractionOpportunity: false,
+  hideCircumstancesConfirmed: false
+});
+const ANALYSIS_TASK = Object.freeze({
+  analysisTaskId: "",
+  taskWorldTime: null,
+  taskChallengeDC: null,
+  taskChallengeDCConfirmed: false
+});
+const RESTRAINT = Object.freeze({
+  grappleProficient: null,
+  grappleSizeDifference: null,
+  grappleContextConfirmed: false
+});
+const CLOSED_COURSE = Object.freeze({ closedCourseSeesYou: false, closedCourseSeesVehicle: false });
+const ONE_HAND_MANEUVER = Object.freeze({
+  wheelFreeManeuver: false,
+  wheelFreeActionConfirmed: false,
+  maneuverCombat: null
+});
+const FOG_SMOKE = Object.freeze({ obscurant: "", obscurantDensity: "" });
+const AMBUSH = Object.freeze({ ambushPreparation: "slow", ambushRole: "" });
+const TRACKING = Object.freeze({
+  trackingSurface: "",
+  trackingAgeHours: 0,
+  trackingWeatherHours: 0,
+  trackingLargeGroup: false,
+  trackingPace: "half",
+  followingPhysicalTrail: false
+});
+const CONTACT = Object.freeze({ contactName: "", contactThreatLevel: null });
+const HIDE_MOVEMENT = Object.freeze({
+  hideMovement: false,
+  hideDistanceFeet: 0,
+  hideMovementMode: "ground",
+  hideRouteConfirmed: false,
+  hideActionConfirmed: false,
+  hideAdjacentThreat: false,
+  hidePassesThreat: false,
+  stanceDistanceFeet: null
+});
+const HARD_CORE = Object.freeze({
+  hardCoreTarget: "",
+  hardCoreDisposition: "",
+  hardCoreNPCConfirmed: false,
+  influenceDuration: ""
+});
+const CHARMER = Object.freeze({
+  charmerTarget: "",
+  charmerDisposition: "",
+  charmerNPCConfirmed: false,
+  charmerDuration: ""
+});
+const WEAPON_WORK = Object.freeze({
+  weaponWork: false,
+  weaponWorkProficiency: "",
+  weaponWorkDC: null,
+  weaponWorkName: "",
+  weaponWorkConfirmed: false,
+  weaponWorkItem: null
+});
+const SENSORY = Object.freeze({
+  blinded: false,
+  targetDeafened: false,
+  requiresEyesight: false,
+  requiresHearing: false,
+  targetCharacter: false,
+  distanceFeet: null
+});
+const TERRAIN = Object.freeze({
+  navigating: false,
+  naturalSurface: false,
+  hearingCheck: false,
+  cityPopulation: 0,
+  nightAmbush: false
+});
+const LOCAL_HERO = Object.freeze({ opposingSkill: "", targetingYou: false });
+const SYNERGY = Object.freeze({
+  synergySkill: "auto",
+  synergyFocus: "",
+  synergyConditionMet: false,
+  gcApprovedSynergy: false
+});
+const MEDICAL = Object.freeze({ combatInSight: false, complexTaskNearby: false, dramaticConflictNearby: false });
+
 /** Rules common to the 100 named checks (pp.87–169). Context tags remain explicit. */
 export function resolveSkillCheck(system, key, check, input = {}) {
   if (system.campaignEffects === undefined) {
@@ -104,10 +222,6 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     forte = false,
     method = "roll",
     safeToTake = false,
-    synergySkill = "auto",
-    synergyFocus = "",
-    synergyConditionMet = false,
-    gcApprovedSynergy = false,
     optionalRules = [],
     unopposed = false,
     crossCheckActive = false,
@@ -124,28 +238,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     allAccordingToPlan = false,
     cunningPlan = false,
     ambientLight = "",
-    obscurant = "",
-    obscurantDensity = "",
-    ambushPreparation = "slow",
-    ambushRole = "",
     gcTakingPermissionConfirmed = false,
-    trackingSurface = "",
-    trackingAgeHours = 0,
-    trackingWeatherHours = 0,
-    trackingLargeGroup = false,
-    trackingPace = "half",
-    followingPhysicalTrail = false,
     scentUsable = false,
     terrain = "",
     underwater = false,
-    navigating = false,
-    naturalSurface = false,
-    hearingCheck = false,
-    cityPopulation = 0,
-    nightAmbush = false,
     homeTurf = false,
-    opposingSkill = "",
-    targetingYou = false,
     gearStatus = "unknown",
     gearItem = null,
     kitAtLocation = false,
@@ -155,90 +252,24 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     conveyingMessage = false,
     littleDetails = false,
     inCombat = false,
-    combatInSight = false,
-    complexTaskNearby = false,
-    dramaticConflictNearby = false,
     shiftingDisposition = false,
     persuadingAction = false,
     seductionConflict = false,
     purelyMentalConfirmed = false,
-    blinded = false,
-    targetDeafened = false,
-    requiresEyesight = false,
-    requiresHearing = false,
-    targetCharacter = false,
-    distanceFeet = null,
-    grappleProficient = null,
-    grappleSizeDifference = null,
-    grappleContextConfirmed = false,
-    weaponWork = false,
-    weaponWorkProficiency = "",
-    weaponWorkDC = null,
-    weaponWorkName = "",
-    weaponWorkConfirmed = false,
-    weaponWorkItem = null,
     hardCore = false,
-    hardCoreTarget = "",
-    hardCoreDisposition = "",
-    hardCoreNPCConfirmed = false,
-    influenceDuration = "",
     charmer = false,
-    charmerTarget = "",
-    charmerDisposition = "",
-    charmerNPCConfirmed = false,
-    charmerDuration = "",
     manhuntPrey = false,
     manhuntRole = "",
     chaseRole = "",
-    contactName = "",
-    contactThreatLevel = null,
-    wheelFreeManeuver = false,
-    wheelFreeActionConfirmed = false,
-    maneuverCombat = null,
     vehicleErrorIncrease = 0,
     vehicleControl = null,
-    closedCourseSeesYou = false,
-    closedCourseSeesVehicle = false,
-    analysisTaskId = "",
-    taskWorldTime = null,
-    taskChallengeDC = null,
-    taskChallengeDCConfirmed = false,
     targetSkillSystem = null,
     targetSkillActorUuid = "",
     targetSkillActorName = "",
     targetSkillConfirmed = false,
     targetSkillPurpose = "",
     dispositionTarget = null,
-    stanceDistanceFeet = null,
-    hideMovement = false,
-    hideDistanceFeet = 0,
-    hideMovementMode = "ground",
-    hideRouteConfirmed = false,
-    hideActionConfirmed = false,
-    hideAdjacentThreat = false,
-    hidePassesThreat = false,
-    tumbleCircumstances = false,
-    tumbleDistanceFeet = 0,
-    tumbleAdjacentEnemySquares = 0,
-    tumbleOccupiedSquares = 0,
-    tumbleRouteConfirmed = false,
     feintCombat = null,
-    fallDeclared = false,
-    fallDistanceFeet = null,
-    fallSoftSurface = false,
-    fallConfirmed = false,
-    balanceCircumstances = false,
-    balanceSurface = "",
-    balanceDistanceFeet = 0,
-    balanceBuckled = false,
-    balanceSlippery = false,
-    balanceConfirmed = false,
-    hideCircumstances = false,
-    hideAreaPeople = null,
-    hideApparentPlace = true,
-    hideLocationKnown = false,
-    hideDistractionOpportunity = false,
-    hideCircumstancesConfirmed = false,
     detectionDistraction = "",
     detectionTargetSystem = null,
     detectionActorUuid = "",
@@ -268,34 +299,17 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   if (!skill || !check) return null;
   const tumblePath = tumblePathPlan(system, key, check, {
     method,
-    tumbleCircumstances,
-    tumbleDistanceFeet,
-    tumbleAdjacentEnemySquares,
-    tumbleOccupiedSquares,
-    tumbleRouteConfirmed
+    ...skillOptions(input, TUMBLE)
   });
   const fallDistance = fallDistanceSkillPlan(system, key, check, {
-    fallDeclared,
-    fallDistanceFeet,
-    fallSoftSurface,
-    fallConfirmed
+    ...skillOptions(input, FALL)
   });
   const balance = balanceSurfacePlan(system, key, check, {
-    balanceCircumstances,
-    balanceSurface,
-    balanceDistanceFeet,
-    balanceBuckled,
-    balanceSlippery,
-    balanceConfirmed
+    ...skillOptions(input, BALANCE)
   });
   check = balance.check;
   const hideCircumstance = hideCircumstancePlan(system, key, check, {
-    hideCircumstances,
-    hideAreaPeople,
-    hideApparentPlace,
-    hideLocationKnown,
-    hideDistractionOpportunity,
-    hideCircumstancesConfirmed
+    ...skillOptions(input, HIDE_CIRCUMSTANCES)
   });
   const detectionObserver = detectionObserverPlan(detectionTargetSystem, key, check, {
     actorUuid: detectionActorUuid,
@@ -312,11 +326,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   });
   const disposition = dispositionSkillPlan(system, key, check, dispositionTarget);
   const analysisTask = analysisTaskCheckPlan(system, key, check, {
-    analysisTaskId,
-    inCombat,
-    taskWorldTime,
-    taskChallengeDC,
-    taskChallengeDCConfirmed
+    ...skillOptions(input, ANALYSIS_TASK),
+    inCombat
   });
   if (analysisTask.context) {
     inComplexTask = true;
@@ -327,9 +338,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   }
   if (key === "analysis" && complexAnalysisTask === true) inComplexTask = true;
   const restraint = restraintSkillContext(system, key, check, {
-    grappleProficient,
-    grappleSizeDifference,
-    grappleContextConfirmed
+    ...skillOptions(input, RESTRAINT)
   });
   check = restraint.check;
   const conditionSystem =
@@ -349,12 +358,13 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     originalTotal +
     (substituted ? (system.abilities?.int?.mod ?? 0) - (system.abilities?.[originalAbility]?.mod ?? 0) : 0);
   if (!Number.isFinite(total)) return null;
-  const fogSmoke = fogSmokePlan(system, { obscurant, obscurantDensity, visionCheck: check.tags.includes("Vision") });
+  const fogSmoke = fogSmokePlan(system, {
+    ...skillOptions(input, FOG_SMOKE),
+    visionCheck: check.tags.includes("Vision")
+  });
   const medical = medicalSkillPlan(system, key, check, {
     inCombat,
-    combatInSight,
-    complexTaskNearby,
-    dramaticConflictNearby,
+    ...skillOptions(input, MEDICAL),
     inComplexTask,
     inDramaticConflict
   });
@@ -364,11 +374,9 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     analysisBaseChallenges,
     forensicsTask: analysisTask.context ? analysisTask.context.forensicsOnly === true : check.id === "forensics"
   });
-  const closedCourse = closedCoursePlan(system, key, check, { closedCourseSeesYou, closedCourseSeesVehicle });
+  const closedCourse = closedCoursePlan(system, key, check, skillOptions(input, CLOSED_COURSE));
   const wheel = oneHandManeuverPlan(system, key, check, {
-    wheelFreeManeuver,
-    wheelFreeActionConfirmed,
-    maneuverCombat,
+    ...skillOptions(input, ONE_HAND_MANEUVER),
     timingReduction,
     tenSecondSolution
   });
@@ -381,14 +389,9 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   // A non-kit item adds its result cap and any gear bonus to the checks it supports (pp.276–288).
   const gearUse = gearUsePlan(key, stoneCold.check?.id, gearItem);
   const light = ambientLightPlan(system, { ambientLight, visionCheck: check.tags.includes("Vision") });
-  const ambush = ambushCheckPlan(system, key, check, { ambushPreparation, ambushRole });
+  const ambush = ambushCheckPlan(system, key, check, skillOptions(input, AMBUSH));
   const tracking = trackingSkillPlan(system, key, check, {
-    trackingSurface,
-    trackingAgeHours,
-    trackingWeatherHours,
-    trackingLargeGroup,
-    trackingPace,
-    followingPhysicalTrail,
+    ...skillOptions(input, TRACKING),
     surprise
   });
   const armor = check.tags.includes("Armor Check Penalty")
@@ -402,19 +405,12 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   });
   const misc = conditional.filter(row => row.kind === "misc");
   const classEffects = classCheckEffects(system, key, check, { gearCategory, usingComputer, installingTrap, surprise });
-  const contactFeat = contactFeatCheckPlan(system, key, check, { contactName, contactThreatLevel });
+  const contactFeat = contactFeatCheckPlan(system, key, check, skillOptions(input, CONTACT));
   classEffects.timeChoices.push(...contactFeat.timeChoices, ...(wheel.timeChoice ? [wheel.timeChoice] : []));
   classEffects.errorReductionZero += contactFeat.errorReduction + balance.errorReduction;
   const hideMovementPlanResult = hideMovementPlan(system, key, check, {
     method,
-    hideMovement,
-    hideDistanceFeet,
-    hideMovementMode,
-    hideRouteConfirmed,
-    hideActionConfirmed,
-    hideAdjacentThreat,
-    hidePassesThreat,
-    stanceDistanceFeet,
+    ...skillOptions(input, HIDE_MOVEMENT),
     stanceCombat: feintCombat
   });
   const pursuit = pursuitSkillPlan(system, key, check, { manhuntRole, chaseRole, manhuntPrey });
@@ -424,17 +420,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   classEffects.timeChoices.push(...(appearancePlan.timeChoices ?? []));
   const hardCorePlan = hardCoreInfluencePlan(system, key, check, {
     hardCore,
-    hardCoreTarget,
-    hardCoreDisposition,
-    hardCoreNPCConfirmed,
-    influenceDuration
+    ...skillOptions(input, HARD_CORE)
   });
   const charmerPlan = charmerInfluencePlan(system, key, check, {
     charmer,
-    charmerTarget,
-    charmerDisposition,
-    charmerNPCConfirmed,
-    charmerDuration
+    ...skillOptions(input, CHARMER)
   });
   classEffects.timeChoices.push(...hardCorePlan.timeChoices, ...charmerPlan.timeChoices);
   const listedTime =
@@ -445,13 +435,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   deafened = deafened === true || system.conditionContext?.deafened === true;
   const senses = sensorySkillEffects(system, key, check, { surprise, deafened, scentUsable });
   const sensoryConditions = sensorySkillConditionPlan(system, check, {
-    blinded,
-    deafened,
-    targetDeafened,
-    requiresEyesight,
-    requiresHearing,
-    targetCharacter,
-    distanceFeet
+    ...skillOptions(input, SENSORY),
+    deafened
   });
   const underwaterContext = underwaterCheckPlan(system, {
     underwater,
@@ -462,20 +447,15 @@ export function resolveSkillCheck(system, key, check, input = {}) {
   const terrainPlan = terrainSkillPlan(system, key, check, {
     terrain,
     underwater,
-    navigating,
+    ...skillOptions(input, TERRAIN),
     surprise,
-    naturalSurface,
     installingTrap,
-    hearingCheck,
     deafened,
-    cityPopulation,
-    nightAmbush,
     homeTurf
   });
   const localHeroOpposition = localHeroOppositionPlan(system, key, check, {
     homeTurf,
-    opposingSkill,
-    targetingYou,
+    ...skillOptions(input, LOCAL_HERO),
     method
   });
   const qualityChecks = qualitySkillChecks(system, key, check, { shiftingDisposition, seductionConflict, terrain });
@@ -544,7 +524,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       ],
       mode
     },
-    { synergySkill, synergyFocus, synergyConditionMet, gcApprovedSynergy, maximum: pursuit.maximum }
+    { ...skillOptions(input, SYNERGY), maximum: pursuit.maximum }
   );
   const hotDice =
     key === "streetwise" && check.id === "gambling" && system.activeFeatNames?.includes("The Dice are Hot");
@@ -622,12 +602,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
             sensoryConditions.capAdjustment
         );
   const weaponFocusWork = weaponFocusWorkPlan(system, weaponWorkConfig, key, check, {
-    weaponWork,
-    weaponWorkProficiency,
-    weaponWorkDC,
-    weaponWorkName,
-    weaponWorkConfirmed,
-    weaponWorkItem
+    ...skillOptions(input, WEAPON_WORK)
   });
   const blockedReasons = terms.merge("blocked", [
     [60, tumblePath.blockedReason],
@@ -1126,12 +1101,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     analysisTask: analysisTask.context,
     trackingFeat: trackingFeatEvidence(system, key, check, {
       method,
-      trackingSurface,
-      trackingAgeHours,
-      trackingWeatherHours,
-      trackingLargeGroup,
-      trackingPace,
-      followingPhysicalTrail,
+      ...skillOptions(input, TRACKING),
       surprise
     }),
     trackingMasteryTask: forensic.trackingEvidence,
