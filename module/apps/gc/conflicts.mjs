@@ -309,12 +309,11 @@ export async function startConflictDialog() {
     if (chase) conflict.chase = chase;
     else if (first.type === "chase") conflict.room = first.room || "close";
     const id = foundry.utils.randomID();
-    if (first.type === "chase" && first.chainBehind) {
-      const joined = chainBehind(getConflicts(), first.chainBehind, conflict);
-      if (joined.front) await saveConflict(first.chainBehind, joined.front);
-      conflict = joined.conflict;
-    }
-    await saveConflict(id, conflict);
+    // A new pair takes its place in the chain inside the chain's lead queue, so two pairs joined at once get
+    // different positions.
+    if (first.type === "chase" && first.chainBehind)
+      conflict = (await onLead(first.chainBehind, { join: { newId: id, conflict } })).conflict;
+    else await saveConflict(id, conflict);
     if (conflict.chain)
       await say(
         `<b>${esc(conflict.name)}</b>: ${esc(loc`chained behind ${getConflicts()[first.chainBehind]?.name ?? ""}; each step is resolved front to back.`)}`
@@ -842,6 +841,13 @@ async function photoFinishOnce(id, { side, snapshot }) {
   return { conflict: next, ran: true };
 }
 
+/** Add a new pair behind `frontId`, reading the chain as stored and saving the front and the new pair together. */
+async function joinOnce(frontId, { newId, conflict }) {
+  const joined = chainBehind(getConflicts(), frontId, conflict);
+  await saveConflicts({ ...(joined.front ? { [frontId]: joined.front } : {}), [newId]: joined.conflict });
+  return { conflict: joined.conflict, ran: true };
+}
+
 /**
  * A once-per-chase feat (Defensive or Offensive Driving) belongs to the participant, not the pair: in a chain, a use
  * recorded in any pair of the group for the same participant (in either role) refuses another. Checked and saved in
@@ -912,7 +918,8 @@ const leadWork = (
     chain = false,
     photoFinish: pf = null,
     undoCrash = null,
-    featUse = null
+    featUse = null,
+    join = null
   } = {}
 ) =>
   chain
@@ -925,9 +932,11 @@ const leadWork = (
           ? undoCrashOnce(id, undoCrash)
           : featUse
             ? featUseOnce(id, featUse)
-            : commit
-              ? commitOnce(id, commit)
-              : crashOnce(id, start);
+            : join
+              ? joinOnce(id, join)
+              : commit
+                ? commitOnce(id, commit)
+                : crashOnce(id, start);
 
 /**
  * Charge one chase round's fuel (Table 6.1) owed by a saved round: `pendingFuel` lists the sides still to charge. Each
@@ -1020,7 +1029,8 @@ export async function answerCrashQuery(
     chain = false,
     photoFinish: pf = null,
     undoCrash = null,
-    featUse = null
+    featUse = null,
+    join = null
   } = {},
   { user } = {}
 ) {
@@ -1036,7 +1046,8 @@ export async function answerCrashQuery(
           chain: chain === true,
           photoFinish: pf,
           undoCrash,
-          featUse
+          featUse,
+          join
         })
       )
     };

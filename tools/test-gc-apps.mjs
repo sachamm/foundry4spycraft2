@@ -4156,6 +4156,28 @@ test("Photo Finish in a chained chase reduces Acceleration and Turning across ev
   await conflicts.manageConflict(rear);
 });
 
+test("two pairs chained behind the same chase at once take different positions", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    // Both setup dialogs are open together: each answers its first page, then each its second.
+    { type: "chase", name: "Rear one", predator: "Police", prey: "Agents", chainBehind: front },
+    { type: "chase", name: "Rear two", predator: "Press", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const ids = await Promise.all([conflicts.startConflictDialog(), conflicts.startConflictDialog()]);
+  const orders = ids.map(id => state.getConflicts()[id].chain.order).sort();
+  assert.deepEqual(orders, [1, 2]);
+  for (const id of [front, ...ids]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
 test("a pair chained in after Photo Finish starts with the chase's reduction", async () => {
   answer({ type: "chase", name: "B chases A", predator: "B", prey: "A" }, { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 });
   const front = await conflicts.startConflictDialog();
