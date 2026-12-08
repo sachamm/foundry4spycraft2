@@ -6,7 +6,9 @@ import {
   addNpcHitDefenseDie,
   npcDefenseRerollProof,
   correctNpcHitDefense,
-  npcHitBaseDefense
+  npcHitBaseDefense,
+  reopenNpcHitDefense,
+  REOPEN_OUTCOME_KEYS
 } from "../../rules/gc/post-hit-defense.mjs";
 import { rollEvidence } from "../../rules/outcomes.mjs";
 import { actionDieTotal, gcDieType } from "../../rules/gc/gc-spend.mjs";
@@ -17,7 +19,9 @@ import { queueResources } from "../../services/transactions.mjs";
 import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { sameValues } from "../../rules/equal.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
-import { postUndo } from "../undo.mjs";
+import { applyUndo, postUndo } from "../undo.mjs";
+import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
+import { countClaims, undoCountShift } from "../../documents/actor/count-shifts.mjs";
 import { deliverNpcDefenseDie, writeNpcDefenseDelivery, recoverNpcDefense } from "./npc-defense.mjs";
 import { esc } from "../../html.mjs";
 import { formDialog, fieldsMarkup, raw } from "../dialog-kit.mjs";
@@ -408,6 +412,115 @@ export async function fixNpcHitDefense(attack, { expectedReview = null, defense,
       });
       await writeReview(attack, next);
       return next;
+    },
+    { messages: [attack] }
+  );
+}
+
+function replacementAttackFor(attackUuid) {
+  return [...(game.messages ?? [])].find(
+    m =>
+      m.flags?.spycraft2?.npcDefenseReroll?.sourceAttackUuid === attackUuid ||
+      m.flags?.spycraft2?.rerollOf === attackUuid
+  );
+}
+
+function reopenUpdate(check, snapshot, reopened) {
+  const restored = structuredClone(check);
+  const update = {
+    "flags.spycraft2.npcDefensePending": reopened,
+    ...Object.fromEntries([
+      deletionEntry("flags.spycraft2.attackResolution"),
+      deletionEntry("flags.spycraft2.gcPostHitDefense"),
+      deletionEntry("flags.spycraft2.npcDefenseFinalized"),
+      ...(Object.hasOwn(check, "flatFootedEnd") ? [deletionEntry("flags.spycraft2.flatFootedEnd")] : []),
+      ...(Object.hasOwn(check, "gunplayCount") ? [deletionEntry("flags.spycraft2.gunplayCount")] : [])
+    ])
+  };
+  delete restored.attackResolution;
+  delete restored.gcPostHitDefense;
+  delete restored.npcDefenseFinalized;
+  delete restored.flatFootedEnd;
+  delete restored.gunplayCount;
+  restored.npcDefensePending = reopened;
+  for (const key of REOPEN_OUTCOME_KEYS)
+    if (Object.hasOwn(snapshot.beforeOutcome, key)) {
+      update[`flags.spycraft2.${key}`] = structuredClone(snapshot.beforeOutcome[key]);
+      restored[key] = structuredClone(snapshot.beforeOutcome[key]);
+    } else if (Object.hasOwn(check, key)) {
+      Object.assign(update, Object.fromEntries([deletionEntry(`flags.spycraft2.${key}`)]));
+      delete restored[key];
+    }
+  if (Object.hasOwn(snapshot.beforeOutcome, "flavor")) update.flavor = snapshot.beforeOutcome.flavor;
+  npcHitDefenseOutcome(reopened, restored);
+  return update;
+}
+
+/**
+ * Reopen a finalized NPC Defense decision as pending without losing its paid GC dice. Undoes any eligible hit
+ * settlement (Gunplay Count shift, flat-footed removal, confirmed outcome) first and refuses if damage, cover,
+ * criticals, or a replacement attack already built on the finalized result.
+ */
+export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
+  requireGC();
+  const initialCheck = attack?.flags?.spycraft2,
+    initialSnapshot = initialCheck?.npcDefenseFinalized;
+  if (!initialCheck?.gcPostHitDefense) throw Error(loc`Choose an attack with a finalized NPC Defense decision.`);
+  if (!initialSnapshot)
+    throw Error(loc`This finalized Defense decision has no saved pre-settlement state. Use Undo or review by hand.`);
+  const npc = await fromUuid(initialSnapshot.review?.targetUuid),
+    attacker = await fromUuid(initialSnapshot.review?.attackerUuid);
+  if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
+    throw Error(loc`The NPC or attacking character is unavailable for this decision.`);
+  if (reason === undefined) {
+    const input = await formDialog({
+      title: loc`${npc.name}: reopen Defense decision`,
+      intro: loc`Paid Defense dice stay as rolled. Hit settlement on this attack is undone so you can correct Defense or spend dice again.`,
+      ok: loc`Reopen decision`,
+      fields: [{ text: "reason", label: loc`Reason`, maxlength: 200, required: true }]
+    });
+    if (!input) return null;
+    ({ reason } = input);
+  }
+  const validateEligible = check => {
+    assertDamageNotStarted(attacker, attack);
+    if (replacementAttackFor(attack.uuid))
+      throw Error(loc`A replacement attack already carried this Defense decision forward. Review it by hand.`);
+    if (unresolvedDelivery(npc, attack.uuid))
+      throw Error(loc`Recover the pending Defense die before reopening this decision.`);
+    if (check.flatFootedEnd?.state === "review")
+      throw Error(loc`Review the queued flat-footed removal on this attack before reopening.`);
+    if (check.gunplayCount?.receiptKey) {
+      const row = countClaims(attacker)[check.gunplayCount.receiptKey];
+      if (row && !["recorded", "undone", "reviewed"].includes(row.state))
+        throw Error(
+          loc`This attack's Gunplay Count modifier already settled. Review its Count history before reopening.`
+        );
+    }
+    const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
+    const update = reopenUpdate(check, check.npcDefenseFinalized, reopened);
+    return { reopened, update };
+  };
+  validateEligible(initialCheck);
+  // Undo hit-settlement side effects outside queueResources so nested actor transactions cannot deadlock.
+  if (initialCheck.gunplayCount?.receiptKey) {
+    const row = countClaims(attacker)[initialCheck.gunplayCount.receiptKey];
+    if (row?.state === "recorded") await undoCountShift(attacker, initialCheck.gunplayCount.receiptKey);
+  }
+  const ffUndo = [...(game.messages ?? [])].find(
+    m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done
+  );
+  if (ffUndo) {
+    const restored = await applyUndo(ffUndo);
+    if (restored === null) return null;
+  }
+  return queueResources(
+    [npc, attacker],
+    async () => {
+      const liveCheck = attack.flags?.spycraft2;
+      const { reopened, update } = validateEligible(liveCheck);
+      await attack.update(update);
+      return reopened;
     },
     { messages: [attack] }
   );

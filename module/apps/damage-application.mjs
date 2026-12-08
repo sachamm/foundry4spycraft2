@@ -91,7 +91,8 @@ import { COVER_GRADES } from "../rules/cover.mjs";
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { applyShaken } from "./shaken-application.mjs";
 import { applyNpcStressDrained } from "./stress-drained.mjs";
-import { beginNpcDefenseReview, reviewNpcHitDefense } from "./gc/post-hit-defense.mjs";
+import { beginNpcDefenseReview, reviewNpcHitDefense, reopenNpcHitDefenseDecision } from "./gc/post-hit-defense.mjs";
+import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
@@ -795,9 +796,14 @@ export async function settleAttackResolution(
   if (!check.coverAwaiting && interceptedBasis(message, attacker, resolution))
     return prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId });
   if (!alreadySettled) {
+    const finalizedSnapshot =
+      npcDefenseReviewId && pending && !completingCover
+        ? npcDefenseFinalizedSnapshot(pending, check, message.flavor)
+        : null;
     await message.update({
       "flags.spycraft2.attackResolution": resolution,
-      ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {})
+      ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
+      ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
     });
     try {
       if (!completingCover)
@@ -815,7 +821,8 @@ export async function settleAttackResolution(
           ? beforeBoost
             ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
             : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
-          : {})
+          : {}),
+        ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
       });
       return refuse(error.message);
     }
@@ -834,8 +841,11 @@ export async function settleAttackResolution(
   if (outcome.hit && (target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted")))
     try {
       if (target.isOwner)
-        await withUndo([target], loc`Hit ends ${tokenName(target)}'s flat-footedness`, () =>
-          setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+        await withUndo(
+          [target],
+          loc`Hit ends ${tokenName(target)}'s flat-footedness`,
+          () => setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] }),
+          { flatFootedEndAttackUuid: message.uuid }
         );
       else if (await queueFlatFootedEnd(message, target)) {
         if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
@@ -1132,6 +1142,21 @@ rollPipeline.register({
         label: loc`GC: review damage hits`,
         placement: "card",
         run: () => reviewDamageHitDialog(actor, message)
+      });
+    if (
+      user?.isGM &&
+      check.gcPostHitDefense &&
+      check.npcDefenseFinalized &&
+      !check.resolved &&
+      !check.superseded &&
+      !check.coverAwaiting &&
+      !check.coverInterception
+    )
+      controls.push({
+        label: loc`GC: reopen NPC Defense decision`,
+        hint: loc`Undoes hit settlement and returns this decision to pending while keeping paid Defense dice.`,
+        placement: "card",
+        run: () => reopenNpcHitDefenseDecision(message)
       });
     if (!check.resolved && !check.gcPostHitDefense && check.npcDefenseReroll)
       controls.push({

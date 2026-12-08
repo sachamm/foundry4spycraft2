@@ -67,8 +67,11 @@ export async function deliverFlatFootedEnd(message) {
         return false;
       }
       if (flatFooted(actor))
-        await withUndo([actor], loc`Hit ends ${characterName(actor)}'s flat-footedness`, () =>
-          setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+        await withUndo(
+          [actor],
+          loc`Hit ends ${characterName(actor)}'s flat-footedness`,
+          () => setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] }),
+          { flatFootedEndAttackUuid: message.uuid }
         );
       await message.update({ "flags.spycraft2.flatFootedEnd": { ...pending, state: "complete" } });
       return true;
