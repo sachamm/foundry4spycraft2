@@ -413,6 +413,31 @@ const chatDocument = uuid => {
     return null;
   }
 };
+/**
+ * A pending Defense review still stands as a die left it when everything but its Defense corrections matches, and the
+ * corrections only add to the ones it had: a correction made after the die keeps that die's Undo.
+ */
+const withoutCorrections = review => {
+  const rest = { ...(review ?? {}) };
+  delete rest.corrections;
+  return rest;
+};
+const standsAsDieLeft = (pending, after) => {
+  const had = after?.corrections ?? [],
+    now = pending?.corrections ?? [];
+  return (
+    !!pending &&
+    same(withoutCorrections(pending), withoutCorrections(after)) &&
+    now.length >= had.length &&
+    same(now.slice(0, had.length), had)
+  );
+};
+/** The review before the die, with every Defense correction made since kept. */
+const beforeKeepingCorrections = (before, pending) =>
+  pending?.corrections?.length
+    ? { ...structuredClone(before), corrections: structuredClone(pending.corrections) }
+    : before;
+
 export function npcHitDefenseUndoReason(record) {
   const change = record?.npcHitDefenseUndo;
   if (!change) return "";
@@ -424,7 +449,7 @@ export function npcHitDefenseUndoReason(record) {
     check.resolved ||
     pending?.state !== "pending" ||
     pending.id !== change.reviewId ||
-    !same(pending, change.after)
+    !standsAsDieLeft(pending, change.after)
     ? loc`Only the latest Defense die on this still-pending attack can be undone. Undo later dice first; completed outcomes need GC review.`
     : "";
 }
@@ -578,7 +603,7 @@ async function undoRecord(message, record) {
       check.resolved ||
       pending?.state !== "pending" ||
       pending.id !== change.reviewId ||
-      !same(pending, change.after)
+      !standsAsDieLeft(pending, change.after)
     )
       throw Error(
         loc`Only the latest Defense die on this still-pending attack can be undone. Undo later dice first; completed outcomes need GC review.`
@@ -637,7 +662,13 @@ async function undoRecord(message, record) {
     await dcSource.update({ "flags.spycraft2.declaredDC.state": "cancelled" });
     await dcActor.update({ [`flags.spycraft2.declaredDCs.${id}.state`]: "cancelled" });
   }
-  if (hitAttack) await hitAttack.update({ "flags.spycraft2.npcDefensePending": record.npcHitDefenseUndo.before });
+  if (hitAttack)
+    await hitAttack.update({
+      "flags.spycraft2.npcDefensePending": beforeKeepingCorrections(
+        record.npcHitDefenseUndo.before,
+        hitAttack.flags?.spycraft2?.npcDefensePending
+      )
+    });
   for (const [entry, actor] of targets) {
     const update = restoreUpdate(entry);
     Object.assign(update, poolsGivenBack(entry, actor));

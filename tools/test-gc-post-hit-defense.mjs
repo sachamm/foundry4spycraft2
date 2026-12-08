@@ -657,3 +657,20 @@ test("the GC corrects a pending NPC Defense after paying a die, and the final re
     [[10, 8, "gc"]]
   );
 });
+
+test("a Defense correction made after a paid die keeps that die's Undo, and Undo keeps the correction", async () => {
+  const ctx = appContext();
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await boostNpcHitDefense(ctx.attack);
+  assert.equal(appSettings.gcActionDice.value, 9);
+  await fixNpcHitDefense(ctx.attack, { defense: 8, reason: "Wrong Defense on the sheet" });
+  await applyUndo(ctx.undo());
+  const pending = ctx.attack.flags.spycraft2.npcDefensePending;
+  assert.equal(pending.boosts.length, 0, "the die is taken back");
+  assert.equal(appSettings.gcActionDice.value, 10, "and its payment returned");
+  assert.deepEqual(
+    pending.corrections.map(row => [row.from, row.defense]),
+    [[10, 8]],
+    "the correction stays"
+  );
+});
