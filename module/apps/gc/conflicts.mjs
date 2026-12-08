@@ -777,7 +777,11 @@ const foundAt = conflict => ({
 /** One commit pass, against the stored record. */
 async function commitOnce(id, { expect, record }) {
   const conflict = getConflicts()[id];
-  if (!stillAt(conflict, expect)) return { conflict: conflict ?? null, ran: false };
+  const current =
+    typeof expect?.snapshot === "string"
+      ? !!conflict && JSON.stringify(conflict) === expect.snapshot
+      : stillAt(conflict, expect);
+  if (!current) return { conflict: conflict ?? null, ran: false };
   await saveConflict(id, record);
   return { conflict: record, ran: true };
 }
@@ -955,6 +959,14 @@ async function announceEnd(id, conflict) {
 const SIDES_WITH_INSTINCTS = conflict =>
   ["predator", "prey"].some(side => (conflict[side].feats ?? []).includes("Driving Instincts"));
 
+/**
+ * Save a change made from the Manage dialog only if the stored conflict is still exactly as the dialog showed it,
+ * through the lead GC's queue, so a choice made while another GC ended or changed the chase never overwrites that.
+ */
+const manageSave = async (id, shown, next) =>
+  (await commitTransition(id, { snapshot: JSON.stringify(shown) }, next)).ran;
+const staleManage = () => decline(loc`This conflict changed while the dialog was open. Open Manage again.`);
+
 /** Concede, correct the Lead, or delete the record. */
 export async function manageConflict(id) {
   requireGC();
@@ -1061,7 +1073,7 @@ export async function manageConflict(id) {
     if (input.action.startsWith("photoFinish-")) {
       const side = input.action.slice("photoFinish-".length),
         next = photoFinish(conflict, side);
-      await saveConflict(id, next);
+      if (!(await manageSave(id, conflict, next))) return staleManage();
       return say(
         `<b>${esc(conflict.name)}</b>${loc`: ${esc(sideName(conflict, side))} uses Photo Finish — every participant’s Acceleration and Turning drop by 2 (total −${2 * next.photoFinish}).`}`
       );
@@ -1069,13 +1081,13 @@ export async function manageConflict(id) {
     if (input.action.startsWith("pace-")) {
       const side = input.action.slice("pace-".length),
         { next, note } = declarePace(conflict, side);
-      await saveConflict(id, next);
+      if (!(await manageSave(id, conflict, next))) return staleManage();
       return say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} — ${esc(note)}`);
     }
     if (input.action.startsWith("instinct-")) {
       const side = input.action.slice("instinct-".length),
         next = guessStrategy(conflict, side, input.instinctGuess, Number(input.instinctFeats));
-      await saveConflict(id, next);
+      if (!(await manageSave(id, conflict, next))) return staleManage();
       return say(
         `<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} ${"— " + loc`Driving Instincts guess logged; it is checked when the Strategies are revealed.`}`
       );
@@ -1083,7 +1095,7 @@ export async function manageConflict(id) {
     if (input.action.startsWith("feat-")) {
       const [, side, ...rest] = input.action.split("-"),
         { next, note } = useConflictFeat(conflict, side, rest.join("-"));
-      await saveConflict(id, next);
+      if (!(await manageSave(id, conflict, next))) return staleManage();
       return say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} — ${esc(note)}`);
     }
     if (input.action === "smash") {
@@ -1093,7 +1105,7 @@ export async function manageConflict(id) {
       if (source && !(source.kind === "vehicle" && smashEligible(source.system)))
         return refuse(loc`Only a pilot in a powered aircraft can hold Smash points.`);
       next.chase.smash = side ? smashState({ side, points: Number(input.smashPoints) }) : null;
-      await saveConflict(id, next);
+      if (!(await manageSave(id, conflict, next))) return staleManage();
       return say(`<b>${esc(conflict.name)}</b>: ${chaseLine(next, chaseState(next))}.`);
     }
     if (input.action === "room") {
@@ -1101,7 +1113,7 @@ export async function manageConflict(id) {
       const next = structuredClone(conflict);
       if (next.chase) next.chase.room = input.room;
       else next.room = input.room;
-      await saveConflict(id, next);
+      if (!(await manageSave(id, conflict, next))) return staleManage();
       const room = MANEUVERING_ROOM[input.room];
       return say(
         `<b>${esc(conflict.name)}</b>: ${next.chase ? chaseLine(next, chaseState(next)) : loc`Maneuvering Room ${room.label} (Crisis DC ${room.crisisDC})`}.`
@@ -1111,7 +1123,7 @@ export async function manageConflict(id) {
       input.action === "lead"
         ? adjustLead(conflict, Number(input.lead))
         : concede(conflict, input.action === "concedePredator" ? "predator" : "prey");
-    await saveConflict(id, next);
+    if (!(await manageSave(id, conflict, next))) return staleManage();
     if (next.winner) await announceEnd(id, next);
     else await say(`<b>${esc(conflict.name)}</b>${loc`: Lead set to ${next.lead}.`}`);
     return next;

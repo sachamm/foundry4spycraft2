@@ -1726,6 +1726,33 @@ test("a crash that fails part-way through the chain finishes from Next step with
   }
 });
 
+test("a Manage change submitted after another GC ended the chase is refused, not saved over it", async () => {
+  answer(
+    { type: "chase", name: "Held room", predator: "Agents", prey: "Courier", room: "tight" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  let opened = false,
+    release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { action: "room", room: "open", lead: 5 };
+  });
+  const held = conflicts.manageConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(id);
+  const ended = state.getConflicts()[id];
+  assert.equal(ended.winner, "predator");
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], ended, "the held room change does not bring the chase back");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
 test("a chase rated by hand can still change its Maneuvering Room from Manage", async () => {
   answer(
     { type: "chase", name: "Hand rated", predator: "Agents", prey: "Courier", room: "tight" },
