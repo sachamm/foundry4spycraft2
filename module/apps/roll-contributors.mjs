@@ -197,7 +197,7 @@ import "../rolls/disposition-target.mjs";
 import "../rolls/shared-checks.mjs";
 import "../rolls/skill-checks.mjs";
 import "../rolls/record-fields.mjs";
-import "../rolls/chat-controls.mjs";
+import "./chat-controls.mjs";
 import "../rolls/dialogs/damage.mjs";
 import "../rolls/dialogs/rangedAttack.mjs";
 import "../rolls/dialogs/attack.mjs";

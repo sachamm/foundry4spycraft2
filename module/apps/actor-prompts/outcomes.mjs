@@ -8,7 +8,7 @@ import { loc, countNoun } from "../../i18n.mjs";
 import { paidBoostSurcharge } from "../../rules/boost-payments.mjs";
 import { unrestrictedBonusPools, checkBonusBoostPlan, availableThreatBonusPools } from "../../rules/bonus-pools.mjs";
 import { splitSurchargeFundingControl } from "../action-die-benefits.mjs";
-import { openingRound } from "../../rolls/chat-controls.mjs";
+import { openingRound } from "../chat-controls.mjs";
 import { errorDecisionPending } from "../../rules/outcomes.mjs";
 import { actionDieBoostPlan } from "../../rules/action-dice.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";

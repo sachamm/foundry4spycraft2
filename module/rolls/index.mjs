@@ -143,7 +143,6 @@ import "./disposition-target.mjs";
 import "./shared-checks.mjs";
 import "./skill-checks.mjs";
 import "./record-fields.mjs";
-import "./chat-controls.mjs";
 import "./dialogs/damage.mjs";
 import "./dialogs/rangedAttack.mjs";
 import "./dialogs/attack.mjs";

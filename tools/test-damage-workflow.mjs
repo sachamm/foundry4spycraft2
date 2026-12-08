@@ -3857,7 +3857,7 @@ test("a miss with another weapon says nothing about a damage card rolled with th
 
 test("a target dying clears attack, damage and End-turn steps while retaining paid critical history", async () => {
   const { closedDamageTarget, waitingHitDamage } = await import("../module/apps/damage-application.mjs");
-  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const { primaryCardStep } = await import("../module/apps/chat-controls.mjs");
   const { pendingAttackOf, pendingDamageTarget, nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
   const source = character("DeadTargetSource", { actionDice: { value: 2 } }, { id: "dead-source" });
   const target = character("DeadTargetVictim", { vitality: { value: 5 }, wounds: { value: 4 } });

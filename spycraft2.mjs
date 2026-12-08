@@ -37,7 +37,7 @@ import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
 import { installAnnouncements } from "./module/announcements.mjs";
-import { renderCheckControls, primaryCardStep } from "./module/rolls/chat-controls.mjs";
+import { renderCheckControls, primaryCardStep } from "./module/apps/chat-controls.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
 import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
 import {
@@ -386,7 +386,7 @@ Hooks.once("init", () => {
   registerSystemHelpers(Handlebars);
 });
 
-// Buttons under posted checks come from roll pipeline contributors (module/rolls/chat-controls.mjs).
+// Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).
 Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
