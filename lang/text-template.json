@@ -670,6 +670,7 @@
    "AlreadySentToTheGC_0rtppn7": "Already sent to the GC.",
    "AlreadyUndoneOrUnavailable_05h6te1": "Already undone or unavailable.",
    "AlreadyUndone_0uyjehg": "Already undone.",
+   "AlreadyUsedInItIsOnce_1yzae3c": "{0} already used {1} in {2}; it is once per chase.",
    "AlsoRollsAVehicleDamageResult_0qvh4aq": " (also rolls a Vehicle Damage result)",
    "AltGOpensTheGCConsole_1mzfhnr": "Alt+G opens the GC Console as a window beside the chat log, instead of in the chat's place in the sidebar.",
    "AlternateIdentityForm_1voy15g": "Alternate Identity/Form",

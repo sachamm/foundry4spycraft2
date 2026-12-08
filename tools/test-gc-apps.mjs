@@ -4156,6 +4156,56 @@ test("Photo Finish in a chained chase reduces Acceleration and Turning across ev
   await conflicts.manageConflict(rear);
 });
 
+test("a pair chained in after Photo Finish starts with the chase's reduction", async () => {
+  answer({ type: "chase", name: "B chases A", predator: "B", prey: "A" }, { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 });
+  const front = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    predator: { ...state.getConflicts()[front].predator, feats: ["Photo Finish"] }
+  });
+  answer({ action: "photoFinish-predator", lead: 5 });
+  await conflicts.manageConflict(front);
+  answer(
+    { type: "chase", name: "C chases B", predator: "C", prey: "B", chainBehind: front },
+    { lead: 5, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  assert.equal(state.getConflicts()[rear].photoFinish, 1);
+  answer({ action: "remove", lead: 5 }, { action: "remove", lead: 5 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});
+
+test("a once-per-chase Driving feat is used once per participant across chained pairs", async () => {
+  answer(
+    { type: "chase", name: "B chases A", predator: "B", prey: "A" },
+    { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 },
+    { type: "chase", name: "C chases B", predator: "C", prey: "B" },
+    { lead: 5, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const front = await conflicts.startConflictDialog(),
+    rear = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    chain: { group: "feat-chain", order: 0 },
+    predator: { ...state.getConflicts()[front].predator, feats: ["Defensive Driving"] }
+  });
+  await state.saveConflict(rear, {
+    ...state.getConflicts()[rear],
+    chain: { group: "feat-chain", order: 1 },
+    prey: { ...state.getConflicts()[rear].prey, feats: ["Defensive Driving"] }
+  });
+  answer({ action: "feat-predator-Defensive Driving", lead: 5 });
+  await conflicts.manageConflict(front);
+  assert.deepEqual(state.getConflicts()[front].featUses.predator, ["Defensive Driving"]);
+  answer({ action: "feat-prey-Defensive Driving", lead: 5 });
+  await conflicts.manageConflict(rear);
+  assert.equal(state.getConflicts()[rear].featUses, undefined, "B cannot use it again as the rear pair's prey");
+  answer({ action: "remove", lead: 5 }, { action: "remove", lead: 5 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});
+
 test("a Manage crash can be undone by the GC, reopening the pair and any chained pairs it ended", async () => {
   answer(
     { type: "chase", name: "Front pair", predator: "B", prey: "A" },

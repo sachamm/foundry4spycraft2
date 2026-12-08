@@ -843,6 +843,29 @@ async function photoFinishOnce(id, { side, snapshot }) {
 }
 
 /**
+ * A once-per-chase feat (Defensive or Offensive Driving) belongs to the participant, not the pair: in a chain, a use
+ * recorded in any pair of the group for the same participant (in either role) refuses another. Checked and saved in
+ * the chain group's lead queue, so two GCs using it in two pairs at once record it once.
+ */
+async function featUseOnce(id, { side, feat, snapshot }) {
+  await drainChainCrash(getConflicts()[id]);
+  const conflict = getConflicts()[id];
+  if (!conflict || JSON.stringify(conflict) !== snapshot) return { conflict: conflict ?? null, ran: false };
+  const group = conflict.chain?.group,
+    key = participantKey(conflict, side);
+  if (group && key !== "name:")
+    for (const [otherId, entry] of Object.entries(getConflicts())) {
+      if (otherId === id || entry.chain?.group !== group) continue;
+      const role = ["predator", "prey"].find(r => participantKey(entry, r) === key);
+      if (role && entry.featUses?.[role]?.includes(feat))
+        return { conflict, ran: false, usedIn: entry.name ?? otherId };
+    }
+  const { next, note } = useConflictFeat(conflict, side, feat);
+  await saveConflict(id, next);
+  return { conflict: next, ran: true, note };
+}
+
+/**
  * A crashed pair as the crash left it, without the crash's own bookkeeping (which grows as the crash reaches the rest
  * of the chain), so an Undo can tell whether anything else changed the pair since.
  */
@@ -882,7 +905,15 @@ async function undoCrashOnce(id, { snapshot }) {
 
 const leadWork = (
   id,
-  { start = null, commit = null, fuel = false, chain = false, photoFinish: pf = null, undoCrash = null } = {}
+  {
+    start = null,
+    commit = null,
+    fuel = false,
+    chain = false,
+    photoFinish: pf = null,
+    undoCrash = null,
+    featUse = null
+  } = {}
 ) =>
   chain
     ? chainCrashOnce(id)
@@ -892,9 +923,11 @@ const leadWork = (
         ? photoFinishOnce(id, pf)
         : undoCrash
           ? undoCrashOnce(id, undoCrash)
-          : commit
-            ? commitOnce(id, commit)
-            : crashOnce(id, start);
+          : featUse
+            ? featUseOnce(id, featUse)
+            : commit
+              ? commitOnce(id, commit)
+              : crashOnce(id, start);
 
 /**
  * Charge one chase round's fuel (Table 6.1) owed by a saved round: `pendingFuel` lists the sides still to charge. Each
@@ -979,7 +1012,16 @@ async function onLead(id, payload) {
 
 /** The lead GC's side of runPendingCrash and commitTransition. Always answers with { value } or { error }. */
 export async function answerCrashQuery(
-  { id, start = null, commit = null, fuel = false, chain = false, photoFinish: pf = null, undoCrash = null } = {},
+  {
+    id,
+    start = null,
+    commit = null,
+    fuel = false,
+    chain = false,
+    photoFinish: pf = null,
+    undoCrash = null,
+    featUse = null
+  } = {},
   { user } = {}
 ) {
   try {
@@ -993,7 +1035,8 @@ export async function answerCrashQuery(
           fuel: fuel === true,
           chain: chain === true,
           photoFinish: pf,
-          undoCrash
+          undoCrash,
+          featUse
         })
       )
     };
@@ -1222,9 +1265,14 @@ export async function manageConflict(id) {
     }
     if (input.action.startsWith("feat-")) {
       const [, side, ...rest] = input.action.split("-"),
-        { next, note } = useConflictFeat(conflict, side, rest.join("-"));
-      if (!(await manageSave(id, conflict, next))) return staleManage();
-      return say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} — ${esc(note)}`);
+        feat = rest.join("-");
+      // Refuse here first for a clear message; the lead queue checks the whole chain again before saving.
+      useConflictFeat(conflict, side, feat);
+      const done = await onLead(id, { featUse: { side, feat, snapshot: JSON.stringify(conflict) } });
+      if (done.usedIn)
+        return decline(loc`${sideName(conflict, side)} already used ${feat} in ${done.usedIn}; it is once per chase.`);
+      if (!done.ran) return staleManage();
+      return say(`<b>${esc(conflict.name)}</b>: ${esc(sideName(conflict, side))} — ${esc(done.note)}`);
     }
     if (input.action === "smash") {
       const next = structuredClone(conflict),

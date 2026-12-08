@@ -606,10 +606,18 @@ export function chainBehind(conflicts, frontId, conflict) {
     throw new Error(
       loc`The chain is part-way through round ${rear.round}. Add the new pair once that round's Advantages are done.`
     );
-  const round = rear.step === "outside" ? rear.round + 1 : rear.round;
+  const round = rear.step === "outside" ? rear.round + 1 : rear.round,
+    // Photo Finish already used slows the whole chase, so a pair that joins later starts with the same reduction.
+    slowed = Math.max(0, ...running.map(entry => entry.photoFinish ?? 0));
   return {
     front: front.chain ? null : { ...structuredClone(front), chain: { group, order: 0 } },
-    conflict: { ...structuredClone(conflict), round, step: "strategies", chain: { group, order: last + 1 } }
+    conflict: {
+      ...structuredClone(conflict),
+      round,
+      step: "strategies",
+      chain: { group, order: last + 1 },
+      ...(slowed ? { photoFinish: slowed } : {})
+    }
   };
 }
 
