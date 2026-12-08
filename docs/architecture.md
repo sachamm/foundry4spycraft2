@@ -98,3 +98,10 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
   counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
   constructing `_sheet`.
+- **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
+  The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
+  `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can
+  plug in conditional fields at numeric anchors without editing a shared template. Moving those dialogs to static
+  `.hbs` templates would either centralize dozens of unrelated rule modules into one template or still inject
+  JS-built HTML fragments. Improving the readability of individual field builders stays with `dialog-kit.mjs` under
+  B-202 (`#239`).
