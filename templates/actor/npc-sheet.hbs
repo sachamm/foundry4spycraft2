@@ -166,10 +166,7 @@
         data-condition="incompetent">{{localize "SPYCRAFT.Template.ActorNpcBuilder.ReviewIncompetentState"}}</button>{{/unless}}{{/if}}
     </div>
     </details>
-    {{#if actor.shakenApplicationReview.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorNpcSheet.InterruptedShakenApplicationNeedsGCReview"}} {{#if isGM}}<button
-      type="button" class="sc2-action" data-action="reviewShakenApplication">{{localize "SPYCRAFT.Template.ActorNpcSheet.ReviewActualSourceEffects"}}</button>{{/if}}</p>{{/if}}
-    {{#each actor.shakenSourceEntries}}<p>{{name}} · {{localize "SPYCRAFT.Template.ActorNpcSheet.Grade"}} {{grade}}{{#unless active}} · {{localize "SPYCRAFT.Template.ActorNpcSheet.EndedOrDisabled"}}{{/unless}}{{#if editable}} <button
-      type="button" class="sc2-action" data-action="editShakenSource" data-source-uuid="{{uuid}}">{{localize "SPYCRAFT.Template.ActorNpcSheet.EditOrEndThisSource"}}</button>{{/if}}</p>{{/each}}
+    {{> "systems/spycraft2/templates/actor/parts/shaken-sources.hbs"}}
     {{#each shakenInitiativeReviews}}<p
       class="bad">{{localize "SPYCRAFT.Review.ShakenInitiative" name=name count=count reason=reason}} {{#if @root.isGM}}<button type="button"
       class="sc2-action"

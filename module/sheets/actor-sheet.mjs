@@ -1529,7 +1529,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         `${TPL}/parts/hazards.hbs`,
         `${TPL}/parts/weapon-row.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,
-        `${TPL}/parts/use-counter.hbs`
+        `${TPL}/parts/use-counter.hbs`,
+        `${TPL}/parts/review-notices.hbs`,
+        `${TPL}/parts/shaken-sources.hbs`
       ],
       scrollable: [""]
     },
@@ -3681,6 +3683,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       template: `${TPL}/npc-sheet.hbs`,
       templates: [
         `${TPL}/parts/hazards.hbs`,
+        `${TPL}/parts/shaken-sources.hbs`,
         `${TPL}/parts/weapon-row.hbs`,
         `${TPL}/parts/gear-heading.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,

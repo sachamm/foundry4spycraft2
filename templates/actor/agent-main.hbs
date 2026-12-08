@@ -42,10 +42,7 @@
     {{> "systems/spycraft2/templates/actor/play/combat-review.hbs"}}
     {{else}}
       {{#if combatReviewNeeded}}<aside class="combat-review-notice" role="status">
-      {{#if usagePeriodReview.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentMain.Interrupted"}} {{usagePeriodReview.period}} {{localize "SPYCRAFT.Template.ActorAgentMain.StartNeedsGCReview"}} {{#if isGM}}<button type="button" class="sc2-action" data-action="reviewUsagePeriod">{{localize "SPYCRAFT.Template.ActorAgentMain.ReviewStartingDiceAndCounters"}}</button>{{else}}{{localize "SPYCRAFT.Template.ActorAgentMain.AskTheGCToReviewThe"}}{{/if}}</p>{{/if}}
-      {{#if actor.flags.spycraft2.missionXPReview.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentMain.InterruptedMissionXPNeedsGCReview"}} {{#if isGM}}<button type="button" class="sc2-action" data-action="reviewMissionXP">{{localize "SPYCRAFT.Template.ActorAgentMain.ReviewMissionXPAndReward"}}</button>{{else}}{{localize "SPYCRAFT.Template.ActorAgentMain.AskTheGCToReviewMission"}}{{/if}}</p>{{/if}}
-      {{#if actor.flags.spycraft2.actionDieAwardReview.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentMain.InterruptedAwardNeedsGCReview"}} {{#if isGM}}<button type="button" class="sc2-action" data-action="reviewActionDieAward">{{localize "SPYCRAFT.Template.ActorAgentMain.ReviewAwardAndBalances"}}</button>{{else}}{{localize "SPYCRAFT.Template.ActorAgentMain.AskTheGCToReviewThe2"}}{{/if}}</p>{{/if}}
-      {{#if system.actionDiceSettlementReview.needsReview}}<p class="bad">{{localize "SPYCRAFT.Template.ActorAgentMain.InterruptedActionDieUseNeedsGC"}} {{#if isGM}}<button type="button" class="sc2-action" data-action="reviewActionDiceSettlement">{{localize "SPYCRAFT.Template.ActorAgentMain.ReviewHealthAndActionDice"}}</button>{{else}}{{localize "SPYCRAFT.Template.ActorAgentMain.AskTheGCToReviewHealth"}}{{/if}}</p>{{/if}}
+      {{> "systems/spycraft2/templates/actor/parts/review-notices.hbs"}}
       </aside>{{/if}}
     {{/if}}
     </div>
