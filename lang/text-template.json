@@ -1650,6 +1650,7 @@
    "ChangePicture_1yy8lg1": "Change picture: {0}",
    "ChangeTheManeuveringRoom_1lj1wra": "Change the Maneuvering Room",
    "Change_0vsu94t": "change",
+   "ChangedAfterTheCrashSoThe_10bgknr": "{0} changed after the crash, so the crash cannot be undone without losing that change. Correct the pairs by hand.",
    "ChangedAgainAfterThisStepUndo_072q5ei": "{0} changed again after this step. Undo gives back the vitality and wounds the step took, and sets anything else it changed to its value from before the step.",
    "ChangedAgainInTheFightSince_1xfwu9u": "{0} changed again in the fight since, so those later changes were kept.",
    "ChangesTheCountAtOnce_109s800": "Changes the Count at once{0}.",

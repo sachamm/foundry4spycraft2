@@ -689,7 +689,8 @@ async function crashOnce(id, start = null) {
     next.crashUndo = {
       id: pending.crashId ?? foundry.utils.randomID(),
       side: pending.side,
-      before: { [id]: pending.before }
+      before: { [id]: pending.before },
+      after: { [id]: crashedState(next) }
     };
   // The crash still has to reach the rest of the chain: kept on the record until it has, so Next step can finish it.
   if (next.chain?.group) next.chainCrash = { side: pending.side };
@@ -743,10 +744,18 @@ async function crashThroughChain(id, conflict, side) {
       primary = getConflicts()[id],
       crashId = primary?.crashUndo?.id ?? null,
       ended = crashOut(entry, match);
-    if (crashId) ended.crashUndo = { id: crashId, primaryId: id, side: match, before: { [otherId]: otherBefore } };
+    if (crashId)
+      ended.crashUndo = {
+        id: crashId,
+        primaryId: id,
+        side: match,
+        before: { [otherId]: otherBefore },
+        after: { [otherId]: crashedState(ended) }
+      };
     if (primary?.crashUndo?.before) {
       const updatedPrimary = structuredClone(primary);
       updatedPrimary.crashUndo.before[otherId] = otherBefore;
+      updatedPrimary.crashUndo.after = { ...updatedPrimary.crashUndo.after, [otherId]: crashedState(ended) };
       await saveConflicts({ [otherId]: ended, [id]: updatedPrimary });
     } else {
       await saveConflict(otherId, ended);
@@ -833,7 +842,21 @@ async function photoFinishOnce(id, { side, snapshot }) {
   return { conflict: next, ran: true };
 }
 
-/** Reopen a crashed chase (and any chained pairs ended by the same crash) from its saved before-images. */
+/**
+ * A crashed pair as the crash left it, without the crash's own bookkeeping (which grows as the crash reaches the rest
+ * of the chain), so an Undo can tell whether anything else changed the pair since.
+ */
+const crashedState = conflict => {
+  const copy = structuredClone(conflict);
+  delete copy.crashUndo;
+  delete copy.chainCrash;
+  return JSON.stringify(copy);
+};
+
+/**
+ * Reopen a crashed chase (and any chained pairs ended by the same crash) from its saved before-images. Every pair must
+ * still be as the crash left it: a later correction to any of them refuses the Undo rather than being lost.
+ */
 async function undoCrashOnce(id, { snapshot }) {
   const conflict = getConflicts()[id];
   if (!conflict?.crashUndo || JSON.stringify(conflict) !== snapshot) return { conflict: conflict ?? null, ran: false };
@@ -841,15 +864,16 @@ async function undoCrashOnce(id, { snapshot }) {
     primaryId = conflict.crashUndo.primaryId ?? id,
     all = getConflicts(),
     primary = all[primaryId],
-    beforeMap =
-      primary?.crashUndo?.id === crashId && primary.crashUndo.before
-        ? primary.crashUndo.before
-        : conflict.crashUndo.before;
+    fromPrimary = primary?.crashUndo?.id === crashId && primary.crashUndo.before,
+    beforeMap = fromPrimary ? primary.crashUndo.before : conflict.crashUndo.before,
+    afterMap = (fromPrimary ? primary.crashUndo.after : conflict.crashUndo.after) ?? {};
   if (!beforeMap || !Object.keys(beforeMap).length) return { conflict, ran: false };
   const updates = {};
   for (const [pairId, beforeRecord] of Object.entries(beforeMap)) {
     const stored = all[pairId];
     if (stored && stored.crashUndo?.id !== crashId) return { conflict, ran: false };
+    if (stored && afterMap[pairId] !== undefined && crashedState(stored) !== afterMap[pairId])
+      return { conflict, ran: false, changedPair: stored.name ?? pairId };
     updates[pairId] = structuredClone(beforeRecord);
   }
   await saveConflicts(updates);
@@ -1160,6 +1184,10 @@ export async function manageConflict(id) {
     if (input.action === "remove") return saveConflict(id, null);
     if (input.action === "undoCrash") {
       const done = await onLead(id, { undoCrash: { snapshot: JSON.stringify(conflict) } });
+      if (done.changedPair)
+        return decline(
+          loc`${done.changedPair} changed after the crash, so the crash cannot be undone without losing that change. Correct the pairs by hand.`
+        );
       if (!done.ran) return staleManage();
       await say(
         `<b>${esc(conflict.name)}</b>: ${esc(loc`Crash undone; the chase is open again. Undo any crash damage on the chat card if it was applied.`)}`

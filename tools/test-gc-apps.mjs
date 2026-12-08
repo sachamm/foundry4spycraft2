@@ -4197,6 +4197,16 @@ test("a Manage crash can be undone by the GC, reopening the pair and any chained
   await conflicts.manageConflict(front);
   assert.deepEqual(state.getConflicts()[front], frontBefore);
   assert.deepEqual(state.getConflicts()[rear], rearBefore);
+  // A correction made to another pair after the crash refuses the Undo instead of being lost.
+  dice(4);
+  answer({ action: "crash-predator", lead: 4 });
+  await conflicts.manageConflict(front);
+  const crashedRear = state.getConflicts()[rear];
+  await state.saveConflict(rear, { ...crashedRear, room: "tight" });
+  answer({ action: "undoCrash", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.equal(state.getConflicts()[front].winner, "prey", "the Undo is refused");
+  assert.equal(state.getConflicts()[rear].room, "tight", "the later correction is kept");
   answer({ action: "remove", lead: 4 }, { action: "remove", lead: 6 });
   await conflicts.manageConflict(front);
   await conflicts.manageConflict(rear);
