@@ -1697,6 +1697,15 @@ test("a crash that fails part-way through the chain finishes from Next step with
   }
   assert.ok(failed);
   assert.deepEqual(state.getConflicts()[front].chainCrash, { side: "predator" }, "the unfinished reach is kept");
+  // Before Next step, a crash of the same participant chosen from Manage on a pair the crash has not yet reached
+  // lands the owed crash there instead, and rolls nothing new.
+  await state.saveConflict(rear, { ...state.getConflicts()[rear], winner: null, crashed: null, step: "strategies" });
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(rear).catch(() => null);
+  assert.equal(crashRolls(), before + 1, "no second crash roll from Manage");
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
+  await state.saveConflict(front, { ...state.getConflicts()[front], chainCrash: { side: "predator" } });
   assert.equal(conflicts.conflictRows().find(entry => entry.id === front).canAdvance, true);
   // The other pair was saved as ended before its announcement failed; Next step on any pair finishes the rest.
   await conflicts.advanceConflict(rear);

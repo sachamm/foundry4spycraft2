@@ -636,6 +636,17 @@ function queuedCrash(id, work) {
 async function crashOnce(id, start = null) {
   let conflict = getConflicts()[id];
   if (start) {
+    // A crash still owed to the rest of this chain lands first (same queue), so a pair it ends cannot crash again.
+    const group = conflict?.chain?.group,
+      owing =
+        group &&
+        Object.keys(getConflicts()).find(
+          key => getConflicts()[key].chainCrash && getConflicts()[key].chain?.group === group
+        );
+    if (owing) {
+      await chainCrashOnce(owing);
+      conflict = getConflicts()[id];
+    }
     if (!conflict || conflict.winner || conflict.pendingCrash || (start.expect && !stillAt(conflict, start.expect)))
       return { conflict: conflict ?? null, ran: false };
     if (!["predator", "prey"].includes(start.side)) throw new Error(loc`Choose Predator or Prey.`);
