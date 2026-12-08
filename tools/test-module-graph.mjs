@@ -80,7 +80,7 @@ test("every system module is reachable from spycraft2.mjs", () => {
  */
 const UPWARD_EDGE_LIMITS = {
   "documents -> apps": 38,
-  "rolls -> apps": 8,
+  "rolls -> apps": 3,
   "services -> apps": 2,
   "apps -> sheets": 1,
   "data -> services": 1,

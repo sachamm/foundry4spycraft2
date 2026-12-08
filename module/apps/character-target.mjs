@@ -6,6 +6,7 @@ import { opponentsFirst } from "./target-order.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { formDialog, raw as rawHtml } from "./dialog-kit.mjs";
+import { rollPipeline } from "../rules/roll-pipeline.mjs";
 const canRead = a =>
   !!a &&
   (a.isOwner === true ||
@@ -199,3 +200,17 @@ export function observedAttackTargetContent(actor, input = {}) {
     selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
   return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
 }
+
+// The attack dialog's target fields: a named character when Cleave needs one, otherwise the observed target.
+rollPipeline.register({
+  id: "attackTargetContent",
+  dialogs: ["attack"],
+  dialog: ({ actor, item, options }) => [
+    {
+      at: 30,
+      html: cleaveTargetRequired(actor, item.system)
+        ? characterTargetContent(actor, options)
+        : observedAttackTargetContent(actor, options)
+    }
+  ]
+});

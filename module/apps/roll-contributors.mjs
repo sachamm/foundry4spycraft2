@@ -180,6 +180,8 @@ import "./tumble.mjs";
 import "./fall-distance.mjs";
 import "./balance.mjs";
 import "./hide-circumstances.mjs";
+import "./character-target.mjs";
+import "./save-cover.mjs";
 import "./standard-attack-context.mjs";
 import "./reach.mjs";
 import "./cooperative.mjs";

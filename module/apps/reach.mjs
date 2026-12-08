@@ -1,6 +1,7 @@
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { fieldMarkup, markup } from "./dialog-kit.mjs";
+import { reachIncreaseFeet } from "../rules/reach.mjs";
 export function reachContextContent(input = {}) {
   const adjacency = input.reachAdjacent === true ? "adjacent" : input.reachAdjacent === false ? "nonadjacent" : "";
   return markup`<fieldset><legend>${loc`Reach weapon geometry`}</legend>${[
@@ -53,4 +54,14 @@ rollPipeline.register({
   dialogs: ["attack"],
   order: 20,
   read: ({ entered }) => reachContextInput(entered)
+});
+
+// The Reach geometry fields, in the attack dialog for a Reach weapon and in the follow-up dialog that asks for them.
+rollPipeline.register({
+  id: "reachGeometryContent",
+  dialogs: ["attack", "reachGeometry"],
+  dialog: ({ dialog, item, options }) =>
+    dialog === "reachGeometry" || reachIncreaseFeet(item?.system?.qualities ?? "")
+      ? [{ at: 20, html: reachContextContent(options) }]
+      : null
 });

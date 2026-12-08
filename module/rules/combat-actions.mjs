@@ -664,3 +664,9 @@ rollPipeline.register({
     ];
   }
 });
+
+/** The target this attack is aimed at: the one named, else the single token targeted. */
+export const aimTargetOf = options => {
+  const targets = [...(globalThis.game?.user?.targets ?? [])];
+  return options?.targetActorUuid || (targets.length === 1 ? (targets[0].actor?.uuid ?? "") : "");
+};

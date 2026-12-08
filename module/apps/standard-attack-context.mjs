@@ -10,6 +10,7 @@ import {
 import { AMBIENT_LIGHT, FOG_SMOKE } from "../rules/senses.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { aimMarked, aimTargetOf } from "../rules/combat-actions.mjs";
 const booleanFields = {
   get targetOpponentConfirmed() {
     return loc`This attack targets an opponent (CQB Mastery threat benefit)`;
@@ -301,4 +302,28 @@ rollPipeline.register({
   dialogs: ["attack"],
   order: 50,
   read: ({ entered }) => meleeTrickInput(entered)
+});
+
+// The attack dialog's action fields: Aim and Bullseye for a CQB firearm, otherwise the melee action, All-Out Attack
+// and melee tricks.
+rollPipeline.register({
+  id: "attackActionContent",
+  dialogs: ["attack"],
+  dialog: ({ actor, item, options }) => [
+    {
+      at: 50,
+      html: cqbRangedWeapon(item.system)
+        ? meleeFireContextContent(options) +
+          // Aim taken from the Your turn strip starts ticked here too, unless this attack already says otherwise.
+          quickRangedAimContent({
+            ...options,
+            aimed:
+              options?.aimed ??
+              (aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)) ||
+                undefined)
+          }) +
+          bullseyeContent(actor, options)
+        : quickAttackActionContent(options) + allOutAttackContent(actor, options) + meleeTrickContent(actor, options)
+    }
+  ]
 });

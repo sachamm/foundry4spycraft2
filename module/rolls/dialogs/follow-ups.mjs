@@ -4,7 +4,6 @@
  * rule can add a line to one with a `dialog` contributor, or correct what was entered with a `read` contributor.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
-import { reachContextContent } from "../../apps/reach.mjs";
 import { enteredDistance } from "../../rules/cqb.mjs";
 import { loc } from "../../i18n.mjs";
 
@@ -14,7 +13,7 @@ export const FOLLOW_UP_DIALOGS = {
     title: () => loc`Reach weapon — target geometry`,
     parts: [
       [10, () => '<div class="spycraft2-roll-options">'],
-      [20, ({ options }) => reachContextContent(options)],
+      // The fields themselves (at 20) come from module/apps/reach.mjs.
       [90, () => "</div>"]
     ]
   },
