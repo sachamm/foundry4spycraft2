@@ -2,6 +2,7 @@
  * Dialogs the attack-rolls actor methods open when called without input. They live in the app layer and register
  * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
  */
+import { optionsMarkup, raw } from "../dialog-kit.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
@@ -246,10 +247,26 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`One in a Million: declare before rolling` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Once per session, Soldier 14 may declare a natural 20 before an attack, Fortitude save or STR/CON skill check. For skills, choose this ability in the skill dialog instead.`}</p><label>${loc`Check`} <select name="kind"><option value="attack">${loc`Weapon attack`}</option><option value="fort">${loc`Fortitude save`}</option></select></label><label>${loc`Weapon for attack`} <select name="weaponId">${actor.items
-        .filter(i => i.type === "weapon" && !isResourceLock(i))
-        .map(i => `<option value="${i.id}">${esc(i.name)}</option>`)
-        .join("")}</select></label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Once per session, Soldier 14 may declare a natural 20 before an attack, Fortitude save or STR/CON skill check. For skills, choose this ability in the skill dialog instead.`
+          },
+          raw(
+            `<label>${loc`Check`} <select name="kind"><option value="attack">${loc`Weapon attack`}</option><option value="fort">${loc`Fortitude save`}</option></select></label>`
+          ),
+          {
+            select: "weaponId",
+            label: loc`Weapon for attack`,
+            optionsHtml: raw(
+              actor.items
+                .filter(i => i.type === "weapon" && !isResourceLock(i))
+                .map(i => `<option value="${i.id}">${esc(i.name)}</option>`)
+                .join("")
+            )
+          }
+        ]
+      })
     }),
   "attack-rolls.rollRangedAttack": (actor, { item, esc, options, preview }) =>
     systemDialog.input({
@@ -273,7 +290,19 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Unnerving: additional stress` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><label>${loc`Target`} <input name="target" required /></label><label><input data-sc2-required type="checkbox" name="damageInflictedConfirmed" /> ${loc`This unarmed/melee attack actually inflicted at least one point of damage after defenses`}</label><p>${loc`Rolls 1d4 stress per selected grade, maximum 3d4. Apply the target’s stress defenses separately. Record each attack’s added stress once.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          { text: "target", label: loc`Target`, required: true },
+          {
+            check: "damageInflictedConfirmed",
+            label: loc`This unarmed/melee attack actually inflicted at least one point of damage after defenses`,
+            required: true
+          },
+          {
+            note: loc`Rolls 1d4 stress per selected grade, maximum 3d4. Apply the target’s stress defenses separately. Record each attack’s added stress once.`
+          }
+        ]
+      })
     }),
   "attack-rolls.rollDamage": (actor, { item, options }) =>
     askFollowUp(systemDialog, "mortarDamage", { actor: actor, item, options }),

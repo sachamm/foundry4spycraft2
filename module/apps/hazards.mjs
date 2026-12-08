@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
@@ -402,7 +403,17 @@ export async function exposeToContagion(actor, options = {}) {
       window: { title: loc`Expose to a contagion` },
       rejectClose: false,
       ok: { label: loc`Expose` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`Contagion`} <select name="index">${choices}</select></label><label>${loc`Doses`} <input type="number" name="doses" value="1" min="1" step="1" /></label><p class="hint">${loc`The onset time is rolled now. When it has passed, roll the Fortitude save from the sheet. Extra doses of a contagion already at work lower its saves by 1 each (p.335).`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          { select: "index", label: loc`Contagion`, optionsHtml: raw(choices) },
+          { number: "doses", label: loc`Doses`, min: 1, step: 1, value: 1 },
+          raw(`<p class="hint">`),
+          raw(
+            loc`The onset time is rolled now. When it has passed, roll the Fortitude save from the sheet. Extra doses of a contagion already at work lower its saves by 1 each (p.335).`
+          ),
+          raw(`</p>`)
+        ]
+      })
     });
     if (!input) return null;
     input = { contagion: CONTAGIONS[Number(input.index)], doses: Number(input.doses) || 1 };
@@ -600,7 +611,28 @@ export async function exposeToFire(actor, options = {}) {
       window: { title: loc`Fire` },
       rejectClose: false,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${fireSourceFields(actor)}<label>${loc`The fire's current damage`} <input type="number" name="damage" min="1" step="1" required /></label><label>${loc`Temperature (sets the armor-piercing value)`} <select name="band">${FIRE_AP.map(band => `<option value="${band.id}"${band.id === "t1500" ? " selected" : ""}>${Number.isFinite(band.upTo) ? loc`up to ${band.upTo}°F — AP ${band.ap}` : loc`hotter — AP ${band.ap}`}</option>`).join("")}</select></label><label>${loc`Damage reduction left after armor-piercing`} <input type="number" name="reduction" value="0" min="0" step="1" /></label><label><input type="checkbox" name="save" checked /> ${loc`Ten or more points in the square: roll a Reflex save or catch fire`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(fireSourceFields(actor)),
+          { number: "damage", label: loc`The fire's current damage`, min: 1, step: 1, required: true },
+          {
+            select: "band",
+            label: loc`Temperature (sets the armor-piercing value)`,
+            optionsHtml: raw(
+              FIRE_AP.map(
+                band =>
+                  `<option value="${band.id}"${band.id === "t1500" ? " selected" : ""}>${Number.isFinite(band.upTo) ? loc`up to ${band.upTo}°F — AP ${band.ap}` : loc`hotter — AP ${band.ap}`}</option>`
+              ).join("")
+            )
+          },
+          { number: "reduction", label: loc`Damage reduction left after armor-piercing`, min: 0, step: 1, value: 0 },
+          {
+            check: "save",
+            label: loc`Ten or more points in the square: roll a Reflex save or catch fire`,
+            checked: true
+          }
+        ]
+      })
     });
     if (!input) return null;
     input = {

@@ -1,4 +1,5 @@
 /** The Cleave Basics and Snap Shot controls on the Main tab (see module/rules/drop-follow-up.mjs). */
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 export { reviewTriggeredAttacks } from "./final-attack.mjs";
 import { DROP_FOLLOW_UPS, dropTriggerEligible, dropFollowUpPlan, triggerUsed } from "../rules/drop-follow-up.mjs";
@@ -47,13 +48,30 @@ export async function takeDropFollowUp(actor, key, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`${d.name}: attack another opponent` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${
-        d.ranged
-          ? loc`Once per round, when one of your ranged attacks leaves an opponent unconscious or dead, make one more ranged attack with the same weapon against another opponent (p.182).`
-          : actor.system.activeFeatNames?.includes("Cleave Mastery")
-            ? loc`Each time one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (Cleave Mastery, p.177).`
-            : loc`Once per round, when one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (p.177).`
-      }${!d.ranged && actor.system.activeFeatNames?.includes("Cleave Supremacy") ? `</p><p>${loc`Cleave Supremacy: you may move 5 ft. before this attack, as long as your total movement this way stays within your Speed (p.177).`}` : ""}</p><label>${loc`Your hit that dropped the opponent`} <select name="messageId"><option value="">${loc`Choose the hit`}</option>${choices}</select></label>${standardAttackContextContent(actor)}<label><input data-sc2-agreed name="droppedConfirmed" type="checkbox" /> ${loc`The GC confirms that hit left its opponent unconscious or dead`}</label><label><input name="anotherOpponentConfirmed" type="checkbox" /> ${loc`This attack targets a different opponent`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This attack follows that hit at once`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<p>${
+              d.ranged
+                ? loc`Once per round, when one of your ranged attacks leaves an opponent unconscious or dead, make one more ranged attack with the same weapon against another opponent (p.182).`
+                : actor.system.activeFeatNames?.includes("Cleave Mastery")
+                  ? loc`Each time one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (Cleave Mastery, p.177).`
+                  : loc`Once per round, when one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (p.177).`
+            }${!d.ranged && actor.system.activeFeatNames?.includes("Cleave Supremacy") ? `</p><p>${loc`Cleave Supremacy: you may move 5 ft. before this attack, as long as your total movement this way stays within your Speed (p.177).`}` : ""}</p>`
+          ),
+          raw(
+            `<label>${loc`Your hit that dropped the opponent`} <select name="messageId"><option value="">${loc`Choose the hit`}</option>${choices}</select></label>`
+          ),
+          raw(standardAttackContextContent(actor)),
+          {
+            check: "droppedConfirmed",
+            label: loc`The GC confirms that hit left its opponent unconscious or dead`,
+            agreed: true
+          },
+          { check: "anotherOpponentConfirmed", label: loc`This attack targets a different opponent` },
+          { check: "immediateConfirmed", label: loc`This attack follows that hit at once`, required: true }
+        ]
+      })
     });
     if (!input) return null;
   }

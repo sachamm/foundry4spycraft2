@@ -349,8 +349,17 @@ test("every tick box that only says the GC agreed is marked as an agreement", ()
       if (AGREEMENT.test(m[2]) && !m[1].includes("data-sc2-agreed") && !KEPT.has(name))
         unmarked.push(`${file}: ${name}`);
     }
-    for (const m of source.matchAll(/\{\s*check: "([^"]+)",([^}]*)label: loc`([^`]*)`/g))
-      if (AGREEMENT.test(m[3]) && !m[2].includes("agreed: true") && !KEPT.has(m[1])) unmarked.push(`${file}: ${m[1]}`);
+    for (const m of source.matchAll(/\{\s*check: "([^"]+)",/g)) {
+      // The whole field object: braces balance, including the ${…} inside its label.
+      let depth = 0,
+        end = m.index;
+      do depth += { "{": 1, "}": -1 }[source[end]] ?? 0;
+      while (depth > 0 && ++end < source.length);
+      const field = source.slice(m.index, end + 1),
+        label = /label: loc`([^`]*)`/.exec(field)?.[1] ?? "";
+      if (AGREEMENT.test(label) && !/\bagreed: (true|")/.test(field) && !KEPT.has(m[1]))
+        unmarked.push(`${file}: ${m[1]}`);
+    }
   }
   assert.deepEqual(unmarked, []);
 });

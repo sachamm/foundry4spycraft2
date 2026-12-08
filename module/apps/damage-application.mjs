@@ -1,3 +1,4 @@
+import { optionsMarkup, fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
@@ -462,27 +463,52 @@ async function resolveAttackOnce(message, options = {}) {
               : "";
         });
       },
-      content: `<div class="spycraft2-roll-options">${check.attackContext?.ranged === false ? `<p class="hint sc2-resolve-reach" aria-live="polite">${esc(reachLine(selected))}</p>` : ""}<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="${Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""}" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
-        choices.actors,
-        selected,
-        actor => {
-          const defense =
-            actor.isOwner || game.user?.isGM || defenseVisibleToPlayers()
-              ? defenseOf(actor, check.weaponProficiency, {
-                  laser: check.attackContext?.damageType === "laser",
-                  ...(actor.uuid === check.attackContext?.targetActorUuid
-                    ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
-                    : {})
-                })
-              : null;
-          return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
-        }
-      )}</select></label><label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
-        (label, grade) =>
-          `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
-      ).join(
-        ""
-      )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p><p class="hint">${loc`Resolving a miss against hidden Defense ends attack boosting.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            check.attackContext?.ranged === false
+              ? `<p class="hint sc2-resolve-reach" aria-live="polite">${esc(reachLine(selected))}</p>`
+              : ""
+          ),
+          raw(
+            `<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="`
+          ),
+          raw(Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""),
+          raw(`" />`),
+          raw(
+            `<label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
+              choices.actors,
+              selected,
+              actor => {
+                const defense =
+                  actor.isOwner || game.user?.isGM || defenseVisibleToPlayers()
+                    ? defenseOf(actor, check.weaponProficiency, {
+                        laser: check.attackContext?.damageType === "laser",
+                        ...(actor.uuid === check.attackContext?.targetActorUuid
+                          ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
+                          : {})
+                      })
+                    : null;
+                return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
+              }
+            )}</select></label>`
+          ),
+          raw(
+            `<label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
+              (label, grade) =>
+                `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
+            ).join("")}</select></label>`
+          ),
+          { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
+          raw(`<p class="hint">`),
+          raw(
+            loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`
+          ),
+          raw(`</p><p class="hint">`),
+          raw(loc`Resolving a miss against hidden Defense ends attack boosting.`),
+          raw(`</p>`)
+        ]
+      })
     });
     if (!input) return null;
     typedHere = true;
@@ -1442,7 +1468,21 @@ export async function reviewDamageHitDialog(actor, message) {
     window: { title: loc`Review attack damage hits` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`Restore a saved result without new dice. A hit with unknown dice can only be consumed after reviewing its effects.`}</p><label>${loc`Hit`} <select name="claimId">${rows.map(r => `<option value="${esc(r.claimId)}">${loc`Hit ${r.index}: ${r.state}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore saved result`}</option><option value="consume">${loc`Keep hit consumed; no new dice`}</option></select></label>`,
+    content: fieldsMarkup([
+      {
+        note: loc`Restore a saved result without new dice. A hit with unknown dice can only be consumed after reviewing its effects.`
+      },
+      {
+        select: "claimId",
+        label: loc`Hit`,
+        optionsHtml: raw(
+          rows.map(r => `<option value="${esc(r.claimId)}">${loc`Hit ${r.index}: ${r.state}`}</option>`).join("")
+        )
+      },
+      raw(
+        `<label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore saved result`}</option><option value="consume">${loc`Keep hit consumed; no new dice`}</option></select></label>`
+      )
+    ]),
     ok: { label: loc`Record decision` }
   });
   if (input)
@@ -1712,15 +1752,34 @@ const option = (value, label, chosen) =>
   `<option value="${value}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`;
 /** The fields every way of applying damage shares: kind, special type, DR column and armor-piercing. */
 const sharedFields = (profile, attackKind) =>
-  `<label>${loc`Kind`} <select name="kind">${option("lethal", loc`Lethal`, profile.kind)}${option("subdual", loc`Subdual`, profile.kind)}${option("stress", loc`Stress`, profile.kind)}</select></label><label>${loc`Special damage type`} <select name="type">${option("", loc`None`, profile.type)}${TYPED.map(
-    type => option(type, typeLabel(type), profile.type)
-  ).join("")}</select></label><label>${loc`Damage reduction against`} <select name="attackKind">${Object.entries(
-    SUBDUAL_ATTACK_KINDS
-  )
-    .map(([id, label]) => option(id, label, attackKind))
-    .join(
-      ""
-    )}</select></label><label>${loc`Armor-piercing`} <input type="number" name="armorPiercing" min="0" step="1" value="${profile.armorPiercing}" /></label><label><input type="checkbox" name="armorPiercingAll" /> ${loc`Armor-piercing (all): ignore damage reduction`}</label><p class="hint">${loc`Cold, heat and electrical are subdual. Damage-type armor piercing applies automatically; acid and laser cannot be converted.`}</p>`;
+  fieldsMarkup([
+    raw(
+      `<label>${loc`Kind`} <select name="kind">${option("lethal", loc`Lethal`, profile.kind)}${option("subdual", loc`Subdual`, profile.kind)}${option("stress", loc`Stress`, profile.kind)}</select></label>`
+    ),
+    raw(
+      `<label>${loc`Special damage type`} <select name="type">${option("", loc`None`, profile.type)}${TYPED.map(type =>
+        option(type, typeLabel(type), profile.type)
+      ).join("")}</select></label>`
+    ),
+    {
+      select: "attackKind",
+      label: loc`Damage reduction against`,
+      optionsHtml: raw(
+        Object.entries(SUBDUAL_ATTACK_KINDS)
+          .map(([id, label]) => option(id, label, attackKind))
+          .join("")
+      )
+    },
+    raw(
+      `<label>${loc`Armor-piercing`} <input type="number" name="armorPiercing" min="0" step="1" value="${profile.armorPiercing}" /></label>`
+    ),
+    { check: "armorPiercingAll", label: loc`Armor-piercing (all): ignore damage reduction` },
+    raw(`<p class="hint">`),
+    raw(
+      loc`Cold, heat and electrical are subdual. Damage-type armor piercing applies automatically; acid and laser cannot be converted.`
+    ),
+    raw(`</p>`)
+  ]);
 
 /** Damage reduction for a standard character: as listed against lethal, doubled against subdual, none against stress. */
 export function standardReduction(kind, hit) {
@@ -2036,7 +2095,17 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`}</p><p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} ${countNoun(criticalDice, loc`automatic failed save`, loc`automatic failed saves`)} on top of the ordinary Damage save.`}</p><p>${loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.`}</p>`,
+      content: fieldsMarkup([
+        {
+          note: raw(
+            loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`
+          )
+        },
+        raw(
+          `<p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} ${countNoun(criticalDice, loc`automatic failed save`, loc`automatic failed saves`)} on top of the ordinary Damage save.`}</p>`
+        ),
+        { note: loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.` }
+      ]),
       yes: { label: loc`Keep critical (GC override)` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false
@@ -3031,7 +3100,29 @@ export async function reviewTargetDamageDialog(message) {
     window: { title: loc`Review target damage` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`}</p>${components ? `<ul>${components}</ul>` : ""}<label>${loc`Target`} <select name="targetUuid">${actors.map(actor => `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label><label><input type="checkbox" name="confirmedNoEffects" /> ${loc`I verified that no effects or dice occurred`}</label><label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`,
+    content: fieldsMarkup([
+      {
+        note: loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`
+      },
+      raw(components ? `<ul>${components}</ul>` : ""),
+      {
+        select: "targetUuid",
+        label: loc`Target`,
+        optionsHtml: raw(
+          actors
+            .map(
+              actor =>
+                `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`
+            )
+            .join("")
+        )
+      },
+      raw(
+        `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label>`
+      ),
+      { check: "confirmedNoEffects", label: loc`I verified that no effects or dice occurred` },
+      raw(`<label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`)
+    ]),
     ok: { label: loc`Record review` },
     // A missing note or tick keeps the dialog open on that field.
     validate: values =>

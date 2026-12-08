@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { damageLedgerSnapshot } from "../rules/accumulated-damage.mjs";
 import {
   pendingDamageSave,
@@ -42,7 +43,23 @@ export async function rollPendingDamageSave(actor, options = {}) {
       await foundry.applications.api.DialogV2.input({
         window: { title: loc`Pending damage save` },
         rejectClose: false,
-        content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><p>${loc`Current logged result ${esc(c.effectiveTotal ?? c.rawTotal ?? "unavailable")}. Outcome: ${typeof c.successConfirmed === "boolean" ? (c.successConfirmed ? "success" : "failure") : loc`not confirmed`}.`}</p><p>${loc`This event already has a save. Use its chat result for eligible boosts, rerolls and outcome confirmation. Damage settlement remains separate.`}</p></div>`
+        content: optionsMarkup({
+          fields: [
+            {
+              note: raw(
+                loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`
+              )
+            },
+            {
+              note: raw(
+                loc`Current logged result ${esc(c.effectiveTotal ?? c.rawTotal ?? "unavailable")}. Outcome: ${typeof c.successConfirmed === "boolean" ? (c.successConfirmed ? "success" : "failure") : loc`not confirmed`}.`
+              )
+            },
+            {
+              note: loc`This event already has a save. Use its chat result for eligible boosts, rerolls and outcome confirmation. Damage settlement remains separate.`
+            }
+          ]
+        })
       });
     }
     return existing;
@@ -53,7 +70,23 @@ export async function rollPendingDamageSave(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Roll save` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`}</label><p>${loc`The DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`${esc(plainSource(record.source))}: ${record.kind === "stress" ? loc`Will` : loc`Fortitude`} DC ${record.save.dc}.`
+            )
+          },
+          {
+            check: "confirmed",
+            label: loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`,
+            agreed: true
+          },
+          {
+            note: loc`The DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`
+          }
+        ]
+      })
     });
     if (!input) return null;
   }

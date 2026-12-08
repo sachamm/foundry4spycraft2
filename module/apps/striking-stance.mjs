@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { combatStanceState } from "../rules/combat-stance.mjs";
 import {
@@ -288,7 +289,19 @@ export async function takeStrikingAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><p>${loc`A Logged selection only returns its original attack; it does not grant another entry or roll.`}</p><p>${loc`In Striking Stance, once a round, when an opponent moves next to you, make a melee final Standard Attack with any melee weapon. The GC confirms the move.`}</p><p>${loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`}</p><label>${loc`Opponent who just entered adjacency`} <select name="opponentUuid">` +
+        fieldsMarkup([
+          raw(`</select></label>`),
+          { note: loc`A Logged selection only returns its original attack; it does not grant another entry or roll.` },
+          {
+            note: loc`In Striking Stance, once a round, when an opponent moves next to you, make a melee final Standard Attack with any melee weapon. The GC confirms the move.`
+          },
+          {
+            note: loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`
+          },
+          raw(`<label>`),
+          raw(loc`Opponent who just entered adjacency`),
+          raw(` <select name="opponentUuid">`)
+        ]) +
         attackCharacterTargetChoices()
           .filter(a => a.uuid !== actor.uuid)
           .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
@@ -300,7 +313,32 @@ export async function takeStrikingAttack(actor, input = {}) {
           .join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
-        `<label><input data-sc2-agreed name="entryConfirmed" type="checkbox" /> ${loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`}</label><label><input name="alreadyInStanceConfirmed" type="checkbox" /> ${loc`I was already in this same Striking Stance when that entry occurred`}</label><label><input name="roundMovementConfirmed" type="checkbox" /> ${loc`My logged total includes all movement this round and is no greater than 5 ft.`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that entry, with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this melee final Standard Attack is legal against that opponent now`}</label></div>`
+        fieldsMarkup([
+          {
+            check: "entryConfirmed",
+            label: loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`,
+            agreed: true
+          },
+          {
+            check: "alreadyInStanceConfirmed",
+            label: loc`I was already in this same Striking Stance when that entry occurred`
+          },
+          {
+            check: "roundMovementConfirmed",
+            label: loc`My logged total includes all movement this round and is no greater than 5 ft.`
+          },
+          {
+            check: "immediateConfirmed",
+            label: loc`This immediately follows that entry, with no intervening action`,
+            required: true
+          },
+          {
+            check: "attackLegalConfirmed",
+            label: loc`The GC confirms this melee final Standard Attack is legal against that opponent now`,
+            agreed: true
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

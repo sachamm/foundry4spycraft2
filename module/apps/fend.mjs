@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { validRecordedMeleeTrick } from "../rules/melee-tricks.mjs";
 import { fendTiming, fendMovementPlan, validFendTiming, sameFendTiming, stableFend as stable } from "../rules/fend.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
@@ -225,7 +226,21 @@ export async function recordFendMovement(actor, input = {}) {
         state.feet +
         `${loc`ft.`}</p><label>${loc`New total completed movement this round, including Fend (ft.)`} <input name="totalFeet" type="number" min="0" step="any" value="` +
         (state.feet + 5) +
-        `" /></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms this legal 5 ft route and its destination, terrain and posture`}</label><label><input name="movementCompleted" type="checkbox" /> ${loc`This 5 ft move was completed exactly once as part of Fend`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`It immediately followed that Standard Attack with no intervening action; a previously logged move is only being reviewed`}</label></div>`
+        fieldsMarkup([
+          raw(`" /></label>`),
+          {
+            check: "routeConfirmed",
+            label: loc`The GC confirms this legal 5 ft route and its destination, terrain and posture`,
+            agreed: true
+          },
+          { check: "movementCompleted", label: loc`This 5 ft move was completed exactly once as part of Fend` },
+          {
+            check: "immediateConfirmed",
+            label: loc`It immediately followed that Standard Attack with no intervening action; a previously logged move is only being reviewed`,
+            required: true
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

@@ -6,7 +6,7 @@ import {
 } from "../rules/attribute-damage.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
-import { formDialog } from "./dialog-kit.mjs";
+import { formDialog, optionsMarkup, raw } from "./dialog-kit.mjs";
 const actors = () =>
   Array.isArray(game.actors?.contents)
     ? game.actors.contents
@@ -148,7 +148,23 @@ export async function settleSilverTongueVictory(source, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Silver Tongue — settle seduction victory` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`After a won seduction Conflict, inflict one temporary Wisdom damage on its opponent, never reducing Wisdom below 6 (p.205). Reuse the same Conflict ID on retries. This does not resolve the Conflict itself.`}</p><label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Stable seduction Conflict ID`} <input name="conflictId" maxlength="200" required /></label><label><input data-sc2-agreed name="victoryConfirmed" type="checkbox" /> ${loc`The GC confirms this character won that seduction Conflict against this opponent`}</label><label><input name="sourceAtVictoryConfirmed" type="checkbox" /> ${loc`Silver Tongue was active at that victory`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`After a won seduction Conflict, inflict one temporary Wisdom damage on its opponent, never reducing Wisdom below 6 (p.205). Reuse the same Conflict ID on retries. This does not resolve the Conflict itself.`
+          },
+          raw(
+            `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
+          ),
+          { text: "conflictId", label: loc`Stable seduction Conflict ID`, maxlength: 200, required: true },
+          {
+            check: "victoryConfirmed",
+            label: loc`The GC confirms this character won that seduction Conflict against this opponent`,
+            agreed: true
+          },
+          { check: "sourceAtVictoryConfirmed", label: loc`Silver Tongue was active at that victory` }
+        ]
+      })
     });
     if (!input) return null;
   }
@@ -196,7 +212,15 @@ export async function correctSilverTongueVictory(source, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`GC: correct Silver Tongue victory` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Cancel this erroneous victory and remove only its remaining Wisdom damage. All original damage and recovery history remains logged; unrelated sources stay intact.`}</p><label>${loc`Reason`} <input name="reason" maxlength="200" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm this victory or target was erroneous`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Cancel this erroneous victory and remove only its remaining Wisdom damage. All original damage and recovery history remains logged; unrelated sources stay intact.`
+          },
+          { text: "reason", label: loc`Reason`, maxlength: 200, required: true },
+          { check: "confirmed", label: loc`I confirm this victory or target was erroneous` }
+        ]
+      })
     });
     if (!input) return null;
   }

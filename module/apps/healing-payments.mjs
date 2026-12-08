@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { mixedHealingQuote, mixedHealingSignature } from "../rules/healing-payments.mjs";
 import { unrestrictedBonusPools } from "../rules/bonus-pools.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -10,7 +11,23 @@ export function mixedHealingFundingControl(actor) {
       { id: "", label: loc`Ordinary action dice`, available: actor.system.actionDice?.value ?? 0 },
       ...unrestrictedBonusPools(actor.actionDiceFundingSystem, actor.usagePeriods).filter(p => p.available)
     ];
-  return `<details><summary>${loc`Use healing benefit dice from multiple sources`}</summary><p>${loc`Optional: contributions replace the benefit source and counts above. Each vitality die keeps its source’s type and modifiers; wound dice each heal 2. The Shaken surcharge is once for the whole use. “Same source” surcharge funding uses the first nonzero benefit contribution below.`}</p>${pools.map(p => `<label>${loc`${esc(p.label)} (${p.available} available): vitality`} <input type="number" min="0" step="1" value="0" name="healingVitality__${p.id ? "pool_" + esc(p.id) : "ordinary"}" /></label><label>${loc`Wounds`} <input type="number" min="0" step="1" value="0" name="healingWounds__${p.id ? "pool_" + esc(p.id) : "ordinary"}" /></label>`).join("")}</details>`;
+  return fieldsMarkup([
+    raw(`<details><summary>`),
+    raw(loc`Use healing benefit dice from multiple sources`),
+    raw(`</summary>`),
+    {
+      note: loc`Optional: contributions replace the benefit source and counts above. Each vitality die keeps its source’s type and modifiers; wound dice each heal 2. The Shaken surcharge is once for the whole use. “Same source” surcharge funding uses the first nonzero benefit contribution below.`
+    },
+    raw(
+      pools
+        .map(
+          p =>
+            `<label>${loc`${esc(p.label)} (${p.available} available): vitality`} <input type="number" min="0" step="1" value="0" name="healingVitality__${p.id ? "pool_" + esc(p.id) : "ordinary"}" /></label><label>${loc`Wounds`} <input type="number" min="0" step="1" value="0" name="healingWounds__${p.id ? "pool_" + esc(p.id) : "ordinary"}" /></label>`
+        )
+        .join("")
+    ),
+    raw(`</details>`)
+  ]);
 }
 export function mixedHealingFundingInput(input = {}) {
   const entries = Object.entries(input).filter(

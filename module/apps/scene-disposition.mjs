@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   usesSceneDisposition,
@@ -39,17 +40,67 @@ export async function manageSceneDisposition(actor, options = {}) {
       position: { width: 620 },
       rejectClose: false,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record each successful disposition-changing check, ability or rule once. Each source changes one degree, up to two either way. Opposite effects cancel by degrees. Only Intimacy and Fondness checks change; this does not control a PC or decide Loyalty or combat allegiance.`}</p><p>${loc`Effects end with this scene. Enter an earlier remaining duration when known, or end the source here when its rule ends it.`}</p>
-      <label>${loc`Action`} <select name="action"><option value="record">${loc`Record a successful source`}</option><option value="end"${state.active.length ? "" : " disabled"}>${loc`End an active source early`}</option></select></label>
-      <label data-when="action=record">${loc`Character gaining the check effects`} <select name="actingActorUuid">${candidates()
-        .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
-        .join("")}</select></label>
-      <label data-when="action=record">${loc`Direction`} <select name="direction"><option value="1">${loc`Positive: one degree`}</option><option value="-1">${loc`Negative: one degree`}</option></select></label>
-      <label data-when="action=record">${loc`Source check, ability or rule`} <input name="source" type="text" /></label>
-      <label data-when="action=record">${loc`Source occurrence (check link or unique use)`} <input name="sourceKey" type="text" /></label>
-      <label data-when="action=record">${loc`Seconds remaining before the source ends (blank for scene end)`} <input name="durationSeconds" type="number" min="1" step="1" /></label>
-      <label data-when="action=end">${loc`Active source to end`} <select name="endId"><option value="">${loc`Choose an active source`}</option>${state.active.map(row => `<option value="${esc(row.id)}">${esc(row.source)} · ${esc(candidates().find(a => a.uuid === row.actingActorUuid)?.name ?? row.actingActorUuid)} · ${row.applied >= 0 ? "+" : ""}${row.applied}${row.expiresAt === null ? "" : loc` · ${Math.max(0, row.expiresAt - start.worldTime)} seconds remaining`}</option>`).join("")}</select></label>
-      <label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this source succeeded and its direction and duration apply, or confirms its early end`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Record each successful disposition-changing check, ability or rule once. Each source changes one degree, up to two either way. Opposite effects cancel by degrees. Only Intimacy and Fondness checks change; this does not control a PC or decide Loyalty or combat allegiance.`
+          },
+          {
+            note: loc`Effects end with this scene. Enter an earlier remaining duration when known, or end the source here when its rule ends it.`
+          },
+          raw(`
+      `),
+          raw(
+            `<label>${loc`Action`} <select name="action"><option value="record">${loc`Record a successful source`}</option><option value="end"${state.active.length ? "" : " disabled"}>${loc`End an active source early`}</option></select></label>`
+          ),
+          raw(`
+      <label data-when="action=record">`),
+          raw(loc`Character gaining the check effects`),
+          raw(` <select name="actingActorUuid">`),
+          raw(
+            candidates()
+              .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
+              .join("")
+          ),
+          raw(`</select></label>
+      <label data-when="action=record">`),
+          raw(loc`Direction`),
+          raw(` <select name="direction"><option value="1">`),
+          raw(loc`Positive: one degree`),
+          raw(`</option><option value="-1">`),
+          raw(loc`Negative: one degree`),
+          raw(`</option></select></label>
+      <label data-when="action=record">`),
+          raw(loc`Source check, ability or rule`),
+          raw(` <input name="source" type="text" /></label>
+      <label data-when="action=record">`),
+          raw(loc`Source occurrence (check link or unique use)`),
+          raw(` <input name="sourceKey" type="text" /></label>
+      <label data-when="action=record">`),
+          raw(loc`Seconds remaining before the source ends (blank for scene end)`),
+          raw(` <input name="durationSeconds" type="number" min="1" step="1" /></label>
+      <label data-when="action=end">`),
+          raw(loc`Active source to end`),
+          raw(` <select name="endId"><option value="">`),
+          raw(loc`Choose an active source`),
+          raw(`</option>`),
+          raw(
+            state.active
+              .map(
+                row =>
+                  `<option value="${esc(row.id)}">${esc(row.source)} · ${esc(candidates().find(a => a.uuid === row.actingActorUuid)?.name ?? row.actingActorUuid)} · ${row.applied >= 0 ? "+" : ""}${row.applied}${row.expiresAt === null ? "" : loc` · ${Math.max(0, row.expiresAt - start.worldTime)} seconds remaining`}</option>`
+              )
+              .join("")
+          ),
+          raw(`</select></label>
+      `),
+          {
+            check: "confirmed",
+            label: loc`The GC confirms this source succeeded and its direction and duration apply, or confirms its early end`,
+            agreed: true
+          }
+        ]
+      })
     });
   }
   if (!input) return null;

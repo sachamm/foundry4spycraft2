@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
 import { oldSchoolEligible, oldSchoolPlan } from "../rules/old-school.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -9,7 +10,27 @@ export async function oldSchoolContext(actor, context, options = {}) {
     const response = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Old School — target qualification` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Old School grants +4 when this Charisma-based check targets a character whose Career/Threat Level does not exceed the mission Threat Level and who shares at least one class ability or three feats with you (p.209).`}</p><label><input name="apply" type="checkbox" /> ${loc`Apply Old School to this check`}</label><label>${loc`Target character`} <input name="target" maxlength="200" /></label><label>${loc`Target Career/Threat Level`} <input name="targetLevel" type="number" min="1" step="1" /></label><label>${loc`Mission Threat Level`} <input name="missionThreatLevel" type="number" min="1" step="1" /></label><label>${loc`Shared class ability, if any`} <input name="sharedClassAbility" maxlength="200" /></label><label>${loc`Shared feats, one name per line (at least three if no shared class ability)`}<textarea name="sharedFeats" rows="3"></textarea></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this check targets that character, the levels, and the listed abilities/feats are currently shared by us`}</label><p>${loc`Leave Apply unchecked to make this check without the bonus. Closing cancels the check.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Old School grants +4 when this Charisma-based check targets a character whose Career/Threat Level does not exceed the mission Threat Level and who shares at least one class ability or three feats with you (p.209).`
+          },
+          { check: "apply", label: loc`Apply Old School to this check` },
+          { text: "target", label: loc`Target character`, maxlength: 200 },
+          { number: "targetLevel", label: loc`Target Career/Threat Level`, min: 1, step: 1 },
+          { number: "missionThreatLevel", label: loc`Mission Threat Level`, min: 1, step: 1 },
+          { text: "sharedClassAbility", label: loc`Shared class ability, if any`, maxlength: 200 },
+          raw(
+            `<label>${loc`Shared feats, one name per line (at least three if no shared class ability)`}<textarea name="sharedFeats" rows="3"></textarea></label>`
+          ),
+          {
+            check: "confirmed",
+            label: loc`The GC confirms this check targets that character, the levels, and the listed abilities/feats are currently shared by us`,
+            agreed: true
+          },
+          { note: loc`Leave Apply unchecked to make this check without the bonus. Closing cancels the check.` }
+        ]
+      })
     });
     if (!response) return { cancelled: true, evidence: null };
     input =

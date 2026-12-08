@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { baffledSourceSnapshot, baffledApplicationPlan, getBaffledReview } from "../rules/baffled.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -49,7 +50,18 @@ export async function applyBaffled(actor, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Apply new Baffled effect` },
       rejectClose: false,
-      content: `<p>${loc`A second application replaces Baffled with Incompetent (p.340). Use the state controls to correct or end an existing condition.`}</p><label>${loc`Event reference`} <input name="id" type="text" /></label><label>${loc`Source`} <input name="source" type="text" /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this new Baffled effect applies after any resistance save`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`A second application replaces Baffled with Incompetent (p.340). Use the state controls to correct or end an existing condition.`
+        },
+        raw(`<label>${loc`Event reference`} <input name="id" type="text" /></label>`),
+        raw(`<label>${loc`Source`} <input name="source" type="text" /></label>`),
+        {
+          check: "confirmed",
+          label: loc`The GC confirms this new Baffled effect applies after any resistance save`,
+          agreed: true
+        }
+      ])
     });
     if (!input) return null;
   }
@@ -137,7 +149,18 @@ export async function reviewBaffledApplication(actor, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Review interrupted Baffled effect` },
       rejectClose: false,
-      content: `<p>${loc`${esc(review.source)}. Current Baffled: ${expected.baffled ? "yes" : "no"}; Incompetent: ${expected.incompetent ? "yes" : "no"}. Correct the current effects using the state controls first, if needed.`}</p><label>${loc`Resolution`} <select name="disposition"><option value="keep">${loc`Keep the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label><label>${loc`GC explanation`} <input name="resolution" type="text" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the sources and confirm the current condition states`}</label>`
+      content: fieldsMarkup([
+        {
+          note: raw(
+            loc`${esc(review.source)}. Current Baffled: ${expected.baffled ? "yes" : "no"}; Incompetent: ${expected.incompetent ? "yes" : "no"}. Correct the current effects using the state controls first, if needed.`
+          )
+        },
+        raw(
+          `<label>${loc`Resolution`} <select name="disposition"><option value="keep">${loc`Keep the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label>`
+        ),
+        raw(`<label>${loc`GC explanation`} <input name="resolution" type="text" /></label>`),
+        { check: "confirmed", label: loc`I reviewed the sources and confirm the current condition states` }
+      ])
     });
     if (!input) return null;
   }

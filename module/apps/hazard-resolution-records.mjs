@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { same } from "../rules/equal.mjs";
 import { recordReplacementPatch } from "../rules/record-patch.mjs";
@@ -166,7 +167,27 @@ export async function reviewHazardResolution(actor, message, options = {}) {
       window: { title: loc`Review interrupted hazard` },
       rejectClose: false,
       ok: { label: loc`Record review` },
-      content: `<div class="spycraft2-roll-options"><p><b>${esc(expected.evidence.save.label ?? expected.evidence.save.kind)}</b> — ${loc`Saved result`} ${esc(expected.evidence.total)}; ${expected.evidence.succeeded ? loc`success` : loc`failure`}</p>${sourceMissing ? `<p class="inventory-warning">${loc`The original chat card is missing. This review uses the character's saved card; it cannot replay the result.`}</p>` : ""}<p>${loc`Review the conditions, health, attributes, dice and reports first. Keep the existing outcome without replaying it. Release only if applying this result produced no effects or dice.`}</p><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects and close this result`}</option><option value="release">${loc`Verified no effects and no dice; release this result`}</option></select></label><label><input name="noEffects" type="checkbox" /> ${loc`No effects of this result were applied`}</label><label><input name="noDice" type="checkbox" /> ${loc`No dice were rolled while applying this result`}</label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<p><b>${esc(expected.evidence.save.label ?? expected.evidence.save.kind)}</b> — ${loc`Saved result`} ${esc(expected.evidence.total)}; ${expected.evidence.succeeded ? loc`success` : loc`failure`}</p>`
+          ),
+          raw(
+            sourceMissing
+              ? `<p class="inventory-warning">${loc`The original chat card is missing. This review uses the character's saved card; it cannot replay the result.`}</p>`
+              : ""
+          ),
+          {
+            note: loc`Review the conditions, health, attributes, dice and reports first. Keep the existing outcome without replaying it. Release only if applying this result produced no effects or dice.`
+          },
+          raw(
+            `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects and close this result`}</option><option value="release">${loc`Verified no effects and no dice; release this result`}</option></select></label>`
+          ),
+          { check: "noEffects", label: loc`No effects of this result were applied` },
+          { check: "noDice", label: loc`No dice were rolled while applying this result` },
+          { text: "note", label: loc`GC review note`, maxlength: 500, required: true }
+        ]
+      })
     });
     if (!input) return null;
   }

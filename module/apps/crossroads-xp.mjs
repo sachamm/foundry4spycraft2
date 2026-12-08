@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   crossroadsMissionKey,
@@ -160,7 +161,18 @@ export async function completeCrossroads(actor, options = {}) {
       position: { width: 620 },
       rejectClose: false,
       ok: { label: loc`Complete and award title` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`The GC confirms the story is complete. This closes the Subplot and keeps its title. Dice and XP don't change now; its XP comes once with the mission's XP.`}</p><label>${loc`Crossroads Subplot`} <select name="index" required><option value="">${loc`Choose the completed Crossroads`}</option>${choices.map(row => `<option value="${row.index}"${row.error ? " disabled" : ""}>${esc(row.label)}${row.error ? ` — ${esc(row.error)}` : ""}</option>`).join("")}</select></label><label>${loc`GC completion note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirmed completion and the requirements when this Crossroads began`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`The GC confirms the story is complete. This closes the Subplot and keeps its title. Dice and XP don't change now; its XP comes once with the mission's XP.`
+          },
+          raw(
+            `<label>${loc`Crossroads Subplot`} <select name="index" required><option value="">${loc`Choose the completed Crossroads`}</option>${choices.map(row => `<option value="${row.index}"${row.error ? " disabled" : ""}>${esc(row.label)}${row.error ? ` — ${esc(row.error)}` : ""}</option>`).join("")}</select></label>`
+          ),
+          { text: "note", label: loc`GC completion note`, maxlength: 500, required: true },
+          { check: "confirmed", label: loc`I confirmed completion and the requirements when this Crossroads began` }
+        ]
+      })
     });
     if (!input) return null;
   }

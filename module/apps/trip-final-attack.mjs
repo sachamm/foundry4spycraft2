@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { tripActiveCombatantId } from "./counter-trip.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { tripFinalSource } from "./trip-outcomes.mjs";
@@ -143,7 +144,15 @@ export async function takeTripFinalAttack(actor, input = {}) {
       window: { title: loc`Critical Trip final attack` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Use one earned winning Trip opportunity immediately against its original opponent. This final Standard Attack suffers−4 and uses the shared final-attack allowance, including Nauseated. Choose an owned readied weapon and confirm current range, line of sight and action legality.`}</p><label>${loc`Settled critical Trip`} <select name="sourceMessage">` +
+        fieldsMarkup([
+          raw(`<div class="spycraft2-roll-options">`),
+          {
+            note: loc`Use one earned winning Trip opportunity immediately against its original opponent. This final Standard Attack suffers−4 and uses the shared final-attack allowance, including Nauseated. Choose an owned readied weapon and confirm current range, line of sight and action legality.`
+          },
+          raw(`<label>`),
+          raw(loc`Settled critical Trip`),
+          raw(` <select name="sourceMessage">`)
+        ]) +
         ms
           .map(
             m =>

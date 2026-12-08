@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { uncannyDodgePlan } from "../rules/defense.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { characterCareerLevel, whirlingStancePlan } from "../rules/whirling-stance.mjs";
@@ -60,12 +61,33 @@ export function validateWhirlingAttackProof(
 export function whirlingDefenseContent(actor) {
   if (combatStanceState(actor.system)?.key !== "whirling") return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${loc`Whirling Stance — flanking attacker`}</summary><p>${loc`While in Whirling Stance, characters with a lower career level cannot flank you. For this incoming attack, choose its attacker; the GC still confirms all ordinary flanking geometry and other participants. NPC career level uses current Threat Level, not its Tier-adjusted statistics (pp.179,452).`}</p><label>${loc`Attacker`} <select name="whirlingAttackerUuid"><option value="">${loc`Unrecorded attacker; GC level below`}</option>${attackCharacterTargetChoices()
-    .filter(a => a.uuid !== actor.uuid)
-    .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
-    .join(
-      ""
-    )}</select></label><label>${loc`Career level of unrecorded flanking attacker`} <input name="whirlingAttackerLevel" type="number" min="1" max="20" step="1" /></label><label><input data-sc2-agreed name="whirlingLevelConfirmed" type="checkbox" /> ${loc`The GC confirms the unrecorded attacker’s career level`}</label></details>`;
+  return fieldsMarkup([
+    raw(`<details><summary>`),
+    raw(loc`Whirling Stance — flanking attacker`),
+    raw(`</summary>`),
+    {
+      note: loc`While in Whirling Stance, characters with a lower career level cannot flank you. For this incoming attack, choose its attacker; the GC still confirms all ordinary flanking geometry and other participants. NPC career level uses current Threat Level, not its Tier-adjusted statistics (pp.179,452).`
+    },
+    raw(
+      `<label>${loc`Attacker`} <select name="whirlingAttackerUuid"><option value="">${loc`Unrecorded attacker; GC level below`}</option>${attackCharacterTargetChoices()
+        .filter(a => a.uuid !== actor.uuid)
+        .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
+        .join("")}</select></label>`
+    ),
+    {
+      number: "whirlingAttackerLevel",
+      label: loc`Career level of unrecorded flanking attacker`,
+      min: 1,
+      max: 20,
+      step: 1
+    },
+    {
+      check: "whirlingLevelConfirmed",
+      label: loc`The GC confirms the unrecorded attacker’s career level`,
+      agreed: true
+    },
+    raw(`</details>`)
+  ]);
 }
 export function whirlingDefensePreview(actor, input = {}) {
   const active = combatStanceState(actor.system)?.key === "whirling",

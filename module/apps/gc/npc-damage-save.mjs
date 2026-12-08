@@ -3,7 +3,7 @@ import { currentDamageTrack, resolveDamageSave, damageSaveDC } from "../../rules
 import { npcIsSpecial, spendProfile } from "../../rules/gc/npc-state.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../../rules/campaign-combat.mjs";
 import { sceneEpoch } from "./state.mjs";
-import { formDialog, raw } from "../dialog-kit.mjs";
+import { formDialog, raw, fieldsMarkup } from "../dialog-kit.mjs";
 import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
@@ -77,21 +77,54 @@ export async function askNpcDamageSaveInput(actor) {
   const state = damageSaveState(actor);
   return await ask(
     loc`${characterName(actor)}: Damage save`,
-    `
-      <p>${loc`DC 10 + half of all damage suffered this scene (now ${state.track.accumulated}). Save bonus ${signed(state.bonus)}${state.tough ? loc`; tough ${state.tough} (ignored so far: ${state.track.ignored})` : ""}. Enter the damage left after Damage Reduction: this dialog does not subtract it, unlike Apply damage on a chat card, which does. Prepared stress and subdual resistance are applied here.`}</p>
-      <label>${loc`Damage suffered`} <input type="number" name="damage" min="1" required /></label>
-      <p class="hint" data-save-preview role="status">${esc(damageSavePreview(state.track.accumulated, null))}</p>
-      <label>${loc`Type`} <select name="kind">${options(
-        [
-          ["lethal", loc`Lethal`],
-          ["subdual", loc`Subdual`],
-          ["stress", loc`Stress`]
-        ],
-        "lethal"
-      )}</select></label>
-      ${campaignStressPolicy(actor.system.campaignEffects) ? `<label><input type="checkbox" name="campaignStressAdjusted" /> ${loc`Entered stress already includes campaign multipliers (leave unchecked for raw stress)`}</label>` : ""}<label><input type="checkbox" name="blast" /> ${loc`The damage has a blast increment (+1 failed save per 10 the save misses by)`}</label>
-      <label>${loc`Action dice spent to activate a critical hit (each is an automatic failed save)`} <input type="number" name="criticalDice" min="0" value="0" /></label>
-      <label>${loc`Save bonus`} <input type="number" name="bonus" value="${state.bonus}" /></label>`,
+    fieldsMarkup([
+      raw(`
+      `),
+      {
+        note: loc`DC 10 + half of all damage suffered this scene (now ${state.track.accumulated}). Save bonus ${signed(state.bonus)}${state.tough ? loc`; tough ${state.tough} (ignored so far: ${state.track.ignored})` : ""}. Enter the damage left after Damage Reduction: this dialog does not subtract it, unlike Apply damage on a chat card, which does. Prepared stress and subdual resistance are applied here.`
+      },
+      raw(`
+      `),
+      { number: "damage", label: loc`Damage suffered`, min: 1, required: true },
+      raw(`
+      <p class="hint" data-save-preview role="status">`),
+      raw(esc(damageSavePreview(state.track.accumulated, null))),
+      raw(`</p>
+      `),
+      {
+        select: "kind",
+        label: loc`Type`,
+        optionsHtml: raw(
+          options(
+            [
+              ["lethal", loc`Lethal`],
+              ["subdual", loc`Subdual`],
+              ["stress", loc`Stress`]
+            ],
+            "lethal"
+          )
+        )
+      },
+      raw(`
+      `),
+      raw(
+        campaignStressPolicy(actor.system.campaignEffects)
+          ? `<label><input type="checkbox" name="campaignStressAdjusted" /> ${loc`Entered stress already includes campaign multipliers (leave unchecked for raw stress)`}</label>`
+          : ""
+      ),
+      { check: "blast", label: loc`The damage has a blast increment (+1 failed save per 10 the save misses by)` },
+      raw(`
+      `),
+      {
+        number: "criticalDice",
+        label: loc`Action dice spent to activate a critical hit (each is an automatic failed save)`,
+        min: 0,
+        value: 0
+      },
+      raw(`
+      `),
+      raw(`<label>${loc`Save bonus`} <input type="number" name="bonus" value="${state.bonus}" /></label>`)
+    ]),
     loc`Roll Damage save`,
     {
       // The DC is shown before the roll and follows the damage typed.

@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { DISARM_SIZES } from "../rules/disarm.mjs";
 import { readiedDisarmWeapons } from "../rules/disarm-response.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
@@ -5,7 +6,38 @@ import { loc } from "../i18n.mjs";
 export function disarmResponseContent(actor, weaponId = "") {
   const esc = foundry.utils.escapeHTML,
     state = readiedDisarmWeapons(actor.system, actor.items);
-  return `<div class="spycraft2-roll-options"><p>${loc`Roll the opposed Standard Attack response for the exact readied weapon targeted by an incoming Disarm. Sure Grip gives +3 gear on this defense. Weapon transfer, counter-actions and conditions are resolved after comparing both results.`}</p><label>${loc`Weapon being disarmed`} <select name="weaponId"><option value="">${loc`Choose the targeted weapon`}</option>${state.weapons.map(w => `<option value="${esc(w.id)}"${w.id === weaponId ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label><label>${loc`Attacker / weapon`} <input name="opponentLabel" maxlength="160" required /></label><label>${loc`Attacker weapon Size`} <select name="opponentWeaponSize"><option value="">${loc`Choose Size`}</option><option value="Unarmed">${loc`Unarmed (attacker Size minus two categories)`}</option>${DISARM_SIZES.map(s => `<option>${s}</option>`).join("")}</select></label><label>${loc`Attacker character Size (only if unarmed)`} <select name="opponentCharacterSize"><option value="">${loc`Choose Size`}</option>${DISARM_SIZES.map(s => `<option>${s}</option>`).join("")}</select></label><label><input name="incomingRanged" type="checkbox" /> ${loc`The incoming Disarm uses a ranged weapon (no weapon-Size bonus for either participant)`}</label><label><input name="incomingProficient" type="checkbox" /> ${loc`The attacker possesses the appropriate weapon proficiency (otherwise the Proficiency tag adds +2 error to both participants’ checks)`}</label><label><input data-sc2-required name="lineOfSightConfirmed" type="checkbox" /> ${loc`The attacker has line of sight to me`}</label><label><input name="rangeConfirmed" type="checkbox" /> ${loc`I am within the attacker’s Reach (melee/unarmed) or CQB Range (ranged)`}</label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms a legal incoming Disarm targeting exactly this held weapon, the Sizes and attack mode`}</label></div>`;
+  return optionsMarkup({
+    fields: [
+      {
+        note: loc`Roll the opposed Standard Attack response for the exact readied weapon targeted by an incoming Disarm. Sure Grip gives +3 gear on this defense. Weapon transfer, counter-actions and conditions are resolved after comparing both results.`
+      },
+      raw(
+        `<label>${loc`Weapon being disarmed`} <select name="weaponId"><option value="">${loc`Choose the targeted weapon`}</option>${state.weapons.map(w => `<option value="${esc(w.id)}"${w.id === weaponId ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
+      ),
+      { text: "opponentLabel", label: loc`Attacker / weapon`, maxlength: 160, required: true },
+      raw(
+        `<label>${loc`Attacker weapon Size`} <select name="opponentWeaponSize"><option value="">${loc`Choose Size`}</option><option value="Unarmed">${loc`Unarmed (attacker Size minus two categories)`}</option>${DISARM_SIZES.map(s => `<option>${s}</option>`).join("")}</select></label>`
+      ),
+      raw(
+        `<label>${loc`Attacker character Size (only if unarmed)`} <select name="opponentCharacterSize"><option value="">${loc`Choose Size`}</option>${DISARM_SIZES.map(s => `<option>${s}</option>`).join("")}</select></label>`
+      ),
+      {
+        check: "incomingRanged",
+        label: loc`The incoming Disarm uses a ranged weapon (no weapon-Size bonus for either participant)`
+      },
+      {
+        check: "incomingProficient",
+        label: loc`The attacker possesses the appropriate weapon proficiency (otherwise the Proficiency tag adds +2 error to both participants’ checks)`
+      },
+      { check: "lineOfSightConfirmed", label: loc`The attacker has line of sight to me`, required: true },
+      { check: "rangeConfirmed", label: loc`I am within the attacker’s Reach (melee/unarmed) or CQB Range (ranged)` },
+      {
+        check: "confirmed",
+        label: loc`The GC confirms a legal incoming Disarm targeting exactly this held weapon, the Sizes and attack mode`,
+        agreed: true
+      }
+    ]
+  });
 }
 export async function rollDisarmResponse(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;

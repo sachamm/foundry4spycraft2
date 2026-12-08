@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { refuseOrThrow } from "../error-notices.mjs";
 import { numericalAdvantagePlan } from "../rules/numerical-advantage.mjs";
 import { loc } from "../i18n.mjs";
@@ -58,7 +59,21 @@ export async function checkNumericalAdvantage(actor) {
     window: { title: loc`Check numerical advantage` },
     position: { width: 820 },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${esc(combatNote)}</p><p>${loc`Enter the characters actually present; a group can share one Actor. Give teammates the same group label: allies in other groups don't share Tactical Advantage. A count of 0 with a label marks a remote helper.`}</p>${table("own", loc`Your side`)}${table("enemy", loc`Opposition`)}<label><input data-sc2-agreed name="rosterConfirmed" type="checkbox" /> ${loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`}</label></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(`<p>${esc(combatNote)}</p>`),
+        {
+          note: loc`Enter the characters actually present; a group can share one Actor. Give teammates the same group label: allies in other groups don't share Tactical Advantage. A count of 0 with a label marks a remote helper.`
+        },
+        raw(table("own", loc`Your side`)),
+        raw(table("enemy", loc`Opposition`)),
+        {
+          check: "rosterConfirmed",
+          label: loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`,
+          agreed: true
+        }
+      ]
+    })
   });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
@@ -113,7 +128,16 @@ export async function checkNumericalAdvantage(actor) {
       window: { title: loc`Numerical advantage — result` },
       position: { width: 720 },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options">${details(plan.own, "Your side")}${details(plan.opposition, "Opposition")}<p>${loc`At least 2-to-1: ${plan.twoToOne ? "yes" : "no"}; at least 3-to-1: ${plan.threeToOne ? "yes" : "no"}. ${plan.opponentsPresent ? "" : loc`Both sides need opposing characters to evaluate combat thresholds.`}`}</p>${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>`
+      content: optionsMarkup({
+        fields: [
+          raw(details(plan.own, "Your side")),
+          raw(details(plan.opposition, "Opposition")),
+          {
+            note: loc`At least 2-to-1: ${plan.twoToOne ? "yes" : "no"}; at least 3-to-1: ${plan.threeToOne ? "yes" : "no"}. ${plan.opponentsPresent ? "" : loc`Both sides need opposing characters to evaluate combat thresholds.`}`
+          },
+          raw(plan.notes.map(n => `<p>${esc(n)}</p>`).join(""))
+        ]
+      })
     });
     return plan;
   } catch (error) {

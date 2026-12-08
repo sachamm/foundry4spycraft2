@@ -1,9 +1,25 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { fallingDamageControls } from "./falling-damage.mjs";
 export function fallDistanceContent(key) {
   if (key !== "acrobatics") return "";
-  return `<details><summary>${loc`Falling damage distance`}</summary><p>${loc`For Acrobatics/Falling, record the distance. Equilibrium Basics reduces the damage distance by 20 feet; a soft or yielding landing reduces it by another 10 feet, to a minimum of zero.`}</p><label><input name="fallDeclared" type="checkbox" /> ${loc`Calculate this fall’s damage distance`}</label><label>${loc`Fall distance (ft.)`} <input name="fallDistanceFeet" type="number" min="0" step="any" /></label><label><input name="fallSoftSurface" type="checkbox" /> ${loc`The landing surface is soft or yielding`}</label><label><input data-sc2-agreed name="fallConfirmed" type="checkbox" /> ${loc`The GC confirms this fall and landing surface`}</label><p>${loc`After the check, use Resolve falling damage to choose the surface or dive, record the landing condition, and post impact and stress cards. Apply each damage card through its normal controls.`}</p></details>`;
+  return fieldsMarkup([
+    raw(`<details><summary>`),
+    raw(loc`Falling damage distance`),
+    raw(`</summary>`),
+    {
+      note: loc`For Acrobatics/Falling, record the distance. Equilibrium Basics reduces the damage distance by 20 feet; a soft or yielding landing reduces it by another 10 feet, to a minimum of zero.`
+    },
+    { check: "fallDeclared", label: loc`Calculate this fall’s damage distance` },
+    { number: "fallDistanceFeet", label: loc`Fall distance (ft.)`, min: 0, step: "any" },
+    { check: "fallSoftSurface", label: loc`The landing surface is soft or yielding` },
+    { check: "fallConfirmed", label: loc`The GC confirms this fall and landing surface`, agreed: true },
+    {
+      note: loc`After the check, use Resolve falling damage to choose the surface or dive, record the landing condition, and post impact and stress cards. Apply each damage card through its normal controls.`
+    },
+    raw(`</details>`)
+  ]);
 }
 
 // Roll pipeline: this rule's section of the "skill" dialog.

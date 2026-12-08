@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 import { hazardState } from "../rules/hazards.mjs";
 import {
@@ -131,17 +132,61 @@ export async function reviewAcidSource(actor, id) {
     window: { title: loc`Review acid attack` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${loc`Verify one original attack, its damage and where it is in the round. Keep original dice. Resolve uncertain effects by hand. If earlier history combines attacks, finish those exposures manually and record no acid remaining; otherwise verify one original attack before continuing.`}</p><label>${loc`Attack name`} <input name="label" maxlength="100" value="${esc(original.label)}" required /></label><label>${loc`Acid remaining before DR`} <input type="number" name="damage" min="0" step="1" value="${original.damage}" required /></label><label>${loc`Damage suffered from this attack`} <input type="number" name="suffered" min="0" step="1" value="${original.suffered}" required /></label><label>${loc`Verified timing`} <select name="phase">${[
-      ["end", loc`After damage: halve at round end`],
-      ["round", loc`After halving: apply next round`],
-      ["gone", loc`Gone: keep injury history`]
-    ]
-      .map(
-        ([value, label]) => `<option value="${value}"${original.phase === value ? " selected" : ""}>${label}</option>`
-      )
-      .join(
-        ""
-      )}</select></label><label>${loc`Original AP (required while acid remains)`} <input type="number" name="ap" min="1" step="1" value="${p.ap ?? ""}" /></label><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${p.reduction ?? ""}" /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${p.unarmoredReduction ?? ""}" /></label><label><input type="checkbox" name="armorHit"${p.armorHit ? " checked" : ""} /> ${loc`The original acid struck armor rather than clothes`}</label><label><input type="checkbox" name="armorPresent"${p.armorPresent ? " checked" : ""} /> ${loc`That armor still supplies DR against this attack`}</label><label><input type="checkbox" name="armorSaveVerified" /> ${loc`The affected armor's Damage saves are resolved`}</label><label><input type="checkbox" name="injuryChecked"${original.injuryChecked ? " checked" : ""} /> ${loc`This attack's injury save and effects are already resolved`}</label><label><input data-sc2-agreed type="checkbox" name="singleAttackVerified" /> ${loc`The GC verified that any remaining acid belongs to one original attack`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: fieldsMarkup([
+      {
+        note: loc`Verify one original attack, its damage and where it is in the round. Keep original dice. Resolve uncertain effects by hand. If earlier history combines attacks, finish those exposures manually and record no acid remaining; otherwise verify one original attack before continuing.`
+      },
+      raw(
+        `<label>${loc`Attack name`} <input name="label" maxlength="100" value="${esc(original.label)}" required /></label>`
+      ),
+      raw(
+        `<label>${loc`Acid remaining before DR`} <input type="number" name="damage" min="0" step="1" value="${original.damage}" required /></label>`
+      ),
+      raw(
+        `<label>${loc`Damage suffered from this attack`} <input type="number" name="suffered" min="0" step="1" value="${original.suffered}" required /></label>`
+      ),
+      {
+        select: "phase",
+        label: loc`Verified timing`,
+        optionsHtml: raw(
+          [
+            ["end", loc`After damage: halve at round end`],
+            ["round", loc`After halving: apply next round`],
+            ["gone", loc`Gone: keep injury history`]
+          ]
+            .map(
+              ([value, label]) =>
+                `<option value="${value}"${original.phase === value ? " selected" : ""}>${label}</option>`
+            )
+            .join("")
+        )
+      },
+      raw(
+        `<label>${loc`Original AP (required while acid remains)`} <input type="number" name="ap" min="1" step="1" value="${p.ap ?? ""}" /></label>`
+      ),
+      raw(
+        `<label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${p.reduction ?? ""}" /></label>`
+      ),
+      raw(
+        `<label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${p.unarmoredReduction ?? ""}" /></label>`
+      ),
+      raw(
+        `<label><input type="checkbox" name="armorHit"${p.armorHit ? " checked" : ""} /> ${loc`The original acid struck armor rather than clothes`}</label>`
+      ),
+      raw(
+        `<label><input type="checkbox" name="armorPresent"${p.armorPresent ? " checked" : ""} /> ${loc`That armor still supplies DR against this attack`}</label>`
+      ),
+      { check: "armorSaveVerified", label: loc`The affected armor's Damage saves are resolved` },
+      raw(
+        `<label><input type="checkbox" name="injuryChecked"${original.injuryChecked ? " checked" : ""} /> ${loc`This attack's injury save and effects are already resolved`}</label>`
+      ),
+      {
+        check: "singleAttackVerified",
+        label: loc`The GC verified that any remaining acid belongs to one original attack`,
+        agreed: true
+      },
+      raw(`<label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`)
+    ])
   });
   if (!input) return null;
   return queueResources([actor], async () => {

@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -505,7 +506,25 @@ async function startAcid(
           window: { title: loc`Acid on armor` },
           rejectClose: false,
           ok: { label: loc`Continue to Reflex save` },
-          content: `<p>${loc`Keep the original coverage roll. Resolve the struck armor's Damage save against this acid, then declare its result; a failed save removes that armor's DR against this attack.`}</p><p>${amount} ${loc`acid before DR`}</p><label>${loc`Original AP`} <input type="number" name="armorPiercing" min="1" step="1" value="${Number.isSafeInteger(Number(armorPiercing)) ? Number(armorPiercing) : ""}" ${Number.isSafeInteger(Number(armorPiercing)) && Number(armorPiercing) >= 1 ? "readonly" : ""} required /></label><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${dr}" required /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmoredReduction}" required /></label><label>${loc`Armor save result`} <select name="outcome"><option value="passed">${loc`Armor saved; its DR applies`}</option><option value="failed">${loc`Armor failed; only non-armor DR applies`}</option></select></label><label><input data-sc2-agreed type="checkbox" name="verified" /> ${loc`The GC confirms the armor's Damage save is resolved`}</label>`
+          content: fieldsMarkup([
+            {
+              note: loc`Keep the original coverage roll. Resolve the struck armor's Damage save against this acid, then declare its result; a failed save removes that armor's DR against this attack.`
+            },
+            raw(`<p>${amount} ${loc`acid before DR`}</p>`),
+            raw(
+              `<label>${loc`Original AP`} <input type="number" name="armorPiercing" min="1" step="1" value="${Number.isSafeInteger(Number(armorPiercing)) ? Number(armorPiercing) : ""}" ${Number.isSafeInteger(Number(armorPiercing)) && Number(armorPiercing) >= 1 ? "readonly" : ""} required /></label>`
+            ),
+            raw(
+              `<label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${dr}" required /></label>`
+            ),
+            raw(
+              `<label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmoredReduction}" required /></label>`
+            ),
+            raw(
+              `<label>${loc`Armor save result`} <select name="outcome"><option value="passed">${loc`Armor saved; its DR applies`}</option><option value="failed">${loc`Armor failed; only non-armor DR applies`}</option></select></label>`
+            ),
+            { check: "verified", label: loc`The GC confirms the armor's Damage save is resolved`, agreed: true }
+          ])
         });
       if (!outcome) return null;
       if (outcome.verified !== true || !["passed", "failed"].includes(outcome.outcome))
@@ -809,7 +828,28 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
           window: { title: loc`Next acid round` },
           rejectClose: false,
           ok: { label: loc`Apply round damage` },
-          content: `<p>${esc(original.label)}: ${original.damage} ${loc`acid before DR`}; AP ${ap}.</p><p>${loc`Confirm that the next round has started. Use the original attack's AP and struck layer; resolve any affected armor's Damage saves before counting its DR.`}</p><label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${armorRelevant ? armored : unarmored}" required /></label><label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmored}" required /></label>${armorRelevant ? `<label><input type="checkbox" name="armorPresent" checked /> ${loc`The original armor still supplies DR against this attack`}</label><label><input data-sc2-agreed type="checkbox" name="armorSaveVerified" /> ${loc`The GC confirms the affected armor's save result or removal`}</label>` : ""}<label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this is the next acid round and these are its defenses`}</label>`
+          content: fieldsMarkup([
+            raw(`<p>${esc(original.label)}: ${original.damage} ${loc`acid before DR`}; AP ${ap}.</p>`),
+            {
+              note: loc`Confirm that the next round has started. Use the original attack's AP and struck layer; resolve any affected armor's Damage saves before counting its DR.`
+            },
+            raw(
+              `<label>${loc`Remaining total DR after AP`} <input type="number" name="reduction" min="0" step="1" value="${armorRelevant ? armored : unarmored}" required /></label>`
+            ),
+            raw(
+              `<label>${loc`Remaining non-armor DR after AP`} <input type="number" name="unarmoredReduction" min="0" step="1" value="${unarmored}" required /></label>`
+            ),
+            raw(
+              armorRelevant
+                ? `<label><input type="checkbox" name="armorPresent" checked /> ${loc`The original armor still supplies DR against this attack`}</label><label><input data-sc2-agreed type="checkbox" name="armorSaveVerified" /> ${loc`The GC confirms the affected armor's save result or removal`}</label>`
+                : ""
+            ),
+            {
+              check: "confirmed",
+              label: loc`The GC confirms this is the next acid round and these are its defenses`,
+              agreed: true
+            }
+          ])
         });
   if (!input) return null;
   if (input.confirmed !== true || (armorRelevant && input.armorSaveVerified !== true))

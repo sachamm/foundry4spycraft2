@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { refuse } from "../error-notices.mjs";
 /**
  * Undo for a step that wrote to characters. The step runs between two pictures of each character; what differs is
@@ -977,7 +978,16 @@ export async function reviewLegacyGCRefund(message, input = {}) {
       window: { title: loc`Review old GC refund` },
       rejectClose: false,
       ok: { label: loc`Record refund review` },
-      content: `<p>${loc`The character changes are already undone. This note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice; an earlier session's dice do not carry into the current pool.`}</p><label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the dice`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC checked the original payment and session`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`The character changes are already undone. This note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice; an earlier session's dice do not carry into the current pool.`
+        },
+        raw(
+          `<label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the dice`}</option></select></label>`
+        ),
+        { text: "note", label: loc`GC review note`, required: true },
+        { check: "confirmed", label: loc`The GC checked the original payment and session`, agreed: true }
+      ])
     });
   }
   if (!input) return null;

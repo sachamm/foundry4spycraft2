@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { cakewalkSelectionPlan, cakewalkSelectionState, cakewalkMission } from "../rules/cakewalk.mjs";
 import { SKILLS } from "../rules/tables.mjs";
 import { currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -33,7 +34,29 @@ export async function selectCakewalkSkills(actor, options = {}) {
       window: { title: loc`Cakewalk mission skills` },
       rejectClose: false,
       ok: { label: loc`Record skills` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Choose up to ${Math.max(0, expected.modifier ?? 0)} skills during Intel. For this mission, their error range decreases by 2 (minimum 1), and taking 10 uses standard time.`}</p>${SKILLS.map(s => `<label><input name="skill-${s.key}" type="checkbox"${state.selected.includes(s.key) ? " checked" : ""} /> ${esc(CONFIG.SPYCRAFT.skills[s.key]?.name ?? s.key)}</label>`).join("")}<label><input data-sc2-required name="intelPhaseConfirmed" type="checkbox" /> ${loc`These skills were chosen during this mission's Intel Phase`}</label>${game.user.isGM ? `<label><input name="review" type="checkbox" /> ${loc`Correct an existing mission selection`}</label><label>${loc`GC review note`} <input name="note" /></label>` : ""}</div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Choose up to ${Math.max(0, expected.modifier ?? 0)} skills during Intel. For this mission, their error range decreases by 2 (minimum 1), and taking 10 uses standard time.`
+          },
+          raw(
+            SKILLS.map(
+              s =>
+                `<label><input name="skill-${s.key}" type="checkbox"${state.selected.includes(s.key) ? " checked" : ""} /> ${esc(CONFIG.SPYCRAFT.skills[s.key]?.name ?? s.key)}</label>`
+            ).join("")
+          ),
+          {
+            check: "intelPhaseConfirmed",
+            label: loc`These skills were chosen during this mission's Intel Phase`,
+            required: true
+          },
+          raw(
+            game.user.isGM
+              ? `<label><input name="review" type="checkbox" /> ${loc`Correct an existing mission selection`}</label><label>${loc`GC review note`} <input name="note" /></label>`
+              : ""
+          )
+        ]
+      })
     });
     if (!input) return null;
     input.skills = SKILLS.filter(s => input[`skill-${s.key}`] === true).map(s => s.key);

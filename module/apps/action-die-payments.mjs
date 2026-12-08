@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { actionDicePoolFingerprint } from "../rules/bonus-pools.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
@@ -260,15 +261,38 @@ export async function reviewMultipartActionDice(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review action-die payment` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(review.reason)} Review the benefit, health and action state first.`}</p><p>${esc(review.purpose ?? loc`Action-die payment`)}${review.attemptId ? loc`; Request recipient ${esc(review.recipientActorUuid)}, attempt ${esc(review.attemptId)}` : ""}</p>${Array.isArray(review.abilities) && review.abilities.length ? `<p>${loc`Ability uses: ${review.abilities.map(id => esc(String(actor.system.limitedUses?.find(s => s.id === id)?.name ?? id))).join("; ")}.`}</p>` : ""}${review.payments
-        .map((p, i) => {
-          const current = expected.balances[i],
-            unavailable = !!p.bonusPoolId && current.fingerprint !== p.poolFingerprint;
-          return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
-        })
-        .join(
-          ""
-        )}<label>${loc`Benefit`} <select name="benefitRemains"><option value="true">${loc`The activation was applied; keep its benefit/use logged`}</option><option value="false">${loc`The activation was cancelled; no result or benefit was retained`}</option></select></label>${review.limitedUseSettlement?.length ? `<p>${loc`An effect ending normally does not cancel its activation.`}</p><label><input name="restoreLimitedUses" type="checkbox" /> ${loc`Restore this cancelled activation’s logged limited uses; no roll or benefit was used or retained`}</label>` : ""}<label>${loc`GC explanation`} <input name="resolution" /></label><label><input name="healthReviewed" type="checkbox" /> ${loc`I reviewed health, action state, benefit and all selected balances`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          { note: raw(loc`${esc(review.reason)} Review the benefit, health and action state first.`) },
+          raw(
+            `<p>${esc(review.purpose ?? loc`Action-die payment`)}${review.attemptId ? loc`; Request recipient ${esc(review.recipientActorUuid)}, attempt ${esc(review.attemptId)}` : ""}</p>`
+          ),
+          raw(
+            Array.isArray(review.abilities) && review.abilities.length
+              ? `<p>${loc`Ability uses: ${review.abilities.map(id => esc(String(actor.system.limitedUses?.find(s => s.id === id)?.name ?? id))).join("; ")}.`}</p>`
+              : ""
+          ),
+          raw(
+            review.payments
+              .map((p, i) => {
+                const current = expected.balances[i],
+                  unavailable = !!p.bonusPoolId && current.fingerprint !== p.poolFingerprint;
+                return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
+              })
+              .join("")
+          ),
+          raw(
+            `<label>${loc`Benefit`} <select name="benefitRemains"><option value="true">${loc`The activation was applied; keep its benefit/use logged`}</option><option value="false">${loc`The activation was cancelled; no result or benefit was retained`}</option></select></label>`
+          ),
+          raw(
+            review.limitedUseSettlement?.length
+              ? `<p>${loc`An effect ending normally does not cancel its activation.`}</p><label><input name="restoreLimitedUses" type="checkbox" /> ${loc`Restore this cancelled activation’s logged limited uses; no roll or benefit was used or retained`}</label>`
+              : ""
+          ),
+          { text: "resolution", label: loc`GC explanation` },
+          { check: "healthReviewed", label: loc`I reviewed health, action state, benefit and all selected balances` }
+        ]
+      })
     });
     if (!input) return null;
     const number = v => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN);

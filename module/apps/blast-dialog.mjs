@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
@@ -28,5 +29,25 @@ export function blastTargetRows(actors, measured, increment) {
 }
 
 export function blastGeometryFields() {
-  return `<label>${loc`Blast shape`} <select name="shape"><option value="circle">${loc`Circle`}</option><option value="cone">${loc`90-degree cone`}</option></select></label><label>${loc`Increments the space cuts off`} <input name="containedIncrements" type="number" min="0" max="20" step="1" value="0" class="w-2" /></label><label>${loc`Constitution of a character covering it`} <input name="smothered" type="number" min="0" max="60" step="1" value="0" class="w-2" /></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the selected targets are inside the shape, with direct paths and all character or scenery cover accounted for`}</label><p class="hint">${loc`Blast travels in straight lines and stops at cover that passes its Damage save. A confined space adds 2d6 per increment cut off; a character smothering it removes their Constitution first (p.343). Each character then saves.`}</p>`;
+  return fieldsMarkup([
+    raw(
+      `<label>${loc`Blast shape`} <select name="shape"><option value="circle">${loc`Circle`}</option><option value="cone">${loc`90-degree cone`}</option></select></label>`
+    ),
+    raw(
+      `<label>${loc`Increments the space cuts off`} <input name="containedIncrements" type="number" min="0" max="20" step="1" value="0" class="w-2" /></label>`
+    ),
+    raw(
+      `<label>${loc`Constitution of a character covering it`} <input name="smothered" type="number" min="0" max="60" step="1" value="0" class="w-2" /></label>`
+    ),
+    {
+      check: "routeConfirmed",
+      label: loc`The GC confirms the selected targets are inside the shape, with direct paths and all character or scenery cover accounted for`,
+      agreed: true
+    },
+    raw(`<p class="hint">`),
+    raw(
+      loc`Blast travels in straight lines and stops at cover that passes its Damage save. A confined space adds 2d6 per increment cut off; a character smothering it removes their Constitution first (p.343). Each character then saves.`
+    ),
+    raw(`</p>`)
+  ]);
 }

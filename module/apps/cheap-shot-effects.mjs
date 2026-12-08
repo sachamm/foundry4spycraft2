@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { unarmedWeapon } from "../rules/kick.mjs";
 import {
@@ -173,17 +174,26 @@ export async function manageCheapShots(actor) {
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Cheap Shot outcomes and recovery` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`Resolve the attack or Fortitude save in chat first. A hit affects the target; a miss leaves the attacker flat-footed. The target may save to recover once a minute (DC 20, starting now).`}</p><label>${loc`Operation`} <select name="operation"><option value="">${loc`Choose…`}</option>${pending.map(m => `<option value="apply|${esc(m.uuid)}">${loc`Apply resolved Cheap Shot: ${esc(m.flags.spycraft2.attackContext.cheapShot.targetName)}`}</option>`).join("")}${effects.map(r => `<option value="save|${esc(r.sourceMessage)}">${loc`Roll recovery: ${esc(r.choice)}`}</option>`).join("")}${
-      game.user.isGM
-        ? effects
-            .filter(r => r.attemptId && r.attemptResolved !== true)
-            .map(
-              r =>
-                `<option value="review|${esc(r.sourceMessage)}">${loc`GC review interrupted recovery: ${esc(r.choice)}`}</option>`
-            )
-            .join("")
-        : ""
-    }${saves.map(m => `<option value="settle|${esc(m.uuid)}">${loc`Apply resolved recovery DC ${esc(m.flags.spycraft2.cheapShotRecovery.dc)}`}</option>`).join("")}</select></label></div>`
+    content: optionsMarkup({
+      fields: [
+        {
+          note: loc`Resolve the attack or Fortitude save in chat first. A hit affects the target; a miss leaves the attacker flat-footed. The target may save to recover once a minute (DC 20, starting now).`
+        },
+        raw(
+          `<label>${loc`Operation`} <select name="operation"><option value="">${loc`Choose…`}</option>${pending.map(m => `<option value="apply|${esc(m.uuid)}">${loc`Apply resolved Cheap Shot: ${esc(m.flags.spycraft2.attackContext.cheapShot.targetName)}`}</option>`).join("")}${effects.map(r => `<option value="save|${esc(r.sourceMessage)}">${loc`Roll recovery: ${esc(r.choice)}`}</option>`).join("")}${
+            game.user.isGM
+              ? effects
+                  .filter(r => r.attemptId && r.attemptResolved !== true)
+                  .map(
+                    r =>
+                      `<option value="review|${esc(r.sourceMessage)}">${loc`GC review interrupted recovery: ${esc(r.choice)}`}</option>`
+                  )
+                  .join("")
+              : ""
+          }${saves.map(m => `<option value="settle|${esc(m.uuid)}">${loc`Apply resolved recovery DC ${esc(m.flags.spycraft2.cheapShotRecovery.dc)}`}</option>`).join("")}</select></label>`
+        )
+      ]
+    })
   });
   if (!input?.operation) return null;
   const [kind, id] = input.operation.split("|");

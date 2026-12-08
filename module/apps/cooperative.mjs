@@ -1,4 +1,5 @@
 /** Cooperative skill checks in play: the roll dialog's section, what it records, and the leader's tally button. */
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
 import { refuse } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -62,9 +63,53 @@ export function cooperativeContent(key, actor) {
     .join("");
   const grappleContent =
     !key || key === "athletics"
-      ? `<fieldset><legend>${loc`Grapple group (p.357)`}</legend><label>${loc`New or unlisted leader: participation`} <select name="cooperativeGrappleMode"><option value="opening">${loc`Opening together at the same Count`}</option><option value="joined">${loc`Already joined this grapple with the required full action`}</option></select></label><label>${loc`New or unlisted leader: maximum helpers, excluding the leader`} <select name="cooperativeGrappleMax"><option value="">${loc`Choose from Sizes…`}</option><option value="1">${loc`1 helper: target smaller (2 participants)`}</option><option value="3">${loc`3 helpers: same Size (4 participants)`}</option><option value="7">${loc`7 helpers: target one Size larger (8 participants)`}</option></select></label><label><input data-sc2-agreed name="cooperativeGrappleConfirmed" type="checkbox" /> ${loc`The GC confirms every participant, positions and Size limit: opening together requires the same Count and an adjacent target; an existing helper must have joined with the full action. A listed leader supplies its mode and limit.`}</label><p class="hint">${loc`For mixed Sizes, review every participant. Joining without helping another participant resolves in Initiative order instead of as a helper.`}</p></fieldset>`
+      ? fieldsMarkup([
+          raw(`<fieldset><legend>`),
+          raw(loc`Grapple group (p.357)`),
+          raw(`</legend>`),
+          raw(
+            `<label>${loc`New or unlisted leader: participation`} <select name="cooperativeGrappleMode"><option value="opening">${loc`Opening together at the same Count`}</option><option value="joined">${loc`Already joined this grapple with the required full action`}</option></select></label>`
+          ),
+          raw(
+            `<label>${loc`New or unlisted leader: maximum helpers, excluding the leader`} <select name="cooperativeGrappleMax"><option value="">${loc`Choose from Sizes…`}</option><option value="1">${loc`1 helper: target smaller (2 participants)`}</option><option value="3">${loc`3 helpers: same Size (4 participants)`}</option><option value="7">${loc`7 helpers: target one Size larger (8 participants)`}</option></select></label>`
+          ),
+          {
+            check: "cooperativeGrappleConfirmed",
+            label: loc`The GC confirms every participant, positions and Size limit: opening together requires the same Count and an adjacent target; an existing helper must have joined with the full action. A listed leader supplies its mode and limit.`,
+            agreed: true
+          },
+          raw(`<p class="hint">`),
+          raw(
+            loc`For mixed Sizes, review every participant. Joining without helping another participant resolves in Initiative order instead of as a helper.`
+          ),
+          raw(`</p></fieldset>`)
+        ])
       : "";
-  return `<details class="spycraft2-cooperative"><summary>${loc`Cooperative check`}</summary><label>${loc`Your part`} <select name="cooperativeRole"><option value="">${loc`Working alone`}</option><option value="leader">${loc`Leader: I roll first, helpers add to my result`}</option><option value="helper">${loc`Helper: I roll to help the leader`}</option></select></label><label><input type="checkbox" name="cooperativeSetDC" /> ${loc`Leader: the task has a set DC (helpers roll against DC ${helperBaseDC()})`}</label><label>${loc`Helper: the leader's check`} <select name="cooperativeLeader"><option value="">${loc`Not posted here — enter the DC`}</option>${options}</select></label><label>${loc`Helper: DC, when the leader's check is not listed`} <input type="number" name="cooperativeDC" min="${helperBaseDC()}" step="1" /></label><p class="hint">${loc`Nobody takes 10 or 20. The leader's own check shows how many helpers it allows; apply the helpers' results from the leader's posted check.`}</p>${grappleContent}</details>`;
+  return fieldsMarkup([
+    raw(`<details class="spycraft2-cooperative"><summary>`),
+    raw(loc`Cooperative check`),
+    raw(`</summary>`),
+    raw(
+      `<label>${loc`Your part`} <select name="cooperativeRole"><option value="">${loc`Working alone`}</option><option value="leader">${loc`Leader: I roll first, helpers add to my result`}</option><option value="helper">${loc`Helper: I roll to help the leader`}</option></select></label>`
+    ),
+    {
+      check: "cooperativeSetDC",
+      label: loc`Leader: the task has a set DC (helpers roll against DC ${helperBaseDC()})`
+    },
+    raw(
+      `<label>${loc`Helper: the leader's check`} <select name="cooperativeLeader"><option value="">${loc`Not posted here — enter the DC`}</option>${options}</select></label>`
+    ),
+    raw(
+      `<label>${loc`Helper: DC, when the leader's check is not listed`} <input type="number" name="cooperativeDC" min="${helperBaseDC()}" step="1" /></label>`
+    ),
+    raw(`<p class="hint">`),
+    raw(
+      loc`Nobody takes 10 or 20. The leader's own check shows how many helpers it allows; apply the helpers' results from the leader's posted check.`
+    ),
+    raw(`</p>`),
+    raw(grappleContent),
+    raw(`</details>`)
+  ]);
 }
 
 /** What the section's fields mean for the roll. */

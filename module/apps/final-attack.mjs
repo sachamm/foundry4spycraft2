@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { standardAttackContextInput } from "./standard-attack-context.mjs";
 import { loc } from "../i18n.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
@@ -48,16 +49,30 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
       window: { title: loc`Review extra-attack claims` },
       rejectClose: false,
       ok: { label: loc`Record review` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`A claim prevents the same event from granting another extra attack, even if a chat result was deleted. Keep it consumed if the attack rolled. Release it only after confirming no attack rolled. Saved round uses and other conditions have their own review controls.`}</p><label>${loc`Extra attack`} <select name="key">${Object.entries(
-        records
-      )
-        .map(
-          ([key, record]) =>
-            `<option value="${esc(key)}">${esc(sourceName(record ?? {}))} — ${loc`round ${Number.isSafeInteger(record?.round) ? record.round : "?"}`} (${stateName(record?.state)})</option>`
-        )
-        .join(
-          ""
-        )}</select></label><label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label><label>${loc`Review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC checked the results and confirms this resolution`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`A claim prevents the same event from granting another extra attack, even if a chat result was deleted. Keep it consumed if the attack rolled. Release it only after confirming no attack rolled. Saved round uses and other conditions have their own review controls.`
+          },
+          {
+            select: "key",
+            label: loc`Extra attack`,
+            optionsHtml: raw(
+              Object.entries(records)
+                .map(
+                  ([key, record]) =>
+                    `<option value="${esc(key)}">${esc(sourceName(record ?? {}))} — ${loc`round ${Number.isSafeInteger(record?.round) ? record.round : "?"}`} (${stateName(record?.state)})</option>`
+                )
+                .join("")
+            )
+          },
+          raw(
+            `<label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label>`
+          ),
+          { text: "note", label: loc`Review note`, required: true },
+          { check: "confirmed", label: loc`The GC checked the results and confirms this resolution`, agreed: true }
+        ]
+      })
     });
     if (!input) return null;
   }

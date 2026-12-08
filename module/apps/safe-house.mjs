@@ -10,7 +10,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
-import { formDialog } from "./dialog-kit.mjs";
+import { formDialog, optionsMarkup, raw } from "./dialog-kit.mjs";
 const state = a => ({ ...a.system, usagePeriods: a.usagePeriods }),
   num = v => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN);
 const recipients = actor =>
@@ -108,7 +108,34 @@ export async function placeSafeHouse(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`GC: place the declared Safe House` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Home tier ${s.rank}: ${foundry.utils.escapeHTML(s.home)}. Declaration: ${foundry.utils.escapeHTML(original.currentLocation)}.`}</p><label>${loc`City`} <input name="city" maxlength="200" value="${foundry.utils.escapeHTML(String(original.placement?.city ?? ""))}" /></label><label>${loc`City population`} <input name="cityPopulation" type="number" min="10000" step="1" value="${Number.isSafeInteger(original.placement?.cityPopulation) ? original.placement.cityPopulation : 10000}" /></label><label>${loc`Exact location`} <input name="address" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.address ?? ""))}" /></label><label>${loc`Home description`} <input name="description" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.description ?? ""))}" /></label>${original.route === "withinTenMiles" ? `<label><input name="currentCityConfirmed" type="checkbox" /> ${loc`This is the declaration’s current city`}</label><label><input name="withinTenMilesConfirmed" type="checkbox" /> ${loc`The house is within 10 miles`}</label>` : `<label><input name="nearestCityConfirmed" type="checkbox" /> ${loc`This is the nearest city with 10,000+ people`}</label>`}<label><input name="natureConfirmed" type="checkbox" /> ${loc`The home matches the listed Lifestyle tier`}</label><label><input data-sc2-required name="gcConfirmed" type="checkbox" /> ${loc`I confirm the exact location and description`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`Home tier ${s.rank}: ${foundry.utils.escapeHTML(s.home)}. Declaration: ${foundry.utils.escapeHTML(original.currentLocation)}.`
+            )
+          },
+          raw(
+            `<label>${loc`City`} <input name="city" maxlength="200" value="${foundry.utils.escapeHTML(String(original.placement?.city ?? ""))}" /></label>`
+          ),
+          raw(
+            `<label>${loc`City population`} <input name="cityPopulation" type="number" min="10000" step="1" value="${Number.isSafeInteger(original.placement?.cityPopulation) ? original.placement.cityPopulation : 10000}" /></label>`
+          ),
+          raw(
+            `<label>${loc`Exact location`} <input name="address" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.address ?? ""))}" /></label>`
+          ),
+          raw(
+            `<label>${loc`Home description`} <input name="description" maxlength="1000" value="${foundry.utils.escapeHTML(String(original.placement?.description ?? ""))}" /></label>`
+          ),
+          raw(
+            original.route === "withinTenMiles"
+              ? `<label><input name="currentCityConfirmed" type="checkbox" /> ${loc`This is the declaration’s current city`}</label><label><input name="withinTenMilesConfirmed" type="checkbox" /> ${loc`The house is within 10 miles`}</label>`
+              : `<label><input name="nearestCityConfirmed" type="checkbox" /> ${loc`This is the nearest city with 10,000+ people`}</label>`
+          ),
+          { check: "natureConfirmed", label: loc`The home matches the listed Lifestyle tier` },
+          { check: "gcConfirmed", label: loc`I confirm the exact location and description`, required: true }
+        ]
+      })
     });
     if (!input) return null;
     input = { ...input, cityPopulation: num(input.cityPopulation) };
@@ -145,7 +172,19 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Correct erroneous Safe House history` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`This archives an erroneous declaration. It does not refund mission or scene uses; review the counters separately if needed.`}</p><label>${loc`Reason`} <input name="reason" maxlength="1000" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this declaration is erroneous and should be archived`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`This archives an erroneous declaration. It does not refund mission or scene uses; review the counters separately if needed.`
+          },
+          { text: "reason", label: loc`Reason`, maxlength: 1000, required: true },
+          {
+            check: "confirmed",
+            label: loc`The GC confirms this declaration is erroneous and should be archived`,
+            agreed: true
+          }
+        ]
+      })
     });
     if (!input) return null;
   }

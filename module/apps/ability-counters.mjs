@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { withUndo } from "./undo.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -20,7 +21,41 @@ export async function configureAbilityCounter(actor, id = "", options = {}) {
     input = await systemDialog.input({
       window: { title: existing ? loc`Edit ability counter` : loc`Track another limited benefit` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Use this for a custom or table-adjudicated benefit. It records uses; it grants no ability or effect. Definitions and resets require the GC.`}</p><label>${loc`Benefit name`} <input name="name" maxlength="120" value="${esc(row.name ?? "")}" required /></label><label>${loc`Printed source or GC ruling`} <input name="source" maxlength="500" value="${esc(row.source ?? "")}" required /></label><label>${loc`Uses per period`} <input name="limit" type="number" min="0" step="1" value="${row.limit}" required /></label><label>${loc`Action-die cost per use`} <input name="cost" type="number" min="0" step="1" value="${row.cost ?? 0}" required /></label><label>${loc`Replenishes`} <select name="period">${COUNTER_PERIODS.map(period => `<option value="${period}"${row.period === period ? " selected" : ""}>${esc(period === "never" ? loc`Never` : period === "custom" ? loc`Only when the GC starts its custom period` : period)}</option>`).join("")}</select></label><label>${loc`Owned source item (optional)`} <select name="itemId"><option value="">${loc`Other source`}</option>${[...(actor.items ?? [])].map(item => `<option value="${esc(item.id)}"${item.id === row.itemId ? " selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label><label>${loc`Per-target or task ID label (optional)`} <input name="scope" maxlength="80" value="${esc(row.scope ?? "")}" /></label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Use this for a custom or table-adjudicated benefit. It records uses; it grants no ability or effect. Definitions and resets require the GC.`
+          },
+          raw(
+            `<label>${loc`Benefit name`} <input name="name" maxlength="120" value="${esc(row.name ?? "")}" required /></label>`
+          ),
+          raw(
+            `<label>${loc`Printed source or GC ruling`} <input name="source" maxlength="500" value="${esc(row.source ?? "")}" required /></label>`
+          ),
+          raw(
+            `<label>${loc`Uses per period`} <input name="limit" type="number" min="0" step="1" value="${row.limit}" required /></label>`
+          ),
+          raw(
+            `<label>${loc`Action-die cost per use`} <input name="cost" type="number" min="0" step="1" value="${row.cost ?? 0}" required /></label>`
+          ),
+          {
+            select: "period",
+            label: loc`Replenishes`,
+            optionsHtml: raw(
+              COUNTER_PERIODS.map(
+                period =>
+                  `<option value="${period}"${row.period === period ? " selected" : ""}>${esc(period === "never" ? loc`Never` : period === "custom" ? loc`Only when the GC starts its custom period` : period)}</option>`
+              ).join("")
+            )
+          },
+          raw(
+            `<label>${loc`Owned source item (optional)`} <select name="itemId"><option value="">${loc`Other source`}</option>${[...(actor.items ?? [])].map(item => `<option value="${esc(item.id)}"${item.id === row.itemId ? " selected" : ""}>${esc(item.name)}</option>`).join("")}</select></label>`
+          ),
+          raw(
+            `<label>${loc`Per-target or task ID label (optional)`} <input name="scope" maxlength="80" value="${esc(row.scope ?? "")}" /></label>`
+          )
+        ]
+      })
     });
     if (!input) return null;
   }

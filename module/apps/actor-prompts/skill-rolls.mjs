@@ -2,6 +2,7 @@
  * Dialogs the skill-rolls actor methods open when called without input. They live in the app layer and register
  * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
  */
+import { optionsMarkup, raw } from "../dialog-kit.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
@@ -43,19 +44,74 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Final Deduction study` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`}</p><label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>${study ? "" : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`}<label><input data-sc2-required name="fullRoundConfirmed" type="checkbox" /> ${loc`I completed another full round studying this target`}</label>${(study?.rounds ?? 0) >= 4 ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>` : ""}</div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`
+            )
+          },
+          raw(
+            `<label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>`
+          ),
+          raw(
+            study
+              ? ""
+              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`
+          ),
+          {
+            check: "fullRoundConfirmed",
+            label: loc`I completed another full round studying this target`,
+            required: true
+          },
+          raw(
+            (study?.rounds ?? 0) >= 4
+              ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>`
+              : ""
+          )
+        ]
+      })
     }),
   "skill-rolls.useGlobalSearch": (actor, { source }) =>
     systemDialog.input({
       window: { title: loc`Record completed Global Search` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Complete ${source.hoursPerLevel} hours × target level while taking only free actions, then record this use. The GC supplies the city or 20-mile × 20-mile area.`}</p><label>${loc`Target special character`} <input name="target" required /></label><label>${loc`GC-supplied target level`} <input name="targetLevel" type="number" min="1" step="1" required /></label><label>${loc`Hours completed`} <input name="hoursCompleted" type="number" min="0" step="any" required /></label><label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="onlyFreeActionsConfirmed" type="checkbox" /> ${loc`I performed no other non-free actions during the required search time`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Complete ${source.hoursPerLevel} hours × target level while taking only free actions, then record this use. The GC supplies the city or 20-mile × 20-mile area.`
+          },
+          { text: "target", label: loc`Target special character`, required: true },
+          { number: "targetLevel", label: loc`GC-supplied target level`, min: 1, step: 1, required: true },
+          { number: "hoursCompleted", label: loc`Hours completed`, min: 0, step: "any", required: true },
+          { check: "specialCharacterConfirmed", label: loc`The target is a special character` },
+          {
+            check: "onlyFreeActionsConfirmed",
+            label: loc`I performed no other non-free actions during the required search time`
+          }
+        ]
+      })
     }),
   "skill-rolls.useLittleDetails": actor =>
     systemDialog.input({
       window: { title: loc`Little Details` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><label>${loc`Free action`} <select name="action"><option value="smash">${loc`Athletics/Smash`}</option><option value="disarm">${loc`Disarm`}</option><option value="feint">${loc`Feint`}</option><option value="tire">${loc`Tire`}</option></select></label><label>${loc`Target / note`} <input name="target" /></label><label>${loc`Smash situational modifier`} <input type="number" name="modifier" value="0" /></label><label><input type="checkbox" name="actionLegalConfirmed" /> ${loc`Normal target/action requirements are satisfied; spend the free action`}</label><p>${loc`Consumes one session use and this round’s allowance. Disarm/Feint/Tire resolution remains at the table. Smash rolls normally, including skill cap/error and any applicable conditions.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<label>${loc`Free action`} <select name="action"><option value="smash">${loc`Athletics/Smash`}</option><option value="disarm">${loc`Disarm`}</option><option value="feint">${loc`Feint`}</option><option value="tire">${loc`Tire`}</option></select></label>`
+          ),
+          { text: "target", label: loc`Target / note` },
+          { number: "modifier", label: loc`Smash situational modifier`, value: 0 },
+          {
+            check: "actionLegalConfirmed",
+            label: loc`Normal target/action requirements are satisfied; spend the free action`
+          },
+          {
+            note: loc`Consumes one session use and this round’s allowance. Disarm/Feint/Tire resolution remains at the table. Smash rolls normally, including skill cap/error and any applicable conditions.`
+          }
+        ]
+      })
     }),
   "skill-rolls.rollKnowledge": (actor, { esc }) =>
     systemDialog.input({

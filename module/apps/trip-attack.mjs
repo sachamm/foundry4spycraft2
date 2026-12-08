@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { responseOwnSize } from "../rules/trip.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -20,7 +21,33 @@ export function tripAttackContent(key, actor) {
           "</option>"
       )
       .join("") +
-    `</select></label><label>${loc`Unrecorded opponent name`} <input name="tripAttackOpponentName" maxlength="200" /></label><label>${loc`My Size categories minus the target’s`} <input name="tripAttackSizeDifference" type="number" min="-1" max="11" step="1" value="0" /></label><label><input name="tripAttackAdjacent" type="checkbox" /> ${loc`The opponent is adjacent`}</label><label><input data-sc2-agreed name="tripAttackParticipantsConfirmed" type="checkbox" /> ${loc`The GC confirms an opposing character and the participants’ Sizes`}</label><label><input data-sc2-agreed name="tripAttackHalfActionConfirmed" type="checkbox" /> ${loc`This legal half action is available now on my Initiative Count`}</label><p>${loc`Finish both checks, then use Main’s Trip outcomes. A critical Trip win earns a final attack at −4; a critical defensive win earns a Counter-Trip. A second Trip never grants a third.`}</p></details>`
+    fieldsMarkup([
+      raw(`</select></label>`),
+      { text: "tripAttackOpponentName", label: loc`Unrecorded opponent name`, maxlength: 200 },
+      {
+        number: "tripAttackSizeDifference",
+        label: loc`My Size categories minus the target’s`,
+        min: -1,
+        max: 11,
+        step: 1,
+        value: 0
+      },
+      { check: "tripAttackAdjacent", label: loc`The opponent is adjacent` },
+      {
+        check: "tripAttackParticipantsConfirmed",
+        label: loc`The GC confirms an opposing character and the participants’ Sizes`,
+        agreed: true
+      },
+      {
+        check: "tripAttackHalfActionConfirmed",
+        label: loc`This legal half action is available now on my Initiative Count`,
+        agreed: true
+      },
+      {
+        note: loc`Finish both checks, then use Main’s Trip outcomes. A critical Trip win earns a final attack at −4; a critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
+      },
+      raw(`</details>`)
+    ])
   );
 }
 export function tripAttackTargetInput(input, actor, { key, check } = {}) {

@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { validateCounterTripReceipt, tripActiveCombatantId } from "./counter-trip.mjs";
@@ -237,7 +238,12 @@ export async function manageTripOutcomes(actor, input = {}) {
         options(defending) +
         `</select></label><label><input data-sc2-required type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input data-sc2-agreed type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
         (game.user.isGM
-          ? `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label><label><input type="checkbox" name="reviewConfirmed" /> ${loc`I reviewed the condition history and interrupted paired cards`}</label>`
+          ? fieldsMarkup([
+              raw(
+                `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label>`
+              ),
+              { check: "reviewConfirmed", label: loc`I reviewed the condition history and interrupted paired cards` }
+            ])
           : "") +
         "</div>"
     });

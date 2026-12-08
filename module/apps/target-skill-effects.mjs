@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { targetSkillEffectApplicable, targetSkillEffectPlan } from "../rules/target-skill-effects.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
@@ -132,7 +133,23 @@ export function dispositionTargetContent(key) {
   const candidates = dispositionTargetCandidates(key);
   if (!candidates.length) return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${loc`Disposition toward this character`}</summary><p>${loc`Select one target. NPCs use their attitude; PCs and villains use active scene effects for this acting character. The GC records successful sources and ends them early when required. Private targets require the GC.`}</p><label>${loc`Disposition target`} <select name="dispositionTargetUuid"><option value="">${loc`No selected disposition target`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label><input data-sc2-agreed name="dispositionTargetConfirmed" type="checkbox" /> ${loc`The GC confirms this check targets that character and its disposition effects apply`}</label></details>`;
+  return fieldsMarkup([
+    raw(`<details><summary>`),
+    raw(loc`Disposition toward this character`),
+    raw(`</summary>`),
+    {
+      note: loc`Select one target. NPCs use their attitude; PCs and villains use active scene effects for this acting character. The GC records successful sources and ends them early when required. Private targets require the GC.`
+    },
+    raw(
+      `<label>${loc`Disposition target`} <select name="dispositionTargetUuid"><option value="">${loc`No selected disposition target`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
+    ),
+    {
+      check: "dispositionTargetConfirmed",
+      label: loc`The GC confirms this check targets that character and its disposition effects apply`,
+      agreed: true
+    },
+    raw(`</details>`)
+  ]);
 }
 export function validateDispositionSkillProof(proof, { actor, checkKind, skillKey, checkId } = {}) {
   if (!proof) return;
@@ -187,7 +204,26 @@ export function targetSkillEffectContent(key) {
   const candidates = targetSkillEffectCandidates(key);
   if (!candidates.length) return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${loc`Target character’s skill effects`}</summary><p>${loc`For one character target. Apply the selected target’s Silver Tongue or Zeroed error modifier, or Faceless information-gathering time. Confirm the purpose; a target’s Faceless never triples unrelated checks. Class abilities, Requests and other options remain separate.`}</p><label>${loc`Target character`} <select name="targetSkillActorUuid"><option value="">${loc`No selected target effect`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Information sought about this target (Faceless only)`} <select name="targetSkillPurpose"><option value="">${loc`No Faceless information-gathering effect`}</option><option value="past">${loc`Past`}</option><option value="location">${loc`Current location`}</option><option value="intentions">${loc`Intentions`}</option><option value="motives">${loc`Motives`}</option></select></label><label><input data-sc2-agreed name="targetSkillConfirmed" type="checkbox" /> ${loc`The GC confirms this check targets the selected character and any selected information-gathering purpose`}</label></details>`;
+  return fieldsMarkup([
+    raw(`<details><summary>`),
+    raw(loc`Target character’s skill effects`),
+    raw(`</summary>`),
+    {
+      note: loc`For one character target. Apply the selected target’s Silver Tongue or Zeroed error modifier, or Faceless information-gathering time. Confirm the purpose; a target’s Faceless never triples unrelated checks. Class abilities, Requests and other options remain separate.`
+    },
+    raw(
+      `<label>${loc`Target character`} <select name="targetSkillActorUuid"><option value="">${loc`No selected target effect`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
+    ),
+    raw(
+      `<label>${loc`Information sought about this target (Faceless only)`} <select name="targetSkillPurpose"><option value="">${loc`No Faceless information-gathering effect`}</option><option value="past">${loc`Past`}</option><option value="location">${loc`Current location`}</option><option value="intentions">${loc`Intentions`}</option><option value="motives">${loc`Motives`}</option></select></label>`
+    ),
+    {
+      check: "targetSkillConfirmed",
+      label: loc`The GC confirms this check targets the selected character and any selected information-gathering purpose`,
+      agreed: true
+    },
+    raw(`</details>`)
+  ]);
 }
 export function validateTargetSkillEffectProof(proof, { checkKind, skillKey, checkId } = {}) {
   if (!proof) return;

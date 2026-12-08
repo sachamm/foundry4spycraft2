@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Companions on the owner's sheet: creating an Animal Partner or Personal Lieutenant, and a companion's death. */
 import { refuse } from "../error-notices.mjs";
@@ -207,7 +208,14 @@ export async function reviewCompanionCreation(owner) {
     window: { title: loc`Review companion creation` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${loc`Find the character from this attempt before allowing another creation. Use its UUID if it exists, or confirm that no character was created.`}</p><label>${loc`Companion UUID, if created`} <input name="actorUuid" /></label><label><input type="checkbox" name="notCreated" /> ${loc`The GC verified that this attempt created no character`}</label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: fieldsMarkup([
+      {
+        note: loc`Find the character from this attempt before allowing another creation. Use its UUID if it exists, or confirm that no character was created.`
+      },
+      { text: "actorUuid", label: loc`Companion UUID, if created` },
+      { check: "notCreated", label: loc`The GC verified that this attempt created no character` },
+      raw(`<label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`)
+    ])
   });
   if (!input) return null;
   return queueResources([owner], async () => {
@@ -288,7 +296,18 @@ export async function reviewLieutenantHistory(actor) {
     window: { title: loc`Review lieutenant advancement` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${loc`Verify when the owner gained Personal Lieutenant. Keep the lieutenant's existing build and original dice; correct any level difference through normal advancement.`}</p><label>${loc`Owner UUID`} <input name="ownerUuid" value="${esc(original.ownerUuid)}" required /></label><label>${loc`Owner Career Level when the feat was gained`} <input type="number" name="ownerLevelAtAcquisition" min="0" max="20" step="1" value="${original.ownerLevelAtAcquisition ?? ""}" required /></label><label>${loc`Reason for this history correction`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: fieldsMarkup([
+      {
+        note: loc`Verify when the owner gained Personal Lieutenant. Keep the lieutenant's existing build and original dice; correct any level difference through normal advancement.`
+      },
+      raw(`<label>${loc`Owner UUID`} <input name="ownerUuid" value="${esc(original.ownerUuid)}" required /></label>`),
+      raw(
+        `<label>${loc`Owner Career Level when the feat was gained`} <input type="number" name="ownerLevelAtAcquisition" min="0" max="20" step="1" value="${original.ownerLevelAtAcquisition ?? ""}" required /></label>`
+      ),
+      raw(
+        `<label>${loc`Reason for this history correction`} <textarea name="note" maxlength="500" required></textarea></label>`
+      )
+    ])
   });
   if (!input) return null;
   const owner = fromUuidSync(String(input.ownerUuid).trim());

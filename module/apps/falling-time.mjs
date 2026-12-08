@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { fallingTimeRecord, fallingTimeStatus, fallingRounds } from "../rules/falling-time.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { recordReplacementPatch } from "../rules/record-patch.mjs";
@@ -56,7 +57,15 @@ export async function trackFall(actor, input = {}) {
       window: { title: loc`Track a fall` },
       rejectClose: false,
       ok: { label: loc`Start fall` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record the fall when it begins. Its height sets the landing time; damage reductions do not shorten the descent. In combat the current Count is saved, including falls outside this character's own turn.`}</p><label>${loc`Fall height (feet)`} <input name="feet" type="number" min="0" step="any" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`The fall begins now, from this confirmed height`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Record the fall when it begins. Its height sets the landing time; damage reductions do not shorten the descent. In combat the current Count is saved, including falls outside this character's own turn.`
+          },
+          { number: "feet", label: loc`Fall height (feet)`, min: 0, step: "any", required: true },
+          { check: "confirmed", label: loc`The fall begins now, from this confirmed height` }
+        ]
+      })
     });
     if (!input) return null;
     input.feet = String(input.feet ?? "").trim() ? Number(input.feet) : NaN;
@@ -86,7 +95,19 @@ export async function reviewFallTiming(actor, input = {}) {
       window: { title: loc`Review fall timing` },
       rejectClose: false,
       ok: { label: loc`Record decision` },
-      content: `<div class="spycraft2-roll-options"><p>${esc(fallTimingView(actor)?.text ?? "")}</p><label>${loc`Reviewed fall height (feet)`} <input name="feet" type="number" min="0" step="any" value="${esc(Number.isFinite(before.feet) ? before.feet : "")}" required /></label><label>${loc`Outcome`} <select name="decision"><option value="due">${loc`The landing time has arrived`}</option><option value="caught">${loc`Caught or arrested before impact`}</option></select></label><label>${loc`Source and timing reviewed`} <textarea name="note" required></textarea></label><label><input name="confirmed" type="checkbox" /> ${loc`Confirm the history; no damage or dice are reversed`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(`<p>${esc(fallTimingView(actor)?.text ?? "")}</p>`),
+          raw(
+            `<label>${loc`Reviewed fall height (feet)`} <input name="feet" type="number" min="0" step="any" value="${esc(Number.isFinite(before.feet) ? before.feet : "")}" required /></label>`
+          ),
+          raw(
+            `<label>${loc`Outcome`} <select name="decision"><option value="due">${loc`The landing time has arrived`}</option><option value="caught">${loc`Caught or arrested before impact`}</option></select></label>`
+          ),
+          raw(`<label>${loc`Source and timing reviewed`} <textarea name="note" required></textarea></label>`),
+          { check: "confirmed", label: loc`Confirm the history; no damage or dice are reversed` }
+        ]
+      })
     });
     if (!input) return null;
   }

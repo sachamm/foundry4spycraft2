@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { renderOpenSheet } from "../services/refresh.mjs";
 import { worldMigrating } from "../migrations/index.mjs";
@@ -161,7 +162,25 @@ export async function reviewShakenInitiative(actor, combatId, combatantId, optio
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review Shaken Initiative Count` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(characterName(actor))}: current Count ${c.initiative}. ${esc(planFor(c).reason ?? loc`Confirm its included component.`)}`}</p><p>${loc`This Count already includes the Shaken penalty (−4 on Initiative checks). A new Count is final as entered. Choose a cause below only when a condition costs Count.`}</p><label>${loc`Current Count includes`} <select name="includedPenalty"><option value="">${loc`Choose explicitly`}</option><option value="0">${loc`No Shaken penalty`}</option><option value="-2">${loc`The protected −2 Shaken penalty`}</option><option value="-4">${loc`The full −4 Shaken penalty`}</option></select></label><label>${loc`Cause of a missing or corrected Count loss (Uncanny Dodge IV)`} <select name="incomingSelfInflicted"><option value="">${loc`Use verified source information`}</option><option value="false">${loc`Incoming attack or effect`}</option><option value="true">${loc`My own action`}</option></select></label><label>${loc`Review note`} <input name="resolution" /></label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`${esc(characterName(actor))}: current Count ${c.initiative}. ${esc(planFor(c).reason ?? loc`Confirm its included component.`)}`
+            )
+          },
+          {
+            note: loc`This Count already includes the Shaken penalty (−4 on Initiative checks). A new Count is final as entered. Choose a cause below only when a condition costs Count.`
+          },
+          raw(
+            `<label>${loc`Current Count includes`} <select name="includedPenalty"><option value="">${loc`Choose explicitly`}</option><option value="0">${loc`No Shaken penalty`}</option><option value="-2">${loc`The protected −2 Shaken penalty`}</option><option value="-4">${loc`The full −4 Shaken penalty`}</option></select></label>`
+          ),
+          raw(
+            `<label>${loc`Cause of a missing or corrected Count loss (Uncanny Dodge IV)`} <select name="incomingSelfInflicted"><option value="">${loc`Use verified source information`}</option><option value="false">${loc`Incoming attack or effect`}</option><option value="true">${loc`My own action`}</option></select></label>`
+          ),
+          { text: "resolution", label: loc`Review note` }
+        ]
+      })
     });
     if (!input) return null;
   }

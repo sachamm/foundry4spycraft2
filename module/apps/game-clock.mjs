@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 /**
@@ -117,7 +118,19 @@ export async function advanceClockDialog() {
     window: { title: loc`Move the clock` },
     rejectClose: false,
     ok: { label: loc`Move` },
-    content: `<div class="spycraft2-roll-options"><p>${loc`Now: ${esc(clockLabel())}`}</p><label>${loc`Amount`} <input type="number" name="count" min="1" step="1" value="1" required /></label><label>${loc`Unit`} <select name="unit">${unitOptions("hour")}</select></label><label><input type="checkbox" name="back" /> ${loc`Move the clock back instead`}</label><p class="hint">${loc`Timers, onset times and conditions with an end time follow the clock. Moving it back does not restore anything that already ended.`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        { note: raw(loc`Now: ${esc(clockLabel())}`) },
+        { number: "count", label: loc`Amount`, min: 1, step: 1, value: 1, required: true },
+        { select: "unit", label: loc`Unit`, optionsHtml: raw(unitOptions("hour")) },
+        { check: "back", label: loc`Move the clock back instead` },
+        raw(`<p class="hint">`),
+        raw(
+          loc`Timers, onset times and conditions with an end time follow the clock. Moving it back does not restore anything that already ended.`
+        ),
+        raw(`</p>`)
+      ]
+    })
   });
   if (!input) return null;
   let seconds;
@@ -157,7 +170,27 @@ export async function setClockDateDialog() {
     window: { title: loc`Set the date and time` },
     rejectClose: false,
     ok: { label: loc`Set` },
-    content: `<div class="spycraft2-roll-options"><label>${loc`Year`} <input type="number" name="year" min="1" step="1" value="${shown.year}" required /></label><label>${loc`Month`} <select name="month">${months}</select></label><label>${loc`Day`} <input type="number" name="day" min="1" max="31" step="1" value="${shown.dayOfMonth + 1}" required /></label><label>${loc`Hour (0–23)`} <input type="number" name="hour" min="0" max="23" step="1" value="${shown.hour}" required /></label><label>${loc`Minute`} <input type="number" name="minute" min="0" max="59" step="1" value="${shown.minute}" required /></label><label><input type="checkbox" name="clear" /> ${loc`Show a day count instead of a date`}</label><p class="hint">${loc`This names the present moment. No time passes, so timers and onset times are untouched.`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(
+          `<label>${loc`Year`} <input type="number" name="year" min="1" step="1" value="${shown.year}" required /></label>`
+        ),
+        { select: "month", label: loc`Month`, optionsHtml: raw(months) },
+        raw(
+          `<label>${loc`Day`} <input type="number" name="day" min="1" max="31" step="1" value="${shown.dayOfMonth + 1}" required /></label>`
+        ),
+        raw(
+          `<label>${loc`Hour (0–23)`} <input type="number" name="hour" min="0" max="23" step="1" value="${shown.hour}" required /></label>`
+        ),
+        raw(
+          `<label>${loc`Minute`} <input type="number" name="minute" min="0" max="59" step="1" value="${shown.minute}" required /></label>`
+        ),
+        { check: "clear", label: loc`Show a day count instead of a date` },
+        raw(`<p class="hint">`),
+        raw(loc`This names the present moment. No time passes, so timers and onset times are untouched.`),
+        raw(`</p>`)
+      ]
+    })
   });
   if (!input) return null;
   if (input.clear === true) {
@@ -388,7 +421,24 @@ export async function addTimerDialog(preset = {}) {
     window: { title: loc`New timer` },
     rejectClose: false,
     ok: { label: loc`Start` },
-    content: `<div class="spycraft2-roll-options"><label>${loc`What it is for`} <input type="text" name="label" maxlength="120" value="${esc(preset.label ?? "")}" autofocus /></label><label>${loc`Length`} <input type="number" name="count" min="1" step="1" value="${Number(preset.count) || 1}" required /></label><label>${loc`Unit`} <select name="unit">${unitOptions(preset.unit ?? "round")}</select></label><label>${loc`Kept on`} <select name="actorUuid">${holderOptions(preset.actorUuid)}</select></label><label><input type="checkbox" name="shared" /> ${loc`Show this timer to everyone at the table`}</label><p class="hint">${loc`A timer on a character is one of its effects: it counts combat rounds while the character is in a fight and game time otherwise. A round is ${ROUND_SECONDS} seconds. You are told when it ends.`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(
+          `<label>${loc`What it is for`} <input type="text" name="label" maxlength="120" value="${esc(preset.label ?? "")}" autofocus /></label>`
+        ),
+        raw(
+          `<label>${loc`Length`} <input type="number" name="count" min="1" step="1" value="${Number(preset.count) || 1}" required /></label>`
+        ),
+        { select: "unit", label: loc`Unit`, optionsHtml: raw(unitOptions(preset.unit ?? "round")) },
+        { select: "actorUuid", label: loc`Kept on`, optionsHtml: raw(holderOptions(preset.actorUuid)) },
+        { check: "shared", label: loc`Show this timer to everyone at the table` },
+        raw(`<p class="hint">`),
+        raw(
+          loc`A timer on a character is one of its effects: it counts combat rounds while the character is in a fight and game time otherwise. A round is ${ROUND_SECONDS} seconds. You are told when it ends.`
+        ),
+        raw(`</p>`)
+      ]
+    })
   });
   return input ? addTimer(input) : null;
 }

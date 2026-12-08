@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { ghostCoverPlan, validateGhostCoverProof } from "../rules/ghost-cover.mjs";
 import { loc } from "../i18n.mjs";
 const actors = () => game.actors?.contents ?? [...(game.actors ?? [])];
@@ -10,12 +11,55 @@ const eligible = a =>
 export function ghostCoverContent(opponent) {
   if (!actors().some(a => a !== opponent && eligible(a))) return "";
   const esc = foundry.utils.escapeHTML;
-  return `<details><summary>${loc`Ghost attacker’s scenery cover (optional)`}</summary><p>${loc`Checks whether a hidden Ghost attacker is invisible to this character. Use the attacker's scenery cover (not personal cover), after GC adjustments and before any attack reductions.`}</p><label><input name="ghostCoverDeclared" type="checkbox" /> ${loc`Check this Ghost attacker’s current invisibility`}</label><label>${loc`Ghost attacker`} <select name="ghostActorUuid"><option value="">${loc`Choose a character`}</option>${actors()
-    .filter(a => a !== opponent && eligible(a))
-    .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
-    .join(
-      ""
-    )}</select></label><label><input name="ghostHidden" type="checkbox" /> ${loc`The attacker is currently hidden from this character`}</label><label>${loc`Attacker’s scenery cover against this character`} <select name="ghostSceneryCover">${["None", "One-quarter", "Half", "Three-quarter", "Total"].map((n, i) => `<option value="${i}">${n}</option>`).join("")}</select></label><label>${loc`Attacker covered by visible material (%)`} <input name="ghostVisibleMaterial" type="number" value="0" min="0" max="100" step="any" /></label><label>${loc`Feet moved through a disturbing environment during the current uninterrupted use`} <input name="ghostDisturbingMovement" type="number" value="0" min="0" step="any" /></label><label><input data-sc2-agreed name="ghostCoverConfirmed" type="checkbox" /> ${loc`The GC confirms these current circumstances, including any required reestablishment after invisibility was lost`}</label><p>${loc`This preview does not change hidden state, resolve the attack or automatically hide at round end. Hidden-attacker flanking, enemy unawareness and other targeting effects still need their normal declarations.`}</p></details>`;
+  return fieldsMarkup([
+    raw(`<details><summary>`),
+    raw(loc`Ghost attacker’s scenery cover (optional)`),
+    raw(`</summary>`),
+    {
+      note: loc`Checks whether a hidden Ghost attacker is invisible to this character. Use the attacker's scenery cover (not personal cover), after GC adjustments and before any attack reductions.`
+    },
+    { check: "ghostCoverDeclared", label: loc`Check this Ghost attacker’s current invisibility` },
+    raw(
+      `<label>${loc`Ghost attacker`} <select name="ghostActorUuid"><option value="">${loc`Choose a character`}</option>${actors()
+        .filter(a => a !== opponent && eligible(a))
+        .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
+        .join("")}</select></label>`
+    ),
+    { check: "ghostHidden", label: loc`The attacker is currently hidden from this character` },
+    {
+      select: "ghostSceneryCover",
+      label: loc`Attacker’s scenery cover against this character`,
+      optionsHtml: raw(
+        ["None", "One-quarter", "Half", "Three-quarter", "Total"]
+          .map((n, i) => `<option value="${i}">${n}</option>`)
+          .join("")
+      )
+    },
+    {
+      number: "ghostVisibleMaterial",
+      label: loc`Attacker covered by visible material (%)`,
+      min: 0,
+      max: 100,
+      step: "any",
+      value: 0
+    },
+    {
+      number: "ghostDisturbingMovement",
+      label: loc`Feet moved through a disturbing environment during the current uninterrupted use`,
+      min: 0,
+      step: "any",
+      value: 0
+    },
+    {
+      check: "ghostCoverConfirmed",
+      label: loc`The GC confirms these current circumstances, including any required reestablishment after invisibility was lost`,
+      agreed: true
+    },
+    {
+      note: loc`This preview does not change hidden state, resolve the attack or automatically hide at round end. Hidden-attacker flanking, enemy unawareness and other targeting effects still need their normal declarations.`
+    },
+    raw(`</details>`)
+  ]);
 }
 const numeric = v => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN);
 export function ghostCoverPreview(opponent, input = {}) {

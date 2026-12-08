@@ -11,7 +11,7 @@ import {
 } from "../rules/critical-injuries.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { countNoun, loc } from "../i18n.mjs";
-import { formDialog } from "./dialog-kit.mjs";
+import { formDialog, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { withUndo } from "./undo.mjs";
 const history = a => a.flags?.spycraft2?.criticalInjuryRolls ?? {};
 const saved = (a, id) => history(a)[id];
@@ -301,7 +301,20 @@ export async function reviewCriticalInjury(actor, id, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Recover original critical injury roll` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Recover the original d${plan.die} result for ${foundry.utils.escapeHTML(id)}. Do not roll this event again. Review its original chat/log result or resolve it explicitly at the table.`}</p><label>${loc`Verified original die`} <input name="dieResult" type="number" min="1" max="${plan.die}" step="1" /></label><label>${loc`Recovery evidence / GC adjudication`} <input name="resolution" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirm this recovered original result`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`Recover the original d${plan.die} result for ${foundry.utils.escapeHTML(id)}. Do not roll this event again. Review its original chat/log result or resolve it explicitly at the table.`
+            )
+          },
+          raw(
+            `<label>${loc`Verified original die`} <input name="dieResult" type="number" min="1" max="${plan.die}" step="1" /></label>`
+          ),
+          { text: "resolution", label: loc`Recovery evidence / GC adjudication` },
+          { check: "confirmed", label: loc`I confirm this recovered original result` }
+        ]
+      })
     });
     if (!input) return null;
   }

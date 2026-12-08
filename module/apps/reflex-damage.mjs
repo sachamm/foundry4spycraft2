@@ -2,7 +2,7 @@ import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { savingThrowDamagePlan } from "../rules/defense.mjs";
 import { loc } from "../i18n.mjs";
 
-import { formDialog, raw } from "./dialog-kit.mjs";
+import { formDialog, raw, optionsMarkup } from "./dialog-kit.mjs";
 /** Read-only save adjustment; health and other mitigation are separate. */
 export async function checkReflexDamage(actor) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
@@ -88,7 +88,23 @@ export async function checkReflexDamage(actor) {
   await foundry.applications.api.DialogV2.input({
     window: { title: loc`Save — damage result` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p><b>${loc`Damage after the save: ${plan.total}`}</b></p><p>${loc`Source damage ${plan.damage}; ordinary successful-save damage ${plan.normalSuccessDamage}; save ${plan.succeeded ? "succeeded" : "failed"}.`}</p>${plan.context ? `<p>${loc`Logged Evasion grade ${plan.context.grade}; flat-footed ${plan.context.flatFooted ? "yes" : "no"}; save can reduce damage ${plan.context.reflexReducesDamage ? "yes" : "no"}.`}</p>` : ""}<p>${plan.blockbuster ? loc`Blockbuster: the successful save prevents this damage and its effects.` : plan.evaded ? loc`Evasion: no damage with the successful save.` : plan.halved ? loc`Evasion II: failed-save damage halved, rounded down.` : loc`No additional save damage adjustment applies.`}</p><p>${loc`Apply other mitigation and health settlement separately. No health or action dice were changed.`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(`<p><b>${loc`Damage after the save: ${plan.total}`}</b></p>`),
+        {
+          note: loc`Source damage ${plan.damage}; ordinary successful-save damage ${plan.normalSuccessDamage}; save ${plan.succeeded ? "succeeded" : "failed"}.`
+        },
+        raw(
+          plan.context
+            ? `<p>${loc`Logged Evasion grade ${plan.context.grade}; flat-footed ${plan.context.flatFooted ? "yes" : "no"}; save can reduce damage ${plan.context.reflexReducesDamage ? "yes" : "no"}.`}</p>`
+            : ""
+        ),
+        raw(
+          `<p>${plan.blockbuster ? loc`Blockbuster: the successful save prevents this damage and its effects.` : plan.evaded ? loc`Evasion: no damage with the successful save.` : plan.halved ? loc`Evasion II: failed-save damage halved, rounded down.` : loc`No additional save damage adjustment applies.`}</p>`
+        ),
+        { note: loc`Apply other mitigation and health settlement separately. No health or action dice were changed.` }
+      ]
+    })
   });
   return plan;
 }

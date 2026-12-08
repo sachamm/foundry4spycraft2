@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
@@ -73,7 +74,22 @@ export async function manageMeleeTradeoff(actor, input = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Logged attack benefits` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Confirm and resolve the attack in chat first. An All-out Attack or Bullseye miss makes you flat-footed. Its hit supplies a damage bonus once through Gear; choose that same attack and target when rolling damage.`}</p><label>${loc`Operation`} <select name="operation">${entries.map(e => `<option value="${esc(e.value)}">${esc(e.label)}</option>`).join("")}</select></label><label><input type="checkbox" name="confirmed" /> ${loc`I reviewed this outcome; for interrupted damage, no client is still executing it and I checked for a posted card`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Confirm and resolve the attack in chat first. An All-out Attack or Bullseye miss makes you flat-footed. Its hit supplies a damage bonus once through Gear; choose that same attack and target when rolling damage.`
+          },
+          {
+            select: "operation",
+            label: loc`Operation`,
+            optionsHtml: raw(entries.map(e => `<option value="${esc(e.value)}">${esc(e.label)}</option>`).join(""))
+          },
+          {
+            check: "confirmed",
+            label: loc`I reviewed this outcome; for interrupted damage, no client is still executing it and I checked for a posted card`
+          }
+        ]
+      })
     });
     if (!input) return null;
   }

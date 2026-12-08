@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   stableTakedown as stable,
@@ -395,11 +396,32 @@ export async function manageTakedown(actor, input = {}) {
         options(attacks) +
         `</select></label><label>${loc`Its finished damage result`} <select name="damageUuid"><option value="">${loc`Choose damage`}</option>` +
         options(damages) +
-        `</select></label><label>${loc`Damage sustained before DR`} <input name="preDRDamage" type="number" min="1" step="1" /></label><label>${loc`Net damage actually suffered after defenses`} <input name="netDamage" type="number" min="1" step="1" /></label><label><input name="woundsLost" type="checkbox" /> ${loc`This attack lost at least one wound point (+10 DC)`}</label><label><input data-sc2-agreed name="targetConfirmed" type="checkbox" /> ${loc`The GC confirms this character was the target and this damage belongs to the selected attack`}</label></details>` +
+        fieldsMarkup([
+          raw(`</select></label>`),
+          { number: "preDRDamage", label: loc`Damage sustained before DR`, min: 1, step: 1 },
+          { number: "netDamage", label: loc`Net damage actually suffered after defenses`, min: 1, step: 1 },
+          { check: "woundsLost", label: loc`This attack lost at least one wound point (+10 DC)` },
+          {
+            check: "targetConfirmed",
+            label: loc`The GC confirms this character was the target and this damage belongs to the selected attack`,
+            agreed: true
+          },
+          raw(`</details>`)
+        ]) +
         (game.user.isGM
           ? `<label>${loc`For an interrupted condition outcome`} <select name="resolution"><option value="alreadyApplied">${loc`It was already applied; complete its record without refreshing the condition`}</option><option value="applyPending">${loc`It was not applied; apply the pending failed-save condition now`}</option></select></label>`
           : "") +
-        `<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`}</label><p>${loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`}</p></div>`
+        fieldsMarkup([
+          {
+            check: "confirmed",
+            label: loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`,
+            agreed: true
+          },
+          {
+            note: loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

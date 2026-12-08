@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import {
   stableDriving as stable,
   drivingPenalty,
@@ -233,7 +234,24 @@ export async function manageDrivingStance(actor, input = {}) {
               )
               .join("")
           : "") +
-        `</select></label><label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label><label><input name="follow" type="checkbox" /> ${loc`After the push, move 5 ft. toward that opponent`}</label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the destination and legal push/follow route`}</label><label><input data-sc2-agreed name="outcomeConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s outcome; for recovery, all clients are idle and existing cards were checked`}</label></div>`
+        fieldsMarkup([
+          raw(`</select></label>`),
+          raw(
+            `<label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label>`
+          ),
+          { check: "follow", label: loc`After the push, move 5 ft. toward that opponent` },
+          {
+            check: "routeConfirmed",
+            label: loc`The GC confirms the destination and legal push/follow route`,
+            agreed: true
+          },
+          {
+            check: "outcomeConfirmed",
+            label: loc`The GC confirms this hit’s outcome; for recovery, all clients are idle and existing cards were checked`,
+            agreed: true
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

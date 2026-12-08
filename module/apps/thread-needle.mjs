@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { threadNeedleAttackFacts, threadNeedleEndPlan } from "../rules/thread-needle.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../rules/outcomes.mjs";
@@ -302,7 +303,30 @@ export async function manageThreadNeedle(actor, input = {}) {
         (game.user.isGM
           ? `<option value="reviewPending">${loc`GC: interrupted hold still needs application`}</option><option value="reviewEnded">${loc`GC: original hold already ended`}</option>`
           : "") +
-        `</select></label><label>${loc`Target’s escape result UUID (for completed escape)`} <input name="escapeMessage" /></label><label>${loc`Resulting separation (ft.; for holder movement beyond 5 ft)`} <input name="separationFeet" type="number" min="0" step="any" /></label><label><input data-sc2-agreed name="holderMovedConfirmed" type="checkbox" /> ${loc`The holder actually completed the reviewed legal movement; this is resulting separation, not distance traveled`}</label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this original hit, participants and selected outcome; no client is still applying it`}</label><p>${loc`Escape with the usual opposed Athletics (Str) check from the target’s Skills tab and take the Standard Move, then note the escape here. A hold that has ended grants nothing more.`}</p></div>`
+        fieldsMarkup([
+          raw(`</select></label>`),
+          { text: "escapeMessage", label: loc`Target’s escape result UUID (for completed escape)` },
+          {
+            number: "separationFeet",
+            label: loc`Resulting separation (ft.; for holder movement beyond 5 ft)`,
+            min: 0,
+            step: "any"
+          },
+          {
+            check: "holderMovedConfirmed",
+            label: loc`The holder actually completed the reviewed legal movement; this is resulting separation, not distance traveled`,
+            agreed: true
+          },
+          {
+            check: "confirmed",
+            label: loc`The GC confirms this original hit, participants and selected outcome; no client is still applying it`,
+            agreed: true
+          },
+          {
+            note: loc`Escape with the usual opposed Athletics (Str) check from the target’s Skills tab and take the Standard Move, then note the escape here. A hold that has ended grants nothing more.`
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

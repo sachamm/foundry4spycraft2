@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Dueling Mastery and Supremacy on attack cards (p.178).
@@ -408,13 +409,40 @@ export async function reviewCountDialog(message) {
     window: { title: loc`Review Count modifier` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`}</p><label>${loc`Logged modifier`} <select name="event">${rows.map(({ actor, row }, i) => `<option value="${i}">${esc(actor.name)}: ${esc(row.label)} ${row.amount}, ${loc`round ${row.round}`}, ${esc(countStateLabel(row.state))}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision">${reviewOnly ? "" : `<option value="withdraw">${loc`Withdraw this pending modifier`}</option>`}<option value="review">${loc`Review history and consume the trigger`}</option><option value="finish">${loc`Finish the already logged GC correction`}</option></select></label><label><input type="checkbox" name="correct" /> ${loc`Set the GC-reviewed current Count`}</label><label>${loc`Reviewed current Count`} <input name="currentCount" type="number" step="1" /></label><label>${loc`History and later actions`} <textarea name="note"></textarea></label>${rows
-      .filter(({ row }) => row.state === "reviewPending" && row.reviewIntent)
-      .map(
-        ({ actor, row }) =>
-          `<p>${loc`Saved correction for ${esc(characterName(actor))}: ${esc(row.reviewIntent.decision.note)}. Reviewed Count: ${row.reviewIntent.decision.currentCount ?? loc`unchanged`}.`}</p>`
-      )
-      .join("")}</div>`,
+    content: optionsMarkup({
+      fields: [
+        {
+          note: loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`
+        },
+        {
+          select: "event",
+          label: loc`Logged modifier`,
+          optionsHtml: raw(
+            rows
+              .map(
+                ({ actor, row }, i) =>
+                  `<option value="${i}">${esc(actor.name)}: ${esc(row.label)} ${row.amount}, ${loc`round ${row.round}`}, ${esc(countStateLabel(row.state))}</option>`
+              )
+              .join("")
+          )
+        },
+        raw(
+          `<label>${loc`Decision`} <select name="decision">${reviewOnly ? "" : `<option value="withdraw">${loc`Withdraw this pending modifier`}</option>`}<option value="review">${loc`Review history and consume the trigger`}</option><option value="finish">${loc`Finish the already logged GC correction`}</option></select></label>`
+        ),
+        { check: "correct", label: loc`Set the GC-reviewed current Count` },
+        { number: "currentCount", label: loc`Reviewed current Count`, step: 1 },
+        raw(`<label>${loc`History and later actions`} <textarea name="note"></textarea></label>`),
+        raw(
+          rows
+            .filter(({ row }) => row.state === "reviewPending" && row.reviewIntent)
+            .map(
+              ({ actor, row }) =>
+                `<p>${loc`Saved correction for ${esc(characterName(actor))}: ${esc(row.reviewIntent.decision.note)}. Reviewed Count: ${row.reviewIntent.decision.currentCount ?? loc`unchanged`}.`}</p>`
+            )
+            .join("")
+        )
+      ]
+    }),
     ok: { label: loc`Record Count review` }
   });
   if (!input) return null;
