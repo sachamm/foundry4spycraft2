@@ -107,3 +107,12 @@ test("long single-line dialog HTML does not grow", () => {
   );
   assert.equal(long.length, 273, "Build the dialog from fieldMarkup fields, or lower the count if one was rebuilt.");
 });
+
+test("every limited-use final attack goes through the one shared workflow (B-203)", () => {
+  // limitedFinalAttack reserves the use, checks it is still the one taken, posts and hands it back on failure.
+  // An ability that posts a final attack itself would skip those checks.
+  const direct = sources.filter(
+    file => file !== "module/apps/final-attack.mjs" && /\bpostFinalAttack\s*\(/.test(read(file))
+  );
+  assert.deepEqual(direct, []);
+});

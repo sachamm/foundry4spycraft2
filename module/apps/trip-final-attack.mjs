@@ -8,10 +8,9 @@ import {
   knownCharacterTargetInput
 } from "./character-target.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
-import { finalAttackOptions, postFinalAttack, finalWeaponReady } from "./final-attack.mjs";
+import { finalAttackOptions, limitedFinalAttack, finalWeaponReady } from "./final-attack.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-import { postedReceipt } from "../services/message-lookup.mjs";
 const leases = new WeakMap(),
   active = new Set(),
   stable = v =>
@@ -226,9 +225,15 @@ export async function takeTripFinalAttack(actor, input = {}) {
     { fixedTargetUuid: target.uuid, fixedTargetName: target.name }
   );
   if (!options) return null;
-  return actor.useLimitedAbility(
-    "tripFinalAttack",
-    async () => {
+  return limitedFinalAttack(actor, "tripFinalAttack", {
+    weaponId: weapon.id,
+    options: held => ({ ...options, tripFinalLease: held.lease }),
+    receipt: proof,
+    useOptions: { messages: [row.acting, row.defending] },
+    changed: () => false,
+    changedMessage: loc`The critical Trip opportunity or its reserved final attack changed. Review it again.`,
+    // The Trip card is marked as answered, under a lease the attack roll checks, before the attack posts.
+    reserve: async () => {
       if (row.acting.flags.spycraft2.tripFinalUse)
         throw Error(loc`This critical Trip opportunity was already reserved.`);
       tripFinalSource(actor, row.acting);
@@ -236,42 +241,43 @@ export async function takeTripFinalAttack(actor, input = {}) {
       const lease = {};
       leases.set(lease, { actor, id: proof.id });
       active.add(proof.id);
-      const posted = () => postedReceipt(actor, "finalAttack", proof.id);
+      const done = () => {
+        leases.delete(lease);
+        active.delete(proof.id);
+      };
       try {
         await row.acting.update({ "flags.spycraft2.tripFinalUse": { id: proof.id, state: "reserved", proof } });
-        const validate = () =>
+      } catch (error) {
+        done();
+        throw error;
+      }
+      return {
+        lease,
+        done,
+        validate: () =>
           validateTripFinalAttackProof(actor, proof, {
             checkKind: "attack",
             weaponUuid: weapon.uuid,
             attackContext: { attackAction: "standard", targetActorUuid: target.uuid },
             lease
-          });
-        const result = await postFinalAttack(actor, weapon.id, { ...options, tripFinalLease: lease }, proof, validate);
-        try {
-          await row.acting.update({
-            "flags.spycraft2.tripFinalUse": { id: proof.id, state: "posted", proof, messageUuid: result.uuid }
-          });
-        } catch {
-          ui.notifications.warn(loc`Trip final attack posted; its source stamp needs GC review.`);
-        }
-        return result;
-      } catch (error) {
-        const found = posted();
-        if (found) return found;
-        try {
+          }),
+        settle: async result => {
+          try {
+            await row.acting.update({
+              "flags.spycraft2.tripFinalUse": { id: proof.id, state: "posted", proof, messageUuid: result.uuid }
+            });
+          } catch {
+            ui.notifications.warn(loc`Trip final attack posted; its source stamp needs GC review.`);
+          }
+        },
+        release: async () => {
           if (row.acting.flags.spycraft2.tripFinalUse?.id === proof.id)
             await row.acting.unsetFlag("spycraft2", "tripFinalUse");
-        } catch (cleanup) {
-          throw new AggregateError([error, cleanup], loc`The unused Trip final attack needs GC review.`);
-        }
-        throw error;
-      } finally {
-        leases.delete(lease);
-        active.delete(proof.id);
-      }
-    },
-    { workflow: "tripFinalAttack", messages: [row.acting, row.defending] }
-  );
+        },
+        releaseFailed: loc`The unused Trip final attack needs GC review.`
+      };
+    }
+  });
 }
 export async function reviewTripFinalAttack(actor, input = {}) {
   if (!actor.isOwner || game.user.isGM !== true)

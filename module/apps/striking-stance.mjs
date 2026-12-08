@@ -12,7 +12,7 @@ import { fendTiming } from "../rules/fend.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { attackCharacterTargetChoices, completeCharacterTarget } from "./character-target.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
-import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
+import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 const leases = new WeakMap(),
@@ -316,28 +316,31 @@ export async function takeStrikingAttack(actor, input = {}) {
   );
   if (!options) return null;
   const plan = prepared(actor, input, options);
-  return actor.useLimitedAbility(
-    "strikingStance",
-    async status => {
-      const fresh = prepared(actor, input, options);
-      if (stable(fresh) !== stable(plan))
+  return limitedFinalAttack(actor, "strikingStance", {
+    weaponId: plan.weaponId,
+    options: held => ({ ...options, strikingLease: held.lease }),
+    receipt: status => ({
+      version: 1,
+      source: "striking",
+      id: foundry.utils.randomID(),
+      actorUuid: actor.uuid,
+      attackAction: "standard",
+      trigger: plan.trigger,
+      opponentUuid: plan.opponentUuid,
+      opponentIdentity: plan.opponentIdentity,
+      weaponId: plan.weaponId,
+      weaponUuid: plan.weaponUuid,
+      weaponCreatedTime: plan.weaponCreatedTime,
+      attackSnapshot: plan.attackSnapshot,
+      strikingUse: { epoch: status.epoch, used: status.used + 1 }
+    }),
+    changed: () => false,
+    changedMessage: loc`The Striking entry or its reserved final attack changed. Review it again.`,
+    // A reaction row is recorded, under a lease the attack roll checks, before the attack posts.
+    reserve: async (status, proof) => {
+      if (stable(prepared(actor, input, options)) !== stable(plan))
         throw Error(loc`The Striking entry, stance, character or prepared melee attack changed before reservation.`);
-      const id = foundry.utils.randomID(),
-        proof = {
-          version: 1,
-          source: "striking",
-          id,
-          actorUuid: actor.uuid,
-          attackAction: "standard",
-          trigger: plan.trigger,
-          opponentUuid: plan.opponentUuid,
-          opponentIdentity: plan.opponentIdentity,
-          weaponId: plan.weaponId,
-          weaponUuid: plan.weaponUuid,
-          weaponCreatedTime: plan.weaponCreatedTime,
-          attackSnapshot: plan.attackSnapshot,
-          strikingUse: { epoch: status.epoch, used: status.used + 1 }
-        },
+      const id = proof.id,
         lease = {};
       await queueRuleState(actor, async () => {
         if (stable(prepared(actor, input, options)) !== stable(plan))
@@ -352,42 +355,42 @@ export async function takeStrikingAttack(actor, input = {}) {
       });
       leases.set(lease, { actor, id, options, stats: plan.stats });
       active.add(id);
-      try {
-        const validate = () =>
-            validateStrikingAttackProof(actor, proof, {
-              checkKind: "attack",
-              weaponUuid: proof.weaponUuid,
-              attackContext: { attackAction: "standard", targetActorUuid: proof.opponentUuid },
-              lease,
-              formula: "1d20 + @total",
-              data: { total: proof.attackSnapshot.total }
-            }),
-          _result = await postFinalAttack(actor, proof.weaponId, { ...options, strikingLease: lease }, proof, validate),
-          recorded = currentStrikingAttack(actor, source(actor, proof));
-        if (!recorded) throw Error(loc`The Striking final attack did not post its result.`);
-        try {
-          await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
-        } catch {
-          ui.notifications.warn(loc`Striking final attack posted; its source stamp needs GC review.`);
-        }
-        return recorded.current;
-      } catch (error) {
-        const row = strikingRows(actor).find(r => r.id === id),
-          posted = row && currentStrikingAttack(actor, row);
-        if (posted) return posted.current;
-        try {
-          await writeState(actor, id, row => ({ ...row, state: "closed", unpublished: true }));
-        } catch (cleanup) {
-          throw new AggregateError([error, cleanup], loc`The unposted Striking reaction needs owning-GC review.`);
-        }
-        throw error;
-      } finally {
-        leases.delete(lease);
-        active.delete(id);
-      }
-    },
-    { workflow: "strikingStance" }
-  );
+      const posted = () => {
+        const row = strikingRows(actor).find(r => r.id === id);
+        return (row && currentStrikingAttack(actor, row))?.current ?? null;
+      };
+      return {
+        lease,
+        posted,
+        done: () => {
+          leases.delete(lease);
+          active.delete(id);
+        },
+        validate: () =>
+          validateStrikingAttackProof(actor, proof, {
+            checkKind: "attack",
+            weaponUuid: proof.weaponUuid,
+            attackContext: { attackAction: "standard", targetActorUuid: proof.opponentUuid },
+            lease,
+            formula: "1d20 + @total",
+            data: { total: proof.attackSnapshot.total }
+          }),
+        // The reaction answers with its own record of the attack, not the chat card alone.
+        settle: async () => {
+          const recorded = currentStrikingAttack(actor, source(actor, proof));
+          if (!recorded) throw Error(loc`The Striking final attack did not post its result.`);
+          try {
+            await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
+          } catch {
+            ui.notifications.warn(loc`Striking final attack posted; its source stamp needs GC review.`);
+          }
+          return recorded.current;
+        },
+        release: () => writeState(actor, id, row => ({ ...row, state: "closed", unpublished: true })),
+        releaseFailed: loc`The unposted Striking reaction needs owning-GC review.`
+      };
+    }
+  });
 }
 export async function reviewStrikingAttack(actor, input = {}) {
   actualOwner(actor);

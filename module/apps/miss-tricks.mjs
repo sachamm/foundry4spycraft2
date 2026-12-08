@@ -7,7 +7,7 @@ import {
   completeCharacterTarget,
   knownCharacterTargetInput
 } from "./character-target.mjs";
-import { postFinalAttack, finalWeaponReady, finalAttackOptions } from "./final-attack.mjs";
+import { limitedFinalAttack, finalWeaponReady, finalAttackOptions } from "./final-attack.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 export async function takeMissTrick(actor, options = {}) {
@@ -151,54 +151,46 @@ export async function takeMissTrick(actor, options = {}) {
       triggerMessageUuid: message.uuid,
       triggerEvidence: evidence
     };
-  return actor.useLimitedAbility(
-    "missTrick",
-    async status => {
+  return limitedFinalAttack(actor, "missTrick", {
+    weaponId: item.id,
+    options: opts,
+    receipt,
+    useOptions: { messages: [message] },
+    changed: () =>
+      !actor.isOwner ||
+      !attackCharacterTargetChoices().some(a => a.uuid === receipt.opponentUuid) ||
+      message.flags.spycraft2.missTrickUse?.id !== receipt.id ||
+      JSON.stringify(event()) !== JSON.stringify(plan) ||
+      rollEvidence(message.flags.spycraft2) !== evidence ||
+      JSON.stringify(actor.weaponAttack(actor.items.get(item.id), opts)) !== signature,
+    changedMessage: loc`The triggering miss, original weapon, opponent, immediate timing or reserved final attack changed.`,
+    // The miss card is marked as answered before the attack posts, so a second trick cannot answer it too.
+    reserve: async () => {
       if (message.flags.spycraft2.missTrickUse) throw Error(loc`This miss has already supplied its final attack.`);
-      const reservation = { id: receipt.id, state: "reserved", trick: input.trick };
-      const validate = () => {
-        if (
-          !actor.isOwner ||
-          !attackCharacterTargetChoices().some(a => a.uuid === receipt.opponentUuid) ||
-          message.flags.spycraft2.missTrickUse?.id !== receipt.id ||
-          JSON.stringify(event()) !== JSON.stringify(plan) ||
-          rollEvidence(message.flags.spycraft2) !== evidence ||
-          JSON.stringify(actor.weaponAttack(actor.items.get(item.id), opts)) !== signature ||
-          actor.system.resourceUses?.missTrick?.epoch !== status.epoch ||
-          actor.system.resourceUses.missTrick.used !== status.used + 1
-        )
-          throw Error(
-            loc`The triggering miss, original weapon, opponent, immediate timing or reserved final attack changed.`
-          );
-      };
-      try {
-        await message.update({ "flags.spycraft2.missTrickUse": reservation });
-        const result = await postFinalAttack(actor, item.id, opts, receipt, validate);
-        try {
-          await message.update({
-            "flags.spycraft2.missTrickUse": {
-              id: receipt.id,
-              state: "posted",
-              trick: input.trick,
-              messageUuid: result.uuid
-            }
-          });
-        } catch (error) {
-          ui.notifications.warn(loc`Final attack posted; the original miss card needs review.`);
-        }
-        return result;
-      } catch (error) {
-        const posted = [...game.messages].find(m => m.flags?.spycraft2?.finalAttack?.id === receipt.id);
-        if (posted) return posted;
-        try {
+      await message.update({
+        "flags.spycraft2.missTrickUse": { id: receipt.id, state: "reserved", trick: input.trick }
+      });
+      return {
+        settle: async result => {
+          try {
+            await message.update({
+              "flags.spycraft2.missTrickUse": {
+                id: receipt.id,
+                state: "posted",
+                trick: input.trick,
+                messageUuid: result.uuid
+              }
+            });
+          } catch {
+            ui.notifications.warn(loc`Final attack posted; the original miss card needs review.`);
+          }
+        },
+        release: async () => {
           if (message.flags.spycraft2.missTrickUse?.id === receipt.id)
             await message.unsetFlag("spycraft2", "missTrickUse");
-        } catch (cleanup) {
-          throw new AggregateError([error, cleanup], loc`The unused miss-trick reservation needs GC review.`);
-        }
-        throw error;
-      }
-    },
-    { workflow: "missTrick", messages: [message] }
-  );
+        },
+        releaseFailed: loc`The unused miss-trick reservation needs GC review.`
+      };
+    }
+  });
 }

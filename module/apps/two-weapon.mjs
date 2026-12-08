@@ -8,6 +8,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
+import { limitedFinalAttack } from "./final-attack.mjs";
 const isMap = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const roundKey = c => `${encodeURIComponent(c.id).replaceAll(".", "%2E")}:${c.round}`;
 const matches = (a, b) =>
@@ -278,29 +279,29 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     throw new Error(preview.reason || loc`A final Standard Attack requires Single-Shot mode.`);
   const signature = JSON.stringify(preview),
     receipt = { ...plan, id: foundry.utils.randomID() };
-  return actor.useLimitedAbility(
-    "twoWeaponFinalAttack",
-    async status => {
-      const validate = () => {
-        if (!actor.isOwner) throw new Error(loc`You must own the character.`);
-        const fresh = twoWeaponFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input),
-          counter = actor.system.resourceUses?.twoWeaponFinalAttack,
-          current = actor.items.get(plan.weaponId);
-        if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Error(loc`The final attack declaration changed.`);
-        if (
-          JSON.stringify(actor.system.twoWeaponStyle) !== JSON.stringify(JSON.parse(before).record) ||
-          counter?.epoch !== plan.declarationId ||
-          counter.used !== status.used + 1 ||
-          JSON.stringify(actor.weaponAttack(current, attackOptions)) !== signature
-        )
-          throw new Error(loc`The final attack or its reserved use changed. Review it again.`);
-      };
-      validate();
-      const posted = () => postedReceipt(actor, "twoWeaponFinalAttack", receipt.id);
+  return limitedFinalAttack(actor, "twoWeaponFinalAttack", {
+    weaponId: plan.weaponId,
+    options: attackOptions,
+    receipt: status => ({ ...receipt, sequence: status.used + 1 }),
+    // The style's uses are counted per declaration, not per round or combat.
+    reservedEpoch: () => plan.declarationId,
+    check() {
+      if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+      const fresh = twoWeaponFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input);
+      if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Error(loc`The final attack declaration changed.`);
+    },
+    changed: () =>
+      JSON.stringify(actor.system.twoWeaponStyle) !== JSON.stringify(JSON.parse(before).record) ||
+      JSON.stringify(actor.weaponAttack(actor.items.get(plan.weaponId), attackOptions)) !== signature,
+    changedMessage: loc`The final attack or its reserved use changed. Review it again.`,
+    // Its own receipt on the attack card, and no trigger to claim.
+    post: async (card, validate) => {
+      await validate();
+      const posted = () => postedReceipt(actor, "twoWeaponFinalAttack", card.id);
       try {
         const message = await actor.rollAttack(actor.items.get(plan.weaponId), {
           ...attackOptions,
-          twoWeaponFinalAttack: { ...receipt, sequence: status.used + 1 },
+          twoWeaponFinalAttack: card,
           validateFinalAttack: validate
         });
         if (!message) throw new Error(loc`The final attack was cancelled before posting.`);
@@ -310,7 +311,6 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         if (message) return message;
         throw error;
       }
-    },
-    { workflow: "twoWeaponFinalAttack" }
-  );
+    }
+  });
 }

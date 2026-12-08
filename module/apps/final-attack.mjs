@@ -143,7 +143,8 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
  * @param {string} key                      The limited-use id, which is also its workflow name
  * @param {object} spec
  * @param {string} spec.weaponId
- * @param {object} spec.options             Attack options, as finalAttackOptions() returns them
+ * @param {object|((held) => object)} spec.options  Attack options, as finalAttackOptions() returns them; a function
+ *                                          receives what `reserve` returned (a lease the roll carries)
  * @param {object|((status) => object)} spec.receipt  Recorded on the attack card; a function receives the reserved
  *                                          use (for a per-combat sequence number)
  * @param {() => boolean|Promise<boolean>} spec.changed  Whether the plan, weapon or trigger differs from what was
@@ -156,11 +157,42 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
  *                                          once-per-round allowance beside a per-combat one); each must still be
  *                                          its single reserved use when the attack posts
  * @param {(status) => string} [spec.additionalEpoch]  The period each additional use was reserved in
+ * @param {(status, card) => Promise<object|void>} [spec.reserve]  Marks something outside the use as taken by this
+ *                                          attack before it posts (the miss card a miss trick answers, a reaction
+ *                                          row). It may return: `settle(result)` to record the posted attack there
+ *                                          (its return value, if any, replaces the result); `release(error)` to hand
+ *                                          it back when the attack did not post, with `releaseFailed` as the refusal
+ *                                          if that fails too; `posted()` to find an attack that posted all the same;
+ *                                          `validate()` for its own check before the attack posts; `done()` to run
+ *                                          once the attack is settled either way (a lease to drop).
+ * @param {(post: () => Promise) => Promise} [spec.around]  Wraps the post, for a cost paid with it (an NPC's GC die)
+ * @param {object} [spec.useOptions]        Further options for the use itself (messages to queue, an added cost)
+ * @param {string} [spec.workflow]          The use's workflow, when it is not `key`
+ * @param {(status) => string} [spec.reservedEpoch]  The period the reserved use must still be in (default: the period
+ *                                          it was taken in; two-weapon fighting counts per declaration)
+ * @param {(card, validate) => Promise} [spec.post]  Posts the attack, when it is not an ordinary final attack (the
+ *                                          two-weapon attack carries its own receipt and has no trigger to claim)
  */
 export function limitedFinalAttack(
   actor,
   key,
-  { weaponId, options, receipt, changed, changedMessage, check, additionalUses = [], additionalEpoch = null }
+  {
+    weaponId,
+    options,
+    receipt,
+    changed,
+    changedMessage,
+    check,
+    additionalUses = [],
+    additionalEpoch = null,
+    reserve = null,
+    around = post => post(),
+    useOptions = {},
+    workflow = key,
+    reservedEpoch = status => status.epoch,
+    post = (card, validate, held) =>
+      postFinalAttack(actor, weaponId, typeof options === "function" ? options(held) : options, card, validate)
+  }
 ) {
   return actor.useLimitedAbility(
     key,
@@ -171,15 +203,37 @@ export function limitedFinalAttack(
           uses = actor.system.resourceUses ?? {},
           counter = uses[key];
         // The use reserved for this attack must still be the one just taken: same period, one more than before.
-        if (different || counter?.epoch !== status.epoch || counter.used !== status.used + 1)
+        if (different || counter?.epoch !== reservedEpoch(status) || counter.used !== status.used + 1)
           throw new Error(changedMessage);
         for (const extra of additionalUses)
           if (uses[extra.id]?.epoch !== additionalEpoch?.(status) || uses[extra.id].used !== 1)
             throw new Error(changedMessage);
       };
       const card = typeof receipt === "function" ? receipt(status) : receipt;
-      return postFinalAttack(actor, weaponId, options, card, validate);
+      const held = (await reserve?.(status, card)) ?? {};
+      const checked = async () => {
+        await validate();
+        await held.validate?.();
+      };
+      try {
+        const result = await around(() => post(card, checked, held));
+        const settled = await held.settle?.(result);
+        return settled ?? result;
+      } catch (error) {
+        if (!held.release) throw error;
+        // Something outside the actor was marked for this attack: keep it if the attack posted after all.
+        const posted = held.posted ? held.posted() : postedReceipt(actor, "finalAttack", card.id);
+        if (posted) return posted;
+        try {
+          await held.release(error);
+        } catch (cleanup) {
+          throw new AggregateError([error, cleanup], held.releaseFailed ?? changedMessage);
+        }
+        throw error;
+      } finally {
+        held.done?.();
+      }
     },
-    { workflow: key, ...(additionalUses.length ? { additionalUses } : {}) }
+    { ...useOptions, workflow, ...(additionalUses.length ? { additionalUses } : {}) }
   );
 }

@@ -45,7 +45,7 @@ import { measureAttack, measureInto } from "./map.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { resolveHazardSave } from "./hazards.mjs";
 import { isLeadGM } from "../writers.mjs";
-import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
+import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { triggerClaimUsed } from "../rules/triggered-attacks.mjs";
 import { spendGCDice } from "../services/gc-dice.mjs";
 
@@ -493,20 +493,24 @@ export async function takeCoverFireFinalAttack(message, input = {}) {
     combatId: fire.context?.id ?? null,
     round: fire.context?.round ?? null
   };
-  const postAttack = () => postFinalAttack(attacker, weapon.id, options, receipt, validate);
-  return attacker.useLimitedAbility(
-    "finalAttackRound",
-    () =>
+  return limitedFinalAttack(attacker, "finalAttackRound", {
+    weaponId: weapon.id,
+    options,
+    receipt,
+    // The save, its result and both characters are checked with their own refusals before the attack posts.
+    check: validate,
+    changed: () => false,
+    changedMessage: loc`The round's final attack changed before this Cover Fire attack posted. Review it again.`,
+    around: post =>
       attacker.type === "npc"
-        ? spendGCDice(1, postAttack, { purpose: loc`Cover Fire final attack`, messageUuid: message.uuid })
-        : postAttack(),
-    {
-      workflow: "finalAttackRound",
+        ? spendGCDice(1, post, { purpose: loc`Cover Fire final attack`, messageUuid: message.uuid })
+        : post(),
+    useOptions: {
       additionalCost: attacker.type === "npc" ? 0 : 1,
       additionalBenefitCount: attacker.type === "npc" ? 0 : 1,
       messages: [message, save]
     }
-  );
+  });
 }
 
 export function validateCoverFireFinalOptions(options) {
