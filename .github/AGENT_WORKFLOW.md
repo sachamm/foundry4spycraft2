@@ -132,7 +132,7 @@ git merge --ff-only origin/main
 ```
 
 If `package.json`, `package-lock.json` or `src/data/*.json` changed on `main`,
-refresh local dependencies and rebuilt compendium packs from the updated `main`
+refresh local dependencies and rebuild compendium packs from the updated `main`
 checkout (close Foundry first if it has packs open):
 
 ```sh
