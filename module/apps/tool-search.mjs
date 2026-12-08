@@ -28,7 +28,9 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
     for (const control of root.querySelectorAll(`[data-action="${action}"]`))
       control.dataset.searchTerms = [control.dataset.searchTerms, terms].filter(Boolean).join(" ");
   state.open ??= {};
-  const key = section => section.dataset.section ?? section.querySelector("summary")?.textContent.trim();
+  // A section is remembered by its data-key (or the console's data-section), so its state survives a language switch.
+  const key = section =>
+    section.dataset.key ?? section.dataset.section ?? section.querySelector("summary")?.textContent.trim();
   const original = new Map(sections.map(section => [section, state.open[key(section)] ?? section.open]));
   const toolbar = document.createElement("div");
   toolbar.className = "sc2-tool-search";

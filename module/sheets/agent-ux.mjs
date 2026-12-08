@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
+import { searchMatches } from "../apps/tool-search.mjs";
 import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { conditionStampSpec } from "../rules/condition-stamps.mjs";
@@ -686,7 +687,8 @@ export function filterCombatTools(element, state = {}) {
     const query = search.value.trim().toLocaleLowerCase();
     if (query && !remembered) remembered = new Map(allDetails.map(details => [details, details.open]));
     const entries = box.querySelectorAll(".tool-actions > *, .combat-tool-group p:not(.tool-hint, .hint)");
-    for (const entry of entries) entry.hidden = !!query && !entry.textContent.toLocaleLowerCase().includes(query);
+    // The same rule as every other tool search: each word typed appears, in any order.
+    for (const entry of entries) entry.hidden = !!query && !searchMatches(entry.textContent.toLocaleLowerCase(), query);
     let matches = 0;
     for (const details of allDetails) {
       const visible = [...details.querySelectorAll(".tool-actions > *, p:not(.tool-hint, .hint)")].some(

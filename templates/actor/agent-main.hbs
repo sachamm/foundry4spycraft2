@@ -48,12 +48,12 @@
     </div>
   </section>
 
-  <details class="misc-mods edit-only">
+  {{#if @root.editMode}}<details class="misc-mods edit-only">
     <summary>{{localize "SPYCRAFT.MiscModifiers"}}</summary>
     <div class="misc-grid">
       {{#each system.misc as |v k|}}
         <label>{{lookup @root.miscLabels k}} <input type="number" name="system.misc.{{k}}" value="{{v}}" class="w-2" /></label>
       {{/each}}
     </div>
-  </details>
+  </details>{{/if}}
 </section>

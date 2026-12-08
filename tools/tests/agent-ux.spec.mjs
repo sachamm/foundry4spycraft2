@@ -388,6 +388,8 @@ const inline = source =>
     .replace('"../rules/references.mjs"', JSON.stringify(uiModuleUrl("module/rules/references.mjs")))
     .replace('"./agent-layout.mjs"', JSON.stringify(uiModuleUrl("module/sheets/agent-layout.mjs")))
     .replace('"../apps/disclosure-memory.mjs"', JSON.stringify(uiModuleUrl("module/apps/disclosure-memory.mjs")))
+    .replace('"../apps/tool-search.mjs"', JSON.stringify(uiModuleUrl("module/apps/tool-search.mjs")))
+    .replace('"./tool-search.mjs"', JSON.stringify(uiModuleUrl("module/apps/tool-search.mjs")))
     .replace('"./dialog-sections.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-sections.mjs")))
     .replace('"./resolution-guide.mjs"', JSON.stringify(uiModuleUrl("module/apps/resolution-guide.mjs")))
     .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
@@ -667,6 +669,7 @@ test("the gear tab's own markup names its controls and keeps each item action on
     caliber: 2
   };
   const gear = createEnvironment().render("systems/spycraft2/templates/actor/agent-gear.hbs", {
+    editMode: true,
     weapons: [weapon],
     armor: [{ item: { id: "armor", name: "Wide armor", system: { equipped: false } } }]
   });
