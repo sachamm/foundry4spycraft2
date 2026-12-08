@@ -633,20 +633,27 @@ function queuedCrash(id, work) {
  * crash is first recorded here, in the same queue, and only on a chase still running (and, with `expect`, still at that
  * step and round), so a crash chosen from a stale view cannot be recorded twice.
  */
+/**
+ * Land any crash still owed to the rest of `conflict`'s chain, in the chain group's queue, before another change to a
+ * pair of that chain is checked: a pair the owed crash ends then refuses the change. Returns whether one was landed.
+ */
+async function drainChainCrash(conflict) {
+  const group = conflict?.chain?.group;
+  if (!group) return false;
+  let landed = false;
+  for (const key of Object.keys(getConflicts()))
+    if (getConflicts()[key]?.chainCrash && getConflicts()[key].chain?.group === group) {
+      await chainCrashOnce(key);
+      landed = true;
+    }
+  return landed;
+}
+
 async function crashOnce(id, start = null) {
   let conflict = getConflicts()[id];
   if (start) {
     // A crash still owed to the rest of this chain lands first (same queue), so a pair it ends cannot crash again.
-    const group = conflict?.chain?.group,
-      owing =
-        group &&
-        Object.keys(getConflicts()).find(
-          key => getConflicts()[key].chainCrash && getConflicts()[key].chain?.group === group
-        );
-    if (owing) {
-      await chainCrashOnce(owing);
-      conflict = getConflicts()[id];
-    }
+    if (await drainChainCrash(conflict)) conflict = getConflicts()[id];
     if (!conflict || conflict.winner || conflict.pendingCrash || (start.expect && !stillAt(conflict, start.expect)))
       return { conflict: conflict ?? null, ran: false };
     if (!["predator", "prey"].includes(start.side)) throw new Error(loc`Choose Predator or Prey.`);
@@ -776,6 +783,7 @@ const foundAt = conflict => ({
 
 /** One commit pass, against the stored record. */
 async function commitOnce(id, { expect, record }) {
+  await drainChainCrash(getConflicts()[id]);
   const conflict = getConflicts()[id];
   const current =
     typeof expect?.snapshot === "string"

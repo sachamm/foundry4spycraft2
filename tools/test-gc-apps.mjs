@@ -1720,6 +1720,18 @@ test("a crash that fails part-way through the chain finishes from Next step with
   assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
   assert.equal(state.getConflicts()[front].chainCrash, undefined);
   assert.equal(crashRolls(), before + 1);
+  // Nor can another Manage change on an unreached pair (a concession) win it for the crashed participant first.
+  await state.saveConflict(rear, { ...state.getConflicts()[rear], winner: null, crashed: null, step: "strategies" });
+  await state.saveConflict(front, { ...state.getConflicts()[front], chainCrash: { side: "predator" } });
+  answer({ action: "concedePredator", lead: 5 });
+  await conflicts.manageConflict(rear);
+  assert.deepEqual(
+    [state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed],
+    ["predator", "prey"],
+    "the owed crash lands and the concession is refused"
+  );
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.equal(crashRolls(), before + 1);
   for (const id of [front, rear]) {
     answer({ action: "remove", lead: 0 });
     await conflicts.manageConflict(id);
