@@ -167,7 +167,7 @@ export function conflictRows() {
     prey: sideName(conflict, "prey"),
     strategiesChosen: ["predator", "prey"].filter(side => conflict[side].strategy).length,
     // An ended conflict whose crash was interrupted can still be stepped on to finish it.
-    canAdvance: !conflict.winner || !!conflict.pendingCrash
+    canAdvance: !conflict.winner || !!conflict.pendingCrash || !!conflict.pendingFuel
   }));
 }
 

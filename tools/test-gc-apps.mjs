@@ -1951,6 +1951,21 @@ test("a round's fuel is owed with the round and settled once per vehicle, even a
     await conflicts.settleFuel(id);
     assert.equal(van.system.fuelUsed, vanUsed, "a settled round is not charged again");
     assert.equal(state.getConflicts()[id].pendingFuel, undefined);
+    // A failed charge, then the chase ends from Manage: the owed fuel can still be settled from the row.
+    car.fails = 1;
+    await state.saveConflict(id, { ...state.getConflicts()[id], pendingFuel: { round: 4, sides: ["predator"] } });
+    await assert.rejects(conflicts.settleFuel(id), /update lost/);
+    await state.saveConflict(id, {
+      ...state.getConflicts()[id],
+      winner: "predator",
+      step: "ended",
+      crashed: "prey"
+    });
+    const row = conflicts.conflictRows().find(entry => entry.id === id);
+    assert.equal(row.canAdvance, true, "Next step stays on the row while fuel is owed");
+    await conflicts.advanceConflict(id);
+    assert.equal(state.getConflicts()[id].pendingFuel, undefined);
+    assert.equal(conflicts.conflictRows().find(entry => entry.id === id).canAdvance, false);
     await state.saveConflict(id, null);
   } finally {
     if (previous) globalThis.fromUuidSync = previous;
