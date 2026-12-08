@@ -188,3 +188,190 @@ test("Dash: a Run covers Speed × 5", async () => {
   assert.equal(combatMovementRules({ speed: 30, activeFeatNames: ["Dash"] }).runFeet, 150);
   assert.equal(combatMovementRules({ speed: 30, activeFeatNames: [] }).runFeet, 120);
 });
+
+/* Advantage effects, crashes and chained chases (pp.365–367). */
+const {
+  chooseAdvantages,
+  nextRound,
+  roomAfterAdvantage,
+  crisisDCs,
+  advantageEffects,
+  crashOut,
+  bailOutCrash,
+  bailOutEndCrash,
+  chainBlocker,
+  chainBehind
+} = await import("../module/rules/gc/conflict.mjs");
+const fast = { Acceleration: 10, Turning: 10 };
+const won = (c, pStrategy, qStrategy, winner = "predator", margin = 12) => {
+  c = chooseStrategy(c, "predator", pStrategy, { confirmOther: true });
+  c = chooseStrategy(c, "prey", qStrategy, { confirmOther: true });
+  return resolveCheck(c, {
+    predator: { result: winner === "predator" ? 10 + margin : 10 },
+    prey: { result: winner === "prey" ? 10 + margin : 10 }
+  });
+};
+
+test("the Room Advantage moves the room 1 grade, or anywhere with 3 picks", () => {
+  assert.equal(roomAfterAdvantage("close", 1, "crowded"), "crowded");
+  assert.equal(roomAfterAdvantage("close", 1, "open"), "open");
+  assert.throws(() => roomAfterAdvantage("open", 2, "tight"), /1 grade/);
+  assert.equal(roomAfterAdvantage("open", 3, "tight"), "tight");
+  assert.equal(roomAfterAdvantage(null, 1, "tight"), "tight", "an unrecorded room is named outright");
+  let c = { ...chase([], [], 5, fast), room: "close" };
+  c = chooseAdvantages(won(c, "shortcut", "detour"), ["room"], { room: "crowded" });
+  assert.equal(c.room, "crowded");
+  assert.match(c.history.at(-1).notes.join(" "), /Maneuvering Room is now Crowded/);
+  let d = { ...chase([], [], 5, fast), chase: { room: "open", predator: "", prey: "" } };
+  d = chooseAdvantages(won(d, "shortcut", "detour"), ["room"], { room: "close" });
+  assert.equal(d.chase.room, "close");
+});
+
+test("Pause freezes the next rounds' Steps 1–3 and keeps the Lead", () => {
+  let c = chooseAdvantages(won(chase([], [], 5, fast), "close-in", "careful-timing", "predator", 4), [
+    "pause",
+    "pause"
+  ]);
+  assert.equal(c.paused, 2);
+  const lead = c.lead;
+  c = nextRound(c);
+  assert.equal(c.step, "outside");
+  assert.equal(c.lead, lead);
+  assert.equal(c.history.at(-1).paused, true);
+  c = nextRound(c);
+  assert.equal(c.step, "outside");
+  c = nextRound(c);
+  assert.equal(c.step, "strategies", "the pause is over");
+  assert.equal(c.round, 4);
+});
+
+test("Crisis DCs follow the room, the room feats and extra picks", () => {
+  const c = { ...chase([], ["Dash"], 5, fast), room: "tight" };
+  const dcs = crisisDCs(c, 3, { winner: "predator", movers: { prey: { kind: "foot" } } });
+  assert.deepEqual(dcs.predator, { dc: 30, feat: "", bonus: 0 });
+  assert.deepEqual(dcs.prey, { dc: 20, feat: "Dash", bonus: 2 });
+  assert.equal(
+    crisisDCs({ ...chase([], [], 5, fast), room: "open" }, 4, { winner: "prey" }).prey.dc,
+    10,
+    "never below 10"
+  );
+});
+
+test("Attack, Defense, Stress and Impact effects carry their numbers", () => {
+  const c = won(chase([], [], 5, fast), "tactical-ploy", "detour");
+  const effects = Object.fromEntries(
+    advantageEffects(c, { attack: 2, defense: 1, stress: 3, impact: 2 }, { winner: "predator" }).map(e => [e.id, e])
+  );
+  assert.equal(effects.attack.bonus, 6);
+  assert.equal(effects.attack.threat, 1);
+  assert.equal(effects.defense.bonus, 4);
+  assert.equal(effects.defense.error, 0);
+  assert.equal(effects.stress.roll.formula, "3d4");
+  assert.match(effects.impact.text, /check result \(10\), and P takes 4 less/);
+  const foot = advantageEffects(
+    c,
+    { impact: 2 },
+    {
+      winner: "predator",
+      movers: { predator: { kind: "foot" }, prey: { kind: "foot" } }
+    }
+  )[0];
+  assert.equal(foot.roll.formula, "2d4");
+});
+
+test("a crash puts the side out and ends the pair; Bail Out! crashes after Long Gone", () => {
+  const out = crashOut(chase([], [], 5, fast), "prey");
+  assert.equal(out.winner, "predator");
+  assert.equal(out.crashed, "prey");
+  assert.throws(() => crashOut(out, "predator"), /over/);
+  let c = won(chase([], ["Bail Out!"], 3, fast), "attack-run", "long-gone", "predator", 2);
+  c = chooseAdvantages(c, ["attack"]);
+  assert.equal(bailOutCrash(c), "prey");
+  assert.equal(
+    bailOutCrash(chooseAdvantages(won(chase([], [], 5, fast), "attack-run", "outfox", "predator", 2), ["attack"])),
+    null
+  );
+});
+
+test("chained chases resolve each step front to back", () => {
+  const front = chase([], [], 5, fast),
+    back = chase([], [], 5, fast);
+  const joined = chainBehind({ a: front }, "a", back);
+  assert.deepEqual(joined.front.chain, { group: "a", order: 0 });
+  assert.deepEqual(joined.conflict.chain, { group: "a", order: 1 });
+  let all = { a: joined.front, b: joined.conflict };
+  assert.equal(chainBlocker(all, "b"), "a", "the front pair takes Step 1 first");
+  assert.equal(chainBlocker(all, "a"), null);
+  all.a = chooseStrategy(chooseStrategy(all.a, "predator", "redline"), "prey", "outfox");
+  assert.equal(chainBlocker(all, "b"), null);
+  assert.equal(chainBlocker(all, "a"), "b", "the front pair waits for the pair behind to finish Step 1");
+  all.b = chooseStrategy(chooseStrategy(all.b, "predator", "redline"), "prey", "outfox");
+  assert.equal(chainBlocker(all, "b"), "a", "both at the check: the front pair goes first");
+  all.a = crashOut(all.a, "prey");
+  assert.equal(chainBlocker(all, "b"), null, "a finished pair no longer holds the chain");
+  assert.throws(() => chainBehind(all, "b", chase([], [], 5, fast)), /part-way through round 1/);
+  all.b = { ...all.b, step: "outside" };
+  const third = chainBehind(all, "b", chase([], [], 5, fast));
+  assert.equal(third.front, null);
+  assert.equal(third.conflict.chain.order, 2);
+  assert.equal(third.conflict.round, 2, "a pair joining after a round's Advantages starts with the next round");
+  assert.throws(() => chainBehind(all, "a", chase([], [], 5, fast)), /over/);
+  assert.throws(() => chainBehind(all, "a", startConflict("manhunt", { lead: 5 })), /Only chases/);
+});
+
+test("a pair joining a chain in a later round starts in that round, not round 1", () => {
+  const front = { ...chase([], [], 5, fast), round: 4 };
+  const joined = chainBehind({ a: front }, "a", chase([], [], 5, fast));
+  assert.equal(joined.conflict.round, 4);
+  assert.equal(joined.conflict.step, "strategies");
+  const all = { a: joined.front, b: joined.conflict };
+  assert.equal(chainBlocker(all, "b"), "a", "the front pair still takes round 4's Strategies first");
+  assert.equal(chainBlocker(all, "a"), null, "the new pair does not hold the front back to replay old rounds");
+  const picked = { a: chooseStrategy(all.a, "predator", "redline"), b: all.b };
+  assert.throws(() => chainBehind(picked, "a", chase([], [], 5, fast)), /part-way through round 4/);
+  const checking = { a: chooseStrategy(picked.a, "prey", "outfox") };
+  assert.throws(() => chainBehind(checking, "a", chase([], [], 5, fast)), /part-way/);
+});
+
+test("chase-only Advantage effects stay out of other conflicts, and a manhunt Pause keeps its publicity cost", () => {
+  const interrogation = startConflict("interrogation", { lead: 5 });
+  assert.deepEqual(
+    advantageEffects(interrogation, { crisis: 1, attack: 1 }, { winner: "predator" }).map(e => e.id),
+    []
+  );
+  const manhunt = startConflict("manhunt", { lead: 5 });
+  const [pause] = advantageEffects(manhunt, { pause: 2 }, { winner: "predator" });
+  assert.match(pause.text, /publicity/);
+  const [chasePause] = advantageEffects(chase(), { pause: 1 }, { winner: "predator" });
+  assert.doesNotMatch(chasePause.text, /publicity/);
+});
+
+test("Swap trades the chase's participant records with the roles", () => {
+  const c = { ...chase([], [], 5, fast), chase: { room: "open", predator: "Actor.car", prey: "Actor.bike" } };
+  const swapped = chooseAdvantages(won(c, "tactical-ploy", "quick-reverse", "prey"), ["swap"]);
+  assert.equal(swapped.predator.name, "Q");
+  assert.deepEqual([swapped.chase.predator, swapped.chase.prey], ["Actor.bike", "Actor.car"]);
+});
+
+test("Bail Out! crashes a Prey whose Long Gone round ends the chase, without changing who won", () => {
+  const c = chooseAdvantages(won(chase([], ["Bail Out!"], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
+  assert.equal(c.winner, "prey");
+  assert.equal(bailOutEndCrash(c), "prey");
+  assert.equal(bailOutEndCrash({ ...c, crashed: "prey" }), null);
+  const plain = chooseAdvantages(won(chase([], [], 5, fast), "attack-run", "long-gone", "prey", 2), ["victory"]);
+  assert.equal(bailOutEndCrash(plain), null);
+  // Long Gone through Bail Out! crashes at the round's end even when the Predator ends the chase that round.
+  const caught = chooseAdvantages(won(chase([], ["Bail Out!"], 1, fast), "redline", "long-gone", "predator", 2), [
+    "lead"
+  ]);
+  assert.equal(caught.winner, "predator");
+  assert.equal(bailOutEndCrash(caught), "prey");
+  // A Swap moves the Long Gone participant into the Predator's role; the crash follows them there.
+  const slow = { Acceleration: 5, Turning: 5 };
+  const swapped = chooseAdvantages(
+    won(chase([], ["Bail Out!"], 3, slow), "quick-reverse", "long-gone", "predator", 4),
+    ["swap"]
+  );
+  assert.deepEqual([swapped.step, swapped.winner, swapped.predator.strategy], ["outside", null, "long-gone"]);
+  assert.equal(bailOutCrash(swapped), "predator");
+});

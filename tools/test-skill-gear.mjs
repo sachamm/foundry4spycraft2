@@ -165,6 +165,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("actor rejects unknown or missing Gear Only before rolling and freezes selected-kit benefits with current item availability", async () => {
   const a = new SpycraftActor();
   let rolls = 0;

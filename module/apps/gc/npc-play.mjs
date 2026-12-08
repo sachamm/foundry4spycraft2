@@ -3,7 +3,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Running NPCs at the table: skill checks, standard-NPC Damage saves and disposition (pp.331–332, 452, 457–458). */
 import { withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { messageModeOption } from "../../rolls/message-mode.mjs";
 import { TABLES, SKILLS } from "../../rules/tables.mjs";
 import { stepLookup } from "../../rules/formula.mjs";
@@ -38,7 +38,7 @@ import { sizeStealthCheck } from "../../rules/check-identity.mjs";
 
 import { breakdownRows } from "../../rules/bonus-breakdown.mjs";
 import { manageSceneDisposition } from "../scene-disposition.mjs";
-import { formDialog, raw } from "../dialog-kit.mjs";
+import { formDialog, raw, fieldsMarkup } from "../dialog-kit.mjs";
 import { manageCombatPersuasion } from "./combat-persuasion.mjs";
 import { campaignSkillDCPolicy } from "../../rules/campaign-skill-dc.mjs";
 import { drainedRecoveryCheck, drainedNpcCheckOptions } from "../../rules/drained.mjs";
@@ -212,38 +212,136 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
       .map(([key, label]) => [key, game.i18n.localize(label)]);
     input = await ask(
       loc`${characterName(actor)}: skill check`,
-      `
-      <p>${loc`An NPC uses the higher of Competence and its skilled bonus, which also sets the result cap (p.452). The key attribute modifier is added.`}</p>
-      ${context.combatPersuasion ? `<p>${loc`This is the side's reserved Impress/Persuasion attempt. Its target and attitude were confirmed before this roll.`}</p>` : ""}
-      <label>${loc`Skill`} <select name="key">${
-        context.combatPersuasion
-          ? options(skillRows)
-          : SKILLS.map(
-              skill =>
-                `<optgroup label="${esc(skillRows.find(row => row[0] === skill.key)[1])}"><option value="${skill.key}">${esc(skill.name)} — ${loc`General skill check`}</option>${npcNamedChecks(
-                  skill,
-                  actor.system
-                )
-                  .map(
-                    check =>
-                      `<option value="${skill.key}/${check.id}"${context.initialSkill === `${skill.key}/${check.id}` ? " selected" : ""}>${esc(check.name)}</option>`
-                  )
-                  .join("")}</optgroup>`
-            ).join("")
-      }</select></label>
-      <label>${loc`Attribute`} <select name="ability">${options([["", loc`First listed for the skill`], ...abilityRows], "")}</select></label>
-      ${graded ? "" : `<label>${loc`Skill bonus (manual stat block)`} <input type="number" name="manualBonus" value="0" /></label>`}
-      <label>${loc`Situational modifier`} <input type="number" name="modifier" value="0" /></label>
-      <label>${loc`Error range (blank uses the named check's range)`} <input type="number" name="error" min="0" max="19" value="" /></label>
-      ${qualityCheckContent(actor.system.qualityEffects)}
-      <details><summary>${loc`Grapple circumstances`}</summary>${grappleCircumstancesContent(actor)}</details>
-      ${cooperativeContent(null, actor)}
-      <details><summary>${loc`Skill tags and senses`}</summary><p>${loc`Current actor conditions apply automatically. Declare only additional circumstances of this named check.`}</p><label><input name="oneHanded" type="checkbox" /> ${loc`This Hands-On check uses one hand`}</label><label><input name="noSharedLanguage" type="checkbox" /> ${loc`No shared language or relevant local tongue`}</label><label><input name="conveyingMessage" type="checkbox" /> ${loc`I am transmitting Innuendo`}</label><label><input name="blinded" type="checkbox" /> ${loc`Additionally blinded for this check`}</label><label><input name="deafened" type="checkbox" /> ${loc`Additionally deafened for this check`}</label><label><input name="requiresEyesight" type="checkbox" /> ${loc`This task requires eyesight or eye-hand coordination`}</label><label><input name="requiresHearing" type="checkbox" /> ${loc`This task requires hearing`}</label><label><input name="targetDeafened" type="checkbox" /> ${loc`The target is deafened`}</label><label><input name="targetCharacter" type="checkbox" /> ${loc`The target is a character`}</label><label>${loc`Distance to that character (ft.)`} <input name="distanceFeet" type="number" min="0" step="any" /></label></details>
-      <details><summary>${loc`Grapple proficiency and Size`}</summary><fieldset><legend>${loc`Opposed Athletics (pp.347,357)`}</legend><label>${loc`Applicable proficiency`} <select name="grappleProficient"><option value="">${loc`Confirm for this escape`}</option><option value="true">${loc`Proficient`}</option><option value="false">${loc`Not proficient: two full actions, error +2`}</option></select></label><label>${loc`My Size categories minus opponent Size categories`} <input name="grappleSizeDifference" type="number" value="0" step="1" min="-20" max="20" /></label><label><input data-sc2-agreed name="grappleContextConfirmed" type="checkbox" /> ${loc`The GC confirms the participants, proficiency and Size difference`}</label><label><input name="grappleAllSourcesConfirmed" type="checkbox" /> ${loc`All current Held/Pinned sources belong to this same grapple; otherwise review them separately`}</label></fieldset></details>
-      ${actor.system.conditionContext?.paralyzed ? `<label><input data-sc2-agreed name="purelyMentalConfirmed" type="checkbox" /> ${loc`The GC confirms this is a purely mental action`}</label>` : ""}
-      ${actor.system.campaignEffects?.socialCheckMorale ? `<label><input type="checkbox" name="surprise" /> ${loc`Paranoid: Blend/Stealth or Sneak/Hide to determine surprise`}</label><label><input type="checkbox" name="shiftingDisposition" /> ${loc`Paranoid: this check shifts a target's disposition`}</label><label><input type="checkbox" name="persuadingAction" /> ${loc`Paranoid: this check persuades a target to take an action`}</label>` : ""}
-      ${context.combatPersuasion ? "" : dispositionTargetContent("impress")}
-      <label><input type="checkbox" name="secret" /> ${loc`Secret (GC only)`}</label>`,
+      fieldsMarkup([
+        raw(`
+      `),
+        {
+          note: loc`An NPC uses the higher of Competence and its skilled bonus, which also sets the result cap (p.452). The key attribute modifier is added.`
+        },
+        raw(`
+      `),
+        raw(
+          context.combatPersuasion
+            ? `<p>${loc`This is the side's reserved Impress/Persuasion attempt. Its target and attitude were confirmed before this roll.`}</p>`
+            : ""
+        ),
+        raw(`
+      `),
+        {
+          select: "key",
+          label: loc`Skill`,
+          optionsHtml: raw(
+            context.combatPersuasion
+              ? options(skillRows)
+              : SKILLS.map(
+                  skill =>
+                    `<optgroup label="${esc(skillRows.find(row => row[0] === skill.key)[1])}"><option value="${skill.key}">${esc(skill.name)} — ${loc`General skill check`}</option>${npcNamedChecks(
+                      skill,
+                      actor.system
+                    )
+                      .map(
+                        check =>
+                          `<option value="${skill.key}/${check.id}"${context.initialSkill === `${skill.key}/${check.id}` ? " selected" : ""}>${esc(check.name)}</option>`
+                      )
+                      .join("")}</optgroup>`
+                ).join("")
+          )
+        },
+        raw(`
+      `),
+        {
+          select: "ability",
+          label: loc`Attribute`,
+          optionsHtml: raw(options([["", loc`First listed for the skill`], ...abilityRows], ""))
+        },
+        raw(`
+      `),
+        raw(
+          graded
+            ? ""
+            : `<label>${loc`Skill bonus (manual stat block)`} <input type="number" name="manualBonus" value="0" /></label>`
+        ),
+        raw(`
+      `),
+        { number: "modifier", label: loc`Situational modifier`, value: 0 },
+        raw(`
+      `),
+        { number: "error", label: loc`Error range (blank uses the named check's range)`, min: 0, max: 19, value: "" },
+        raw(`
+      `),
+        raw(qualityCheckContent(actor.system.qualityEffects)),
+        raw(`
+      <details><summary>`),
+        raw(loc`Grapple circumstances`),
+        raw(`</summary>`),
+        raw(grappleCircumstancesContent(actor)),
+        raw(`</details>
+      `),
+        raw(cooperativeContent(null, actor)),
+        raw(`
+      <details><summary>`),
+        raw(loc`Skill tags and senses`),
+        raw(`</summary>`),
+        {
+          note: loc`Current actor conditions apply automatically. Declare only additional circumstances of this named check.`
+        },
+        { check: "oneHanded", label: loc`This Hands-On check uses one hand` },
+        { check: "noSharedLanguage", label: loc`No shared language or relevant local tongue` },
+        { check: "conveyingMessage", label: loc`I am transmitting Innuendo` },
+        { check: "blinded", label: loc`Additionally blinded for this check` },
+        { check: "deafened", label: loc`Additionally deafened for this check` },
+        { check: "requiresEyesight", label: loc`This task requires eyesight or eye-hand coordination` },
+        { check: "requiresHearing", label: loc`This task requires hearing` },
+        { check: "targetDeafened", label: loc`The target is deafened` },
+        { check: "targetCharacter", label: loc`The target is a character` },
+        { number: "distanceFeet", label: loc`Distance to that character (ft.)`, min: 0, step: "any" },
+        raw(`</details>
+      <details><summary>`),
+        raw(loc`Grapple proficiency and Size`),
+        raw(`</summary><fieldset><legend>`),
+        raw(loc`Opposed Athletics (pp.347,357)`),
+        raw(`</legend>`),
+        raw(
+          `<label>${loc`Applicable proficiency`} <select name="grappleProficient"><option value="">${loc`Confirm for this escape`}</option><option value="true">${loc`Proficient`}</option><option value="false">${loc`Not proficient: two full actions, error +2`}</option></select></label>`
+        ),
+        {
+          number: "grappleSizeDifference",
+          label: loc`My Size categories minus opponent Size categories`,
+          min: -20,
+          max: 20,
+          step: 1,
+          value: 0
+        },
+        {
+          check: "grappleContextConfirmed",
+          label: loc`The GC confirms the participants, proficiency and Size difference`,
+          agreed: true
+        },
+        {
+          check: "grappleAllSourcesConfirmed",
+          label: loc`All current Held/Pinned sources belong to this same grapple; otherwise review them separately`
+        },
+        raw(`</fieldset></details>
+      `),
+        raw(
+          actor.system.conditionContext?.paralyzed
+            ? `<label><input data-sc2-agreed name="purelyMentalConfirmed" type="checkbox" /> ${loc`The GC confirms this is a purely mental action`}</label>`
+            : ""
+        ),
+        raw(`
+      `),
+        raw(
+          actor.system.campaignEffects?.socialCheckMorale
+            ? `<label><input type="checkbox" name="surprise" /> ${loc`Paranoid: Blend/Stealth or Sneak/Hide to determine surprise`}</label><label><input type="checkbox" name="shiftingDisposition" /> ${loc`Paranoid: this check shifts a target's disposition`}</label><label><input type="checkbox" name="persuadingAction" /> ${loc`Paranoid: this check persuades a target to take an action`}</label>`
+            : ""
+        ),
+        raw(`
+      `),
+        raw(context.combatPersuasion ? "" : dispositionTargetContent("impress")),
+        raw(`
+      `),
+        { check: "secret", label: loc`Secret (GC only)` }
+      ]),
       loc`Roll`
     );
     if (!input) return null;
@@ -782,6 +880,6 @@ export async function manageDisposition(actor) {
       { whisper: true }
     );
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }

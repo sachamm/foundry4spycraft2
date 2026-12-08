@@ -28,7 +28,7 @@ export async function grantSideStanceFeint(actor, settlement, feint) {
 export function validateSideStanceSources(actor, proof) {
   const rows = sideStanceRows(actor.system).filter(r => proof.sourceMessages.includes(r.sourceMessage));
   if (rows.length !== proof.sourceMessages.length || !rows.some(r => r.targetUuid === proof.targetUuid))
-    throw Error(loc`The recorded Side Stance Feint sources changed.`);
+    throw Error(loc`The Side Stance Feint sources changed.`);
   for (const r of rows) {
     const a = message(r.sourceMessage)?.flags?.spycraft2,
       d = message(r.defenderMessage)?.flags?.spycraft2,
@@ -90,7 +90,7 @@ export function sideStanceAttackRoot(actor, proof, receipt, { replacing = false 
       break;
     current = previous;
   }
-  throw Error(loc`The recorded Side Stance benefit does not belong to this attack.`);
+  throw Error(loc`The Side Stance benefit does not belong to this attack.`);
 }
 export function hasSideStanceLease(actor, proof, lease) {
   const p = lease && leases.get(lease);
@@ -103,7 +103,7 @@ export function validateSideStanceAttackProof(
 ) {
   if (!proof) return;
   if (checkKind !== "attack" || proof.targetUuid !== targetOf(attackContext, finalAttack))
-    throw Error(loc`The Side Stance die must use its recorded opposing character.`);
+    throw Error(loc`The Side Stance die must use its opposing character.`);
   if (rerollOf) {
     const origin = message(rerollOf);
     if (proof.dice === 1) sideStanceAttackRoot(actor, proof, origin, { replacing: true });
@@ -185,7 +185,8 @@ export async function withSideStanceAttack(actor, proof, perform) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The Side Stance attack needs GC review; inspect its receipt before retrying.`
+        loc`The Side Stance attack needs GC review; inspect its card before retrying.`,
+        { cause: cleanup }
       );
     }
     if (receipt) return receipt;
@@ -210,7 +211,7 @@ export async function reviewSideStanceAttack(actor, { attemptId, confirmed = fal
         m.flags.spycraft2.checkKind === "attack" &&
         m.flags.spycraft2.attackContext?.sideStance?.attemptId === attemptId
     );
-    if (posted.length > 1) throw Error(loc`Multiple Side Stance attack receipts require manual GC review.`);
+    if (posted.length > 1) throw Error(loc`Multiple Side Stance attack cards require manual GC review.`);
     const receipt = posted[0],
       bound = rows
         .filter(r => r.usedBy === attemptId)

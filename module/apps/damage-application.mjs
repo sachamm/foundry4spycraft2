@@ -1,3 +1,4 @@
+import { optionsMarkup, fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { checkCandidates } from "../rules/check-candidates.mjs";
 import { attackTargetName } from "../rules/outcomes.mjs";
@@ -84,7 +85,7 @@ import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
 
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -162,7 +163,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
   for (const token of targeted) actors.set(token.actor.uuid, token.actor);
   // The target an attack card already names stays choosable, seen or not: the attack was made against it.
   for (const uuid of include.filter(Boolean)) {
-    let actor = null;
+    let actor;
     try {
       actor = fromUuidSync(uuid);
     } catch {
@@ -259,7 +260,7 @@ export function targetLabel(actor) {
 
 /** An applied-damage record's target as the pickers name it; the recorded name when the target is gone. */
 function appliedLabel(entry) {
-  let actor = null;
+  let actor;
   try {
     actor = entry?.targetUuid ? globalThis.fromUuidSync?.(entry.targetUuid) : null;
   } catch {
@@ -376,7 +377,7 @@ async function resolveAttackOnce(message, options = {}) {
       const review = await beginNpcDefenseReview(message, attacker, target, resolution);
       return review ?? settleAttackResolution(message, attacker, target, resolution);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   let input = options;
@@ -444,7 +445,7 @@ async function resolveAttackOnce(message, options = {}) {
         pick.addEventListener("change", () => {
           const reach = form.querySelector(".sc2-resolve-reach");
           if (reach) reach.textContent = reachLine(pick.value);
-          let seen = null;
+          let seen;
           try {
             const chosen = pick.value ? fromUuidSync(pick.value) : null;
             seen = chosen ? coverBetween(attacker, chosen, { tokenId: message.speaker?.token }) : null;
@@ -462,27 +463,52 @@ async function resolveAttackOnce(message, options = {}) {
               : "";
         });
       },
-      content: `<div class="spycraft2-roll-options">${check.attackContext?.ranged === false ? `<p class="hint sc2-resolve-reach" aria-live="polite">${esc(reachLine(selected))}</p>` : ""}<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="${Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""}" /><label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
-        choices.actors,
-        selected,
-        actor => {
-          const defense =
-            actor.isOwner || game.user?.isGM || defenseVisibleToPlayers()
-              ? defenseOf(actor, check.weaponProficiency, {
-                  laser: check.attackContext?.damageType === "laser",
-                  ...(actor.uuid === check.attackContext?.targetActorUuid
-                    ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
-                    : {})
-                })
-              : null;
-          return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
-        }
-      )}</select></label><label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
-        (label, grade) =>
-          `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
-      ).join(
-        ""
-      )}</select></label><label>${loc`Defense, if different from the target's sheet`} <input type="number" name="defense" min="0" step="1" /></label><p class="hint">${loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`}</p><p class="hint">${loc`Resolving a miss against hidden Defense ends attack boosting.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(
+            check.attackContext?.ranged === false
+              ? `<p class="hint sc2-resolve-reach" aria-live="polite">${esc(reachLine(selected))}</p>`
+              : ""
+          ),
+          raw(
+            `<input type="hidden" name="coverLive" value="" /><input type="hidden" name="coverEdited" value="" /><input type="hidden" name="coverMap" value="`
+          ),
+          raw(Number.isSafeInteger(mapCover) ? Math.min(4, mapCover) : ""),
+          raw(`" />`),
+          raw(
+            `<label>${loc`Target`} <select name="targetUuid"><option value="">${loc`Not listed (enter the Defense)`}</option>${targetOptions(
+              choices.actors,
+              selected,
+              actor => {
+                const defense =
+                  actor.isOwner || game.user?.isGM || defenseVisibleToPlayers()
+                    ? defenseOf(actor, check.weaponProficiency, {
+                        laser: check.attackContext?.damageType === "laser",
+                        ...(actor.uuid === check.attackContext?.targetActorUuid
+                          ? { flatFootedAtAttack: check.attackContext?.targetDefense?.flatFooted }
+                          : {})
+                      })
+                    : null;
+                return defense === null ? targetLabel(actor) : loc`${targetLabel(actor)} — Defense ${defense}`;
+              }
+            )}</select></label>`
+          ),
+          raw(
+            `<label>${loc`Cover between attacker and target`} <span class="hint sc2-cover-note" aria-live="polite">${Number.isSafeInteger(mapCover) ? (mapCover >= 4 ? loc`(the map shows total cover)` : loc`(measured from the map)`) : ""}</span> <select name="cover">${COVER_GRADES.map(
+              (label, grade) =>
+                `<option value="${grade}"${grade === Math.min(4, mapCover ?? 0) ? " selected" : ""}>${esc(label)}${grade ? ` (+${2 * grade})` : ""}</option>`
+            ).join("")}</select></label>`
+          ),
+          { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
+          raw(`<p class="hint">`),
+          raw(
+            loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`
+          ),
+          raw(`</p><p class="hint">`),
+          raw(loc`Resolving a miss against hidden Defense ends attack boosting.`),
+          raw(`</p>`)
+        ]
+      })
     });
     if (!input) return null;
     typedHere = true;
@@ -547,7 +573,7 @@ async function resolveAttackOnce(message, options = {}) {
       feats: attacker.system?.activeFeatNames ?? []
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   // Worked out on the player's own client; a request the GC's client settles (a shot into cover) brings it along.
   const byHand = typedHere
@@ -1110,8 +1136,8 @@ rollPipeline.register({
     if (!check.resolved && !check.gcPostHitDefense && check.npcDefenseReroll)
       controls.push({
         label: check.npcDefenseReroll.resolution.defenseHidden
-          ? loc`Resolve vs recorded NPC Defense`
-          : loc`Resolve vs recorded NPC Defense ${check.npcDefenseReroll.resolution.defense}`,
+          ? loc`Resolve vs logged NPC Defense`
+          : loc`Resolve vs logged NPC Defense ${check.npcDefenseReroll.resolution.defense}`,
         hint: loc`Keeps the original target and previously paid GC Defense dice for this replacement attack.`,
         placement: "card",
         emphasis: typeof check.successConfirmed === "boolean" ? "quiet" : "primary",
@@ -1148,7 +1174,7 @@ rollPipeline.register({
         });
       } else if (known) {
         // The press counts the cover the map shows between the two tokens, so the label must count it too.
-        let grade = 0;
+        let grade;
         try {
           grade = Math.max(0, coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0);
         } catch {
@@ -1386,7 +1412,7 @@ export function unresolvedAttackFor(actor, weapon, messages = globalThis.game?.m
     )
       continue;
     if (typeof check.successConfirmed === "boolean" || check.resolved) return null;
-    let threat = false;
+    let threat;
     try {
       threat = actor.type === "agent" && !!checkCandidates(check)?.threat;
     } catch {
@@ -1442,7 +1468,21 @@ export async function reviewDamageHitDialog(actor, message) {
     window: { title: loc`Review attack damage hits` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`Restore a saved result without new dice. A hit with unknown dice can only be consumed after reviewing its effects.`}</p><label>${loc`Hit`} <select name="claimId">${rows.map(r => `<option value="${esc(r.claimId)}">${loc`Hit ${r.index}: ${r.state}`}</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore saved result`}</option><option value="consume">${loc`Keep hit consumed; no new dice`}</option></select></label>`,
+    content: fieldsMarkup([
+      {
+        note: loc`Restore a saved result without new dice. A hit with unknown dice can only be consumed after reviewing its effects.`
+      },
+      {
+        select: "claimId",
+        label: loc`Hit`,
+        optionsHtml: raw(
+          rows.map(r => `<option value="${esc(r.claimId)}">${loc`Hit ${r.index}: ${r.state}`}</option>`).join("")
+        )
+      },
+      raw(
+        `<label>${loc`Decision`} <select name="decision"><option value="restore">${loc`Restore saved result`}</option><option value="consume">${loc`Keep hit consumed; no new dice`}</option></select></label>`
+      )
+    ]),
     ok: { label: loc`Record decision` }
   });
   if (input)
@@ -1649,13 +1689,13 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
         confirmed: true
       });
       if (!application)
-        throw new Error(loc`Shaken was not recorded. Review ownership and the stress event before retrying.`);
-      return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} recorded.`]);
+        throw new Error(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
+      return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} logged.`]);
     }
     if (actor.type === "npc" && (save.stressTier === 5 || save.failureOutcome === "Drained")) {
       await applyNpcStressDrained(actor, message, save);
       return post(actor, [
-        loc`${esc(characterName(actor))} fails the stress save: the reviewed Drained loss is recorded.`
+        loc`${esc(characterName(actor))} fails the stress save: the reviewed Drained loss is logged.`
       ]);
     }
     return post(actor, [
@@ -1712,15 +1752,34 @@ const option = (value, label, chosen) =>
   `<option value="${value}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`;
 /** The fields every way of applying damage shares: kind, special type, DR column and armor-piercing. */
 const sharedFields = (profile, attackKind) =>
-  `<label>${loc`Kind`} <select name="kind">${option("lethal", loc`Lethal`, profile.kind)}${option("subdual", loc`Subdual`, profile.kind)}${option("stress", loc`Stress`, profile.kind)}</select></label><label>${loc`Special damage type`} <select name="type">${option("", loc`None`, profile.type)}${TYPED.map(
-    type => option(type, typeLabel(type), profile.type)
-  ).join("")}</select></label><label>${loc`Damage reduction against`} <select name="attackKind">${Object.entries(
-    SUBDUAL_ATTACK_KINDS
-  )
-    .map(([id, label]) => option(id, label, attackKind))
-    .join(
-      ""
-    )}</select></label><label>${loc`Armor-piercing`} <input type="number" name="armorPiercing" min="0" step="1" value="${profile.armorPiercing}" /></label><label><input type="checkbox" name="armorPiercingAll" /> ${loc`Armor-piercing (all): ignore damage reduction`}</label><p class="hint">${loc`Cold, heat and electrical are subdual. Damage-type armor piercing applies automatically; acid and laser cannot be converted.`}</p>`;
+  fieldsMarkup([
+    raw(
+      `<label>${loc`Kind`} <select name="kind">${option("lethal", loc`Lethal`, profile.kind)}${option("subdual", loc`Subdual`, profile.kind)}${option("stress", loc`Stress`, profile.kind)}</select></label>`
+    ),
+    raw(
+      `<label>${loc`Special damage type`} <select name="type">${option("", loc`None`, profile.type)}${TYPED.map(type =>
+        option(type, typeLabel(type), profile.type)
+      ).join("")}</select></label>`
+    ),
+    {
+      select: "attackKind",
+      label: loc`Damage reduction against`,
+      optionsHtml: raw(
+        Object.entries(SUBDUAL_ATTACK_KINDS)
+          .map(([id, label]) => option(id, label, attackKind))
+          .join("")
+      )
+    },
+    raw(
+      `<label>${loc`Armor-piercing`} <input type="number" name="armorPiercing" min="0" step="1" value="${profile.armorPiercing}" /></label>`
+    ),
+    { check: "armorPiercingAll", label: loc`Armor-piercing (all): ignore damage reduction` },
+    raw(`<p class="hint">`),
+    raw(
+      loc`Cold, heat and electrical are subdual. Damage-type armor piercing applies automatically; acid and laser cannot be converted.`
+    ),
+    raw(`</p>`)
+  ]);
 
 /** Damage reduction for a standard character: as listed against lethal, doubled against subdual, none against stress. */
 export function standardReduction(kind, hit) {
@@ -1910,7 +1969,7 @@ export async function applyDamage(message, options = {}) {
                 : loc`${targetLabel(actor)} (needs the GC online)`,
         actor =>
           (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its recorded first contact.`}</p>` : ""}</div>`
+      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its first contact.`}</p>` : ""}</div>`
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
@@ -1938,14 +1997,14 @@ export async function applyDamage(message, options = {}) {
         loc`Use this benefit's original damage and confirmed type. Extra grapple benefits do not turn their damage into critical hits.`
       );
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   try {
     const delivery = coverDamageDelivery(attack, message.uuid, rolled, target.uuid);
     if (delivery && Number(input.damage) > delivery.amount)
       return refuse(loc`Only ${delivery.amount} original damage reaches this target after the cover review.`);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   crit = criticalDamageDefaults(check.sourceAttack?.criticalSource ?? attack, message.id, {
     hitIndex: check.sourceAttack?.hitIndex,
@@ -1965,7 +2024,7 @@ export async function applyDamage(message, options = {}) {
         );
       return await askGC("applyDamage", { messageId: message.id, input: fields });
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   const damage = Number(input.damage),
@@ -2036,7 +2095,17 @@ export async function applyDamage(message, options = {}) {
       );
     const keep = await systemDialog.confirm({
       window: { title: loc`Critical hit stopped by damage reduction` },
-      content: `<p>${loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`}</p><p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} ${countNoun(criticalDice, loc`automatic failed save`, loc`automatic failed saves`)} on top of the ordinary Damage save.`}</p><p>${loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.`}</p>`,
+      content: fieldsMarkup([
+        {
+          note: raw(
+            loc`${esc(tokenName(target))}'s damage reduction stops all ${damage} damage, leaving one subdual bruising point.`
+          )
+        },
+        raw(
+          `<p>${loc`Bruise only follows the DR rule: a fully stopped hit loses its special effects, including critical effects (p.332). Keeping the critical is a GC override.`} ${loc`Keeping the critical adds ${criticalDice} ${countNoun(criticalDice, loc`automatic failed save`, loc`automatic failed saves`)} on top of the ordinary Damage save.`}</p>`
+        ),
+        { note: loc`The paid activation stays on the attack card. To reverse that spend, use its Undo note.` }
+      ]),
       yes: { label: loc`Keep critical (GC override)` },
       no: { label: loc`Bruise only`, default: true },
       rejectClose: false
@@ -2234,7 +2303,7 @@ export async function applyDamage(message, options = {}) {
         }));
       } else lines.push(loc`${esc(tokenName(target))} takes no damage.`);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
     // A Table of Ouch critical on a special character (p.329). An agent's injury is rolled from the damage card, where
     // its sheet records it; a special NPC has no injury record, so its injury is rolled and reported here.
@@ -2810,7 +2879,7 @@ export async function applyDamageToEach(message, targets) {
  */
 export function coverOutcomeOf(message) {
   const check = message?.flags?.spycraft2;
-  let attackMessage = null;
+  let attackMessage;
   try {
     attackMessage = check?.sourceAttack?.uuid ? fromUuidSync(check.sourceAttack.uuid) : null;
   } catch {
@@ -3018,7 +3087,7 @@ export async function reviewTargetDamageDialog(message) {
   const check = message.flags?.spycraft2 ?? {},
     key = damageApplicationKey(check, message.id);
   const actors = targetChoices().actors.filter(actor => actor.isOwner && damageApplications(actor)[key]);
-  if (!actors.length) return refuse(loc`This damage has no target application receipt to review.`);
+  if (!actors.length) return refuse(loc`This damage has no target application card to review.`);
   const components = actors
     .flatMap(actor =>
       Object.entries(damageApplications(actor)[key].components ?? {}).map(
@@ -3031,7 +3100,29 @@ export async function reviewTargetDamageDialog(message) {
     window: { title: loc`Review target damage` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`}</p>${components ? `<ul>${components}</ul>` : ""}<label>${loc`Target`} <select name="targetUuid">${actors.map(actor => `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`).join("")}</select></label><label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label><label><input type="checkbox" name="confirmedNoEffects" /> ${loc`I verified that no effects or dice occurred`}</label><label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`,
+    content: fieldsMarkup([
+      {
+        note: loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`
+      },
+      raw(components ? `<ul>${components}</ul>` : ""),
+      {
+        select: "targetUuid",
+        label: loc`Target`,
+        optionsHtml: raw(
+          actors
+            .map(
+              actor =>
+                `<option value="${esc(actor.uuid)}">${esc(actor.name)} (${esc(damageApplications(actor)[key].state)})</option>`
+            )
+            .join("")
+        )
+      },
+      raw(
+        `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label>`
+      ),
+      { check: "confirmedNoEffects", label: loc`I verified that no effects or dice occurred` },
+      raw(`<label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`)
+    ]),
     ok: { label: loc`Record review` },
     // A missing note or tick keeps the dialog open on that field.
     validate: values =>

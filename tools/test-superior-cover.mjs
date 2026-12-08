@@ -230,6 +230,7 @@ test("current-cover review changes DR, losing all cover cannot restore it off Co
 test("malformed saved declarations require review before attack/skill/Knowledge rolls, while unrelated saves remain independent", async () => {
   globalThis.Actor = class {};
   const { SpycraftActor } = await import("../module/documents/actor.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   for (const patch of [{ reflexBonus: 99 }, { coverLost: "false" }, { dueRound: 9 }, { personalCover: 7 }]) {
     const system = { ...source(), superiorCover: { ...record(), ...patch } };
     assert.equal(superiorCoverState(system).needsReview, true);

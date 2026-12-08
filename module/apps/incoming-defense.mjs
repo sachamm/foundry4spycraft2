@@ -1,6 +1,6 @@
 import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import {
   whirlingDefenseContent,
   whirlingDefensePreview,
@@ -20,7 +20,7 @@ import { hordeCoverFloor } from "../rules/team-feats.mjs";
 import { activeAnticipations } from "./combat-options.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
-import { formDialog, raw, formValues } from "./dialog-kit.mjs";
+import { formDialog, raw, formValues, fieldsMarkup } from "./dialog-kit.mjs";
 
 /** What came of each result window's Defense delivery, kept until the window has drawn its line. */
 const deliveries = new Map();
@@ -111,15 +111,91 @@ export async function checkIncomingDefense(actor, known = {}) {
     )
       circlingSources.set(attacker.id, attacker);
   const circlingInput = circlingSources.size
-    ? `<fieldset><legend>${loc`Circling or Shifting Stance attacker`}</legend><label>${loc`Attacker in Circling Stance (Knife Basics) or Shifting Stance (Kicking Basics; optional)`} <select name="circlingAttacker"><option value="">${loc`No such attacker`}</option>${[...circlingSources].map(([id, a]) => `<option value="${esc(id)}">${esc(a.name)}</option>`).join("")}</select></label><label><input name="circlingUnoccupiedAdjacent" type="checkbox" /> ${loc`The GC confirms at least 1 square adjacent to that attacker is unoccupied`}</label><label><input name="shiftingUnarmed" type="checkbox" /> ${loc`Shifting Stance: this is an unarmed attack`}</label></fieldset>`
+    ? fieldsMarkup([
+        raw(`<fieldset><legend>`),
+        raw(loc`Circling or Shifting Stance attacker`),
+        raw(`</legend>`),
+        raw(
+          `<label>${loc`Attacker in Circling Stance (Knife Basics) or Shifting Stance (Kicking Basics; optional)`} <select name="circlingAttacker"><option value="">${loc`No such attacker`}</option>${[...circlingSources].map(([id, a]) => `<option value="${esc(id)}">${esc(a.name)}</option>`).join("")}</select></label>`
+        ),
+        {
+          check: "circlingUnoccupiedAdjacent",
+          label: loc`The GC confirms at least 1 square adjacent to that attacker is unoccupied`
+        },
+        { check: "shiftingUnarmed", label: loc`Shifting Stance: this is an unarmed attack` },
+        raw(`</fieldset>`)
+      ])
     : "";
-  const coverInput = `<fieldset><legend>${loc`Cover from this attacker`}</legend><p>${loc`Choose the best personal source and best scenery source on the attacker's side of the cover. Enter grades after any other separately adjudicated grade adjustments. Do not preapply the automatically selected Precision Takedown, CQB Supremacy or Sharpshooter Basics reductions. Other options modifying the cover Defense bonus itself remain separate, except Safe Attack below.`}</p>${Number.isSafeInteger(known.sceneryCover) ? `<p class="hint">${known.sceneryCover ? loc`Measured from the map: ${esc(COVER_GRADES[known.sceneryCover] ?? "")} cover from walls. Change it if the map has it wrong.` : loc`Measured from the map: no cover from walls.`}</p>` : ""}${["personal", "scenery"].map(kind => `<label>${loc`${kind === "personal" ? "Personal" : "Scenery"} cover`} <select name="${kind}Cover">${COVER_GRADES.map((label, i) => `<option value="${i}"${kind === "scenery" && i === known.sceneryCover ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`).join("")}${terrainCoverContent(actor.system)}${[...(game.actors ?? [])].some(a => a.system?.activeFeatNames?.includes("Horde Basics")) ? `<label>${loc`Horde Basics: this side’s advantage (raises personal cover)`} <select name="hordeAdvantage"><option value="">${loc`None or no Horde Basics on this side`}</option><option value="2">${loc`2-to-1: at least 1/4 personal cover`}</option><option value="3">${loc`3-to-1 or more: at least 1/2 personal cover`}</option></select></label>` : ""}${sources.size ? `<label>${loc`Ranged attacker and weapon (CQB Supremacy / Sharpshooter Basics; optional)`} <select name="coverAttacker"><option value="">${loc`No automatic ranged-feat reduction`}</option>${[...sources].map(([id, { attacker, weapon }]) => `<option value="${esc(id)}">${esc(attacker.name)} — ${esc(weapon.name)}</option>`).join("")}</select></label>` : ""}${precisionSources.size ? `<label>${loc`Counter-Terrorist attacker (optional; automatic for the CQB attacker selected above)`} <select name="precisionAttacker"><option value="">${loc`No additional attacker selection`}</option>${[...precisionSources].map(([id, a]) => `<option value="${esc(id)}">${loc`${esc(a.name)} — Precision Takedown ${precisionTakedownGrade(a.system) === 2 ? "II" : "I"}`}</option>`).join("")}</select></label>` : ""}${sources.size ? `<label>${loc`Target distance in feet for CQB Supremacy`} <input name="coverDistance" type="number" min="0" step="any"${Number.isFinite(known.distanceFeet) ? ` value="${known.distanceFeet}"` : ""} /></label>` : ""}${sources.size || precisionSources.size ? `<label><input name="coverOpponent" type="checkbox" /> ${loc`This character is an opponent of the selected attacker`}</label>` : ""}<label>${loc`Remaining human-shield Defense bonus after cover-grade reductions`} <input name="humanShieldDefense" type="number" value="0" min="0" max="8" step="1" /></label><label><input data-sc2-agreed name="humanShieldConfirmed" type="checkbox" /> ${loc`The GC confirmed this remaining component; it is supplied by a human shield`}</label><p>${loc`Use 0 without a human shield. The GC determines which component remains after grade reductions. A Counter-Terrorist level 4+ halves only this component with Safe Attack; other cover and penetration remain separate.`}</p></fieldset>`;
+  const coverInput = fieldsMarkup([
+    raw(`<fieldset><legend>`),
+    raw(loc`Cover from this attacker`),
+    raw(`</legend>`),
+    {
+      note: loc`Choose the best personal and best scenery cover facing the attacker, after any GC adjustments. Don't subtract Precision Takedown, CQB Supremacy or Sharpshooter Basics: they apply automatically.`
+    },
+    raw(
+      Number.isSafeInteger(known.sceneryCover)
+        ? `<p class="hint">${known.sceneryCover ? loc`Measured from the map: ${esc(COVER_GRADES[known.sceneryCover] ?? "")} cover from walls. Change it if the map has it wrong.` : loc`Measured from the map: no cover from walls.`}</p>`
+        : ""
+    ),
+    raw(
+      ["personal", "scenery"]
+        .map(
+          kind =>
+            `<label>${loc`${kind === "personal" ? "Personal" : "Scenery"} cover`} <select name="${kind}Cover">${COVER_GRADES.map((label, i) => `<option value="${i}"${kind === "scenery" && i === known.sceneryCover ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`
+        )
+        .join("")
+    ),
+    raw(terrainCoverContent(actor.system)),
+    raw(
+      [...(game.actors ?? [])].some(a => a.system?.activeFeatNames?.includes("Horde Basics"))
+        ? `<label>${loc`Horde Basics: this side’s advantage (raises personal cover)`} <select name="hordeAdvantage"><option value="">${loc`None or no Horde Basics on this side`}</option><option value="2">${loc`2-to-1: at least 1/4 personal cover`}</option><option value="3">${loc`3-to-1 or more: at least 1/2 personal cover`}</option></select></label>`
+        : ""
+    ),
+    raw(
+      sources.size
+        ? `<label>${loc`Ranged attacker and weapon (CQB Supremacy / Sharpshooter Basics; optional)`} <select name="coverAttacker"><option value="">${loc`No automatic ranged-feat reduction`}</option>${[...sources].map(([id, { attacker, weapon }]) => `<option value="${esc(id)}">${esc(attacker.name)} — ${esc(weapon.name)}</option>`).join("")}</select></label>`
+        : ""
+    ),
+    raw(
+      precisionSources.size
+        ? `<label>${loc`Counter-Terrorist attacker (optional; automatic for the CQB attacker selected above)`} <select name="precisionAttacker"><option value="">${loc`No additional attacker selection`}</option>${[...precisionSources].map(([id, a]) => `<option value="${esc(id)}">${loc`${esc(a.name)} — Precision Takedown ${precisionTakedownGrade(a.system) === 2 ? "II" : "I"}`}</option>`).join("")}</select></label>`
+        : ""
+    ),
+    raw(
+      sources.size
+        ? `<label>${loc`Target distance in feet for CQB Supremacy`} <input name="coverDistance" type="number" min="0" step="any"${Number.isFinite(known.distanceFeet) ? ` value="${known.distanceFeet}"` : ""} /></label>`
+        : ""
+    ),
+    raw(
+      sources.size || precisionSources.size
+        ? `<label><input name="coverOpponent" type="checkbox" /> ${loc`This character is an opponent of the selected attacker`}</label>`
+        : ""
+    ),
+    {
+      number: "humanShieldDefense",
+      label: loc`Remaining human-shield Defense bonus after cover-grade reductions`,
+      min: 0,
+      max: 8,
+      step: 1,
+      value: 0
+    },
+    {
+      check: "humanShieldConfirmed",
+      label: loc`The GC confirmed this remaining component; it is supplied by a human shield`,
+      agreed: true
+    },
+    {
+      note: loc`Use 0 without a human shield. The GC determines which component remains after grade reductions. A Counter-Terrorist level 4+ halves only this component with Safe Attack; other cover and penetration remain separate.`
+    },
+    raw(`</fieldset>`)
+  ]);
   function readDefense(input) {
     let plan,
       ghostCover,
       whirling,
-      rangedSource = null,
-      targetSize = null,
+      rangedSource,
+      targetSize,
       circlingSource = null;
     circlingSource = input.circlingAttacker ? circlingSources.get(input.circlingAttacker) : null;
     if (
@@ -303,16 +379,11 @@ export async function checkIncomingDefense(actor, known = {}) {
     ]
   });
   if (!input) return null;
-  let plan,
-    ghostCover,
-    whirling,
-    rangedSource = null,
-    targetSize = null,
-    circlingSource = null;
+  let plan, ghostCover, whirling, rangedSource, targetSize, circlingSource;
   try {
     ({ plan, ghostCover, whirling, rangedSource, targetSize, circlingSource } = readDefense(input));
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   // A player's Defense reaches the attacker's card through the GC; with none connected the result says so up front.
   const noGC = !game.user?.isGM && !game.users?.activeGM;
@@ -343,7 +414,27 @@ export async function checkIncomingDefense(actor, known = {}) {
       : ""
   }${plan.coupDeGraceEligible ? `<p>${loc`Coup de Grace target eligible, subject to normal action requirements.`}</p>` : ""}${plan.sneakAttackImmune ? `<p>${loc`Known sneak attack immunity.`}</p>` : ""}${plan.armorMasteryRequiresHelpless ? `<p>${loc`Armor Mastery requires helplessness even when another option permits Coup de Grace.`}</p>` : ""}`;
   // Damage reduction and the rule notes do not change this Defense: they wait in a closed fold for the hit.
-  const afterDefenseBody = `${plan.listedDR ? `<p>${loc`Listed DR before armor piercing/type exceptions: melee weapons ${plan.listedDR.meleeWeapon}, unarmed ${plan.listedDR.unarmed}, non-grenade hurled weapons ${plan.listedDR.hurledWeapon}, other ranged weapons ${plan.listedDR.rangedWeapon}, other ${plan.listedDR.other}.`}</p>` : ""}${plan.stickyFingersDR ? `<p>${loc`Sticky Fingers: the listed DR includes DR 5 against this adjacent opponent during Total Defense (p.187).`}</p>` : ""}${plan.coupDeGraceException ? `<p>${loc`Declared exception: ${esc(plan.coupDeGraceExceptionSource)}.`}</p>` : ""}${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}`;
+  const afterDefenseBody = `${
+    plan.listedDR
+      ? fieldsMarkup([
+          {
+            note: loc`Listed DR before armor piercing/type exceptions: melee weapons ${plan.listedDR.meleeWeapon}, unarmed ${plan.listedDR.unarmed}, non-grenade hurled weapons ${plan.listedDR.hurledWeapon}, other ranged weapons ${plan.listedDR.rangedWeapon}, other ${plan.listedDR.other}.`
+          }
+        ])
+      : ""
+  }${
+    plan.stickyFingersDR
+      ? fieldsMarkup([
+          {
+            note: loc`Sticky Fingers: the listed DR includes DR 5 against this adjacent opponent during Total Defense (p.187).`
+          }
+        ])
+      : ""
+  }${
+    plan.coupDeGraceException
+      ? fieldsMarkup([{ note: raw(loc`Declared exception: ${esc(plan.coupDeGraceExceptionSource)}.`) }])
+      : ""
+  }${plan.notes.map(n => `<p>${esc(n)}</p>`).join("")}`;
   const afterDefense = afterDefenseBody.trim()
     ? `<details class="sc2-defense-notes"><summary>${loc`If this attack hits: damage reduction and notes`}</summary>${afterDefenseBody}</details>`
     : "";

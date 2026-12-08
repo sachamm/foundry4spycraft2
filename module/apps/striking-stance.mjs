@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { combatStanceState } from "../rules/combat-stance.mjs";
 import {
@@ -12,7 +13,7 @@ import { fendTiming } from "../rules/fend.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { attackCharacterTargetChoices, completeCharacterTarget } from "./character-target.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
-import { finalAttackOptions, finalWeaponReady, postFinalAttack } from "./final-attack.mjs";
+import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 const leases = new WeakMap(),
@@ -255,7 +256,7 @@ export async function takeStrikingAttack(actor, input = {}) {
   actualOwner(actor);
   if (input.reactionId) {
     const row = strikingRows(actor).find(r => r.id === input.reactionId);
-    if (!row) throw Error(loc`Choose the original recorded Striking reaction.`);
+    if (!row) throw Error(loc`Choose the original logged Striking reaction.`);
     const posted = currentStrikingAttack(actor, row);
     if (posted) return posted.current;
     throw Error(loc`This Striking reaction is already reserved or needs GC review; do not attack again.`);
@@ -271,7 +272,7 @@ export async function takeStrikingAttack(actor, input = {}) {
       window: { title: loc`Striking Stance — adjacent entry` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><label>${loc`New entry or recorded reaction`} <select name="reactionId"><option value="">${loc`New adjacent entry`}</option>` +
+        `<div class="spycraft2-roll-options"><label>${loc`New entry or logged reaction`} <select name="reactionId"><option value="">${loc`New adjacent entry`}</option>` +
         history
           .map(
             r =>
@@ -279,7 +280,7 @@ export async function takeStrikingAttack(actor, input = {}) {
               esc(r.id) +
               '">' +
               esc(
-                loc`Recorded — review only · round ` +
+                loc`Logged — review only · round ` +
                   r.proof.trigger.combat.round +
                   " · " +
                   (attackCharacterTargetChoices().find(a => a.uuid === r.proof.opponentUuid)?.name ??
@@ -288,7 +289,19 @@ export async function takeStrikingAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><p>${loc`A Recorded selection only returns its original attack; it does not grant another entry or roll.`}</p><p>${loc`While already in Striking Stance, once per round you may make one immediate melee final Standard Attack when an opponent moves from a nonadjacent square into an adjacent square. Any legal melee weapon may be used. The GC confirms the movement and geometry; this control does not move tokens or infer a trigger.`}</p><p>${loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`}</p><label>${loc`Opponent who just entered adjacency`} <select name="opponentUuid">` +
+        fieldsMarkup([
+          raw(`</select></label>`),
+          { note: loc`A Logged selection only returns its original attack; it does not grant another entry or roll.` },
+          {
+            note: loc`In Striking Stance, once a round, when an opponent moves next to you, make a melee final Standard Attack with any melee weapon. The GC confirms the move.`
+          },
+          {
+            note: loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`
+          },
+          raw(`<label>`),
+          raw(loc`Opponent who just entered adjacency`),
+          raw(` <select name="opponentUuid">`)
+        ]) +
         attackCharacterTargetChoices()
           .filter(a => a.uuid !== actor.uuid)
           .map(a => '<option value="' + esc(a.uuid) + '">' + esc(a.name) + "</option>")
@@ -300,7 +313,32 @@ export async function takeStrikingAttack(actor, input = {}) {
           .join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
-        `<label><input data-sc2-agreed name="entryConfirmed" type="checkbox" /> ${loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`}</label><label><input name="alreadyInStanceConfirmed" type="checkbox" /> ${loc`I was already in this same Striking Stance when that entry occurred`}</label><label><input name="roundMovementConfirmed" type="checkbox" /> ${loc`My recorded total includes all movement this round and is no greater than 5 ft.`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that entry, with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this melee final Standard Attack is legal against that opponent now`}</label></div>`
+        fieldsMarkup([
+          {
+            check: "entryConfirmed",
+            label: loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`,
+            agreed: true
+          },
+          {
+            check: "alreadyInStanceConfirmed",
+            label: loc`I was already in this same Striking Stance when that entry occurred`
+          },
+          {
+            check: "roundMovementConfirmed",
+            label: loc`My logged total includes all movement this round and is no greater than 5 ft.`
+          },
+          {
+            check: "immediateConfirmed",
+            label: loc`This immediately follows that entry, with no intervening action`,
+            required: true
+          },
+          {
+            check: "attackLegalConfirmed",
+            label: loc`The GC confirms this melee final Standard Attack is legal against that opponent now`,
+            agreed: true
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }
@@ -316,78 +354,86 @@ export async function takeStrikingAttack(actor, input = {}) {
   );
   if (!options) return null;
   const plan = prepared(actor, input, options);
-  return actor.useLimitedAbility(
-    "strikingStance",
-    async status => {
-      const fresh = prepared(actor, input, options);
-      if (stable(fresh) !== stable(plan))
+  return limitedFinalAttack(actor, "strikingStance", {
+    weaponId: plan.weaponId,
+    options: held => ({ ...options, strikingLease: held.lease }),
+    receipt: status => ({
+      version: 1,
+      source: "striking",
+      id: foundry.utils.randomID(),
+      actorUuid: actor.uuid,
+      attackAction: "standard",
+      trigger: plan.trigger,
+      opponentUuid: plan.opponentUuid,
+      opponentIdentity: plan.opponentIdentity,
+      weaponId: plan.weaponId,
+      weaponUuid: plan.weaponUuid,
+      weaponCreatedTime: plan.weaponCreatedTime,
+      attackSnapshot: plan.attackSnapshot,
+      strikingUse: { epoch: status.epoch, used: status.used + 1 }
+    }),
+    changed: () => false,
+    changedMessage: loc`The Striking entry or its reserved final attack changed. Review it again.`,
+    // A reaction row is recorded, under a lease the attack roll checks, before the attack posts.
+    reserve: (status, proof) => {
+      if (stable(prepared(actor, input, options)) !== stable(plan))
         throw Error(loc`The Striking entry, stance, character or prepared melee attack changed before reservation.`);
-      const id = foundry.utils.randomID(),
-        proof = {
-          version: 1,
-          source: "striking",
-          id,
-          actorUuid: actor.uuid,
-          attackAction: "standard",
-          trigger: plan.trigger,
-          opponentUuid: plan.opponentUuid,
-          opponentIdentity: plan.opponentIdentity,
-          weaponId: plan.weaponId,
-          weaponUuid: plan.weaponUuid,
-          weaponCreatedTime: plan.weaponCreatedTime,
-          attackSnapshot: plan.attackSnapshot,
-          strikingUse: { epoch: status.epoch, used: status.used + 1 }
-        },
+      const id = proof.id,
         lease = {};
-      await queueRuleState(actor, async () => {
-        if (stable(prepared(actor, input, options)) !== stable(plan))
-          throw Error(loc`The Striking source changed under its rule lock.`);
-        const rows = strikingRows(actor);
-        await actor.update({
-          "flags.spycraft2.strikingReactions": [
-            ...rows,
-            { version: 1, id, state: "reserved", proof, messageUuid: null }
-          ]
-        });
-      });
-      leases.set(lease, { actor, id, options, stats: plan.stats });
-      active.add(id);
-      try {
-        const validate = () =>
-            validateStrikingAttackProof(actor, proof, {
-              checkKind: "attack",
-              weaponUuid: proof.weaponUuid,
-              attackContext: { attackAction: "standard", targetActorUuid: proof.opponentUuid },
-              lease,
-              formula: "1d20 + @total",
-              data: { total: proof.attackSnapshot.total }
-            }),
-          _result = await postFinalAttack(actor, proof.weaponId, { ...options, strikingLease: lease }, proof, validate),
-          recorded = currentStrikingAttack(actor, source(actor, proof));
-        if (!recorded) throw Error(loc`The Striking final attack did not post its recorded result.`);
-        try {
-          await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
-        } catch {
-          ui.notifications.warn(loc`Striking final attack posted; its source stamp needs GC review.`);
-        }
-        return recorded.current;
-      } catch (error) {
-        const row = strikingRows(actor).find(r => r.id === id),
-          posted = row && currentStrikingAttack(actor, row);
-        if (posted) return posted.current;
-        try {
-          await writeState(actor, id, row => ({ ...row, state: "closed", unpublished: true }));
-        } catch (cleanup) {
-          throw new AggregateError([error, cleanup], loc`The unposted Striking reaction needs owning-GC review.`);
-        }
-        throw error;
-      } finally {
-        leases.delete(lease);
-        active.delete(id);
-      }
-    },
-    { workflow: "strikingStance" }
-  );
+      const posted = () => {
+        const row = strikingRows(actor).find(r => r.id === id);
+        return (row && currentStrikingAttack(actor, row))?.current ?? null;
+      };
+      return {
+        lease,
+        posted,
+        acquire: async () => {
+          await queueRuleState(actor, async () => {
+            if (stable(prepared(actor, input, options)) !== stable(plan))
+              throw Error(loc`The Striking source changed under its rule lock.`);
+            const rows = strikingRows(actor);
+            await actor.update({
+              "flags.spycraft2.strikingReactions": [
+                ...rows,
+                { version: 1, id, state: "reserved", proof, messageUuid: null }
+              ]
+            });
+          });
+          leases.set(lease, { actor, id, options, stats: plan.stats });
+          active.add(id);
+        },
+        done: () => {
+          leases.delete(lease);
+          active.delete(id);
+        },
+        validate: () =>
+          validateStrikingAttackProof(actor, proof, {
+            checkKind: "attack",
+            weaponUuid: proof.weaponUuid,
+            attackContext: { attackAction: "standard", targetActorUuid: proof.opponentUuid },
+            lease,
+            formula: "1d20 + @total",
+            data: { total: proof.attackSnapshot.total }
+          }),
+        // The reaction answers with its own record of the attack, not the chat card alone.
+        settle: async () => {
+          const recorded = currentStrikingAttack(actor, source(actor, proof));
+          if (!recorded) throw Error(loc`The Striking final attack did not post its result.`);
+          try {
+            await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
+          } catch {
+            ui.notifications.warn(loc`Striking final attack posted; its source stamp needs GC review.`);
+          }
+          return recorded.current;
+        },
+        release: async () => {
+          if (strikingRows(actor).some(r => r.id === id))
+            await writeState(actor, id, row => ({ ...row, state: "closed", unpublished: true }));
+        },
+        releaseFailed: loc`The unposted Striking reaction needs owning-GC review.`
+      };
+    }
+  });
 }
 export async function reviewStrikingAttack(actor, input = {}) {
   actualOwner(actor);
@@ -416,7 +462,7 @@ export async function reviewStrikingAttack(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its receipts and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused source without granting a new roll`}</label></div>`
+        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing this attempt; I reviewed its cards and resource history`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused source without granting a new roll`}</label></div>`
     });
     if (!input) return null;
   }

@@ -155,6 +155,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function reset() {
   dice = [4, 17];
   dialogs = [];

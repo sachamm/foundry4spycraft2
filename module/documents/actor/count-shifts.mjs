@@ -31,7 +31,7 @@ export function countContextFor(actor) {
 }
 const keyFor = (message, flag) => {
   if (!message?.id || !/^[A-Za-z0-9_-]+$/.test(message.id) || !COUNT_FLAGS.includes(flag))
-    throw Error(loc`Use the original Count-changing trigger and its recorded rule.`);
+    throw Error(loc`Use the original Count-changing trigger and its rule.`);
   const triggerId = flags(message).countContext?.triggerId;
   if (typeof triggerId !== "string" || !/^[A-Za-z0-9_-]+$/.test(triggerId))
     throw Error(loc`Review this older Count trigger's identity with the GC first.`);
@@ -60,7 +60,7 @@ export async function recordCountShift(message, actor, amount, flag, label) {
     async () => {
       let row = structuredClone(countClaims(actor)[key]);
       if (row?.reviewIntent && row.state !== "reviewed")
-        throw Error(loc`Finish this Count modifier's recorded GC correction first.`);
+        throw Error(loc`Finish this Count modifier's logged GC correction first.`);
       if (!row && flags(message)[flag])
         throw Error(
           loc`This older Count change is already marked. Review its initiative history instead of repeating it.`
@@ -70,7 +70,7 @@ export async function recordCountShift(message, actor, amount, flag, label) {
       const { combat, combatant } = combatantFor(actor, context);
       const settlement = flags(combatant).fluidSettlement;
       if (settlement?.state === "effectsPending")
-        throw Error(loc`Finish this combatant's recorded end-of-round conditions from Fluid initiative event first.`);
+        throw Error(loc`Finish this combatant's logged end-of-round conditions from Fluid initiative event first.`);
       if (!row) {
         if (settlement?.round === context.round && settlement.state === "complete")
           throw Error(loc`This trigger's round already settled. Ask the GC to review its Count history.`);
@@ -98,11 +98,11 @@ export async function recordCountShift(message, actor, amount, flag, label) {
         row.amount !== amount ||
         row.flag !== flag
       )
-        throw Error(loc`The original Count modifier changed. Review its durable receipt.`);
+        throw Error(loc`The original Count modifier changed. Review its durable card.`);
       const receipt = flags(combatant).countEvents?.[row.id];
       if (receipt) {
         if (receipt.key !== key || receipt.amount !== amount || receipt.round !== row.round)
-          throw Error(loc`The combatant's Count receipt changed. Ask the GC to review it.`);
+          throw Error(loc`The combatant's Count card changed. Ask the GC to review it.`);
         row.state = receipt.state;
       } else {
         if (row.state !== "reserved" || combat.round !== row.round)
@@ -115,7 +115,7 @@ export async function recordCountShift(message, actor, amount, flag, label) {
             ? structuredClone(saved)
             : { round: row.round, modifiers: [], delayed: 0, pressed: false };
         if (fluid.modifiers.some(m => m.eventId === row.id))
-          throw Error(loc`This Count modifier lacks its matching delivery receipt. Ask the GC to review it.`);
+          throw Error(loc`This Count modifier lacks its matching delivery card. Ask the GC to review it.`);
         fluid.modifiers.push({
           id: flag,
           eventId: row.id,
@@ -178,11 +178,11 @@ export async function reserveCountReview(message, actor, amount, flag, label) {
 }
 
 export async function undoCountShift(actor, key) {
-  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`The GC reviews a recorded Count modifier.`);
+  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`The GC reviews a logged Count modifier.`);
   return queueResources([actor], async () => {
     const row = countClaims(actor)[key];
     if (!row || row.actorUuid !== actor.uuid)
-      throw Error(loc`The original Count receipt is unavailable for this character.`);
+      throw Error(loc`The original Count card is unavailable for this character.`);
     const { combat, combatant } = combatantFor(actor, row);
     const receipt = flags(combatant).countEvents?.[row.id];
     if (receipt?.state === "undone") {
@@ -217,7 +217,7 @@ export async function reviewCountShift(actor, key, { note, correct = false, curr
     throw Error(loc`The GC must record the Count history and any later actions before correcting it.`);
   const original = countClaims(actor)[key];
   if (!original || original.actorUuid !== actor.uuid)
-    throw Error(loc`The original Count receipt is unavailable for this character.`);
+    throw Error(loc`The original Count card is unavailable for this character.`);
   const parent = combats().find(c => c.uuid === original.combatUuid);
   return queueResources(
     [actor],
@@ -234,7 +234,7 @@ export async function reviewCountShift(actor, key, { note, correct = false, curr
         return row;
       }
       if (row.reviewIntent && JSON.stringify(row.reviewIntent.decision) !== JSON.stringify(decision))
-        throw Error(loc`Finish the recorded Count correction before preparing a different one.`);
+        throw Error(loc`Finish the Count correction before preparing a different one.`);
       if (!row.reviewIntent) {
         row.reviewIntent = {
           id: foundry.utils.randomID(),

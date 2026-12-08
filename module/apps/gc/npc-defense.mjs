@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { npcDefensePlan, npcDefenseResult } from "../../rules/gc/npc-defense.mjs";
 import { activeDefenseBoost } from "../../rules/health.mjs";
@@ -123,9 +124,7 @@ async function applyResult(actor, message, rolls, { recovering = false, note = "
       isDramaticScene() !== record.explodeLow ||
       gcDieType(spendProfile(actor)) !== record.die
     )
-      throw Error(
-        loc`The combat round, dramatic scene or NPC die changed during the roll. Recover the recorded boost.`
-      );
+      throw Error(loc`The combat round, dramatic scene or NPC die changed during the roll. Recover the boost.`);
     npcDefensePlan(actor.system, combat, {
       die: record.die,
       balance: 1,
@@ -167,7 +166,26 @@ export async function boostNpcDefense(actor, input = {}) {
       window: { title: loc`${characterName(actor)}: boost Defense` },
       rejectClose: false,
       ok: { label: loc`Spend 1 GC die` },
-      content: `<p>${loc`One GC die grants +2 Defense; its result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`}</p><label>${loc`Combat`} <select name="combatId">${available.map(c => `<option value="${esc(c.id)}">${esc(c.name ?? c.id)} · ${loc`round ${c.round}`}</option>`).join("")}</select></label>${active ? `<label><input name="replaceExisting" type="checkbox" /> ${loc`Replace the active boost; pay for a new duration without stacking`}</label>` : ""}<label><input name="atStartOfRound" type="checkbox" /> ${loc`Declared at the start of this round`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`One GC die grants +2 Defense; its result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`
+        },
+        {
+          select: "combatId",
+          label: loc`Combat`,
+          optionsHtml: raw(
+            available
+              .map(c => `<option value="${esc(c.id)}">${esc(c.name ?? c.id)} · ${loc`round ${c.round}`}</option>`)
+              .join("")
+          )
+        },
+        raw(
+          active
+            ? `<label><input name="replaceExisting" type="checkbox" /> ${loc`Replace the active boost; pay for a new duration without stacking`}</label>`
+            : ""
+        ),
+        { check: "atStartOfRound", label: loc`Declared at the start of this round` }
+      ])
     });
     if (!picked) return null;
     input = { ...input, ...picked };
@@ -310,7 +328,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
     input = await systemDialog.input({
       window: { title: loc`Recover NPC Defense boost` },
       rejectClose: false,
-      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete recorded boost` },
+      ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged boost` },
       content:
         initial.state === "reserved"
           ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this reservation is unrolled`}</label>`

@@ -219,7 +219,7 @@ export function requiredSkillSeconds(baseSeconds, timing) {
     minimum < 0 ||
     ![undefined, null, "up", "down"].includes(timing?.timeRounding)
   )
-    throw Error(loc`Review the skill duration and its recorded timing modifiers.`);
+    throw Error(loc`Review the skill duration and its timing modifiers.`);
   const rounded =
     timing.timeRounding === "up"
       ? Math.ceil(raw)

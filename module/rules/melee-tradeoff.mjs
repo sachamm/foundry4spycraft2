@@ -87,7 +87,7 @@ export function tradeoffTarget({ targetUuid = null, targetName = "", targetConfi
   if (typeof targetUuid !== "string" || !targetUuid) {
     if (typeof targetName !== "string" || !targetName.trim() || targetName.length > 200 || targetConfirmed !== true)
       throw Error(
-        loc`Choose the target, or name the unrecorded target and obtain GC confirmation before making this recorded attack.`
+        loc`Choose the target, or name the unrecorded target and obtain GC confirmation before making this attack.`
       );
     manualTargetName = targetName.trim();
     targetUuid = "manual:" + manualTargetName;

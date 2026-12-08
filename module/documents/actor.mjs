@@ -27,6 +27,7 @@ import { currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { npcHealthSaveAdjustment } from "../rules/npc-feat-effects.mjs";
 import { loc } from "../i18n.mjs";
 import { normalizedFocusImport, normalizedFocusSystem, normalizedFocusUpdate } from "../rules/focus-names.mjs";
+import { stampProficiencyPicks } from "../rules/training.mjs";
 import { approvalUpdate, creationApprovals } from "../approvals.mjs";
 import { guardCounterConfiguration } from "../rules/manual-uses.mjs";
 
@@ -206,7 +207,10 @@ export class SpycraftActor extends ActorRolls(
     if ((await super._preUpdate(changed, options, user)) === false) return false;
     approvalUpdate(this, changed, user);
     guardCounterConfiguration(changed, user);
-    if (this.type === "agent") normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);
+    if (this.type === "agent") {
+      normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);
+      stampProficiencyPicks(this._source?.system, changed);
+    }
     if (
       this.type === "agent" &&
       changed.system &&

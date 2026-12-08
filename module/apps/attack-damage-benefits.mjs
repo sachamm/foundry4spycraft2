@@ -17,7 +17,7 @@ const message = id =>
 export function attackDamageUseRows(system) {
   const rows = system.attackDamageUses ?? [],
     seen = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the recorded attack damage bonus uses.`);
+  if (!Array.isArray(rows)) throw Error(loc`Review the attack damage bonus uses.`);
   for (const r of rows) {
     if (
       r?.version !== 1 ||
@@ -36,7 +36,7 @@ export function attackDamageUseRows(system) {
       !r.sourceEvidence ||
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid))
     )
-      throw Error(loc`Review the recorded attack damage bonus uses.`);
+      throw Error(loc`Review the attack damage bonus uses.`);
     seen.add(r.rootAttackUuid);
   }
   return rows;
@@ -118,7 +118,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
         (p.firearm && c.attackContext.fireMode !== "single") ||
         (c.attackContext.fireMode ?? null) !== p.fireMode))
   )
-    throw Error(loc`Choose a resolved successful recorded attack with this exact weapon and its earned damage bonus.`);
+    throw Error(loc`Choose a resolved successful logged attack with this exact weapon and its earned damage bonus.`);
   const named =
     c.attackContext.characterTarget?.source === "gcManual" ? c.attackContext.characterTarget.name : p.manualTargetName;
   if (
@@ -129,7 +129,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
       p.targetConfirmed !== true ||
       named !== p.manualTargetName)
   )
-    throw Error(loc`Review the recorded GC-confirmed target name.`);
+    throw Error(loc`Review the GC-confirmed target name.`);
   if (
     trick &&
     stable({
@@ -148,7 +148,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
     c.finalAttack?.targetUuid ||
     (p.manualTargetName ? "manual:" + named : null);
   if (actualTarget !== p.targetUuid || (targetUuid && targetUuid !== p.targetUuid))
-    throw Error(loc`Use the recorded attack’s target.`);
+    throw Error(loc`Use the attack’s target.`);
   const rootAttackUuid = attackRoot(actor, attack, damageDeclaration(c));
   // Impale's bonus comes from the GC-confirmed Defense, which is recorded with the damage.
   const impale =
@@ -189,10 +189,10 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
     c = attack.flags.spycraft2,
     p = attackTradeoffProof(c) ?? c.attackContext.meleeTrick,
     profile = c.attackContext.meleeTrick ?? (p.source === "Bullseye" ? p : null);
-  if (item?.uuid !== c.weaponUuid) throw Error(loc`Choose the recorded attack’s exact weapon.`);
+  if (item?.uuid !== c.weaponUuid) throw Error(loc`Choose the attack’s exact weapon.`);
   const owned = actor.items?.get?.(item.id) ?? values(actor.items).find(i => i.id === item.id);
   if (!owned || owned.uuid !== c.weaponUuid || owned.type !== "weapon" || p.weaponId !== owned.id)
-    throw Error(loc`Use the owned weapon and operating proficiency of the recorded attack.`);
+    throw Error(loc`Use the owned weapon and operating proficiency of the attack.`);
   const training = ownedWeaponTraining(actor, p, {
     checkKind: "attack",
     weaponUuid: c.weaponUuid,
@@ -206,7 +206,7 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
         weaponSourceIdentity({ ...owned.system, id: owned.id }, { operatingProficiency: training.operatingProficiency })
       )
     )
-      throw Error(loc`The recorded attack weapon identity or operating proficiency changed.`);
+      throw Error(loc`The attack weapon identity or operating proficiency changed.`);
     if (!historical) {
       const ammo = owned.system.loadedAmmoId
           ? (actor.items?.get?.(owned.system.loadedAmmoId) ??
@@ -218,7 +218,7 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
         stable(bullseyeDamageSourceFacts({ ...owned.system, name: owned.name }, ammunition))
       )
         throw Error(
-          loc`The recorded attack weapon or ammunition damage profile changed. Use the original shot’s configuration.`
+          loc`The attack weapon or ammunition damage profile changed. Use the original shot’s configuration.`
         );
     }
   }
@@ -264,7 +264,7 @@ function validateSource(actor, proof, { historical = false } = {}) {
     }),
     { reservationId, ...facts } = proof;
   if (typeof reservationId !== "string" || !reservationId || stable(expected) !== stable(facts))
-    throw Error(loc`The original recorded attack bonus hit, target or damage source changed.`);
+    throw Error(loc`The original logged attack bonus hit, target or damage source changed.`);
   return expected;
 }
 function originalDamage(actor, proof, rerollOf) {
@@ -277,7 +277,7 @@ function originalDamage(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.attackDamageBenefit) !== stable(proof)
   )
-    throw Error(loc`Use the original damage receipt to replace its recorded attack bonus die.`);
+    throw Error(loc`Use the original damage card to replace its attack bonus die.`);
   const use = attackDamageUseRows(actor.system).find(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId
     ),
@@ -294,14 +294,14 @@ function originalDamage(actor, proof, rerollOf) {
       break;
     current = previous;
   }
-  throw Error(loc`This damage receipt does not own the recorded recorded attack bonus use.`);
+  throw Error(loc`This damage card did not use that attack bonus.`);
 }
 /** A melee-trick sneak die exists only inside the damage of its own recorded hit. */
 export function validateTrickSneakSource(proof, sneakAttack) {
   const rows = (sneakAttack?.sources ?? []).filter(s => s.source === "Between the Ribs");
   if (!rows.length) return;
   if (rows.length !== 1 || rows[0].dice !== 1 || proof?.sneakDice !== 1 || proof.sneakSource !== "Between the Ribs")
-    throw Error(loc`Between the Ribs sneak attack damage requires its exact recorded knife hit.`);
+    throw Error(loc`Between the Ribs sneak attack damage requires its exact logged knife hit.`);
 }
 export function validateAttackDamageProof(
   actor,
@@ -310,15 +310,15 @@ export function validateAttackDamageProof(
 ) {
   if (!proof) return;
   if (checkKind !== "damage" || weaponUuid !== proof.weaponUuid)
-    throw Error(loc`The recorded attack bonus must augment its exact weapon’s damage.`);
+    throw Error(loc`The attack bonus must augment its exact weapon’s damage.`);
   if (proof.operatingProficiency && weaponProficiency !== proof.operatingProficiency)
-    throw Error(loc`Use the recorded shot’s original operating proficiency for its damage.`);
+    throw Error(loc`Use the shot’s original operating proficiency for its damage.`);
   if (
     proof.grantedQuality &&
     (!/\bTKD\b/.test(weaponQualities ?? "") ||
       (rerollOf && message(rerollOf)?.flags?.spycraft2?.weaponQualities !== weaponQualities))
   )
-    throw Error(loc`The earned takedown quality must remain on this exact recorded damage result.`);
+    throw Error(loc`The earned takedown quality must remain on this exact logged damage result.`);
   if (rerollOf) {
     originalDamage(actor, proof, rerollOf);
     validateSource(actor, proof, { historical: true });
@@ -341,9 +341,9 @@ export const withAttackDamageBenefit = reservedDamageUse({
   leases,
   active,
   messages: () => ({
-    taken: loc`This recorded attack bonus attack already has damage, or an interrupted damage use awaiting GC review.`,
+    taken: loc`This attack bonus attack already has damage, or an interrupted damage use awaiting GC review.`,
     changed: loc`The attack damage bonus reservation changed; ask the GC to review it.`,
-    review: loc`The attack damage bonus needs GC review; inspect its receipt before retrying.`
+    review: loc`The attack damage bonus needs GC review; inspect its card before retrying.`
   })
 });
 export async function reviewAttackDamageBenefit(actor, { reservationId, confirmed = false } = {}) {
@@ -360,7 +360,7 @@ export async function reviewAttackDamageBenefit(actor, { reservationId, confirme
         m.flags.spycraft2.checkKind === "damage" &&
         m.flags.spycraft2.attackDamageBenefit?.reservationId === reservationId
     );
-    if (posted.length > 1) throw Error(loc`Multiple damage receipts require manual GC review.`);
+    if (posted.length > 1) throw Error(loc`Multiple damage cards require manual GC review.`);
     const receipt = posted[0];
     if (receipt) validateRecordedMeleeArmorPiercing(receipt.flags.spycraft2);
     if (
@@ -375,14 +375,14 @@ export async function reviewAttackDamageBenefit(actor, { reservationId, confirme
           impaleDefense: facts.impale?.defense
         });
       if (nonce !== use.reservationId || stable(expected) !== stable(facts))
-        throw Error(loc`The posted damage bonus or original recorded hit changed.`);
+        throw Error(loc`The posted damage bonus or original logged hit changed.`);
     }
     if (
       receipt &&
       (receipt.flags.spycraft2.attackDamageBenefit.rootAttackUuid !== use.rootAttackUuid ||
         receipt.flags.spycraft2.attackDamageBenefit.sourceEvidence !== use.sourceEvidence)
     )
-      throw Error(loc`The posted damage does not match its interrupted recorded attack bonus hit.`);
+      throw Error(loc`The posted damage does not match its interrupted logged attack bonus hit.`);
     await actor.update({
       "system.attackDamageUses": receipt
         ? rows.map(r => (r.reservationId === reservationId ? { ...r, receiptUuid: receipt.uuid } : r))

@@ -1,3 +1,5 @@
+import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Checks a character rolls: the shared roll itself, attribute checks, saves and action dice. */
 import { actionDieTerm } from "../../rules/action-die-formula.mjs";
@@ -5,19 +7,14 @@ import { refuse } from "../../error-notices.mjs";
 import { messageModeOption, npcRollMode } from "../../rolls/message-mode.mjs";
 import { blackCatRollEffect } from "../../rules/black-cat.mjs";
 import { allOrNothingEligible, allOrNothingRanges } from "../../rules/all-or-nothing.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { formulaWithModifiers, planTerms, planTotal } from "../../rules/roll-pipeline.mjs";
 import { fendTiming } from "../../rules/fend.mjs";
-import { whirlingAttackProof } from "../../apps/whirling-stance.mjs";
-import { endCombatStance } from "../../apps/combat-stance.mjs";
-import { stillStandingSaveContent } from "../../apps/still-standing.mjs";
 import { attributeDamageEvidence, validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
-import { oldSchoolContext } from "../../apps/old-school.mjs";
 import { dartingStyleState } from "../../rules/darting-state.mjs";
 import { superiorCoverState } from "../../rules/superior-cover.mjs";
 import { twoWeaponStyleState } from "../../rules/two-weapon-state.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 import { restraintActionBlock } from "../../rules/restraints.mjs";
 import { evasionPlan, evasionSaveContext } from "../../rules/defense.mjs";
@@ -305,7 +302,7 @@ export const ActorRolls = Base =>
       const reservation = rollPipeline.acquire(rollContext);
       if (reservation) return reservation(extra => this.rollCheck(formula, data, { ...options, ...extra }));
       const oldSchoolScope = { ability, checkKind, resultSource },
-        oldSchoolResult = await oldSchoolContext(this, oldSchoolScope, options);
+        oldSchoolResult = await actorWorkflow("oldSchoolContext", this, oldSchoolScope, options);
       if (oldSchoolResult.cancelled) return null;
       const oldSchool = oldSchoolResult.evidence;
       rollContext.oldSchoolScope = oldSchoolScope;
@@ -323,7 +320,7 @@ export const ActorRolls = Base =>
       const sleepSnapshot =
         checkKind === "skill" && skillKey === "notice" && checkId === "awareness" ? sleepingSourceSnapshot(this) : null;
       if (checkKind === "attack" && !options.rerollOf && options.attackContext?.ranged === true)
-        await endCombatStance(this, this.system.combatStance?.id);
+        await actorWorkflow("endCombatStance", this, this.system.combatStance?.id);
       let roll = await new Roll(twenty ? rollFormula.replace(/^1d20\b/, "20") : rollFormula, data).evaluate();
       let alternatives = null,
         chosenIndex = 0,
@@ -332,11 +329,7 @@ export const ActorRolls = Base =>
         const second = await new Roll(rollFormula, data).evaluate(),
           rolls = [roll, second];
         alternatives = rolls.map(r => ({ total: r.total, naturalDie: r.dice[0]?.total ?? null }));
-        const selection = await systemDialog.input({
-          window: { title: loc`${choiceSource}: choose the preferred result` },
-          rejectClose: false,
-          content: `<label>${loc`Result`} <select name="chosen">${alternatives.map((r, index) => `<option value="${index}">${loc`Roll ${index + 1}: ${r.total} (natural ${r.naturalDie})`}</option>`).join("")}</select></label><p>${loc`Closing this dialog keeps the first result.`}</p>`
-        });
+        const selection = await actorPrompt("rolls.rollCheck", this, { choiceSource, alternatives });
         chosenIndex = Number(selection?.chosen) === 1 ? 1 : 0;
         roll = rolls[chosenIndex];
         alternativeRolls = rolls.filter(r => r !== roll);
@@ -549,12 +542,7 @@ export const ActorRolls = Base =>
       // A click asks for the GC's modifier first; a Shift-click rolls at once (style guide 7.4).
       let situational = Math.trunc(Number(options.situationalModifier)) || 0;
       if (options.askContext) {
-        const input = await systemDialog.input({
-          window: { title: game.i18n.localize(CONFIG.SPYCRAFT.abilities[key]) },
-          rejectClose: false,
-          ok: { label: loc`Roll the check` },
-          content: `<div class="spycraft2-roll-options"><label>${loc`Modifier the GC set for this check (0 for none)`} <input type="number" name="situationalModifier" step="1" value="0" autofocus /></label></div>`
-        });
+        const input = await actorPrompt("rolls.rollAbility", this, { key });
         if (!input) return null;
         situational = Math.trunc(Number(input.situationalModifier)) || 0;
       }
@@ -585,10 +573,10 @@ export const ActorRolls = Base =>
       if (attributeCollapsePlan(this.system).dead || this.system.conditionContext?.dead || this.statuses?.has("dead"))
         return refuse(loc`A dead character cannot make a save.`);
       const feats = new Set(this.system.activeFeatNames ?? []),
-        manualStandingContent = stillStandingSaveContent(this.system, key),
+        manualStandingContent = actorWorkflow("stillStandingSaveContent", this.system, key),
         stillStandingContent =
           options.takedown && manualStandingContent
-            ? `<p>${loc`This recorded Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
+            ? `<p>${loc`This Fortitude save resists takedown. Earned Still Standing applies automatically.`}</p>`
             : manualStandingContent;
       // A click opens the save's dialog, which always has the GC's modifier and whatever this save can choose;
       // a Shift-click rolls at once (style guide 7.4).
@@ -606,11 +594,7 @@ export const ActorRolls = Base =>
             !!stillStandingContent ||
             characterReminders(this, { kind: "save", saveKey: key }).length > 0))
       ) {
-        input = await systemDialog.input({
-          window: { title: game.i18n.localize(CONFIG.SPYCRAFT.saves[key].label) },
-          rejectClose: false,
-          content: rollPipeline.dialog({ dialog: "save", actor: this, feats, key, stillStandingContent, options })
-        });
+        input = await actorPrompt("rolls.rollSave", this, { key, feats, stillStandingContent, options });
         if (!input) return null;
       }
       input = rollPipeline.read({ dialog: "save", actor: this, key }, input);
@@ -703,11 +687,7 @@ export const ActorRolls = Base =>
         (shakenRules(this.actionDiceFundingSystem).extraDice ||
           unrestrictedBonusPools(this.actionDiceFundingSystem, this.usagePeriods).some(p => p.available))
       ) {
-        input = await systemDialog.input({
-          window: { title: loc`Spend an action die` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options">${this.actionDiceFundingControl()}${this.actionDiceSurchargeControl()}<p>${loc`Roll one benefit die. Surcharge dice are spent without being rolled.`}</p></div>`
-        });
+        input = await actorPrompt("rolls.rollActionDie", this);
         if (!input) return null;
       }
       return this.spendActionDiceBenefit(
@@ -800,7 +780,7 @@ export const ActorRolls = Base =>
       const ammunition = item.system.loadedAmmoId ? this.items?.get?.(item.system.loadedAmmoId) : null;
       return {
         ...this.sensoryContext(options),
-        whirlingFlankingProof: whirlingAttackProof(this, options),
+        whirlingFlankingProof: actorWorkflow("whirlingAttackProof", this, options),
         ...(options.meleeTrick === "fend" ? { fendTiming: fendTiming(this) } : {}),
         // Taunt: a bonus this character won against the attack's target is found from the posted attacks.
         ...(this.system.tauntBonuses?.length

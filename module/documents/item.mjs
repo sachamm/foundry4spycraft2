@@ -82,7 +82,7 @@ export class SpycraftItem extends Item {
         ) {
           changes["system.acquisitionCheck"] = pendingFeatAcquisition(
             next,
-            loc`This feat was added after its recorded acquisition; review prerequisite eligibility at that level.`
+            loc`This feat was added after its acquisition; review prerequisite eligibility at that level.`
           );
           changes["system.historicalPrerequisitesConfirmed"] = false;
         }

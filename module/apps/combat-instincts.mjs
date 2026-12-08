@@ -55,7 +55,7 @@ export async function takeCombatInstincts(actor, options = {}) {
       fields: [
         {
           select: "messageId",
-          label: loc`Recorded missed attack`,
+          label: loc`Logged missed attack`,
           options: [["", loc`Choose the attack`]],
           optionsHtml: raw(choices)
         },
@@ -80,7 +80,7 @@ export async function takeCombatInstincts(actor, options = {}) {
         },
         raw(
           game.user.isGM
-            ? `<label>${loc`GC timing resolution (required if a recorded flat-footed source now conflicts)`} <input name="gcTimingResolution" maxlength="500" /></label>`
+            ? `<label>${loc`GC timing resolution (required if a logged flat-footed source now conflicts)`} <input name="gcTimingResolution" maxlength="500" /></label>`
             : ""
         ),
         {

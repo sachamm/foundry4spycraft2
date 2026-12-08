@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { installResolutionGuide } from "./resolution-guide.mjs";
+import { searchMatches } from "./tool-search.mjs";
 
 let helpId = 0;
 const searches = new WeakMap();
@@ -168,10 +169,9 @@ function refreshOptions(root) {
     const match =
       hasContent &&
       group.dataset.optionExcluded !== "true" &&
-      (!query || query.split(/\s+/).every(word => group.textContent.toLocaleLowerCase().includes(word)));
+      (!query || searchMatches(group.textContent.toLocaleLowerCase(), query));
     group.hidden = !match;
-    const titleMatch =
-      query && query.split(/\s+/).every(word => summary.dataset.optionTitle.toLocaleLowerCase().includes(word));
+    const titleMatch = query && searchMatches(summary.dataset.optionTitle.toLocaleLowerCase(), query);
     for (const label of group.querySelectorAll("label")) {
       if (query && !state.fields.has(label)) state.fields.set(label, label.hidden);
       const hints = [...label.querySelectorAll("[aria-describedby]")].flatMap(control =>
@@ -182,9 +182,7 @@ function refreshOptions(root) {
           .filter(hint => hint?.classList.contains("sc2-option-hint"))
       );
       const text = [label.textContent, ...hints.map(hint => hint.textContent)].join(" ").toLocaleLowerCase();
-      if (query)
-        label.hidden =
-          state.fields.get(label) || (!titleMatch && !query.split(/\s+/).every(word => text.includes(word)));
+      if (query) label.hidden = state.fields.get(label) || (!titleMatch && !searchMatches(text, query));
       else if (state.fields?.has(label)) label.hidden = state.fields.get(label);
       for (const hint of hints) {
         if (query && !state.fields.has(hint)) state.fields.set(hint, hint.hidden);

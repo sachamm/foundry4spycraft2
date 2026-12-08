@@ -30,7 +30,7 @@ let actor;
 globalThis.fromUuidSync = () => actor;
 
 await import("../module/rolls/index.mjs");
-const { renderCheckControls } = await import("../module/rolls/chat-controls.mjs");
+const { renderCheckControls } = await import("../module/apps/chat-controls.mjs");
 const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
 
 const makeActor = (overrides = {}) => ({
@@ -159,7 +159,7 @@ test("a player sees why an error awaits the GC, rather than a decline checkbox",
 });
 
 test("startup next-step discovery finds a player's incoming Defense without ownership of the attack", async t => {
-  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const { primaryCardStep } = await import("../module/apps/chat-controls.mjs");
   const prior = globalThis.fromUuidSync;
   t.after(() => {
     globalThis.fromUuidSync = prior;
@@ -183,7 +183,7 @@ test("startup next-step discovery finds a player's incoming Defense without owne
 });
 
 test("an automatic origin Resource with no check total offers only delivery and can finish an interrupted receipt", async () => {
-  const { localizedLabel } = await import("../module/rolls/chat-controls.mjs");
+  const { localizedLabel } = await import("../module/apps/chat-controls.mjs");
   actor = makeActor();
   const attempt = { id: "a", epoch: "mission", requestAbility: "requestPrivileged", freePick: true, automatic: true };
   actor.system.missionReserves = { epoch: "mission", attempts: { a: attempt } };
@@ -250,7 +250,7 @@ test("an open check offers boosting and resolution, in one row under the card", 
 });
 
 test("a Finish-only card has the same next step in rendered controls and startup discovery", async () => {
-  const { primaryCardStep } = await import("../module/rolls/chat-controls.mjs");
+  const { primaryCardStep } = await import("../module/apps/chat-controls.mjs");
   actor = makeActor();
   const msg = message({ actionDiceAllowed: false, checkMethod: "take10" });
   assert.equal(primaryCardStep(msg, game.user), "Finish");
@@ -537,7 +537,7 @@ test("an attack waiting to be resolved does not offer to close its outcome", () 
 });
 
 test("a row puts the primary step first and quiet steps last, styled to match", async () => {
-  const { byEmphasis } = await import("../module/rolls/chat-controls.mjs");
+  const { byEmphasis } = await import("../module/apps/chat-controls.mjs");
   const order = byEmphasis([
     { label: "a" },
     { label: "close", emphasis: "quiet" },
@@ -553,7 +553,7 @@ test("a row puts the primary step first and quiet steps last, styled to match", 
 });
 
 test("button text is translated by contributor id and falls back to the contributor's own label", async () => {
-  const { localizedLabel } = await import("../module/rolls/chat-controls.mjs");
+  const { localizedLabel } = await import("../module/apps/chat-controls.mjs");
   const { readFile } = await import("node:fs/promises");
   const strings = JSON.parse(await readFile(new URL("../lang/en.json", import.meta.url), "utf8")).SPYCRAFT.RollControl;
   const i18n = { has: key => key === "SPYCRAFT.RollControl.finishControl", localize: () => "Résolu" };
@@ -988,7 +988,7 @@ test("the focus release leaves Foundry's own sidebar buttons alone", async () =>
 });
 
 test("a damage card shows what applying it did, as text, one line per outcome", async () => {
-  const { renderDamageResults } = await import("../module/rolls/chat-controls.mjs");
+  const { renderDamageResults } = await import("../module/apps/chat-controls.mjs");
   const html = new Element("li");
   html.querySelector(".message-content").prepend = function (...nodes) {
     this.children.unshift(...nodes);

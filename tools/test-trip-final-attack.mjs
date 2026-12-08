@@ -202,6 +202,7 @@ test("both winning critical success and losing critical failure supply the same 
   }
 });
 test("the real raw Actor roll entry rejects a fabricated new Trip final-attack proof before RNG", async () => {
+  await import("../module/apps/actor-prompts/index.mjs");
   const { SpycraftActor } = await import("../module/documents/actor.mjs"),
     a = actor(),
     m = await take(a, input()),

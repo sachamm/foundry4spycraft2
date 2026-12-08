@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { refuse } from "../error-notices.mjs";
 /**
  * Undo for a step that wrote to characters. The step runs between two pictures of each character; what differs is
@@ -413,6 +414,31 @@ const chatDocument = uuid => {
     return null;
   }
 };
+/**
+ * A pending Defense review still stands as a die left it when everything but its Defense corrections matches, and the
+ * corrections only add to the ones it had: a correction made after the die keeps that die's Undo.
+ */
+const withoutCorrections = review => {
+  const rest = { ...(review ?? {}) };
+  delete rest.corrections;
+  return rest;
+};
+const standsAsDieLeft = (pending, after) => {
+  const had = after?.corrections ?? [],
+    now = pending?.corrections ?? [];
+  return (
+    !!pending &&
+    same(withoutCorrections(pending), withoutCorrections(after)) &&
+    now.length >= had.length &&
+    same(now.slice(0, had.length), had)
+  );
+};
+/** The review before the die, with every Defense correction made since kept. */
+const beforeKeepingCorrections = (before, pending) =>
+  pending?.corrections?.length
+    ? { ...structuredClone(before), corrections: structuredClone(pending.corrections) }
+    : before;
+
 export function npcHitDefenseUndoReason(record) {
   const change = record?.npcHitDefenseUndo;
   if (!change) return "";
@@ -424,7 +450,7 @@ export function npcHitDefenseUndoReason(record) {
     check.resolved ||
     pending?.state !== "pending" ||
     pending.id !== change.reviewId ||
-    !same(pending, change.after)
+    !standsAsDieLeft(pending, change.after)
     ? loc`Only the latest Defense die on this still-pending attack can be undone. Undo later dice first; completed outcomes need GC review.`
     : "";
 }
@@ -578,7 +604,7 @@ async function undoRecord(message, record) {
       check.resolved ||
       pending?.state !== "pending" ||
       pending.id !== change.reviewId ||
-      !same(pending, change.after)
+      !standsAsDieLeft(pending, change.after)
     )
       throw Error(
         loc`Only the latest Defense die on this still-pending attack can be undone. Undo later dice first; completed outcomes need GC review.`
@@ -637,7 +663,13 @@ async function undoRecord(message, record) {
     await dcSource.update({ "flags.spycraft2.declaredDC.state": "cancelled" });
     await dcActor.update({ [`flags.spycraft2.declaredDCs.${id}.state`]: "cancelled" });
   }
-  if (hitAttack) await hitAttack.update({ "flags.spycraft2.npcDefensePending": record.npcHitDefenseUndo.before });
+  if (hitAttack)
+    await hitAttack.update({
+      "flags.spycraft2.npcDefensePending": beforeKeepingCorrections(
+        record.npcHitDefenseUndo.before,
+        hitAttack.flags?.spycraft2?.npcDefensePending
+      )
+    });
   for (const [entry, actor] of targets) {
     const update = restoreUpdate(entry);
     Object.assign(update, poolsGivenBack(entry, actor));
@@ -946,7 +978,16 @@ export async function reviewLegacyGCRefund(message, input = {}) {
       window: { title: loc`Review old GC refund` },
       rejectClose: false,
       ok: { label: loc`Record refund review` },
-      content: `<p>${loc`The character changes are already undone. This note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice; an earlier session's dice do not carry into the current pool.`}</p><label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the recorded dice`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC checked the original payment and session`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`The character changes are already undone. This note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice; an earlier session's dice do not carry into the current pool.`
+        },
+        raw(
+          `<label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the dice`}</option></select></label>`
+        ),
+        { text: "note", label: loc`GC review note`, required: true },
+        { check: "confirmed", label: loc`The GC checked the original payment and session`, agreed: true }
+      ])
     });
   }
   if (!input) return null;

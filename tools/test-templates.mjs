@@ -24,7 +24,8 @@ const paths = templatePaths();
 const known = new Set([
   ...BUILTIN_HELPERS,
   ...foundryHelperNames(),
-  "signed",
+  "sc2signed",
+  "sc2options",
   "sc2eq",
   "sc2lt",
   "sc2tip",
@@ -44,7 +45,7 @@ test("every template parses and calls only registered helpers and existing parti
 
 test("the templates use the common helpers the stand-ins cover", () => {
   const used = new Set(paths.flatMap(path => [...templateCalls(sourceOf(path)).helpers]));
-  for (const name of ["localize", "selectOptions", "checked", "signed", "sc2tip"]) assert.ok(used.has(name), name);
+  for (const name of ["localize", "selectOptions", "checked", "sc2signed", "sc2tip"]) assert.ok(used.has(name), name);
 });
 
 test("every template renders with every branch taken, and with none", () => {

@@ -288,7 +288,7 @@ export function savingThrowDamagePlan(check, options = {}) {
     throw new Error(loc`A save for half must use the source rule's half-damage amount.`);
   const recorded = check.campaignSaveContext;
   if (recorded && (recorded.version !== 1 || typeof recorded.ignoreSuccessfulHalfSave !== "boolean"))
-    throw new Error(loc`Review the save's recorded campaign policy.`);
+    throw new Error(loc`Review the save's logged campaign policy.`);
   const ordinary = succeeded ? normalSuccessDamage : damage;
   const evasion =
     check.checkId === "ref" && check.evasionContext

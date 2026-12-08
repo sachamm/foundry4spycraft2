@@ -2,7 +2,7 @@ import { getShakenApplicationReview, shakenApplicationSnapshot, shakenApplicatio
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
-import { formDialog } from "./dialog-kit.mjs";
+import { formDialog, optionsMarkup, raw } from "./dialog-kit.mjs";
 const clone = structuredClone;
 const matches = (actual, expected) =>
   expected && typeof expected === "object" && !Array.isArray(expected)
@@ -140,7 +140,7 @@ export async function applyShakenLocked(actor, expected, input) {
       try {
         await actor.update({ "flags.spycraft2.shakenApplicationReview": review });
       } catch {}
-      throw new AggregateError([error, ...failures], loc`Shaken application needs GC review.`);
+      throw new AggregateError([error, ...failures], loc`Shaken application needs GC review.`, { cause: error });
     }
     throw error;
   }
@@ -156,7 +156,20 @@ export async function reviewShakenApplication(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted Shaken application` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${esc(review.source ?? loc`Unknown source`)}. Review and correct the source effects first. Keeping the event records its receipt; cancelling it requires ending its active Shaken source first. Neither choice removes independent effects.`}</p><label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Record the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label><label>${loc`Review note`} <input name="resolution" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the source effects`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`${esc(review.source ?? loc`Unknown source`)}. Review and correct the source effects first. Keeping the event records its card; cancelling it requires ending its active Shaken source first. Neither choice removes independent effects.`
+            )
+          },
+          raw(
+            `<label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Record the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label>`
+          ),
+          { text: "resolution", label: loc`Review note` },
+          { check: "confirmed", label: loc`I reviewed the source effects` }
+        ]
+      })
     });
     if (!input) return null;
   }
@@ -196,7 +209,7 @@ export async function reviewShakenApplication(actor, options = {}) {
           [...e.statuses].some(s => /^shaken(?:[-_]?(?:[1-4]|iv|iii|ii|i))?$/i.test(s))
       )
     )
-      throw new Error(loc`End this event’s active Shaken source before cancelling its receipt.`);
+      throw new Error(loc`End this event’s active Shaken source before cancelling its card.`);
     const actualSources = tagged(actor, review.id);
     if (actualSources.length > 1)
       throw new Error(loc`Remove duplicated event tags or extra sources before resolving this application.`);

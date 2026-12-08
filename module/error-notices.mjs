@@ -151,6 +151,22 @@ export function systemErrorNotice(reason) {
 export const isRefusal = reason =>
   reason instanceof Refusal || (reason instanceof Error && Object.getPrototypeOf(reason) === Error.prototype);
 
+/**
+ * For a catch block around a rule step: show a refusal on screen, but rethrow a fault (a TypeError and the like) so it
+ * reaches the error notice and the console instead of being shown as if a rule had said no.
+ * @returns {false}
+ */
+export function refuseOrThrow(error) {
+  if (!isRefusal(error)) throw error;
+  return refuse(error.message);
+}
+
+/** As refuseOrThrow(), returning null like refuseStep(). */
+export function refuseStepOrThrow(error) {
+  if (!isRefusal(error)) throw error;
+  return refuseStep(error.message);
+}
+
 export function registerErrorNotices(target = globalThis.window) {
   target?.addEventListener?.("unhandledrejection", event => {
     const message = systemErrorNotice(event.reason);

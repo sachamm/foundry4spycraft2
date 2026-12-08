@@ -74,5 +74,5 @@ export const halvedFormula = formula => `ceil((${formula}) / 2)`;
 
 export const opportunistNote = finalAttack =>
   finalAttack?.source === "opportunist"
-    ? loc`Opportunist: free final attack after another opponent was stunned or dropped below 0 wounds; a hit deals half damage, rounded up. Roll it from this card. One round use recorded (p.175).`
+    ? loc`Opportunist: free final attack after another opponent was stunned or dropped below 0 wounds; a hit deals half damage, rounded up. Roll it from this card. One round use logged (p.175).`
     : "";

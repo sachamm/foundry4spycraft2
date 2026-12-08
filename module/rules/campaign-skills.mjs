@@ -2,6 +2,7 @@ import { campaignRules } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { skillPenaltyDivisor } from "./skill-penalties.mjs";
+import { cakewalkSkillSelected } from "./cakewalk.mjs";
 
 export function campaignSkillPolicy(system) {
   const effects = system.campaignEffects ?? campaignRules();
@@ -84,3 +85,21 @@ export function moraleSkillPenalty(entries, shaken = 0) {
 }
 export const isMoralePenalty = entry => entry.type === "morale" && entry.value < 0;
 rollPipeline.register({ id: "campaignSkillChecksRecord", order: 9746, record: ["campaignSkillChecks"] });
+
+/**
+ * Campaign-quality changes to a skill check's error range: a check rolled with the agent's lowest attribute, the
+ * campaign's Medicine shift, and a skill picked for Cakewalk Intel.
+ * @returns {{increase: number, reduction: number, cakewalk: boolean}}
+ */
+export function campaignSkillError(system, key, selected) {
+  const campaign = system.campaignEffects ?? {},
+    scores = ["str", "dex", "con", "int", "wis", "cha"].map(k => system.abilities?.[k]?.value),
+    lowest = scores.every(Number.isFinite) && system.abilities?.[selected]?.value === Math.min(...scores),
+    medicine = key === "medicine" ? (campaign.medicineError ?? 0) : 0,
+    cakewalk = cakewalkSkillSelected(system, key);
+  return {
+    increase: (lowest ? (campaign.lowestAttributeSkillError ?? 0) : 0) + Math.max(0, medicine),
+    reduction: Math.max(0, -medicine) + (cakewalk ? 2 : 0),
+    cakewalk
+  };
+}

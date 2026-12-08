@@ -100,7 +100,8 @@ export async function payLockedActionDice(actor, count, perform) {
       // Keep the original failure visible: losing it behind the refund error hides why the spend failed.
       throw new AggregateError(
         [error, refundError],
-        loc`${error?.message ?? error} The ${count} ${countNoun(count, loc`action die`, loc`action dice`)} spent ${count === 1 ? loc`was` : loc`were`} not refunded; restore ${count === 1 ? loc`it` : loc`them`} by hand.`
+        loc`${error?.message ?? error} The ${count} ${countNoun(count, loc`action die`, loc`action dice`)} spent ${count === 1 ? loc`was` : loc`were`} not refunded; restore ${count === 1 ? loc`it` : loc`them`} by hand.`,
+        { cause: refundError }
       );
     }
     throw error;
@@ -354,7 +355,7 @@ export async function runNativeResourceTransaction(
     if (failures.length) {
       console.warn("Field Agent's Handbook | Resource lock cleanup failed", ...failures);
       ui.notifications.warn(
-        loc`Resource transaction finished, but its lock needs GC recovery. Check the recorded result before retrying.`
+        loc`Resource transaction finished, but its lock needs GC recovery. Check the result before retrying.`
       );
     }
   }
@@ -372,7 +373,7 @@ export async function recoverResourceTransaction(actor, { confirmed = false, sco
       (await systemDialog.confirm({
         window: { title: loc`Recover interrupted resource transaction` },
         rejectClose: false,
-        content: `<p>${loc`Check the recorded result and current resources before retrying. Make sure ${foundry.utils.escapeHTML(holder?.name ?? loc`the original user`)} is no longer carrying out this action.`}</p>`
+        content: `<p>${loc`Check the result and current resources before retrying. Make sure ${foundry.utils.escapeHTML(holder?.name ?? loc`the original user`)} is no longer carrying out this action.`}</p>`
       }));
     if (!agreed) return null;
     lockTable.clear(lockKey(actor, scope));
@@ -387,7 +388,7 @@ export async function recoverResourceTransaction(actor, { confirmed = false, sco
       input = await systemDialog.input({
         window: { title: loc`Recover interrupted resource transaction` },
         rejectClose: false,
-        content: `<p>${loc`Check the recorded result and current resources before retrying. Coordinate with ${foundry.utils.escapeHTML(user?.name ?? loc`the original user`)} to ensure their action has stopped.`}</p><label><input type="checkbox" name="confirmed" /> ${loc`No client is still executing this resource transaction`}</label>`
+        content: `<p>${loc`Check the result and current resources before retrying. Coordinate with ${foundry.utils.escapeHTML(user?.name ?? loc`the original user`)} to ensure their action has stopped.`}</p><label><input type="checkbox" name="confirmed" /> ${loc`No client is still executing this resource transaction`}</label>`
       });
     if (!input?.confirmed) return null;
   }

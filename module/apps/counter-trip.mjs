@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { counterTripSource } from "./trip-outcomes.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { validOwnCountClock } from "../rules/own-count-duration.mjs";
@@ -76,7 +77,7 @@ export function validateCounterTripReceipt(actor, m) {
     p?.version !== 2 ||
     game.messages.get(m.id) !== m
   )
-    throw Error(loc`Use the recorded counter-Trip receipt.`);
+    throw Error(loc`Use the counter-Trip card.`);
   const row = source(actor, p.counterTrip),
     roots = [...game.messages].filter(
       m =>
@@ -149,7 +150,7 @@ export async function takeCounterTrip(actor, input = {}) {
       window: { title: loc`Earned free counter-Trip` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Use the free Trip earned by a critical defensive win against the original attacker. This is a free action during the original participant’s Count, not a new half action. Ordinary adjacency, Size, Acrobatics/DEX, Armor Check Penalty and action error+1 still apply. The second Trip cannot grant a third Trip.`}</p><label>${loc`Settled critical defense`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`The free Trip from a critical defensive win, against the original attacker, during their Count. The usual Trip rules apply. It can't earn a third Trip.`}</p><label>${loc`Settled critical defense`} <select name="sourceMessage">` +
         ms
           .map(
             m =>
@@ -165,7 +166,29 @@ export async function takeCounterTrip(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label>${loc`My Size categories minus the original attacker’s`} <input name="tripAttackSizeDifference" type="number" min="-1" max="11" step="1" required /></label><label><input name="tripAttackAdjacent" type="checkbox" /> ${loc`The original attacker is still adjacent`}</label><label><input data-sc2-agreed name="tripAttackParticipantsConfirmed" type="checkbox" /> ${loc`The GC confirms both Sizes and a legal free counter-Trip`}</label><label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label></div>`
+        fieldsMarkup([
+          raw(`</select></label>`),
+          {
+            number: "tripAttackSizeDifference",
+            label: loc`My Size categories minus the original attacker’s`,
+            min: -1,
+            max: 11,
+            step: 1,
+            required: true
+          },
+          { check: "tripAttackAdjacent", label: loc`The original attacker is still adjacent` },
+          {
+            check: "tripAttackParticipantsConfirmed",
+            label: loc`The GC confirms both Sizes and a legal free counter-Trip`,
+            agreed: true
+          },
+          {
+            check: "immediateConfirmed",
+            label: loc`This immediately follows that Trip with no intervening action`,
+            required: true
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }
@@ -253,7 +276,7 @@ export async function takeCounterTrip(actor, input = {}) {
           await row.defending.unsetFlag("spycraft2", "tripCounterUse");
       });
     } catch (cleanup) {
-      throw new AggregateError([error, cleanup], loc`The unused counter-Trip needs GC review.`);
+      throw new AggregateError([error, cleanup], loc`The unused counter-Trip needs GC review.`, { cause: cleanup });
     }
     throw error;
   } finally {
@@ -276,7 +299,15 @@ export async function reviewCounterTrip(actor, input = {}) {
       window: { title: loc`Review interrupted counter-Trip` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Recover any interrupted resource lock first. Reattach a unique posted counter-Trip without rolling again. If no result exists, review its original skill-payment transaction. You may close the unused opportunity while preserving resource history and authorizing no new roll.`}</p><label>${loc`Original critical defense`} <select name="sourceMessage">` +
+        fieldsMarkup([
+          raw(`<div class="spycraft2-roll-options">`),
+          {
+            note: loc`Recover any interrupted resource lock first. Reattach a unique posted counter-Trip without rolling again. If no result exists, review its original skill-payment transaction. You may close the unused opportunity while preserving resource history and authorizing no new roll.`
+          },
+          raw(`<label>`),
+          raw(loc`Original critical defense`),
+          raw(` <select name="sourceMessage">`)
+        ]) +
         ms
           .map(
             m =>
@@ -292,12 +323,12 @@ export async function reviewCounterTrip(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing the attempt; I reviewed the original skill receipts and payments`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused opportunity without granting a new roll`}</label></div>`
+        `</select></label><label><input name="confirmed" type="checkbox" /> ${loc`No client is executing the attempt; I reviewed the original skill cards and payments`}</label><label><input name="closeUnused" type="checkbox" /> ${loc`If no result exists, close the unused opportunity without granting a new roll`}</label></div>`
     });
     if (!input) return null;
   }
   if (input.confirmed !== true)
-    throw Error(loc`The owning GC must review this inactive interrupted counter-Trip and its receipts.`);
+    throw Error(loc`The owning GC must review this inactive interrupted counter-Trip and its cards.`);
   const row = counterTripSource(actor, message(input.sourceMessage)),
     use = row.defending.flags.spycraft2.tripCounterUse;
   if (!use || active.has(use.id)) throw Error(loc`Choose an interrupted counter-Trip no client is executing.`);

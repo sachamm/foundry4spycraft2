@@ -5,7 +5,7 @@ import { esc } from "../../html.mjs";
 import { crossroadsXPContext } from "./mission-defaults.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
 import { settleFavoredGearSession } from "../favored-gear-session.mjs";
-import { refuse, decline } from "../../error-notices.mjs";
+import { refuse, decline, refuseOrThrow } from "../../error-notices.mjs";
 import {
   threatLevel,
   threatBonusActionDice,
@@ -164,7 +164,7 @@ export async function editMission() {
     if (next.value !== saved.threatLevel || (!next.override && next.adjust !== applied)) {
       const following = [...(game.actors ?? [])].filter(actor => actor.type === "npc" && actor.system?.followMission);
       const apply = await systemDialog.confirm({
-        window: { title: loc`Apply the new Threat Level?` },
+        window: { title: loc`Apply the new Threat Level` },
         rejectClose: false,
         content: `<p>${esc(loc`The mission is running at Threat Level ${saved.threatLevel}. The record now works out to ${next.value}.`)}</p><p>${esc(
           loc`Apply it now: the starting dice and the standing reward follow it${following.length ? ", " + loc`and ${following.length} ${countNoun(following.length, loc`NPC`, loc`NPCs`)} that follow the mission's Threat Level change their numbers` : ""}.`
@@ -396,7 +396,7 @@ export async function startMission() {
         window: { title: loc`Exposure from the last run` },
         rejectClose: false,
         content: `<p>${esc(
-          loc`The last run recorded ${owed.length} ${countNoun(owed.length, loc`exposure row`, loc`exposure rows`)}: ${owed
+          loc`The last run logged ${owed.length} ${countNoun(owed.length, loc`exposure row`, loc`exposure rows`)}: ${owed
             .map(entry => `${game.actors.get(entry.actor)?.name}, ${entry.name} (${entry.penalty})`)
             .join("; ")}.`
         )}</p><p>${loc`Give the agents back what those rows cost before the record is cleared?`}</p>`,
@@ -1305,7 +1305,7 @@ export async function recordInfraction() {
       throw Error(loc`Resolve the campaign's conflicting affiliation rules first.`);
     currency = campaignStandingCurrency(actor.system, policy.effects, input.currency);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   input.currency = currency;
   const penalty = exposurePenalty(infraction, {
@@ -1517,11 +1517,11 @@ export async function awardStanding() {
   const anyPaid = team.some(actor => paid[actor.id]),
     allPaid = team.length > 0 && team.every(actor => paid[actor.id]);
   const input = await formDialog({
-    title: loc`Award Reputation or Net Worth — Table 7.10`,
+    title: loc`Award Reputation or Net Worth`,
     ok: allPaid ? loc`Pay standing` : loc`Pay the unpaid`,
     fields: [
       raw(`
-    <p>${loc`Each character earns this for completing the mission whether or not it succeeded; failed critical objectives are exposure infractions recorded separately. A Profession/Accomplishment check may raise it.`}</p>
+    <p>${loc`Each character earns this for completing the mission whether or not it succeeded; failed critical objectives are exposure infractions logged separately. A Profession/Accomplishment check may raise it (Table 7.10).`}</p>
     <ul>${rows || `<li>${loc`No agents are on the team.`}</li>`}</ul>
     <label>${loc`Paid in`} <select name="currency">${options(
       effects.gearRules
@@ -1560,7 +1560,7 @@ export async function awardStanding() {
       plans.set(actor.id, { currency, amount: standing[currency] });
     }
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   if (payingStanding) return decline(loc`A standing payout is already running.`);
   payingStanding = true;
@@ -1631,11 +1631,11 @@ export async function editSeasonQualities() {
   const chosen = values =>
     GC_DATA.campaignQualities.filter(quality => values[`q-${quality.id}`]).map(quality => quality.id);
   const input = await formDialog({
-    title: loc`Season campaign qualities — pp.405–408`,
+    title: loc`Choose the season's campaign qualities`,
     ok: loc`Save qualities`,
     fields: [
       raw(
-        `<p>${loc`These apply to every mission of the season and modify each mission's base XP reward. Those in force are listed first.`}</p>
+        `<p>${loc`These apply to every mission of the season and modify each mission's base XP reward. Those in force are listed first (pp.405–408).`}</p>
     <label>${loc`Find a quality`} <input name="qualitySearch" type="search" autocomplete="off" /></label>
     <p class="hint" data-quality-count aria-live="polite"></p>
     <div class="sc2-scroll-list">${boxes}</div>`

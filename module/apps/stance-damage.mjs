@@ -58,7 +58,7 @@ function root(actor, m) {
 export function stanceDamageUseRows(actor) {
   const rows = actor.flags?.spycraft2?.stanceDamageUses ?? [],
     roots = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the recorded stance damage uses.`);
+  if (!Array.isArray(rows)) throw Error(loc`Review the stance damage uses.`);
   for (const r of rows) {
     const p = r?.proof;
     if (
@@ -79,7 +79,7 @@ export function stanceDamageUseRows(actor) {
       !p.sourceEvidence ||
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid))
     )
-      throw Error(loc`Review the recorded stance damage references.`);
+      throw Error(loc`Review the stance damage references.`);
     roots.add(r.rootAttackUuid);
   }
   return rows;
@@ -88,7 +88,7 @@ export function stanceDamageSource(actor, reference, { expectedKey = null } = {}
   const m = message(typeof reference === "string" ? reference : reference?.uuid),
     c = m?.flags?.spycraft2;
   if (!actor.isOwner || c?.actorUuid !== actor.uuid || !visible(m))
-    throw Error(loc`Choose your own readable recorded stance attack; the GC resolves secret results.`);
+    throw Error(loc`Choose your own readable logged stance attack; the GC resolves secret results.`);
   const plan = stanceDamagePlan(c, { expectedKey }),
     stanceKey = c.attackContext.combatStance.stance.key,
     whisper = [...(m.whisper ?? [])].map(u => (typeof u === "string" ? u : u.id)).sort();
@@ -152,10 +152,10 @@ function recorded(actor, facts) {
       }
       return false;
     });
-  if (found.length > 1) throw Error(loc`Multiple stance damage receipts for this attack require GC review.`);
+  if (found.length > 1) throw Error(loc`Multiple stance damage cards for this attack require GC review.`);
   const receipt = found[0];
   if (receipt && !validAlias(actor, receipt, facts))
-    throw Error(loc`The existing stance component does not match its recorded attack.`);
+    throw Error(loc`The existing stance component does not match its attack.`);
   return receipt ?? null;
 }
 function validateReceipt(actor, m, p) {
@@ -166,14 +166,13 @@ async function perform(actor, facts, input) {
   const reserved = await queueRuleState(actor, async () => {
     const fresh = stanceDamageSource(actor, facts.sourceMessage, { expectedKey: facts.stanceKey });
     if (stable(fresh) !== stable(facts))
-      throw Error(loc`The original stance hit changed before its component was recorded.`);
+      throw Error(loc`The original stance hit changed before its component was logged.`);
     const rows = stanceDamageUseRows(actor),
       use = rows.find(r => r.rootAttackUuid === facts.rootAttackUuid),
       existing = recorded(actor, facts);
     if (use) {
       const { reservationId, ...old } = use.proof;
-      if (stable(old) !== stable(facts))
-        throw Error(loc`This attack already has a different recorded stance component.`);
+      if (stable(old) !== stable(facts)) throw Error(loc`This attack already has a different logged stance component.`);
       if (use.receiptUuid) {
         const m = message(use.receiptUuid);
         validateReceipt(actor, m, use.proof);
@@ -261,7 +260,8 @@ async function perform(actor, facts, input) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The stance component needs GC review; inspect its posted receipt before retrying.`
+        loc`The stance component needs GC review; inspect its posted card before retrying.`,
+        { cause: cleanup }
       );
     }
     if (receipt) return receipt;
@@ -293,7 +293,7 @@ export function settleMenacingDamage(actor, message, input = {}) {
 }
 export async function reviewStanceDamage(actor, { reservationId, confirmed = false } = {}) {
   if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
-    throw Error(loc`The owning GC must review the stance component and check every client for a posted receipt.`);
+    throw Error(loc`The owning GC must review the stance component and check every client for a posted card.`);
   return queueRuleState(actor, async () => {
     const rows = stanceDamageUseRows(actor),
       use = rows.find(r => r.reservationId === reservationId && !r.receiptUuid);
@@ -365,12 +365,12 @@ export async function manageStanceDamage(actor, input = {}, options = {}) {
               )
               .join("")
           : "") +
-        `</select></label><label><input data-sc2-agreed name="damageConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s separate component; for review, no client is still recording it and I checked for a posted receipt`}</label></div>`
+        `</select></label><label><input data-sc2-agreed name="damageConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s separate component; for review, no client is still recording it and I checked for a posted card`}</label></div>`
     });
     if (!input) return null;
   }
   if (Object.hasOwn(input, "sourceMessage")) return settleStanceDamage(actor, input.sourceMessage, input, options);
-  if (typeof input.operation !== "string") throw Error(loc`Choose a recorded stance hit or component review.`);
+  if (typeof input.operation !== "string") throw Error(loc`Choose a logged stance hit or component review.`);
   const [kind, id] = input.operation.split("|");
   if (kind === "attack") return settleStanceDamage(actor, id, input, options);
   if (kind === "review")

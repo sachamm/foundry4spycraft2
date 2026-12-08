@@ -16,12 +16,12 @@ export { checkCandidates, errorDecisionPending };
 export function adjudicateCheck(check, succeeded) {
   if (check.manualAdjustment && !succeeded)
     throw new Error(
-      loc`Manual Adjustment already reversed this failure. Review its recorded effect before changing the outcome.`
+      loc`Manual Adjustment already reversed this failure. Review its effect before changing the outcome.`
     );
   if (typeof succeeded !== "boolean") throw new Error(loc`Confirm whether the check succeeded or failed.`);
   if (check.checkKind === "attack" && check.effectiveTotal >= triumphAt(check) && !succeeded)
     throw new Error(
-      loc`An attack Triumph is a critical hit (pp.330–331). Correct the recorded result before marking it a miss.`
+      loc`An attack Triumph is a critical hit (pp.330–331). Correct the result before marking it a miss.`
     );
   if ((check.criticalFailure && succeeded) || (check.criticalSuccess && !succeeded))
     throw new Error(loc`Resolve the activated critical result before changing this outcome.`);
@@ -83,7 +83,7 @@ export function checkFlavor(check) {
     );
   if (check.finalAttack?.source === "mobileOffense")
     notes.push(
-      loc`Mobile Offense: final Standard Attack at ${check.finalAttack.attackAtFeet} ft. along the ${check.finalAttack.moveDistanceFeet}-ft. counted Standard Move; one round use recorded.`
+      loc`Mobile Offense: final Standard Attack at ${check.finalAttack.attackAtFeet} ft. along the ${check.finalAttack.moveDistanceFeet}-ft. counted Standard Move; one round use logged.`
     );
   if (check.finalAttack?.source === "contempt")
     notes.push(
@@ -91,11 +91,11 @@ export function checkFlavor(check) {
     );
   if (check.finalAttack?.source === "missTrick")
     notes.push(
-      loc`${esc(check.finalAttack.name)}: immediate final Standard Attack with the same weapon against the original opponent; triggering miss recorded.`
+      loc`${esc(check.finalAttack.name)}: immediate final Standard Attack with the same weapon against the original opponent; triggering miss logged.`
     );
   if (check.finalAttack?.source === "combatInstincts")
     notes.push(
-      loc`Combat Instincts: immediate final Standard Attack against the adjacent opponent after a miss by ${check.finalAttack.missMargin}; one round use recorded.`
+      loc`Combat Instincts: immediate final Standard Attack against the adjacent opponent after a miss by ${check.finalAttack.missMargin}; one round use logged.`
     );
   if (dropFollowUpNote(check.finalAttack)) notes.push(dropFollowUpNote(check.finalAttack));
   if (opportunistNote(check.finalAttack)) notes.push(opportunistNote(check.finalAttack));
@@ -115,13 +115,13 @@ export function checkFlavor(check) {
       esc(
         check.npcDefenseReroll.resolution.defenseHidden
           ? loc`Replacement attack: the original target and paid NPC Defense are retained.`
-          : loc`Replacement attack: recorded Defense ${check.npcDefenseReroll.resolution.defense}, including ${check.npcDefenseReroll.boost.total} from previously paid GC dice.`
+          : loc`Replacement attack: logged Defense ${check.npcDefenseReroll.resolution.defense}, including ${check.npcDefenseReroll.boost.total} from previously paid GC dice.`
       )
     );
   if (check.declaredSkillDC)
     notes.push(
       esc(
-        loc`Declared DC ${check.declaredSkillDC.campaignDC} + ${check.declaredSkillDC.boost} = ${check.declaredSkillDC.dc}; ${check.declaredSkillDC.count} GC d12 recorded before this check.`
+        loc`Declared DC ${check.declaredSkillDC.campaignDC} + ${check.declaredSkillDC.boost} = ${check.declaredSkillDC.dc}; ${check.declaredSkillDC.count} GC d12 logged before this check.`
       )
     );
   if (check.npcDefensePending && !check.resolved)
@@ -214,7 +214,7 @@ export function checkFlavor(check) {
   } else if (!known && candidates.triumph)
     notes.push(
       check.checkKind === "attack"
-        ? loc`Attack Triumph: confirm the recorded result to choose its critical effect.`
+        ? loc`Attack Triumph: confirm the result to choose its critical effect.`
         : loc`Potential Triumph; success is still required.`
     );
   if (check.criticalActivation) {

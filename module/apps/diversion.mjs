@@ -1,7 +1,7 @@
 import { characterName } from "../rules/token-numbers.mjs";
 /** Diversion in play: the skill dialog's section and the GC's outcome control (see module/rules/diversion.mjs). */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { diversionOutcome } from "../rules/diversion.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { shiftCount } from "./dueling.mjs";
@@ -77,7 +77,7 @@ export async function settleDiversion(message) {
   try {
     outcome = diversionOutcome(check, paired?.f ?? null, { declared: input.declared, tieWinner: input.tieWinner });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   await message.update({ "flags.spycraft2.diversionOutcome": outcome });
   if (outcome.attackerWon) {

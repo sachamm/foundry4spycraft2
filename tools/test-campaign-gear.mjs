@@ -132,8 +132,7 @@ test("the full engine checks shifted mission limits for vehicle gear and reviews
     false
   );
   assert.ok(warns(1, -1).some(w => /Caliber exceeds/.test(w)));
-  for (const bad of [0, "3", undefined, NaN])
-    assert.ok(warns(bad, 1).some(w => /Review the recorded mission Caliber/.test(w)));
+  for (const bad of [0, "3", undefined, NaN]) assert.ok(warns(bad, 1).some(w => /Review the mission Caliber/.test(w)));
 });
 
 test("mission overflow is limited by paid source picks after reserves and validates category, Caliber, quantity and acquisition", () => {

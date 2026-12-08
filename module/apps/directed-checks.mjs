@@ -10,6 +10,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import { stable } from "../rules/equal.mjs";
 import { queueResources } from "../services/transactions.mjs";
+import { gcDiceStatus, spendGCDice } from "../services/gc-dice.mjs";
 import { formDialog, fieldMarkup, raw } from "./dialog-kit.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { withUndo } from "./undo.mjs";
@@ -152,7 +153,9 @@ export async function applyDirectedCheck(source, input = {}) {
   const check = source.flags?.spycraft2,
     declaration = check?.directedTeaching;
   if (!source.author?.isGM || !declaration) throw Error(loc`Use an original teaching check posted by a GC.`);
-  if (!check.resolved || check.superseded || !check.successConfirmed)
+  // An error lets the GC pay action dice for a penalty instead (p.92); a plain failure gives nothing.
+  const penalty = !check.successConfirmed && check.errorConfirmed === true;
+  if (!check.resolved || check.superseded || (!check.successConfirmed && !penalty))
     throw Error(loc`Resolve the original teaching check as a success first.`);
   const prior = check.directedSettlement;
   if (prior?.state === "completed") return prior;
@@ -164,11 +167,25 @@ export async function applyDirectedCheck(source, input = {}) {
       declaration.tutorRanks - a.system.skillTotals[declaration.skillKey].ranks >= 4
   );
   if (!prior && !input.observers) {
+    const available = penalty ? gcDiceStatus().value : 0;
     input = await formDialog({
-      title: loc`Record directed-check observers`,
-      ok: loc`Apply teaching benefit`,
+      title: penalty ? loc`Teaching error: penalize the observers` : loc`Record directed-check observers`,
+      ok: penalty ? loc`Pay and apply penalty` : loc`Apply teaching benefit`,
       fields: [
         { note: declaration.task },
+        ...(penalty
+          ? [
+              {
+                number: "errorDice",
+                label: loc`GC action dice to spend (−1 each)`,
+                min: 1,
+                max: Math.max(1, available),
+                value: 1,
+                required: true
+              },
+              { note: loc`Each die spent is a −1 penalty on every identical check until the scene ends.` }
+            ]
+          : []),
         ...eligible.map((actor, i) => ({ check: `observer${i}`, label: characterName(actor) })),
         { check: "watched", label: loc`Every chosen observer watched the entire check without taking other actions` }
       ]
@@ -176,11 +193,61 @@ export async function applyDirectedCheck(source, input = {}) {
     if (!input) return null;
     input.observers = eligible.filter((_actor, i) => input[`observer${i}`]).map(a => a.uuid);
   }
+  const errorDice = penalty ? Number(prior?.errorDice ?? input.errorDice) : 0;
+  if (penalty && (!Number.isSafeInteger(errorDice) || errorDice < 1))
+    throw Error(loc`Choose how many GC action dice to spend on the penalty.`);
   const targetUuids = prior?.benefits.map(r => r.recipientUuid) ?? input.observers;
   if (!Array.isArray(targetUuids) || !targetUuids.length) throw Error(loc`Choose at least one eligible observer.`);
   const targets = await Promise.all(targetUuids.map(uuid => fromUuid(uuid)));
   if (targets.some(a => !a?.isOwner || a.type !== "agent")) throw Error(loc`The GC must own each observer.`);
   const basis = rollEvidence(check);
+  const prepare = async current => {
+    const granted = directedOutcomePlan(
+      declaration,
+      current,
+      targets.map(a => ({
+        uuid: a.uuid,
+        ranks: a.system.skillTotals[declaration.skillKey]?.ranks,
+        watched: input.watched === true
+      })),
+      { ...current.directedCompleted, sourceUuid: source.uuid },
+      { errorDice }
+    );
+    const event = {
+      version: 1,
+      id: declaration.id,
+      basis,
+      state: "applying",
+      benefits: granted,
+      cards: [],
+      ...(penalty ? { errorDice } : {})
+    };
+    await saveEvent(source, event);
+    return event;
+  };
+  // The dice are paid once, together with the saved plan: a resumed penalty finds the plan and pays nothing again.
+  // A second submission that started before the first saved its plan finds that plan here and is refunded.
+  const alreadyPaid = Symbol("already paid");
+  if (penalty && !prior)
+    try {
+      await spendGCDice(
+        errorDice,
+        () =>
+          queueResources([tutor, ...targets], async () => {
+            gm();
+            await refreshMessage(source);
+            const current = source.flags.spycraft2;
+            if (rollEvidence(current) !== basis || !same(current.directedTeaching, declaration))
+              throw Error(loc`The teaching result changed. Review its original card.`);
+            if (current.directedSettlement)
+              throw Object.assign(Error(loc`This penalty is already paid.`), { alreadyPaid });
+            await prepare(current);
+          }),
+        { purpose: loc`Directed check error penalty`, messageUuid: source.uuid }
+      );
+    } catch (error) {
+      if (error.alreadyPaid !== alreadyPaid) throw error;
+    }
   return queueResources([tutor, ...targets], async () => {
     gm();
     await refreshMessage(source);
@@ -189,20 +256,7 @@ export async function applyDirectedCheck(source, input = {}) {
       throw Error(loc`The teaching result changed. Review its original card.`);
     let event = current.directedSettlement;
     if (event?.state === "completed") return event;
-    if (!event) {
-      const granted = directedOutcomePlan(
-        declaration,
-        current,
-        targets.map(a => ({
-          uuid: a.uuid,
-          ranks: a.system.skillTotals[declaration.skillKey]?.ranks,
-          watched: input.watched === true
-        })),
-        { ...current.directedCompleted, sourceUuid: source.uuid }
-      );
-      event = { version: 1, id: declaration.id, basis, state: "applying", benefits: granted, cards: [] };
-      await saveEvent(source, event);
-    }
+    if (!event) event = await prepare(current);
     if (event.basis !== basis) throw Error(loc`The teaching result changed after its benefits were prepared.`);
     for (const target of targets) {
       const record = event.benefits.find(r => r.recipientUuid === target.uuid),
@@ -220,14 +274,19 @@ export async function applyDirectedCheck(source, input = {}) {
       let receipt = resolveMessage(`ChatMessage.${receiptId}`);
       const grant = { ...record, sourceUuid: `ChatMessage.${receiptId}` };
       if (!receipt) {
+        // The GC's paid penalty is secret: only GCs see its card.
         const viewers = [...game.users]
-          .filter(user => user.isGM || target.testUserPermission(user, "OWNER"))
+          .filter(user => user.isGM || (grant.kind !== "penalty" && target.testUserPermission(user, "OWNER")))
           .map(u => u.id);
         receipt = await ChatMessage.create(
           {
             _id: receiptId,
             whisper: viewers,
-            content: `<p>${esc(loc`Directed-check benefit for ${characterName(target)}: ${grant.task}.`)}</p>`,
+            content: `<p>${esc(
+              grant.kind === "penalty"
+                ? loc`Directed-check penalty ${grant.value} for ${characterName(target)}: ${grant.task}.`
+                : loc`Directed-check benefit for ${characterName(target)}: ${grant.task}.`
+            )}</p>`,
             flags: { spycraft2: { directedGrant: { originalSourceUuid: source.uuid, benefit: grant } } }
           },
           { keepId: true }
@@ -256,7 +315,8 @@ export async function applyDirectedCheck(source, input = {}) {
 
 export function directedBenefitContent(actor, key) {
   const rows = Object.values(benefits(actor)).filter(
-    r => r.skillKey === key && directedBenefitActive(r, directedContext(actor.system))
+    // A paid penalty is applied by itself, and is not the player's to choose.
+    r => r.skillKey === key && r.kind !== "penalty" && directedBenefitActive(r, directedContext(actor.system))
   );
   if (!rows.length) return "";
   const fields = [
@@ -316,12 +376,18 @@ rollPipeline.register({
     user?.isGM &&
     check.directedTeaching &&
     check.resolved &&
-    check.successConfirmed &&
+    (check.successConfirmed || check.errorConfirmed === true) &&
     !check.superseded &&
     check.directedSettlement?.state !== "completed"
       ? [
           {
-            label: check.directedSettlement ? loc`Resume teaching benefits` : loc`Apply teaching benefits`,
+            label: check.successConfirmed
+              ? check.directedSettlement
+                ? loc`Resume teaching benefits`
+                : loc`Apply teaching benefits`
+              : check.directedSettlement
+                ? loc`Resume teaching penalty`
+                : loc`Pay for a teaching penalty`,
             run: () => applyDirectedCheck(message)
           }
         ]
@@ -456,7 +522,9 @@ export async function withDirectedBenefit(actor, proof, perform) {
     try {
       await settle(receipt);
     } catch (cleanup) {
-      throw new AggregateError([error, cleanup], loc`Review the interrupted teaching benefit before another check.`);
+      throw new AggregateError([error, cleanup], loc`Review the interrupted teaching benefit before another check.`, {
+        cause: cleanup
+      });
     }
     if (receipt) return receipt;
     throw error;

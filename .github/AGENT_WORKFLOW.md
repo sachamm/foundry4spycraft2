@@ -111,3 +111,34 @@ is ready. If integration/manual verification or parent scope remains, use
 the merged commit/results and close the resolved issue. Keep broader tracking
 issues open until all their remaining scope is satisfied. Retain any required
 manual, source-conformance and live-acceptance gates explicitly.
+
+## Post-merge local cleanup and maintenance
+
+After a task PR is merged into `main` and required verification is complete,
+remove that task's own merged worktree and local branch. Never remove or modify
+another active or unmerged task's worktree or branch:
+
+```sh
+git fetch --prune
+git worktree remove <worktree-path>
+git branch -d <branch>
+```
+
+When the local `main` integration checkout is clean and idle (not in use by
+Foundry or an active inspection), fast-forward it to match `origin/main`:
+
+```sh
+git merge --ff-only origin/main
+```
+
+If `package.json`, `package-lock.json` or `src/data/*.json` changed on `main`,
+refresh local dependencies and rebuild compendium packs from the updated `main`
+checkout (close Foundry first if it has packs open):
+
+```sh
+npm ci
+npm run build
+```
+
+Run `npm test` and `npm run test:packs` when verifying the refreshed local
+checkout.

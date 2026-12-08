@@ -1,3 +1,7 @@
+import "./module/apps/roll-contributors.mjs";
+import "./module/apps/actor-actions.mjs";
+import "./module/apps/actor-prompts/index.mjs";
+import "./module/apps/actor-workflows.mjs";
 import { installUndo } from "./module/apps/undo.mjs";
 import "./module/apps/directed-checks.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";
@@ -34,7 +38,7 @@ import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
 import { installAnnouncements } from "./module/announcements.mjs";
-import { renderCheckControls, primaryCardStep } from "./module/rolls/chat-controls.mjs";
+import { renderCheckControls, primaryCardStep } from "./module/apps/chat-controls.mjs";
 import { compactChatCard } from "./module/rolls/chat-compact.mjs";
 import { renderCheckBreakdown } from "./module/rolls/chat-breakdown.mjs";
 import {
@@ -43,6 +47,8 @@ import {
   getUsagePeriodReview,
   reviewUsagePeriod
 } from "./module/services/periods.mjs";
+import { registerStrategyQuery } from "./module/apps/conflict-choice.mjs";
+import { registerCrashQuery } from "./module/apps/gc/conflicts.mjs";
 import { nativeResourceLocks, periodResourceActors, registerLockRecovery } from "./module/services/transactions.mjs";
 import {
   manageGCDice,
@@ -247,6 +253,8 @@ Hooks.once("init", () => {
   registerMigrationSettings();
   registerGmLocks();
   registerLockRecovery();
+  registerStrategyQuery();
+  registerCrashQuery();
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
@@ -379,7 +387,7 @@ Hooks.once("init", () => {
   registerSystemHelpers(Handlebars);
 });
 
-// Buttons under posted checks come from roll pipeline contributors (module/rolls/chat-controls.mjs).
+// Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).
 Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);

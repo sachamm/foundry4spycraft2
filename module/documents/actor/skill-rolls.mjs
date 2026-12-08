@@ -1,23 +1,16 @@
+import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
 import { checkFocus } from "../../rules/check-identity.mjs";
 import { formatRange } from "../../rules/outcome-labels.mjs";
-import { refuse, refuseStep } from "../../error-notices.mjs";
+import { refuse, refuseStep, refuseOrThrow } from "../../error-notices.mjs";
 import { orderSkillChecks, needsGear } from "../../rules/skill-check-order.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { choiceKey, rememberChoices, rememberedChoices, restoreChoices } from "../../apps/remembered-choices.mjs";
-import { enhanceSkillDialog } from "../../apps/skill-dialog-ux.mjs";
-import { validateTripCounterIntent } from "../../apps/counter-trip.mjs";
-import { tripAttackTargetInput } from "../../apps/trip-attack.mjs";
-import { feintTargetInput } from "../../apps/feint.mjs";
-import { tripDefenseTargetInput } from "../../apps/trip.mjs";
-import { detectionObserverContext } from "../../apps/detection-observer.mjs";
-import { targetSkillContext, dispositionSkillContext } from "../../apps/target-skill-effects.mjs";
 import { oneHandManeuverUseProof } from "../../rules/maneuver-actions.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
-import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../apps/action-die-benefits.mjs";
+import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { restraintSourceSnapshot } from "../../rules/restraints.mjs";
 import { hasFinalDeduction, finalDeductionStudy, finalDeductionPlan } from "../../rules/final-deduction.mjs";
 import { globalSearchSource, globalSearchPlan } from "../../rules/global-search.mjs";
@@ -172,7 +165,7 @@ const hasGuardedFacts = plan =>
   !!plan.skillGear?.toolShedKit;
 
 /** Put a refused dialog's entries back: each named field takes the value that was sent, and its fold is opened. */
-function restoreDraft(root, draft) {
+export function restoreDraft(root, draft) {
   for (const field of root?.querySelectorAll?.("[name]") ?? []) {
     // The way of rolling is what was refused as often as not (taking 20 in a fight): it starts over.
     if (!(field.name in draft) || field.type === "hidden" || field.name === "method") continue;
@@ -195,7 +188,8 @@ function restoreDraft(root, draft) {
 export const ActorSkillRolls = Base =>
   class ActorSkillRolls extends Base {
     async rollSkill(key, ability = null, options = {}) {
-      if (options.tripCounter) validateTripCounterIntent(this, options.tripCounter, options.tripCounterLease);
+      if (options.tripCounter)
+        actorWorkflow("validateTripCounterIntent", this, options.tripCounter, options.tripCounterLease);
       const restraintRollSource = restraintSourceSnapshot(this),
         restraintRollSize = this.system.size;
       const skill = this.system.skillTotals?.[key];
@@ -210,17 +204,22 @@ export const ActorSkillRolls = Base =>
       if (!skill || !checks.length) return null;
       let input = options;
       let askedHere = false;
-      const memoryKey = choiceKey("skill", this, key);
+      const memoryKey = actorWorkflow("choiceKey", "skill", this, key);
       // Use the same current rules before closing the dialog and again before posting the check.
       const planFor = (values, check, gear) =>
         resolveSkillCheck(this.system, key, check, {
           ...this.sensoryContext(values),
-          ...feintTargetInput(values, this),
-          ...tripAttackTargetInput(values, this, { key, check }),
-          ...tripDefenseTargetInput(values, this, { key, check }),
-          ...targetSkillContext(values, key),
-          ...dispositionSkillContext({ ...values, combatPersuasion: options.combatPersuasion }, key, this),
-          ...detectionObserverContext(values),
+          ...actorWorkflow("feintTargetInput", values, this),
+          ...actorWorkflow("tripAttackTargetInput", values, this, { key, check }),
+          ...actorWorkflow("tripDefenseTargetInput", values, this, { key, check }),
+          ...actorWorkflow("targetSkillContext", values, key),
+          ...actorWorkflow(
+            "dispositionSkillContext",
+            { ...values, combatPersuasion: options.combatPersuasion },
+            key,
+            this
+          ),
+          ...actorWorkflow("detectionObserverContext", values),
           gearItem: gear,
           weaponWorkItem: values.weaponWork === true ? this.items?.get?.(values.weaponWorkItemId) : null,
           grappleConversionWeapon: this.items?.get?.(values.grappleConversionWeaponId),
@@ -279,7 +278,7 @@ export const ActorSkillRolls = Base =>
       };
       if (!input.check && input.quick) {
         // Shift-click: the check chosen last time for this skill (or its first check), rolled straight away.
-        const saved = rememberedChoices(memoryKey) ?? {};
+        const saved = actorWorkflow("rememberedChoices", memoryKey) ?? {};
         const check = checks.some(c => c.id === saved.check) ? saved.check : checks[0].id;
         // Taking 10 or 20 needs this moment's safety declared in the dialog, so the fast path always rolls.
         input = { ...options, ...saved, check, ability: ability ?? saved.ability ?? skill.ability, method: "roll" };
@@ -299,29 +298,17 @@ export const ActorSkillRolls = Base =>
               `<option value="${t.ability}"${t.ability === (ability ?? skill.ability) ? " selected" : ""}>${t.ability.toUpperCase()}</option>`
           )
           .join("");
-        input = await systemDialog.input({
-          window: { title: skill.name },
-          position: { width: 560 },
-          rejectClose: false,
+        input = await actorPrompt("skill-rolls.rollSkill", this, {
+          skill,
           validate,
-          ok: { label: loc`Roll check` },
-          render: (event, dialog) => {
-            if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
-            enhanceSkillDialog(event, dialog, checks);
-            // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
-            if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
-          },
-          content: rollPipeline.dialog({
-            dialog: "skill",
-            actor: this,
-            abilities,
-            choices,
-            esc,
-            key,
-            combatPersuasion: options.combatPersuasion,
-            restraintRollSource,
-            skill
-          })
+          abilities,
+          choices,
+          esc,
+          key,
+          options,
+          restraintRollSource,
+          memoryKey,
+          checks
         });
         if (!input) {
           await options.onDrainedRecoveryContextCancelled?.();
@@ -329,7 +316,11 @@ export const ActorSkillRolls = Base =>
         }
         // A response to someone else's action is not what the next ordinary check starts on.
         if (checks.find(c => c.id === input.check)?.role !== "defender")
-          rememberChoices(memoryKey, { check: input.check, ability: input.ability, method: input.method });
+          actorWorkflow("rememberChoices", memoryKey, {
+            check: input.check,
+            ability: input.ability,
+            method: input.method
+          });
         askedHere = true;
       }
       // Field coercion and lookups registered for this dialog (module/rolls/dialogs/skill.mjs and rule modules).
@@ -384,7 +375,7 @@ export const ActorSkillRolls = Base =>
           try {
             actionDieBenefitQuote(this, { baseCost: 0, benefitCount: 0, ...split, ...fee });
           } catch (error) {
-            return refuse(error.message);
+            return refuseOrThrow(error);
           }
         }
       }
@@ -714,11 +705,7 @@ export const ActorSkillRolls = Base =>
         esc = foundry.utils.escapeHTML;
       let input = options;
       if (!Object.hasOwn(input, "expectedRound")) {
-        input = await systemDialog.input({
-          window: { title: loc`Final Deduction study` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`}</p><label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>${study ? "" : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`}<label><input data-sc2-required name="fullRoundConfirmed" type="checkbox" /> ${loc`I completed another full round studying this target`}</label>${(study?.rounds ?? 0) >= 4 ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>` : ""}</div>`
-        });
+        input = await actorPrompt("skill-rolls.useFinalDeduction", this, { study, esc });
         if (!input) return null;
         input = { ...input, expectedEpoch: epoch, expectedRound: study?.rounds ?? 0 };
       }
@@ -787,11 +774,7 @@ export const ActorSkillRolls = Base =>
       if (!this.isOwner || !source) return refuse(loc`Global Search is not currently available.`);
       let input = options;
       if (!input.target) {
-        input = await systemDialog.input({
-          window: { title: loc`Record completed Global Search` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Complete ${source.hoursPerLevel} hours × target level while taking only free actions, then record this use. The GC supplies the city or 20-mile × 20-mile area.`}</p><label>${loc`Target special character`} <input name="target" required /></label><label>${loc`GC-supplied target level`} <input name="targetLevel" type="number" min="1" step="1" required /></label><label>${loc`Hours completed`} <input name="hoursCompleted" type="number" min="0" step="any" required /></label><label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="onlyFreeActionsConfirmed" type="checkbox" /> ${loc`I performed no other non-free actions during the required search time`}</label></div>`
-        });
+        input = await actorPrompt("skill-rolls.useGlobalSearch", this, { source });
         if (!input) return null;
       }
       globalSearchPlan(this.system, input);
@@ -821,11 +804,7 @@ export const ActorSkillRolls = Base =>
         return refuse(loc`Little Details is not currently available.`);
       let input = options;
       if (!input.action) {
-        input = await systemDialog.input({
-          window: { title: loc`Little Details` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Free action`} <select name="action"><option value="smash">${loc`Athletics/Smash`}</option><option value="disarm">${loc`Disarm`}</option><option value="feint">${loc`Feint`}</option><option value="tire">${loc`Tire`}</option></select></label><label>${loc`Target / note`} <input name="target" /></label><label>${loc`Smash situational modifier`} <input type="number" name="modifier" value="0" /></label><label><input type="checkbox" name="actionLegalConfirmed" /> ${loc`Normal target/action requirements are satisfied; spend the free action`}</label><p>${loc`Consumes one session use and this round’s allowance. Disarm/Feint/Tire resolution remains at the table. Smash rolls normally, including skill cap/error and any applicable conditions.`}</p></div>`
-        });
+        input = await actorPrompt("skill-rolls.useLittleDetails", this);
         if (!input) return null;
       }
       if (!["smash", "disarm", "feint", "tire"].includes(input.action) || input.actionLegalConfirmed !== true)
@@ -875,11 +854,7 @@ export const ActorSkillRolls = Base =>
       let input = options;
       const esc = foundry.utils.escapeHTML;
       if (!input.skill) {
-        input = await systemDialog.input({
-          window: { title: loc`Knowledge` },
-          rejectClose: false,
-          content: rollPipeline.dialog({ dialog: "knowledge", actor: this, esc })
-        });
+        input = await actorPrompt("skill-rolls.rollKnowledge", this, { esc });
         if (!input) return null;
       }
       input = rollPipeline.read({ dialog: "knowledge", actor: this }, input);

@@ -98,6 +98,7 @@ globalThis.Actor = class {
 };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("GC critical activation charges the session pool rather than the acting character, and failed messages refund it", async () => {
   const actor = new SpycraftActor();
   const check = { actorUuid: actor.uuid, checkKind: "skill", errorConfirmed: true };

@@ -154,6 +154,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor exposes the distinct response, parses Size and records authoritative dodge/count rather than caller values", async () => {
   const a = new SpycraftActor();
   hook = async () => {};

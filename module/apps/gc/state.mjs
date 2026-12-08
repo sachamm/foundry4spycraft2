@@ -100,7 +100,7 @@ export function registerGCSettings() {
   });
   game.settings.register(SYSTEM, "fluidInitiative", {
     name: locKey`Fluid initiative`,
-    hint: locKey`Apply recorded Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).`,
+    hint: locKey`Apply logged Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).`,
     scope: "world",
     config: true,
     type: Boolean,
@@ -267,4 +267,14 @@ export async function saveConflict(id, conflict) {
   // Replace the whole object so removed keys do not linger in the stored setting.
   await game.settings.set(SYSTEM, "conflicts", all);
   return conflict;
+}
+export async function saveConflicts(updates) {
+  requireGC();
+  const all = getConflicts();
+  for (const [id, conflict] of Object.entries(updates)) {
+    if (conflict === null) delete all[id];
+    else all[id] = conflict;
+  }
+  await game.settings.set(SYSTEM, "conflicts", all);
+  return all;
 }

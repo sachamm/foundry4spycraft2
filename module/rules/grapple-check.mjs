@@ -114,7 +114,7 @@ export function grappleCheckPlan(
     if (check.id === "grapple" && legacySize > 1)
       return { ...empty, blockedReason: loc`Opening: the opponent may be at most 1 Size category larger.` };
     if (check.grappleProficiency && check.grappleProficiency.sizeDifference !== -legacySize)
-      return { ...empty, blockedReason: loc`The declared Size differs from the recorded Grapple context.` };
+      return { ...empty, blockedReason: loc`The declared Size differs from the Grapple context.` };
     legacySizeBonus = check.grappleProficiency ? 0 : 4 * Math.max(0, -legacySize);
   }
   if (check?.id === "grapple" && grappleOthers !== null) {

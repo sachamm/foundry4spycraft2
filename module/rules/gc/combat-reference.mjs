@@ -1,9 +1,11 @@
 /**
  * Combat references for the GC (pp.323–349): base encounter distance (Table 5.1), special surface speeds
- * (Table 5.3), deviation (Table 5.11) and how a gas cloud spreads and clears. Numbers only; labels are ours.
+ * (Table 5.3), deviation (Table 5.11), how a gas cloud spreads and clears, and how a fire spreads or burns down at
+ * the end of a round. Numbers only; labels are ours.
  * This module is pure.
  */
 import { loc } from "../../i18n.mjs";
+import { damageSaveDC } from "../vehicles.mjs";
 
 /** Table 5.1: dice × feet per point; indoors is line of sight. */
 export const ENCOUNTER_DISTANCES = {
@@ -198,5 +200,41 @@ export function gasClearing(lingerRoll, wind = "none") {
     lingerMinutes: Math.max(0, Math.trunc(Number(lingerRoll) || 0)),
     minutesPerIncrement: 1 / w.clears,
     immediate: false
+  };
+}
+
+/* -------------------------------------------- */
+/*  Fire                                         */
+/* -------------------------------------------- */
+
+/** A fire's damage never passes this (p.337). */
+export const FIRE_DAMAGE_CAP = 100;
+
+/**
+ * The end-of-round Damage save for a fire (p.337): the GC rolls once with the lowest Damage save bonus of the squares
+ * next to the fire's edge, against the fire's damage. Succeeding by 5 or more halves the fire; failing spreads it 1
+ * square plus 1 more per 5 missed, each square in a Deviation Diagram direction, and adds 1d6 to its damage.
+ * @param {object} input
+ * @param {number} input.damage     the fire's damage now
+ * @param {number} input.saveBonus  the lowest adjacent Damage save bonus
+ * @param {number} input.d20        the natural die
+ * @param {number} [input.penalty]  weather and other modifiers to the save (a negative number for a penalty)
+ * @param {number} [input.growth]   the 1d6 rolled for a spread
+ */
+export function fireSpreadPlan({ damage, saveBonus, d20, penalty = 0, growth = 0 }) {
+  for (const value of [damage, saveBonus, d20, penalty, growth])
+    if (!Number.isSafeInteger(value)) throw new Error(loc`Enter whole numbers for the fire and its save.`);
+  if (damage < 1 || damage > FIRE_DAMAGE_CAP) throw new Error(loc`Enter the fire's damage, from 1 to 100.`);
+  if (d20 < 1 || d20 > 20) throw new Error(loc`The save die must be from 1 to 20.`);
+  const dc = damageSaveDC(damage),
+    total = d20 + saveBonus + penalty;
+  if (total >= dc + 5) return { dc, total, outcome: "dying", squares: 0, damage: Math.floor(damage / 2) };
+  if (total >= dc) return { dc, total, outcome: "holding", squares: 0, damage };
+  return {
+    dc,
+    total,
+    outcome: "spreading",
+    squares: 1 + Math.floor((dc - total) / 5),
+    damage: Math.min(FIRE_DAMAGE_CAP, damage + growth)
   };
 }

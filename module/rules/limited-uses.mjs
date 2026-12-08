@@ -335,7 +335,7 @@ export function limitedUseAbilities(system, items, cfg) {
   if (darting.active)
     add({
       id: "dartingFinalAttack",
-      name: loc`Darting Weapon final attacks (recorded declaration)`,
+      name: loc`Darting Weapon final attacks (logged declaration)`,
       period: "darting declaration",
       limit: darting.suspended ? 0 : darting.extraAttacks,
       workflow: "dartingFinalAttack",
@@ -347,7 +347,7 @@ export function limitedUseAbilities(system, items, cfg) {
   if (twoWeapon.active)
     add({
       id: "twoWeaponFinalAttack",
-      name: loc`Two-weapon final attacks (recorded declaration)`,
+      name: loc`Two-weapon final attacks (logged declaration)`,
       period: "two-weapon declaration",
       limit: twoWeapon.allowedAttacks,
       workflow: "twoWeaponFinalAttack",

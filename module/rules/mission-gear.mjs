@@ -128,7 +128,7 @@ export function missionCaliberOptions(system, items = []) {
         used = selected >= limit;
       if (current) {
         if (!ids.length || ids.length > limit || new Set(ids).size !== ids.length)
-          warnings.push(loc`${source.name}: review the recorded number of selected picks against its current limit.`);
+          warnings.push(loc`${source.name}: review the number of selected picks against its current limit.`);
         for (const id of ids) {
           const item = items.find(i => i.id === id);
           if (!item)
@@ -290,7 +290,7 @@ export function missionCaliberPlan(system, items, { source: key, itemId, intelCo
   if (!intelConfirmed) throw new Error(loc`Confirm this item was chosen as mission gear during Intel.`);
   if (!mission) throw new Error(loc`Record mission Caliber in reserve setup first; zero reserves are allowed.`);
   if (!Number.isSafeInteger(mission.caliber) || mission.caliber < 1 || mission.caliber > 5)
-    throw new Error(loc`Review the recorded mission Caliber before assigning an exception.`);
+    throw new Error(loc`Review the mission Caliber before assigning an exception.`);
   if (mission.caliber === 5)
     throw new Error(
       loc`${source.name} grants extra upgrades at Caliber V instead; upgrade purchasing and effects require separate adjudication.`

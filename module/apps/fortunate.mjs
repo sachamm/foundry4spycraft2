@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Fortunate on the Main tab: the GC grants the requested d4 and its match (see module/rules/fortunate.mjs). */
 import { fortunatePool, fortunateMatchNote, FORTUNATE_MATCH } from "../rules/fortunate.mjs";
@@ -12,7 +13,19 @@ export async function grantFortunate(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Fortunate` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`${foundry.utils.escapeHTML(characterName(actor))} takes 1 bonus d4 action die as a free action; it expires at the end of the scene if unspent. The GC also gains 1 d4 action die, or hands it to an opponent of their choosing (p.189).`}</p><label>${loc`Matching die goes to`} <select name="match"><option value="gc">${loc`The GC’s pool`}</option><option value="opponent">${loc`An opponent`}</option></select></label><label>${loc`Opponent (if chosen)`} <input name="opponentName" maxlength="200" /></label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`${foundry.utils.escapeHTML(characterName(actor))} takes 1 bonus d4 action die as a free action; it expires at the end of the scene if unspent. The GC also gains 1 d4 action die, or hands it to an opponent of their choosing (p.189).`
+            )
+          },
+          raw(
+            `<label>${loc`Matching die goes to`} <select name="match"><option value="gc">${loc`The GC’s pool`}</option><option value="opponent">${loc`An opponent`}</option></select></label>`
+          ),
+          { text: "opponentName", label: loc`Opponent (if chosen)`, maxlength: 200 }
+        ]
+      })
     });
     if (!input) return null;
   }

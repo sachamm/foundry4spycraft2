@@ -5,7 +5,7 @@
  * Nothing is dropped: the full name is the sender's tooltip and every note is one click away.
  */
 import { loc } from "../i18n.mjs";
-import { resolutionGuide } from "../apps/resolution-guide.mjs";
+import { resolutionGuide } from "./resolution-text.mjs";
 import { spendProfile } from "../rules/gc/npc-state.mjs";
 
 const CHECK_KINDS = new Set(["attack", "skill", "ability", "save", "knowledge", "damage"]);

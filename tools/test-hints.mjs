@@ -153,6 +153,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const input = { source: "hintIntuition", outcome: "refused", minuteConfirmed: true };
 function reset() {
   periods = { session: "s1", mission: "m1" };

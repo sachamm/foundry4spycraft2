@@ -1,8 +1,8 @@
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { savingThrowDamagePlan } from "../rules/defense.mjs";
 import { loc } from "../i18n.mjs";
 
-import { formDialog, raw } from "./dialog-kit.mjs";
+import { formDialog, raw, optionsMarkup } from "./dialog-kit.mjs";
 /** Read-only save adjustment; health and other mitigation are separate. */
 export async function checkReflexDamage(actor) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
@@ -18,13 +18,13 @@ export async function checkReflexDamage(actor) {
       )
       .reverse(),
     esc = foundry.utils.escapeHTML;
-  if (!saves.length) return refuse(loc`Make a save with its recorded context first.`);
+  if (!saves.length) return refuse(loc`Make a save with its context first.`);
   const input = await formDialog({
     title: loc`Save — damage adjustment`,
     fields: [
       {
         select: "messageId",
-        label: loc`Recorded save`,
+        label: loc`Logged save`,
         optionsHtml: raw(
           saves
             .map(
@@ -60,7 +60,7 @@ export async function checkReflexDamage(actor) {
       { check: "confirmed", agreed: true, label: loc`The GC confirms these damage amounts and the outcome` },
       { check: "successHalves", label: loc`This source normally allows a successful save for half damage` },
       {
-        note: loc`Uses the campaign policy and any Evasion context recorded with the save. Apply other damage mitigation and health changes separately.`
+        note: loc`Uses the campaign policy and any Evasion context logged with the save. Apply other damage mitigation and health changes separately.`
       }
     ]
   });
@@ -71,7 +71,7 @@ export async function checkReflexDamage(actor) {
     message.flags?.spycraft2?.actorUuid !== actor.uuid ||
     (message.blind && !game.user?.isGM)
   )
-    return refuse(loc`That recorded save is no longer available.`);
+    return refuse(loc`That logged save is no longer available.`);
   let plan;
   try {
     const number = k => (typeof input[k] === "string" && input[k].trim() === "" ? NaN : Number(input[k]));
@@ -83,12 +83,28 @@ export async function checkReflexDamage(actor) {
       successHalves: input.successHalves === true
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   await foundry.applications.api.DialogV2.input({
     window: { title: loc`Save — damage result` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p><b>${loc`Damage after the save: ${plan.total}`}</b></p><p>${loc`Source damage ${plan.damage}; ordinary successful-save damage ${plan.normalSuccessDamage}; save ${plan.succeeded ? "succeeded" : "failed"}.`}</p>${plan.context ? `<p>${loc`Recorded Evasion grade ${plan.context.grade}; flat-footed ${plan.context.flatFooted ? "yes" : "no"}; save can reduce damage ${plan.context.reflexReducesDamage ? "yes" : "no"}.`}</p>` : ""}<p>${plan.blockbuster ? loc`Blockbuster: the successful save prevents this damage and its effects.` : plan.evaded ? loc`Evasion: no damage with the successful save.` : plan.halved ? loc`Evasion II: failed-save damage halved, rounded down.` : loc`No additional save damage adjustment applies.`}</p><p>${loc`Apply other mitigation and health settlement separately. No health or action dice were changed.`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(`<p><b>${loc`Damage after the save: ${plan.total}`}</b></p>`),
+        {
+          note: loc`Source damage ${plan.damage}; ordinary successful-save damage ${plan.normalSuccessDamage}; save ${plan.succeeded ? "succeeded" : "failed"}.`
+        },
+        raw(
+          plan.context
+            ? `<p>${loc`Logged Evasion grade ${plan.context.grade}; flat-footed ${plan.context.flatFooted ? "yes" : "no"}; save can reduce damage ${plan.context.reflexReducesDamage ? "yes" : "no"}.`}</p>`
+            : ""
+        ),
+        raw(
+          `<p>${plan.blockbuster ? loc`Blockbuster: the successful save prevents this damage and its effects.` : plan.evaded ? loc`Evasion: no damage with the successful save.` : plan.halved ? loc`Evasion II: failed-save damage halved, rounded down.` : loc`No additional save damage adjustment applies.`}</p>`
+        ),
+        { note: loc`Apply other mitigation and health settlement separately. No health or action dice were changed.` }
+      ]
+    })
   });
   return plan;
 }

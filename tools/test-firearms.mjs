@@ -594,6 +594,7 @@ globalThis.CONFIG = { SPYCRAFT: cfg };
 globalThis.game = { user: { isGM: true }, settings: { get: () => [] }, i18n: { localize: s => s, format: s => s } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("actor attacks preserve the effective launcher proficiency and mount declaration; damage cancellation and missing mounts produce no roll", async () => {
   const a = new SpycraftActor();
   a.type = "agent";

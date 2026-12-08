@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Healing that is not bought with action dice (pp.141–143, 333, 341): rest, First Aid, Stabilize and a dying
@@ -23,7 +24,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { campaignMedicineDC } from "../rules/campaign-rules.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { withUndo } from "./undo.mjs";
 
 const isSpecial = actor => actor.type === "agent" || (actor.type === "npc" && npcIsSpecial(actor));
@@ -78,7 +79,22 @@ export async function restAndRecover(actor, options = {}) {
       window: { title: loc`${characterName(actor)}: rest` },
       rejectClose: false,
       ok: { label: loc`Rest` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`Hours of rest (vitality)`} <input type="number" name="hours" min="0" step="1" value="8" /></label><label>${loc`Days of rest (wounds)`} <input type="number" name="days" min="0" step="1" value="0" /></label><label>${loc`Medicine/Treatment for these days`} <select name="treatment"><option value="none">${loc`None`}</option><option value="success">${loc`Success (×2)`}</option><option value="threat">${loc`Threat (×3)`}</option><option value="criticalSuccess">${loc`Activated critical success (×5)`}</option><option value="error">${loc`An error: no natural healing`}</option></select></label><label><input type="checkbox" name="poorForaging" /> ${loc`Failed Survival/Foraging (half rate)`}</label><label><input type="checkbox" name="interest" /> ${loc`An hour or more spent on Interests (stress wears off faster)`}</label><p class="hint">${loc`Rest means light activity and no combat. Stress and subdual damage wear off over the same time, at the rate their totals set.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          { number: "hours", label: loc`Hours of rest (vitality)`, min: 0, step: 1, value: 8 },
+          { number: "days", label: loc`Days of rest (wounds)`, min: 0, step: 1, value: 0 },
+          raw(
+            `<label>${loc`Medicine/Treatment for these days`} <select name="treatment"><option value="none">${loc`None`}</option><option value="success">${loc`Success (×2)`}</option><option value="threat">${loc`Threat (×3)`}</option><option value="criticalSuccess">${loc`Activated critical success (×5)`}</option><option value="error">${loc`An error: no natural healing`}</option></select></label>`
+          ),
+          { check: "poorForaging", label: loc`Failed Survival/Foraging (half rate)` },
+          { check: "interest", label: loc`An hour or more spent on Interests (stress wears off faster)` },
+          raw(`<p class="hint">`),
+          raw(
+            loc`Rest means light activity and no combat. Stress and subdual damage wear off over the same time, at the rate their totals set.`
+          ),
+          raw(`</p>`)
+        ]
+      })
     });
     if (!input) return null;
   }
@@ -103,7 +119,7 @@ export async function restAndRecover(actor, options = {}) {
       woundsPerDay: rates.woundsPerDay
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return withUndo([actor], loc`Rest: ${characterName(actor)}`, async () => {
     if (plan.vitalityGain || plan.woundGain)
@@ -176,7 +192,7 @@ export async function rollDying(actor) {
   try {
     plan = dyingPlan({ wounds, constitution: actor.system.abilities?.con?.value, deathThreshold: death }, roll.total);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return withUndo([actor], loc`Dying roll: ${characterName(actor)}`, () => settleDying(actor, plan, roll));
 }
@@ -259,7 +275,7 @@ async function relayHealing(kind, message, patient) {
     ui.notifications.info(loc`Sent to the GC: treatment for ${patient.name}.`);
     return await askGC("applyHealing", { messageId: message.id, kind, patientUuid: patient.uuid });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -329,7 +345,7 @@ async function treatFirstAid(message, check, patient, scene) {
         : await healNpcSubdual(patient, subdualRoll.total);
     lines.push(
       healed === null
-        ? loc`Subdual damage healed: ${subdualRoll.total}. Take it off the recorded total by hand.`
+        ? loc`Subdual damage healed: ${subdualRoll.total}. Take it off the total by hand.`
         : loc`Subdual damage healed: ${healed}.`
     );
     if (plan.wounds > 0) {

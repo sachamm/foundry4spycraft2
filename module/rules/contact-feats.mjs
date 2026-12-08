@@ -86,10 +86,10 @@ export function contactFeatCheckPlan(system, key, check, { contactName = "", con
   };
   if (key !== "networking" || check?.id !== "contact" || !contactName) return empty;
   if (typeof contactName !== "string" || contactName.length > 200)
-    return { ...empty, blockedReason: loc`Choose one recorded contact.` };
+    return { ...empty, blockedReason: loc`Choose one logged contact.` };
   const contacts = (system.contacts ?? []).filter(c => norm(c.name) === norm(contactName));
   if (contacts.length !== 1)
-    return { ...empty, blockedReason: loc`Choose one uniquely named contact recorded in Training.` };
+    return { ...empty, blockedReason: loc`Choose one uniquely named contact logged in Training.` };
   const contact = contacts[0],
     grade = CONTACT_GRADES[contact.rank],
     career = system.level,

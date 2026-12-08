@@ -95,3 +95,43 @@ test("innerHTML assignments do not grow", () => {
   );
   assert.ok(uses.length <= 4, `${uses.length} innerHTML assignments: ${[...new Set(uses)].join(", ")}`);
 });
+
+// Dialog bodies typed out as one long line of HTML are hard to review (B-202). New dialogs use formDialog and
+// fieldMarkup from module/apps/dialog-kit.mjs; this count can only fall. Lower it when a dialog is rebuilt.
+test("long single-line dialog HTML does not grow", () => {
+  const long = sources.flatMap(file =>
+    read(file)
+      .split("\n")
+      .filter(line => line.length > 400 && /<(label|fieldset|select|p)[ >]/.test(line))
+      .map(() => file)
+  );
+  assert.equal(long.length, 77, "Build the dialog from fieldMarkup fields, or lower the count if one was rebuilt.");
+});
+
+test("every limited-use final attack goes through the one shared workflow (B-203)", () => {
+  // limitedFinalAttack reserves the use, checks it is still the one taken, posts and hands it back on failure.
+  // An ability that posts a final attack itself would skip those checks.
+  const direct = sources.filter(
+    file => file !== "module/apps/final-attack.mjs" && /\bpostFinalAttack\s*\(/.test(read(file))
+  );
+  assert.deepEqual(direct, []);
+});
+
+test("resolveSkillCheck's own option list does not grow (B-201)", () => {
+  const source = read("module/rules/skills.mjs");
+  const start = source.indexOf("export function resolveSkillCheck");
+  const open = source.indexOf("  const {\n", start);
+  const list = source.slice(open + "  const {\n".length, source.indexOf("  } = input;", open));
+  const count = list.split("\n").filter(line => /^\s+\w+/.test(line)).length;
+  // Option families that feed one plan helper are listed as skillOptions defaults, not here.
+  assert.ok(count <= 60, `resolveSkillCheck destructures ${count} options; move a family into skillOptions instead`);
+});
+
+test("actor document mixins open no dialogs of their own (B-207)", () => {
+  const dir = new URL("module/documents/actor/", root);
+  const opening = fs
+    .readdirSync(dir)
+    .filter(file => file.endsWith(".mjs") && /\bsystemDialog\b/.test(fs.readFileSync(new URL(file, dir), "utf8")));
+  // A method asks through actorPrompt; the dialog itself is registered from module/apps/actor-prompts/.
+  assert.deepEqual(opening, []);
+});

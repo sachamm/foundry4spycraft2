@@ -239,6 +239,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor records authoritative prepared weapon sources, ignoring fabricated caller bonuses and proofs", async () => {
   const a = new SpycraftActor();
   posts = [];

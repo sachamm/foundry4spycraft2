@@ -60,7 +60,7 @@ export function mobileOffensePlan(
       moveDistanceFeet > r.movement.maximumFeet
     )
       throw new Error(
-        loc`Choose the Standard Move already recorded within this Count’s Total Defense action; this control cannot grant or replay one.`
+        loc`Choose the Standard Move already logged within this Count’s Total Defense action; this control cannot grant or replay one.`
       );
     if (!Number.isFinite(speed) || speed < 0) throw new Error(loc`Resolve current Speed first.`);
     speed *= system.activeFeatNames?.includes("Combat Mobility") ? 2 : 1;

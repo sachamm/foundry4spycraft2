@@ -35,9 +35,9 @@ test("Career Agent grants the affiliation-specific additional resource, never an
     assert.equal(p.record.amount, amount);
     assert.deepEqual(s, before);
     s.careerAgentRewards[p.key] = p.record;
-    assert.throws(() => careerAgentRewardPlan(s, { ...confirmed, id: "another" }), /already recorded/);
+    assert.throws(() => careerAgentRewardPlan(s, { ...confirmed, id: "another" }), /already logged/);
     s.affiliationType = type === "faction" ? "freelance" : "faction";
-    assert.throws(() => careerAgentRewardPlan(s, { ...confirmed, id: "another" }), /already recorded/);
+    assert.throws(() => careerAgentRewardPlan(s, { ...confirmed, id: "another" }), /already logged/);
     s.usagePeriods.mission = "next";
     assert.doesNotThrow(() => careerAgentRewardPlan(s, { ...confirmed, id: "another" }));
   }
@@ -180,6 +180,9 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
+// The entry point adds the app-layer actor methods (module/apps/actor-actions.mjs).
+await import("../module/apps/actor-actions.mjs");
 function actor(type = "faction") {
   mission = "m";
   posts = [];
@@ -206,7 +209,7 @@ test("queued concurrent claims grant once; source reacquisition and affiliation 
     await assert.rejects(a.useCareerAgentReward(confirmed), /active/);
     a.system.activeFeatNames = ["Career Agent"];
     a.system.affiliationType = type === "faction" ? "freelance" : "faction";
-    await assert.rejects(a.useCareerAgentReward(confirmed), /recorded/);
+    await assert.rejects(a.useCareerAgentReward(confirmed), /logged/);
     mission = "next";
     await a.useCareerAgentReward(confirmed);
     assert.equal(Object.keys(a.system.careerAgentRewards).length, 2);
@@ -260,7 +263,7 @@ test("rejected writes and failed posts restore resources; committed write or rec
       assert.equal(a.system.reputation, 3);
       assert.equal(Object.keys(a.system.careerAgentRewards).length, 1);
       assert.equal(posts.length, 1);
-      await assert.rejects(a.useCareerAgentReward(confirmed), /recorded/);
+      await assert.rejects(a.useCareerAgentReward(confirmed), /logged/);
     }
   }
 });
@@ -297,7 +300,7 @@ test("GC review records the confirmed final balances without adding a second rew
     assert.equal(a.system.reputation, final);
     assert.equal(getCareerAgentReview(a).needsReview, false);
     assert.equal(Object.keys(a.system.careerAgentRewards).length, retainReward ? 1 : 0);
-    if (retainReward) await assert.rejects(a.useCareerAgentReward(confirmed), /recorded/);
+    if (retainReward) await assert.rejects(a.useCareerAgentReward(confirmed), /logged/);
     else {
       await a.useCareerAgentReward(confirmed);
       assert.equal(a.system.reputation, 3);

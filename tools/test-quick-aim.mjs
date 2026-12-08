@@ -183,8 +183,10 @@ test("recorded Aim preselects its opponent and applies to later quick Standard A
       m = await a.rollAttack(a.items[0], { quickEntered: { attackAction: "standard", targetActorUuid: target.uuid } });
       assert.equal(m.flags.spycraft2.attackContext.aimBonus, 1);
       assert.ok(a.flags.aim, "a shot does not consume Aim");
+      // Another target is reviewed in the dialog first (#251); settled here to check the quick roll itself.
       m = await a.rollAttack(a.items[0], {
-        quickEntered: { attackAction: "standard", targetActorUuid: "Actor.other" }
+        quickEntered: { attackAction: "standard", targetActorUuid: "Actor.other" },
+        quickTargetSettled: true
       });
       assert.equal(m.flags.spycraft2.attackContext.aimBonus, 0);
       const SavedRoll = globalThis.Roll;

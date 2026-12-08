@@ -292,7 +292,7 @@ export function nextTurnAllowed(combat = globalThis.game?.combat, { ownTurn = fa
     target = "";
   }
   // A player ending their own turn before doing anything is asked once too: a stray key must not skip a turn.
-  let idle = false,
+  let idle,
     attack = false;
   try {
     // An attack still waiting for Resolve is asked about too, so a turn never moves on past an unanswered roll.
@@ -375,7 +375,7 @@ export function pendingDamageTarget(combatant) {
 function applyStepLabel(combatant) {
   const pending = pendingDamageCard(combatant);
   if (!pending) return "";
-  let attack = null;
+  let attack;
   try {
     const uuid = pending.card.flags?.spycraft2?.sourceAttack?.uuid;
     attack = uuid ? globalThis.fromUuidSync?.(uuid)?.flags?.spycraft2 : null;
@@ -463,7 +463,7 @@ export function pendingAttackOf(combatant) {
       return false;
     if (!globalThis.fromUuidSync?.(check.weaponUuid)) return false;
     const actor = globalThis.fromUuidSync?.(card.flags.spycraft2.actorUuid ?? "") ?? combatant?.actor;
-    let rolled = null;
+    let rolled;
     try {
       rolled = damageHitCount(actor, card);
     } catch {
@@ -596,7 +596,7 @@ export function recoveryUnaffordable(cost, left, recovery = "") {
 
 /** One attack button's facts: the bonus and damage the GC would otherwise open the sheet to read. */
 function weaponButton(actor, item, left = 2) {
-  let total = null;
+  let total;
   try {
     total = actor.weaponAttack?.(item)?.total ?? null;
   } catch {
@@ -944,7 +944,7 @@ export async function mobAttackDialog(combat, key = null) {
   const rollLabel = count => (count === 1 ? loc`Roll 1 attack` : loc`Roll ${count} attacks`);
   const melee = weapon => weapon && !cqbRanged(weapon);
   const input = await formDialog({
-    title: loc`Mob attack — ${group.name} ×${attackers.length}`,
+    title: loc`${group.name}: mob attack (×${attackers.length})`,
     ok: rollLabel(firstPlan.filter(pair => !pair.blocked).length),
     fields: [
       raw(`<p>${loc`Each standing member on this Count makes one attack. Ticked targets are shared out in order, measured from each attacker on the map.`}</p>
@@ -1038,7 +1038,8 @@ export async function mobAttackDialog(combat, key = null) {
       const options = quickAttackHasTarget(actor)
         ? quickAttackOptions(actor, item)
         : { targetActorUuid: target.actor.uuid };
-      const message = await actor.rollAttack(item, { ...options, reachConfirmed: true });
+      // A mob's members spread over their pairings: each target was settled when the mob attack was set up.
+      const message = await actor.rollAttack(item, { ...options, reachConfirmed: true, quickTargetSettled: true });
       if (!message) {
         leftOut.push(loc`${combatantName(attacker)} (not rolled)`);
         continue;

@@ -176,6 +176,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("document checks use the selected available inventory item category; a caller cannot claim No Worries merely by passing a category", async () => {
   const actor = new SpycraftActor();
   actor.system = sys("electronics", selected(["scientist", "No Worries"]));

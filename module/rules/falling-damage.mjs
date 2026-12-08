@@ -28,10 +28,10 @@ export function fallingDamagePlan(
     !Number.isSafeInteger(proof.perDieReduction ?? 0) ||
     (proof.perDieReduction ?? 0) < 0
   )
-    throw Error(loc`Review the recorded fall distances and per-die reductions.`);
+    throw Error(loc`Review the fall distances and per-die reductions.`);
   if (!["solid", "fluid"].includes(surface) || typeof diving !== "boolean" || !Number.isFinite(result))
-    throw Error(loc`Choose a solid or fluid landing and a recorded Acrobatics result.`);
-  if (![1, 2].includes(damageDivisor)) throw Error(loc`Review the recorded falling damage modifier.`);
+    throw Error(loc`Choose a solid or fluid landing and a logged Acrobatics result.`);
+  if (![1, 2].includes(damageDivisor)) throw Error(loc`Review the falling damage modifier.`);
   if (
     diving &&
     (surface !== "fluid" || !Number.isFinite(waterDepthFeet) || waterDepthFeet < proof.actualDistanceFeet / 3)

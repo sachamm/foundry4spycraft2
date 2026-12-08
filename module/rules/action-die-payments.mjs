@@ -55,7 +55,7 @@ export function getActionDieSettlementReview(actor) {
       markerIds: [record.id],
       purpose: record.purpose,
       messageUuid: record.messageUuid,
-      reason: loc`An interrupted payment has no final receipt. Review the benefit and every selected balance before retrying.`
+      reason: loc`An interrupted payment has no final card. Review the benefit and every selected balance before retrying.`
     };
   }
   return stored ?? {};
@@ -104,7 +104,7 @@ export function multipartActionDicePlan(
         check.superseded ||
         check.criticalFailure
       )
-        throw new Error(loc`Choose this character’s unresolved recorded roll for boost funding.`);
+        throw new Error(loc`Choose this character’s unresolved logged roll for boost funding.`);
       if (bonusPoolId) {
         const pool = bonusPoolForCheck(system, bonusPoolId, message, { periods });
         if (!pool.available) throw new Error(pool.reason);

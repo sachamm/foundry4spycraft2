@@ -29,6 +29,7 @@ globalThis.Actor = class {
 };
 globalThis.game = { packs: { get: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 
 test("manual feat takes precedence over duplicated granted feat", async () => {
   const actor = new SpycraftActor([

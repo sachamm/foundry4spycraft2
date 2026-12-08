@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { stanceMovementState, stanceMovementReviewPlan } from "../rules/stance-movement.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { loc } from "../i18n.mjs";
@@ -16,7 +17,27 @@ export async function reviewStanceMovement(actor, input = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Record round movement` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record the total distance this character has already moved in the current round, including earlier movement before entering a stance. Repeating the same total does not spend movement again. Returning to normal and re-entering a stance does not erase this total.`}</p><p>${state.cappedActive ? state.stanceName + ": " + state.limitFeet + loc` ft. maximum this round; ` + state.remainingFeet + loc` ft. remains.` : loc`No active stance movement cap. A capped stance cannot be entered after exceeding its round movement limit.`}</p><label>${loc`Total distance already moved this round (ft.)`} <input name="roundMovementFeet" type="number" min="${state.feet}" step="any" value="${state.feet}" required /></label><label><input data-sc2-agreed name="roundMovementConfirmed" type="checkbox" /> ${loc`The GC confirms this total includes all completed movement this round`}</label><p>${loc`This records completed movement; check routes, move tokens and spend their actions at the table. A declared route check does not itself move the character or increase this total.`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Record the total distance this character has already moved in the current round, including earlier movement before entering a stance. Repeating the same total does not spend movement again. Returning to normal and re-entering a stance does not erase this total.`
+          },
+          raw(
+            `<p>${state.cappedActive ? state.stanceName + ": " + state.limitFeet + loc` ft. maximum this round; ` + state.remainingFeet + loc` ft. remains.` : loc`No active stance movement cap. A capped stance cannot be entered after exceeding its round movement limit.`}</p>`
+          ),
+          raw(
+            `<label>${loc`Total distance already moved this round (ft.)`} <input name="roundMovementFeet" type="number" min="${state.feet}" step="any" value="${state.feet}" required /></label>`
+          ),
+          {
+            check: "roundMovementConfirmed",
+            label: loc`The GC confirms this total includes all completed movement this round`,
+            agreed: true
+          },
+          {
+            note: loc`This records completed movement; check routes, move tokens and spend their actions at the table. A declared route check does not itself move the character or increase this total.`
+          }
+        ]
+      })
     });
     if (!input) return null;
   }

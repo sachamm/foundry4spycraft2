@@ -158,6 +158,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor exposes the on-foot response, parses Size and records class/Size rather than fabricated bonus payloads", async () => {
   const a = new SpycraftActor();
   hook = async () => {};

@@ -286,6 +286,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("save entry records current typed damage, blocks real RNG additions and recovery, and preserves ordinary no-damage receipt shape", async () => {
   const a = new SpycraftActor();
   posts = [];

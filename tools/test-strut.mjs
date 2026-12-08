@@ -97,6 +97,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function fixture() {
   periods = { scene: "scene", session: "session", mission: "mission" };
   posts = [];

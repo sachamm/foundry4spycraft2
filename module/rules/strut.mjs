@@ -47,7 +47,7 @@ export function strutGainPlan(
     check.rollCombat.round < 1 ||
     check.rollCombat.round > combat.round
   )
-    throw new Error(loc`The eligible attack must be recorded in this combat.`);
+    throw new Error(loc`The eligible attack must be logged in this combat.`);
   if (
     check.strutPoolId ||
     Object.values(system.bonusActionDice ?? {}).some(p => p.source === "strut" && p.messageUuid === messageUuid)
@@ -81,7 +81,7 @@ export function strutPool(system, gain, { id, messageUuid, combat, periods = sys
     !combat.combatantId ||
     !Number.isFinite(system.worldTime)
   )
-    throw new Error(loc`Review the Strut grant source and receipt.`);
+    throw new Error(loc`Review the Strut grant source and card.`);
   return {
     id,
     source: "strut",

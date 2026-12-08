@@ -1,7 +1,7 @@
 import { refuse } from "../error-notices.mjs";
 import { compatibleAmmunition, ammunitionStockpilePlan } from "../rules/ammunition.mjs";
 import { countNoun, loc } from "../i18n.mjs";
-import { formDialog, raw } from "./dialog-kit.mjs";
+import { formDialog, raw, optionsMarkup } from "./dialog-kit.mjs";
 /** Read-only source calculation. Actual acquisition/payment is recorded separately. */
 export async function planAmmunitionStockpile(item, options = {}) {
   const catalog = CONFIG.SPYCRAFT.tables.ammunitionCatalog ?? [],
@@ -53,7 +53,19 @@ export async function planAmmunitionStockpile(item, options = {}) {
   await foundry.applications.api.DialogV2.input({
     window: { title: loc`Stockpile calculation` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${esc(item.name)}: ${esc(plan.ammunitionName)}</p><p>${loc`${plan.stockpiles} ${countNoun(plan.stockpiles, loc`stockpile`, loc`stockpiles`)} × ${plan.shotsPerStockpile} shots = ${plan.totalShots} shots. Weight: ${plan.totalWeight.toLocaleString("en-US", { maximumFractionDigits: 6 })} lbs.`}</p><p>${loc`Cost: ${plan.upgradeCost} upgrades${plan.commonItemCost === null ? "" : loc` or ${plan.commonItemCost} Common Items`}.${plan.convertedInitial ? loc` Initial conversion discount included.` : ""}`}</p><p>${loc`Use this calculation when recording the stockpile’s acquisition and payment.`}</p>${plan.reviewNotes.map(note => `<p>${esc(note)}</p>`).join("")}</div>`
+    content: optionsMarkup({
+      fields: [
+        raw(`<p>${esc(item.name)}: ${esc(plan.ammunitionName)}</p>`),
+        {
+          note: loc`${plan.stockpiles} ${countNoun(plan.stockpiles, loc`stockpile`, loc`stockpiles`)} × ${plan.shotsPerStockpile} shots = ${plan.totalShots} shots. Weight: ${plan.totalWeight.toLocaleString("en-US", { maximumFractionDigits: 6 })} lbs.`
+        },
+        {
+          note: loc`Cost: ${plan.upgradeCost} upgrades${plan.commonItemCost === null ? "" : loc` or ${plan.commonItemCost} Common Items`}.${plan.convertedInitial ? loc` Initial conversion discount included.` : ""}`
+        },
+        { note: loc`Use this calculation when recording the stockpile’s acquisition and payment.` },
+        raw(plan.reviewNotes.map(note => `<p>${esc(note)}</p>`).join(""))
+      ]
+    })
   });
   return plan;
 }

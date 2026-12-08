@@ -164,8 +164,7 @@ export function missTrickPlan(
     check.attackContext?.characterTarget?.actorUuid ||
     check.finalAttack?.opponentUuid ||
     check.finalAttack?.targetUuid;
-  if (knownTarget && knownTarget !== opponentUuid)
-    throw Error(loc`This trick must attack the recorded original opponent.`);
+  if (knownTarget && knownTarget !== opponentUuid) throw Error(loc`This trick must attack the original opponent.`);
   if (check.attackContext?.meleeFeatTrick && check.attackContext?.meleeFeatTrick !== trick)
     throw Error(loc`Only one Melee/Unarmed Combat feat trick may apply to this action (p.177).`);
   if (original) {
@@ -179,7 +178,7 @@ export function missTrickPlan(
       );
   } else if (legacySourceConfirmed !== true)
     throw Error(
-      loc`This older receipt needs GC confirmation of the qualified/readied weapon and feat at the original miss.`
+      loc`This older card needs GC confirmation of the qualified/readied weapon and feat at the original miss.`
     );
   if (
     system.refreshAction?.state === "waiting" &&

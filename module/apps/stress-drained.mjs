@@ -40,6 +40,6 @@ export async function applyNpcStressDrained(actor, message, save) {
     source: loc`Failed stress save: ${message.uuid}`,
     validateSource
   });
-  if (!result) throw Error(loc`NPC Drained was not recorded. Review the original stress save before completing it.`);
+  if (!result) throw Error(loc`NPC Drained was not logged. Review the original stress save before completing it.`);
   return result;
 }

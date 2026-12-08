@@ -197,7 +197,7 @@ test("cancelled or stale NPC stress reviews cannot record a loss or silently com
         }
       }
     };
-  await assert.rejects(applyNpcStressDrained(actor, message, save), /not recorded/);
+  await assert.rejects(applyNpcStressDrained(actor, message, save), /not logged/);
   assert.equal(actor.flags.spycraft2?.drained, undefined);
   foundry.applications.api.DialogV2.input = async () => {
     message.flags.spycraft2.effectiveTotal = 10;

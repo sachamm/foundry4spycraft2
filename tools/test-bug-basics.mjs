@@ -131,6 +131,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor dispatch retains both concealment contexts and rejects source/declaration changes before posting", async () => {
   for (const key of ["sleightOfHand", "sneak"]) {
     const a = new SpycraftActor();

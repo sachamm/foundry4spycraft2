@@ -94,16 +94,25 @@
   display: none;
 }
 
-/* Ghost: a repeated row verb. No box until it is pointed at or focused. */
+/* Ghost: a repeated row verb. No box until it is pointed at or focused. It is drawn at the standard control height,
+   so a row of mixed buttons stays one height, and its hit area reaches 44px above and below the box (B-089). */
 .spycraft2.application .sc2-icon-button[data-sc2-mode="icon"],
 .gc-console-body .sc2-icon-button[data-sc2-mode="icon"] {
+  position: relative;
   width: 44px;
-  height: 44px;
+  height: var(--sc2-control);
   min-width: 44px;
-  min-height: 44px;
+  min-height: var(--sc2-control);
   padding: 2px;
   background: transparent;
   border-color: transparent;
+}
+.spycraft2.application .sc2-icon-button[data-sc2-mode="icon"]::after,
+.gc-console-body .sc2-icon-button[data-sc2-mode="icon"]::after {
+  content: "";
+  position: absolute;
+  /* Measured from inside the 1px border, so it reaches 1px further to meet the 44px. */
+  inset: calc((var(--sc2-control) - var(--sc2-control-touch)) / 2 - 1px) -1px;
 }
 .spycraft2.application .sc2-icon-button[data-sc2-mode="icon"]:hover,
 .gc-console-body .sc2-icon-button[data-sc2-mode="icon"]:hover {
@@ -243,19 +252,7 @@
   background: var(--sc2-danger);
 }
 
-/* Sections: a heading with its actions at the far end. */
-.spycraft2.application h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sc2-space-1) var(--sc2-space-2);
-  margin: var(--sc2-space-3) 0 var(--sc2-space-1);
-  padding-bottom: 3px;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  border-bottom-width: 1px;
-}
+/* Sections: a heading with its actions at the far end (the bar itself is under "Section bar"). */
 .spycraft2.application h3 .controls {
   display: flex;
   flex-wrap: wrap;
@@ -562,6 +559,7 @@
   background: transparent;
   border: 0;
   border-radius: 0;
+  text-shadow: none;
 }
 .spycraft2.application .sheet-tabs a:hover {
   color: var(--sc2-ink-strong);
@@ -578,6 +576,7 @@
 .spycraft2.application table thead {
   color: var(--sc2-ink-muted);
   background: transparent;
+  text-shadow: none;
   border: 0;
   border-bottom: 2px solid var(--sc2-bar-edge);
   outline: 0;

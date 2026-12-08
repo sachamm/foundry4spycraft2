@@ -223,6 +223,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("skill entry rechecks recorded deafness and explicit circumstances, recording the applied quality with no resource cost", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });

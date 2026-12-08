@@ -4,7 +4,6 @@
  * SAVE_DIALOG.anchors gives the position just inside the end of each named section.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
-import { saveCoverContent } from "../../apps/save-cover.mjs";
 import { evasionPlan, uncannyDodgePlan } from "../../rules/defense.mjs";
 import { loc } from "../../i18n.mjs";
 
@@ -31,7 +30,6 @@ const parts = [
         ? `<label>${loc`Fatigue-related save`} <select name="fatigueCondition"><option value="">${loc`Other save`}</option><option value="fatigue">${loc`Resists becoming fatigued`}</option><option value="exhaustion">${loc`Resists becoming exhausted`}</option></select></label>`
         : ""
   ],
-  [50, ({ actor, key }) => (key === "ref" ? saveCoverContent(actor.system) : "")],
   [
     60,
     ({ key, options }) =>

@@ -4,7 +4,7 @@ import { characterName } from "../rules/token-numbers.mjs";
  * settling Tire, the Coup de Grace survival save and cancelling a Ready action.
  */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import {
   READY_CANCEL_DC,
   STAND_OFF_COUNT,
@@ -59,9 +59,9 @@ async function subdual(actor, amount, source) {
       damageMode: "subdualBeforeDefenses",
       confirmed: true
     });
-    return loc`${esc(characterName(actor))}: ${amount} subdual damage recorded.`;
+    return loc`${esc(characterName(actor))}: ${amount} subdual damage logged.`;
   } catch (error) {
-    return loc`${esc(characterName(actor))}: ${amount} subdual damage could not be recorded (${esc(error.message)}); record it by hand.`;
+    return loc`${esc(characterName(actor))}: ${amount} subdual damage could not be logged (${esc(error.message)}); record it by hand.`;
   }
 }
 
@@ -110,7 +110,7 @@ export async function recordAnticipate(actor, options = {}) {
       combat: expertiseCombatContext(actor)
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const lines = [];
   if (plan.dodge) {
@@ -210,7 +210,7 @@ export async function tireResult(actor, options = {}) {
   try {
     outcome = tireOutcome(input.result);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const opponent = opponents(actor).find(o => o.uuid === input.opponentUuid) ?? null;
   return withUndo([actor, opponent], loc`Tire: ${characterName(actor)}`, () =>
@@ -256,7 +256,7 @@ export async function coupDeGraceSave(actor, options = {}) {
   try {
     plan = coupDeGracePlan(damage);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return actor.rollSave("fort", {
     askContext: true,

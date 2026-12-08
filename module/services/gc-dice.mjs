@@ -186,14 +186,14 @@ export function reviewUndoGCDice({ sourceUuid, count, session, credit, note }) {
       typeof credit !== "boolean" ||
       !String(note ?? "").trim()
     )
-      throw Error(loc`Confirm the original Undo receipt, session, amount and GC review note.`);
+      throw Error(loc`Confirm the original Undo card, session, amount and GC review note.`);
     const before = gcDiceStatus();
     requireValidBalance(before);
     if (!before.current)
       throw Error(loc`Initialize the GC's action dice for this session before reviewing this refund.`);
     if (session !== before.session) return { sourceUuid, count, session, credit: false, outcome: "earlierSession" };
     const receipts = before.undoRefunds ?? [];
-    if (!Array.isArray(receipts)) throw Error(loc`Review the saved GC refund receipts before changing this pool.`);
+    if (!Array.isArray(receipts)) throw Error(loc`Review the saved GC refund cards before changing this pool.`);
     const old = receipts.find(r => r.sourceUuid === sourceUuid);
     if (old) {
       if (old.count !== count || old.session !== session || old.credit !== credit)
@@ -293,7 +293,7 @@ export function spendGCDice(count, perform, { purpose = "Critical activation", m
         await writePool(refund);
       } catch (refundError) {
         await holdPayment(review, loc`Refund could not be confirmed: ${refundError.message}`);
-        throw new AggregateError([error, refundError], loc`GC payment needs review.`);
+        throw new AggregateError([error, refundError], loc`GC payment needs review.`, { cause: refundError });
       }
       throw error;
     }
@@ -388,7 +388,7 @@ export async function recordGCHint(options = {}) {
           await writePool(restored);
         } catch (rollback) {
           await holdPayment(receipt, loc`Hint credit restoration could not be confirmed.`);
-          throw new AggregateError([error, rollback], loc`The GC hint needs review.`);
+          throw new AggregateError([error, rollback], loc`The GC hint needs review.`, { cause: rollback });
         }
         throw error;
       }

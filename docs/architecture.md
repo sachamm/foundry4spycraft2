@@ -81,3 +81,58 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   attack, "once per trigger" guards (B-187) and the pending GC relay asks. Clearing the chat log discards them: an
   earned opportunity is lost, a guard can be used again, and Undo notes for those cards stop working. Actor and
   mission records (resources, XP, the mission record, usage periods) are not affected.
+
+## Architectural decisions
+
+- **Keep soft `RecordField` validation for dynamic workflow records rather than hard `SchemaField` rejection** (W10, `#246`).
+  Every Actor and Item data model already has zero untyped `ObjectField`s (enforced by `tools/test-record-shapes.mjs`
+  and verified against Foundry v14 by `npm run check:schemas`). Dynamic workflow records use `RecordField`
+  (`module/data/record-field.mjs`) backed by `RECORD_SHAPES` (`module/data/record-shapes.mjs`), which logs mismatches
+  once per session in production without invalidating historical actors on world load, and supports strict developer
+  validation via `CONFIG.debug.spycraft2Records = true`. Any future tightening of an individual record into a strict
+  `SchemaField` must be paired with `migrateData` and tested one record at a time against an isolated played-world
+  snapshot.
+- **Keep `renderOpenSheet` after a usage-period reset** (W16, `#247`).
+  Advancing a scene, mission or round updates only the `spycraft2.usagePeriods` world setting; no `actor.update()` runs
+  on actors. In Foundry VTT, `actor.reset()` re-runs `prepareData()` in memory without redrawing open sheets, so
+  `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
+  counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
+  constructing `_sheet`.
+- **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
+  The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
+  `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can
+  plug in conditional fields at numeric anchors without editing a shared template. Moving those dialogs to static
+  `.hbs` templates would either centralize dozens of unrelated rule modules into one template or still inject
+  JS-built HTML fragments. Improving the readability of individual field builders stays with `dialog-kit.mjs` under
+  B-202 (`#239`).
+- **Keep explicit theme selectors and unlayered CSS rather than `light-dark()` or `@layer`** (C5, C7, `#245`).
+  `styles/tokens.css` defines light tokens on the system roots and dark overrides via explicit `.theme-dark` /
+  `.theme-light` selectors so mixed-theme Foundry setups (such as a dark UI hosting a light popped-out chat log, or
+  nested `.theme-light .theme-dark` cards, tooltips and movement labels) follow the nearest themed surface. Although
+  Foundry sets `color-scheme` on `.themed.theme-dark`/`.themed.theme-light` and `.application`, bare nested theme
+  classes and standalone surfaces do not guarantee a matching `color-scheme`, making `light-dark()` fragile in
+  mixed-theme setups with no user-visible benefit. Likewise, Foundry v14 core CSS already declares ordered layers
+  (`reset, variables, elements, blocks, applications, compatibility, layouts, system, modules, exceptions`), with
+  `system` after normal core layers; moving Spycraft's rules into `@layer system` would still place them below
+  `modules`, `exceptions`, and any unlayered third-party module or custom styles in the cascade, risking override
+  regressions across `.application`, `.window-content` and `.chat-message` with no user-visible gain.
+- **Per-actor item locks remain the default (`spycraft2.lockMode = "items"`)** (JS-04 part 3, W1, `#244`).
+  `module/rules/gm-locks.mjs` offers `"gm"` (GC-arbitrated in-memory locking via `CONFIG.queries`) as an opt-in world
+  setting, but `"items"` stays the default because the arbitrated `lockTable` lives in one client's memory. When no
+  active GM is connected, `gmLockingActive()` is `false` and transactions fall back immediately to per-actor document
+  locks (`requestLock()` also returns immediately). However, when a connected active GM stops responding or answers
+  slowly, callers wait up to `QUERY_TIMEOUT_MS` before falling back (followed by shorter `PROBE_TIMEOUT_MS` probes
+  during `UNREACHABLE_MEMORY_MS`), leaving a window where a slow GC response can race with a fallback document lock.
+  In addition, because each client holds its own in-memory table, split-state risk arises if the same active GM is
+  signed in across multiple browsers or active-GM authority changes mid-action. Per-actor item locks persist on the
+  character document, work without an active GM, avoid separate client lock tables, and are covered by
+  `registerLockRecovery`.
+- **Keep the current agent sheet tab sizing rather than shrinking tabs further** (CSS-14 half, `#249`).
+  `SpycraftAgentSheet.TABS.primary` (`module/sheets/actor-sheet.mjs`) renders five top-level tabs (Play, Skills, Gear,
+  Abilities, Dossier). Although shared `.spycraft2.application .sheet-tabs a` rules (`styles/components.css`) set
+  `min-height: 40px` and `padding: 6px 10px`, the more specific `.spycraft2.sheet.agent .sheet-tabs a` rules in
+  `styles/retro.css` already override agent tabs to `min-height: 32px` and `padding: 3px 8px` at `14px` text. That is
+  already below the 36px `--sc2-control` standard height in `docs/ui-style-guide.md` §5.5 and leaves only 4px above the
+  28px interactive floor. Shrinking the agent tabs further would violate the B-089 target-size constraint or the 13px
+  minimum text size (`--sc2-text-s`); leave any future tab-height harmonization or duplicate-selector cleanup to B-089
+  (`#231`) and B-165 (`#233`) with live Foundry visual verification.

@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   stableTakedown as stable,
@@ -21,7 +22,7 @@ const leases = new WeakMap(),
   key = (a, id) => a.uuid + ":" + id;
 const row = (actor, proof) => {
   const r = takedownRows(actor).find(r => r.id === proof?.eventId);
-  if (!r || stable(r.proof) !== stable(proof)) throw Error(loc`The recorded takedown save reservation changed.`);
+  if (!r || stable(r.proof) !== stable(proof)) throw Error(loc`The takedown save reservation changed.`);
   return r;
 };
 async function write(actor, rows) {
@@ -37,7 +38,7 @@ async function change(actor, id, perform) {
   return queueRuleState(actor, async () => {
     const rows = takedownRows(actor),
       r = rows.find(r => r.id === id);
-    if (!r) throw Error(loc`This takedown event is no longer recorded.`);
+    if (!r) throw Error(loc`This takedown event is no longer logged.`);
     const next = perform(structuredClone(r));
     await write(actor, next ? rows.map(r => (r.id === id ? next : r)) : rows.filter(r => r.id !== id));
     return next;
@@ -50,7 +51,7 @@ export function validateTakedownSaveProof(
 ) {
   if (!proof) return;
   if (!actor.isOwner || checkKind !== "save" || checkId !== "fort" || checkMethod !== "roll")
-    throw Error(loc`Use this character’s rolled Fortitude save for the recorded takedown.`);
+    throw Error(loc`Use this character’s rolled Fortitude save for the takedown.`);
   const r = row(actor, proof);
   validateTakedownSource(actor, proof);
   if (r.settlement) throw Error(loc`This takedown save already has an outcome awaiting completion or already settled.`);
@@ -73,7 +74,7 @@ export function validateTakedownSaveProof(
   }
   const held = lease && leases.get(lease);
   if (r.saveUuid || held?.actor !== actor || held.eventId !== proof.eventId || held.receiptId !== proof.receiptId)
-    throw Error(loc`Reserve the original takedown save through its recorded damage event.`);
+    throw Error(loc`Reserve the original takedown save through its damage event.`);
 }
 /** Reserve once under the short rule lock, then roll outside it so ordinary save options can use their base queue. */
 export async function rollTakedown(actor, input = {}) {
@@ -89,7 +90,7 @@ export async function rollTakedown(actor, input = {}) {
         )
       )
         throw Error(
-          loc`This attack already has another reviewed damage event. The GC must review its damage components together before another takedown save is recorded.`
+          loc`This attack already has another reviewed damage event. The GC must review its damage components together before another takedown save is logged.`
         );
       if (prior) {
         const { eventId, receiptId, ...old } = prior.proof;
@@ -97,7 +98,7 @@ export async function rollTakedown(actor, input = {}) {
           throw Error(loc`This original damage already has different reviewed takedown facts.`);
         if (prior.saveUuid) {
           const save = currentTakedownSave(actor, prior);
-          if (!save) throw Error(loc`Review the missing original takedown save receipt.`);
+          if (!save) throw Error(loc`Review the missing original takedown save card.`);
           return { existing: save };
         }
         throw Error(loc`This damage has an interrupted takedown save awaiting GC review.`);
@@ -117,7 +118,7 @@ export async function rollTakedown(actor, input = {}) {
     stamp = save =>
       change(actor, proof.eventId, r => {
         if (stable(r.proof) !== stable(proof) || (r.saveUuid && r.saveUuid !== save?.uuid))
-          throw Error(loc`Review the changed original takedown save receipt.`);
+          throw Error(loc`Review the changed original takedown save card.`);
         return save ? { ...r, saveUuid: save.uuid } : null;
       });
   try {
@@ -129,7 +130,7 @@ export async function rollTakedown(actor, input = {}) {
         takedownAttackConfirmed: true
       }),
       save = posted();
-    if (result && !save) throw Error(loc`The takedown save posted no matching receipt.`);
+    if (result && !save) throw Error(loc`The takedown save posted no matching card.`);
     await stamp(save);
     return save ?? result;
   } catch (error) {
@@ -140,7 +141,8 @@ export async function rollTakedown(actor, input = {}) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The takedown save needs GC review; preserve any posted result before retrying.`
+        loc`The takedown save needs GC review; preserve any posted result before retrying.`,
+        { cause: cleanup }
       );
     }
     if (save) return save;
@@ -187,9 +189,7 @@ function resolvedSave(actor, message) {
     c.successConfirmed !== c.effectiveTotal >= p.dc ||
     stable(c.takedown) !== stable(r.proof)
   )
-    throw Error(
-      loc`Confirm and finish the adopted Fortitude save against its recorded takedown DC before settling it.`
-    );
+    throw Error(loc`Confirm and finish the adopted Fortitude save against its takedown DC before settling it.`);
   if (
     c.criticalFailure ||
     (c.criticalSuccess && !(c.oneInAMillion === true && c.naturalDie === 20 && c.forcedThreat === true))
@@ -397,11 +397,32 @@ export async function manageTakedown(actor, input = {}) {
         options(attacks) +
         `</select></label><label>${loc`Its finished damage result`} <select name="damageUuid"><option value="">${loc`Choose damage`}</option>` +
         options(damages) +
-        `</select></label><label>${loc`Damage sustained before DR`} <input name="preDRDamage" type="number" min="1" step="1" /></label><label>${loc`Net damage actually suffered after defenses`} <input name="netDamage" type="number" min="1" step="1" /></label><label><input name="woundsLost" type="checkbox" /> ${loc`This attack lost at least one wound point (+10 DC)`}</label><label><input data-sc2-agreed name="targetConfirmed" type="checkbox" /> ${loc`The GC confirms this character was the target and this damage belongs to the selected attack`}</label></details>` +
+        fieldsMarkup([
+          raw(`</select></label>`),
+          { number: "preDRDamage", label: loc`Damage sustained before DR`, min: 1, step: 1 },
+          { number: "netDamage", label: loc`Net damage actually suffered after defenses`, min: 1, step: 1 },
+          { check: "woundsLost", label: loc`This attack lost at least one wound point (+10 DC)` },
+          {
+            check: "targetConfirmed",
+            label: loc`The GC confirms this character was the target and this damage belongs to the selected attack`,
+            agreed: true
+          },
+          raw(`</details>`)
+        ]) +
         (game.user.isGM
           ? `<label>${loc`For an interrupted condition outcome`} <select name="resolution"><option value="alreadyApplied">${loc`It was already applied; complete its record without refreshing the condition`}</option><option value="applyPending">${loc`It was not applied; apply the pending failed-save condition now`}</option></select></label>`
           : "") +
-        `<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`}</label><p>${loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`}</p></div>`
+        fieldsMarkup([
+          {
+            check: "confirmed",
+            label: loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`,
+            agreed: true
+          },
+          {
+            note: loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`
+          },
+          raw(`</div>`)
+        ])
     });
     if (!input) return null;
   }

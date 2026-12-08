@@ -1,5 +1,5 @@
 <div class="pane classes" data-pane="classes">
-  <div class="edit-only">
+  {{#if @root.editMode}}<div class="edit-only">
   <h3 aria-label="{{localize 'SPYCRAFT.Progression'}}">{{localize "SPYCRAFT.Progression"}}
     {{#if isGM}}
       <button type="button" class="sc2-action" data-action="reviewAdvancement">{{localize "SPYCRAFT.Review.Advancement"}}</button>
@@ -28,7 +28,7 @@
     {{/each}}
     </tbody>
   </table>
-  </div>
+  </div>{{/if}}
 
   {{#if coreAbilities.length}}
   <h3>{{localize "SPYCRAFT.CoreAbilities"}}</h3>
@@ -72,9 +72,9 @@
   <div class="class-block" data-item-id="{{item.id}}">
     {{#if qualificationNote}}<p class="bad">{{qualificationNote}}</p>{{/if}}
     <h3 aria-label="{{item.name}} {{levels}}"><button type="button" class="sc2-action" data-action="itemEdit">{{item.name}}</button> {{levels}}
-      {{#if @root.editable}}<button type="button" class="edit-only" data-action="addLevelInClass" data-sc2-display="text">{{localize "SPYCRAFT.Template.ActorAgentClasses.AddLevelInClass"}}</button>{{/if}}
+      {{#if @root.editable}}{{#if @root.editMode}}<button type="button" class="edit-only" data-action="addLevelInClass" data-sc2-display="text">{{localize "SPYCRAFT.Template.ActorAgentClasses.AddLevelInClass"}}</button>{{/if}}{{/if}}
       <span class="controls" data-sc2-display="icon"><button type="button" class="sc2-action" data-action="itemChat" aria-label="{{localize 'SPYCRAFT.Action.ShareNamed' name=item.name}}" data-tooltip="{{localize 'SPYCRAFT.Action.ShareNamed' name=item.name}}"><i class="fa-solid fa-comment" aria-hidden="true"></i><span>{{localize "SPYCRAFT.Action.Share"}}</span></button></span></h3>
-    <div class="edit-only class-choices">
+    {{#if @root.editMode}}<div class="edit-only class-choices">
     {{#each specialistFields}}<div class="choices"><b>{{localize "SPYCRAFT.Template.ActorAgentClasses.WeaponSpecialistSoldier"}} {{level}})</b>
       {{#unless first}}<label>{{localize "SPYCRAFT.Template.ActorAgentClasses.Gain"}} <select name="specialistChoice.{{../item.id}}.{{level}}.mode">{{selectOptions ../specialistModes selected=mode}}</select></label>{{/unless}}
       {{#if needsProficiency}}<label>{{localize "SPYCRAFT.Template.ActorAgentClasses.PossessedWeaponProficiency"}} <select name="specialistChoice.{{../item.id}}.{{level}}.proficiency">{{selectOptions ../specialistProficiencies selected=proficiency blank="—"}}</select></label>{{/if}}
@@ -114,7 +114,7 @@
       {{/each}}
     </div>
     {{/if}}
-    </div>
+    </div>{{/if}}
     <ol class="abilities-list">
       {{#each abilities}}<li><b tabindex="0" {{sc2ruletip tip}}>{{level}}. {{name}}</b> — {{text}}</li>{{/each}}
     </ol>

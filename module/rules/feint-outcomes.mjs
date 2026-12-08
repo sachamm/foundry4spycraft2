@@ -27,7 +27,7 @@ export function feintOutcomePlan(
     q.opponentUuid !== attackerUuid
   )
     throw Error(
-      loc`Pair the acting Sleight of Hand (or Fan Service Impress) and opposing Notice Feint receipts with reciprocal recorded opponents.`
+      loc`Pair the acting Sleight of Hand (or Fan Service Impress) and opposing Notice Feint cards with reciprocal logged opponents.`
     );
   for (const c of [acting, defending])
     if (
@@ -103,14 +103,14 @@ export function feintHistoryPlan(system, plan, { sourceMessage, defenderMessage 
         r.combatId !== plan.combatId ||
         r.round !== plan.round
       )
-        throw Error(loc`This Feint source is already recorded with a different outcome.`);
+        throw Error(loc`This Feint source is already logged with a different outcome.`);
       return { existing: true, record: r };
     }
     if (r.combatId === plan.combatId && r.round === plan.round)
       throw Error(loc`The target has already been successfully Feinted this round.`);
   }
   if (typeof sourceMessage !== "string" || !sourceMessage || typeof defenderMessage !== "string" || !defenderMessage)
-    throw Error(loc`Retain both Feint receipts.`);
+    throw Error(loc`Keep both Feint cards.`);
   return {
     existing: false,
     record: {

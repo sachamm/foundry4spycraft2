@@ -23,8 +23,8 @@ export function careerAgentRewardPlan(
   if (missionCompleteConfirmed !== true || activeAtMissionEndConfirmed !== true)
     throw new Error(loc`Confirm the mission has ended and Career Agent was active at its end.`);
   if (system.careerAgentRewards?.[key])
-    throw new Error(loc`The Career Agent reward for this mission is already recorded.`);
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new Error(loc`A unique Career Agent reward receipt is required.`);
+    throw new Error(loc`The Career Agent reward for this mission is already logged.`);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new Error(loc`A unique Career Agent reward card is required.`);
   const before = system[source.field],
     after = before + source.amount;
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after))

@@ -1,3 +1,5 @@
+// The system entry point registers every roll contributor first; the attack below needs the app-layer ones.
+import "../module/apps/roll-contributors.mjs";
 import { prep } from "./fixtures/feint.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -344,7 +346,7 @@ test("reaction dialog distinguishes read-only past reactions and can return one 
   try {
     const r = await take(a);
     assert.equal(r.uuid, m.uuid);
-    assert.match(content, /Recorded — review only/);
+    assert.match(content, /Logged — review only/);
     assert.equal(game.messages.length, 1);
     assert.equal(a.system.resourceUses.strikingStance.used, 1);
   } finally {

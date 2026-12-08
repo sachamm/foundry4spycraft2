@@ -141,7 +141,7 @@ export function validateCriticalInjuryRecord(record) {
     damage.number !== plan.damage ||
     JSON.stringify(record.result) !== JSON.stringify(result)
   )
-    throw new Error(loc`The original injury roll and recorded result disagree.`);
+    throw new Error(loc`The original injury roll and logged result disagree.`);
   return { plan, result };
 }
 export function recoveredInjuryRollJSON(plan, dieResult) {

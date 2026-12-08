@@ -1,3 +1,4 @@
+import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
 import { announce } from "../announcements.mjs";
@@ -1528,7 +1529,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         `${TPL}/parts/hazards.hbs`,
         `${TPL}/parts/weapon-row.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,
-        `${TPL}/parts/use-counter.hbs`
+        `${TPL}/parts/use-counter.hbs`,
+        `${TPL}/parts/review-notices.hbs`,
+        `${TPL}/parts/shaken-sources.hbs`
       ],
       scrollable: [""]
     },
@@ -2096,7 +2099,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       : costPolicy?.allSkillsClass
         ? loc`Jack-of-All-Trades applied when these points were spent; historical class-skill costs are retained.`
         : costPolicy?.recorded && sys.campaignEffects?.allSkillsClass === 1
-          ? loc`This level retains its recorded normal class-skill costs despite the current Jack-of-All-Trades quality.`
+          ? loc`This level retains its normal class-skill costs despite the current Jack-of-All-Trades quality.`
           : "";
     context.skillLevels = sys.progression.map((p, i) => ({
       level: i + 1,
@@ -2328,7 +2331,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.subplotCompleteLabel = loc`Completed Subplot`;
     context.routineSubplotHint =
       sys.campaignEffects?.forbidCrossroads === true
-        ? loc`Routine: choose standard Subplots. Completed Crossroads history and existing titles remain recorded.`
+        ? loc`Routine: choose standard Subplots. Completed Crossroads history and existing titles remain logged.`
         : "";
     context.subplotRows = sys.subplots.map(row => ({
       ...row,
@@ -2783,7 +2786,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
     for (const [k, v] of Object.entries(flat)) {
       let m;
-      if ((m = k.match(/^progression\.(\d+)\.vitality$/))) {
+      if (/^progression\.(\d+)\.vitality$/.test(k)) {
         // Raw vitality is recorded through its source/audit control, not a plain form edit.
       } else if ((m = k.match(/^progression\.(\d+)\.intelligenceModifier$/))) {
         const value = v === "" || v == null ? null : Number(v);
@@ -2917,7 +2920,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       const data = item.toObject?.() ?? foundry.utils.deepClone(item);
       delete data._id;
       // Dragged from the feat browser, the feat keeps the bonus-feat source chosen there, as Add does.
-      let source = "";
+      let source;
       try {
         source = JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2?.acquisitionSource ?? "";
       } catch {
@@ -3023,7 +3026,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   static async #onRollDamage(event, target) {
     const item = this._item(target);
     // A hit still waiting for its damage takes this roll, so the attack card and End turn see it.
-    let hit = null,
+    let hit,
       unresolved = null;
     try {
       hit = waitingHitDamage(this.actor, item);
@@ -3680,6 +3683,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       template: `${TPL}/npc-sheet.hbs`,
       templates: [
         `${TPL}/parts/hazards.hbs`,
+        `${TPL}/parts/shaken-sources.hbs`,
         `${TPL}/parts/weapon-row.hbs`,
         `${TPL}/parts/gear-heading.hbs`,
         `${TPL}/parts/combat-outcome-buttons.hbs`,
@@ -3831,13 +3835,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     // Disclosures keep their state across redraws, per view: Items and notes opens in Edit, and stays as the GC left it.
     this._open ??= {};
     const mode = context.editMode ? "edit" : "play";
-    for (const details of this.element.querySelectorAll("details[data-key]")) {
-      const key = `${mode}:${details.dataset.key}`;
-      if (Object.hasOwn(this._open, key)) details.open = this._open[key];
-      details.addEventListener("toggle", () => {
-        this._open[key] = details.open;
-      });
-    }
+    rememberDisclosures(this.element, this._open, { prefix: `${mode}:` });
     // The pinned figures are redrawn whole; only the ones that changed are said.
     announceChanges(this, this.element, this.element.querySelector(".npc-pinned"));
     enableHotbarDrag(this.element, this.actor);
@@ -3873,7 +3871,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       caliberOptions: Object.fromEntries(NPC_RULES.grades.slice(0, 5).map((g, i) => [i + 1, g])),
       // Tools (p.394): the organization this NPC serves caps its gear Calibers.
       organizationOptions: organizationChoices().length
-        ? { "": loc`None recorded`, ...Object.fromEntries(organizationChoices()) }
+        ? { "": loc`None logged`, ...Object.fromEntries(organizationChoices()) }
         : null,
       organizationCapsNote: result.organizationCaps
         ? loc`${result.organizationCaps.name}'s Tools: weapons up to Caliber ${NPC_RULES.grades[result.organizationCaps.weapons - 1]}, gear up to ${NPC_RULES.grades[result.organizationCaps.gear - 1]}, vehicles up to ${NPC_RULES.grades[result.organizationCaps.vehicles - 1]}.`

@@ -125,6 +125,7 @@ globalThis.game = {
 globalThis.foundry = { utils: { randomID: () => "id" } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { followPoolMax } = await import("../module/apps/pool-max.mjs");
 
 test("pool bookkeeping ignores unsaved previews, detached database copies and removed actors, but follows a live synthetic token", async () => {
