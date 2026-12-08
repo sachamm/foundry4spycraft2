@@ -216,7 +216,7 @@ export function queueOwnershipReview(actors = null) {
 export function installCharacterOwnership() {
   game.settings.register(SYSTEM, DEFAULT_SETTING, {
     name: locKey`Default player access to new characters`,
-    hint: locKey`What every player can do with a newly created agent. Observer lets the table see each other's sheets; the owning player still needs Owner, which the ownership review can set.`,
+    hint: locKey`Default access for all players on new agents. Observer lets the table view each other's sheets; the owning player still needs Owner.`,
     scope: "world",
     config: true,
     type: Number,
@@ -229,7 +229,7 @@ export function installCharacterOwnership() {
   });
   game.settings.register(SYSTEM, REVIEW_SETTING, {
     name: locKey`Review character ownership`,
-    hint: locKey`When the world loads, and when a character is created, renamed or assigned to a player, offer the GC any missing ownership: the default player access above, and Owner for the player the character is assigned to or whose user name appears in its name. Nothing changes until the GC confirms.`,
+    hint: locKey`On load or when a character is created, renamed or assigned, offer missing default access and matching-player Owner. Nothing changes until confirmed.`,
     scope: "world",
     config: true,
     type: Boolean,

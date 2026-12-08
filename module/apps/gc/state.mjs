@@ -35,7 +35,7 @@ const refreshConsole = () => globalThis.game?.spycraft2?.gc?.console?.render(fal
 export function registerGCSettings() {
   game.settings.register(SYSTEM, "ownerApprovals", {
     name: locKey`Owners may confirm their PC approvals`,
-    hint: locKey`Allow PC owners to tick their own Possession, feat and contact approval boxes. Each change records its author. This grants no GC tools and is separate from Trust the table and automatic relay approval.`,
+    hint: locKey`Allow PC owners to tick their own Possession, feat and contact approvals. Each change logs its author; separate from Trust the table and relay.`,
     scope: "world",
     config: true,
     type: Boolean,

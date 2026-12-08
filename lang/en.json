@@ -223,7 +223,7 @@
    "ResetTrack": "Reset Damage save track",
    "ResetTrackHint": "Clears the damage taken and failed saves, and brings the NPC back up.",
    "NoWeapons": "No weapons yet. Browse weapons to give this NPC one, or add a blank one to fill in.",
-   "AnimalActionReview": "Animal actions depend on Intelligence and granted equipment. Review the permitted actions with the GC (p.445). Equipment and second opponents are unavailable during Grapple."
+   "AnimalActionReview": "Animal actions depend on Intelligence and granted gear (p.445); review with the GC. Equipment and extra opponents are unavailable while grappling."
   },
   "Play": {
    "TrainedSkills": "Trained and pinned skills",
@@ -257,7 +257,7 @@
    "Title": "This round",
    "Half": "Half action",
    "Left": "{count} left",
-   "Hint": "Each turn holds two half actions or one full action. Attacks, Disarm, reloads and Total Defense from this sheet mark their time on your turn; click a pip to correct the count for anything else."
+   "Hint": "Each turn holds two half actions or one full action. Sheet attacks, Disarm, reloads and Total Defense mark time automatically; click pips to adjust."
   },
   "Pins": {
    "Title": "Pinned tools",
@@ -381,7 +381,7 @@
    "AddComplication": "Add complication",
    "RecordAntagonist": "Record for XP",
    "Shortcuts": "Keyboard shortcuts",
-   "ShortcutsLine": "Next turn {next} · Previous turn {previous} · Card next step {card} · GC boost {boost} · Spend dice {spend} · Acting sheet {sheet} · Console {console} · Mob attack {mob} · Weapons {weapon1}, {weapon2}. If a browser uses Alt+digit for tabs, rebind those keys.",
+   "ShortcutsLine": "Next {next} · Prev {previous} · Step {card} · Boost {boost} · Dice {spend} · Sheet {sheet} · Console {console} · Mob {mob} · Weapons {weapon1}, {weapon2}.",
    "OpenWindow": "Open in a window",
    "OpenWindowHint": "Opens the console as a window, so the chat log stays in the sidebar",
    "AdjustPool": "Adjust or award GC dice…",
@@ -524,7 +524,7 @@
    "CrossClass": "cross-class",
    "NeedLevel": "Add a class level to start buying skill ranks.",
    "ClassOverrideHint": "GC override: tick only when your GC rules this a class skill. Class, origin and Versatility skills count without a tick.",
-   "Hint": "Choose a named check to use its printed attribute, tags, base error range and visibility. Untrained checks add +2 error; armor check penalties apply only to checks carrying the ACP tag. Situational modifiers and effects still require adjudication."
+   "Hint": "Named checks use their printed attribute, tags, error range and visibility. Untrained adds +2 error; ACP applies only to ACP checks. Adjudicate modifiers."
   },
   "Feat": {
    "Slots": "Feat slots",
@@ -582,7 +582,7 @@
    "AdjustHint": "Correct the number of action dice held. Spending and awards change it for you.",
    "Refresh": "Refresh to maximum",
    "None": "No action dice left.",
-   "What": "Spend action dice from a roll's chat card: each adds its roll to the result, and they also pay to turn a threat into a critical. They reset to your starting number at the start of each session, and the GC can award more."
+   "What": "Spend action dice from a roll's chat card to boost totals or activate criticals. Pools reset to your starting dice each session; the GC can award more."
   },
   "Weapon": {
    "Untrained": "untrained (penalty applied, error +2)",
@@ -742,17 +742,17 @@
   "Settings": {
    "MapMeasure": {
     "Name": "Measure attacks from the map",
-    "Hint": "When your character has a token on the scene and you have one token targeted, attack dialogs open with the distance, adjacency and flanking the map shows, and say what cover walls give. You can change anything before rolling."
+    "Hint": "With a token on the scene and one target, attack dialogs prefill map range, adjacency, flanking and wall cover. You can adjust any value before rolling."
    },
    "LockMode": {
     "Name": "Resource locking",
-    "Hint": "Stops two people spending one character's resources at once. The default marks the character briefly. The other choice asks the GC's screen instead, so sheets redraw less; it needs the GC connected in one browser only, and falls back to the default if the GC stops answering.",
+    "Hint": "Prevents simultaneous spends on one character. Default marks the actor briefly; GC-arbitrated reduces redraws (one GC browser) and falls back if unavailable.",
     "Items": "Lock on the character (default)",
     "Gm": "Arbitrated by the GC's client"
    },
    "RoundStateEffects": {
     "Name": "Show stances and round effects on tokens",
-    "Hint": "Adds an Active Effect for each stance, Total Defense, Combat Expertise and similar state a character has, and removes it when the state ends. The effect is a display only."
+    "Hint": "Shows an Active Effect for each stance, Total Defense, Combat Expertise or similar state, removing it when the state ends (display only)."
    }
   },
   "Template": {
@@ -765,8 +765,8 @@
     "AgeModifiersApplyAutomaticallyToThe": ". Age modifiers apply automatically to the six attributes; enter creation scores before aging on Main.",
     "ApplyStartingResourcesNewCharacter": "Apply starting resources (new character)",
     "KeepCurrentResources": "Keep current resources",
-    "AtTheStartOfPlayFaction": "At the start of play, Faction characters have 2 Reputation; Freelance characters have $100,000 Net Worth (p.217). Set the appropriate current resource on Gear. Changing affiliation does not reset earned resources.",
-    "HeightWeightGenderEyesHairBackground": "Height, weight, gender, eyes, hair, background and goals are descriptive. Body weight is separate from carried equipment. Native language is represented by the starting Cultures focus on Training.",
+    "AtTheStartOfPlayFaction": "At start of play, Faction agents have 2 Reputation and Freelancers have $100,000 Net Worth (p.217). Set it on Gear; changing affiliation keeps earnings.",
+    "HeightWeightGenderEyesHairBackground": "Height, weight, gender, eyes, hair, background and goals are descriptive. Body weight excludes gear; native language is your Cultures focus.",
     "ExistingCharacterRules": "Existing character rules",
     "ReviewCatalogUpdates": "Review catalog updates",
     "ReviewPreviousRefreshRollback": "Review previous refresh rollback",
@@ -796,7 +796,7 @@
     "ReviewPastUses": "Review past uses",
     "AskTheGCToReviewOn": "Ask the GC to review on Classes.",
     "LimitedUseAbilities": "Limited-use abilities",
-    "SceneSessionAndMissionUsesReset": "Scene, session and mission uses reset when the GC starts that period (Begin session and Next scene in the GC Console). Starting a session also replaces remaining ordinary action dice with the current starting pool. Round uses follow the active combat round.",
+    "SceneSessionAndMissionUsesReset": "Scene, session and mission uses reset from the GC Console (Begin session / Next scene). Begin session also resets action dice; round uses follow combat.",
     "Per": "per",
     "ActionDie": "action die",
     "SavedUseCountNeedsGCReview": "Saved use count needs GC review",
@@ -857,7 +857,7 @@
     "PhDSkillClassLevel6": "Ph.D. skill (class level 6+)",
     "FieldOfExpertiseBenefitsOnlyThe": "Field of Expertise benefits only the selected key focus and related Profession focus. Enter the relevant focus when resolving a check.",
     "PhDClassLevel": "Ph.D. (class level",
-    "EachChosenSkillHasAMaximum": "Each chosen skill has a maximum rank of career level +8. Relevant Knowledge checks gain half its ranks as a synergy bonus; apply that bonus only when the topic relates to the skill.",
+    "EachChosenSkillHasAMaximum": "Each chosen skill caps at career level +8 ranks. Relevant Knowledge checks gain half its ranks as a synergy bonus when the topic applies.",
     "AddLevelInClass": "+1 level"
    },
    "ActorAgentFeats": {
@@ -962,7 +962,7 @@
     "PossessionsAllowanceByMaximumCaliber": "Possessions allowance by maximum Caliber",
     "Slots": "slots,",
     "Remaining": "remaining.",
-    "LowerCaliberPicksMayUseHigher": "Lower-Caliber picks may use higher-Caliber slots. Mark Wealth Possessions in their item editors; blank mission picks alone do not identify personal gear. Additional GC grants require explicit approval.",
+    "LowerCaliberPicksMayUseHigher": "Lower-Caliber picks fit higher-Caliber slots. Mark Wealth Possessions in item editors; blank mission picks are not personal gear. GC grants need approval.",
     "CareerAgentMissionRewardRecorded": "Career Agent mission reward logged:",
     "CareerAgentSettleAdditionalMissionEnd": "Career Agent: settle additional mission-end reward",
     "CareerAgentMissionRewardNeedsReview": "Career Agent mission reward needs review.",
@@ -1452,7 +1452,7 @@
     "NoSubplotsRecorded": "No subplots logged.",
     "ChooseTemporaryFocuses": "Choose temporary focuses",
     "PermanentlyRelinquishedInterestSlots": "Permanently relinquished Interest slots",
-    "ApplicableInterestsGrant1Maximum2": "Applicable Interests grant +1, maximum +2 per check; Interest benefits per session are limited by starting action dice. Relinquished slots are permanently lost (p.53).",
+    "ApplicableInterestsGrant1Maximum2": "Applicable Interests grant +1 (max +2 per check); session uses equal starting action dice. Relinquished slots are permanently lost (p.53).",
     "GCConfirmedCrossroadsTitle": "GC-confirmed Crossroads title",
     "StartingActionDice": "starting action dice; +",
     "MissionXPRequiredLevel": "% mission XP. Required: level",
@@ -1468,7 +1468,7 @@
     "Temporary": "Temporary",
     "ChooseTwoFocusesFortes": "Choose two focuses / fortes",
     "NewNetworkingContactThemedFeatUpgrade": "New Networking contact: themed feat upgrade",
-    "OnlyANewContactGainedAfter": "Only a new contact gained after taking the selected feat enters play as an associate. This does not upgrade an existing contact or grant the initial associate's time/error benefits.",
+    "OnlyANewContactGainedAfter": "Only a new contact gained after taking the selected feat enters play as an associate; existing contacts are not upgraded or given bonuses.",
     "NetworkingMilestone": "Networking milestone",
     "ContactFeat": "Contact feat",
     "MatchingTheme": "Matching theme",
@@ -1483,7 +1483,7 @@
     "NPCCreation": "NPC creation",
     "UseManualStatBlock": "Type the numbers by hand instead",
     "UseGradedNPCCreation": "Build from grades (works out the numbers and XP)",
-    "ChooseGradesListedSkillsEquipmentPicks": "Choose grades, listed skills, equipment picks and qualities. Attributes below start at 10; changes are priced as attribute qualities. Other quality effects require GC adjudication.",
+    "ChooseGradesListedSkillsEquipmentPicks": "Choose grades, listed skills, equipment picks and qualities. Attributes start at 10 (changes cost quality XP); adjudicate other qualities.",
     "NPCTier": "NPC Tier",
     "NPCGroup": "NPC group",
     "EffectiveTL": "Effective TL",
@@ -1506,7 +1506,7 @@
     "CurrentWounds": "Current wounds",
     "ListedSkillsSkilledQuality": "Listed skills · Skilled quality",
     "AddSkill": "Add skill",
-    "UseTheHigherOfTheListed": "Use the higher of the listed bonus and Competence. The current bonus after Baffled/Incompetent is also the effective rank for result caps (p.452). Maximum 3 listed skills for standard NPCs; 5 for special NPCs.",
+    "UseTheHigherOfTheListed": "Use the higher of listed bonus and Competence. Bonus after Baffled/Incompetent sets the rank for result caps (p.452). Max 3 skills (standard) or 5 (special).",
     "ListedSkill": "Listed skill",
     "SkillGrade": "Skill grade",
     "Bonus": "Bonus",
@@ -1515,7 +1515,7 @@
     "RemoveListedSkill": "Remove listed skill",
     "Remove": "Remove",
     "EquipmentAllowances": "Equipment allowances",
-    "StartsWithOneCaliberIWeapon": "Starts with one Caliber I weapon, gear pick and vehicle. The vehicle is shared by a standard NPC group. Additional picks cost +1 XP; each Caliber increase costs +1 XP; removing a starting pick gives −2 XP. Wealth grants no equipment. Animals use Augmented.",
+    "StartsWithOneCaliberIWeapon": "Starts with one Caliber I weapon, gear pick and vehicle (shared by standard groups). Extra picks or Caliber cost +1 XP; removing one gives −2 XP.",
     "Caliber": "Caliber",
     "AddPick": "Add pick",
     "AdditionalAmmunitionPairs": "Additional ammunition pairs",
@@ -1537,7 +1537,7 @@
     "NPCReward": "NPC reward:",
     "XPMissionContribution": "XP · Mission contribution:",
     "XP2": "XP (×",
-    "QualityReductionsCannotLowerTheStatistic": "Quality reductions cannot lower the statistic base below half (rounded up). Equipment adjustments follow; the reward cannot go below zero. Count each antagonist type once per mission, regardless of numbers or appearances. Mission-level scaling is separate.",
+    "QualityReductionsCannotLowerTheStatistic": "Quality reductions stop at half the base (rounded up); equipment follows, floor 0 XP. Count each antagonist type once per mission; scaling is separate.",
     "GCAdjudicationSourceNotes": "GC adjudication & source notes",
     "CoreRulesTablesPp443452": "Core rules tables · pp.443–452",
     "Tables711And713": "Tables 7.11 and 7.13. Values are base bonuses before attribute or situational modifiers. Health pairs are vitality/wounds.",
@@ -1813,7 +1813,7 @@
     "MeleeRangedAttacks": "melee/ranged attacks +",
     "MasteryDefense": ". Mastery Defense +",
     "SourceFieldsBelowRetainTheEquipment": ". Source fields below retain the equipment’s base statistics.",
-    "NoticeSearchDCAppliesWhenProperly": "Notice/Search DC applies when properly concealed or disguised. Partial armor needs at least one clothing layer; moderate armor needs an overcoat or equivalent cover. Obvious armor cannot be concealed.",
+    "NoticeSearchDCAppliesWhenProperly": "Notice/Search DC applies when concealed or disguised. Partial armor needs a clothing layer; moderate needs an overcoat or similar. Obvious armor cannot hide.",
     "ArmorType": "Armor type",
     "PMFOrMiscellaneous": "P, M, F or miscellaneous",
     "Slot": "Slot",
@@ -1846,7 +1846,7 @@
    "ItemItemFeat": {
     "Kind": "Kind",
     "ReminderLegend": "Roll reminder",
-    "ReminderHint": "For a feat the system does not work out. Name the rolls it bears on and the roll dialog will list it, so the player can note it for the GC. Kinds: attack, damage, knowledge, skill, save. A skill or save can be named after a colon, as in skill:sneak or save:will.",
+    "ReminderHint": "For feats not automated. List rolls to show a reminder in roll dialogs: attack, damage, knowledge, skill, save (or skill:sneak, save:will).",
     "ReminderRolls": "Applies to",
     "ReminderText": "Reminder",
     "ChoiceTarget": "Choice / target",
@@ -1996,7 +1996,7 @@
     "ImprovisedWeapon": "Improvised weapon",
     "Destroyed": "Destroyed",
     "GCReviewedMeleeFamily": "GC-reviewed melee family",
-    "ConfirmTheActualWeaponFamilyWith": "Confirm the weapon family with the GC for readied-weapon feat benefits (pp.176,179–180). The weapon must also be available, equipped, carried and held with a legal grip. Its display name does not assign a family.",
+    "ConfirmTheActualWeaponFamilyWith": "Confirm the weapon family with the GC for readied-weapon feats (pp.176, 179–180). It must be equipped, carried and held legally; name alone does not set it.",
     "Grip": "Grip",
     "GrantFINUsingFinesseBasicsOne": "Grant FIN using Finesse Basics (one-handed melee weapon)",
     "UseFinesseDamageFINQualityAnd": "Use finesse damage (FIN quality and trained use required)",
@@ -2088,7 +2088,7 @@
   },
   "Text": {
    "AdvanceTheClockEachCombatRound_07owtjr": "Advance the clock each combat round",
-   "AllowPCOwnersToTickTheir_1wum5z6": "Allow PC owners to tick their own Possession, feat and contact approval boxes. Each change records its author. This grants no GC tools and is separate from Trust the table and automatic relay approval.",
+   "AllowPCOwnersToTickTheir_1pd9t80": "Allow PC owners to tick their own Possession, feat and contact approvals. Each change logs its author; separate from Trust the table and relay.",
    "AltGOpensTheGCConsole_1mzfhnr": "Alt+G opens the GC Console as a window beside the chat log, instead of in the chat's place in the sidebar.",
    "ApplyLoggedTable52Modifiers_1m5g8d4": "Apply logged Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).",
    "ApplyPlayersRequestsWithoutAsking_1mikvyn": "Apply players' requests without asking",
@@ -2096,6 +2096,7 @@
    "AttackWithTheActingCharacterS_1j29y65": "Attack with the acting character's second weapon",
    "AttacksTakeTheirShotsFromThe_1qrwt0l": "Attacks take their shots from the weapon, a weapon that is empty must be reloaded, and Reload draws on the loads its ammunition code supplies.",
    "CountAmmunition_16vo7br": "Count ammunition",
+   "DefaultAccessForAllPlayersOn_1o1dfcn": "Default access for all players on new agents. Observer lets the table view each other's sheets; the owning player still needs Owner.",
    "DefaultPlayerAccessToNewCharacters_0fqrj0e": "Default player access to new characters",
    "DialogsOpenWithTheRemainingDeclaration_01w6mqs": "Dialogs open with the remaining declaration boxes already ticked, so they stand unless someone unticks them. The chat logs every GC agreement.",
    "EnableTheOptionalSeparateLanguageRule_0ib5a2p": "Enable the optional separate-language rule on p.124; the core game uses Cultures focuses.",
@@ -2113,7 +2114,8 @@
    "NoneFoundrySDefault_1vjiu82": "None (Foundry's default)",
    "Observer_0ho0sjb": "Observer",
    "OffAClickOpensTheRoll_14gu8c0": "Off: a click opens the roll dialog and Shift-click rolls straight away with your last choices. On: the other way round.",
-   "OnWhenAnNPCSAttack_0fr7kkw": "On: when an NPC's attack is rolled without its dialog against one targeted token, it is resolved against that token's Defense straight away. Use a normal click when you want to spend action dice on the attack first.",
+   "OnLoadOrWhenACharacter_1pq2een": "On load or when a character is created, renamed or assigned, offer missing default access and matching-player Owner. Nothing changes until confirmed.",
+   "OnQuickNPCAttacksAgainstOne_0nrcafn": "On: quick NPC attacks against one targeted token resolve against its Defense at once. Use a normal click to spend action dice before resolving.",
    "OpenMyCharacterSheet_1d2jq29": "Open my character sheet",
    "OpenTheActingCharacterSSheet_10837hg": "Open the acting character's sheet",
    "OpenTheGCConsole_0mdn64t": "Open the GC Console",
@@ -2127,7 +2129,7 @@
    "OwnersMayConfirmTheirPCApprovals_1vnryu1": "Owners may confirm their PC approvals",
    "PostACardWithItsButton_1xy6doc": "Post a card with its button when a burning character's turn begins and, at the end of each round, for every dying character in the fight.",
    "PressTheNextStepOnThe_0arnwu4": "Press the next step on the newest card",
-   "PressesWaitingRequestsSavesAndDamage_0gp7ycx": "Presses waiting requests, saves and damage before the acting combatant's next step, then your own newest waiting card. Taking over a connected player's card needs a second press within twelve seconds.",
+   "PressesWaitingRequestsSavesAndDamage_14qfs1e": "Presses waiting requests, saves and damage first, then the acting combatant's step or your newest card. Taking a player's card needs a double press.",
    "PreviousTurn_1p7ekqf": "Previous turn",
    "RecordFluidInitiativeFromDamage_1etx06v": "Record fluid initiative from damage",
    "ResolveQuickNPCAttacksAtOnce_0yqj5ew": "Resolve quick NPC attacks at once",
@@ -2144,12 +2146,10 @@
    "TellMeWhenItIsMy_07okadi": "Tell me when it is my turn",
    "TimeToAnswerAPlayerS_1cty95o": "Time to answer a player's request (seconds)",
    "TrustTheTable_1koylua": "Trust the table",
-   "WhatEveryPlayerCanDoWith_0zdjqua": "What every player can do with a newly created agent. Observer lets the table see each other's sheets; the owning player still needs Owner, which the ownership review can set.",
-   "WhenAPlayerHitsOrTreats_126vjr6": "When a player hits or treats a character they don't own, the GC's screen applies it. Off: each waits for Allow in the GC's chat. On: only requests that don't match their card (raised damage, someone else's card) wait.",
+   "WhenAPlayerAffectsAnUnowned_1eggoxq": "When a player affects an unowned character, the GC's client applies it. Off: each waits for Allow. On: only mismatched or third-party requests wait.",
    "WhenAppliedDamageCostsACombatant_0u1z8xn": "When applied damage costs a combatant wounds, the matching end-of-round Initiative change is logged for you.",
    "WhenOffPlayersStillSetTimers_0seh8gb": "When off, players still set timers and see the time each has left, but not the time of day.",
-   "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss.",
-   "WhenTheWorldLoadsAndWhen_0n73eup": "When the world loads, and when a character is created, renamed or assigned to a player, offer the GC any missing ownership: the default player access above, and Owner for the player the character is assigned to or whose user name appears in its name. Nothing changes until the GC confirms."
+   "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss."
   },
   "Drained": {
    "Settle": "GC: settle original recovery",
