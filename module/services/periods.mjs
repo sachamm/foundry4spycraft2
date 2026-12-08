@@ -64,7 +64,10 @@ export function sessionDicePlan(actors) {
       try {
         starting = nextSessionStartingDice(actor.system);
       } catch (error) {
-        throw new Error(loc`${characterName(actor)}: review starting dice before starting a session. ${error.message}`);
+        throw new Error(
+          loc`${characterName(actor)}: review starting dice before starting a session. ${error.message}`,
+          { cause: error }
+        );
       }
       const before = actor.system.actionDice?.value;
       if (!Number.isSafeInteger(starting) || starting < 0 || !Number.isSafeInteger(before) || before < 0)

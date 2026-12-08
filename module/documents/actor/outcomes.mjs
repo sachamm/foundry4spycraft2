@@ -206,7 +206,9 @@ export const ActorOutcomes = Base =>
               await this.refundActionDicePayment(payment);
             } catch (rollback) {
               await this.markActionDiceSettlementReview(payment, rollback, reviewDetails);
-              throw new AggregateError([error, rollback], loc`The interrupted boost payment needs GC review.`);
+              throw new AggregateError([error, rollback], loc`The interrupted boost payment needs GC review.`, {
+                cause: rollback
+              });
             }
           else if (observed !== balance) await this.markActionDiceSettlementReview(payment, error, reviewDetails);
           throw error;
@@ -253,13 +255,17 @@ export const ActorOutcomes = Base =>
               await restoreWeapon?.();
             } catch (rollback) {
               await this.markActionDiceSettlementReview(payment, rollback, reviewDetails);
-              throw new AggregateError([error, rollback], loc`The boosted effect needs GC review.`);
+              throw new AggregateError([error, rollback], loc`The boosted effect needs GC review.`, {
+                cause: rollback
+              });
             }
             try {
               await this.refundActionDicePayment(payment);
             } catch (rollback) {
               await this.markActionDiceSettlementReview(payment, rollback, reviewDetails);
-              throw new AggregateError([error, rollback], loc`The selected boost balance needs GC review.`);
+              throw new AggregateError([error, rollback], loc`The selected boost balance needs GC review.`, {
+                cause: rollback
+              });
             }
             throw error;
           }

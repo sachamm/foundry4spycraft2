@@ -579,7 +579,9 @@ export const ActorAbilities = Base =>
           try {
             await refundUses();
           } catch (rollback) {
-            throw new AggregateError([error, rollback], loc`The limited-use count needs GC review before retrying.`);
+            throw new AggregateError([error, rollback], loc`The limited-use count needs GC review before retrying.`, {
+              cause: rollback
+            });
           }
           if (error instanceof LimitedUseCancelled) return null;
           throw error;
@@ -1481,7 +1483,7 @@ export const ActorAbilities = Base =>
                 rollback,
                 { purpose: "Strut grant", grantReview: true, messageUuid: message.uuid ?? message.id }
               );
-              throw new AggregateError([error, rollback], loc`The Strut grant needs GC review.`);
+              throw new AggregateError([error, rollback], loc`The Strut grant needs GC review.`, { cause: error });
             }
             throw error;
           }

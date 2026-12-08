@@ -184,7 +184,8 @@ export async function withFeintAttackBonus(actor, proof, perform) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The Feint next-attack benefit needs GC review; check the attack before retrying.`
+        loc`The Feint next-attack benefit needs GC review; check the attack before retrying.`,
+        { cause: cleanup }
       );
     }
     if (receipt) return receipt;

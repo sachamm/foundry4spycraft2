@@ -258,7 +258,7 @@ export const ActorConditions = Base =>
               ui.notifications.warn(
                 loc`Initiative rollback failed; review the current Initiative Count before retrying.`
               );
-              throw new AggregateError([error, rollback], loc`Initiative loss requires review.`);
+              throw new AggregateError([error, rollback], loc`Initiative loss requires review.`, { cause: rollback });
             }
           }
           throw error;
@@ -600,7 +600,8 @@ export const ActorConditions = Base =>
               }
               throw new AggregateError(
                 [error, ...failures],
-                loc`Condition recovery needs review after incomplete restoration.`
+                loc`Condition recovery needs review after incomplete restoration.`,
+                { cause: error }
               );
             }
             throw error;
@@ -726,7 +727,8 @@ export const ActorConditions = Base =>
               }
               throw new AggregateError(
                 [error, ...failures],
-                loc`Fatigue application needs review after incomplete restoration.`
+                loc`Fatigue application needs review after incomplete restoration.`,
+                { cause: error }
               );
             }
             throw error;

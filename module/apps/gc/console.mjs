@@ -270,7 +270,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
           const now = this.element?.querySelector("input[name='quickObjective']") ?? field;
           if (!now.value) now.value = text;
         };
-        let added = 0;
+        let added;
         try {
           added = await mission.addObjectiveLines(text);
         } catch (error) {
@@ -684,7 +684,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       if (!body.contains(event.relatedTarget)) delete body.dataset.dropAction;
     });
     body.addEventListener("drop", async event => {
-      let data = null;
+      let data;
       try {
         data = JSON.parse(event.dataTransfer?.getData("text/plain") || "null");
       } catch {

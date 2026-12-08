@@ -194,8 +194,8 @@ export async function checkIncomingDefense(actor, known = {}) {
     let plan,
       ghostCover,
       whirling,
-      rangedSource = null,
-      targetSize = null,
+      rangedSource,
+      targetSize,
       circlingSource = null;
     circlingSource = input.circlingAttacker ? circlingSources.get(input.circlingAttacker) : null;
     if (
@@ -379,12 +379,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     ]
   });
   if (!input) return null;
-  let plan,
-    ghostCover,
-    whirling,
-    rangedSource = null,
-    targetSize = null,
-    circlingSource = null;
+  let plan, ghostCover, whirling, rangedSource, targetSize, circlingSource;
   try {
     ({ plan, ghostCover, whirling, rangedSource, targetSize, circlingSource } = readDefense(input));
   } catch (error) {

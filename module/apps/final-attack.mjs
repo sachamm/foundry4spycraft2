@@ -245,7 +245,7 @@ export function limitedFinalAttack(
         try {
           await held.release(error);
         } catch (cleanup) {
-          throw new AggregateError([error, cleanup], held.releaseFailed ?? changedMessage);
+          throw new AggregateError([error, cleanup], held.releaseFailed ?? changedMessage, { cause: cleanup });
         }
         throw error;
       } finally {
