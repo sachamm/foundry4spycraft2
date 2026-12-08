@@ -23,7 +23,7 @@
     "release:check": "node tools/check-release.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "9.39.5",
+    "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.2",
     "classic-level": "3.0.0",
     "esbuild": "0.28.2",

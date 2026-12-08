@@ -731,7 +731,9 @@ export async function rollGearAcquisition(actor, options = {}) {
             reservation,
             loc`The failed acquisition could not safely restore its Reserve or ability use.`
           );
-          throw new AggregateError([error, rollback], loc`The interrupted Reserve transaction needs GC review.`);
+          throw new AggregateError([error, rollback], loc`The interrupted Reserve transaction needs GC review.`, {
+            cause: rollback
+          });
         }
         throw error;
       }
